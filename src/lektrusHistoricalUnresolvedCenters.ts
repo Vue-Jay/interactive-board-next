@@ -133,6 +133,10 @@ export function historicalTreatyPortCenters(year:number){
 // neither a 1632 Brazilian outline nor a 1663 Hudson colony outline is
 // backdated to the year of conquest. Years of transition are mixed-control.
 const datedGapTransitions=[
+  {id:'mare-si-gwahma-expansion',from:1860,to:1864,lon:167.850006,lat:-21.483334,
+   group:'Луайоте — вождества Маре',title:'Маре — расширение власти Си Гвахма с 1860 года',
+   description:'В 1860 г. Наисилин Нидоиш победил Си Ачаказе. Его власть распространилась на часть соседних общин. В 1862 г. миссионеры провозгласили его королём Маре, но часть вождеств ему не подчинилась. Точка обозначает Нече, один из центров Си Гвахма.',
+   sources:['https://openresearch-repository.anu.edu.au/bitstreams/d57cb186-6386-4aba-9b51-0933ae195d6a/download','https://commons.wikimedia.org/wiki/File:Mare_tribal_boundaries_1850s.jpg']},
   {id:'recife-schans-de-bruyne-1630-1631',from:1630,to:1631,lon:-34.870895,lat:-8.053101,
    group:'Ресифи — укрепления 1630–1631 годов',title:'Шанс-де-Брёйн — нидерландский редут Ресифи',
    description:'В 1630 году нидерландцы укрепили захваченную позицию на перешейке между Ресифи и Олиндой. Точка отмечает нынешнее место памятника форт Брум по бразильскому реестру IPHAN. Позднее форт перестраивали: это не исторический контур стен 1630 года и не границы всей колонии.',

@@ -219,6 +219,7 @@ export const territorialBatch=JSON.parse(fs.readFileSync(new URL('../docs/histor
 // Small test fixtures deliberately omit the source-indexed editorial reviews.
 const REVIEWED_SOURCE_MIN_FEATURES=Math.max(...territorialBatch.rows.map(r=>Math.max(r.source,r.other)));
 export const territorialResolutions=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-batch-989-resolutions.json',import.meta.url),'utf8'));
+export const mareReconstruction=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-mare-1858.json',import.meta.url),'utf8'));
 export const davaoCoast=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-davao-coast.json',import.meta.url),'utf8'));
 export const independentIslands=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-independent-islands.json',import.meta.url),'utf8'));
 export const independentIslandGeometry=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-independent-islands-geometry.json',import.meta.url),'utf8'));
@@ -2096,6 +2097,12 @@ export function deriveColonialAndSalonaReviews(features,existingExclusions){
  const isNC=p=>ncHashes.includes(componentHash(p));
  const loyalty=d('French military assertion of authority in the Loyalty Islands began on Lifou in 1864 and reached Maré in 1865. The 1853 declaration over New Caledonia and its dependencies did not establish effective control of these islands; local chiefly jurisdictions and exact borders remain unknown.','Установление французской власти на островах Луайоте началось с военной экспедиции на Лифу в 1864 г. и распространилось на Маре в 1865 г. Декларация 1853 г. о Новой Каледонии и её зависимостях не означает фактического контроля над этими островами; точное деление местных вождеств не установлено.',['https://www.unc.nc/wp-content/uploads/2021/11/Understanding-New-Caledonia-Web.pdf','https://www.persee.fr/doc/outre_0300-9513_1998_num_85_319_3652_t1_0174_0000_1','https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000555817']);
  const loyaltyDate=new Map([[ncHashes[0],1865],[ncHashes[2],1864]]);
+ const mareDecision=d(
+  'Reconstructed local chiefly areas on Maré from John Jones’s April 1858 map as reproduced by K. R. Howe. The shoreline is generalized. The internal lines are approximate and are used only for 1856–1859, before the documented expansion of the Si Gwahma in 1860. These areas represent local authority and relationships, with no assertion of independent modern-style states.',
+  'Вождества и области Маре реконструированы по карте Джона Джонса от апреля 1858 г., опубликованной К. Р. Хау. Береговой контур генерализован, внутренние линии приблизительны. Они показаны за 1856–1859 гг., до расширения владений Си Гвахма в 1860 г. Области обозначают местную власть и связи вождеств.',
+  [mareReconstruction.source,mareReconstruction.historicalStudy,independentIslands.source.url]);
+ const mareOutline={type:'MultiPolygon',coordinates:[mareReconstruction.coast.geometry.coordinates]};
+ let mareYears=0;
  const kerguelenHashes=[12107,12155].map(i=>componentHash(rawParts(features[i])[0]));
  const restoreGroup=(source,parts,from,to,decision)=>{
   exclude(source,from,to,parts,decision);const coordinates=parts.map(part=>rawParts(features[source])[part]);
@@ -2195,7 +2202,23 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
    for(const [a,b,decision] of [[from,Math.min(to,1945),reunionDecision],[Math.max(from,1946),to,{...reunionDecision,name:'Réunion (French overseas department)',nameRu:'Реюньон (заморский департамент Франции)'}]])if(a<=b){restoreGroup(source,reunionParts,a,b,decision);links(source,reunionParts,a,b,decision,1942);}
   }
   if(ncParts.length&&['New Caledonia','French Indochina'].includes(name)){
-   for(const part of ncParts){const start=loyaltyDate.get(componentHash(parts[part]));if(!start||from>=start)continue;const end=Math.min(to,start-1);loyaltyYears+=end-from+1;uncertain(source,part,from,end,'Луайоте — местные вождества',loyalty.reason,loyalty.reasonRu,loyalty.sources);
+   for(const part of ncParts){
+    const hash=componentHash(parts[part]),start=loyaltyDate.get(hash);
+    if(!start||from>=start)continue;
+    const end=Math.min(to,start-1);
+    loyaltyYears+=end-from+1;
+    const mare=hash===ncHashes[0],reviewedTo=mare?Math.min(end,1859):from-1;
+    if(from<=reviewedTo){
+     assert.ok(source===11576||source===11657);
+     exclude(source,from,reviewedTo,[part],mareDecision);
+     for(const area of mareReconstruction.areas)restorations.push({
+      source,part,from,to:reviewedTo,hash,outline:mareOutline,
+      geometry:{type:'MultiPolygon',coordinates:[area.geometry.coordinates]},
+      decision:{...mareDecision,entity:`mare-${area.id}`,name:`Maré — ${area.name}`,nameRu:`Маре — ${area.nameRu}`},
+     });
+     mareYears+=reviewedTo-from+1;
+    }
+    if(reviewedTo<end)uncertain(source,part,reviewedTo+1,end,'Луайоте — местные вождества',loyalty.reason,loyalty.reasonRu,loyalty.sources);
     for(const target of frenchGroups){const g=features[target],a=Math.max(from,g.properties.FromYear),b=Math.min(end,g.properties.ToYear);if(a>b)continue;const remove=rawParts(g).flatMap((p,i)=>componentHash(p)===componentHash(parts[part])?[i]:[]);if(remove.length)exclude(target,a,b,remove,loyalty);}
    }
    if(name==='French Indochina'){assert.equal(ncParts.length,3);ncYears+=3*(to-from+1);
@@ -2206,7 +2229,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
    for(const [a,b,decision] of [[from,Math.min(to,1923),kerguelenDecision],[Math.max(from,1924),Math.min(to,1954),{...kerguelenDecision,name:'Kerguelen (dependency of French Madagascar)',nameRu:'Кергелен (владение Франции, под управлением Мадагаскара)'}],[Math.max(from,1955),to,{...kerguelenDecision,name:'Kerguelen (French Southern and Antarctic Lands)',nameRu:'Кергелен (Французские Южные и Антарктические территории)'}]])if(a<=b){restoreGroup(source,kerguelenParts,a,b,decision);links(source,kerguelenParts,a,b,decision,1942);}
   }
  }
- assert.equal(indianYears,540);assert.equal(reunionYears,110);assert.equal(ncYears,294);assert.equal(kerguelenYears,63);assert.equal(loyaltyYears,17);
+ assert.equal(indianYears,540);assert.equal(reunionYears,110);assert.equal(ncYears,294);assert.equal(kerguelenYears,63);assert.equal(loyaltyYears,17);assert.equal(mareYears,4);
  // All nine treaty-port concessions are misrepresented by oversized source
  // cells. They were municipal administrations on the Hai River, not broad
  // sovereign territories. Preserve original footprints as provenance; repair
