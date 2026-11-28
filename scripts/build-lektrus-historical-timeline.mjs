@@ -2272,6 +2272,18 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  const italianLeaseWitness=tianjinCells.filter(c=>c.from<=1946&&c.to>=1946&&c.name==='Kingdom of Italy');
  assert.deepEqual(italianLeaseWitness.map(c=>[c.source,c.part]),[[13015,0]]);
  const restoredRegionalWitness=rawParts(features[postSurrenderWitness]).concat(italianLeaseWitness.map(c=>c.p));
+ // Chronological rows frequently repeat identical outlines, including
+ // competing national polygons. Keep the pair tests local to this build.
+ const tianjinPolygonKeys=new WeakMap(),tianjinIntersections=new Map();
+ const polygonKey=p=>{
+  if(!tianjinPolygonKeys.has(p))tianjinPolygonKeys.set(p,sha256(JSON.stringify(p)));
+  return tianjinPolygonKeys.get(p);
+ };
+ const tianjinIntersects=(a,b)=>{
+  const key=`${polygonKey(a)}/${polygonKey(b)}`;
+  if(!tianjinIntersections.has(key))tianjinIntersections.set(key,polygonClipping.intersection(a,b).length>0);
+  return tianjinIntersections.get(key);
+ };
  const openRanges=new Map(),transferRanges=new Map();let tianjinResolved=0,tianjinPending=0;
  for(let year=1860;year<=1946;year++){
   const local=tianjinLocal.filter(c=>c.from<=year&&year<=c.to),cells=local.filter(c=>c.cell),owner=tianjinReviewedSourceOwner(year),base=local.filter(c=>!c.cell&&c.name===owner);
@@ -2289,7 +2301,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
   const decision=transition?{...tianjinTransfer,...transition,sources:[...transition.sources,...tianjinTransfer.sources]}:tianjinTransfer;
   for(const c of cells){
    const reviewed1945=year===1945?yearEndLocalCells1945.get(`${c.source}/${c.part}`):undefined;
-   const competitors=local.filter(o=>!o.cell&&o.name!==owner&&intersectsBox(c.b,o.b)&&polygonClipping.intersection(c.p,o.p).length);
+   const competitors=local.filter(o=>!o.cell&&o.name!==owner&&intersectsBox(c.b,o.b)&&tianjinIntersects(c.p,o.p));
    if(reviewed1945){
     assert.deepEqual(competitors.map(o=>[o.source,o.part]),reviewed1945);
     // Italy's unexpired lease was not sovereign territory. The 1946 source

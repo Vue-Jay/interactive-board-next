@@ -39,9 +39,17 @@ async function main(){
  const allYears=planAnnualYears(registry,shard,shards);
  const years=focused?[...new Set(focused.split(',').map(Number))].sort((a,b)=>b-a):allYears;
  if(focused){assert.ok(shard===0&&shards===1&&years.length&&years.every(y=>y===2025||y===2026||allYears.includes(y)), 'Invalid focused annual audit years');}
+ const sourceIndices=process.env.LEKTRUS_ATLAS_SOURCE_INDICES;
+ const selectedSources=sourceIndices===undefined?null:[...new Set(sourceIndices.split(',').map(index=>{
+  assert.match(index,/^(?:0|[1-9]\d*)$/, 'Invalid historical source index');
+  const value=Number(index);assert.ok(Number.isSafeInteger(value));return value;
+ }))].sort((a,b)=>a-b);
+ if(selectedSources)assert.ok(focused&&years.every(y=>y<=manifest.to),'Source filtering requires explicit annual candidate years');
+ const clickedSources=new Set();
  const output=process.env.LEKTRUS_ATLAS_AUDIT_OUTPUT||path.resolve('atlas-browser-audit');
  fs.mkdirSync(output,{recursive:true});
- const file=path.join(output,focused?`focused-year-audit-${createHash('sha256').update(years.join(',')).digest('hex').slice(0,12)}.jsonl`:`year-audit-${shard}.jsonl`);
+ const focusKey=selectedSources?`${years.join(',')}/${selectedSources.join(',')}`:years.join(',');
+ const file=path.join(output,focused?`focused-year-audit-${createHash('sha256').update(focusKey).digest('hex').slice(0,12)}.jsonl`:`year-audit-${shard}.jsonl`);
  fs.writeFileSync(file,'');
  const receiptFile=path.join(output,`physical-receipts-${focused?path.basename(file,'.jsonl'):shard}.ndjson`);
  if(physicalInput)fs.writeFileSync(receiptFile,'');
@@ -66,7 +74,7 @@ async function main(){
    await page.getByTitle('Вписать выбранный регион').click();
    await page.locator('.lektrus-atlas-overlay').waitFor({state:'hidden',timeout:90000});
   };
-  const evaluateLayer=async (year,mode,expected,modern=false)=>page.evaluate(async ({year,mode,expected,modern})=>{
+  const evaluateLayer=async (year,mode,expected,modern=false)=>page.evaluate(async ({year,mode,expected,modern,selectedSources})=>{
    const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    const label=y=>y<0?`${-y} г. до н. э.`:`${y} г.`;
    const norm=s=>(s??'').replace(/\s+/g,' ').trim();
@@ -75,11 +83,13 @@ async function main(){
    const key=n=>modern?n.dataset.atlasFeatureIndex:n.dataset.atlasRevisionId;
    const byId=new Map(expected.map(e=>[e.id,e]));
    const rendered=nodes.map(n=>key(n));
+   const renderedIds=new Set(rendered);
+   const selected=selectedSources?new Set(selectedSources):null;
    const issues=[];
-   if(new Set(rendered).size!==rendered.length)issues.push({kind:'duplicate-rendered-id'});
+   if(renderedIds.size!==rendered.length)issues.push({kind:'duplicate-rendered-id'});
    if(modern){if(rendered.length!==expected.length)issues.push({kind:'modern-count-mismatch',expected:expected.length,actual:rendered.length});}
    else{
-    for(const e of expected)if(!rendered.includes(e.id))issues.push({kind:'missing-polygon',id:e.id,sourceIndex:e.sourceIndex,name:e.sourceName});
+    for(const e of expected)if(!renderedIds.has(e.id))issues.push({kind:'missing-polygon',id:e.id,sourceIndex:e.sourceIndex,name:e.sourceName});
     for(const id of rendered)if(!byId.has(id))issues.push({kind:'unexpected-polygon',id});
    }
    const roleLabels={polity:'Отдельная территория',composite:'Составное объединение',relation:'Политическая связь (не государство)',settlement:'Область поселений (не государство)'};
@@ -93,6 +103,7 @@ async function main(){
     if(!d||/NaN|Infinity/.test(d))issues.push({kind:'invalid-svg',id});
     if(!modern&&(role!=='polity'&&(role!==mode||n.getAttribute('fill')!=='none')))issues.push({kind:'wrong-layer-semantics',id,role});
     if(!modern&&mode!=='none'&&role==='polity')continue; // already clicked in THIS year
+    if(selected&&!selected.has(byId.get(id)?.sourceIndex))continue;
     const e=byId.get(id),item={id,sourceIndex:e?.sourceIndex??null,sourceName:e?.sourceName??null,role,index:n.dataset.atlasFeatureIndex,mapTitle:n.querySelector('title')?.textContent?.trim()??null,expectedName:e?.name??null,from:e?.from??null,to:e?.to??null,errors:[],candidates:[],clicked:false};
     try{
      const identity=modern?'data-atlas-feature-index':'data-atlas-revision-id';
@@ -132,7 +143,7 @@ async function main(){
     results.push(item);
    }
    return {mode,rendered,issues,results};
-  },{year,mode,expected,modern});
+  },{year,mode,expected,modern,selectedSources});
   const auditLayer=async(year,mode,expected,modern=false)=>{
    const layer=await evaluateLayer(year,mode,expected,modern);
    if(physicalInput){
@@ -147,6 +158,7 @@ async function main(){
   };
   const runYear=async year=>{
    const row={year,shard,source:year===2026?'Natural Earth historical archive overview':year===2025?'missing':'Cliopatria 0.2.1',coverageStatus:'candidate',interactionMethod:'synthetic-svg-dom-click',physicalClicks:0,expectedClicks:null,issues:[],layers:[],gaps:[],rejected:[],pageErrors:[],completed:false};
+   if(selectedSources)row.selectedSourceIndices=selectedSources;
    const errorStart=completed===0?0:errors.length;
    if(physicalInput)row.interactionMethod='synthetic-svg-dom-click-and-trusted-mouse-touch';
    try{
@@ -177,7 +189,8 @@ async function main(){
      if(lastBlock!==block.file){pack=JSON.parse(fs.readFileSync(path.join(root,block.file)));lastBlock=block.file;}
      const state=historicalYearState(pack,year);
      row.gaps=state.coverageGaps;row.rejected=state.rejected.map(r=>({id:r.id,name:r.name,sourceIndex:r.sourceIndex,review:r.review}));
-     row.coverageStatus=state.status;row.expectedClicks=state.drawable.length+state.overlays.length;
+     row.coverageStatus=state.status;
+     row.expectedClicks=selectedSources?[...state.drawable,...state.overlays].filter(({record})=>selectedSources.includes(record.sourceIndex)).length:state.drawable.length+state.overlays.length;
      await openYear(year);
      const gaps=page.locator('[data-atlas-annual-gap-count]');
      const gapCount=await gaps.count();
@@ -250,12 +263,17 @@ async function main(){
    row.physicalClicks=physical.filter(r=>r.mouse).length;
    row.physicalTouchTaps=physical.filter(r=>r.touch).length;
    row.summary={expected:row.expectedClicks,clicked:count,verified:ok,attempted:items.length,issues:issueCount,candidates:items.filter(x=>x.candidates.length).length,coverageGaps:row.gaps.length,rejected:row.rejected.length,physicalClicks:row.physicalClicks,physicalTouchTaps:row.physicalTouchTaps,physicalExpected:physicalInput?items.length:0};
+   if(selectedSources)for(const item of items)if(item.clicked)clickedSources.add(item.sourceIndex);
    reportRow(row);clicked+=count;passed+=ok;failures+=issueCount;completed++;
    console.log(`ATLAS_YEAR ${JSON.stringify({year,completed:row.completed,coverageStatus:row.coverageStatus,...row.summary})}`);
    if(issueCount)console.log(`ATLAS_YEAR_ISSUES ${JSON.stringify({year,issues:row.issues,layerIssues:row.layers.flatMap(l=>l.issues),cards:items.filter(x=>x.errors.length).slice(0,20).map(x=>({id:x.id,sourceIndex:x.sourceIndex,cardTitle:x.cardTitle,errors:x.errors})),pageErrors:row.pageErrors})}`);
   };
   if(shard===0&&!focused){await runYear(2026);await runYear(2025);}
   for(const year of years)await runYear(year);
+  if(selectedSources){
+   const unmatched=selectedSources.filter(index=>!clickedSources.has(index));
+   if(unmatched.length){console.error(`No matching drawable revision clicked for source indices ${unmatched.join(', ')}`);failures++;}
+  }
   console.log(`Shard ${shard}: ${completed} years, ${clicked} synthetic SVG DOM-handler dispatches, ${passed} card checks, ${failures} technical issues. ${physicalInput?'Trusted mouse/touch receipts saved for every attempted territory; inspect failures.':'Physical pointer hit-testing NOT performed.'} Independent historical accuracy remains UNVERIFIED.`);
   if(failures||completed!==years.length+(shard===0&&!focused?2:0))process.exitCode=1;
  }finally{await browser.close();}

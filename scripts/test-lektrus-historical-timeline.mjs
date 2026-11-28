@@ -11,10 +11,18 @@ import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-stat
 import {historicalYearOrdinal,historicalYearFromOrdinal,stepHistoricalYear,historicalBlockForYear,historicalYearState,historicalYearFeatureCollection,historicalYearSourcesComparable,validateHistoricalManifest,validateHistoricalPack} from '../src/lektrusHistoricalTimeline.ts';
 import {createHistoricalTimelineLoader} from '../src/lektrusHistoricalTimelineLoader.ts';
 import {referenceAdmissionWarnings} from './audit-lektrus-atlas-annual.mjs';
-import {buildChangeRegistry,componentHash,exactComponentConflicts,sourceComponentEvidence} from './audit-lektrus-historical-changes.mjs';
+import {buildChangeRegistry,exactComponentConflicts,sourceComponentEvidence} from './audit-lektrus-historical-changes.mjs';
 import {historicalGapLocators} from '../src/lektrusHistoricalGapLocators.ts';
 import {componentHash as sourceComponentHash,documentedCores,buildDocumentedCore,ceylonFortCores,saintMartinSpanish,tobagoDutch,ceylonCoastalRoutes,ceylonEarlyRoutes,ceylonWarRoutes,capeTerritoryRoutes,capeTerritories,songAnnexations,davaoCoast} from './build-lektrus-historical-timeline.mjs';
 import {dutchCaribbeanPolygons} from './build-lektrus-historical-timeline.mjs';
+
+// Packed and source polygons are read-only in this audit. Reuse the result
+// when successive annual checks revisit the same in-memory component.
+const componentHashes=new WeakMap();
+function componentHash(polygon){
+ if(!componentHashes.has(polygon))componentHashes.set(polygon,sourceComponentHash(polygon));
+ return componentHashes.get(polygon);
+}
 
 const square = (x=0,y=0)=>({type:'Polygon',coordinates:[[[x,y],[x+1,y],[x+1,y+1],[x,y+1],[x,y]]]});
 const elbaParts=buildElbaPartition().map(g=>g.coordinates),elbaUnion=polygonClipping.union(...elbaParts);
@@ -1502,7 +1510,15 @@ if(outDir&&sourceFile){
   console.log(`Reviewed batch: ${batchReady} original corrections; ${batchResolved} newly resolved attributions; ${batchPending} open; ${extended} adjacent cases; ${restoredRecordYears} restored territory-years`);
   assert.equal(seen.size,manifest.counts.revisions);
   assert.equal(allGeometries.size,manifest.counts.uniqueGeometries);
-  const revisionAt=(year,index)=>{const b=historicalBlockForYear(manifest,year);const p=JSON.parse(fs.readFileSync(path.join(outDir,b.file)));return historicalYearState(p,year).records.find(r=>r.sourceIndex===index)};
+  let lookupBlock,lookupPack;
+  const revisionAt=(year,index)=>{
+    const block=historicalBlockForYear(manifest,year);
+    if(lookupBlock!==block.file){
+      lookupBlock=block.file;
+      lookupPack=JSON.parse(fs.readFileSync(path.join(outDir,block.file)));
+    }
+    return historicalYearState(lookupPack,year).records.find(r=>r.sourceIndex===index);
+  };
   for(let year=1967;year<=2024;year++)assert.equal(revisionAt(year,year===2024?13678:13297).name,'Saint Croix (United States Virgin Islands)');
   assert.equal(revisionAt(1800,10558).name,'Kingdom of Great Britain');
   assert.equal(revisionAt(1801,10558).name,'United Kingdom of Great Britain and Ireland');
