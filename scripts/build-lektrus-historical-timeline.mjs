@@ -2366,11 +2366,23 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
   exclude(source,from,to,[9],cochinchinaSovereignty);
   addParts(source,nguyen,from,to,[9],cochinchinaSovereignty);
  }
- // The isolated highland cell and the 1862–66 division remain unresolved.
- uncertain(11657,10,1859,1859,'Кохинхина — кампания 1859 года',saigon.reason,saigon.reasonRu,saigon.sources);
+ // The isolated highland cell is not part of the delta cession footprint.
+ // The old annual package with the pinned source hash retains the original
+ // quadrilateral near 107.58 E, 12.40 N. Its 1858 source partition was
+ // 87.46% Nguyen / 12.54% Khmer (planar GEOS). That is not independent
+ // historical evidence of a boundary. Keep both claims distinct from local
+ // village authority and leave all eight component-years unresolved.
+ const highlandCell=d(
+  'This isolated inland cell lies in the Central Highlands, not in the Saigon delta. Mouhot described near-independent highland village communities and tributary relations with neighboring courts in 1859. Regional studies distinguish local authority and fluid claims from later French administration. Neither the 1862 cession nor the imported 1858 partition establishes the exact extent of authority here.',
+  'Отдельная ячейка лежит на Центральном нагорье, вне дельты Сайгона. Муо описал в 1859 г. почти самостоятельные общины нагорья и даннические отношения с соседними дворами. Региональные исследования отличают местную власть и подвижные притязания от поздней французской администрации. Ни уступка 1862 г., ни исходное деление 1858 г. не устанавливают здесь точную территорию власти.',
+  ['https://www.gutenberg.org/files/46559/46559-h/46559-h.htm','https://www.hrw.org/reports/2002/vietnam/viet0402-03.htm','https://old.daknong.gov.vn/lich-su-hinh-thanh1','https://dur.ac.uk/research/institutes-and-centres/ibru-borders-research/maps-and-publications/publications/publications-catalogue/the-land-boundaries-of-indochina-cambodia-laos-and-vietnam.php',...saigon.sources]);
+ const originalHighlandCell=rawParts(features[11657])[10];
+ assert.deepEqual(originalHighlandCell,[[[107.62020874023438,12.436016082763672],[107.61304473876953,12.37172794342041],[107.5397720336914,12.37172794342041],[107.54692840576172,12.436016082763672],[107.62020874023438,12.436016082763672]]]);
+ uncertain(11657,10,1859,1859,'Кохинхина — кампания 1859 года',highlandCell.reason,highlandCell.reasonRu,highlandCell.sources);
  for(const part of [9,10]){
   const hash=componentHash(rawParts(features[11657])[part]);assert.equal(componentHash(rawParts(features[11671])[part]),hash);
-  uncertain(11671,part,part===9?1862:1860,1866,'Кохинхина — поэтапная уступка',saigon.reason,saigon.reasonRu,saigon.sources);
+  const cellDecision=part===10?highlandCell:saigon;
+  uncertain(11671,part,part===9?1862:1860,1866,'Кохинхина — поэтапная уступка',cellDecision.reason,cellDecision.reasonRu,cellDecision.sources);
   for(const target of frenchGroups){const g=features[target],a=Math.max(1859,g.properties.FromYear),b=Math.min(1866,g.properties.ToYear);if(a>b)continue;const remove=rawParts(g).flatMap((p,i)=>componentHash(p)===hash?[i]:[]);if(remove.length)exclude(target,a,b,remove,saigon);}
  }
  // A small Davao Gulf cell is the only raw representation of the Sultanate

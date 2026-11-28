@@ -1063,6 +1063,14 @@ if(outDir&&sourceFile){
         const unresolved=state.territorialIssues.filter(i=>i.group==='Кохинхина — кампания 1859 года');assert.deepEqual(unresolved.map(i=>i.part).sort((a,b)=>a-b),[10]);assert.ok(unresolved.every(i=>i.sourceIndex===11657));
         const caledonia=activeRecords.get(11657);assert.ok([9,10].every(part=>!hasPart(caledonia,11657,part)));assert.ok(pack.geometries[caledonia.geometryId].coordinates.every(p=>bounds(p)[0]>160));
       }
+      if(year>=1859&&year<=1866){
+        const source=year===1859?11657:11671;
+        const highland=state.territorialIssues.find(i=>i.sourceIndex===source&&i.part===10);
+        assert.ok(highland,'Unresolved highland cell must not disappear without territorial evidence');
+        assert.match(highland.reason,/Центральном нагорье/);
+        assert.ok(highland.sources.includes('https://www.gutenberg.org/files/46559/46559-h/46559-h.htm'));
+        assert.equal(highland.hash,componentHash(input.features[source].geometry.coordinates[10]));
+      }
       if(year>=1858&&year<=1862){
         const source=year===1859?11657:11671,cell=input.features[source].geometry.coordinates[9];
         const nguyen=activeRecords.get(year===1858?11237:11654);
