@@ -13,7 +13,7 @@ import {createHistoricalTimelineLoader} from '../src/lektrusHistoricalTimelineLo
 import {referenceAdmissionWarnings} from './audit-lektrus-atlas-annual.mjs';
 import {buildChangeRegistry,exactComponentConflicts,sourceComponentEvidence} from './audit-lektrus-historical-changes.mjs';
 import {historicalGapLocators} from '../src/lektrusHistoricalGapLocators.ts';
-import {componentHash as sourceComponentHash,documentedCores,buildDocumentedCore,ceylonFortCores,saintMartinSpanish,tobagoDutch,ceylonCoastalRoutes,ceylonEarlyRoutes,ceylonWarRoutes,capeTerritoryRoutes,capeTerritories,songAnnexations,davaoCoast,mareReconstruction} from './build-lektrus-historical-timeline.mjs';
+import {componentHash as sourceComponentHash,documentedCores,buildDocumentedCore,ceylonFortCores,saintMartinSpanish,tobagoDutch,ceylonCoastalRoutes,ceylonEarlyRoutes,ceylonWarRoutes,capeTerritoryRoutes,capeTerritories,songAnnexations,davaoCoast,mareReconstruction,lifouReconstruction} from './build-lektrus-historical-timeline.mjs';
 import {dutchCaribbeanPolygons} from './build-lektrus-historical-timeline.mjs';
 
 // Packed and source polygons are read-only in this audit. Reuse the result
@@ -725,6 +725,8 @@ if(process.env.LEKTRUS_GAP_LOCATOR_SOURCE_FILE){
  const nc=features.find(f=>f.properties.NE_ID===mareReconstruction.coast.neId);
  assert.equal(nc.properties.ADMIN,'New Caledonia');
  assert.deepEqual(nc.geometry.coordinates[mareReconstruction.coast.part],mareReconstruction.coast.geometry.coordinates);
+ assert.equal(nc.properties.NE_ID,lifouReconstruction.coast.neId);
+ assert.deepEqual(nc.geometry.coordinates[lifouReconstruction.coast.part],lifouReconstruction.coast.geometry.coordinates);
  for(const l of Object.values(historicalGapLocators)){
   const f=features.filter(f=>f.properties.ADM0_A3===l.iso);assert.equal(f.length,1);
   assert.deepEqual([l.lon,l.lat],[f[0].properties.LABEL_X,f[0].properties.LABEL_Y]);
@@ -845,6 +847,15 @@ if(outDir&&sourceFile){
             assert.deepEqual(r.geometryParts,[{index:8613,part:0}]);
             assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[davaoOutline]});
             assert.deepEqual(repaired,davaoCoast.geometry);
+          }else if(r.name.startsWith('Lifou — ')){
+            const area=lifouReconstruction.areas.find(a=>r.name===`Lifou — ${a.name}`);
+            const route=lifouReconstruction.sourceRoutes.find(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to);
+            assert.ok(area&&route);
+            assert.deepEqual(r.geometryParts,[{index:route[0],part:route[1]}]);
+            const raw=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+            assert.equal(sourceComponentHash(raw[route[1]]),sourceComponentHash(lifouReconstruction.sourcePolygon));
+            assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[lifouReconstruction.coast.geometry.coordinates]});
+            assert.deepEqual(repaired,{type:'MultiPolygon',coordinates:[area.geometry.coordinates]});
           }else{
             const area=mareReconstruction.areas.find(a=>r.name===`Maré — ${a.name}`);
             assert.ok(area&&r.from>=1856&&r.to<=1859);
@@ -1106,12 +1117,22 @@ if(outDir&&sourceFile){
         const nc=state.drawable.filter(({record})=>record.name==='New Caledonia');assert.equal(nc.length,year>=1853?1:0);if(nc.length){assert.equal(nc[0].geometry.coordinates.length,year<=1863?1:year===1864?2:3);assert.equal(Boolean(nc[0].record.datedGeography),year<1856);assert.ok(capitalInsideCountry([166.45,-22.27],nc[0].geometry));}
         if(year>=1856&&year<=1864){
           const issues=state.territorialIssues.filter(i=>i.group==='Луайоте — местные вождества');
-          assert.equal(issues.length,year<1860||year===1864?1:2);
+          assert.equal(issues.length,year<1860?0:1);
           for(const issue of issues){
             assert.ok(!hasPart(activeRecords.get(issue.sourceIndex),issue.sourceIndex,issue.part));
             assert.ok(issue.sources.length>=3);
             for(const {record,geometry} of [...state.drawable,...state.overlays])if(record.name.includes('French')||record.name==='New Caledonia')
               assert.ok(!geometry.coordinates.some(p=>componentHash(p)===issue.hash));
+          }
+          const lifou=state.drawable.filter(({record})=>record.name.startsWith('Lifou — '));
+          assert.equal(lifou.length,year<=1863?3:0);
+          if(lifou.length){
+            const coast=lifouReconstruction.coast.geometry.coordinates,polygons=lifou.map(({geometry})=>geometry.coordinates);
+            assert.ok(area(polygonClipping.xor(coast,polygonClipping.union(...polygons)))<1e-10);
+            for(const [i,p] of polygons.entries())for(const q of polygons.slice(i+1))
+              assert.ok(area(polygonClipping.intersection(p,q))<1e-10);
+            for(const {record,geometry} of [...state.drawable,...state.overlays].filter(x=>/French|France|New Caledonia/.test(x.record.name)))
+              assert.ok(area(polygonClipping.intersection(coast,geometry.coordinates))<1e-10,`French claim still paints Lifou ${year}/${record.sourceIndex}`);
           }
           const mare=state.drawable.filter(({record})=>record.name.startsWith('Maré — '));
           assert.equal(mare.length,year<=1859?10:0);
@@ -1524,16 +1545,16 @@ if(outDir&&sourceFile){
   }
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,541);assert.equal(batchPending,155);
-  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2319);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
+  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2343);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
-  assert.equal(unresolvedSourceYears,745);assert.equal(unresolvedRegionYears,666);
+  assert.equal(unresolvedSourceYears,737);assert.equal(unresolvedRegionYears,658);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
   assert.equal(exactConflictPendingReviews.length,8);
   assert.equal(unresolvedExactComponentYears,94);assert.equal(unresolvedExactSourceYears,188);
   const provisionalComponentYears=provisionalExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0);
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
-  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':13,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':227});
+  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':5,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':227});
   assert.equal(Object.values(exactOpenByGroup).reduce((sum,v)=>sum+v.componentYears,0),unresolvedExactComponentYears);
   assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1});
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);

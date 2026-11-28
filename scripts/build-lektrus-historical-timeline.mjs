@@ -219,6 +219,7 @@ export const territorialBatch=JSON.parse(fs.readFileSync(new URL('../docs/histor
 // Small test fixtures deliberately omit the source-indexed editorial reviews.
 const REVIEWED_SOURCE_MIN_FEATURES=Math.max(...territorialBatch.rows.map(r=>Math.max(r.source,r.other)));
 export const territorialResolutions=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-batch-989-resolutions.json',import.meta.url),'utf8'));
+export const lifouReconstruction=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-lifou-1856-1863.json',import.meta.url),'utf8'));
 export const mareReconstruction=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-mare-1858.json',import.meta.url),'utf8'));
 export const davaoCoast=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-davao-coast.json',import.meta.url),'utf8'));
 export const independentIslands=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-independent-islands.json',import.meta.url),'utf8'));
@@ -2102,7 +2103,12 @@ export function deriveColonialAndSalonaReviews(features,existingExclusions){
   'Вождества и области Маре реконструированы по карте Джона Джонса от апреля 1858 г., опубликованной К. Р. Хау. Береговой контур генерализован, внутренние линии приблизительны. Они показаны за 1856–1859 гг., до расширения владений Си Гвахма в 1860 г. Области обозначают местную власть и связи вождеств.',
   [mareReconstruction.source,mareReconstruction.historicalStudy,independentIslands.source.url]);
  const mareOutline={type:'MultiPolygon',coordinates:[mareReconstruction.coast.geometry.coordinates]};
- let mareYears=0;
+ const lifouDecision=d(
+  'Approximate reconstruction of Lifou’s three local chiefly districts. Period evidence establishes Wetr, Gaica and Lösi; Anna Paini (p. 89) documents approximate continuity between earlier chiefly territories and later districts, but not identical borders. ANU CartoGIS district lines are georeferenced and extended to a generalized Natural Earth shoreline; the extension at Wé is schematic. These are local jurisdictions, not surveyed state frontiers or proof of French effective control before 1864.',
+  'Приблизительная реконструкция трёх местных вождеств Лифу: Ветр, Гаика и Лёси. Источники эпохи подтверждают их существование; Анна Паини (с. 89) подтверждает приблизительное соответствие прежних владений позднейшим округам, но не тождество границ. Линии карты ANU геопривязаны и продлены до генерализованной береговой линии Natural Earth; продолжение у Ве условное. Показана местная власть, а не точное межевание или фактическое французское управление до 1864 г.',
+  [lifouReconstruction.historicalStudy,lifouReconstruction.periodStudy,lifouReconstruction.source,'https://www.persee.fr/doc/jso_0300-953x_1994_num_98_1_1928_t1_0119_0000_1',independentIslands.source.url]);
+ const lifouOutline={type:'MultiPolygon',coordinates:[lifouReconstruction.coast.geometry.coordinates]};
+ let mareYears=0,lifouYears=0;
  const kerguelenHashes=[12107,12155].map(i=>componentHash(rawParts(features[i])[0]));
  const restoreGroup=(source,parts,from,to,decision)=>{
   exclude(source,from,to,parts,decision);const coordinates=parts.map(part=>rawParts(features[source])[part]);
@@ -2207,16 +2213,28 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
     if(!start||from>=start)continue;
     const end=Math.min(to,start-1);
     loyaltyYears+=end-from+1;
-    const mare=hash===ncHashes[0],reviewedTo=mare?Math.min(end,1859):from-1;
+    const mare=hash===ncHashes[0],lifou=hash===ncHashes[2],reviewedTo=mare?Math.min(end,1859):lifou?end:from-1;
     if(from<=reviewedTo){
-     assert.ok(source===11576||source===11657);
-     exclude(source,from,reviewedTo,[part],mareDecision);
-     for(const area of mareReconstruction.areas)restorations.push({
-      source,part,from,to:reviewedTo,hash,outline:mareOutline,
-      geometry:{type:'MultiPolygon',coordinates:[area.geometry.coordinates]},
-      decision:{...mareDecision,entity:`mare-${area.id}`,name:`Maré — ${area.name}`,nameRu:`Маре — ${area.nameRu}`},
-     });
-     mareYears+=reviewedTo-from+1;
+     if(lifou){
+      assert.ok(lifouReconstruction.sourceRoutes.some(([i,p,a,b])=>i===source&&p===part&&a===from&&b===reviewedTo));
+      assert.equal(hash,componentHash(lifouReconstruction.sourcePolygon));
+      exclude(source,from,reviewedTo,[part],lifouDecision);
+      for(const area of lifouReconstruction.areas)restorations.push({
+       source,part,from,to:reviewedTo,hash,outline:lifouOutline,
+       geometry:{type:'MultiPolygon',coordinates:[area.geometry.coordinates]},
+       decision:{...lifouDecision,entity:`lifou-${area.id}`,name:`Lifou — ${area.name}`,nameRu:`Лифу — ${area.nameRu}`},
+      });
+      lifouYears+=reviewedTo-from+1;
+     }else{
+      assert.ok(source===11576||source===11657);
+      exclude(source,from,reviewedTo,[part],mareDecision);
+      for(const area of mareReconstruction.areas)restorations.push({
+       source,part,from,to:reviewedTo,hash,outline:mareOutline,
+       geometry:{type:'MultiPolygon',coordinates:[area.geometry.coordinates]},
+       decision:{...mareDecision,entity:`mare-${area.id}`,name:`Maré — ${area.name}`,nameRu:`Маре — ${area.nameRu}`},
+      });
+      mareYears+=reviewedTo-from+1;
+     }
     }
     if(reviewedTo<end)uncertain(source,part,reviewedTo+1,end,'Луайоте — местные вождества',loyalty.reason,loyalty.reasonRu,loyalty.sources);
     for(const target of frenchGroups){const g=features[target],a=Math.max(from,g.properties.FromYear),b=Math.min(end,g.properties.ToYear);if(a>b)continue;const remove=rawParts(g).flatMap((p,i)=>componentHash(p)===componentHash(parts[part])?[i]:[]);if(remove.length)exclude(target,a,b,remove,loyalty);}
@@ -2229,7 +2247,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
    for(const [a,b,decision] of [[from,Math.min(to,1923),kerguelenDecision],[Math.max(from,1924),Math.min(to,1954),{...kerguelenDecision,name:'Kerguelen (dependency of French Madagascar)',nameRu:'Кергелен (владение Франции, под управлением Мадагаскара)'}],[Math.max(from,1955),to,{...kerguelenDecision,name:'Kerguelen (French Southern and Antarctic Lands)',nameRu:'Кергелен (Французские Южные и Антарктические территории)'}]])if(a<=b){restoreGroup(source,kerguelenParts,a,b,decision);links(source,kerguelenParts,a,b,decision,1942);}
   }
  }
- assert.equal(indianYears,540);assert.equal(reunionYears,110);assert.equal(ncYears,294);assert.equal(kerguelenYears,63);assert.equal(loyaltyYears,17);assert.equal(mareYears,4);
+ assert.equal(indianYears,540);assert.equal(reunionYears,110);assert.equal(ncYears,294);assert.equal(kerguelenYears,63);assert.equal(loyaltyYears,17);assert.equal(mareYears,4);assert.equal(lifouYears,8);
  // All nine treaty-port concessions are misrepresented by oversized source
  // cells. They were municipal administrations on the Hai River, not broad
  // sovereign territories. Preserve original footprints as provenance; repair
