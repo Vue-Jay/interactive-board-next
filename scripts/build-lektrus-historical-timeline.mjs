@@ -219,6 +219,7 @@ export const territorialBatch=JSON.parse(fs.readFileSync(new URL('../docs/histor
 // Small test fixtures deliberately omit the source-indexed editorial reviews.
 const REVIEWED_SOURCE_MIN_FEATURES=Math.max(...territorialBatch.rows.map(r=>Math.max(r.source,r.other)));
 export const territorialResolutions=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-batch-989-resolutions.json',import.meta.url),'utf8'));
+export const davaoCoast=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-davao-coast.json',import.meta.url),'utf8'));
 export const independentIslands=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-independent-islands.json',import.meta.url),'utf8'));
 export const independentIslandGeometry=JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-independent-islands-geometry.json',import.meta.url),'utf8'));
 independentIslandGeometry.push(...JSON.parse(fs.readFileSync(new URL('../docs/historical-atlas-microstate-geometry.json',import.meta.url),'utf8')));
@@ -2342,7 +2343,19 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  // Spanish colonial claim and actual control must not be conflated here.
  const davao=d('The Maguindanao and Buayan power centres were based in the lower and upper Pulangi valley; the source polygon instead lies in Davao Gulf. Davao contained local datus, and Dutch accounts recorded several rulers in the 1620s; Cotabato ceded Davao in 1844 but acknowledged by 1847 that the local datus no longer obeyed the sultan. Spanish effective conquest began in 1848. The source cell cannot establish a boundary for any of these authorities.','Центры Магинданао и Буаяна располагались в нижнем и верхнем течении Пуланги; исходная ячейка лежит в заливе Давао. Нидерландские сведения 1620-х гг. называют нескольких местных правителей. Султан Котабато уступил Давао в 1844 г., но к 1847 г. признал неподчинение местных дату; фактическое испанское завоевание началось в 1848 г. Контур не позволяет установить границы ни одной из этих властей.',['https://cpdo.davaocity.gov.ph/wp-content/uploads/2016/10/Vol1CLUP2013-202220151215084007.pdf','https://ecommons.cornell.edu/bitstream/handle/1813/57550/082.pdf?sequence=1andisAllowed%3Dy','https://publishing.cdlib.org/ucpressebooks/public/book/muslim-rulers-and-rebels-everyday-politics-and-armed-separatism-in-the-southern-philippines.html','https://davaocity.gov.ph/wp-content/uploads/2018/09/Davao-History.pdf']);
  const davaoCell=rawParts(features[8613])[0];assert.equal(features[8613].properties.Name,'Sultanate of Maguindanao');assert.equal(componentHash(davaoCell),componentHash(rawParts(features[11490])[0]));
- uncertain(8613,0,1612,1847,'Давао — местные правители',davao.reason,davao.reasonRu,davao.sources);
+ assert.equal(componentHash(davaoCell),davaoCoast.sourcePartHash);
+ assert.equal(davaoCoast.datasetSha256,independentIslands.source.sha256);
+ uncertain(8613,0,1612,1838,'Давао — местные правители',davao.reason,davao.reasonRu,davao.sources);
+ const localDavao={
+  ...d('Bago and allied communities held the Davao area by 1839. Samal had local datus and its chiefly communities had tributary relationships. The proposed 1844 cession did not produce Spanish administration before the 1848 campaign. Only the relevant land in the imported cell is shown, using a generalized shoreline. The exact chiefly jurisdictions are undocumented.',
+   'К 1839 году район Давао находился под властью дату Баго и союзных общин. На Самале действовали местные дату и сохранялись отношения зависимости. Уступка 1844 года не установила испанское управление до кампании 1848 года. Показана суша в пределах исходной ячейки по генерализованному береговому контуру. Точные границы владений дату неизвестны.',
+   ['https://lissp2.davaocity.gov.ph/uploads/items/99371/Ordinance%20no.%20000430-18.pdf','https://davaocity.gov.ph/wp-content/uploads/2018/09/Davao-History.pdf','https://samalcity.gov.ph/our-city/brief-history',davao.sources[0],davao.sources[1],independentIslands.source.url]),
+  entity:'davao-gulf-local-authority',
+  name:'Davao Gulf (local chiefly authority)',
+  nameRu:'Залив Давао (местные общины под властью дату)',
+ };
+ exclude(8613,1839,1847,[0],localDavao);
+ restorations.push({source:8613,part:0,from:1839,to:1847,hash:davaoCoast.sourcePartHash,decision:localDavao,geometry:davaoCoast.geometry,outline:{type:'MultiPolygon',coordinates:[davaoCell]}});
  let spanishDavaoYears=0;
  for(const [target,f] of features.entries())if(['Spanish Empire','(Spanish Empire)'].includes(f.properties.Name)&&f.properties.ToYear>=1612&&f.properties.FromYear<=1847){
   const from=Math.max(1612,f.properties.FromYear),to=Math.min(1847,f.properties.ToYear);
@@ -2554,6 +2567,12 @@ export function normalizeHistoricalSource(source) {
    const identitySource=d.identitySource===undefined?undefined:source.features[d.identitySource].properties;
    if(identitySource)assert.equal(identitySource.Name,d.identitySourceName??label.name);
    const restored={...origin,id:identity('restoration',r.source,r.hash,r.from,r.to,d.entity),entityId:identitySource?identity('source-polity',identitySource.Name,identitySource.Wikidata??''):identity(d.entityNamespace??'reviewed-territory',d.entity),name:label.name,nameRu:label.nameRu,role:'polity',nameStatus:'reviewed',geometryStatus:'candidate',geometryId,sourceGeometryId,geometryRepair:'reviewed-source-components',geometryParts:(r.parts??[r.part]).map(part=>({index:r.source,part})),from:r.from,to:r.to,editorialRestoration:true,components:[],memberOf:d.memberOf??[],sourceComponents:origin.sourceComponents??origin.components,sourceMemberOf:origin.sourceMemberOf??origin.memberOf,review:{reason:d.reason,reasonRu:d.reasonRu,sources:d.sources}};
+   if(r.outline){
+    const outlineGeometryId=sha256(JSON.stringify(r.outline));
+    geometries.set(outlineGeometryId,r.outline);
+    restored.geometryRepair='reviewed-map-partition';
+    restored.mapPartition={kind:'regional-reconstruction',area:0,outlineGeometryId,evidence:d.sources[0]};
+   }
    // A moved component has its own reviewed source geometry. Do not inherit
    // subtraction or date-witness metadata from the residual parent polygon.
    delete restored.territorialIssues;delete restored.territorialAttributions;delete restored.geometrySubtractions;delete restored.geometryTemporalWitnesses;

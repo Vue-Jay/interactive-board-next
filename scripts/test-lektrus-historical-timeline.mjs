@@ -13,7 +13,7 @@ import {createHistoricalTimelineLoader} from '../src/lektrusHistoricalTimelineLo
 import {referenceAdmissionWarnings} from './audit-lektrus-atlas-annual.mjs';
 import {buildChangeRegistry,componentHash,exactComponentConflicts,sourceComponentEvidence} from './audit-lektrus-historical-changes.mjs';
 import {historicalGapLocators} from '../src/lektrusHistoricalGapLocators.ts';
-import {componentHash as sourceComponentHash,documentedCores,buildDocumentedCore,ceylonFortCores,saintMartinSpanish,tobagoDutch,ceylonCoastalRoutes,ceylonEarlyRoutes,ceylonWarRoutes,capeTerritoryRoutes,capeTerritories,songAnnexations} from './build-lektrus-historical-timeline.mjs';
+import {componentHash as sourceComponentHash,documentedCores,buildDocumentedCore,ceylonFortCores,saintMartinSpanish,tobagoDutch,ceylonCoastalRoutes,ceylonEarlyRoutes,ceylonWarRoutes,capeTerritoryRoutes,capeTerritories,songAnnexations,davaoCoast} from './build-lektrus-historical-timeline.mjs';
 import {dutchCaribbeanPolygons} from './build-lektrus-historical-timeline.mjs';
 
 const square = (x=0,y=0)=>({type:'Polygon',coordinates:[[[x,y],[x+1,y],[x+1,y+1],[x,y+1],[x,y]]]});
@@ -474,6 +474,7 @@ assert.ok(historicalCenterSources(orangeReturn).length>=2);
 const eventById=new Map([
  ['maguindanao-spanish-treaty-1837',[1837,1837]],
  ['davao-mandaya-treaties-1838',[1838,1838]],
+ ['davao-bago-local-authority-1839',[1839,1847]],
  ['davao-cession-disputed-1844',[1844,1844]],
  ['davao-oyanguren-capture-1848',[1848,1848]],
  ['saigon-french-occupation-1859',[1859,1861]],
@@ -702,10 +703,16 @@ console.log('Annual timeline fixtures: dates, identity, geometry deduplication, 
 // Independently compare every requested calendar year with the original
 // source records, not just the builder's own normalized representation.
 const [outDir,sourceFile]=process.argv.slice(2);
+let davaoLandMask;
 if(process.env.LEKTRUS_GAP_LOCATOR_SOURCE_FILE){
  const bytes=fs.readFileSync(process.env.LEKTRUS_GAP_LOCATOR_SOURCE_FILE);
  assert.equal(sha256(bytes),'239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255');
  const features=JSON.parse(bytes).features;
+ const philippines=features.find(f=>f.properties.ADMIN==='Philippines');
+ assert.equal(sha256(bytes),davaoCoast.datasetSha256);
+ davaoLandMask=davaoCoast.regions.map(({part,hash})=>{
+   const polygon=philippines.geometry.coordinates[part];assert.equal(sourceComponentHash(polygon),hash);return polygon;
+ });
  for(const l of Object.values(historicalGapLocators)){
   const f=features.filter(f=>f.properties.ADM0_A3===l.iso);assert.equal(f.length,1);
   assert.deepEqual([l.lon,l.lat],[f[0].properties.LABEL_X,f[0].properties.LABEL_Y]);
@@ -719,6 +726,8 @@ if(outDir&&sourceFile){
   const manifest=validateHistoricalManifest(JSON.parse(fs.readFileSync(path.join(outDir,'manifest.json'))));
   assert.equal(manifest.source.sha256,sha256(raw));
   const original=input.features.map((f,index)=>({f,index}));
+  const davaoOutline=input.features[8613].geometry.coordinates;
+  if(davaoLandMask)assert.deepEqual(davaoCoast.geometry.coordinates,polygonClipping.intersection(davaoOutline,davaoLandMask));
   const elbaPolygon=input.features[10965].geometry.coordinates[1];
   const elbaUnionHash=componentHash(polygonClipping.union(elbaPolygon)[0]);
   const reviewedBatch=deriveTerritorialBatch(input.features);
@@ -818,6 +827,12 @@ if(outDir&&sourceFile){
         else if(r.mapPartition?.kind==='documented-island'){
           const d=[saintMartinSpanish,tobagoDutch].find(d=>d.periods.some(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to));assert.ok(d);const [index,part]=d.periods.find(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to);assert.deepEqual(r.geometryParts,[{index,part}]);
           const raw=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[raw[part]]});assert.deepEqual(repaired,{type:'MultiPolygon',coordinates:d.coastline});
+        }
+        else if(r.mapPartition?.kind==='regional-reconstruction'){
+          assert.equal(r.sourceIndex,8613);
+          assert.deepEqual(r.geometryParts,[{index:8613,part:0}]);
+          assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[davaoOutline]});
+          assert.deepEqual(repaired,davaoCoast.geometry);
         }
         else if(r.mapPartition){assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[elba1797Partition.outline]});assert.deepEqual(repaired,buildElbaPartition()[r.mapPartition.area]);assert.deepEqual(r.geometryParts,[{index:elba1797Partition.source,part:elba1797Partition.part}]);}
         else if(['reviewed-source-components','reviewed-union-source-components','reviewed-difference-source-components'].includes(r.geometryRepair)){
@@ -1223,10 +1238,23 @@ if(outDir&&sourceFile){
       }
       if(year===1640)assert.ok(hasPart(activeRecords.get(8866),8866,11));
       if(year>=1612&&year<=1847){
-        const cell=input.features[8613].geometry.coordinates,b=bounds(cell),issue=state.territorialIssues.find(i=>i.group==='Давао — местные правители');assert.ok(issue&&issue.sourceIndex===8613&&issue.part===0&&issue.sources.length>=4);assert.equal(activeRecords.get(8613).geometryStatus,'rejected');
+        const cell=davaoOutline,b=bounds(cell),issue=state.territorialIssues.find(i=>i.group==='Давао — местные правители');
+        assert.equal(activeRecords.get(8613).geometryStatus,'rejected');
+        const local=state.drawable.filter(({record})=>record.mapPartition?.kind==='regional-reconstruction'&&record.sourceIndex===8613);
+        if(year<=1838){
+          assert.ok(issue&&issue.sourceIndex===8613&&issue.part===0&&issue.sources.length>=4);
+          assert.equal(local.length,0);
+          expectedCenters.push('cotabato-late','buayan-late');if(year>=1620)expectedCenters.push('davao-local');
+        }else{
+          assert.equal(issue,undefined);
+          assert.equal(local.length,1);
+          assert.ok(capitalInsideCountry([125.60913,7.07170],local[0].geometry),'Davao mainland land');
+          assert.ok(capitalInsideCountry([125.716,7.075],local[0].geometry),'Samal land');
+          assert.ok(!capitalInsideCountry([125.66,7.01],local[0].geometry),'Davao Gulf water must not be painted');
+          assert.deepEqual(local[0].record.memberOf,[]);
+        }
         const spanish=[...state.drawable,...state.overlays].filter(({record})=>!record.editorialRestoration&&!record.datedGeography&&['Spanish Empire','(Spanish Empire)'].includes(record.sourceName));assert.equal(spanish.length,2,`Spanish Davao source layers ${year}`);
         for(const {record} of spanish){assert.ok(record.geometrySubtractions?.some(p=>p.index===8613&&p.part===0));let overlap=0;for(const [a,p] of parts(record.geometryId))if(a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1])overlap+=area(intersect(p,cell));assert.ok(overlap<1e-10,`Spanish Davao overlap ${year}/${record.sourceIndex}`);}
-        expectedCenters.push('cotabato-late','buayan-late');if(year>=1620)expectedCenters.push(year<1844?'davao-local':'davao-cession');
       }
       if(year>=1848&&year<=1852){
         const source=year===1848?8613:11490,cell=input.features[source].geometry.coordinates;
@@ -1449,16 +1477,16 @@ if(outDir&&sourceFile){
   }
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,541);assert.equal(batchPending,155);
-  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2270);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
+  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2279);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
-  assert.equal(unresolvedSourceYears,758);assert.equal(unresolvedRegionYears,679);
+  assert.equal(unresolvedSourceYears,749);assert.equal(unresolvedRegionYears,670);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
   assert.equal(exactConflictPendingReviews.length,8);
   assert.equal(unresolvedExactComponentYears,94);assert.equal(unresolvedExactSourceYears,188);
   const provisionalComponentYears=provisionalExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0);
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
-  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':17,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':236});
+  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':17,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':227});
   assert.equal(Object.values(exactOpenByGroup).reduce((sum,v)=>sum+v.componentYears,0),unresolvedExactComponentYears);
   assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1});
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);
