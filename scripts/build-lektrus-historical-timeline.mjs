@@ -2317,10 +2317,24 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  // The 1859 conquest of Saigon must not be confused with the later cession
  // of Cochinchina; this source has already painted most of the Mekong delta.
  const saigon=d('The French campaign began in 1858 and seized Saigon in 1859. The treaty of 5 June 1862 ceded the three eastern provinces and Poulo Condor; the three western provinces were annexed in June 1867, recognized by treaty in 1874. The identical source extent for 1859–1867 cannot substantiate French control of all these mainland areas before 1867.','Французская кампания началась в 1858 г., Сайгон был захвачен в 1859 г. По договору от 5 июня 1862 г. переданы три восточные провинции и Пуло-Кондор; три западные провинции аннексированы в июне 1867 г., уступка признана договором 1874 г. Одинаковый исходный контур 1859–1867 гг. не подтверждает контроль Франции над всей областью до 1867 г.',['https://mjp.univ-perp.fr/constit/vn1862.htm','https://archives-nationales-outre-mer.culture.gouv.fr/faire-une-recherche/indochine','https://www.musee-armee.fr/ExpoIndochine/pdf/MA_ExpoIndochine_Livretvisite.pdf']);
- for(const part of [9,10])uncertain(11657,part,1859,1859,'Кохинхина — кампания 1859 года',saigon.reason,saigon.reasonRu,saigon.sources);
+ const cochinchinaSovereignty={...d(
+  'Before the 5 June 1862 treaty, the six provinces of Lower Cochinchina remained under Nguyễn sovereignty. French occupation of Saigon and other towns and challenges to Nguyễn control in the west are distinct from a cession. The same-year generalized source footprint bounds this attribution; it does not map the front or the surveyed frontier.',
+  'До договора 5 июня 1862 г. шесть провинций Нижней Кохинхины юридически оставались за двором Нгуен. Захват французами Сайгона и других городов, а также оспаривание власти Нгуен на западе не означали уступки территории. Использован генерализованный контур исходника за тот же год; он не задаёт фронт или точную межгосударственную границу.',
+  [saigon.sources[0],'https://www.dur.ac.uk/media/durham-university/research-/research-centres/ibru-centre-for-borders-research/maps-and-databases/publications-database/Boundary--Territory-Briefings-%28Vol.-2-no.-6%29.pdf','https://www2.gwu.edu/~sigur/assets/docs/publications/journals/McHale_2013_Ethnic%20Violence.pdf']),
+  group:'Кохинхина — региональный суверенитет',allowSourceOverlap:true};
+ const nguyen=11654;
+ assert.equal(features[nguyen].properties.Name,'Nguyễn dynasty');
+ assert.equal(features[nguyen].properties.Wikidata,'Q6500483');
+ assert.equal(features[nguyen].properties.FromYear,1859);
+ for(const [source,from,to] of [[11657,1859,1859],[11671,1860,1861]]){
+  exclude(source,from,to,[9],cochinchinaSovereignty);
+  addParts(source,nguyen,from,to,[9],cochinchinaSovereignty);
+ }
+ // The isolated highland cell and the 1862–66 division remain unresolved.
+ uncertain(11657,10,1859,1859,'Кохинхина — кампания 1859 года',saigon.reason,saigon.reasonRu,saigon.sources);
  for(const part of [9,10]){
   const hash=componentHash(rawParts(features[11657])[part]);assert.equal(componentHash(rawParts(features[11671])[part]),hash);
-  uncertain(11671,part,1860,1866,'Кохинхина — поэтапная уступка',saigon.reason,saigon.reasonRu,saigon.sources);
+  uncertain(11671,part,part===9?1862:1860,1866,'Кохинхина — поэтапная уступка',saigon.reason,saigon.reasonRu,saigon.sources);
   for(const target of frenchGroups){const g=features[target],a=Math.max(1859,g.properties.FromYear),b=Math.min(1866,g.properties.ToYear);if(a>b)continue;const remove=rawParts(g).flatMap((p,i)=>componentHash(p)===hash?[i]:[]);if(remove.length)exclude(target,a,b,remove,saigon);}
  }
  // A small Davao Gulf cell is the only raw representation of the Sultanate
@@ -2485,7 +2499,7 @@ export function normalizeHistoricalSource(source) {
           if(i===0)continue;
           const t=matchingTransfers[i-(coordinates.length-matchingTransfers.length)],previous=polygonClipping.union(...coordinates.slice(0,i)),overlap=polygonClipping.intersection(previous,coordinates[i]);
           if(t.decision.allowSourceOverlap){
-            assert.ok(['Давао','Сун — объединение','Индия — британская оккупация','Индия — передача поселений','Тяньцзинь — фон'].includes(t.decision.group));assert.ok(polygonClipping.difference(coordinates[i],previous).length,`Transfer must retain part outside previous geometry ${sourceIndex}`);if(t.decision.group==='Давао')assert.ok(overlap.length);
+            assert.ok(['Давао','Сун — объединение','Индия — британская оккупация','Индия — передача поселений','Тяньцзинь — фон','Кохинхина — региональный суверенитет'].includes(t.decision.group));assert.ok(polygonClipping.difference(coordinates[i],previous).length,`Transfer must retain part outside previous geometry ${sourceIndex}`);if(t.decision.group==='Давао')assert.ok(overlap.length);
           }else assert.equal(overlap.length,0,`Overlapping transfer ${sourceIndex}`);
         }
         const subtractions=matchingSubtractions.map(t=>({index:t.source,part:t.part}));
