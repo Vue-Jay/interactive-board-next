@@ -529,11 +529,11 @@ const TANZANIA_UN='https://www.un.org/en/about-us/member-states/tanzania';
 // receive explicit corrections in historicalTitleCorrections.
 export function tianjinReviewedSourceOwner(year){
  if(year<=1911)return 'Qing Dynasty'; // 1900–02: Qing sovereign background under international provisional city administration
- if(year>=1912&&year<=1915||year>=1930&&year<=1936||year===1946)return 'Republic of China';
+ if(year>=1912&&year<=1915||year>=1930&&year<=1937||year>=1945&&year<=1946)return 'Republic of China';
  if(year===1916)return 'Empire of China'; // ROC restored March 22
  if(year>=1917&&year<=1929)return 'Kuomintang'; // 1917–27 is Beiyang-era ROC, NOT KMT rule of Tianjin
  if(year>=1938&&year<=1944)return 'Empire of Japan';
- return null; // 1937 and 1945 are year-level transitions; 1900–02 retain only competing cell uncertainties
+ return null;
 }
 
 export const historicalTitleCorrections=[
@@ -2245,25 +2245,59 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  assert.deepEqual(Object.fromEntries([...tianjinNames].map(n=>[n,tianjinCells.filter(c=>c.name===n).reduce((sum,c)=>sum+c.to-c.from+1,0)])),{'French Indochina':86,'British Colonial Empire':86,'United States of America':12,'German Empire':19,'Empire of Japan':78,'Russian Empire':34,'Kingdom of Belgium':36,'Kingdom of Italy':42,'Austria-Hungary':12});
  for(const c of tianjinCells)exclude(c.source,c.from,c.to,[c.part],tianjin);
  for(const [target,f] of features.entries())if(f.properties.Components&&f.properties.FromYear>=1860&&f.properties.ToYear<=1946){const parts=rawParts(f).flatMap((p,i)=>tianjinHashes.has(componentHash(p))?[i]:[]);if(parts.length)exclude(target,f.properties.FromYear,f.properties.ToYear,parts,tianjin);}
- // 1916: Hongxian abolished 22 March; 1917–27: Beiyang ROC authority,
-// not the KMT party; 1936: Chinese municipal government before Japan took
-// Tianjin in July 1937. These are corrections of the surrounding background,
-// NOT polygons purporting to trace any foreign municipal concession.
- const tianjinOwner=tianjinReviewedSourceOwner;
+ // The dated sources distinguish occupation and municipal power from the
+ // regional sovereign background. The raw 1945 ROC row has no Tianjin part;
+ // transfer only former concession cells corroborated by the restored
+ // regional row of 1946, and remove the same areas from the stale occupation.
+ const transitionalTianjin=new Map([
+  [1937,d(
+   'Tianjin fell to Japanese troops on 30 July 1937. The regional fill represents Chinese sovereignty; the city marker records the change of military control within the year.',
+   'Японские войска заняли Тяньцзинь 30 июля 1937 г. Подложка показывает китайский суверенитет; смена военного контроля в течение года указана в карточке города.',
+   ['https://history.state.gov/historicaldocuments/frus1937v03/ch1subch3','https://ihl-databases.icrc.org/en/ihl-treaties/hague-conv-iv-1907/regulations-art-42'])],
+  [1945,d(
+   'Japanese forces formally surrendered at Tianjin on 6 October 1945. Chinese officials had returned by late October. The reviewed cells show the post-surrender regional attribution within the imported footprints; they do not establish exact military or municipal limits.',
+   'Японские войска капитулировали в Тяньцзине 6 октября 1945 г. К концу октября в городе уже работали чиновники Китайской Республики. Исправление отражает послевоенную принадлежность в пределах исходных ячеек. Линии военного контроля и городские границы по ним не определяются.',
+   ['https://history.state.gov/historicaldocuments/frus1945v07/d447','https://history.state.gov/historicaldocuments/frus1945v07/d1028','https://history.state.gov/historicaldocuments/frus1945v07/d99','https://treaties.un.org/doc/Publication/UNTS/Volume%2049/v49.pdf'])]
+ ]);
+ const postSurrenderTarget=12968,postSurrenderWitness=12979,staleOccupation=12956;
+ const yearEndLocalCells1945=new Map([['12888/54',[[staleOccupation,33]]],['12910/13',[]],['12952/0',[]]]);
+ for(const index of [postSurrenderTarget,postSurrenderWitness]){
+  assert.equal(features[index].properties.Wikidata,'Q148');
+  assert.equal(features[index].properties.Name,'Republic of China');
+ }
+ assert.equal(features[postSurrenderTarget].properties.FromYear,1945);
+ assert.equal(features[postSurrenderWitness].properties.FromYear,1946);
+ assert.equal(features[staleOccupation].properties.Name,'Empire of Japan');
+ const italianLeaseWitness=tianjinCells.filter(c=>c.from<=1946&&c.to>=1946&&c.name==='Kingdom of Italy');
+ assert.deepEqual(italianLeaseWitness.map(c=>[c.source,c.part]),[[13015,0]]);
+ const restoredRegionalWitness=rawParts(features[postSurrenderWitness]).concat(italianLeaseWitness.map(c=>c.p));
  const openRanges=new Map(),transferRanges=new Map();let tianjinResolved=0,tianjinPending=0;
  for(let year=1860;year<=1946;year++){
-  const local=tianjinLocal.filter(c=>c.from<=year&&year<=c.to),cells=local.filter(c=>c.cell),owner=tianjinOwner(year),base=local.filter(c=>!c.cell&&c.name===owner);
-  const targets=new Set(base.map(c=>c.source));if(owner)assert.equal(targets.size,1,`Tianjin regional owner ${year}`);
-  // Protect against attributing the city to any identically named later row.
-  if(year>=1900&&year<=1902||year===1916||year>=1917&&year<=1927||year===1936){
+  const local=tianjinLocal.filter(c=>c.from<=year&&year<=c.to),cells=local.filter(c=>c.cell),owner=tianjinReviewedSourceOwner(year),base=local.filter(c=>!c.cell&&c.name===owner);
+  const targets=new Set(base.map(c=>c.source));
+  if(owner)assert.equal(targets.size,year===1945?0:1,`Tianjin regional owner ${year}`);
+  // Protect against attributing the city to an identically named later row.
+  if(year>=1900&&year<=1902||year===1916||year>=1917&&year<=1927||year>=1936&&year<=1937){
    const expected=year<=1902?'Q8733':year===1916?'Q175379':year<=1927?'Q31113':'Q148';
    assert.equal(features[base[0].source].properties.Wikidata,expected,
     `Incorrect dated Chinese source identity in Tianjin ${year}`);
   }
-  const target=base[0]?.source;let covered=base.map(c=>c.p);
+  const target=year===1945?postSurrenderTarget:base[0]?.source;
+  let covered=base.map(c=>c.p);
+  const transition=transitionalTianjin.get(year);
+  const decision=transition?{...tianjinTransfer,...transition,sources:[...transition.sources,...tianjinTransfer.sources]}:tianjinTransfer;
   for(const c of cells){
-   const competition=local.some(o=>!o.cell&&o.name!==owner&&intersectsBox(c.b,o.b)&&polygonClipping.intersection(c.p,o.p).length);
-   if(!owner||competition){
+   const reviewed1945=year===1945?yearEndLocalCells1945.get(`${c.source}/${c.part}`):undefined;
+   const competitors=local.filter(o=>!o.cell&&o.name!==owner&&intersectsBox(c.b,o.b)&&polygonClipping.intersection(c.p,o.p).length);
+   if(reviewed1945){
+    assert.deepEqual(competitors.map(o=>[o.source,o.part]),reviewed1945);
+    // Italy's unexpired lease was not sovereign territory. The 1946 source
+    // cuts out part of it too, already restored by the ordinary 1946 rule.
+    const witness=c.name==='Kingdom of Italy'?restoredRegionalWitness:rawParts(features[postSurrenderWitness]);
+    assert.equal(polygonClipping.difference(c.p,...witness).length,0);
+    if(competitors.length)subtractions.push({target:staleOccupation,source:c.source,part:c.part,from:year,to:year,decision});
+   }
+   if(!owner||!reviewed1945&&(competitors.length||year===1945)){
     tianjinPending++;const key=`${c.source}/${c.part}`,range=openRanges.get(key);
     if(range&&range.to===year-1)range.to=year;
     else{const issue={source:c.source,part:c.part,from:year,to:year,hash:componentHash(c.p),group:'Тяньцзинь — концессия',reason:`${tianjin.reasonRu} В этой редакции принадлежность исходной ячейки требует проверки переходного периода, конкурирующего контура или региональной власти.`,counterpartName:'Китай / иностранные концессии',evidence:tianjin.sources[0],sources:tianjin.sources,geometry:{type:'Polygon',coordinates:c.p}};openRanges.set(key,issue);pending.push(issue);}
@@ -2273,14 +2307,13 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
    if(!polygonClipping.difference(c.p,...covered).length)continue;
    const key=`${c.source}/${c.part}/${target}`,range=transferRanges.get(key);
    if(range&&range.to===year-1)range.to=year;
-   else{const entry={source:c.source,part:c.part,target,from:year,to:year,decision:tianjinTransfer};transferRanges.set(key,entry);transfers.push(entry);}
+   else{const entry={source:c.source,part:c.part,target,from:year,to:year,decision};transferRanges.set(key,entry);transfers.push(entry);}
    covered=polygonClipping.union(...covered,c.p);
   }
  }
  // Reviewed source components: 1900–02 (3×6), 1916 (9), 1917–27 (11×5), 1936 (4);\n // plus 38 Japanese southern source-years 1900–37, and 5 previously competing\n // German source cells 1900–04 after the false southern Japanese overlap is excluded.
- // 128 original false-foreign political component-years are now assigned
- // to the documented surrounding Chinese state row rather than left unresolved.
- assert.equal(tianjinResolved,397);assert.equal(tianjinPending,8);
+ // The five 1937 and three 1945 cells now have a scoped regional attribution.
+ assert.equal(tianjinResolved,405);assert.equal(tianjinPending,0);
  // The 1859 conquest of Saigon must not be confused with the later cession
  // of Cochinchina; this source has already painted most of the Mekong delta.
  const saigon=d('The French campaign began in 1858 and seized Saigon in 1859. The treaty of 5 June 1862 ceded the three eastern provinces and Poulo Condor; the three western provinces were annexed in June 1867, recognized by treaty in 1874. The identical source extent for 1859–1867 cannot substantiate French control of all these mainland areas before 1867.','Французская кампания началась в 1858 г., Сайгон был захвачен в 1859 г. По договору от 5 июня 1862 г. переданы три восточные провинции и Пуло-Кондор; три западные провинции аннексированы в июне 1867 г., уступка признана договором 1874 г. Одинаковый исходный контур 1859–1867 гг. не подтверждает контроль Франции над всей областью до 1867 г.',['https://mjp.univ-perp.fr/constit/vn1862.htm','https://archives-nationales-outre-mer.culture.gouv.fr/faire-une-recherche/indochine','https://www.musee-armee.fr/ExpoIndochine/pdf/MA_ExpoIndochine_Livretvisite.pdf']);

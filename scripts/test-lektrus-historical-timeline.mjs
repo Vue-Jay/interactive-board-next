@@ -381,7 +381,7 @@ for(const rule of historicalTitleCorrections){
 // New Tianjin background owners have exact chronological and source-identity gates.
 for(const [year,source] of [[1900,'Qing Dynasty'],[1901,'Qing Dynasty'],[1902,'Qing Dynasty'],[1916,'Empire of China'],[1917,'Kuomintang'],
  [1923,'Kuomintang'],[1927,'Kuomintang'],[1928,'Kuomintang'],
- [1936,'Republic of China'],[1937,null],[1945,null],
+ [1936,'Republic of China'],[1937,'Republic of China'],[1945,'Republic of China'],
  [1901,'Qing Dynasty'],[1946,'Republic of China']]){
  assert.equal(tianjinReviewedSourceOwner(year),source,'Tianjin background '+year);
 }
@@ -984,10 +984,8 @@ if(outDir&&sourceFile){
          const coastal=tianjinCells.filter(c=>c.from<=year&&year<=c.to&&
           input.features[c.index].properties.Name==='Empire of Japan'&&bounds(c.p)[1]<39);
          assert.equal(coastal.length,1,'Expected one nons sovereign coastal Japanese source cell per year '+year);
-         if(year<=1936)assert.ok(!unresolved.some(i=>i.sourceIndex===coastal[0].index&&i.part===coastal[0].part),
-          'Japanese garrison corridor falsely left as country territory '+year);
-         else assert.ok(unresolved.some(i=>i.sourceIndex===coastal[0].index&&i.part===coastal[0].part),
-          '1937 Japanese campaign change must remain unresolved');
+         assert.ok(!unresolved.some(i=>i.sourceIndex===coastal[0].index&&i.part===coastal[0].part),
+          'Japanese garrison corridor must remain part of Chinese sovereign background '+year);
         }
         if(year>=1900&&year<=1904){
          const german=tianjinCells.filter(c=>c.from<=year&&year<=c.to&&
@@ -1010,6 +1008,18 @@ if(outDir&&sourceFile){
           if(issue){tianjinOpen++;assert.equal(issue.hash,c.hash);assert.ok(issue.sources.length>=3);}
           else{tianjinClosed++;assert.ok(owner);const regional=state.drawable.filter(({record})=>record.sourceName===owner);assert.ok(regional.length);const b=bounds(c.p),local=regional.flatMap(({record})=>parts(record.geometryId).filter(([a])=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1]).map(([,p])=>p));assert.ok(local.length);assert.equal(polygonClipping.difference(c.p,...local).length,0,`Uncovered Tianjin ${c.index}/${year}`);}
           const b=bounds(c.p);for(const {record} of [...state.drawable,...state.overlays])if(tianjinSourceNames.has(record.sourceName)||record.role==='composite')if(record.sourceName!==owner)assert.ok(!parts(record.geometryId).some(([a,p])=>a.every((v,i)=>v===b[i])&&componentHash(p)===c.hash),`False concession in ${record.sourceIndex}/${year}`);
+        }
+        if(year===1937)assert.equal(unresolved.length,0);
+        if(year===1945){
+         assert.equal(unresolved.length,0);
+         const roc=activeRecords.get(12968),occupation=activeRecords.get(12956);
+         assert.equal(roc.sourceWikidata,'Q148');
+         assert.ok(capitalInsideCountry([117.2,39.13],pack.geometries[roc.geometryId]));
+         for(const c of cells){
+          assert.ok(hasPart(roc,c.index,c.part));
+          assert.equal(polygonClipping.intersection(c.p,pack.geometries[occupation.geometryId].coordinates).length,0);
+         }
+         assert.ok(occupation.geometrySubtractions.some(p=>p.index===12888&&p.part===54));
         }
         assert.ok(unresolved.every(i=>cells.some(c=>c.index===i.sourceIndex&&c.part===i.part)));
       }
@@ -1423,15 +1433,15 @@ if(outDir&&sourceFile){
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,541);assert.equal(batchPending,155);
   assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2270);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
-  assert.equal(tianjinClosed,397);assert.equal(tianjinOpen,8);
-  assert.equal(unresolvedSourceYears,769);assert.equal(unresolvedRegionYears,690);
+  assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
+  assert.equal(unresolvedSourceYears,761);assert.equal(unresolvedRegionYears,682);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
   assert.equal(exactConflictPendingReviews.length,8);
   assert.equal(unresolvedExactComponentYears,94);assert.equal(unresolvedExactSourceYears,188);
   const provisionalComponentYears=provisionalExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0);
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
-  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Тяньцзинь — концессия':8,'Кохинхина — кампания 1859 года':2,'Луайоте — местные вождества':17,'Кохинхина — поэтапная уступка':14,'Давао — местные правители':236});
+  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':2,'Луайоте — местные вождества':17,'Кохинхина — поэтапная уступка':14,'Давао — местные правители':236});
   assert.equal(Object.values(exactOpenByGroup).reduce((sum,v)=>sum+v.componentYears,0),unresolvedExactComponentYears);
   assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1});
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);
