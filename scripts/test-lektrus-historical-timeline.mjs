@@ -1324,10 +1324,16 @@ if(outDir&&sourceFile){
           assert.equal(local[0].record.name,year<=1799?'Davao Gulf (local communities; Maguindanao influence)':year<=1838?'Davao Gulf (local chiefly communities)':'Davao Gulf (local chiefly authority)');
           if(year<=1799)assert.ok(local[0].record.review.sources.includes('https://sejarah-nusantara.anri.go.id/hartakarun/item/16/'));
           if(year>=1800&&year<=1838)assert.ok(local[0].record.review.sources.includes('https://www.friendlyborders.org/news/the-sama-indigenous-group/'));
+          // Historical year state contains both Polygon and MultiPolygon
+          // geometries. The bounds and robust clipping helpers take polygons.
           for(const entry of state.drawable)if(entry!==local[0]){
-            const q=entry.geometry.coordinates;
-            if(q.some(p=>{const a=bounds(p);return a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];}))
-              assert.ok(area(polygonClipping.intersection(local[0].geometry.coordinates,q))<1e-10,`Davao regional overlap ${year}/${entry.record.sourceIndex}`);
+            const polygons=entry.geometry.type==='Polygon'?[entry.geometry.coordinates]:entry.geometry.coordinates;
+            for(const p of polygons){
+              const a=bounds(p);
+              if(a[0]>=b[2]||a[2]<=b[0]||a[1]>=b[3]||a[3]<=b[1])continue;
+              const overlap=local[0].geometry.coordinates.reduce((sum,land)=>sum+area(intersect(land,p)),0);
+              assert.ok(overlap<1e-10,`Davao regional overlap ${year}/${entry.record.sourceIndex}: ${overlap}`);
+            }
           }
         }
         const spanish=[...state.drawable,...state.overlays].filter(({record})=>!record.editorialRestoration&&!record.datedGeography&&['Spanish Empire','(Spanish Empire)'].includes(record.sourceName));assert.equal(spanish.length,2,`Spanish Davao source layers ${year}`);
