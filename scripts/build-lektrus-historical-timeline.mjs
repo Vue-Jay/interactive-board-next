@@ -2575,6 +2575,50 @@ function restoreDutchCaribbeanPolygons(features) {
  }));
 }
 
+// Regional teaching layer for historically mixed areas. Preserve separately
+// documented strongholds; never assign the residual to a single belligerent.
+export const schoolMixedGroups=['Corsica','Малакка','Цейлон — война VOC'];
+export function schoolMixedGeometry(polygon,year,group){
+ const cores=documentedCores.filter(c=>group==='Corsica'?c.id==='cap-corse':group==='Малакка'?c.id==='malacca-fort':c.id.startsWith('ceylon-'));
+ const masks=cores.filter(c=>c.periods.some(p=>p.from<=year&&year<=p.to)).map(c=>c.mask);
+ return {type:'MultiPolygon',coordinates:masks.length?polygonClipping.difference(polygon,...masks):[polygon]};
+}
+function restoreSchoolMixedRegions(batch,features){
+ const seen=new Set();let count=0;
+ for(const issue of batch.pending){
+  if(!schoolMixedGroups.includes(issue.group))continue;
+  const {group,source,part,hash}=issue,polygon=rawParts(features[source])[part];
+  assert.equal(componentHash(polygon),hash);
+  for(let year=issue.from;year<=issue.to;year++){
+   const key=group+':'+hash+':'+year;if(seen.has(key))continue;seen.add(key);count++;
+   let name,nameRu,reason,reasonRu,sources;
+   if(group==='Corsica'){
+    name=year<1764?'Corsica (Paoli republic and Genoese strongholds)':'Corsica (Paoli republic and coastal garrisons)';
+    nameRu=year<1764?'Корсика (республика Паоли и генуэзские гарнизоны)':'Корсика (республика Паоли и прибрежные гарнизоны)';
+    reason='Paoli controlled most of Corsica; Genoese fortified coastal towns remained, with French garrisons in several towns from 1764. The generalized region is not a claim of uniform rule. Internal borders are not shown; the separately documented Cap Corse core is excluded from this region.';
+    reasonRu='Республика Паоли контролировала большую часть Корсики; сохранялись генуэзские укреплённые города, с 1764 г. в ряде городов находились французские гарнизоны. Обобщённая область не означает единой власти. Внутренние границы не показаны; отдельно подтверждённый участок Кап-Корса исключён.';
+    sources=[...territorialResolutions.pendingIslandReviews.Corsica.sources,...corsicaCore.sources];
+   }else if(group==='Малакка'){
+    name='Malacca region (VOC and neighbouring local authorities)';nameRu='Район Малакки (VOC и соседние местные владения)';
+    reason='VOC captured Malacca in 1641 with Johor support; local jurisdictions and dependencies persisted. The region is not a Dutch sovereign frontier. Internal borders are not shown; the separately documented fortified core is excluded.';
+    reasonRu='VOC захватила Малакку в 1641 г. при поддержке Джохора; сохранялись соседние местные владения и зависимости. Область не является границей нидерландского суверенитета. Внутренние границы не показаны; отдельно подтверждённый участок крепости исключён.';
+    sources=[...territorialResolutions.pendingIslandReviews['Малакка'].sources,...malaccaCore.sources];
+   }else{
+    const east=source===8785||source===8866&&part===12;
+    name=east?'Ceylon coast (VOC and Kandy; generalized region)':year===1658?'Ceylon coast (VOC conquest; generalized region)':'Ceylon coast (Portuguese–VOC war; generalized region)';
+    nameRu=east?'Побережье Цейлона (VOC и Канди, обобщённо)':year===1658?'Побережье Цейлона (завоевания VOC, обобщённо)':'Побережье Цейлона (война Португалии и VOC, обобщённо)';
+    reason='The VOC and Kandy allied against Portugal in 1638. Batticaloa fell in 1638, Trincomalee in 1639, Galle and Negombo in 1640, Colombo in 1656 and Jaffna in 1658. The generalized coastal region is not a uniform sovereign frontier; internal borders are not shown and documented fort cores are excluded.';
+    reasonRu='VOC и Канди заключили союз против Португалии в 1638 г. Баттикалоа захвачена в 1638 г., Тринкомали в 1639 г., Галле и Негомбо в 1640 г., Коломбо в 1656 г., Джафна в 1658 г. Обобщённая область побережья не означает единой власти; внутренние границы не показаны, отдельно подтверждённые участки крепостей исключены.';
+    sources=[...issue.sources,'https://www.mdpi.com/2077-1444/16/4/529'];
+   }
+   const geometry=schoolMixedGeometry(polygon,year,group);assert.ok(geometry.coordinates.length);
+   batch.restorations.push({source,part,from:year,to:year,hash,geometry,outline:{type:'MultiPolygon',coordinates:[polygon]},partitionKind:'school-mixed-region',decision:{entity:'school-mixed-'+group+'-'+hash,name,nameRu,reason,reasonRu,sources:[...new Set(sources)]}});
+  }
+ }
+ assert.equal(count,42);
+ batch.pending=batch.pending.filter(i=>!schoolMixedGroups.includes(i.group));
+}
+
 export function normalizeHistoricalSource(source) {
   assert.equal(source.type,'FeatureCollection');
   const indochinaLabel=year=>year<=1866?['French campaign in Cochinchina','Французская кампания в Кохинхине']:year===1867?['French Cochinchina','Французская Кохинхина']:year<=1884?['French Cochinchina and Cambodia (source aggregate)','Французская Кохинхина и протекторат Камбоджа (сводный контур)']:year<=1886?['French possessions in Indochina (source aggregate)','Французские владения и протектораты в Индокитае (сводный контур)']:['French Indochina','Французский Индокитай'];
@@ -2593,6 +2637,7 @@ export function normalizeHistoricalSource(source) {
    // island replaces the unresolved footprint, not either original owner.
    assert.equal(batch.pending.filter(p=>p.group==='Эльба'&&p.from===1797&&p.to===1798).length,2);
    batch.pending=batch.pending.filter(p=>!(p.group==='Эльба'&&p.from===1797&&p.to===1798));
+   restoreSchoolMixedRegions(batch,source.features);
   }
   derivedExclusions.push(...batch.exclusions);
   const pendingBySource=new Map();

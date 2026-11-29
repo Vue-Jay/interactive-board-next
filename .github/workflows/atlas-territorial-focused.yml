@@ -48,17 +48,17 @@ jobs:
           grep -Eo 'world_[a-z0-9]+\.geojson' src/lektrusAtlasModel.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$HIST/geojson/%" -o "$OUT/%"
           grep -Eo 'ne_[A-Za-z0-9_]+\.geojson' src/lektrusAtlasData.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$NATURAL/%" -o "$OUT/%"
           test -s "$OUT/ne_10m_admin_0_countries.geojson"
-      - name: Verify four regional reconstructions and exact queue reduction
+      - name: Verify mixed regional reconstructions and exact queue reduction
         run: |
           set -euo pipefail
           OUT=/tmp/lektrus-atlas-data
-          git worktree add --detach /tmp/lektrus-accepted 2891ed71a4345472f9a8a6c060bddfd61faf4985
+          git worktree add --detach /tmp/lektrus-accepted 20d0a5f03839e9ad9d78d96f89e7b3456ab12300
           ln -s "$PWD/node_modules" /tmp/lektrus-accepted/node_modules
           node --max-old-space-size=4096 /tmp/lektrus-accepted/scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-baseline
           npm run atlas:audit -- "$OUT/cliopatria.geojson" /tmp/lektrus-candidate --archive "$OUT" --against /tmp/lektrus-baseline | tee /tmp/lektrus-queue-comparison.txt
-          grep -F 'Territorial ledger · 6435/6524 closed · 89 open' /tmp/lektrus-queue-comparison.txt
-          grep -F 'Ушло из очереди, требуется подтверждение исправления · 59' /tmp/lektrus-queue-comparison.txt
-          grep -E '1612…1625  +8613/0' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Territorial ledger · 6491/6524 closed · 33 open' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Ушло из очереди, требуется подтверждение исправления · 56' /tmp/lektrus-queue-comparison.txt
+          grep -E '1757…1767  +9854/0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Добавлено в очередь · 0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Изменена группа или геометрия при том же исходном ключе · 0' /tmp/lektrus-queue-comparison.txt
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
@@ -67,8 +67,8 @@ jobs:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '1612,1625,1626,1629,1631,1632,1633,1635,1648,1651,1653,1659,1665,1667,1670,1671,1672,1859,1860,1864,1865'
-          LEKTRUS_ATLAS_SOURCE_INDICES: '8613,8725,8771,8973,8998,9029,9090,9135,11671'
+          LEKTRUS_ATLAS_YEARS: '1638,1639,1640,1641,1642,1645,1647,1648,1653,1656,1658,1757,1761,1763,1764,1765,1767,1768'
+          LEKTRUS_ATLAS_SOURCE_INDICES: '8785,8866,8910,8953,9013,9854,10012'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lektrus-four-region-school-generalization
+          name: lektrus-mixed-school-regions
           path: |
             /tmp/lektrus-queue-comparison.txt
             /tmp/lektrus-candidate/manifest.json
