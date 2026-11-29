@@ -212,6 +212,26 @@
         "https://documents1.worldbank.org/curated/en/831811468771713041/pdf/multi0page.pdf",
         "https://www.persee.fr/doc/tigr_0048-7163_1994_num_85_1_1311_t1_0115_0000_1"
       ]
+    },
+    "a067cf1d9a83eeef3a75003f2b0ecc21af4e3a0b4148972b03644ca58a1caaec": {
+      "group": "Mindanao",
+      "anchor": 7792,
+      "entity": "historical-mindanao-local-region",
+      "name": "Mindanao (local polities; generalized region)",
+      "nameRu": "Минданао (местные владения, обобщённо)",
+      "reason": "School-scale regional generalization of the pinned island contour, not a single state or fixed frontier. Sixteenth-century sources document distinct political centers, including Butuan, Maguindanao in the lower Pulangi and Buayan upstream, with other local communities, changing alliances and external claims. Neither Brunei nor Maguindanao ruled the entire island. Named centers are examples, not a claim of unchanged status in every year; internal borders and the exact extent of Spanish garrisons are not shown.",
+      "reasonRu": "Школьная генерализация закреплённого контура острова, не единое государство и не установленная политическая граница. Источники XVI века различают местные центры Бутуан, Магинданао в нижнем течении Пуланги и Буаян выше по течению, другие общины, меняющиеся союзы и внешние притязания. Ни Бруней, ни Магинданао не управляли всем островом. Названия центров не означают неизменность их статуса во все годы; внутренние границы не показаны, точный охват испанских гарнизонов не установлен.",
+      "sources": [
+        "https://www.nqc.gov.ph/en/map/",
+        "https://ecommons.cornell.edu/bitstream/handle/1813/57550/082.pdf?sequence=1andisAllowed=y",
+        "https://ncca.gov.ph/about-ncca-3/subcommissions/subcommission-on-cultural-communities-and-traditional-arts-sccta/central-cultural-communities/the-history-of-the-muslim-in-the-philippines/",
+        "https://publishing.cdlib.org/ucpressebooks/public/book/muslim-rulers-and-rebels-everyday-politics-and-armed-separatism-in-the-southern-philippines.html",
+        "https://doi.org/10.1080/0967828X.2021.1927811",
+        "https://www.gutenberg.org/cache/epub/12635/pg12635.html",
+        "https://www.gutenberg.org/cache/epub/13280/pg13280.html",
+        "https://studylib.net/doc/26210542/barangay---sixteenth-century-philippine-culture-and-society",
+        "https://www.academia.edu/127094528/Magindanao_1860_1888_The_Career_of_Datu_Utto_of_Buayan"
+      ]
     }
   },
   "transfer": {

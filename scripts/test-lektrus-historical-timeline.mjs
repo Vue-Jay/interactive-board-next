@@ -1323,12 +1323,26 @@ if(outDir&&sourceFile){
           `Documented interior overlaps ${other.record.name}/${year}/${definition.id}`);
       }
       if(year>=1512&&year<=1608){
-        assert.equal(mindanaoIssues.length,year>=1521&&year<=1581?2:1);
-        assert.ok(mindanaoIssues.every(i=>i.sources?.length>=3&&i.sources.every(s=>s.startsWith('https://'))));
+        assert.equal(mindanaoIssues.length,0);
+        const local=state.drawable.filter(({record})=>record.name==='Mindanao (local polities; generalized region)');
+        assert.equal(local.length,1,`Mindanao regional owner ${year}`);
+        assert.equal(local[0].record.sourceIndex,year<=1581?7792:7904);
+        assert.equal(componentHash(local[0].geometry.coordinates[0]),territorialResolutions.mindanaoReview.hash);
+        assert.equal(local[0].record.nameRu,'Минданао (местные владения, обобщённо)');
+        assert.ok(local[0].record.editorialRestoration&&local[0].record.review.reasonRu.includes('не единое государство')&&local[0].record.review.reasonRu.includes('внутренние границы не показаны'));
+        assert.deepEqual(local[0].record.memberOf,[]);
+        assert.ok(local[0].record.review.sources.length>=4);
+        const land=local[0].geometry.coordinates[0],b=bounds(land);
+        for(const entry of state.drawable)if(entry!==local[0]){
+          for(const p of entry.geometry.type==='Polygon'?[entry.geometry.coordinates]:entry.geometry.coordinates){
+            const a=bounds(p);if(a[0]>=b[2]||a[2]<=b[0]||a[1]>=b[3]||a[3]<=b[1])continue;
+            assert.ok(area(intersect(land,p))<1e-10,`Mindanao overlap ${year}/${entry.record.sourceIndex}`);
+          }
+        }
         if(year<=1581)assert.ok(!hasPart(activeRecords.get(7792),7792,7));
         if(year>=1521)assert.equal(activeRecords.get(7904).geometryStatus,'rejected');
       }else assert.equal(mindanaoIssues.length,0);
-      const expectedCenters=[...(year>=1521&&year<=1608?['maguindanao']:[]),...(year>=1521&&year<=1565?['butuan']:[]),...(year>=1579&&year<=1608?['buayan']:[]),...(year===1515?['malabang']:[]),...(year===1521?['kipit']:[]),...(year===1578?['butuan-1578']:[]),...(year>=1757&&year<=1767?['corte','bastia','saint-florent',year<1764?'algajola-genoa':year===1767?'algajola-1767':'algajola','ajaccio','calvi','bonifacio']:[]),...(year>=1757&&year<=1762?['cap-corse']:[]),...(year>=1641&&year<=1647?['melaka','linggi-estuary','kesang-estuary']:[])];
+      const expectedCenters=[...(year>=1757&&year<=1767?['corte','bastia','saint-florent',year<1764?'algajola-genoa':year===1767?'algajola-1767':'algajola','ajaccio','calvi','bonifacio']:[]),...(year>=1757&&year<=1762?['cap-corse']:[]),...(year>=1641&&year<=1647?['melaka','linggi-estuary','kesang-estuary']:[])];
       if(year>=1641&&year<=1647){
         const issues=state.territorialIssues.filter(i=>i.group==='Малакка');
         assert.equal(issues.length,year<1645?1:2);
@@ -1594,23 +1608,23 @@ if(outDir&&sourceFile){
     }
   }
   assert.equal(years,5424);
-  assert.equal(batchReady,293);assert.equal(batchResolved,549);assert.equal(batchPending,147);
-  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2770);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
+  assert.equal(batchReady,293);assert.equal(batchResolved,671);assert.equal(batchPending,25);
+  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2867);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
-  assert.equal(unresolvedSourceYears,306);assert.equal(unresolvedRegionYears,231);
+  assert.equal(unresolvedSourceYears,148);assert.equal(unresolvedRegionYears,134);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
   assert.equal(exactConflictPendingReviews.length,8);
   assert.equal(unresolvedExactComponentYears,94);assert.equal(unresolvedExactSourceYears,188);
   const provisionalComponentYears=provisionalExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0);
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
-  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':28,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':5,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':14});
+  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Corsica:22,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':28,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':5,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':14});
   assert.equal(Object.values(exactOpenByGroup).reduce((sum,v)=>sum+v.componentYears,0),unresolvedExactComponentYears);
   assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1});
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);
   console.log('Remaining group links:',JSON.stringify([...new Set(groupLinkIssues.map(i=>JSON.stringify(i)))].map(s=>JSON.parse(s))));
   assert.equal(new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,7);assert.equal(groupLinkIssues.length,29);
-  const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
+  const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'},mindanao:{sourceYears:158,regionYears:97,from:1512,to:1608,internalBorders:'not shown'}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
   console.log(`Historical audit ledger: ${JSON.stringify(auditLedger)}`);
   assert.equal(admissionWarnings,1,'Independent-state coverage must not regress');
   assert.deepEqual(rows.filter(r=>r.membershipWarnings?.length).map(r=>[r.year,...r.membershipWarnings.map(w=>w.name)]),[[1971,'United Arab Emirates']]);

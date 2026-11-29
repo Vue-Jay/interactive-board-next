@@ -285,7 +285,14 @@ export function deriveTerritorialBatch(features,batch=territorialBatch){
   assert.ok(rawParts(features[other]).some(p=>componentHash(p)===hash));
   for(let year=from;year<=to;year++){const key=`${source}:${hash}:${year}`;assert.ok(!seen.has(key)&&!extensionKeys.has(key));extensionKeys.add(key);}
   const issue={source,part,from,to,other,hash,group,status:'reconstruct',reason:review.reasonRu,evidence:original.evidence,sources:review.sources,geometry:{type:'Polygon',coordinates:parts[part]},counterpartName:group===mindanao.group?'Местные политические образования (границы не установлены)':'Нидерландская Малакка и соседние владения (границы не установлены)'};
-  pending.push(issue);pendingExtensions.push(issue);exclusions.push([source,parts.length,from,[part],review.reason,review.reasonRu,review.sources[0],to]);
+  const regional=group===mindanao.group?territorialResolutions.componentRestorations[hash]:undefined;
+  if(regional){
+   restorations.push({...issue,decision:regional,geometry:{type:'MultiPolygon',coordinates:[parts[part]]}});
+   extensions.push({source,part,from,to,group,hash});
+   exclusions.push([source,parts.length,from,[part],regional.reason,regional.reasonRu,regional.sources[0],to]);
+  }else{
+   pending.push(issue);pendingExtensions.push(issue);exclusions.push([source,parts.length,from,[part],review.reason,review.reasonRu,review.sources[0],to]);
+  }
  }
  for(const ext of territorialResolutions.extensions){
   const {source,part,from,to,group,other,otherPart}=ext,f=features[source],parts=rawParts(f),hash=batch.rows.find(r=>r.group===group).hash;

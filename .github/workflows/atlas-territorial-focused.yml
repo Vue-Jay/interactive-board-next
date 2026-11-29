@@ -48,17 +48,18 @@ jobs:
           grep -Eo 'world_[a-z0-9]+\.geojson' src/lektrusAtlasModel.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$HIST/geojson/%" -o "$OUT/%"
           grep -Eo 'ne_[A-Za-z0-9_]+\.geojson' src/lektrusAtlasData.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$NATURAL/%" -o "$OUT/%"
           test -s "$OUT/ne_10m_admin_0_countries.geojson"
-      - name: Verify regional reconstructions including pre-protectorate composite exclusions
+      - name: Verify Mindanao school region and exact queue reduction
         run: |
           set -euo pipefail
           OUT=/tmp/lektrus-atlas-data
-          git worktree add --detach /tmp/lektrus-accepted 929e4a4761039f523f723e7b723752188bb0c603
+          git worktree add --detach /tmp/lektrus-accepted 4ea35579654f625811b82b9ac63d7ac2298719a1
           ln -s "$PWD/node_modules" /tmp/lektrus-accepted/node_modules
           node --max-old-space-size=4096 /tmp/lektrus-accepted/scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-baseline
           npm run atlas:audit -- "$OUT/cliopatria.geojson" /tmp/lektrus-candidate --archive "$OUT" --against /tmp/lektrus-baseline | tee /tmp/lektrus-queue-comparison.txt
-          grep -F 'Territorial ledger · 6218/6524 closed · 306 open' /tmp/lektrus-queue-comparison.txt
-          grep -F 'Ушло из очереди, требуется подтверждение исправления · 218' /tmp/lektrus-queue-comparison.txt
-          grep -E '1672…1676  +9135/4' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Territorial ledger · 6376/6524 closed · 148 open' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Ушло из очереди, требуется подтверждение исправления · 158' /tmp/lektrus-queue-comparison.txt
+          grep -E '1512…1581  +7792/7' /tmp/lektrus-queue-comparison.txt
+          grep -E '1521…1608  +7904/0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Добавлено в очередь · 0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Изменена группа или геометрия при том же исходном ключе · 0' /tmp/lektrus-queue-comparison.txt
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
@@ -67,8 +68,8 @@ jobs:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '1671,1672,1676,1677,1721,1727,1741,1815,1820,1840,1842,1845,1846,1885,1886'
-          LEKTRUS_ATLAS_SOURCE_INDICES: '9135,9189,9631,9660,9759,11008,11071,11329'
+          LEKTRUS_ATLAS_YEARS: '1511,1512,1515,1521,1565,1578,1579,1581,1582,1596,1605,1608,1609'
+          LEKTRUS_ATLAS_SOURCE_INDICES: '7792,7904'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost
@@ -83,22 +84,11 @@ jobs:
             if curl -fsS http://127.0.0.1:4175/ > /dev/null; then break; fi
             sleep 1
           done
-          # Add the active French Africa source revisions for the late local
-          # interval and the 1886 transition without hardcoding guessed indices.
-          late=$(python - <<'PY'
-          import json
-          with open('/tmp/lektrus-atlas-data/cliopatria.geojson') as f:
-              features=json.load(f)['features']
-          print(','.join(str(i) for i,x in enumerate(features) if x['properties']['Name']=='French Africa' and any(x['properties']['FromYear']<=y<=x['properties']['ToYear'] for y in (1846,1885,1886))))
-          PY
-          )
-          test -n "$late"
-          export LEKTRUS_ATLAS_SOURCE_INDICES="$LEKTRUS_ATLAS_SOURCE_INDICES,$late"
           node scripts/test-lektrus-annual-atlas-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lektrus-ngazidja-school-generalization
+          name: lektrus-mindanao-school-generalization
           path: |
             /tmp/lektrus-queue-comparison.txt
             /tmp/lektrus-candidate/manifest.json
