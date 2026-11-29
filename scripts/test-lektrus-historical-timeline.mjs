@@ -673,6 +673,21 @@ const wrappedLabel=historicalYearFeatureCollection({...state,drawable:[],overlay
 assert.equal(wrappedLabel,'British Empire');
 assert.equal(historicalYearState(pack,1963).drawable.length,2);
 assert.throws(()=>validateHistoricalPack({...pack,geometries:{}},block));
+
+ // The generator's mixed-control region must round-trip the same validator
+ // as the deployed browser. Unknown kinds and malformed provenance stay rejected.
+ const mixedFixtureBase=state.drawable[0].record;
+ const mixedFixtureGeometry=pack.geometries[mixedFixtureBase.geometryId];
+ const mixedFixtureOutline={type:'MultiPolygon',coordinates:mixedFixtureGeometry.type==='Polygon'?[mixedFixtureGeometry.coordinates]:mixedFixtureGeometry.coordinates};
+ const mixedFixtureOutlineId=sha256(JSON.stringify(mixedFixtureOutline));
+ const mixedFixtureEvidence='https://example.org/historical-mixed-region-fixture';
+ const mixedFixtureRecord={...mixedFixtureBase,role:'polity',components:[],nameStatus:'reviewed',geometryStatus:'candidate',sourceGeometryId:'a'.repeat(64),geometryRepair:'reviewed-map-partition',geometryParts:[{index:mixedFixtureBase.sourceIndex,part:0}],editorialRestoration:true,review:{reason:'Mixed authorities; internal borders not shown',reasonRu:'Внутренние границы не показаны',sources:[mixedFixtureEvidence]},mapPartition:{kind:'school-mixed-region',area:0,outlineGeometryId:mixedFixtureOutlineId,evidence:mixedFixtureEvidence}};
+ const mixedFixturePack={...pack,records:[mixedFixtureRecord],geometries:{...pack.geometries,[mixedFixtureOutlineId]:mixedFixtureOutline}};
+ assert.doesNotThrow(()=>validateHistoricalPack(mixedFixturePack,block));
+ for(const patch of [{kind:'unknown-region'},{area:1},{evidence:'https://example.org/other'}]){
+   assert.throws(()=>validateHistoricalPack({...mixedFixturePack,records:[{...mixedFixtureRecord,mapPartition:{...mixedFixtureRecord.mapPartition,...patch}}]},block),/Invalid historical map partition provenance/);
+ }
+
 // Audit gaps can be attached to BCE years: signed calendar keys are valid,
 // year zero is not. Accept only years belonging to the enclosing data pack.
 const bceBlock=historicalBlockForYear(fixture,-1);
