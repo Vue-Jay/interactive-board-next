@@ -4,6 +4,9 @@ on:
     branches: [fix/atlas-exhaustive-browser-audit-20261116]
     paths:
       - '.github/workflows/atlas-territorial-focused.yml'
+      - 'src/lektrusHistoricalTimeline.ts'
+      - 'scripts/build-lektrus-historical-timeline.mjs'
+      - 'scripts/test-lektrus-historical-timeline.mjs'
   workflow_dispatch:
 permissions:
   contents: read
