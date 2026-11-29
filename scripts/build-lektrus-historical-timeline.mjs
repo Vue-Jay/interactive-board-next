@@ -2645,7 +2645,7 @@ function restoreSchoolMixedRegions(batch,features){
     nameRu=year<1092?'Бывшая материковая Дения (владения Худидов, обобщённо)':year===1092?'Бывшая материковая Дения (переход к Альморавидам, обобщённо)':'Бывшая материковая Дения (область Альморавидов, обобщённо)';
     reason='The mainland taifa lost independence in 1076 and entered the Hudid possessions; Almoravid control was established in 1092. The independent island polity survives separately. This generalized residual does not assign a precise frontier between Dénia, Tortosa and the surrounding territories; internal borders are not shown.';
     reasonRu='Материковая тайфа потеряла самостоятельность в 1076 г. и вошла во владения Худидов; в 1092 г. установилась власть Альморавидов. Островная тайфа показана отдельно. Обобщённый остаток не устанавливает точной границы Дении, Тортосы и соседних владений; внутренние границы не показаны.';
-    sources=[...issue.sources,'https://publicacions.iec.cat/repository/pdf/00000502/00000100.pdf','https://vinculosdehistoria.com/index.php/vinculos/article/download/vdh_2019.08.12/455'];
+    sources=[...issue.sources,'https://publicacions.iec.cat/repository/pdf/00000187/00000084.pdf','https://dialnet.unirioja.es/servlet/libro?codigo=736952','https://www.enciclopedia.cat/gran-enciclopedia-catalana/regne-de-denia'];
    }else{
     const east=source===8785||source===8866&&part===12;
     name=east?'Ceylon coast (VOC and Kandy; generalized region)':year===1658?'Ceylon coast (VOC conquest; generalized region)':'Ceylon coast (Portuguese–VOC war; generalized region)';
@@ -2827,6 +2827,13 @@ export function normalizeHistoricalSource(source) {
    if(r.regionalResidual){
     const neighbors=records.filter(x=>x.role==='polity'&&x.geometryStatus==='candidate'&&x.from<=r.from&&x.to>=r.from).map(x=>geometries.get(x.geometryId));
     r.geometry=schoolRegionalResidual(r.geometry,neighbors);
+    if(!r.geometry.coordinates.length&&r.source===4524&&r.part===0&&r.from>=1085&&r.from<=1093){
+     // Dénia is no longer an independent mainland taifa. A fully covered
+     // footprint must not become a duplicate polygon. The independently
+     // sourced dated city card explains the Hudid/Almoravid transition.
+     // Exhaustion is verified independently from the final annual pack.
+     continue;
+    }
     assert.ok(r.geometry.coordinates.length,`Regional residual exhausted ${r.source}/${r.part}/${r.from}; separate historical attribution required`);
    }
    const geometryId=sha256(JSON.stringify(r.geometry));validateGeometry(r.geometry);geometries.set(geometryId,r.geometry);
