@@ -1,6 +1,7 @@
 name: Atlas exhaustive browser acceptance
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'src/LektrusMapAtlas.tsx'
@@ -31,6 +32,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   modern-boundary-audit-2026:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -74,6 +76,7 @@ jobs:
             /tmp/lektrus-modern-audit/world-2026-ndlsa-candidate.geojson
           retention-days: 14
   every-country:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -126,6 +129,7 @@ jobs:
           done
           node scripts/test-lektrus-atlas-every-country-browser.mjs
   annual-source-audit:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -186,6 +190,7 @@ jobs:
             /tmp/lektrus-annual-data/history-v1/change-review-registry.json
             /tmp/lektrus-annual-data/history-v1/packs/*.json
   annual-browser:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     needs: annual-source-audit
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -246,7 +251,7 @@ jobs:
           retention-days: 14
   annual-browser-summary:
     needs: annual-browser
-    if: always()
+    if: ${{ (always()) && (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

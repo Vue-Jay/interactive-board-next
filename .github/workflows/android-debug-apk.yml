@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   workflow_dispatch:
 
@@ -12,6 +13,7 @@ permissions:
 
 jobs:
   android-debug:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     name: Build installable Android debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 35

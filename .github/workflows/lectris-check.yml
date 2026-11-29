@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   workflow_dispatch:
 permissions:
@@ -12,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

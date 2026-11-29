@@ -1,6 +1,7 @@
 name: Lektrus native Android APK and iOS simulator
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main, qa/mobile-native-base-20261117]
   push:
     branches: [main]
@@ -22,6 +23,7 @@ env:
 
 jobs:
   tls-chain:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     name: Verify production HTTPS chain with embedded Android public roots
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -42,6 +44,7 @@ jobs:
           name: Lektrus-HTTPS-chain-diagnostics
           path: artifacts/android-login/tls-chain.txt
   android:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     name: Build permanently signed Android update APK
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -150,6 +153,7 @@ jobs:
           retention-days: 14
 
   android-network:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     name: Signed Android API ${{ matrix.api }} APK — ${{ ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/'))) && 'production HTTPS login' || 'auth UI smoke test' }}
     needs: [android, tls-chain]
     runs-on: ubuntu-latest
@@ -192,6 +196,7 @@ jobs:
           retention-days: 14
 
   ios:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     name: Compile iOS simulator application
     # The standard macOS 26 ARM pool can remain unallocated during runner-capacity incidents.
     # Intel still runs the actual iOS Simulator Xcode build, without skipping validation.
@@ -231,7 +236,7 @@ jobs:
 
   publish-android:
     name: Publish verified Android APK for the official download page
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     needs: [android-network, ios]
     runs-on: ubuntu-latest
     timeout-minutes: 10

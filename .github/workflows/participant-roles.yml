@@ -1,6 +1,7 @@
 name: Board participant roles acceptance
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main, qa/mobile-native-base-20261117, qa/mobile-roles-polish-20261119]
     paths:
       - 'src/**'
@@ -13,6 +14,7 @@ permissions:
   contents: read
 jobs:
   browser:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     name: Participant roles and touch UI — round ${{ matrix.round }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -75,6 +77,7 @@ jobs:
           if-no-files-found: warn
 
   production-browser:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     name: Read-only live browser and API connectivity
     runs-on: ubuntu-latest
     timeout-minutes: 8

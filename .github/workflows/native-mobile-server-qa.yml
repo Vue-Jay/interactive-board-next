@@ -1,12 +1,14 @@
 name: Native mobile API and realtime QA (isolated)
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main, qa/mobile-native-base-20261117]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native-api:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     name: Native API and realtime — round ${{ matrix.round }}
     runs-on: ubuntu-latest
     timeout-minutes: 18

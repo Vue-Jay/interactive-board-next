@@ -7,6 +7,7 @@ on:
       - migration/self-hosted-backend-20261114
       - deploy/amvera-lektrus
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
       - deploy/amvera-lektrus
@@ -18,6 +19,7 @@ permissions:
 
 jobs:
   core-api:
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -161,7 +163,7 @@ jobs:
   # Uses GitHub encrypted Actions secrets, never a token pasted into the repo.
   deploy-amvera:
     name: Deploy validated Lektrus to existing Amvera app
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == 'main'
+    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref_name == 'main') && (github.event_name != 'pull_request' || github.head_ref != 'fix/atlas-exhaustive-browser-audit-20261116' || !github.event.pull_request.draft) }}
     needs: core-api
     runs-on: ubuntu-latest
     timeout-minutes: 15
