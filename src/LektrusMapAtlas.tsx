@@ -34,7 +34,7 @@ import {historicalGapLocators,HISTORICAL_GAP_LOCATOR_SOURCE} from "./lektrusHist
 import {historicalUnresolvedCenters,historicalUnresolvedRegions,historicalTreatyPortCenters,historicalCorsicaLiberationCenters,historicalDatedGapCenters,historicalCenterSources} from "./lektrusHistoricalUnresolvedCenters";
 import {borderPrecision,geoFeatureName,hasAtlasName,isRussianAtlasName,featureLabelAnchor,loadAtlasLayer,loadHistoricalSnapshot,mapFeaturePath,
  modernDataProvider,historicDataProvider,projectGeography,featureMapPoint,featureSourceFacts,modernAtlasTerritoryUpdate,summariseNamedChanges,
-historicalFeatureFacts,historicalCountryName,historicalSourceName,historicalMapFeatures,loadHistoricalIndex,correctedHistoricalIndexLabel,featureFocusBounds,featureLineMidpoint,type MapWindow,type HistoricalIndexRecord,type GeoCollection,type GeoFeature} from "./lektrusAtlasData";
+historicalFeatureFacts,historicalCountryName,historicalSourceName,historicalMapFeatures,loadHistoricalIndex,correctedHistoricalIndexLabel,featureFocusBounds,featureLineMidpoint,featureIntersectsViewport,type MapWindow,type HistoricalIndexRecord,type GeoCollection,type GeoFeature} from "./lektrusAtlasData";
 import {findHistoricalArticle,historicalRussianName,historyArticleUrl} from "./lektrusHistoryEncyclopedia";
 import {findHistoricalReference,historicalReferences,normalizeHistoricalReferenceName} from "./lektrusHistoricalReferences";
 import {historicalMemberCoverage} from "./lektrusAtlasHistoricalCoverage";
@@ -578,6 +578,13 @@ function AtlasMap({diagram:d,onChange:emitChange,editorMode=false,userId=""}:Pro
   {left:(tileX-3)*tileWidth,right:(tileX+3)*tileWidth,
    top:(tileY-3)*tileHeight,bottom:(tileY+3)*tileHeight}:undefined,
   [highDetail,tileX,tileY,tileScale,scale>=3]);
+ // Annual maps retain all directory paths, but refine the visible tile at
+ // deep zoom. Fixed overview simplification can erase small fort interiors.
+ const historicalDetailWindow=useMemo<MapWindow|undefined>(()=>historical&&!modernReference&&annualSource(snapshot.year)&&tileScale>=2?
+  {left:(tileX-3)*tileWidth,right:(tileX+3)*tileWidth,
+   top:(tileY-3)*tileHeight,bottom:(tileY+3)*tileHeight}:undefined,
+  [historical,modernReference,snapshot.year,tileX,tileY,tileScale]);
+ const historicalDetailPrecision=.10/tileScale;
  const gridViewport=useMemo<MapWindow>(()=>{
   const worldW=900/scale,worldH=450/scale;
   const cx=450-position.x/scale,cy=225-position.y/scale;
@@ -586,9 +593,9 @@ function AtlasMap({diagram:d,onChange:emitChange,editorMode=false,userId=""}:Pro
  },[scale,position.x,position.y]);
  const politicalColors=useMemo(()=>mode==="political"?colorPoliticalCountries(mapSourceFeatures):[],[mapSourceFeatures,mode]);
  const shapes=useMemo(()=>mapSourceFeatures.map((feature,i)=>({
-  feature,path:mapFeaturePath(feature,precision,viewport),
+  feature,path:mapFeaturePath(feature,historicalDetailWindow&&featureIntersectsViewport(feature,historicalDetailWindow)?historicalDetailPrecision:precision,viewport),
   name:atlasDisplayName(feature,snapshot.year,historical&&!modernReference),i
- })).filter(f=>f.path&&(historical&&!modernReference||!!f.name)),[mapSourceFeatures,precision,viewport,snapshot.year,historical,modernReference]);
+ })).filter(f=>f.path&&(historical&&!modernReference||!!f.name)),[mapSourceFeatures,precision,viewport,historicalDetailWindow,historicalDetailPrecision,snapshot.year,historical,modernReference]);
  // Feature label anchors depend only on immutable source geometry.
  // Reuse them when a deep-zoom viewport pans to the next clipping tile.
  const countryAnchorCache=useMemo(()=>mapSourceFeatures.map(feature=>featureLabelAnchor(feature)),

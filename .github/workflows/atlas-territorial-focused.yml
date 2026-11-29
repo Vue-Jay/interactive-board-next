@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/atlas-territorial-focused.yml'
       - 'src/lektrusHistoricalTimeline.ts'
+      - 'src/LektrusMapAtlas.tsx'
+      - 'src/lektrusAtlasData.ts'
       - 'scripts/build-lektrus-historical-timeline.mjs'
       - 'scripts/test-lektrus-historical-timeline.mjs'
   workflow_dispatch:

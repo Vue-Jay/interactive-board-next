@@ -767,7 +767,7 @@ function pathForRing(points:number[][],close:boolean,minDistance=.62,viewport?:M
   if(selected.length<2)return "";
   // Do not close a split fragment back across the world or to a false border.
   const shouldClose=close&&fragments.length===1;
-  const digits=minDistance<.01?4:minDistance<.15?3:1;
+  const digits=minDistance<.0001?6:minDistance<.001?5:minDistance<.01?4:minDistance<.15?3:1;
   return selected.map(([x,y],i)=>(i?"L":"M")+x.toFixed(digits)+" "+y.toFixed(digits)).join("")+(shouldClose?"Z":"");
  }).filter(Boolean).join("");
 }
