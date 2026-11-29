@@ -2577,9 +2577,9 @@ function restoreDutchCaribbeanPolygons(features) {
 
 // Regional teaching layer for historically mixed areas. Preserve separately
 // documented strongholds; never assign the residual to a single belligerent.
-export const schoolMixedGroups=['Corsica','Малакка','Цейлон — война VOC'];
+export const schoolMixedGroups=['Corsica','Малакка','Цейлон — война VOC','Кохинхина — кампания 1859 года','Кохинхина — поэтапная уступка','Горе — материковый контур'];
 export function schoolMixedGeometry(polygon,year,group){
- const cores=documentedCores.filter(c=>group==='Corsica'?c.id==='cap-corse':group==='Малакка'?c.id==='malacca-fort':c.id.startsWith('ceylon-'));
+ const cores=documentedCores.filter(c=>group==='Corsica'?c.id==='cap-corse':group==='Малакка'?c.id==='malacca-fort':group==='Цейлон — война VOC'&&c.id.startsWith('ceylon-'));
  const masks=cores.filter(c=>c.periods.some(p=>p.from<=year&&year<=p.to)).map(c=>c.mask);
  return {type:'MultiPolygon',coordinates:masks.length?polygonClipping.difference(polygon,...masks):[polygon]};
 }
@@ -2603,6 +2603,27 @@ function restoreSchoolMixedRegions(batch,features){
     reason='VOC captured Malacca in 1641 with Johor support; local jurisdictions and dependencies persisted. The region is not a Dutch sovereign frontier. Internal borders are not shown; the separately documented fortified core is excluded.';
     reasonRu='VOC захватила Малакку в 1641 г. при поддержке Джохора; сохранялись соседние местные владения и зависимости. Область не является границей нидерландского суверенитета. Внутренние границы не показаны; отдельно подтверждённый участок крепости исключён.';
     sources=[...territorialResolutions.pendingIslandReviews['Малакка'].sources,...malaccaCore.sources];
+   }else if(group.startsWith('Кохинхина')){
+    if(part===10){
+     name='Central Highlands (local communities; generalized region)';
+     nameRu='Центральное нагорье (местные общины, обобщённо)';
+     reason='This inland cell is outside the Mekong delta. Local communities maintained varying relations with the Nguyen and Cambodian courts, not uniform colonial or royal administration. The generalized source footprint is not the boundary of an independent state; internal borders are not shown.';
+     reasonRu='Ячейка Центрального нагорья лежит вне дельты Меконга. Местные общины поддерживали неодинаковые отношения с дворами Нгуен и Камбоджи; единого колониального или царского управления не установлено. Обобщённый исходный участок не является границей отдельного государства; внутренние границы не показаны.';
+     sources=[...issue.sources,'https://www.academia.edu/36067450/The_Regional_Centrality_of_Vietnam_s_Central_Highlands','https://escholarship.org/uc/item/1pg0v0f9'];
+    }else{
+     assert.equal(part,9);assert.ok(year>=1862&&year<=1866);
+     name='Cochinchina (French east and Nguyen west; generalized region)';
+     nameRu='Кохинхина (французский восток и владения Нгуен на западе, обобщённо)';
+     reason='The treaty of 1862 ceded Gia Dinh, Dinh Tuong and Bien Hoa to France. Vinh Long, An Giang and Ha Tien remained under Nguyen authority until the French occupation of 1867. The source region combines different jurisdictions; it does not establish their common or internal borders.';
+     reasonRu='По договору 1862 г. Франции уступлены Зядинь, Диньтыонг и Бьенхоа. Виньлонг, Анзянг и Хатьен оставались под властью Нгуен до французского захвата 1867 г. Обобщённая область объединяет разные владения, не является единым государством; внутренние границы не показаны.';
+     sources=[...issue.sources,'https://www.cambridge.org/core/books/pirates-of-empire/indochina/C4B2A9CB25EF9E8FA1E43D131ECE908D','https://www.cambridge.org/core/journals/journal-of-southeast-asian-history/article/abs/debate-on-a-legal-code-for-colonial-cochinchina-the-1869-commission/5A681F31D0CEA51953577CC21F8A6744'];
+    }
+   }else if(group==='Горе — материковый контур'){
+    name='Cape Verde peninsula (Lebu communities; generalized region)';
+    nameRu='Полуостров Зелёный Мыс (общины лебу, обобщённо)';
+    reason='The source cell represents the mainland near Dakar, not the island of Gorée. Lebu communities inhabited the peninsula before the French occupation of Dakar in 1857. Gorée was under British control until 1817 and then French control; neither claim establishes ownership of the mainland. The approximate source footprint is not an exact Lebu frontier; internal borders are not shown.';
+    reasonRu='Исходная ячейка обозначает материковый район Дакара, а не остров Горе. На полуострове жили общины лебу до французского занятия Дакара в 1857 г. Британское управление островом Горе до 1817 г. и последующее французское управление не устанавливают власть над материком. Обобщённый контур не является точной границей владений лебу; внутренние границы не показаны.';
+    sources=[...issue.sources,'https://onlinelibrary.wiley.com/doi/10.1155/2012/589758'];
    }else{
     const east=source===8785||source===8866&&part===12;
     name=east?'Ceylon coast (VOC and Kandy; generalized region)':year===1658?'Ceylon coast (VOC conquest; generalized region)':'Ceylon coast (Portuguese–VOC war; generalized region)';
@@ -2615,7 +2636,7 @@ function restoreSchoolMixedRegions(batch,features){
    batch.restorations.push({source,part,from:year,to:year,hash,geometry,outline:{type:'MultiPolygon',coordinates:[polygon]},partitionKind:'school-mixed-region',decision:{entity:'school-mixed-'+group+'-'+hash,name,nameRu,reason,reasonRu,sources:[...new Set(sources)]}});
   }
  }
- assert.equal(count,42);
+ assert.equal(count,66);
  batch.pending=batch.pending.filter(i=>!schoolMixedGroups.includes(i.group));
 }
 
