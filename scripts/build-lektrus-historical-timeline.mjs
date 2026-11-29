@@ -2410,7 +2410,15 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  const davaoCell=rawParts(features[8613])[0];assert.equal(features[8613].properties.Name,'Sultanate of Maguindanao');assert.equal(componentHash(davaoCell),componentHash(rawParts(features[11490])[0]));
  assert.equal(componentHash(davaoCell),davaoCoast.sourcePartHash);
  assert.equal(davaoCoast.datasetSha256,independentIslands.source.sha256);
- uncertain(8613,0,1612,1627,'Давао — местные правители',davao.reason,davao.reasonRu,davao.sources);
+ uncertain(8613,0,1612,1625,'Давао — местные правители',davao.reason,davao.reasonRu,davao.sources);
+ const earliestDocumentedDavao={
+  ...d('William Henry Scott describes Mangada of Candigar, son of Datu Buisan of Davao, and dates his expulsion from Sarangani by Maguindanao to 1626. A linguistic study citing Majul dates the probable onset of Maguindanao expansion into the Sarangani and Davao region to 1625, but not a surveyed transfer of Davao. The 1628 report independently names gulf settlements. The land-only regional reconstruction from 1626 does not assign all settlements to Buisan, Mangada or Qudarat; local authority and shifting external influence are represented schematically.',
+   'Уильям Генри Скотт описывает Мангаду из Кандигара, сына дату Буисана из Давао, и датирует его изгнание с Сарангани войсками Магинданао 1626 годом. Лингвистическое исследование со ссылкой на Махула относит вероятное начало экспансии в районе Сарангани и Давао к 1625 г., но не устанавливает границу или дату перехода Давао под власть султана. Донесение 1628 г. отдельно фиксирует поселения залива. С 1626 г. условно показана суша местных общин, без приписывания её целиком Буисану, Мангаде или Кударату.',
+   ['https://studylib.net/doc/26210542/barangay---sixteenth-century-philippine-culture-and-society','https://pssc.org.ph/wp-content/pssc-archives/Philippine%20Journal%20of%20Linguistics/2003/JUNE%202003%2C%20VOL%2034%20No%201.pdf','https://edgedavao.net/vantage-points/2015/02/fast-backward-kingdom-of-iho-hijo/',davao.sources[0],independentIslands.source.url]),
+  entity:'davao-gulf-local-authority',
+  name:'Davao Gulf (local rulers; regional rivalry)',
+  nameRu:'Залив Давао (местные правители, региональное соперничество)',
+ };
  // The dated 1628 report names settlements, not surveyed state borders.
  // Use the same pinned land-only regional outline as the accepted later
  // reconstruction. Neither tribute nor a European claim is direct rule.
@@ -2449,7 +2457,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
   name:'Davao Gulf (local chiefly communities)',
   nameRu:'Залив Давао (местные общины и вождества)',
  };
- for(const [from,to,decision] of [[1628,1677,seventeenthDavao],[1678,1699,lateSeventeenthDavao],[1700,1799,earlyDavao],[1800,1838,nineteenthDavao]]){
+ for(const [from,to,decision] of [[1626,1627,earliestDocumentedDavao],[1628,1677,seventeenthDavao],[1678,1699,lateSeventeenthDavao],[1700,1799,earlyDavao],[1800,1838,nineteenthDavao]]){
   exclude(8613,from,to,[0],decision);
   restorations.push({source:8613,part:0,from,to,hash:davaoCoast.sourcePartHash,decision,geometry:davaoCoast.geometry,outline:{type:'MultiPolygon',coordinates:[davaoCell]}});
  }
