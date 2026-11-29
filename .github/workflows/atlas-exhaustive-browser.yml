@@ -144,6 +144,7 @@ jobs:
           NATURAL: https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a56bd078437bca8184e78163e5039ad19/geojson
         run: |
           set -euo pipefail
+          npm ci --no-audit --no-fund
           mkdir -p /tmp/lektrus-annual-data
           export OUT=/tmp/lektrus-annual-data
           grep -Eo 'world_[a-z0-9]+\.geojson' src/lektrusAtlasModel.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$HIST/geojson/%" -o "$OUT/%"
@@ -159,7 +160,6 @@ jobs:
           node --max-old-space-size=4096 scripts/audit-lektrus-historical-changes.mjs "$OUT/history-v1" "$OUT/cliopatria.geojson"
           python -m pip install 'shapely==2.1.2' 'pyproj==3.7.2'
           python scripts/audit-historical-unique-geometries.py "$OUT/history-v1" "$OUT" "$OUT/history-v1/unique-geometry-audit.json" "$OUT/cliopatria.geojson"
-          npm ci --no-audit --no-fund
           LEKTRUS_ANNUAL_TIMELINE_DIR="$OUT/history-v1" npm run test:atlas
       - uses: actions/upload-artifact@v4
         with:
