@@ -1007,7 +1007,13 @@ if(outDir&&sourceFile){
           const marker=historicalDatedGapCenters(year).filter(c=>c.id.startsWith('historical-center-denia-mainland-'));
           assert.equal(marker.length,1);
           assert.ok(marker[0].sources.includes('https://www.enciclopedia.cat/gran-enciclopedia-catalana/regne-de-denia'));
-          assert.ok(capitalInsideCountry([marker[0].lon,marker[0].lat],outline));
+          // City location comes from an independently catalogued monument,
+          // not from the approximate Cliopatria polygon. Do not move a real
+          // city into an erroneous source outline to make the test pass.
+          assert.deepEqual([marker[0].lon,marker[0].lat],[0.1076,38.8430]);
+          assert.ok(marker[0].sources.includes('https://culturaleza.es/cultura/castillo-y-murallas-de-denia-denia'));
+          assert.ok(marker[0].sources.includes('https://www.denia.es/es/info/cultura/castell.aspx'));
+          assert.match(marker[0].description,/контур источника может не включать сам город/);
           if(mainland.length){
             assert.deepEqual(mainland[0].record.geometryParts,[{index:4524,part:0}]);
             assert.deepEqual(mainland[0].record.memberOf,[]);
