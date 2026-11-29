@@ -58,14 +58,14 @@ jobs:
         run: |
           set -euo pipefail
           OUT=/tmp/lektrus-atlas-data
-          git worktree add --detach /tmp/lektrus-accepted 768a319052b31603ee232812355a4936c1c992b6
+          git worktree add --detach /tmp/lektrus-accepted 0b3dd2a3eb6dd622a1033735635a8f6dc3837ccd
           ln -s "$PWD/node_modules" /tmp/lektrus-accepted/node_modules
           node --max-old-space-size=4096 /tmp/lektrus-accepted/scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-baseline
           npm run atlas:audit -- "$OUT/cliopatria.geojson" /tmp/lektrus-candidate --archive "$OUT" --against /tmp/lektrus-baseline | tee /tmp/lektrus-queue-comparison.txt
           grep -F 'Territorial ledger · 6524/6524 closed · 0 open' /tmp/lektrus-queue-comparison.txt
-          grep -F 'Ушло из очереди, требуется подтверждение исправления · 33' /tmp/lektrus-queue-comparison.txt
-          grep -E '1862…1866  +11671/9' /tmp/lektrus-queue-comparison.txt
-          grep -E '1085…1093  +4524/0' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Отдельный реестр точных совпадений · 150 исходных ячеек-лет · 75 областей-лет' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Ушло из очереди, требуется подтверждение исправления · 38' /tmp/lektrus-queue-comparison.txt
+          grep -E '1662…1664  +9047/0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Добавлено в очередь · 0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Изменена группа или геометрия при том же исходном ключе · 0' /tmp/lektrus-queue-comparison.txt
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
@@ -74,8 +74,8 @@ jobs:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '1084,1085,1091,1092,1093,1094,1808,1809,1816,1817,1819,1820,1858,1859,1860,1861,1862,1863,1866,1867'
-          LEKTRUS_ATLAS_SOURCE_INDICES: '4524,10769,10804,11657,11671'
+          LEKTRUS_ATLAS_YEARS: '1528,1529,1531,1535,1536,1537,1539,1540,1551,1552,1555,1556,1661,1662,1664,1665,1767,1768,1769'
+          LEKTRUS_ATLAS_SOURCE_INDICES: '7908,7955,8016,8030,8183,9047,9089,9854,10012'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lektrus-final-territorial-regions
+          name: lektrus-exact-school-regions
           path: |
             /tmp/lektrus-queue-comparison.txt
             /tmp/lektrus-candidate/manifest.json

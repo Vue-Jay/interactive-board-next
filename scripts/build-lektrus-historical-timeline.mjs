@@ -1534,7 +1534,7 @@ export const provisionalExactReviews=[
 // Both exact claims are demonstrably conflicting, but the literature does not
 // establish a unique owner of the whole footprint for each year. Preserve both
 // source records as evidence, render one explicitly uncertain region instead.
-export const exactConflictPendingReviews=[
+const exactConflictReviews=[
  [9854,10012,1768,1768,[0],[0],'Корсика — переход 1768 года','Генуя уступила права Франции по Версальскому договору 15 мая 1768 г.; республика Паоли сопротивлялась до поражения в 1769 г. К концу августа французы заняли Кап-Корс, а в ноябре потребовали сдачи оружия у его жителей. Северная часть полуострова восстановлена отдельно; остальной остров остаётся областью неуточнённого контроля.','https://www.isula.corsica/linguacorsa/Approche-historique-geographique-et-economique-de-la-Corse_a78.html',['https://www.academia.edu/40638823/R_O_C_C_H_E_Revue_On_Line_Cap_Corse_Historique_vol_6_2019','https://www.servicehistorique.sga.defense.gouv.fr/en/node/1151057']],
  [9047,9089,1662,1664,[0],[0],'Золотой Берег — область восточнее Кейп-Коста','Исходный контур находится восточнее замка Кейп-Коста и включает район Мори. Договор Вест-Индской компании с правителем и старейшинами Асебу от 21 марта 1657 г. касается береговой полосы у форта Нассау, а не всей прилегающей территории. Здесь сохранялись местные африканские владения Асебу, Фету и Фанте; датская и шведская заливки не подтверждают суверенитет над всем контуром.','https://mass.cultureelerfgoed.nl/fort-nassau',['https://dokumen.pub/trade-and-politics-on-the-gold-coast-1600-1720-a-study-of-the-african-reaction-to-european-trade-9780198216537.html','https://books.openedition.org/ifra/pdf/3775']],
  [7908,8183,1552,1555,[1],[16],'Маскат — португальско-османское соперничество','В 1552 году Пири-реис захватил Маскат и продолжил поход к Ормузу; после его ухода португальцы вновь заняли Маскат. Архивные свидетельства описывают военно-морскую борьбу и контроль портов, но не подтверждают политическую границу всей полосы побережья.','https://www.sabrizain.org/malaya/library/portrecords.pdf'],
@@ -1545,6 +1545,9 @@ export const exactConflictPendingReviews=[
  [809,830,-202,-198,[4],[10],'Икария — война Филиппа V','Икария была связана с птолемеевской системой восточной Эгеиды в III веке до н. э.; даты перехода под власть Самоса остаются спорными. Захват Самоса в 201 г. до н. э. не доказывает захвата Икарии.','https://www.tandfonline.com/doi/full/10.1080/09518967.2024.2319521'],
 ];
 export const exactConflictGroupPrefix='Неуточнённая принадлежность: ';
+export const exactSchoolRegionTitles=['Корсика — переход 1768 года','Золотой Берег — область восточнее Кейп-Коста','Маскат — португальско-османское соперничество','Южный Пьемонт — спорные владения'];
+export const exactConflictSchoolReviews=exactConflictReviews.filter(r=>exactSchoolRegionTitles.includes(r[6]));
+export const exactConflictPendingReviews=exactConflictReviews.filter(r=>!exactSchoolRegionTitles.includes(r[6]));
 export const earlyComorosHashes=['5e8c3940ad185cbe4cf1af0d7f420aeaaa9bead9e850dd11ecbb7a72f850de2a','ca0861672c2aec6d4ea750a6f663d4b43e5be11e371c321ed69e8c520313b233','8f31d16f944b3cefe048b3146bf73aea4320e11e4b0dcabb74b7fe8d1886569c','cf8a539df8f350003fa8d49a17d63e1c36f9ff5f3a21c912e39b611680012904'];
 // Elba: approximate manual transcription of the three jurisdictions in the
 // regional historical atlas, section 8.19, printed p.114; the map is not a
@@ -1742,7 +1745,7 @@ export function deriveSecondaryTerritorialReviews(features){
   }
   exclude(source,from,to,parts,reason,url);
  }
- for(const [source,target,from,to,parts,counterparts,title,reason,url,additionalSources=[]] of exactConflictPendingReviews){
+ for(const [source,target,from,to,parts,counterparts,title,reason,url,additionalSources=[]] of exactConflictReviews){
   const a=features[source],b=features[target];assert.equal(parts.length,counterparts.length);
   for(const [i,part] of parts.entries()){
    const left=rawParts(a)[part],right=rawParts(b)[counterparts[i]],hash=componentHash(left);assert.equal(hash,componentHash(right));
@@ -2577,9 +2580,9 @@ function restoreDutchCaribbeanPolygons(features) {
 
 // Regional teaching layer for historically mixed areas. Preserve separately
 // documented strongholds; never assign the residual to a single belligerent.
-export const schoolMixedGroups=['Corsica','Малакка','Цейлон — война VOC','Кохинхина — кампания 1859 года','Кохинхина — поэтапная уступка','Горе — материковый контур','Дения — материковый контур'];
+export const schoolMixedGroups=['Corsica','Малакка','Цейлон — война VOC','Кохинхина — кампания 1859 года','Кохинхина — поэтапная уступка','Горе — материковый контур','Дения — материковый контур',...exactSchoolRegionTitles.map(title=>exactConflictGroupPrefix+title)];
 export function schoolMixedGeometry(polygon,year,group){
- const cores=documentedCores.filter(c=>group==='Corsica'?c.id==='cap-corse':group==='Малакка'?c.id==='malacca-fort':group==='Цейлон — война VOC'&&c.id.startsWith('ceylon-'));
+ const cores=documentedCores.filter(c=>(group==='Corsica'||group===exactConflictGroupPrefix+exactSchoolRegionTitles[0])?c.id==='cap-corse':group==='Малакка'?c.id==='malacca-fort':group==='Цейлон — война VOC'&&c.id.startsWith('ceylon-'));
  const masks=cores.filter(c=>c.periods.some(p=>p.from<=year&&year<=p.to)).map(c=>c.mask);
  return {type:'MultiPolygon',coordinates:masks.length?polygonClipping.difference(polygon,...masks):[polygon]};
 }
@@ -2646,6 +2649,31 @@ function restoreSchoolMixedRegions(batch,features){
     reason='The mainland taifa lost independence in 1076 and entered the Hudid possessions; Almoravid control was established in 1092. The independent island polity survives separately. This generalized residual does not assign a precise frontier between Dénia, Tortosa and the surrounding territories; internal borders are not shown.';
     reasonRu='Материковая тайфа потеряла самостоятельность в 1076 г. и вошла во владения Худидов; в 1092 г. установилась власть Альморавидов. Островная тайфа показана отдельно. Обобщённый остаток не устанавливает точной границы Дении, Тортосы и соседних владений; внутренние границы не показаны.';
     sources=[...issue.sources,'https://publicacions.iec.cat/repository/pdf/00000187/00000084.pdf','https://dialnet.unirioja.es/servlet/libro?codigo=736952','https://www.enciclopedia.cat/gran-enciclopedia-catalana/regne-de-denia'];
+   }else if(group.startsWith(exactConflictGroupPrefix)){
+    const title=group.slice(exactConflictGroupPrefix.length);
+    assert.ok(exactSchoolRegionTitles.includes(title));
+    if(title===exactSchoolRegionTitles[0]){
+     name='Corsica transition (French claims and Paoli republic)';
+     nameRu='Корсика (французская уступка и сопротивление Паоли)';
+     reason='Genoa ceded its rights to France on 15 May 1768; Paoli continued resistance until 1769. The separately documented French-controlled Cap Corse core is excluded. The remaining island is a generalized region of contested control, not an independent new state.';
+     sources=[...issue.sources,'https://www.ac-corse.fr/paoli-storia-e-memoria-124634','https://www.napoleon.org/en/magazine/itineraries/napoleon-and-corsica/'];
+    }else if(title===exactSchoolRegionTitles[1]){
+     name='Gold Coast region (Asebu and neighbouring authorities; Dutch fort)';
+     nameRu='Золотой Берег (Асебу и соседние владения; нидерландский форт)';
+     reason='Local African authorities persisted around Mouri; Fort Nassau was a Dutch trading establishment. Its treaty rights to the coastal strip did not establish Dutch, Danish or Swedish sovereignty over the entire mainland region.';
+     sources=[...issue.sources,'https://mass.cultureelerfgoed.nl/fort-nassau','https://www.uniflection.com/history/gold_coast_1600_1660_read'];
+    }else if(title===exactSchoolRegionTitles[2]){
+     name=year===1552?'Muscat coast (Ottoman expedition and Portuguese return)':'Muscat coast (Portuguese port and Omani hinterland)';
+     nameRu=year===1552?'Побережье Маската (османский поход и возвращение португальцев)':'Побережье Маската (португальский порт и местные владения Омана)';
+     reason='Piri Reis captured Muscat in 1552; Portuguese occupation resumed after his departure. Naval conflict continued through 1555. Port occupation does not establish sovereignty over the surrounding Omani coastal strip.';
+     sources=[...issue.sources,'https://qdl.qa/en/archive/81055/vdc_100023373225.0x000050','https://www.academia.edu/37391570/Oman_and_Omanis_in_Portuguese_Sources_in_the_Early_Modern_Period_ca_1500_1750'];
+    }else{
+     name=year<1536?'Southern Piedmont (local fiefs and imperial presence)':'Southern Piedmont (French and imperial contest)';
+     nameRu=year<1536?'Южный Пьемонт (местные владения и имперское присутствие)':'Южный Пьемонт (французско-имперское соперничество)';
+     reason='Bra and Cherasco had distinct legal and military histories. Cherasco was assigned to Beatrice of Portugal in 1531; Bra returned to French control in 1536; Cherasco changed military hands in 1537. The wider source contour is not a uniform sovereign territory.';
+     sources=[...issue.sources,'https://www.treccani.it/enciclopedia/cherasco/','https://cherascocultura.it/quando-cherasco-divento-sabauda/'];
+    }
+    reasonRu=issue.reason+' Показана единая генерализованная географическая область, не отдельное государство; внутренние границы не показаны.';
    }else{
     const east=source===8785||source===8866&&part===12;
     name=east?'Ceylon coast (VOC and Kandy; generalized region)':year===1658?'Ceylon coast (VOC conquest; generalized region)':'Ceylon coast (Portuguese–VOC war; generalized region)';
@@ -2655,12 +2683,12 @@ function restoreSchoolMixedRegions(batch,features){
     sources=[...issue.sources,'https://www.mdpi.com/2077-1444/16/4/529'];
    }
    const geometry=schoolMixedGeometry(polygon,year,group);assert.ok(geometry.coordinates.length);
-   const regionalResidual=group.startsWith('Кохинхина')||group==='Горе — материковый контур'||group==='Дения — материковый контур';
+   const regionalResidual=group.startsWith('Кохинхина')||group==='Горе — материковый контур'||group==='Дения — материковый контур'||(group.startsWith(exactConflictGroupPrefix)&&group!==exactConflictGroupPrefix+exactSchoolRegionTitles[0]);
    if(regionalResidual){reason+=' Existing mapped territories are preserved; only the uncovered portion of the source footprint is shown. This cartographic cut is not a dated boundary.';reasonRu+=' Уже нанесённые территории сохранены; показан только непокрытый остаток исходного контура. Этот картографический срез не является исторической границей.';}
-   batch.restorations.push({source,part,from:year,to:year,hash,geometry,outline:{type:'MultiPolygon',coordinates:[polygon]},partitionKind:'school-mixed-region',regionalResidual,decision:{entity:'school-mixed-'+group+'-'+hash,name,nameRu,reason,reasonRu,sources:[...new Set(sources)]}});
+   batch.restorations.push({source,part,from:year,to:year,hash,geometry,outline:{type:'MultiPolygon',coordinates:[polygon]},partitionKind:'school-mixed-region',regionalResidual,exactSchoolRegion:group.startsWith(exactConflictGroupPrefix),decision:{entity:'school-mixed-'+group+'-'+hash,name,nameRu,reason,reasonRu,sources:[...new Set(sources)]}});
   }
  }
- assert.equal(count,75);
+ assert.equal(count,94);
  batch.pending=batch.pending.filter(i=>!schoolMixedGroups.includes(i.group));
 }
 
@@ -2827,7 +2855,7 @@ export function normalizeHistoricalSource(source) {
    if(r.regionalResidual){
     const neighbors=records.filter(x=>x.role==='polity'&&x.geometryStatus==='candidate'&&x.from<=r.from&&x.to>=r.from).map(x=>geometries.get(x.geometryId));
     r.geometry=schoolRegionalResidual(r.geometry,neighbors);
-    if(!r.geometry.coordinates.length&&r.source===4524&&r.part===0&&r.from>=1085&&r.from<=1093){
+    if(!r.geometry.coordinates.length&&(r.exactSchoolRegion||(r.source===4524&&r.part===0&&r.from>=1085&&r.from<=1093))){
      // Dénia is no longer an independent mainland taifa. A fully covered
      // footprint must not become a duplicate polygon. The independently
      // sourced dated city card explains the Hudid/Almoravid transition.

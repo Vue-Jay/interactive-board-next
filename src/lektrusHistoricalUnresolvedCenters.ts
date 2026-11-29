@@ -67,7 +67,7 @@ const regionalCenters=[
  {group:'Цейлон — война VOC',id:'jaffna-voc',from:1658,to:1658,lon:80.025,lat:9.66,title:'Джафна — захват VOC',description:'В 1658 году Джафна захвачена VOC; португальские владения на острове прекратили существование. Точка обозначает город, не точную границу.',url:'https://bulletin.rijksmuseum.nl/article/download/9736/10237/16002'},
 ] as const;
 
-const resolvedRegionalCenterGroups=new Set<string>(['Кохинхина — поэтапная уступка','Горе — материковый контур']);
+const resolvedRegionalCenterGroups=new Set<string>(['Кохинхина — поэтапная уступка','Горе — материковый контур','Неуточнённая принадлежность: Корсика — переход 1768 года','Неуточнённая принадлежность: Золотой Берег — область восточнее Кейп-Коста','Неуточнённая принадлежность: Маскат — португальско-османское соперничество','Неуточнённая принадлежность: Южный Пьемонт — спорные владения']);
 export function historicalUnresolvedCenters(year:number,issues:readonly {group:string;from:number;to:number}[]){
  const groups=new Set(issues.filter(i=>i.from<=year&&year<=i.to).map(i=>i.group));
  return [...(groups.has('Mindanao')?mindanaoCenters:[]),...regionalCenters.filter(c=>groups.has(c.group)&&!resolvedRegionalCenterGroups.has(c.group))].filter(c=>c.from<=year&&year<=c.to).map(c=>({...c,id:`historical-center-${c.id}`,year}));
