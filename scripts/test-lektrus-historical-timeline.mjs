@@ -13,7 +13,7 @@ import {createHistoricalTimelineLoader} from '../src/lektrusHistoricalTimelineLo
 import {referenceAdmissionWarnings} from './audit-lektrus-atlas-annual.mjs';
 import {buildChangeRegistry,exactComponentConflicts,sourceComponentEvidence} from './audit-lektrus-historical-changes.mjs';
 import {historicalGapLocators} from '../src/lektrusHistoricalGapLocators.ts';
-import {componentHash as sourceComponentHash,documentedCores,buildDocumentedCore,ceylonFortCores,saintMartinSpanish,tobagoDutch,ceylonCoastalRoutes,ceylonEarlyRoutes,ceylonWarRoutes,capeTerritoryRoutes,capeTerritories,songAnnexations,davaoCoast,mareReconstruction,lifouReconstruction} from './build-lektrus-historical-timeline.mjs';
+import {componentHash as sourceComponentHash,documentedCores,buildDocumentedCore,ceylonFortCores,saintMartinSpanish,saintMartinFrench,tobagoDutch,ceylonCoastalRoutes,ceylonEarlyRoutes,ceylonWarRoutes,capeTerritoryRoutes,capeTerritories,songAnnexations,davaoCoast,mareReconstruction,lifouReconstruction} from './build-lektrus-historical-timeline.mjs';
 import {dutchCaribbeanPolygons} from './build-lektrus-historical-timeline.mjs';
 
 // Packed and source polygons are read-only in this audit. Reuse the result
@@ -839,7 +839,7 @@ if(outDir&&sourceFile){
           assert.equal(r.name,d.name);
         }
         else if(r.mapPartition?.kind==='documented-island'){
-          const d=[saintMartinSpanish,tobagoDutch].find(d=>d.periods.some(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to));assert.ok(d);const [index,part]=d.periods.find(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to);assert.deepEqual(r.geometryParts,[{index,part}]);
+          const d=[saintMartinSpanish,saintMartinFrench,tobagoDutch].find(d=>d.periods.some(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to));assert.ok(d);const [index,part]=d.periods.find(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to);assert.deepEqual(r.geometryParts,[{index,part}]);
           const raw=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[raw[part]]});assert.deepEqual(repaired,{type:'MultiPolygon',coordinates:d.coastline});
         }
         else if(r.mapPartition?.kind==='regional-reconstruction'){
@@ -1001,7 +1001,17 @@ if(outDir&&sourceFile){
         const english=state.drawable.filter(({record})=>record.name==='English colonies of New York and New Jersey (source region)');assert.equal(english.length,year>=1664&&year<=1669?1:0);
         for(const name of ['Curaçao (Dutch colony)','Bonaire (Dutch colony)','Aruba (Dutch colony)'])assert.equal(state.drawable.filter(({record})=>record.name===name).length,year>=1636?1:0);
         const spanish=state.drawable.filter(({record})=>record.name==='Saint Martin (Spanish occupation)');assert.equal(spanish.length,year>=1633&&year<=1647?1:0);
-        assert.equal(state.territorialIssues.filter(i=>i.group==='Сен-Мартен — раздел острова').length,spanish.length?0:1);
+        const french=state.drawable.filter(({record})=>record.name==='Saint Martin (French occupation)');assert.equal(french.length,year>=1672?1:0);
+        assert.equal(state.territorialIssues.filter(i=>i.group==='Сен-Мартен — раздел острова').length,spanish.length||french.length?0:1);
+        if(french.length){
+          assert.equal(french[0].record.sourceIndex,9135);
+          assert.deepEqual(french[0].geometry.coordinates,saintMartinSpanish.coastline);
+          assert.ok(french[0].record.review.sources.includes('https://www.sintmaartenmuseum.org/national-symbols'));
+          assert.ok(capitalInsideCountry([-63.05,18.04],french[0].geometry));
+          assert.ok(capitalInsideCountry([-63.08,18.08],french[0].geometry));
+          assert.ok(!capitalInsideCountry([-63.05,18.22],french[0].geometry));
+          for(const other of state.drawable)if(other!==french[0])assert.equal(polygonClipping.intersection(french[0].geometry.coordinates,other.geometry.coordinates).length,0,`French Saint Martin overlaps ${other.record.name}/${year}`);
+        }
         if(spanish.length){assert.ok(capitalInsideCountry([-63.05,18.04],spanish[0].geometry));assert.ok(capitalInsideCountry([-63.08,18.08],spanish[0].geometry));assert.ok(!capitalInsideCountry([-63.05,18.22],spanish[0].geometry));for(const other of state.drawable)if(other!==spanish[0])assert.equal(polygonClipping.intersection(spanish[0].geometry.coordinates,other.geometry.coordinates).length,0,`Saint Martin overlaps ${other.record.name}/${year}`);}
         const tobago=state.drawable.filter(({record})=>record.name==='Tobago (Dutch colony)');assert.equal(tobago.length,year>=1659&&year<=1664?1:0);
         assert.equal(state.territorialIssues.filter(i=>i.group==='Тобаго — колониальные поселения').length,year<=1635||year>=1665&&year<=1669?1:0);
@@ -1563,16 +1573,16 @@ if(outDir&&sourceFile){
   }
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,541);assert.equal(batchPending,155);
-  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2556);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
+  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2561);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
-  assert.equal(unresolvedSourceYears,524);assert.equal(unresolvedRegionYears,445);
+  assert.equal(unresolvedSourceYears,519);assert.equal(unresolvedRegionYears,440);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
   assert.equal(exactConflictPendingReviews.length,8);
   assert.equal(unresolvedExactComponentYears,94);assert.equal(unresolvedExactSourceYears,188);
   const provisionalComponentYears=provisionalExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0);
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
-  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':5,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':14});
+  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':28,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':5,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':14});
   assert.equal(Object.values(exactOpenByGroup).reduce((sum,v)=>sum+v.componentYears,0),unresolvedExactComponentYears);
   assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1});
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);
