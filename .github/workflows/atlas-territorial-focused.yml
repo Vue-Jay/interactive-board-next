@@ -1,0 +1,111 @@
+name: Atlas targeted territorial acceptance
+on:
+  push:
+    branches: [fix/atlas-exhaustive-browser-audit-20261116]
+    paths:
+      - '.github/workflows/atlas-territorial-focused.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atlas-targeted-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  davao-acceptance:
+    if: github.ref == 'refs/heads/fix/atlas-exhaustive-browser-audit-20261116'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies and pinned source
+        env:
+          HIST: https://raw.githubusercontent.com/aourednik/historical-basemaps/da7a4b735ecef70aebdc9c73e409d8a2500d50f3
+          NATURAL: https://raw.githubusercontent.com/nvkelso/natural-earth-vector/ca96624a56bd078437bca8184e78163e5039ad19/geojson
+          CLIO: https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          python -m pip install 'shapely==2.1.2' 'pyproj==3.7.2'
+          npm install --prefix /tmp/lektrus-playwright --no-audit --no-fund playwright@1.64.1
+          /tmp/lektrus-playwright/node_modules/.bin/playwright install --with-deps chromium
+          export OUT=/tmp/lektrus-atlas-data
+          mkdir -p "$OUT"
+          curl -fsSL --retry 3 --max-time 180 "$CLIO" -o "$OUT/cliopatria.zip"
+          mapfile -t entries < <(unzip -Z1 "$OUT/cliopatria.zip" | grep -E '\.geojson$' | grep -vE '(^|/)__MACOSX/|(^|/)\._')
+          test "${#entries[@]}" -eq 1
+          unzip -p "$OUT/cliopatria.zip" "${entries[0]}" > "$OUT/cliopatria.geojson"
+          echo 'fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a  /tmp/lektrus-atlas-data/cliopatria.geojson' | sha256sum -c -
+          curl -fsSL --retry 3 --max-time 60 "$HIST/index.json" -o "$OUT/index.json"
+          grep -Eo 'world_[a-z0-9]+\.geojson' src/lektrusAtlasModel.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$HIST/geojson/%" -o "$OUT/%"
+          grep -Eo 'ne_[A-Za-z0-9_]+\.geojson' src/lektrusAtlasData.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$NATURAL/%" -o "$OUT/%"
+          test -s "$OUT/ne_10m_admin_0_countries.geojson"
+      - name: Verify regional reconstructions including pre-protectorate composite exclusions
+        run: |
+          set -euo pipefail
+          OUT=/tmp/lektrus-atlas-data
+          git worktree add --detach /tmp/lektrus-accepted 929e4a4761039f523f723e7b723752188bb0c603
+          ln -s "$PWD/node_modules" /tmp/lektrus-accepted/node_modules
+          node --max-old-space-size=4096 /tmp/lektrus-accepted/scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-baseline
+          npm run atlas:audit -- "$OUT/cliopatria.geojson" /tmp/lektrus-candidate --archive "$OUT" --against /tmp/lektrus-baseline | tee /tmp/lektrus-queue-comparison.txt
+          grep -F 'Territorial ledger · 6218/6524 closed · 306 open' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Ушло из очереди, требуется подтверждение исправления · 218' /tmp/lektrus-queue-comparison.txt
+          grep -E '1672…1676  +9135/4' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Добавлено в очередь · 0' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Изменена группа или геометрия при том же исходном ключе · 0' /tmp/lektrus-queue-comparison.txt
+          python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
+      - name: Verify affected years and physical interactions in Chromium
+        env:
+          LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
+          LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
+          LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
+          LEKTRUS_ATLAS_YEARS: '1671,1672,1676,1677,1721,1727,1741,1815,1820,1840,1842,1845,1846,1885,1886'
+          LEKTRUS_ATLAS_SOURCE_INDICES: '9135,9189,9631,9660,9759,11008,11071,11329'
+          LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
+          LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
+          VITE_LEKTRUS_BACKEND: selfhost
+          LEKTRUS_ATLAS_QA_FIXTURE: '1'
+          VITE_LEKTRUS_API_ORIGIN: ''
+        run: |
+          set -euo pipefail
+          npm run dev -- --host 127.0.0.1 --port 4175 --strictPort > /tmp/lektrus-vite.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4175/ > /dev/null; then break; fi
+            sleep 1
+          done
+          # Add the active French Africa source revisions for the late local
+          # interval and the 1886 transition without hardcoding guessed indices.
+          late=$(python - <<'PY'
+          import json
+          with open('/tmp/lektrus-atlas-data/cliopatria.geojson') as f:
+              features=json.load(f)['features']
+          print(','.join(str(i) for i,x in enumerate(features) if x['properties']['Name']=='French Africa' and any(x['properties']['FromYear']<=y<=x['properties']['ToYear'] for y in (1846,1885,1886))))
+          PY
+          )
+          test -n "$late"
+          export LEKTRUS_ATLAS_SOURCE_INDICES="$LEKTRUS_ATLAS_SOURCE_INDICES,$late"
+          node scripts/test-lektrus-annual-atlas-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lektrus-ngazidja-school-generalization
+          path: |
+            /tmp/lektrus-queue-comparison.txt
+            /tmp/lektrus-candidate/manifest.json
+            /tmp/lektrus-candidate/logs/*.log
+            /tmp/lektrus-candidate/technical-annual-audit.json
+            /tmp/lektrus-candidate/unique-geometry-audit.json
+            /tmp/lektrus-browser-audit/*.jsonl
+            /tmp/lektrus-browser-audit/*.ndjson
+            /tmp/lektrus-vite.log
+          retention-days: 14
