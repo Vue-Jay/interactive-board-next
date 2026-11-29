@@ -1234,7 +1234,7 @@ if(outDir&&sourceFile){
           }
           batchResolved++;
         }else if(item.group==='Эльба'&&year>=1797&&year<=1798){
-          const restored=state.drawable.filter(({record})=>record.mapPartition);assert.equal(restored.length,3);assert.equal(state.territorialIssues.filter(i=>i.group==='Эльба').length,0);assert.deepEqual(restored.map(({record})=>record.mapPartition.area).sort(),[0,1,2]);batchResolved++;
+          const restored=state.drawable.filter(({record})=>record.sourceIndex===elba1797Partition.source&&record.mapPartition&&!record.mapPartition.kind);assert.equal(restored.length,3,`Elba partition at ${year}`);assert.equal(state.territorialIssues.filter(i=>i.group==='Эльба').length,0);assert.deepEqual(restored.map(({record})=>record.mapPartition.area).sort(),[0,1,2]);batchResolved++;
         }else{
           const issue=state.territorialIssues.find(i=>i.sourceIndex===item.source&&i.part===item.part&&i.hash===item.hash);
           assert.ok(issue&&componentHash(issue.geometry.coordinates)===item.hash,`Unresolved geometry lost ${item.source}/${item.part}/${year}`);batchPending++;
