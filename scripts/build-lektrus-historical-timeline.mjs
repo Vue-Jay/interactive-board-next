@@ -2577,11 +2577,26 @@ function restoreDutchCaribbeanPolygons(features) {
 
 // Regional teaching layer for historically mixed areas. Preserve separately
 // documented strongholds; never assign the residual to a single belligerent.
-export const schoolMixedGroups=['Corsica','Малакка','Цейлон — война VOC','Кохинхина — кампания 1859 года','Кохинхина — поэтапная уступка','Горе — материковый контур'];
+export const schoolMixedGroups=['Corsica','Малакка','Цейлон — война VOC','Кохинхина — кампания 1859 года','Кохинхина — поэтапная уступка','Горе — материковый контур','Дения — материковый контур'];
 export function schoolMixedGeometry(polygon,year,group){
  const cores=documentedCores.filter(c=>group==='Corsica'?c.id==='cap-corse':group==='Малакка'?c.id==='malacca-fort':group==='Цейлон — война VOC'&&c.id.startsWith('ceylon-'));
  const masks=cores.filter(c=>c.periods.some(p=>p.from<=year&&year<=p.to)).map(c=>c.mask);
  return {type:'MultiPolygon',coordinates:masks.length?polygonClipping.difference(polygon,...masks):[polygon]};
+}
+// These source footprints can intersect existing contemporaneous polities.
+ // Preserve their already drawn territory. Only the uncovered residual is
+ // assigned a neutral regional teaching label, never a new sovereign border.
+export function schoolRegionalResidual(geometry,neighbors){
+ const bounds=p=>{let x=Infinity,y=Infinity,X=-Infinity,Y=-Infinity;for(const [a,b] of p[0]){x=Math.min(x,a);y=Math.min(y,b);X=Math.max(X,a);Y=Math.max(Y,b);}return [x,y,X,Y];};
+ const boxes=geometry.coordinates.map(bounds);
+ const cuts=[];
+ for(const other of neighbors){
+  for(const p of other.type==='Polygon'?[other.coordinates]:other.coordinates){
+   const b=bounds(p);
+   if(boxes.some(a=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1]))cuts.push(p);
+  }
+ }
+ return {type:'MultiPolygon',coordinates:cuts.length?polygonClipping.difference(geometry.coordinates,...cuts):geometry.coordinates};
 }
 function restoreSchoolMixedRegions(batch,features){
  const seen=new Set();let count=0;
@@ -2609,14 +2624,14 @@ function restoreSchoolMixedRegions(batch,features){
      nameRu='Центральное нагорье (местные общины, обобщённо)';
      reason='This inland cell is outside the Mekong delta. Local communities maintained varying relations with the Nguyen and Cambodian courts, not uniform colonial or royal administration. The generalized source footprint is not the boundary of an independent state; internal borders are not shown.';
      reasonRu='Ячейка Центрального нагорья лежит вне дельты Меконга. Местные общины поддерживали неодинаковые отношения с дворами Нгуен и Камбоджи; единого колониального или царского управления не установлено. Обобщённый исходный участок не является границей отдельного государства; внутренние границы не показаны.';
-     sources=[...issue.sources,'https://www.academia.edu/36067450/The_Regional_Centrality_of_Vietnam_s_Central_Highlands','https://escholarship.org/uc/item/1pg0v0f9'];
+     sources=[...issue.sources,'https://www.gutenberg.org/files/46559/old/46559-h/46559-h.htm'];
     }else{
      assert.equal(part,9);assert.ok(year>=1862&&year<=1866);
      name='Cochinchina (French east and Nguyen west; generalized region)';
      nameRu='Кохинхина (французский восток и владения Нгуен на западе, обобщённо)';
      reason='The treaty of 1862 ceded Gia Dinh, Dinh Tuong and Bien Hoa to France. Vinh Long, An Giang and Ha Tien remained under Nguyen authority until the French occupation of 1867. The source region combines different jurisdictions; it does not establish their common or internal borders.';
      reasonRu='По договору 1862 г. Франции уступлены Зядинь, Диньтыонг и Бьенхоа. Виньлонг, Анзянг и Хатьен оставались под властью Нгуен до французского захвата 1867 г. Обобщённая область объединяет разные владения, не является единым государством; внутренние границы не показаны.';
-     sources=[...issue.sources,'https://www.cambridge.org/core/books/pirates-of-empire/indochina/C4B2A9CB25EF9E8FA1E43D131ECE908D','https://www.cambridge.org/core/journals/journal-of-southeast-asian-history/article/abs/debate-on-a-legal-code-for-colonial-cochinchina-the-1869-commission/5A681F31D0CEA51953577CC21F8A6744'];
+     sources=[...issue.sources,'https://mjp.univ-perp.fr/constit/vn1862.htm','https://www.cambridge.org/core/journals/journal-of-southeast-asian-history/article/abs/debate-on-a-legal-code-for-colonial-cochinchina-the-1869-commission/5A681F31D0CEA51953577CC21F8A6744'];
     }
    }else if(group==='Горе — материковый контур'){
     name='Cape Verde peninsula (Lebu communities; generalized region)';
@@ -2624,6 +2639,13 @@ function restoreSchoolMixedRegions(batch,features){
     reason='The source cell represents the mainland near Dakar, not the island of Gorée. Lebu communities inhabited the peninsula before the French occupation of Dakar in 1857. Gorée was under British control until 1817 and then French control; neither claim establishes ownership of the mainland. The approximate source footprint is not an exact Lebu frontier; internal borders are not shown.';
     reasonRu='Исходная ячейка обозначает материковый район Дакара, а не остров Горе. На полуострове жили общины лебу до французского занятия Дакара в 1857 г. Британское управление островом Горе до 1817 г. и последующее французское управление не устанавливают власть над материком. Обобщённый контур не является точной границей владений лебу; внутренние границы не показаны.';
     sources=[...issue.sources,'https://onlinelibrary.wiley.com/doi/10.1155/2012/589758'];
+   }else if(group==='Дения — материковый контур'){
+    assert.equal(source,4524);assert.equal(part,0);
+    name=year<1092?'Former mainland Dénia (Hudid possessions; generalized region)':year===1092?'Former mainland Dénia (Almoravid takeover; generalized region)':'Former mainland Dénia (Almoravid region; generalized outline)';
+    nameRu=year<1092?'Бывшая материковая Дения (владения Худидов, обобщённо)':year===1092?'Бывшая материковая Дения (переход к Альморавидам, обобщённо)':'Бывшая материковая Дения (область Альморавидов, обобщённо)';
+    reason='The mainland taifa lost independence in 1076 and entered the Hudid possessions; Almoravid control was established in 1092. The independent island polity survives separately. This generalized residual does not assign a precise frontier between Dénia, Tortosa and the surrounding territories; internal borders are not shown.';
+    reasonRu='Материковая тайфа потеряла самостоятельность в 1076 г. и вошла во владения Худидов; в 1092 г. установилась власть Альморавидов. Островная тайфа показана отдельно. Обобщённый остаток не устанавливает точной границы Дении, Тортосы и соседних владений; внутренние границы не показаны.';
+    sources=[...issue.sources,'https://publicacions.iec.cat/repository/pdf/00000502/00000100.pdf','https://vinculosdehistoria.com/index.php/vinculos/article/download/vdh_2019.08.12/455'];
    }else{
     const east=source===8785||source===8866&&part===12;
     name=east?'Ceylon coast (VOC and Kandy; generalized region)':year===1658?'Ceylon coast (VOC conquest; generalized region)':'Ceylon coast (Portuguese–VOC war; generalized region)';
@@ -2633,10 +2655,12 @@ function restoreSchoolMixedRegions(batch,features){
     sources=[...issue.sources,'https://www.mdpi.com/2077-1444/16/4/529'];
    }
    const geometry=schoolMixedGeometry(polygon,year,group);assert.ok(geometry.coordinates.length);
-   batch.restorations.push({source,part,from:year,to:year,hash,geometry,outline:{type:'MultiPolygon',coordinates:[polygon]},partitionKind:'school-mixed-region',decision:{entity:'school-mixed-'+group+'-'+hash,name,nameRu,reason,reasonRu,sources:[...new Set(sources)]}});
+   const regionalResidual=group.startsWith('Кохинхина')||group==='Горе — материковый контур'||group==='Дения — материковый контур';
+   if(regionalResidual){reason+=' Existing mapped territories are preserved; only the uncovered portion of the source footprint is shown. This cartographic cut is not a dated boundary.';reasonRu+=' Уже нанесённые территории сохранены; показан только непокрытый остаток исходного контура. Этот картографический срез не является исторической границей.';}
+   batch.restorations.push({source,part,from:year,to:year,hash,geometry,outline:{type:'MultiPolygon',coordinates:[polygon]},partitionKind:'school-mixed-region',regionalResidual,decision:{entity:'school-mixed-'+group+'-'+hash,name,nameRu,reason,reasonRu,sources:[...new Set(sources)]}});
   }
  }
- assert.equal(count,66);
+ assert.equal(count,75);
  batch.pending=batch.pending.filter(i=>!schoolMixedGroups.includes(i.group));
 }
 
@@ -2800,6 +2824,11 @@ export function normalizeHistoricalSource(source) {
    const raw=source.features[r.source],origin=records.find(x=>x.sourceIndex===r.source&&x.from<=r.from&&x.to>=r.from),d=r.decision;
    const label=d.transition&&r.from>=d.transition.year?d.transition:d;
    assert.ok(origin&&(!d.transition||r.to<d.transition.year||r.from>=d.transition.year));
+   if(r.regionalResidual){
+    const neighbors=records.filter(x=>x.role==='polity'&&x.geometryStatus==='candidate'&&x.from<=r.from&&x.to>=r.from).map(x=>geometries.get(x.geometryId));
+    r.geometry=schoolRegionalResidual(r.geometry,neighbors);
+    assert.ok(r.geometry.coordinates.length,`Regional residual exhausted ${r.source}/${r.part}/${r.from}; separate historical attribution required`);
+   }
    const geometryId=sha256(JSON.stringify(r.geometry));validateGeometry(r.geometry);geometries.set(geometryId,r.geometry);
    const sourceGeometryId=sha256(JSON.stringify(raw.geometry));
    const identitySource=d.identitySource===undefined?undefined:source.features[d.identitySource].properties;
