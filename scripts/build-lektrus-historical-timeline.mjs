@@ -2410,7 +2410,26 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  const davaoCell=rawParts(features[8613])[0];assert.equal(features[8613].properties.Name,'Sultanate of Maguindanao');assert.equal(componentHash(davaoCell),componentHash(rawParts(features[11490])[0]));
  assert.equal(componentHash(davaoCell),davaoCoast.sourcePartHash);
  assert.equal(davaoCoast.datasetSha256,independentIslands.source.sha256);
- uncertain(8613,0,1612,1699,'Давао — местные правители',davao.reason,davao.reasonRu,davao.sources);
+ uncertain(8613,0,1612,1627,'Давао — местные правители',davao.reason,davao.reasonRu,davao.sources);
+ // The dated 1628 report names settlements, not surveyed state borders.
+ // Use the same pinned land-only regional outline as the accepted later
+ // reconstruction. Neither tribute nor a European claim is direct rule.
+ const seventeenthDavao={
+  ...d('The 30 August 1628 report of Daniel Ottens identifies Djabo and other settlements along the gulf. Dutch accounts in the 1620s describe several local rulers at Dabu. Maguindanao exercised varying influence and received tribute; seventeenth-century trade and rival chiefly networks are documented by Ruurdje Laarhoven. The schematic land outline is not one sovereign state, a fixed tributary boundary, or the extent of a particular ruler.',
+   'Донесение Даниэля Оттенса от 30 августа 1628 г. называет Джабо и другие поселения залива. Нидерландские сведения 1620-х гг. описывают нескольких местных правителей Дабу. Влияние Магинданао и даннические связи менялись; торговые сети XVII века исследованы Рюрдье Лаарховен. Условный контур суши не означает единого государства, неизменной границы зависимости или владений отдельного правителя.',
+   ['https://edgedavao.net/vantage-points/2015/02/fast-backward-kingdom-of-iho-hijo/','https://sejarah-nusantara.anri.go.id/hartakarun/item/16/','https://www.academia.edu/58831135/The_Chinese_at_Maguindanao_in_the_Seventeenth_Century','https://edgedavao.net/vantage-points/2019/05/fast-backward-the-gulf-of-davao/',davao.sources[0],davao.sources[3],independentIslands.source.url]),
+  entity:'davao-gulf-local-authority',
+  name:'Davao Gulf (local rulers; Maguindanao influence)',
+  nameRu:'Залив Давао (местные правители, влияние Магинданао)',
+ };
+ const lateSeventeenthDavao={
+  ...d('A secondary account of the 1678 VOC negotiations describes a Dutch claim to dependencies of the ruler of Kandahar and an attempt to have the Maguindanao sultan administer them on the company behalf. This is evidence of overlapping claims, not established Dutch administration in Davao. The 1699–1700 VOC observations document continuing chiefly networks and trade. The regional land outline represents local communities, not a measured frontier of any claimant.',
+   'Вторичный источник о переговорах VOC 1678 г. описывает нидерландские притязания на зависимые владения правителя Кандахара и попытку поручить султану Магинданао управление от имени компании. Это свидетельство пересекающихся притязаний, а не доказательство нидерландского управления в Давао. Наблюдения VOC 1699–1700 гг. подтверждают сохранение сети местных дату и торговли. Региональный контур суши не является установленной границей чьих-либо владений.',
+   ['https://edgedavao.net/vantage-points/2014/09/davao-ternate-link/','https://sejarah-nusantara.anri.go.id/hartakarun/item/16/','https://ejournals.ph/article.php?id=5142','https://edgedavao.net/vantage-points/2019/05/fast-backward-the-gulf-of-davao/',davao.sources[3],independentIslands.source.url]),
+  entity:'davao-gulf-local-authority',
+  name:'Davao Gulf (local rulers; competing claims)',
+  nameRu:'Залив Давао (местные правители, пересекающиеся притязания)',
+ };
  // The scholarly introduction to the 1700 VOC archival letter documents tribute and trade, not a
  // uniform state frontier. Restore only land in the pinned source cell;
  // the collective regional attribution does not imply one sovereign.
@@ -2430,7 +2449,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
   name:'Davao Gulf (local chiefly communities)',
   nameRu:'Залив Давао (местные общины и вождества)',
  };
- for(const [from,to,decision] of [[1700,1799,earlyDavao],[1800,1838,nineteenthDavao]]){
+ for(const [from,to,decision] of [[1628,1677,seventeenthDavao],[1678,1699,lateSeventeenthDavao],[1700,1799,earlyDavao],[1800,1838,nineteenthDavao]]){
   exclude(8613,from,to,[0],decision);
   restorations.push({source:8613,part:0,from,to,hash:davaoCoast.sourcePartHash,decision,geometry:davaoCoast.geometry,outline:{type:'MultiPolygon',coordinates:[davaoCell]}});
  }

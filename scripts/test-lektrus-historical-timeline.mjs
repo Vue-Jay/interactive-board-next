@@ -1309,7 +1309,7 @@ if(outDir&&sourceFile){
         const cell=davaoOutline,b=bounds(cell),issue=state.territorialIssues.find(i=>i.group==='Давао — местные правители');
         assert.equal(activeRecords.get(8613).geometryStatus,'rejected');
         const local=state.drawable.filter(({record})=>record.mapPartition?.kind==='regional-reconstruction'&&record.sourceIndex===8613);
-        if(year<=1699){
+        if(year<=1627){
           assert.ok(issue&&issue.sourceIndex===8613&&issue.part===0&&issue.sources.length>=4);
           assert.equal(local.length,0);
           expectedCenters.push('cotabato-late','buayan-late');if(year>=1620)expectedCenters.push('davao-local');
@@ -1321,8 +1321,10 @@ if(outDir&&sourceFile){
           assert.ok(!capitalInsideCountry([125.66,7.01],local[0].geometry),'Davao Gulf water must not be painted');
           assert.deepEqual(local[0].record.memberOf,[]);
           assert.deepEqual(local[0].geometry,davaoCoast.geometry);
-          assert.equal(local[0].record.name,year<=1799?'Davao Gulf (local communities; Maguindanao influence)':year<=1838?'Davao Gulf (local chiefly communities)':'Davao Gulf (local chiefly authority)');
+          assert.equal(local[0].record.name,year<=1677?'Davao Gulf (local rulers; Maguindanao influence)':year<=1699?'Davao Gulf (local rulers; competing claims)':year<=1799?'Davao Gulf (local communities; Maguindanao influence)':year<=1838?'Davao Gulf (local chiefly communities)':'Davao Gulf (local chiefly authority)');
           if(year<=1799)assert.ok(local[0].record.review.sources.includes('https://sejarah-nusantara.anri.go.id/hartakarun/item/16/'));
+          if(year>=1628&&year<=1677)assert.ok(local[0].record.review.sources.includes('https://edgedavao.net/vantage-points/2015/02/fast-backward-kingdom-of-iho-hijo/'));
+          if(year>=1678&&year<=1699)assert.ok(local[0].record.review.sources.includes('https://edgedavao.net/vantage-points/2014/09/davao-ternate-link/'));
           if(year>=1800&&year<=1838)assert.ok(local[0].record.review.sources.includes('https://www.friendlyborders.org/news/the-sama-indigenous-group/'));
           // Historical year state contains both Polygon and MultiPolygon
           // geometries. The bounds and robust clipping helpers take polygons.
@@ -1560,16 +1562,16 @@ if(outDir&&sourceFile){
   }
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,541);assert.equal(batchPending,155);
-  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2482);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
+  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2554);assert.equal(externalRecordYears,477);assert.equal(extended,693);assert.equal([...pendingExtensionsByYear.values()].flat().length,43);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
-  assert.equal(unresolvedSourceYears,598);assert.equal(unresolvedRegionYears,519);
+  assert.equal(unresolvedSourceYears,526);assert.equal(unresolvedRegionYears,447);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
   assert.equal(exactConflictPendingReviews.length,8);
   assert.equal(unresolvedExactComponentYears,94);assert.equal(unresolvedExactSourceYears,188);
   const provisionalComponentYears=provisionalExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0);
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
-  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':5,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':88});
+  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Mindanao:158,Corsica:22,'Коморы':213,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':33,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':5,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':16});
   assert.equal(Object.values(exactOpenByGroup).reduce((sum,v)=>sum+v.componentYears,0),unresolvedExactComponentYears);
   assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1});
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);
