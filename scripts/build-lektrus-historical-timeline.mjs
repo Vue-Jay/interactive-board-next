@@ -2411,13 +2411,13 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  assert.equal(componentHash(davaoCell),davaoCoast.sourcePartHash);
  assert.equal(davaoCoast.datasetSha256,independentIslands.source.sha256);
  uncertain(8613,0,1612,1699,'Давао — местные правители',davao.reason,davao.reasonRu,davao.sources);
- // The 1700 VOC report documents a network of tribute and trade, not a
+ // The scholarly introduction to the 1700 VOC archival letter documents tribute and trade, not a
  // uniform state frontier. Restore only land in the pinned source cell;
  // the collective regional attribution does not imply one sovereign.
  const earlyDavao={
-  ...d('The 1700 VOC account records tribute and trade from the Davao Gulf to Maguindanao and a wider network of datus. Local chiefly settlements persisted, including indigenous communities on Samal; Forrest recorded settlements on the eastern shore in 1775. Allegiances varied. The clipped source cell is a schematic regional reconstruction, not a continuous surveyed jurisdiction of the sultan, one datu or one independent state.',
-   'Сведения VOC 1700 г. фиксируют даннические и торговые связи залива Давао с Магинданао и сеть местных дату. Сохранялись местные поселения, в том числе общины Самала; Форрест в 1775 г. описал поселения восточного берега по собранным сведениям. Подчинённость менялась. Показана условная региональная реконструкция суши исходной ячейки, а не единое государство или установленная граница власти султана либо отдельного дату.',
-   ['https://sejarah-nusantara.anri.go.id/hartakarun/item/16/','https://edgedavao.net/vantage-points/2015/02/fast-backward-kingdom-of-iho-hijo/','https://www.samalcity.gov.ph/our-city/brief-history',davao.sources[0],independentIslands.source.url]),
+  ...d('The scholarly introduction to the 1700 letter of Sultan Kuda in the VOC archive documents tribute and trade from the Davao Gulf to Maguindanao and a wider network of datus. Local chiefly settlements persisted, including indigenous communities on Samal; Forrest recorded settlements on the eastern shore in 1775. Allegiances varied. The clipped source cell is a schematic regional reconstruction, not a continuous surveyed jurisdiction of the sultan, one datu or one independent state.',
+   'Научный комментарий к письму султана Куды 1700 г. из архива VOC описывает даннические и торговые связи залива Давао с Магинданао и сеть местных дату. Сохранялись местные поселения, в том числе общины Самала; Форрест в 1775 г. описал поселения восточного берега по собранным сведениям. Подчинённость менялась. Показана условная региональная реконструкция суши исходной ячейки, а не единое государство или установленная граница власти султана либо отдельного дату.',
+   ['https://sejarah-nusantara.anri.go.id/hartakarun/item/16/','https://edgedavao.net/vantage-points/2015/02/fast-backward-kingdom-of-iho-hijo/','https://i.samalcity.gov.ph/our-city/brief-history','https://www.academia.edu/127094528/Magindanao_1860_1888_The_Career_of_Datu_Utto_of_Buayan',davao.sources[0],independentIslands.source.url]),
   entity:'davao-gulf-local-authority',
   name:'Davao Gulf (local communities; Maguindanao influence)',
   nameRu:'Залив Давао (местные общины, влияние Магинданао)',
@@ -2425,7 +2425,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  const nineteenthDavao={
   ...d('By the beginning of the nineteenth century the Maguindanao sultanate was in economic decline. Regional accounts describe Davao chiefly authority and separate Samal leadership, with varying tributary ties and rivalries. Neither Datu Bago nor one sovereign is assigned all of this generalized source-cell land; the precise year of changing allegiances and the chiefly boundaries are unknown.',
    'К началу XIX века султанат Магинданао переживал экономический упадок. Источники описывают местную власть в Давао и отдельных вождей Самала, меняющиеся даннические отношения и соперничество. Условный контур суши исходной ячейки не означает власть дату Баго или единого правителя над всем заливом; точные даты изменения зависимости и границы вождеств неизвестны.',
-   [davao.sources[2],davao.sources[0],'https://www.friendlyborders.org/news/the-sama-indigenous-group/','https://www.samalcity.gov.ph/our-city/brief-history','https://www.academia.edu/82145416/Insurgents_Constructing_the_Moro_gender_order_in_Mindanao_conflict_and_migration',independentIslands.source.url]),
+   [davao.sources[2],davao.sources[0],'https://www.friendlyborders.org/news/the-sama-indigenous-group/','https://i.samalcity.gov.ph/our-city/brief-history','https://www.academia.edu/127094528/Magindanao_1860_1888_The_Career_of_Datu_Utto_of_Buayan',independentIslands.source.url]),
   entity:'davao-gulf-local-authority',
   name:'Davao Gulf (local chiefly communities)',
   nameRu:'Залив Давао (местные общины и вождества)',
