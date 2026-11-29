@@ -2084,10 +2084,30 @@ export function deriveColonialAndSalonaReviews(features,existingExclusions){
   const french=saintMartinFrench.periods.find(([s])=>s===source);
   if(french){assert.equal(french[1],sint);assert.ok(from<=french[2]&&to>=french[3]);exclude(source,french[2],french[3],[sint],d('French occupation of Saint Martin at year-end, 1672–1676.','Французская оккупация Сен-Мартена на конец года, 1672–1676 гг.',saintMartinFrench.sources));}
   const saintMartinOpen=spanish?[[from,spanish[2]-1],[spanish[3]+1,to]]:french?[[from,french[2]-1],[french[3]+1,to]]:[[from,to]];
-  for(const [a,b] of saintMartinOpen)if(a<=b)uncertain(source,sint,a,b,'Сен-Мартен — раздел острова','The whole-island source outline cannot be attributed to New Netherland; the 1648 Concordia Treaty provided for Franco-Dutch partition but did not fix the precise line. Earlier colonial settlement control needs separate documentation.','Весь остров не относится к Новым Нидерландам. Договор Конкордия 1648 г. предусматривает франко-нидерландский раздел без точного установления границы; более ранний контроль поселений требует отдельных документов.',[SAINT_MARTIN_PARTITION,'https://www.diplomatie.gouv.fr/en/information-by-country/netherlands/france-and-the-netherlands']);
+  for(const [a,b] of saintMartinOpen)if(a<=b){
+   for(const [lo,hi,name,nameRu] of [
+    [1629,1630,'French settlement','французское поселение'],
+    [1631,1632,'French and Dutch settlements','французские и нидерландские поселения'],
+    [1648,1650,'Franco-Dutch partition','франко-нидерландский раздел'],
+    [1651,1664,'Hospitaller and Dutch sectors','владения госпитальеров и Нидерландов'],
+    [1665,1671,'Franco-Dutch partition','франко-нидерландский раздел'],
+   ]){
+    const start=Math.max(a,lo),end=Math.min(b,hi);if(start>end)continue;
+    const decision={...d('School-scale island region: French settlement from 1629, Dutch settlement from 1631, partition under Concordia in 1648; the French sector was held by the Order of Malta in 1651–1664 before its return to the French West India Company in 1665. The coastline is generalized; internal borders are not shown and this is not one state.','Школьная генерализация: французское поселение с 1629 г., нидерландское с 1631 г., раздел по договору Конкордия в 1648 г.; французский сектор в 1651–1664 гг. находился у Мальтийского ордена, в 1665 г. возвращён французской Вест-Индской компании. Контур острова обобщённый, внутренние границы не показаны, это не единое государство.',[SAINT_MARTIN_PARTITION,'https://www.rulers.org/hist/sainm.htm','https://www.diplomatie.gouv.fr/en/information-by-country/netherlands/france-and-the-netherlands',independentIslands.source.url]),entity:'saint-martin-generalized-region',name:'Saint Martin (regional: '+name+')',nameRu:'Сен-Мартен ('+name+', обобщённо)'};
+    exclude(source,start,end,[sint],decision);
+    const raw=rawParts(f)[sint];restorations.push({source,part:sint,from:start,to:end,hash:componentHash(raw),decision,geometry:{type:'MultiPolygon',coordinates:saintMartinSpanish.coastline},outline:{type:'MultiPolygon',coordinates:[raw]},partitionKind:'documented-island'});
+   }
+  }
   if(tob>=0){const dutchTobago=tobagoDutch.periods.find(([s])=>s===source);
    if(dutchTobago){assert.equal(dutchTobago[1],tob);exclude(source,dutchTobago[2],dutchTobago[3],[tob],d('Dutch colonial administration of Tobago after the Courland surrender.','Нидерландская колониальная администрация Тобаго после капитуляции курляндцев.',tobagoDutch.sources));}
-   for(const [a,b] of dutchTobago?[[from,dutchTobago[2]-1],[dutchTobago[3]+1,to]]:[[from,to]])if(a<=b)uncertain(source,tob,a,b,'Тобаго — колониальные поселения','The whole-island outline does not establish the geographical extent of Dutch, Courlander, or indigenous control, including the 1628 Dutch settlement and later changes.','Контур всего острова не устанавливает границы нидерландских, курляндских поселений и земель коренных народов, включая поселение 1628 г. и позднейшие переходы.',[TOBAGO_HISTORY,'https://www.nalis.gov.tt/resources/tt-content-guide/towns-and-villages/towns-and-villages-s-z/']);
+   for(const [a,b] of dutchTobago?[[from,dutchTobago[2]-1],[dutchTobago[3]+1,to]]:[[from,to]])if(a<=b){
+    for(const [lo,hi,name,nameRu] of [[1629,1635,'Dutch settlements and indigenous communities','нидерландские поселения и местные общины'],[1665,1669,'competing colonial claims and local communities','соперничающие колониальные притязания и местные общины']]){
+     const start=Math.max(a,lo),end=Math.min(b,hi);if(start>end)continue;
+     const decision={...d('School-scale regional outline. The Dutch established New Walcheren in 1628; the first colony ended in 1636. Indigenous communities remained active. In the 1660s Dutch, Courlander, English and French claims and occupation shifted; the sources differ on some transition dates. This island outline is not a claim of uniform control; internal borders are not shown.','Школьная региональная генерализация: в 1628 г. нидерландцы основали Новую Валхерен, первое поселение прекратило существование в 1636 г.; коренные общины сохранялись. В 1660-х менялись нидерландские, курляндские, английские и французские притязания и фактический контроль; некоторые даты перехода спорны. Контур острова не означает единой власти, внутренние границы не показаны.',[TOBAGO_HISTORY,'https://nationaltrust.tt/about-us/tt-history-timeline/','https://doi.org/10.4000/etudescaribeennes.1032','https://www.academia.edu/67334437/Amerindian_European_encounters_on_and_around_Tobago_1498_ca_1810_',independentIslands.source.url]),entity:'tobago-generalized-region',name:'Tobago (regional: '+name+')',nameRu:'Тобаго ('+nameRu+', обобщённо)'};
+     exclude(source,start,end,[tob],decision);
+     const raw=rawParts(f)[tob];restorations.push({source,part:tob,from:start,to:end,hash:componentHash(raw),decision,geometry:{type:'MultiPolygon',coordinates:tobagoDutch.coastline},outline:{type:'MultiPolygon',coordinates:[raw]},partitionKind:'documented-island'});
+    }
+   }
   }
  }
  const occupation=d('The metropolitan Netherlands was occupied by German forces in May 1940. Its government remained in exile; the colonial overlay must not duplicate the German occupation polygon.','Метрополия Нидерландов оккупирована немецкими войсками в мае 1940 г. Правительство оставалось в изгнании; колониальный слой не должен дублировать контур немецкой оккупации.',[DUTCH_1940]);
@@ -2262,7 +2282,13 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
       mareYears+=reviewedTo-from+1;
      }
     }
-    if(reviewedTo<end)uncertain(source,part,reviewedTo+1,end,'Луайоте — местные вождества',loyalty.reason,loyalty.reasonRu,loyalty.sources);
+    if(reviewedTo<end){
+     if(mare){
+      const decision={...d('School-scale regional reconstruction of Maré in 1860–1864. Local chiefdoms persisted amid missionary rivalries; Naisseline claimed kingship in the early 1860s, but this does not establish his uniform authority. Effective French military assertion on Maré followed in 1865. The generalized coastline is not a single state; internal borders are not shown.', 'Школьная региональная реконструкция Маре в 1860–1864 гг.: местные вождества сохранялись при соперничестве миссий; в начале 1860-х Наисселин провозгласил себя королём, но это не доказывает единой власти на острове. Французская военная экспедиция на Маре последовала в 1865 г. Обобщённый береговой контур не означает единое государство, внутренние границы не показаны.',[...loyalty.sources,'https://www.persee.fr/doc/outre_0300-9513_1982_num_69_256_2386_t1_0282_0000_5?pageId=T1_283',independentIslands.source.url]),entity:'mare-generalized-region',name:'Maré (local chiefdoms; generalized region)',nameRu:'Маре (местные вождества, обобщённо)'};
+      exclude(source,reviewedTo+1,end,[part],decision);
+      restorations.push({source,part,from:reviewedTo+1,to:end,hash,decision,geometry:mareOutline,outline:mareOutline});
+     }else uncertain(source,part,reviewedTo+1,end,'Луайоте — местные вождества',loyalty.reason,loyalty.reasonRu,loyalty.sources);
+    }
     for(const target of frenchGroups){const g=features[target],a=Math.max(from,g.properties.FromYear),b=Math.min(end,g.properties.ToYear);if(a>b)continue;const remove=rawParts(g).flatMap((p,i)=>componentHash(p)===componentHash(parts[part])?[i]:[]);if(remove.length)exclude(target,a,b,remove,loyalty);}
    }
    if(name==='French Indochina'){assert.equal(ncParts.length,3);ncYears+=3*(to-from+1);
@@ -2436,7 +2462,12 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
  const davaoCell=rawParts(features[8613])[0];assert.equal(features[8613].properties.Name,'Sultanate of Maguindanao');assert.equal(componentHash(davaoCell),componentHash(rawParts(features[11490])[0]));
  assert.equal(componentHash(davaoCell),davaoCoast.sourcePartHash);
  assert.equal(davaoCoast.datasetSha256,independentIslands.source.sha256);
- uncertain(8613,0,1612,1625,'Давао — местные правители',davao.reason,davao.reasonRu,davao.sources);
+ const earliestRegionalDavao={
+  ...d('School-scale generalization for the pre-1626 period. The Davao Gulf was inhabited and involved in regional trade before Spanish effective conquest; local communities and changing regional influences are a safer attribution than a surveyed state frontier. Specific chiefs and allegiances in 1612–1625 are not established. Only land within the pinned source cell is represented, not one sovereign state.',
+   'Школьная генерализация до 1626 г. Залив Давао был заселён и участвовал в региональной торговле до испанского завоевания; показаны местные общины без утверждения точной принадлежности. Правители и степень зависимости в 1612–1625 гг. не установлены. Показана только суша исходной ячейки, не единое государство.',
+   [...davao.sources,'https://studylib.net/doc/26210542/barangay---sixteenth-century-philippine-culture-and-society','https://i.samalcity.gov.ph/our-city/brief-history',independentIslands.source.url]),
+  entity:'davao-gulf-local-authority',name:'Davao Gulf (local communities; generalized region)',nameRu:'Залив Давао (местные общины, обобщённо)',
+ };
  const earliestDocumentedDavao={
   ...d('William Henry Scott describes Mangada of Candigar, son of Datu Buisan of Davao, and dates his expulsion from Sarangani by Maguindanao to 1626. A linguistic study citing Majul dates the probable onset of Maguindanao expansion into the Sarangani and Davao region to 1625, but not a surveyed transfer of Davao. The 1628 report independently names gulf settlements. The land-only regional reconstruction from 1626 does not assign all settlements to Buisan, Mangada or Qudarat; local authority and shifting external influence are represented schematically.',
    'Уильям Генри Скотт описывает Мангаду из Кандигара, сына дату Буисана из Давао, и датирует его изгнание с Сарангани войсками Магинданао 1626 годом. Лингвистическое исследование со ссылкой на Махула относит вероятное начало экспансии в районе Сарангани и Давао к 1625 г., но не устанавливает границу или дату перехода Давао под власть султана. Донесение 1628 г. отдельно фиксирует поселения залива. С 1626 г. условно показана суша местных общин, без приписывания её целиком Буисану, Мангаде или Кударату.',
@@ -2483,7 +2514,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
   name:'Davao Gulf (local chiefly communities)',
   nameRu:'Залив Давао (местные общины и вождества)',
  };
- for(const [from,to,decision] of [[1626,1627,earliestDocumentedDavao],[1628,1677,seventeenthDavao],[1678,1699,lateSeventeenthDavao],[1700,1799,earlyDavao],[1800,1838,nineteenthDavao]]){
+ for(const [from,to,decision] of [[1612,1625,earliestRegionalDavao],[1626,1627,earliestDocumentedDavao],[1628,1677,seventeenthDavao],[1678,1699,lateSeventeenthDavao],[1700,1799,earlyDavao],[1800,1838,nineteenthDavao]]){
   exclude(8613,from,to,[0],decision);
   restorations.push({source:8613,part:0,from,to,hash:davaoCoast.sourcePartHash,decision,geometry:davaoCoast.geometry,outline:{type:'MultiPolygon',coordinates:[davaoCell]}});
  }
@@ -2712,7 +2743,7 @@ export function normalizeHistoricalSource(source) {
     const outlineGeometryId=sha256(JSON.stringify(r.outline));
     geometries.set(outlineGeometryId,r.outline);
     restored.geometryRepair='reviewed-map-partition';
-    restored.mapPartition={kind:'regional-reconstruction',area:0,outlineGeometryId,evidence:d.sources[0]};
+    restored.mapPartition={kind:r.partitionKind??'regional-reconstruction',area:0,outlineGeometryId,evidence:d.sources[0]};
    }
    // A moved component has its own reviewed source geometry. Do not inherit
    // subtraction or date-witness metadata from the residual parent polygon.

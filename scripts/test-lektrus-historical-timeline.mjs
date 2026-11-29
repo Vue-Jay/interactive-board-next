@@ -839,7 +839,11 @@ if(outDir&&sourceFile){
           assert.equal(r.name,d.name);
         }
         else if(r.mapPartition?.kind==='documented-island'){
-          const d=[saintMartinSpanish,saintMartinFrench,tobagoDutch].find(d=>d.periods.some(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to));assert.ok(d);const [index,part]=d.periods.find(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to);assert.deepEqual(r.geometryParts,[{index,part}]);
+          const school=r.name.startsWith('Saint Martin (regional:')?saintMartinSpanish:r.name.startsWith('Tobago (regional:')?tobagoDutch:null;
+          const d=school??[saintMartinSpanish,saintMartinFrench,tobagoDutch].find(d=>d.periods.some(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to));assert.ok(d);
+          const [index,part]=school?[r.sourceIndex,r.geometryParts[0].part]:d.periods.find(([i,,a,b])=>i===r.sourceIndex&&a===r.from&&b===r.to);
+          assert.deepEqual(r.geometryParts,[{index,part}]);
+          if(school)assert.ok(r.review.reasonRu.includes('внутренние границы не показаны'));
           const raw=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[raw[part]]});assert.deepEqual(repaired,{type:'MultiPolygon',coordinates:d.coastline});
         }
         else if(r.mapPartition?.kind==='regional-reconstruction'){
@@ -856,6 +860,11 @@ if(outDir&&sourceFile){
             assert.equal(sourceComponentHash(raw[route[1]]),sourceComponentHash(lifouReconstruction.sourcePolygon));
             assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[lifouReconstruction.coast.geometry.coordinates]});
             assert.deepEqual(repaired,{type:'MultiPolygon',coordinates:[area.geometry.coordinates]});
+          }else if(r.name==='Maré (local chiefdoms; generalized region)'){
+            assert.ok(r.from>=1860&&r.to<=1864);
+            assert.equal(r.sourceIndex,11671);
+            assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[mareReconstruction.coast.geometry.coordinates]});
+            assert.deepEqual(repaired,{type:'MultiPolygon',coordinates:[mareReconstruction.coast.geometry.coordinates]});
           }else{
             const area=mareReconstruction.areas.find(a=>r.name===`Maré — ${a.name}`);
             assert.ok(area&&r.from>=1856&&r.to<=1859);
@@ -1002,7 +1011,15 @@ if(outDir&&sourceFile){
         for(const name of ['Curaçao (Dutch colony)','Bonaire (Dutch colony)','Aruba (Dutch colony)'])assert.equal(state.drawable.filter(({record})=>record.name===name).length,year>=1636?1:0);
         const spanish=state.drawable.filter(({record})=>record.name==='Saint Martin (Spanish occupation)');assert.equal(spanish.length,year>=1633&&year<=1647?1:0);
         const french=state.drawable.filter(({record})=>record.name==='Saint Martin (French occupation)');assert.equal(french.length,year>=1672?1:0);
-        assert.equal(state.territorialIssues.filter(i=>i.group==='Сен-Мартен — раздел острова').length,spanish.length||french.length?0:1);
+        assert.equal(state.territorialIssues.filter(i=>i.group==='Сен-Мартен — раздел острова').length,0);
+        const saintRegion=state.drawable.filter(({record})=>record.name.startsWith('Saint Martin (regional:'));
+        assert.equal(saintRegion.length,spanish.length||french.length?0:1);
+        if(saintRegion.length){
+          const expected=year<=1630?'French settlement':year<=1632?'French and Dutch settlements':year>=1651&&year<=1664?'Hospitaller and Dutch sectors':'Franco-Dutch partition';
+          assert.equal(saintRegion[0].record.name,'Saint Martin (regional: '+expected+')');
+          assert.deepEqual(saintRegion[0].geometry.coordinates,saintMartinSpanish.coastline);
+          for(const other of state.drawable)if(other!==saintRegion[0])assert.equal(polygonClipping.intersection(saintRegion[0].geometry.coordinates,other.geometry.coordinates).length,0,`Saint Martin region overlap ${year}/${other.record.sourceIndex}`);
+        }
         if(french.length){
           assert.equal(french[0].record.sourceIndex,9135);
           assert.deepEqual(french[0].geometry.coordinates,saintMartinSpanish.coastline);
@@ -1014,7 +1031,14 @@ if(outDir&&sourceFile){
         }
         if(spanish.length){assert.ok(capitalInsideCountry([-63.05,18.04],spanish[0].geometry));assert.ok(capitalInsideCountry([-63.08,18.08],spanish[0].geometry));assert.ok(!capitalInsideCountry([-63.05,18.22],spanish[0].geometry));for(const other of state.drawable)if(other!==spanish[0])assert.equal(polygonClipping.intersection(spanish[0].geometry.coordinates,other.geometry.coordinates).length,0,`Saint Martin overlaps ${other.record.name}/${year}`);}
         const tobago=state.drawable.filter(({record})=>record.name==='Tobago (Dutch colony)');assert.equal(tobago.length,year>=1659&&year<=1664?1:0);
-        assert.equal(state.territorialIssues.filter(i=>i.group==='Тобаго — колониальные поселения').length,year<=1635||year>=1665&&year<=1669?1:0);
+        assert.equal(state.territorialIssues.filter(i=>i.group==='Тобаго — колониальные поселения').length,0);
+        const tobagoRegion=state.drawable.filter(({record})=>record.name.startsWith('Tobago (regional:'));
+        assert.equal(tobagoRegion.length,year<=1635||year>=1665&&year<=1669?1:0);
+        if(tobagoRegion.length){
+          assert.deepEqual(tobagoRegion[0].geometry.coordinates,tobagoDutch.coastline);
+          assert.equal(tobagoRegion[0].record.name,year<=1635?'Tobago (regional: Dutch settlements and indigenous communities)':'Tobago (regional: competing colonial claims and local communities)');
+          for(const other of state.drawable)if(other!==tobagoRegion[0])assert.equal(polygonClipping.intersection(tobagoRegion[0].geometry.coordinates,other.geometry.coordinates).length,0,`Tobago region overlap ${year}/${other.record.sourceIndex}`);
+        }
         if(tobago.length){assert.ok(capitalInsideCountry([-60.735,11.19],tobago[0].geometry));assert.ok(!capitalInsideCountry([-61.51,10.65],tobago[0].geometry));for(const other of state.drawable)if(other!==tobago[0])assert.equal(polygonClipping.intersection(tobago[0].geometry.coordinates,other.geometry.coordinates).length,0,`Tobago overlaps ${other.record.name}/${year}`);}
       }
       if(year>=1807&&year<=1810){const holland=sourceRecords.find(r=>r.name==='Kingdom of Holland');assert.ok(holland);assert.ok(sourceRecords.some(r=>r.name==='(Kingdom of Holland)'&&r.components.includes(holland.name)));}
@@ -1127,7 +1151,7 @@ if(outDir&&sourceFile){
         const nc=state.drawable.filter(({record})=>record.name==='New Caledonia');assert.equal(nc.length,year>=1853?1:0);if(nc.length){assert.equal(nc[0].geometry.coordinates.length,year<=1863?1:year===1864?2:3);assert.equal(Boolean(nc[0].record.datedGeography),year<1856);assert.ok(capitalInsideCountry([166.45,-22.27],nc[0].geometry));}
         if(year>=1856&&year<=1864){
           const issues=state.territorialIssues.filter(i=>i.group==='Луайоте — местные вождества');
-          assert.equal(issues.length,year<1860?0:1);
+          assert.equal(issues.length,0);
           for(const issue of issues){
             assert.ok(!hasPart(activeRecords.get(issue.sourceIndex),issue.sourceIndex,issue.part));
             assert.ok(issue.sources.length>=3);
@@ -1146,6 +1170,13 @@ if(outDir&&sourceFile){
           }
           const mare=state.drawable.filter(({record})=>record.name.startsWith('Maré — '));
           assert.equal(mare.length,year<=1859?10:0);
+          const mareRegion=state.drawable.filter(({record})=>record.name==='Maré (local chiefdoms; generalized region)');
+          assert.equal(mareRegion.length,year>=1860?1:0);
+          if(mareRegion.length){
+            const coast=mareReconstruction.coast.geometry.coordinates;
+            assert.deepEqual(mareRegion[0].geometry.coordinates,[coast]);
+            for(const other of [...state.drawable,...state.overlays])if(other!==mareRegion[0])assert.ok(area(polygonClipping.intersection(coast,other.geometry.coordinates))<1e-10,`Maré region overlaps ${year}/${other.record.sourceIndex}`);
+          }
           if(mare.length){
             const coast=mareReconstruction.coast.geometry.coordinates,polygons=mare.map(({geometry})=>geometry.coordinates);
             assert.ok(area(polygonClipping.xor(coast,polygonClipping.union(...polygons)))<1e-10);
@@ -1355,11 +1386,7 @@ if(outDir&&sourceFile){
         const cell=davaoOutline,b=bounds(cell),issue=state.territorialIssues.find(i=>i.group==='Давао — местные правители');
         assert.equal(activeRecords.get(8613).geometryStatus,'rejected');
         const local=state.drawable.filter(({record})=>record.mapPartition?.kind==='regional-reconstruction'&&record.sourceIndex===8613);
-        if(year<=1625){
-          assert.ok(issue&&issue.sourceIndex===8613&&issue.part===0&&issue.sources.length>=4);
-          assert.equal(local.length,0);
-          expectedCenters.push('cotabato-late','buayan-late');if(year>=1620)expectedCenters.push('davao-local');
-        }else{
+        {
           assert.equal(issue,undefined);
           assert.equal(local.length,1);
           assert.ok(capitalInsideCountry([125.60913,7.07170],local[0].geometry),'Davao mainland land');
@@ -1367,7 +1394,7 @@ if(outDir&&sourceFile){
           assert.ok(!capitalInsideCountry([125.66,7.01],local[0].geometry),'Davao Gulf water must not be painted');
           assert.deepEqual(local[0].record.memberOf,[]);
           assert.deepEqual(local[0].geometry,davaoCoast.geometry);
-          assert.equal(local[0].record.name,year<=1627?'Davao Gulf (local rulers; regional rivalry)':year<=1677?'Davao Gulf (local rulers; Maguindanao influence)':year<=1699?'Davao Gulf (local rulers; competing claims)':year<=1799?'Davao Gulf (local communities; Maguindanao influence)':year<=1838?'Davao Gulf (local chiefly communities)':'Davao Gulf (local chiefly authority)');
+          assert.equal(local[0].record.name,year<=1625?'Davao Gulf (local communities; generalized region)':year<=1627?'Davao Gulf (local rulers; regional rivalry)':year<=1677?'Davao Gulf (local rulers; Maguindanao influence)':year<=1699?'Davao Gulf (local rulers; competing claims)':year<=1799?'Davao Gulf (local communities; Maguindanao influence)':year<=1838?'Davao Gulf (local chiefly communities)':'Davao Gulf (local chiefly authority)');
           if(year>=1628&&year<=1799)assert.ok(local[0].record.review.sources.includes('https://sejarah-nusantara.anri.go.id/hartakarun/item/16/'));
           if(year<=1627)assert.ok(local[0].record.review.sources.includes('https://studylib.net/doc/26210542/barangay---sixteenth-century-philippine-culture-and-society'));
           if(year>=1628&&year<=1677)assert.ok(local[0].record.review.sources.includes('https://edgedavao.net/vantage-points/2015/02/fast-backward-kingdom-of-iho-hijo/'));
@@ -1609,22 +1636,22 @@ if(outDir&&sourceFile){
   }
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,671);assert.equal(batchPending,25);
-  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2867);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
+  assert.equal(sourceRecordYears,254984);assert.equal(restoredRecordYears,2926);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
-  assert.equal(unresolvedSourceYears,148);assert.equal(unresolvedRegionYears,134);
+  assert.equal(unresolvedSourceYears,89);assert.equal(unresolvedRegionYears,75);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
   assert.equal(exactConflictPendingReviews.length,8);
   assert.equal(unresolvedExactComponentYears,94);assert.equal(unresolvedExactSourceYears,188);
   const provisionalComponentYears=provisionalExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0);
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
-  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Corsica:22,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Сен-Мартен — раздел острова':28,'Тобаго — колониальные поселения':12,'Кохинхина — кампания 1859 года':1,'Луайоте — местные вождества':5,'Кохинхина — поэтапная уступка':12,'Давао — местные правители':14});
+  assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{Corsica:22,'Малакка':10,'Горе — материковый контур':11,'Цейлон — война VOC':24,'Дения — материковый контур':9,'Кохинхина — кампания 1859 года':1,'Кохинхина — поэтапная уступка':12});
   assert.equal(Object.values(exactOpenByGroup).reduce((sum,v)=>sum+v.componentYears,0),unresolvedExactComponentYears);
   assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1});
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);
   console.log('Remaining group links:',JSON.stringify([...new Set(groupLinkIssues.map(i=>JSON.stringify(i)))].map(s=>JSON.parse(s))));
   assert.equal(new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,7);assert.equal(groupLinkIssues.length,29);
-  const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'},mindanao:{sourceYears:158,regionYears:97,from:1512,to:1608,internalBorders:'not shown'}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
+  const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'},mindanao:{sourceYears:158,regionYears:97,from:1512,to:1608,internalBorders:'not shown'},saintMartin:{sourceYears:28,regionYears:28},tobago:{sourceYears:12,regionYears:12},mare:{sourceYears:5,regionYears:5},davaoEarly:{sourceYears:14,regionYears:14}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
   console.log(`Historical audit ledger: ${JSON.stringify(auditLedger)}`);
   assert.equal(admissionWarnings,1,'Independent-state coverage must not regress');
   assert.deepEqual(rows.filter(r=>r.membershipWarnings?.length).map(r=>[r.year,...r.membershipWarnings.map(w=>w.name)]),[[1971,'United Arab Emirates']]);
