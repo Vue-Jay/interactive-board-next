@@ -1321,7 +1321,14 @@ if(outDir&&sourceFile){
           batchResolved++;
         }else if(schoolMixedGroups.includes(item.group)){
           assert.ok(!state.territorialIssues.some(i=>i.group===item.group));
-          const regions=state.drawable.filter(({record})=>record.mapPartition?.kind==='school-mixed-region'&&record.mapPartition.outlineGeometryId===sha256(JSON.stringify({type:'MultiPolygon',coordinates:[(input.features[item.source].geometry.type==='Polygon'?[input.features[item.source].geometry.coordinates]:input.features[item.source].geometry.coordinates)[item.part]]})));
+          // The two source claims can encode the same polygon with different
+          // ring starts or winding. Match the canonical component identity
+          // used by restoreSchoolMixedRegions, not the raw JSON serialization.
+          const regions=state.drawable.filter(({record})=>{
+            if(record.mapPartition?.kind!=='school-mixed-region')return false;
+            const outline=pack.geometries[record.mapPartition.outlineGeometryId];
+            return outline.type==='MultiPolygon'&&outline.coordinates.length===1&&sourceComponentHash(outline.coordinates[0])===item.hash;
+          });
           assert.equal(regions.length,1,`School region ${item.group}/${year}`);batchResolved++;
         }else if(item.group==='Эльба'&&year>=1797&&year<=1798){
           const restored=state.drawable.filter(({record})=>record.sourceIndex===elba1797Partition.source&&record.mapPartition&&!record.mapPartition.kind);assert.equal(restored.length,3,`Elba partition at ${year}`);assert.equal(state.territorialIssues.filter(i=>i.group==='Эльба').length,0);assert.deepEqual(restored.map(({record})=>record.mapPartition.area).sort(),[0,1,2]);batchResolved++;
