@@ -48,7 +48,7 @@ jobs:
           grep -Eo 'world_[a-z0-9]+\.geojson' src/lektrusAtlasModel.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$HIST/geojson/%" -o "$OUT/%"
           grep -Eo 'ne_[A-Za-z0-9_]+\.geojson' src/lektrusAtlasData.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$NATURAL/%" -o "$OUT/%"
           test -s "$OUT/ne_10m_admin_0_countries.geojson"
-      - name: Verify annual regional reconstructions and exact queue changes
+      - name: Verify regional reconstructions including pre-protectorate composite exclusions
         run: |
           set -euo pipefail
           OUT=/tmp/lektrus-atlas-data

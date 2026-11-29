@@ -2036,6 +2036,16 @@ export function deriveColonialAndSalonaReviews(features,existingExclusions){
  }
  const islands=d('The French imperial composite includes the same pre-annexation Comoro components already removed from its political source records; the unresolved island outlines must not reappear via the thematic layer.','Французский сводный контур включает те же доаннексионные компоненты Комор, которые уже исключены из политических записей; спорные острова не должны повторно появляться в тематическом слое.',[comoroTraditionalRegions]);
  for(const target of FRENCH_INDIA_GROUPS){const f=features[target],parts=rawParts(f).flatMap((p,i)=>p[0].every(([x,y])=>x>=43&&x<=45.3&&y>=-13.2&&y<=-11.2)?[i]:[]);assert.equal(parts.length,4);exclude(target,f.properties.FromYear,f.properties.ToYear,parts,islands);}
+ // The pre-1846 imperial composites are not all in FRENCH_INDIA_GROUPS.
+ // Remove only the pinned Ngazidja component from any French composite
+ // during the local-sultanate interval, preserving the remaining geometry.
+ const ngazidjaDecision=territorialResolutions.componentRestorations[earlyComorosHashes[3]];
+ for(const [target,f] of features.entries()){
+  const p=f.properties;
+  if(!p.Components||! /French|France/.test(p.Name)||p.ToYear<1677||p.FromYear>1845)continue;
+  const parts=rawParts(f).flatMap((polygon,i)=>componentHash(polygon)===earlyComorosHashes[3]?[i]:[]);
+  if(parts.length)exclude(target,Math.max(p.FromYear,1677),Math.min(p.ToYear,1845),parts,ngazidjaDecision);
+ }
  exclude(10339,1793,1793,[19,20,21,22,23],india);
  const salona=d('The Greek component centred on Amfissa and Delphi is not territory of the Republic of Florence. Salona passed to the Despot of Morea in 1402, to the Hospitallers in 1403, and back to Ottoman rule in 1410. The source outline is generalized.','Греческий компонент с Амфиссой и Дельфами не принадлежит Флорентийской республике. Салона перешла к Морейскому деспоту в 1402 г., к госпитальерам в 1403 г., вновь под власть османов в 1410 г. Исходный контур генерализован.',[SALONA_MUSEUM,SALONA_HISTORY]);
  const morea={...salona,entity:'salona-morea',name:'Salona (Despotate of Morea)',nameRu:'Салона (Морейский деспотат)',memberOf:[]};
