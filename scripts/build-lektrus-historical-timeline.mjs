@@ -1755,7 +1755,8 @@ export function deriveSecondaryTerritorialReviews(features){
   for(let i=0;i<4;i++)assert.equal(componentHash(rawParts(f)[first+i]),earlyComorosHashes[i]);
   exclude(source,from,to,[first,first+1,first+2,first+3],reasonRu,comoroTreaties);
   for(let i=0;i<3;i++)if(source!==11329||i!==0)restore(source,first+i,from,to,local[i]);
-  pending.push({source,part:first+3,from,to,hash:earlyComorosHashes[3],group:'Коморы',reason:'На Нгазидже существовали соперничающие местные султанаты. Французская принадлежность ошибочна; точные границы султанатов для этого года не установлены.',counterpartName:'Местные султанаты Нгазиджи',evidence:comoroTreaties,sources:[comoroTreaties,comoroHistory],geometry:{type:'Polygon',coordinates:rawParts(f)[first+3]}});
+  // School-scale collective region, never a single historical state.
+  restore(source,first+3,from,to,territorialResolutions.componentRestorations[earlyComorosHashes[3]]);
  }
  assert.equal(componentHash(rawParts(features[11329])[1]),earlyComorosHashes[0]);assert.equal(componentHash(rawParts(features[11399])[8]),earlyComorosHashes[0]);
  exclude(11329,1842,1842,[1],reasonRu,comoroTreaties);exclude(11399,1842,1842,[8],reasonRu,comoroTreaties);
@@ -2165,9 +2166,9 @@ const comoroUnderMadagascar=protectorates.map((d,i)=>({
 const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar dependencies)','Коморы (зависимости Мадагаскара)','The 1908 decree attached Mayotte and the protectorates to Madagascar; the 25 July 1912 law annexed the three protectorates. During WWII the archipelago was affected by the British intervention and Free French transition. Colonial jurisdiction, not precise military control.','Декрет 1908 г. подчинил Майотту и протектораты Мадагаскару; закон от 25 июля 1912 г. превратил три протектората в колонии. Во Вторую мировую войну архипелаг затронули британская операция и переход к Свободной Франции. Показана колониальная юрисдикция, не точные пределы военного контроля.');
  const comoroTerritory=comoroDecision('comoros-colonial','Comoros (French overseas territory)','Коморы (заморская территория Франции)','The archipelago became a separate overseas territory under the 1946 law; internal autonomy followed in 1961.','В 1946 г. архипелаг стал самостоятельной заморской территорией Франции; в 1961 г. получил внутреннюю автономию.');
  const comoroAutonomous={...comoroTerritory,name:'Comoros (autonomous French overseas territory)',nameRu:'Коморы (автономная заморская территория Франции)'};
- const comoroUncertain=comoroDecision('historical-ngazidja','Grande Comore (local sultanates)','Нгазиджа (местные султанаты)','Several rival sultanates existed on Ngazidja before the 1886 protectorate; no year-specific territorial partition has been established.','На Нгазидже до договора 1886 г. существовали соперничающие местные султанаты; точное ежегодное разделение территории не установлено.');
+ const comoroRegional=territorialResolutions.componentRestorations[earlyComorosHashes[3]];
  const comoroOverlays=features.flatMap((f,target)=>f.properties.Components&&f.properties.ToYear>=1846&&f.properties.FromYear<=1974&&/French|France/.test(f.properties.Name)?[{target,f,parts:rawParts(f).flatMap((p,part)=>earlyComorosHashes.includes(componentHash(p))?[{part,hash:componentHash(p)}]:[])}]:[]).filter(x=>x.parts.length);
- let comoroReviewed=0,comoroPending=0;
+ let comoroReviewed=0,comoroGeneralized=0;
  for(const [source,f] of features.entries()){
   const {Name:name,FromYear:from,ToYear:to}=f.properties;if(to<1846||from>1974||!['French Africa','French Fifth Republic'].includes(name))continue;
   const parts=earlyComorosHashes.map(h=>rawParts(f).findIndex(p=>componentHash(p)===h));assert.ok(parts.every(i=>i>=0),`Comoro source ${source}`);
@@ -2176,7 +2177,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
   for(const [a,b,mode] of [[first,Math.min(last,1885),'local'],[Math.max(first,1886),Math.min(last,1907),'protectorate'],[Math.max(first,1908),Math.min(last,1911),'madagascar-protectorate'],[Math.max(first,1912),Math.min(last,1945),'colony'],[Math.max(first,1946),Math.min(last,1960),'territory'],[Math.max(first,1961),last,'autonomy']])if(a<=b){
    if(mode==='local'){
     for(let i=0;i<3;i++){const decision=i===0?mayotteColony:comoroLocal[i];restoreGroup(source,[parts[i]],a,b,decision);overlay([parts[i]],a,b,decision,i!==0);comoroReviewed+=b-a+1;}
-    uncertain(source,parts[3],a,b,'Коморы',comoroUncertain.reason,comoroUncertain.reasonRu,comoroUncertain.sources);overlay([parts[3]],a,b,comoroUncertain,true);comoroPending+=b-a+1;
+    restoreGroup(source,[parts[3]],a,b,comoroRegional);overlay([parts[3]],a,b,comoroRegional,true);comoroGeneralized+=b-a+1;
    }else if(mode==='protectorate'||mode==='madagascar-protectorate'){
     const decisions=mode==='protectorate'?protectorates:comoroUnderMadagascar;
     for(let i=0;i<4;i++){restoreGroup(source,[parts[i]],a,b,decisions[i]);overlay([parts[i]],a,b,decisions[i]);comoroReviewed+=b-a+1;}
@@ -2186,7 +2187,7 @@ const comoroColony=comoroDecision('comoros-colonial','Comoros (Madagascar depend
    }
   }
  }
- assert.equal(comoroReviewed,476);assert.equal(comoroPending,40);
+ assert.equal(comoroReviewed,476);assert.equal(comoroGeneralized,40);
  let indianYears=0,reunionYears=0,ncYears=0,kerguelenYears=0,loyaltyYears=0;
  for(const [source,f] of features.entries()){
   const {Name:name,FromYear:from,ToYear:to}=f.properties;

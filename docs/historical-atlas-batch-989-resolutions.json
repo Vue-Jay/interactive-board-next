@@ -196,6 +196,22 @@
         "https://www.persee.fr/doc/outre_1631-0438_2012_num_99_374_4921",
         "https://www.assemblee-nationale.fr/dyn/17/rapports/om/l17b0774_rapport-information.pdf"
       ]
+    },
+    "cf8a539df8f350003fa8d49a17d63e1c36f9ff5f3a21c912e39b611680012904": {
+      "group": "Коморы",
+      "anchor": 11329,
+      "entity": "historical-ngazidja",
+      "name": "Grande Comore (local sultanates; generalized region)",
+      "nameRu": "Нгазиджа (местные султанаты, обобщённо)",
+      "reason": "School-scale regional generalization: competing local sultanates and changing alliances on Ngazidja, including Bambao and Itsandra; the island outline does not denote a single state or fixed internal frontiers. The French protectorate treaty is dated 1886.",
+      "reasonRu": "Школьная картографическая генерализация: на Нгазидже существовали соперничающие местные султанаты, в том числе Бамбао и Итсандра, с меняющимися союзами и подчинением. Береговой контур обозначает область местных султанатов, не единое государство; внутренние границы не показаны. Французский протекторат установлен в 1886 г.",
+      "sources": [
+        "https://academic.oup.com/book/36647/chapter-abstract/321649540",
+        "https://www.africanhistoryextra.com/p/a-history-of-grande-comore-ngazidja",
+        "https://mjp.univ-perp.fr/constit/km1886.htm",
+        "https://documents1.worldbank.org/curated/en/831811468771713041/pdf/multi0page.pdf",
+        "https://www.persee.fr/doc/tigr_0048-7163_1994_num_85_1_1311_t1_0115_0000_1"
+      ]
     }
   },
   "transfer": {
