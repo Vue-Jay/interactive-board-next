@@ -1,0 +1,2733 @@
+{
+  "testedCommit": "b630d63314455c0922ecaea04425cadf0f364750",
+  "workflowRun": 46425582695,
+  "jobId": 141871561246,
+  "conclusion": "success",
+  "counts": {
+    "openCandidates": 8611,
+    "closed": 0,
+    "reviewUnits": 5966,
+    "yearsScreened": 5424,
+    "yearRevisionOccurrences": 80537
+  },
+  "byKind": {
+    "archive-identity-unmatched": 2722,
+    "archive-union-disagreement": 118,
+    "dated-geometry-not-certified": 2,
+    "expected-owner-missing": 4,
+    "multiple-political-owners": 48,
+    "record-metadata-review": 5715,
+    "transition-mismatch": 2
+  },
+  "completionGates": {
+    "fullAnnualDataScreening": true,
+    "independentHistoricalReview": false,
+    "allPhysicalBrowserYears": false,
+    "modernDatedGeometry": false,
+    "fixingAuthorized": false
+  },
+  "archive": {
+    "snapshots": 49,
+    "archiveFeaturesInRegions": 2894
+  },
+  "metadata": {
+    "reviewedCandidateRevisions": 5715,
+    "counts": {
+      "fallback-russian-label": 1853,
+      "visible-russian-label-missing": 3876,
+      "rejected-provenance": 21
+    }
+  },
+  "transitionChecks": [
+    {
+      "id": "alaska-cession",
+      "anchor": "sitka",
+      "before": 1866,
+      "after": 1868,
+      "beforePattern": "russia|russian",
+      "afterPattern": "united states|alaska",
+      "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+      "beforeOwners": [
+        "Russian Empire"
+      ],
+      "afterOwners": [
+        "United States of America"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "finland-independence",
+      "anchor": "helsinki",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://history.state.gov/countries/finland",
+      "beforeOwners": [],
+      "afterOwners": [],
+      "status": "candidate-needs-review"
+    },
+    {
+      "id": "sakhalin-portsmouth",
+      "anchor": "south-sakhalin",
+      "before": 1904,
+      "after": 1906,
+      "beforePattern": "russia|russian",
+      "afterPattern": "japan|karafuto",
+      "source": "https://history.state.gov/milestones/1899-1913/portsmouth-treaty",
+      "beforeOwners": [
+        "Russian Empire"
+      ],
+      "afterOwners": [
+        "Empire of Japan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "sakhalin-1945",
+      "anchor": "south-sakhalin",
+      "before": 1944,
+      "after": 1946,
+      "beforePattern": "japan|karafuto",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d503",
+      "beforeOwners": [
+        "Empire of Japan"
+      ],
+      "afterOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-tallinn",
+      "anchor": "tallinn",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "estonia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Estonia"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-riga",
+      "anchor": "riga",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "latvia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Latvia"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-vilnius",
+      "anchor": "vilnius",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "lithuania",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Lithuania"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-kyiv",
+      "anchor": "kyiv",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "ukraine",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-minsk",
+      "anchor": "minsk",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "belarus|byelorussia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Belarus"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-chisinau",
+      "anchor": "chisinau",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "moldov",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Moldova"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-tbilisi",
+      "anchor": "tbilisi",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "georgia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Georgia"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-yerevan",
+      "anchor": "yerevan",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "armenia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Armenia"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-baku",
+      "anchor": "baku",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "azerbaijan",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Azerbaijan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-astana",
+      "anchor": "astana",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "kazakh",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Kazakhstan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-tashkent",
+      "anchor": "tashkent",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "uzbek",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Uzbekistan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-ashgabat",
+      "anchor": "ashgabat",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "turkmen",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Turkmenistan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-dushanbe",
+      "anchor": "dushanbe",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "tajik",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Tajikistan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-bishkek",
+      "anchor": "bishkek",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "kyrgyz",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Kyrgyzstan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "crimea-legal",
+      "anchor": "simferopol",
+      "before": 2013,
+      "after": 2015,
+      "beforePattern": "ukraine",
+      "afterPattern": "ukraine",
+      "source": "https://mandates.un.org/mandate/A/RES/68/262",
+      "beforeOwners": [
+        "Ukraine"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "crimea-2022-legal",
+      "anchor": "simferopol",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "ukraine",
+      "afterPattern": "ukraine",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4",
+      "beforeOwners": [
+        "Ukraine"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "finland-independence-tampere",
+      "anchor": "tampere",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+      "beforeOwners": [
+        "Russian Empire"
+      ],
+      "afterOwners": [
+        "Republic of Finland"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "finland-independence-jyvaskyla",
+      "anchor": "jyvaskyla",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+      "beforeOwners": [
+        "Russian Empire"
+      ],
+      "afterOwners": [
+        "Republic of Finland"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "finland-independence-kuopio",
+      "anchor": "kuopio",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+      "beforeOwners": [
+        "Russian Empire"
+      ],
+      "afterOwners": [
+        "Republic of Finland"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "viipuri-1940",
+      "anchor": "viipuri",
+      "before": 1938,
+      "after": 1940,
+      "beforePattern": "finland",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+      "beforeOwners": [
+        "Republic of Finland"
+      ],
+      "afterOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "sortavala-1940",
+      "anchor": "sortavala",
+      "before": 1938,
+      "after": 1940,
+      "beforePattern": "finland",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+      "beforeOwners": [
+        "Republic of Finland"
+      ],
+      "afterOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "petsamo-1944",
+      "anchor": "petsamo",
+      "before": 1938,
+      "after": 1945,
+      "beforePattern": "finland",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/",
+      "beforeOwners": [
+        "Republic of Finland"
+      ],
+      "afterOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "ukraine-legal-donetsk",
+      "anchor": "donetsk",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "^Ukraine$",
+      "afterPattern": "^Ukraine$",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4",
+      "beforeOwners": [
+        "Ukraine"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "ukraine-legal-luhansk",
+      "anchor": "luhansk",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "^Ukraine$",
+      "afterPattern": "^Ukraine$",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4",
+      "beforeOwners": [
+        "Ukraine"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "ukraine-legal-zaporizhzhia",
+      "anchor": "zaporizhzhia",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "^Ukraine$",
+      "afterPattern": "^Ukraine$",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4",
+      "beforeOwners": [
+        "Ukraine"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "ukraine-legal-kherson",
+      "anchor": "kherson",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "^Ukraine$",
+      "afterPattern": "^Ukraine$",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4",
+      "beforeOwners": [
+        "Ukraine"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "sakhalin-1875",
+      "anchor": "south-sakhalin",
+      "before": 1874,
+      "after": 1876,
+      "beforePattern": "russia|russian|japan|sakhalin",
+      "afterPattern": "russia|russian",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+      "beforeOwners": [
+        "Empire of Japan"
+      ],
+      "afterOwners": [
+        "Empire of Japan"
+      ],
+      "status": "candidate-needs-review"
+    },
+    {
+      "id": "helsinki-un-independence",
+      "anchor": "helsinki-un",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168",
+      "beforeOwners": [
+        "Russian Empire"
+      ],
+      "afterOwners": [
+        "Republic of Finland"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "koenigsberg-1945",
+      "anchor": "kaliningrad",
+      "before": 1938,
+      "after": 1946,
+      "beforePattern": "german|prussia",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430",
+      "beforeOwners": [
+        "Nazi Germany"
+      ],
+      "afterOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    }
+  ],
+  "namedUnionComparisons": [
+    {
+      "year": 2010,
+      "archiveName": "Afghanistan",
+      "iou": 0.95828,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Bosnia and Herzegovina",
+      "iou": 0.927658,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Canada",
+      "iou": 0.920514,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Czech Republic",
+      "iou": 0.93301,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Georgia",
+      "iou": 0.910851,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Hungary",
+      "iou": 0.931602,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Japan",
+      "iou": 0.80384,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Kazakhstan",
+      "iou": 0.948062,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Kyrgyzstan",
+      "iou": 0.890143,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Mongolia",
+      "iou": 0.974435,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Romania",
+      "iou": 0.951549,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Slovakia",
+      "iou": 0.873861,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Syria",
+      "iou": 0.897467,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Turkmenistan",
+      "iou": 0.948211,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Ukraine",
+      "iou": 0.96611,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Afghanistan",
+      "iou": 0.117066,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Bosnia and Herzegovina",
+      "iou": 0.926635,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Canada",
+      "iou": 0.920514,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Czech Republic",
+      "iou": 0.93301,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Georgia",
+      "iou": 0.910851,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Hungary",
+      "iou": 0.931602,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Japan",
+      "iou": 0.80384,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Kazakhstan",
+      "iou": 0.947923,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Kyrgyzstan",
+      "iou": 0.890143,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Mongolia",
+      "iou": 0.974435,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Romania",
+      "iou": 0.951549,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Slovakia",
+      "iou": 0.873861,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Syria",
+      "iou": 0.897291,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Turkmenistan",
+      "iou": 0.948211,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Ukraine",
+      "iou": 0.96611,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Bosnia and Herzegovina",
+      "iou": 0.25912,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Canada",
+      "iou": 0.920514,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Czech Republic",
+      "iou": 0.93301,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Georgia",
+      "iou": 0.910851,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Hungary",
+      "iou": 0.929636,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Japan",
+      "iou": 0.80384,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Kazakhstan",
+      "iou": 0.947638,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Kyrgyzstan",
+      "iou": 0.890143,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Mongolia",
+      "iou": 0.974435,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Romania",
+      "iou": 0.951549,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Slovakia",
+      "iou": 0.873861,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Syria",
+      "iou": 0.897291,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Turkmenistan",
+      "iou": 0.948211,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Ukraine",
+      "iou": 0.96611,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1960,
+      "archiveName": "Canada",
+      "iou": 0.920514,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1960,
+      "archiveName": "Czechoslovakia",
+      "iou": 0.918346,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1960,
+      "archiveName": "Japan",
+      "iou": 0.807968,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1945,
+      "archiveName": "Canada",
+      "iou": 0.889385,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1945,
+      "archiveName": "Tibet",
+      "iou": 0.736205,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1945,
+      "archiveName": "Yugoslavia",
+      "iou": 0.919376,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1938,
+      "archiveName": "British Raj",
+      "iou": 0.954486,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1938,
+      "archiveName": "Canada",
+      "iou": 0.917225,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1938,
+      "archiveName": "Empire of Japan",
+      "iou": 0.559686,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1938,
+      "archiveName": "Tibet",
+      "iou": 0.737263,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1938,
+      "archiveName": "Yugoslavia",
+      "iou": 0.929791,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1930,
+      "archiveName": "British Raj",
+      "iou": 0.954527,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1930,
+      "archiveName": "Czechoslovakia",
+      "iou": 0.915681,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1930,
+      "archiveName": "Empire of Japan",
+      "iou": 0.787873,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1930,
+      "archiveName": "Republic of Turkey",
+      "iou": 0.643922,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1930,
+      "archiveName": "Tibet",
+      "iou": 0.905818,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1930,
+      "archiveName": "Yugoslavia",
+      "iou": 0.931136,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1920,
+      "archiveName": "British Raj",
+      "iou": 0.954538,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1920,
+      "archiveName": "Czechoslovakia",
+      "iou": 0.888272,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1920,
+      "archiveName": "Empire of Japan",
+      "iou": 0.699394,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1920,
+      "archiveName": "Georgia",
+      "iou": 0.893012,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1920,
+      "archiveName": "Tibet",
+      "iou": 0.808315,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1920,
+      "archiveName": "Yugoslavia",
+      "iou": 0.931136,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1914,
+      "archiveName": "British Raj",
+      "iou": 0.954531,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1914,
+      "archiveName": "Empire of Japan",
+      "iou": 0.820918,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1914,
+      "archiveName": "German Empire",
+      "iou": 0.625055,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1914,
+      "archiveName": "Russian Empire",
+      "iou": 0.941029,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1914,
+      "archiveName": "Tibet",
+      "iou": 0.737153,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1900,
+      "archiveName": "British Raj",
+      "iou": 0.924184,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1900,
+      "archiveName": "Russian Empire",
+      "iou": 0.915418,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1900,
+      "archiveName": "United States of America",
+      "iou": 0.916508,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1880,
+      "archiveName": "British Raj",
+      "iou": 0.83359,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1880,
+      "archiveName": "Russian Empire",
+      "iou": 0.939743,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1880,
+      "archiveName": "United States of America",
+      "iou": 0.913303,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1878,
+      "archiveName": "British Raj",
+      "iou": 0.829427,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1878,
+      "archiveName": "Russian Empire",
+      "iou": 0.936628,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1878,
+      "archiveName": "United States of America",
+      "iou": 0.907017,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1815,
+      "archiveName": "Austrian Empire",
+      "iou": 0.784668,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1815,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.712298,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1815,
+      "archiveName": "Russian Empire",
+      "iou": 0.80738,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1800,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.729126,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1800,
+      "archiveName": "Russian Empire",
+      "iou": 0.937142,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1783,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.716596,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1783,
+      "archiveName": "Russian Empire",
+      "iou": 0.92756,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1715,
+      "archiveName": "Mughal Empire",
+      "iou": 0.815392,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1715,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.533051,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1715,
+      "archiveName": "Tibet",
+      "iou": 0.718495,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1715,
+      "archiveName": "Tokugawa shogunate",
+      "iou": 0.643384,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1700,
+      "archiveName": "Mughal Empire",
+      "iou": 0.866189,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1700,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.555528,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 3,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1700,
+      "archiveName": "Tibet",
+      "iou": 0.742126,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1700,
+      "archiveName": "Tokugawa shogunate",
+      "iou": 0.653415,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1650,
+      "archiveName": "Mughal Empire",
+      "iou": 0.796109,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1650,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.540539,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1650,
+      "archiveName": "Tibet",
+      "iou": 0.715877,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1650,
+      "archiveName": "Tokugawa shogunate",
+      "iou": 0.653415,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1600,
+      "archiveName": "Crimean Khanate",
+      "iou": 0.31932,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1600,
+      "archiveName": "Mughal Empire",
+      "iou": 0.395171,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1600,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.628885,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1600,
+      "archiveName": "Tibet",
+      "iou": 0.716955,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Astrakhan Khanate",
+      "iou": 0.028569,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Crimean Khanate",
+      "iou": 0.561566,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Khanate of Sibir",
+      "iou": 0.242009,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Mughal Empire",
+      "iou": 0.457896,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Nogai Horde",
+      "iou": 0.24395,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.404585,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Tibet",
+      "iou": 0.716877,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1500,
+      "archiveName": "Crimean Khanate",
+      "iou": 0.338688,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1500,
+      "archiveName": "Khanate of Sibir",
+      "iou": 0.233399,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1500,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.775052,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1500,
+      "archiveName": "Ryazan",
+      "iou": 0.343694,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1500,
+      "archiveName": "Tibet",
+      "iou": 0.688539,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1492,
+      "archiveName": "Crimean Khanate",
+      "iou": 0.338294,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1492,
+      "archiveName": "Khanate of Sibir",
+      "iou": 0.241864,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1492,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.775564,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1492,
+      "archiveName": "Ryazan",
+      "iou": 0.111017,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1492,
+      "archiveName": "Tibet",
+      "iou": 0.703396,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Beylik of Aydin",
+      "iou": 0.110424,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Blue Horde",
+      "iou": 0.503107,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Byzantine Empire",
+      "iou": 0.040802,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Chagatai Khanate",
+      "iou": 0.534464,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Kingdom of Hungary",
+      "iou": 0.759168,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Ottoman Empire",
+      "iou": 0.408145,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Principality of Wallachia",
+      "iou": 0.739626,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Tibet",
+      "iou": 0.717472,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Timurid Empire",
+      "iou": 0.720623,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1300,
+      "archiveName": "Byzantine Empire",
+      "iou": 0.531042,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1300,
+      "archiveName": "Chagatai Khanate",
+      "iou": 0.685727,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1300,
+      "archiveName": "Ilkhanate",
+      "iou": 0.785536,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1279,
+      "archiveName": "Byzantine Empire",
+      "iou": 0.542828,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1200,
+      "archiveName": "Byzantine Empire",
+      "iou": 0.331238,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1200,
+      "archiveName": "Goryeo",
+      "iou": 0.641765,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1100,
+      "archiveName": "Byzantine Empire",
+      "iou": 0.381529,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1100,
+      "archiveName": "Kingdom of Georgia",
+      "iou": 0.675185,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1000,
+      "archiveName": "Byzantine Empire",
+      "iou": 0.800903,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1000,
+      "archiveName": "Georgia",
+      "iou": 0,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1000,
+      "archiveName": "Holy Roman Empire",
+      "iou": 0.734264,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1000,
+      "archiveName": "Shirvan",
+      "iou": 0.403502,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 900,
+      "archiveName": "Abbasid Caliphate",
+      "iou": 0.274325,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 900,
+      "archiveName": "Balhae",
+      "iou": 0.67786,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 900,
+      "archiveName": "Byzantine Empire",
+      "iou": 0.745859,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 900,
+      "archiveName": "Great Moravia",
+      "iou": 0.13079,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 900,
+      "archiveName": "Magyars",
+      "iou": 0.006926,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 900,
+      "archiveName": "Oghuz Turks",
+      "iou": 0.097085,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 900,
+      "archiveName": "Samanid Empire",
+      "iou": 0.384949,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 800,
+      "archiveName": "Abbasid Caliphate",
+      "iou": 0.81472,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 800,
+      "archiveName": "Byzantine Empire",
+      "iou": 0.763268,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 800,
+      "archiveName": "Tibetan Empire",
+      "iou": 0.694431,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 700,
+      "archiveName": "Umayyad Caliphate",
+      "iou": 0.116723,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 600,
+      "archiveName": "Eastern Roman Empire",
+      "iou": 0.753217,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 600,
+      "archiveName": "Sasanian Empire",
+      "iou": 0.84558,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 600,
+      "archiveName": "Silla",
+      "iou": 0.51632,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 500,
+      "archiveName": "Eastern Roman Empire",
+      "iou": 0.817482,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 500,
+      "archiveName": "Gupta Empire",
+      "iou": 0.378635,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 500,
+      "archiveName": "Sasanian Empire",
+      "iou": 0.564236,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 500,
+      "archiveName": "Silla",
+      "iou": 0.224957,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 400,
+      "archiveName": "Eastern Roman Empire",
+      "iou": 0.753049,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 400,
+      "archiveName": "Western Roman Empire",
+      "iou": 0.834924,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 200,
+      "archiveName": "Parthian Empire",
+      "iou": 0.619143,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 200,
+      "archiveName": "Roman Empire",
+      "iou": 0.793221,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 100,
+      "archiveName": "Kushan Empire",
+      "iou": 0.229437,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 100,
+      "archiveName": "Parthian Empire",
+      "iou": 0.618375,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 100,
+      "archiveName": "Roman Empire",
+      "iou": 0.798452,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -1,
+      "archiveName": "Parthian Empire",
+      "iou": 0.626701,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -1,
+      "archiveName": "Roman Empire",
+      "iou": 0.707589,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -1,
+      "archiveName": "Xiongnu",
+      "iou": 0.433949,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -100,
+      "archiveName": "Roman Republic",
+      "iou": 0.7157,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -100,
+      "archiveName": "Xiongnu",
+      "iou": 0.272586,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -200,
+      "archiveName": "Xiongnu",
+      "iou": 0.69208,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -200,
+      "archiveName": "Yuezhi",
+      "iou": 0.247197,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -300,
+      "archiveName": "Atropatene",
+      "iou": 0.314972,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -300,
+      "archiveName": "Colchis",
+      "iou": 0.101467,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -300,
+      "archiveName": "Kingdom of Lysimachus",
+      "iou": 0.256891,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -400,
+      "archiveName": "Achaemenid Empire",
+      "iou": 0.741185,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -500,
+      "archiveName": "Achaemenid Empire",
+      "iou": 0.825282,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -1000,
+      "archiveName": "Assyria",
+      "iou": 0.146221,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -1000,
+      "archiveName": "Babylonia",
+      "iou": 0.121359,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -1500,
+      "archiveName": "Assyria",
+      "iou": 0.201239,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -1500,
+      "archiveName": "Babylonia",
+      "iou": 0.536009,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": -1500,
+      "archiveName": "Hittites",
+      "iou": 0.140208,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    }
+  ],
+  "finlandTrace": {
+    "1809": {
+      "helsinki": [],
+      "tampere": [
+        "Russian Empire"
+      ],
+      "jyvaskyla": [
+        "Russian Empire"
+      ],
+      "kuopio": [
+        "Russian Empire"
+      ],
+      "viipuri": [
+        "Russian Empire"
+      ],
+      "sortavala": [
+        "Russian Empire"
+      ],
+      "petsamo": [
+        "Russian Empire"
+      ],
+      "hamina": [
+        "Russian Empire"
+      ],
+      "helsinki-un": [
+        "Russian Empire"
+      ]
+    },
+    "1815": {
+      "helsinki": [],
+      "tampere": [
+        "Russian Empire"
+      ],
+      "jyvaskyla": [
+        "Russian Empire"
+      ],
+      "kuopio": [
+        "Russian Empire"
+      ],
+      "viipuri": [
+        "Russian Empire"
+      ],
+      "sortavala": [
+        "Russian Empire"
+      ],
+      "petsamo": [
+        "Russian Empire"
+      ],
+      "hamina": [
+        "Russian Empire"
+      ],
+      "helsinki-un": [
+        "Russian Empire"
+      ]
+    },
+    "1914": {
+      "helsinki": [],
+      "tampere": [
+        "Russian Empire"
+      ],
+      "jyvaskyla": [
+        "Russian Empire"
+      ],
+      "kuopio": [
+        "Russian Empire"
+      ],
+      "viipuri": [
+        "Russian Empire"
+      ],
+      "sortavala": [
+        "Russian Empire"
+      ],
+      "petsamo": [
+        "Russian Empire"
+      ],
+      "hamina": [
+        "Russian Empire"
+      ],
+      "helsinki-un": [
+        "Russian Empire"
+      ]
+    },
+    "1916": {
+      "helsinki": [],
+      "tampere": [
+        "Russian Empire"
+      ],
+      "jyvaskyla": [
+        "Russian Empire"
+      ],
+      "kuopio": [
+        "Russian Empire"
+      ],
+      "viipuri": [
+        "Russian Empire"
+      ],
+      "sortavala": [
+        "Russian Empire"
+      ],
+      "petsamo": [
+        "Russian Empire"
+      ],
+      "hamina": [
+        "Russian Empire"
+      ],
+      "helsinki-un": [
+        "Russian Empire"
+      ]
+    },
+    "1917": {
+      "helsinki": [],
+      "tampere": [
+        "Russian Republic"
+      ],
+      "jyvaskyla": [
+        "Russian Republic"
+      ],
+      "kuopio": [
+        "Russian Republic"
+      ],
+      "viipuri": [
+        "Russian Republic"
+      ],
+      "sortavala": [
+        "Russian Republic"
+      ],
+      "petsamo": [
+        "Russian Republic"
+      ],
+      "hamina": [
+        "Russian Republic"
+      ],
+      "helsinki-un": [
+        "Russian Republic"
+      ]
+    },
+    "1918": {
+      "helsinki": [],
+      "tampere": [
+        "Republic of Finland"
+      ],
+      "jyvaskyla": [
+        "Republic of Finland"
+      ],
+      "kuopio": [
+        "Republic of Finland"
+      ],
+      "viipuri": [
+        "Republic of Finland"
+      ],
+      "sortavala": [
+        "Republic of Finland"
+      ],
+      "petsamo": [
+        "Republic of Finland"
+      ],
+      "hamina": [
+        "Republic of Finland"
+      ],
+      "helsinki-un": [
+        "Republic of Finland"
+      ]
+    },
+    "1920": {
+      "helsinki": [],
+      "tampere": [
+        "Republic of Finland"
+      ],
+      "jyvaskyla": [
+        "Republic of Finland"
+      ],
+      "kuopio": [
+        "Republic of Finland"
+      ],
+      "viipuri": [
+        "Republic of Finland"
+      ],
+      "sortavala": [
+        "Republic of Finland"
+      ],
+      "petsamo": [
+        "Republic of Finland"
+      ],
+      "hamina": [
+        "Republic of Finland"
+      ],
+      "helsinki-un": [
+        "Republic of Finland"
+      ]
+    },
+    "1938": {
+      "helsinki": [],
+      "tampere": [
+        "Republic of Finland"
+      ],
+      "jyvaskyla": [
+        "Republic of Finland"
+      ],
+      "kuopio": [
+        "Republic of Finland"
+      ],
+      "viipuri": [
+        "Republic of Finland"
+      ],
+      "sortavala": [
+        "Republic of Finland"
+      ],
+      "petsamo": [
+        "Republic of Finland"
+      ],
+      "hamina": [
+        "Republic of Finland"
+      ],
+      "helsinki-un": [
+        "Republic of Finland"
+      ]
+    },
+    "1939": {
+      "helsinki": [],
+      "tampere": [
+        "Republic of Finland"
+      ],
+      "jyvaskyla": [
+        "Republic of Finland"
+      ],
+      "kuopio": [
+        "Republic of Finland"
+      ],
+      "viipuri": [
+        "Republic of Finland"
+      ],
+      "sortavala": [
+        "Republic of Finland"
+      ],
+      "petsamo": [
+        "Republic of Finland"
+      ],
+      "hamina": [
+        "Republic of Finland"
+      ],
+      "helsinki-un": [
+        "Republic of Finland"
+      ]
+    },
+    "1940": {
+      "helsinki": [],
+      "tampere": [
+        "Republic of Finland"
+      ],
+      "jyvaskyla": [
+        "Republic of Finland"
+      ],
+      "kuopio": [
+        "Republic of Finland"
+      ],
+      "viipuri": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "sortavala": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "petsamo": [
+        "Republic of Finland"
+      ],
+      "hamina": [
+        "Republic of Finland"
+      ],
+      "helsinki-un": [
+        "Republic of Finland"
+      ]
+    },
+    "1944": {
+      "helsinki": [],
+      "tampere": [
+        "Republic of Finland"
+      ],
+      "jyvaskyla": [
+        "Republic of Finland"
+      ],
+      "kuopio": [
+        "Republic of Finland"
+      ],
+      "viipuri": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "sortavala": [
+        "Republic of Finland"
+      ],
+      "petsamo": [
+        "Republic of Finland"
+      ],
+      "hamina": [
+        "Republic of Finland"
+      ],
+      "helsinki-un": [
+        "Republic of Finland"
+      ]
+    },
+    "1945": {
+      "helsinki": [],
+      "tampere": [
+        "Republic of Finland"
+      ],
+      "jyvaskyla": [
+        "Republic of Finland"
+      ],
+      "kuopio": [
+        "Republic of Finland"
+      ],
+      "viipuri": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "sortavala": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "petsamo": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "hamina": [
+        "Republic of Finland"
+      ],
+      "helsinki-un": [
+        "Republic of Finland"
+      ]
+    },
+    "1947": {
+      "helsinki": [],
+      "tampere": [
+        "Republic of Finland"
+      ],
+      "jyvaskyla": [
+        "Republic of Finland"
+      ],
+      "kuopio": [
+        "Republic of Finland"
+      ],
+      "viipuri": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "sortavala": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "petsamo": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "hamina": [
+        "Republic of Finland"
+      ],
+      "helsinki-un": [
+        "Republic of Finland"
+      ]
+    }
+  },
+  "browser": [
+    {
+      "year": 2024,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 5,
+      "clicked": 5,
+      "verified": 5,
+      "attempted": 5,
+      "issues": 0,
+      "candidates": 3,
+      "coverageGaps": 0,
+      "rejected": 3,
+      "physicalClicks": 5,
+      "physicalTouchTaps": 5,
+      "physicalExpected": 5
+    },
+    {
+      "year": 1991,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 3,
+      "clicked": 3,
+      "verified": 3,
+      "attempted": 3,
+      "issues": 0,
+      "candidates": 2,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 3,
+      "physicalTouchTaps": 3,
+      "physicalExpected": 3
+    },
+    {
+      "year": 1946,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 2,
+      "clicked": 2,
+      "verified": 2,
+      "attempted": 2,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 2,
+      "physicalTouchTaps": 2,
+      "physicalExpected": 2
+    },
+    {
+      "year": 1938,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 3,
+      "clicked": 3,
+      "verified": 3,
+      "attempted": 3,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 3,
+      "physicalTouchTaps": 3,
+      "physicalExpected": 3
+    },
+    {
+      "year": 1922,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 3,
+      "clicked": 3,
+      "verified": 3,
+      "attempted": 3,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 3,
+      "physicalTouchTaps": 3,
+      "physicalExpected": 3
+    },
+    {
+      "year": 1918,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 4,
+      "clicked": 4,
+      "verified": 4,
+      "attempted": 4,
+      "issues": 0,
+      "candidates": 2,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 4,
+      "physicalTouchTaps": 4,
+      "physicalExpected": 4
+    },
+    {
+      "year": 1917,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 2,
+      "clicked": 2,
+      "verified": 2,
+      "attempted": 2,
+      "issues": 0,
+      "candidates": 1,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 2,
+      "physicalTouchTaps": 2,
+      "physicalExpected": 2
+    },
+    {
+      "year": 1916,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 2,
+      "clicked": 2,
+      "verified": 2,
+      "attempted": 2,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 2,
+      "physicalTouchTaps": 2,
+      "physicalExpected": 2
+    },
+    {
+      "year": 1906,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 2,
+      "clicked": 2,
+      "verified": 2,
+      "attempted": 2,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 2,
+      "physicalTouchTaps": 2,
+      "physicalExpected": 2
+    },
+    {
+      "year": 1904,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 2,
+      "clicked": 2,
+      "verified": 2,
+      "attempted": 2,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 2,
+      "physicalTouchTaps": 2,
+      "physicalExpected": 2
+    },
+    {
+      "year": 1876,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 2,
+      "clicked": 2,
+      "verified": 2,
+      "attempted": 2,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 2,
+      "physicalTouchTaps": 2,
+      "physicalExpected": 2
+    },
+    {
+      "year": 1874,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 2,
+      "clicked": 2,
+      "verified": 2,
+      "attempted": 2,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 2,
+      "physicalTouchTaps": 2,
+      "physicalExpected": 2
+    },
+    {
+      "year": 1815,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 1,
+      "clicked": 1,
+      "verified": 1,
+      "attempted": 1,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 3,
+      "physicalClicks": 1,
+      "physicalTouchTaps": 1,
+      "physicalExpected": 1
+    },
+    {
+      "year": 1600,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 1,
+      "clicked": 1,
+      "verified": 1,
+      "attempted": 1,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 3,
+      "physicalClicks": 1,
+      "physicalTouchTaps": 1,
+      "physicalExpected": 1
+    },
+    {
+      "year": 1530,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 4,
+      "clicked": 4,
+      "verified": 4,
+      "attempted": 4,
+      "issues": 0,
+      "candidates": 2,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 4,
+      "physicalTouchTaps": 4,
+      "physicalExpected": 4
+    },
+    {
+      "year": 1500,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 5,
+      "clicked": 5,
+      "verified": 5,
+      "attempted": 5,
+      "issues": 0,
+      "candidates": 3,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 5,
+      "physicalTouchTaps": 5,
+      "physicalExpected": 5
+    },
+    {
+      "year": 1492,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 5,
+      "clicked": 5,
+      "verified": 5,
+      "attempted": 5,
+      "issues": 0,
+      "candidates": 3,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 5,
+      "physicalTouchTaps": 5,
+      "physicalExpected": 5
+    },
+    {
+      "year": 1400,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 3,
+      "clicked": 3,
+      "verified": 3,
+      "attempted": 3,
+      "issues": 0,
+      "candidates": 3,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 3,
+      "physicalTouchTaps": 3,
+      "physicalExpected": 3
+    },
+    {
+      "year": 1300,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 1,
+      "clicked": 1,
+      "verified": 1,
+      "attempted": 1,
+      "issues": 0,
+      "candidates": 0,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 1,
+      "physicalTouchTaps": 1,
+      "physicalExpected": 1
+    },
+    {
+      "year": 1100,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 2,
+      "clicked": 2,
+      "verified": 2,
+      "attempted": 2,
+      "issues": 0,
+      "candidates": 2,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 2,
+      "physicalTouchTaps": 2,
+      "physicalExpected": 2
+    },
+    {
+      "year": 1000,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 1,
+      "clicked": 1,
+      "verified": 1,
+      "attempted": 1,
+      "issues": 0,
+      "candidates": 1,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 1,
+      "physicalTouchTaps": 1,
+      "physicalExpected": 1
+    }
+  ],
+  "notice": "All findings remain open. No historical fixes. Independent verification incomplete."
+}

@@ -165,6 +165,25 @@ for r in regional_records:
         if y: year_counts[y]+=1
 ledger={'schemaVersion':1,'mode':'discovery-only','sourceSha256':manifest['source']['sha256'],'notice':scope['scopeNotice'],'counts':{'openCandidates':len(findings),'closed':0,'reviewUnits':len(regional_records),'yearsScreened':len(years),'yearRevisionOccurrences':sum(year_counts.values())},'byKind':{kind:sum(x['kind']==kind for x in findings.values()) for kind in sorted({x['kind'] for x in findings.values()})},'annualCoverage':[{'year':y,'reviewUnits':year_counts[y],'historicalAcceptance':'pending'} for y in years],'findings':sorted(findings.values(),key=lambda x:(-x['to'],x['kind'],x['id'])),'reviewUnits':sorted(regional_records,key=lambda r:(-r['to'],r['id'])),'completionGates':{'fullAnnualDataScreening':True,'independentHistoricalReview':False,'allPhysicalBrowserYears':False,'modernDatedGeometry':False,'fixingAuthorized':False}}
 out.with_name('russia-discovery-ledger.json').write_text(json.dumps(ledger,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+# Distinguish aliases and fragment-sized matches from absent contours without closing any candidate.
+triage = defaultdict(list)
+for row in ledger['findings']:
+    if row['kind'] != 'archive-identity-unmatched': continue
+    observation = row['observations'][-1]
+    matches = observation.get('bestSpatialCandidates',[])
+    best = matches[0] if matches else {}
+    if observation.get('status')=='excluded': category='excluded-archive-geometry'
+    elif not matches: category='no-spatial-intersection'
+    elif best.get('iou',0)>=0.85: category='strong-spatial-name-disagreement'
+    elif best.get('archiveFraction',0)>=0.85: category='archive-fragment-or-containment'
+    else: category='partial-spatial-overlap'
+    triage[category].append({'id':row['id'],'key':row['key'],'year':row['from'],'best':best,'retrospectiveAlias':observation.get('retrospectiveAliasWithoutEffectiveMatch',False)})
+triage_report={'notice':'Classification only. All candidates retained; not a boundary or identity verdict.','counts':{k:len(v) for k,v in triage.items()},'groups':dict(triage)}
+out.with_name('russia-archive-triage.json').write_text(json.dumps(triage_report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+print('RUSSIA_ARCHIVE_TRIAGE '+json.dumps(triage_report['counts'],ensure_ascii=False))
+for row in ledger['findings']:
+    if row['kind'] in ('expected-owner-missing','transition-mismatch'):
+        print('RUSSIA_OWNER_FINDING '+json.dumps(row,ensure_ascii=False))
 print('RUSSIA_ARCHIVE_SCOPE '+json.dumps({'snapshots':len(archive_region_indices),'archiveFeaturesInRegions':sum(map(len,archive_region_indices.values()))},ensure_ascii=False))
 print('RUSSIA_DISCOVERY_SUMMARY '+json.dumps({'counts':ledger['counts'],'byKind':ledger['byKind'],'completionGates':ledger['completionGates']},ensure_ascii=False))
 print('RUSSIA_FINLAND_TRACE '+json.dumps({str(y):{a:sorted(annual[y][a]) for a in ['helsinki','tampere','jyvaskyla','kuopio','viipuri','sortavala','petsamo','hamina','helsinki-un']} for y in [1809,1815,1914,1916,1917,1918,1920,1938,1939,1940,1944,1945,1947]},ensure_ascii=False))

@@ -799,6 +799,42 @@
       "beforePattern": "german|prussia",
       "afterPattern": "soviet|ussr|russia",
       "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430"
+    },
+    {
+      "id": "bessarabia-1918",
+      "anchor": "chisinau",
+      "before": 1916,
+      "after": 1919,
+      "beforePattern": "russia|russian",
+      "afterPattern": "romania|rumania|roumania",
+      "source": "https://history.state.gov/historicaldocuments/frus1944v04/d152"
+    },
+    {
+      "id": "bessarabia-postwar",
+      "anchor": "chisinau",
+      "before": 1939,
+      "after": 1946,
+      "beforePattern": "romania|rumania|roumania",
+      "afterPattern": "soviet|ussr|moldavian",
+      "source": "https://history.state.gov/historicaldocuments/frus1944v04/d152"
+    },
+    {
+      "id": "brest-riga-postwar",
+      "anchor": "brest",
+      "before": 1938,
+      "after": 1946,
+      "beforePattern": "poland|polish",
+      "afterPattern": "soviet|ussr|belarus|byelorussia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv01/d511"
+    },
+    {
+      "id": "kars-treaty",
+      "anchor": "kars",
+      "before": 1914,
+      "after": 1923,
+      "beforePattern": "russia|russian",
+      "afterPattern": "turkey|türkiye|turkish",
+      "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198"
     }
   ],
   "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Russian Republic|Russian Soviet Federative Socialist Republic|Finland|Republic of Finland|Grand Duchy of Finland|Empire of Japan|Japan|Crimean Khanate|Astrakhan Khanate|Nogai Horde|Ryazan|Principality of Ryazan|Blue Horde|Chagatai Khanate|Kingdom of Georgia|Georgia)$",
@@ -1192,6 +1228,78 @@
       "to": 2024,
       "pattern": "russia|russian",
       "source": "https://www.un.org/en/about-us/member-states/russian-federation"
+    },
+    {
+      "anchor": "chisinau",
+      "from": 1813,
+      "to": 1916,
+      "pattern": "russia|russian",
+      "source": "https://history.state.gov/historicaldocuments/frus1944v04/d174",
+      "note": "Imperial administration after 1812; exclude transition year 1812."
+    },
+    {
+      "anchor": "chisinau",
+      "from": 1919,
+      "to": 1939,
+      "pattern": "romania|rumania|roumania",
+      "source": "https://history.state.gov/historicaldocuments/frus1944v04/d152",
+      "note": "Effective administration, not universal de jure recognition."
+    },
+    {
+      "anchor": "chisinau",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|moldavian",
+      "source": "https://history.state.gov/historicaldocuments/frus1944v04/d152",
+      "note": "Postwar administration; exclude war and transition years."
+    },
+    {
+      "anchor": "brest",
+      "from": 1922,
+      "to": 1938,
+      "pattern": "poland|polish",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv01/d511",
+      "note": "Interwar territorial settlement following Treaty of Riga."
+    },
+    {
+      "anchor": "brest",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|belarus|byelorussia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv01/d511",
+      "note": "Postwar Soviet administration."
+    },
+    {
+      "anchor": "warsaw",
+      "from": 1922,
+      "to": 1938,
+      "pattern": "poland|polish",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv01/d511",
+      "note": "Independent interwar Poland."
+    },
+    {
+      "anchor": "kars",
+      "from": 1922,
+      "to": 2024,
+      "pattern": "turkey|türkiye|turkish",
+      "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+      "note": "Kars treaty 1921; state name may change."
+    },
+    {
+      "anchor": "batumi",
+      "from": 1923,
+      "to": 1990,
+      "pattern": "soviet|ussr|georgia|transcaucas",
+      "source": "https://history.state.gov/historicaldocuments/frus1946v07/d638",
+      "note": "Soviet Georgian administration under 1921 settlement; not direct Russian sovereignty."
+    },
+    {
+      "anchor": "kaliningrad",
+      "from": 1919,
+      "to": 1938,
+      "pattern": "german|prussia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430",
+      "note": "Prewar East Prussia."
     }
   ]
 }

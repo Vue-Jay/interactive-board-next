@@ -120,6 +120,8 @@ jobs:
             /tmp/lektrus-candidate/russia-history-audit.json
             /tmp/lektrus-candidate/russia-discovery-ledger.json
             /tmp/lektrus-candidate/russia-metadata-classification.json
+            /tmp/lektrus-candidate/russia-archive-triage.json
+            /tmp/lektrus-candidate/russia-card-symbol-classification.json
             /tmp/lektrus-browser-audit/*.jsonl
             /tmp/lektrus-browser-audit/*.ndjson
             /tmp/lektrus-vite.log
