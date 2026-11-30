@@ -1,0 +1,59 @@
+{
+  "date": "2026-11-30",
+  "testedCommit": "012c7d04d17bcbde26b8387f25a013a082ff0cd5",
+  "workflowRun": 46416617936,
+  "job": 141840832747,
+  "conclusion": "success",
+  "territorial": {
+    "total": 6524,
+    "closed": 6524,
+    "open": 0
+  },
+  "exactConflicts": {
+    "openSourceYears": 0,
+    "openRegionYears": 0
+  },
+  "groupLinks": {
+    "openGroups": 0,
+    "openAnnualOccurrences": 0
+  },
+  "stateAdmissionWarnings": 0,
+  "queueComparison": {
+    "removedWithoutConfirmation": 0,
+    "added": 0,
+    "changedExisting": 0
+  },
+  "topology": {
+    "uniqueContours": 11805,
+    "invalid": 0,
+    "needReview": 0
+  },
+  "browser": {
+    "years": [
+      1970,
+      1971,
+      1972,
+      1973,
+      1974
+    ],
+    "sourceIndex": 13350,
+    "verifiedCards": 5,
+    "physicalClicks": 5,
+    "physicalTouchTaps": 5,
+    "technicalIssues": 0,
+    "coverageGaps": 0
+  },
+  "archiveComparison": {
+    "snapshots": 49,
+    "archivePolygons": 16928,
+    "comparedNameYears": 593,
+    "disagreementNameYears": 366,
+    "interpretation": "diagnostic disagreements, not automatically proven territorial errors"
+  },
+  "limitations": [
+    "School-scale generalizations are not independently surveyed historical borders.",
+    "Full physical browser coverage of every territory in every year is not established by this run.",
+    "Independent historical accuracy remains unverified; 2025–2026 dated geometry is not established by this run."
+  ],
+  "release": "not authorized by this receipt"
+}
