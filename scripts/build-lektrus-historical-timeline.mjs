@@ -657,7 +657,7 @@ function editorialSegments(base,derived=[]){
 
  if(base.sourceName==='United Arab Republic'&&base.sourceWikidata==='Q170468')cut(1971);
  if(base.sourceName==='New France'&&base.sourceWikidata==='Q170604')cut(1763);
- if(base.sourceName==='(Dutch Republic)'||base.components.includes('Portuguese Ceylon')){cut(1638);cut(1659);cut(1796)}
+ if(base.sourceName==='(Dutch Republic)'||base.components.includes('Portuguese Ceylon')){cut(1638);cut(1658);cut(1659);cut(1796)}
  if(base.sourceName==='(Spanish Empire)'){cut(1629);cut(1638)}
  if(base.components.includes('British Cape Colony'))for(const y of [1797,1803,1806,1808,1811,1820,1885])cut(y);
  if(base.sourceName==='New Netherland'&&base.sourceWikidata==='Q382593')cut(1675);
@@ -1027,7 +1027,7 @@ function editorialSegments(base,derived=[]){
    r={...r,sourceComponents:base.components,components:[...r.components,'Dutch Ceylon']};
    note('The Dutch coastal possessions in Ceylon are a distinct member of this composite.',ceylonCoastalSources,'Прибрежные владения VOC на Цейлоне выделены как отдельная составляющая объединения.');
   }
-  if(base.sourceName==='(Portuguese Empire)'&&from>=1659&&r.components.includes('Portuguese Ceylon')){
+  if(base.sourceName==='(Portuguese Empire)'&&from>=1658&&r.components.includes('Portuguese Ceylon')){
    r={...r,sourceComponents:base.components,components:r.components.filter(n=>n!=='Portuguese Ceylon')};
    note('Portuguese coastal rule ended in 1658; Kandy was not a Portuguese possession.',ceylonCoastalSources,'Португальское правление на побережье завершилось в 1658 году; Канди не принадлежало Португалии.');
   }
@@ -1707,7 +1707,18 @@ export const ceylonFortCores=[
   ],
  }
 ];
-export const documentedCores=[corsicaCore,malaccaCore,...ceylonFortCores];
+// The Portuguese fort at Jaffna preceded the documented Dutch conquest of
+// 1658. Use only the same conservative interior witness, not a backdated
+// Dutch fortress perimeter. Annual state is year-end. The rest of the coast
+// remains explicitly mixed, outside the Portuguese imperial overlay.
+const portugueseJaffnaCore={
+ id:'ceylon-portuguese-jaffna-fort',
+ mask:ceylonFortCores.find(c=>c.id==='ceylon-jaffna-fort').mask,
+ sources:ceylonFortCores.find(c=>c.id==='ceylon-jaffna-fort').sources,
+ review:{reason:'The Portuguese took Jaffna in 1619 and retained its fortress until the VOC siege and capture in 1658. The tiny interior witness is not a historical fortress perimeter or a coastal frontier. The remaining coast has uncertain internal boundaries; the Portuguese composite records the documented affiliation, not the entire mixed coastal region.',reasonRu:'Португальцы подчинили Джафну в 1619 г. и удерживали крепость до захвата VOC в 1658 г. Показан только малый внутренний участок, не периметр крепости и не граница побережья. Остальные прибрежные границы неизвестны. Связь с Португальской империей относится только к подтверждённому владению, не ко всей смешанной области.'},
+ periods:[[8866,0,1640,1647],[8953,11,1648,1652],[9013,11,1653,1657]].map(([source,part,from,to])=>({source,part,from,to,entity:'portuguese-jaffna-core',name:'Portuguese Ceylon',nameRu:'Португальский Цейлон (подтверждённый участок Джафны)',memberOf:['(Portuguese Empire)']}))
+};
+export const documentedCores=[corsicaCore,malaccaCore,...ceylonFortCores,portugueseJaffnaCore];
 // Whole-island attribution while a single documented colonial power
 // administered Saint Martin. Union of Natural Earth 1:10m MAF and SXM;
 // the modern internal border is deliberately discarded.
@@ -2913,7 +2924,7 @@ export function normalizeHistoricalSource(source) {
     const geometry=buildDocumentedCore(part,definition),geometryId=sha256(JSON.stringify(geometry));validateGeometry(geometry);geometries.set(geometryId,geometry);
     const defaultReview=definition.id==='cap-corse'?{reason:'Confirmed northern part of Cap Corse, using only a conservative interior cut of the generalized source coastline. Dal Passo fig. 2 and Carrington confirm historic geography; Macinaggio fell in March 1765, and French troops secured the cape in August 1768. The southern cut is NOT a historical frontier. The 1761–64 siege and the rest of Corsica remain unresolved.',reasonRu:'Восстановлена только северная часть Кап-Корса (по генерализованному береговому контуру). Карта административного деления 1770 года, рис. 2 Ф. Даль Пассо, и исследование Д. Каррингтон подтверждают географию района; Мацинажо оставлен генуэзским гарнизоном в марте 1765 года, весь полуостров заняли французы в августе 1768 года. Южный срез условный, не историческая граница. Осада и переход власти 1761–1764 годов, а также остальная Корсика остаются неуточнёнными.'}:{reason:'Conservative interior summit core around the surviving Church of Our Lady of the Mount, inside the captured fortress. Schouten’s 1641 report and the georeferenced reconstruction (2009, fig. 5) support the site, not a complete 1641 perimeter. The rectangle is a limited interior excerpt, NOT the fort wall or the colony’s political boundary.',reasonRu:'Восстановлен только небольшой внутренний участок на холме у сохранившейся церкви Святого Павла, внутри захваченной крепости. Отчёт Схаутена 1641 года и геопривязанная реконструкция (2009, рис. 5) подтверждают место, но не полную границу 1641 года. Прямоугольник — условный внутренний фрагмент, не стена крепости и не граница колонии.'};
     const review=definition.review??defaultReview;
-    const restored={...origin,id:identity('historical-documented-core',d.entity,d.from,d.to,geometryId),entityId:identity('reviewed-territory',d.entity),name:d.name,nameRu:d.nameRu,role:'polity',nameStatus:'reviewed',geometryStatus:'candidate',geometryId,sourceGeometryId:sha256(JSON.stringify(raw.geometry)),geometryRepair:'reviewed-map-partition',geometryParts:[{index:d.source,part:index}],mapPartition:{kind:'documented-core',area:0,outlineGeometryId,evidence:definition.sources[0]},from:d.from,to:d.to,editorialRestoration:true,components:[],memberOf:[],sourceComponents:origin.sourceComponents??origin.components,sourceMemberOf:origin.sourceMemberOf??origin.memberOf,review:{...review,sources:definition.sources}};
+    const restored={...origin,id:identity('historical-documented-core',d.entity,d.from,d.to,geometryId),entityId:identity('reviewed-territory',d.entity),name:d.name,nameRu:d.nameRu,role:'polity',nameStatus:'reviewed',geometryStatus:'candidate',geometryId,sourceGeometryId:sha256(JSON.stringify(raw.geometry)),geometryRepair:'reviewed-map-partition',geometryParts:[{index:d.source,part:index}],mapPartition:{kind:'documented-core',area:0,outlineGeometryId,evidence:definition.sources[0]},from:d.from,to:d.to,editorialRestoration:true,components:[],memberOf:d.memberOf??[],sourceComponents:origin.sourceComponents??origin.components,sourceMemberOf:origin.sourceMemberOf??origin.memberOf,review:{...review,sources:definition.sources}};
     delete restored.territorialIssues;delete restored.territorialAttributions;delete restored.geometrySubtractions;delete restored.geometryTemporalWitnesses;
     records.push(restored);counts.reviewedNames++;
    }

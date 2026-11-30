@@ -843,8 +843,8 @@ if(outDir&&sourceFile){
           for(const p of retained){assert.ok(originalParts.some(q=>sourceComponentHash(q)===sourceComponentHash(p)));assert.equal(polygonClipping.intersection(p,main).length,0);}
         }
         else if(r.mapPartition?.kind==='documented-core'){
-          const definition=documentedCores.find(c=>c.periods.some(p=>p.source===r.sourceIndex&&p.from===r.from&&p.to===r.to));
-          assert.ok(definition);const d=definition.periods.find(p=>p.source===r.sourceIndex&&p.from===r.from&&p.to===r.to),index=d.part??definition.part,outline=(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates)[index];
+          const definition=documentedCores.find(c=>c.periods.some(p=>p.source===r.sourceIndex&&p.from===r.from&&p.to===r.to&&p.name===r.name));
+          assert.ok(definition);const d=definition.periods.find(p=>p.source===r.sourceIndex&&p.from===r.from&&p.to===r.to&&p.name===r.name),index=d.part??definition.part,outline=(f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates)[index];
           if(definition.hash)assert.equal(sourceComponentHash(outline),definition.hash);
           else assert.ok(definition.id.startsWith('ceylon-')&&/неуточн|неизвест/.test(definition.review?.reasonRu??''));
           assert.ok(definition.mask.length&&definition.sources.every(u=>u.startsWith('https://')));
@@ -1643,9 +1643,16 @@ if(outDir&&sourceFile){
       if(year>=1638&&year<=1658){
         const [source,,,batti,west,trinco]=ceylonWarRoutes.find(([,from,to])=>year>=from&&year<=to);
         const kandy=state.drawable.find(({record})=>record.name==='Kingdom of Kandy');assert.ok(kandy);
-        const coast=state.drawable.filter(({record})=>record.name==='Portuguese Ceylon');assert.equal(coast.length,year<1640?1:0);
+        const coast=state.drawable.filter(({record})=>record.name==='Portuguese Ceylon');assert.equal(coast.length,year<1658?1:0);
         const expected=year===1638?[west,trinco]:year===1639?[west]:[];
         if(expected.length)assert.deepEqual(coast[0].record.geometryParts,expected.map(part=>({index:source,part})));
+        if(year>=1640&&year<=1657){
+          assert.equal(coast[0].record.mapPartition.kind,'documented-core');
+          assert.ok(capitalInsideCountry([80.00838,9.66220],coast[0].geometry));
+          assert.deepEqual(coast[0].record.memberOf,['(Portuguese Empire)']);
+          assert.ok(state.overlays.some(({record})=>record.name==='(Portuguese Empire)'&&record.components.includes('Portuguese Ceylon')));
+        }
+        if(year===1658)assert.ok(!state.records.some(r=>r.name==='(Portuguese Empire)'&&r.components.includes('Portuguese Ceylon')));
         const issues=state.territorialIssues.filter(i=>i.group==='Цейлон — война VOC');
         const pending=[...(year>=1640?[west]:[]),...(year<1642?[batti]:[]),...(year===1639?[trinco]:[])];
         assert.equal(issues.length,0);
@@ -1748,7 +1755,7 @@ if(outDir&&sourceFile){
   }
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,696);assert.equal(batchPending,0);
-  assert.equal(sourceRecordYears,254984);assert.ok(deniaCoveredYears>=1&&deniaCoveredYears<=9);assert.equal(exactSchoolCoveredYears+exactSchoolDrawnYears,94);assert.equal(restoredRecordYears,3001-deniaCoveredYears+exactSchoolDrawnYears);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
+  assert.equal(sourceRecordYears,254984);assert.ok(deniaCoveredYears>=1&&deniaCoveredYears<=9);assert.equal(exactSchoolCoveredYears+exactSchoolDrawnYears,94);assert.equal(restoredRecordYears,3019-deniaCoveredYears+exactSchoolDrawnYears);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
   assert.equal(unresolvedSourceYears,0);assert.equal(unresolvedRegionYears,0);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
@@ -1759,10 +1766,10 @@ if(outDir&&sourceFile){
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
   assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{});
   assert.equal(Object.values(exactOpenByGroup).reduce((sum,v)=>sum+v.componentYears,0),unresolvedExactComponentYears);
-  assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1});
+  assert.deepEqual(documentedCoreByGroup,{'cap-corse':8,'malacca-fort':7,'ceylon-batticaloa-fort':4,'ceylon-trincomalee-fort':1,'ceylon-galle-fort':19,'ceylon-colombo-fort':3,'ceylon-jaffna-fort':1,'ceylon-portuguese-jaffna-fort':18});
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);
   console.log('Remaining group links:',JSON.stringify([...new Set(groupLinkIssues.map(i=>JSON.stringify(i)))].map(s=>JSON.parse(s))));
-  assert.equal(new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,7);assert.equal(groupLinkIssues.length,29);
+  assert.equal(new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,2);assert.equal(groupLinkIssues.length,10);assert.ok(groupLinkIssues.every(w=>/Gwynedd|Powys/.test(w.component)));
   const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'},mindanao:{sourceYears:158,regionYears:97,from:1512,to:1608,internalBorders:'not shown'},saintMartin:{sourceYears:28,regionYears:28},tobago:{sourceYears:12,regionYears:12},mare:{sourceYears:5,regionYears:5},davaoEarly:{sourceYears:14,regionYears:14},corsica:{sourceYears:22,regionYears:11},malacca:{sourceYears:10,regionYears:7},ceylonWar:{sourceYears:24,regionYears:24},cochinchina:{sourceYears:13,regionYears:13},goreeMainland:{sourceYears:11,regionYears:11},deniaMainland:{sourceYears:9,regionYears:9-deniaCoveredYears,alreadyCoveredYears:deniaCoveredYears}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length-exactConflictSchoolReviews.length,schoolGeneralized:exactConflictSchoolReviews.length,schoolGeneralizedComponentYears:94,schoolGeneralizedSourceYears:188,schoolGeneralizedCoveredYears:exactSchoolCoveredYears,schoolGeneralizedDrawnYears:exactSchoolDrawnYears,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
   console.log(`Historical audit ledger: ${JSON.stringify(auditLedger)}`);
   assert.equal(admissionWarnings,1,'Independent-state coverage must not regress');
