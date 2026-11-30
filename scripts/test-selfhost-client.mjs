@@ -21,7 +21,7 @@ assert.match(registrationStyles,/@media \(min-width: 760px\)/);
 assert.match(registrationStyles,/\.auth-shell-register \.auth-form > \.auth-field/);
 assert.match(registrationStyles,/\.auth-shell-register \.auth-form > \.auth-submit/);
 
-async function loadSelfhost(enabled, platform="web") {
+async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clearTimeout}) {
   let source=readFileSync(new URL("../src/selfhostApi.ts",import.meta.url),"utf8");
   source=source
     .replaceAll("import.meta.env.VITE_LEKTRUS_BACKEND",JSON.stringify(enabled?"selfhost":""))
@@ -290,7 +290,7 @@ async function loadSelfhost(enabled, platform="web") {
     navigator:{onLine:true,locks:withLocks?locks:undefined},
     document:{hidden:false,visibilityState:"visible",addEventListener(){},removeEventListener(){}},
     WebSocket:Socket,
-    localStorage:sessionStorage,sessionStorage,setTimeout,clearTimeout,setInterval,clearInterval,Date,
+    localStorage:sessionStorage,sessionStorage,setTimeout:timerHooks.setTimeout,clearTimeout:timerHooks.clearTimeout,setInterval,clearInterval,Date,
     window:{location:{origin:"https://pilot.lektrus.example"},
       addEventListener(name,fn){listeners.set(name,fn)},
       removeEventListener(name){listeners.delete(name)}},
@@ -1046,6 +1046,14 @@ for(const [i,frame] of eraseFrames.entries())
   streamSocket.emit({type:"ink_commit_ack",request_id:frame.request_id,version:streamVersion+2+i});
 assert.equal((await eraseStream.done).version,streamVersion+3);
 assert.deepEqual(eraseAcks,[streamVersion+2,streamVersion+3]);
+const peerStream=streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion+3,streamDocument(1),"pipeline-pen",undefined,()=>{});
+assert.ok(peerStream);
+const peerRequest=streamSocket.sent.at(-1);
+streamSocket.emit({type:"document_changed",version:streamVersion+4,base_version:streamVersion+3,delta:{items:{upsert:[{id:"peer",kind:"pen"}]}},updated_at:"2026-11-30T00:00:00Z",updated_by:"peer"});
+assert.equal(peerStream.offer(streamDocument(2),undefined,()=>{}),false,"Do not queue more predicted revisions after a known foreign commit");
+const peerFailed=assert.rejects(peerStream.done,error=>error.status===409);
+streamSocket.emit({type:"ink_commit_ack",request_id:peerRequest.request_id,status:409,detail:"peer version"});
+await peerFailed;
 streamChannel();await Promise.resolve();
 console.log("Durable ink pipeline: three unacknowledged frames, bounded coalescing, predecessor and conflict recovery passed.");
 
@@ -1137,6 +1145,53 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  stop();await Promise.resolve();
  assert.equal(third.readyState,3);
  console.log("Reconnect regression: false offline, bearer refresh, room readiness and retry passed.");
+}
+
+// Scheduled renewal must preserve pending permanent writes, with a hard
+// bound before expiry; use controlled timers rather than a 14-minute sleep.
+{
+ const timers=new Map();let seq=0;
+ const hooks={
+   setTimeout(fn,delay,...args){
+     if(delay>=830000&&delay<=840000||delay===250){const id={fake:++seq};timers.set(id,{fn:()=>fn(...args),delay});return id;}
+     return setTimeout(fn,delay,...args);
+   },
+   clearTimeout(id){if(timers.has(id))timers.delete(id);else clearTimeout(id);}
+ };
+ const renewal=await loadSelfhost(true,"web",hooks);
+ const originalNow=Date.now;
+ let channel;
+ try{
+   const session=await renewal.api.selfhostLogin("teacher@example.test","test-password");
+   channel=renewal.api.selfhostSubscribeBoard("renewal-board",()=>{},()=>{});
+   await new Promise(resolve=>setTimeout(resolve,0));
+   const ws=renewal.sockets[0];ws.open();
+   ws.emit({type:"ready",version:1,durable_ink_commits:true,ink_commit_chain:true});
+   const pending=channel.commitInk({expected_version:1,ink_gesture:"a",delta:{items:{upsert:[{id:"a",kind:"pen"}]}}});
+   assert.ok(pending);
+   Date.now=()=>session.expires_at*1000-59000;
+   const fire=delay=>{
+     const entry=[...timers].find(([,v])=>delay(v.delay));assert.ok(entry);
+     timers.delete(entry[0]);entry[1].fn();
+   };
+   fire(delay=>delay>=830000);
+   assert.equal(ws.readyState,1,"Do not disconnect during an in-flight save");
+   assert.equal(renewal.refreshCount(),0);
+   ws.emit({type:"ink_commit_ack",request_id:pending.requestId,version:2});
+   assert.equal((await pending).version,2);
+   fire(delay=>delay===250);
+   await new Promise(resolve=>setTimeout(resolve,0));
+   assert.equal(renewal.refreshCount(),1);
+   assert.equal(renewal.sockets.length,2);
+   assert.equal(ws.readyState,3);
+ }finally{channel?.();Date.now=originalNow;await Promise.resolve();}
+}
+{
+ const clock={at:1000,serverMs:20000,uncertainty:50};
+ assert.equal(api.selfhostEstimateDelivery(clock,1200,20100),100);
+ assert.equal(api.selfhostEstimateDelivery(clock,1200,20230),0);
+ assert.equal(api.selfhostEstimateDelivery(clock,1200,20300),null);
+ assert.equal(api.selfhostEstimateDelivery(clock,62000,20100),null);
 }
 
 /** A student's ordinary object creation must not reserialize a teacher's

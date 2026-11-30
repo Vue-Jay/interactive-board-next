@@ -1572,6 +1572,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 raw = await asyncio.wait_for(
                     websocket.receive_text(), timeout=min(30, remaining, idle_remaining)
                 )
+                received_at_ms = round(time.time()*1000)
                 if len(raw.encode("utf-8")) > MAX_EVENT_BYTES:
                     await websocket.close(code=1009)
                     return
@@ -1636,7 +1637,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 if updated_presence:
                     await announce_presence(board_id, joins=[updated_presence[0]], pool=websocket.app.state.pool)
                 if message.get("type") == "ping":
-                    await websocket.send_json({"type": "pong", "version": refreshed_user["version"]})
+                    pong = {"type": "pong", "version": refreshed_user["version"]}
+                    if message.get("diagnostics") is True:
+                        pong["server_time_ms"] = round(time.time()*1000)
+                    await websocket.send_json(pong)
                     continue
                 if message.get("type") == "ink_commit":
                     if limiter.check("ink_commit"):
@@ -1744,6 +1748,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                             "type": "event_error", "reason": "stale_object"
                         })
                         continue
+                if event["type"] in ("ink_motion", "live_ink", "live_erase", "object_transform"):
+                    event["server_received_at_ms"] = received_at_ms
                 if checked_peers is not None:
                     await broadcast_checked(board_id, event, websocket.app.state.pool,
                                             checked_peers, authorized=checked_rows)

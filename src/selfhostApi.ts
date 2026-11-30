@@ -860,7 +860,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
     if(failed)rejectDone(failed);else resolveDone({version:committed});
   };
   const offer:SelfhostInkPipeline["offer"]=(raw,position,ack)=>{
-    if(closed||failed||pending>=MAX_INK_IN_FLIGHT)return false;
+    if(closed||failed||pending>=MAX_INK_IN_FLIGHT||socket.latestForeignRevision()>committed)return false;
     const wire=canonical?projectStudentDocument(planned,canonical,raw):raw;
     if(!wire)return false;
     const prepared=prepareSmallDocumentDelta(planned,wire,version,inkGesture);
@@ -1337,6 +1337,17 @@ function connectSelfhostBoard(
       // "ready" without the roster is not a completed presence handshake.
       let presenceReady=!presence;
       let pingStarted:number|null=null;
+      let serverClock:{at:number;serverMs:number;uncertainty:number}|null=null;
+      const rotateWhenDrained=()=>{
+        if(!active())return;
+        // Refresh revokes the old server session. Do not cut an acknowledged
+        // write chain in half merely because its scheduled renewal is due.
+        // Never delay into the final 20 seconds of the bearer lifetime.
+        if(pendingCommits.size&&session.expires_at*1000-Date.now()>20000){
+          expiry=setTimeout(rotateWhenDrained,250);return;
+        }
+        reconnect(true);
+      };
       const confirmReady=()=>{
         if(!ready||!presenceReady)return;
         clearTimeout(responseDeadline);responseDeadline=undefined;
@@ -1356,13 +1367,13 @@ function connectSelfhostBoard(
           if(activity&&boardIdleExpired(activity())){pauseForIdle();return;}
           // Legacy servers have an inactivity lease: renew only in foreground.
           if(idleLease&&activity&&(activity()!==lastReportedActivity||(!backgroundIdle&&activity()===null)))flushActivity();
-          if(sendRaw({type:"ping"})){
+          if(sendRaw({type:"ping",diagnostics:true})){
             pingStarted=journalClock();
             clearTimeout(responseDeadline);
             responseDeadline=setTimeout(reconnect,8000);
           }
         },20000);
-        expiry=setTimeout(reconnect,Math.max(1000,(session.expires_at-Date.now()/1000-60)*1000));
+        expiry=setTimeout(rotateWhenDrained,Math.max(1000,(session.expires_at-Date.now()/1000-60)*1000));
       };
       ws.onmessage=event=>{
         if(!active())return;
@@ -1370,7 +1381,13 @@ function connectSelfhostBoard(
           const message=JSON.parse(String(event.data));
           if(message?.type==="plan_limit"){notifyPlanLimit(message);closeSocket();clearTimers();onStatus("offline");return;}
           if(message?.type==="pong"&&ready&&presenceReady){
-            if(pingStarted!==null&&journalSessions.has(boardId))selfhostLogBoardSync(boardId,{event:"socket_rtt",elapsed_ms:Math.max(0,Math.round(journalClock()-pingStarted))});
+            if(pingStarted!==null){
+              const now=journalClock(),rtt=Math.max(0,now-pingStarted);
+              if(journalSessions.has(boardId))selfhostLogBoardSync(boardId,{event:"socket_rtt",elapsed_ms:Math.round(rtt)});
+              if(Number.isSafeInteger(message.server_time_ms)&&message.server_time_ms>0&&rtt<=2000)
+                serverClock={at:(pingStarted+now)/2,serverMs:message.server_time_ms,uncertainty:rtt/2};
+              else serverClock=null;
+            }
             pingStarted=null;
             clearTimeout(responseDeadline);responseDeadline=undefined;
           }
@@ -1407,6 +1424,11 @@ function connectSelfhostBoard(
                 }
               }
             },400);
+          }
+          if(serverClock&&journalDeliveryTypes.has(message?.type)&&Number.isSafeInteger(message.server_received_at_ms)){
+            const now=journalClock();
+            const estimate=selfhostEstimateDelivery(serverClock,now,message.server_received_at_ms);
+            if(estimate!==null)journalLiveDelivery(boardId,message.type,estimate,serverClock.uncertainty);
           }
           if(message?.type==="ink_ack"&&typeof message.stroke_id==="string"){
             const pending=pendingFinals.get(message.stroke_id);
@@ -1570,6 +1592,7 @@ class SharedSelfhostBoard {
   private idle=false;
   private hiddenSince:number|null=typeof document!=="undefined"&&document.hidden?Date.now():null;
   private version=-1;
+  private foreignVersion=-1;
   private status:SelfhostRealtimeStatus="reconnecting";
   private reconcileQueued=false;
 
@@ -1599,6 +1622,7 @@ class SharedSelfhostBoard {
       this.socket=connectSelfhostBoard(this.boardId,(version,patch)=>{
         if(version<=this.version)return;
         this.version=version;
+        if(patch&&patch.updated_by!==loadSession()?.user.id)this.foreignVersion=version;
         for(const listener of this.listeners)listener.onRevision(version,patch);
       },status=>{
         this.status=status;
@@ -1619,6 +1643,7 @@ class SharedSelfhostBoard {
   noteActivity(){this.socket?.noteActivity();}
   canCommitInk(){return !!this.socket?.canCommitInk()}
   canPipelineInk(){return !!this.socket?.canPipelineInk()}
+  latestForeignRevision(){return this.foreignVersion;}
   canSendInkMotion(){return !!this.socket?.canSendInkMotion()}
   commitInk(request:InkCommitRequest){return this.socket?.commitInk(request)??null}
   sendCursor(cursor:InkCommitCursor){return this.socket?.sendCursor(cursor.client_id,cursor.x,cursor.y)??false}
@@ -1667,8 +1692,8 @@ export function selfhostSubscribeBoard(
 
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
-type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number};
-type JournalSession={id:string;seq:number;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>};
+type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number};
+type JournalSession={id:string;seq:number;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
 type JournalRow=SyncJournalEvent&{session_id:string;sequence:number;occurred_at_ms:number;session_elapsed_ms:number;build_id:string;platform:"web"|"android"|"ios";dropped_count:number;first_version?:number;sequence_end?:number;last_occurred_at_ms?:number;event_count?:number};
 type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;sending?:Promise<void>;nextSendAt:number};
 const syncJournalQueues=new Map<string,JournalQueue>();
@@ -1679,7 +1704,7 @@ function journalSession(boardId:string){
   let state=journalSessions.get(boardId);
   if(!state){
     const id=globalThis.crypto?.randomUUID?.()??Array.from({length:4},()=>Math.floor(Math.random()*0x100000000).toString(16).padStart(8,"0")).join("");
-    state={id,seq:0,started:journalClock(),dropped:0,live:new Map()};
+    state={id,seq:0,started:journalClock(),dropped:0,live:new Map(),delivery:new Map()};
     journalSessions.set(boardId,state);
   }
   return state;
@@ -1691,7 +1716,10 @@ function trimJournal(boardId:string,state:JournalQueue){
 }
 function scheduleJournal(boardId:string,state:JournalQueue){
   if(state.timer!==undefined||state.sending)return;
-  state.timer=setTimeout(()=>{state.timer=undefined;void flushJournal(boardId,state)},15000);
+  // Drain a busy lesson at a bounded rate rather than overflowing the local
+  // queue while the normal 15-second batching timer waits.
+  const delay=Math.max(state.rows.length>=40?5500:15000,state.nextSendAt-Date.now());
+  state.timer=setTimeout(()=>{state.timer=undefined;void flushJournal(boardId,state)},delay);
   (state.timer as unknown as {unref?:()=>void})?.unref?.();
 }
 function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
@@ -1767,14 +1795,43 @@ function journalLiveDispatch(boardId:string,kind:string,elapsed:number){
     session.live.delete(kind);
   }
 }
+// This estimates server ingress -> receiving WebSocket callback, NOT
+// sender pointer -> painted frame. Keep clock uncertainty visible.
+const journalDeliveryTypes=new Set(["ink_motion","live_ink","live_erase","object_transform"]);
+export function selfhostEstimateDelivery(clock:{at:number;serverMs:number;uncertainty:number},now:number,received:number){
+  const age=now-clock.at;
+  if(age<0||age>60000)return null;
+  const estimate=clock.serverMs+age-received;
+  if(!Number.isFinite(estimate)||estimate< -clock.uncertainty||estimate>60000)return null;
+  return Math.max(0,Math.round(estimate));
+}
+function flushJournalDelivery(boardId:string,kind:string,sample:{started:number;count:number;max:number;uncertainty:number},now:number){
+  selfhostLogBoardSync(boardId,{event:"live_delivery_sample",live_type:kind,count:sample.count,
+    max_ms:sample.max,uncertainty_ms:Math.ceil(sample.uncertainty),window_ms:Math.max(0,Math.round(now-sample.started))});
+}
+function journalLiveDelivery(boardId:string,kind:string,elapsed:number,uncertainty:number){
+  const session=journalSessions.get(boardId);
+  if(!session)return;
+  const now=journalClock();
+  let sample=session.delivery.get(kind);
+  if(!sample){sample={started:now,count:0,max:0,uncertainty:0};session.delivery.set(kind,sample);}
+  sample.count++;sample.max=Math.max(sample.max,elapsed);sample.uncertainty=Math.max(sample.uncertainty,uncertainty);
+  if(now-sample.started>=5000||sample.count>=2000){
+    flushJournalDelivery(boardId,kind,sample,now);session.delivery.delete(kind);
+  }
+}
 export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["role"]){
   journalSessions.delete(boardId);
   selfhostLogBoardSync(boardId,{event:"session_start",role,visibility:document.hidden?"hidden":"visible"});
   const session=journalSessions.get(boardId);
   return ()=>{
     if(journalSessions.get(boardId)!==session)return;
+    const now=journalClock();
+    for(const [kind,sample] of session.delivery)flushJournalDelivery(boardId,kind,sample,now);
     selfhostLogBoardSync(boardId,{event:"session_end",visibility:document.hidden?"hidden":"visible"});
     journalSessions.delete(boardId);
+    const queue=syncJournalQueues.get(boardId);
+    if(queue)void flushJournal(boardId,queue);
   };
 }
 export async function selfhostExportBoardSync(boardId:string){

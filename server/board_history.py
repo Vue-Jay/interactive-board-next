@@ -164,11 +164,13 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
         None if checkpoint else encode(delta), revision["updated_at"], user["id"], user["display_name"],
         str(document.get("title") or "Доска")[:160], len(document["items"]), len(document.get("ink", [])),
         added, changed, removed, ink_gesture)
-    limit = await conn.fetchval("SELECT CASE WHEN billing_unlimited(owner_id) THEN $2::int ELSE $3::int END FROM boards WHERE id=$1",board_id,HISTORY_LIMIT,FREE_HISTORY_LIMIT)
     # Keep the restore chain for each displayed version; intermediate ink
     # checkpoints are not independent user actions and must not consume quota.
     # Compact at every full checkpoint, and after an ordinary operation.
-    if version > limit and (ink_gesture is None or version % CHECKPOINT_INTERVAL == 0):
+    if version > FREE_HISTORY_LIMIT and (ink_gesture is None or version % CHECKPOINT_INTERVAL == 0):
+        limit = await conn.fetchval("SELECT CASE WHEN billing_unlimited(owner_id) THEN $2::int ELSE $3::int END FROM boards WHERE id=$1",board_id,HISTORY_LIMIT,FREE_HISTORY_LIMIT)
+        if version <= limit:
+            return
         await conn.execute("""WITH retained AS (
             SELECT max(version) AS target FROM board_history WHERE board_id=$1
             GROUP BY COALESCE(ink_gesture,'revision:'||version::text)
