@@ -8,12 +8,14 @@ from datetime import datetime, timezone
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
 
+MAX_EVENTS = 12000
+
 class SyncJournalEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","socket_online","socket_offline","socket_reconnecting",
                    "session_start","session_end","visibility_changed","state_checkpoint",
-                   "revision_waiting","revision_settled","ink_save_sample","live_dispatch_sample","socket_rtt"]
+                   "revision_waiting","revision_settled","ink_save_sample","live_dispatch_sample","live_delivery_sample","socket_rtt"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
     status: int | None = Field(None, ge=0, le=599)
@@ -46,6 +48,7 @@ class SyncJournalEvent(BaseModel):
     live_type: Literal["cursor","ink_motion","ink_motion_ack","live_ink","live_erase","object_transform","object_preview","editor_mutation"] | None = None
     max_ms: int | None = Field(None, ge=0, le=86400000)
     window_ms: int | None = Field(None, ge=0, le=86400000)
+    uncertainty_ms: int | None = Field(None, ge=0, le=86400000)
 
 class SyncJournalBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -64,8 +67,9 @@ async def write_sync_events(pool, board_id, actor_id, source, events):
                 await conn.executemany("""INSERT INTO board_sync_journal(board_id,actor_id,source,event)
                     VALUES($1,$2,$3,$4::jsonb)""",
                     [(board_id,actor_id,source,json.dumps(event)) for event in events])
-                await conn.execute("""DELETE FROM board_sync_journal WHERE id IN
-                    (SELECT id FROM board_sync_journal WHERE board_id=$1 ORDER BY id DESC OFFSET 2000)""",board_id)
+                await conn.execute("""DELETE FROM board_sync_journal WHERE board_id=$1 AND id < (
+                    SELECT id FROM board_sync_journal WHERE board_id=$1 ORDER BY id DESC OFFSET $2 LIMIT 1
+                )""",board_id,MAX_EVENTS-1)
                 await conn.execute("DELETE FROM board_sync_journal WHERE created_at<now()-interval '7 days'")
         return True
     except Exception:
@@ -74,7 +78,7 @@ async def write_sync_events(pool, board_id, actor_id, source, events):
 
 async def read_sync_events(conn,board_id):
     rows=await conn.fetch("""SELECT id,actor_id,source,created_at,event FROM board_sync_journal
-        WHERE board_id=$1 AND created_at>=now()-interval '7 days' ORDER BY id DESC LIMIT 2000""",board_id)
+        WHERE board_id=$1 AND created_at>=now()-interval '7 days' ORDER BY id DESC LIMIT $2""",board_id,MAX_EVENTS)
     return [{"id":row["id"],"actor_id":str(row["actor_id"]) if row["actor_id"] else None,
              "source":row["source"],"created_at":row["created_at"].isoformat(),
              **(json.loads(row["event"]) if isinstance(row["event"],str) else row["event"])} for row in reversed(rows)]
@@ -142,8 +146,8 @@ def server_sync_journal(app):
 
 
 def export_metadata(rows, version, writer):
-    return {"schema_version": 2, "retention_days": 7, "max_events": 2000,
-            "possibly_truncated": len(rows) == 2000,
+    return {"schema_version": 2, "retention_days": 7, "max_events": MAX_EVENTS,
+            "possibly_truncated": len(rows) == MAX_EVENTS,
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "latest_server_version": version,
             "client_batch_interval_ms": 15000, "ink_server_sample_interval_ms": 5000,

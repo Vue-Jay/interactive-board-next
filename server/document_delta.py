@@ -39,6 +39,42 @@ def item_map(items):
     return result
 
 
+def student_ink_delta_keys(delta):
+    """Classify ink-only patches; the canonical SQL guard still authorizes them."""
+    if not isinstance(delta, dict) or set(delta) - {"set", "remove", "items"}:
+        return None
+    fields = delta.get("set", {})
+    if not isinstance(fields, dict) or set(fields) - {"view", "preview"} or delta.get("remove", []) != []:
+        return None
+    changes = delta.get("items")
+    if not isinstance(changes, dict):
+        return None
+    if "point_edits" in changes:
+        edits = changes["point_edits"]
+        if set(changes) != {"point_edits"} or not isinstance(edits, list) or len(edits) != 1:
+            return None
+        edit = edits[0]
+        if not isinstance(edit, dict) or "stroke_id" in edit:
+            return None
+        keys = [edit.get("id")]
+    else:
+        if set(changes) - {"upsert", "remove", "order"}:
+            return None
+        try:
+            upserts = item_map(changes.get("upsert", []))
+        except ValueError:
+            return None
+        if any(item.get("kind") not in ("pen", "marker") for item in upserts.values()):
+            return None
+        removes = changes.get("remove", [])
+        if not isinstance(removes, list):
+            return None
+        keys = [*upserts, *removes]
+    if not keys or any(not isinstance(key, str) or not key or len(key) > 1024 for key in keys):
+        return None
+    return set(keys)
+
+
 def _number(value):
     try:
         return type(value) in (int, float) and math.isfinite(value)

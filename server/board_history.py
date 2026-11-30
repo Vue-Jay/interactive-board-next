@@ -150,13 +150,13 @@ async def retained_history_versions(conn,board_id,limit):
     ) recent""",board_id,limit)
 
 
-async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None):
+async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False):
     version = revision["version"]
     added, changed, removed = counts(base, document, delta)
     checkpoint = delta is None or version % CHECKPOINT_INTERVAL == 0
-    # A periodic checkpoint is reconstructed from the already persisted
-    # history, rather than rereading every unchanged live item from PostgreSQL.
-    value = (document if delta is None else apply_delta(await load_history_document(conn,board_id,version-1),delta)) if checkpoint else None
+    # The full path already has a validated complete candidate.
+    # A normalized fast path has placeholders and still needs history replay.
+    value = (document if delta is None or complete_document else apply_delta(await load_history_document(conn,board_id,version-1),delta)) if checkpoint else None
     await conn.execute("""INSERT INTO board_history(board_id,version,checkpoint,delta,saved_at,saved_by,
         saved_by_name,title,item_count,ink_count,added_count,changed_count,removed_count,ink_gesture)
         VALUES($1,$2,$3::jsonb,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)""",
@@ -164,11 +164,13 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
         None if checkpoint else encode(delta), revision["updated_at"], user["id"], user["display_name"],
         str(document.get("title") or "Доска")[:160], len(document["items"]), len(document.get("ink", [])),
         added, changed, removed, ink_gesture)
-    limit = await conn.fetchval("SELECT CASE WHEN billing_unlimited(owner_id) THEN $2::int ELSE $3::int END FROM boards WHERE id=$1",board_id,HISTORY_LIMIT,FREE_HISTORY_LIMIT)
     # Keep the restore chain for each displayed version; intermediate ink
     # checkpoints are not independent user actions and must not consume quota.
     # Compact at every full checkpoint, and after an ordinary operation.
-    if version > limit and (ink_gesture is None or version % CHECKPOINT_INTERVAL == 0):
+    if version > FREE_HISTORY_LIMIT and (ink_gesture is None or version % CHECKPOINT_INTERVAL == 0):
+        limit = await conn.fetchval("SELECT CASE WHEN billing_unlimited(owner_id) THEN $2::int ELSE $3::int END FROM boards WHERE id=$1",board_id,HISTORY_LIMIT,FREE_HISTORY_LIMIT)
+        if version <= limit:
+            return
         await conn.execute("""WITH retained AS (
             SELECT max(version) AS target FROM board_history WHERE board_id=$1
             GROUP BY COALESCE(ink_gesture,'revision:'||version::text)

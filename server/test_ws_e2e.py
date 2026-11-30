@@ -307,6 +307,7 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                             relayed=json.loads(await asyncio.wait_for(second.recv(),3))
                             assert relayed["type"]=="ink_motion" and relayed["changes"]==motion["changes"]
                             assert relayed["user_id"]==str(TEACHER)
+                            assert isinstance(relayed["server_received_at_ms"],int) and relayed["server_received_at_ms"]<=relayed["sent_at"]+1
                             assert (await http.get(url+"?version_only=true",headers=owner)).json()["version"]==version
                     version+=1
                     for ws in (first,second):
@@ -317,6 +318,9 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                     settled=json.loads(await asyncio.wait_for(second.recv(),3))
                     assert settled["type"]=="ink_motion_ack" and settled["version"]==version
                     assert (await http.get(url,headers=owner)).json()["document"]["items"]==[live_item]
+                    await second.send(json.dumps({"type":"ping","diagnostics":True}))
+                    pong=json.loads(await asyncio.wait_for(second.recv(),3))
+                    assert pong["type"]=="pong" and pong["version"]==version and pong["server_time_ms"]>=relayed["server_received_at_ms"]
             # Negotiate a nearly elapsed inactivity window to exercise the
             # real server deadline without waiting ten minutes in CI.
             async with websockets.connect(native_uri,origin="https://lektrus.ru") as idle:

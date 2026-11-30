@@ -216,7 +216,7 @@ async def test_student_all_allowed_object_kinds_and_admin_sync_journal(client):
     assert (await client.get(root+"/document",headers=owner)).json()["document"]["items"]==[original,*changed]
     assert (await client.patch(root+"/document",headers=pupil,json={"expected_version":3,"delta":{"items":{"remove":[item["id"] for item in changed]}}})).status_code==200
     assert (await client.get(root+"/document",headers=owner)).json()["document"]["items"]==[original]
-    assert (await client.post(root+"/sync-journal",headers=pupil,json={"events":[{"event":"object_change","added":len(objects),"version":1,"session_id":"a"*32,"sequence":1,"occurred_at_ms":123456789,"session_elapsed_ms":12,"build_id":"journal-test","platform":"web"},{"event":"state_checkpoint","version":4,"fingerprint":"a"*16,"local_fingerprint":"a"*16,"pending":False,"session_id":"a"*32,"sequence":2}]})).status_code==200
+    assert (await client.post(root+"/sync-journal",headers=pupil,json={"events":[{"event":"object_change","added":len(objects),"version":1,"session_id":"a"*32,"sequence":1,"occurred_at_ms":123456789,"session_elapsed_ms":12,"build_id":"journal-test","platform":"web"},{"event":"state_checkpoint","version":4,"fingerprint":"a"*16,"local_fingerprint":"a"*16,"pending":False,"session_id":"a"*32,"sequence":2},{"event":"live_delivery_sample","live_type":"ink_motion","count":20,"max_ms":143,"uncertainty_ms":40,"window_ms":5000}]})).status_code==200
     assert (await client.post(root+"/sync-journal",headers=pupil,json={"events":[{"event":"object_change","text":"private lesson"}]})).status_code==422
     assert (await client.post(root+"/sync-journal",headers=pupil,json={"events":[{"event":"state_checkpoint","fingerprint":"raw lesson content"}]})).status_code==422
     assert (await client.get(root+"/sync-journal",headers=pupil)).status_code==403
@@ -230,6 +230,7 @@ async def test_student_all_allowed_object_kinds_and_admin_sync_journal(client):
     rows=payload["events"]
     assert any(row.get("occurred_at_ms")==123456789 and row.get("session_id")=="a"*32 and row.get("sequence")==1 for row in rows)
     assert any(row["event"]=="state_checkpoint" and row["fingerprint"]==row["local_fingerprint"] and not row["pending"] for row in rows)
+    assert any(row["event"]=="live_delivery_sample" and row["uncertainty_ms"]==40 and row["max_ms"]==143 for row in rows)
     assert any(row["source"]=="server" and row.get("version")==4 and "pool_ms" in row["timings_ms"] and "broadcast_ms" in row["timings_ms"] for row in rows)
     assert any(row["source"]=="client" and row["event"]=="object_change" and row["actor_id"]==str(STUDENT) for row in rows)
     assert any(row["source"]=="server" and row["event"]=="save_ack" and row["version"]==4 for row in rows)
@@ -334,3 +335,34 @@ async def test_metadata_permissions_before_first_document_revision(client):
     async with app.state.pool.acquire() as conn:
         await conn.execute("UPDATE board_members SET participant_role=NULL WHERE board_id=$1 AND user_id=$2",UUID(board_id),STUDENT)
     assert (await client.patch(root+"/document",headers=pupil,json={"expected_version":1,"delta":{"set":{"subject":"Legacy bypass"}}})).status_code==403
+
+
+@pytest.mark.asyncio
+async def test_student_normalized_ink_fast_path_preserves_permissions(client):
+    _, owner = await sign_in(client, "teacher@example.test")
+    _, pupil = await sign_in(client, "student@example.test")
+    board_id = (await client.post("/api/v1/boards", headers=owner, json={"title": "Ink"})).json()["id"]
+    root = "/api/v1/boards/" + board_id
+    assert (await client.post(root+"/invitations", headers=owner, json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code == 200
+    quiz = {"id":"quiz","kind":"quiz","locked":True,"createdBy":str(TEACHER),"quizQuestions":[]}
+    ink = {"id":"a","kind":"pen","createdBy":str(STUDENT)}
+    assert (await client.put(root+"/document", headers=owner, json={"expected_version":0,"document":{"version":1,"title":"Ink","items":[quiz]}})).status_code == 200
+    async def patch(version, delta, headers=pupil):
+        return await client.patch(root+"/document?version_only=true&ink_gesture=a", headers=headers, json={"expected_version":version,"delta":delta})
+    # First delta normalizes the board; next ones take the fast route.
+    assert (await patch(1, {"items":{"upsert":[ink]}})).status_code == 200
+    for bad in (
+        {"items":{"upsert":[{"id":"quiz","kind":"pen","createdBy":str(STUDENT)}]}},
+        {"items":{"remove":["quiz"]}},
+        {"items":{"upsert":[{"id":"forged","kind":"pen","createdBy":str(TEACHER)}]}},
+        {"items":{"upsert":[{**ink,"locked":True}]}},
+        {"set":{"title":"Spoof"},"items":{"upsert":[ink]}},
+    ):
+        result = await patch(2,bad)
+        assert result.status_code == 403, result.text
+    result = await patch(2,{"items":{"upsert":[{**ink,"color":"red"}]}})
+    assert result.status_code == 200, result.text
+    assert (await patch(2,{"items":{"remove":["a"]}})).status_code == 409
+    assert (await patch(3,{"items":{"remove":["a"]}})).status_code == 200
+    result = await client.get(root+"/document", headers=owner)
+    assert result.json()["document"]["items"] == [quiz]

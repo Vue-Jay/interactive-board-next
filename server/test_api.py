@@ -302,6 +302,76 @@ async def test_large_normalized_board_fast_patch_and_concurrent_editors(client, 
 
 
 @pytest.mark.asyncio
+async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
+    """Match the 30 November lesson size; fail on a full-board read, not runner speed."""
+    _, owner = await sign_in(client, "teacher@example.test")
+    _, pupil = await sign_in(client, "student@example.test")
+    board_id = (await client.post("/api/v1/boards",headers=owner,json={"title":"Lesson load"})).json()["id"]
+    root = "/api/v1/boards/"+board_id
+    url = root+"/document"
+    fast = url+"?version_only=true"
+    assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    def stroke(key,actor):
+        return {"id":key,"kind":"pen","createdBy":str(actor),"x":0,"y":0,"width":20,"height":10,
+                "points":[{"x":i/10,"y":i%3} for i in range(40)],"color":"#000000","weight":2}
+    baseline=[stroke("old-"+str(i),TEACHER) for i in range(1600)]
+    initial={"version":1,"title":"Lesson load","ink":[],"items":baseline}
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":initial})).status_code==200
+    assert (await client.patch(fast,headers=owner,json={"expected_version":1,"delta":{"set":{"preview":""}}})).status_code==200
+    async with app.state.pool.acquire() as conn:
+        definition=await conn.fetchval("SELECT pg_get_functiondef('lektrus_board_document(board_documents)'::regprocedure)")
+        await conn.execute("""CREATE OR REPLACE FUNCTION lektrus_board_document(d board_documents)
+            RETURNS jsonb LANGUAGE plpgsql STABLE AS $guard$ BEGIN RAISE EXCEPTION 'Unexpected full student ink read'; END; $guard$""")
+    times=[]
+    async def patch(headers,version,gesture,delta):
+        return await client.patch(fast+"&ink_gesture="+gesture,headers=headers,json={"expected_version":version,"delta":delta})
+    async def draw(headers,actor,prefix):
+        version=2
+        conflicts=0
+        for index in range(12):
+            key=prefix+str(index)
+            delta={"items":{"upsert":[stroke(key,actor)]}}
+            for _ in range(60):
+                start=perf_counter()
+                response=await patch(headers,version,key,delta)
+                if response.status_code==200:
+                    times.append((prefix,perf_counter()-start))
+                    version=response.json()["version"]
+                    break
+                assert response.status_code==409,response.text
+                conflicts+=1
+                version=(await client.get(fast,headers=headers)).json()["version"]
+            else:
+                pytest.fail("Ink write starved")
+        return conflicts
+    try:
+        started=perf_counter()
+        conflicts=await asyncio.gather(draw(owner,TEACHER,"teacher-"),draw(pupil,STUDENT,"student-"))
+        assert len(times)==24
+        print(f"Lesson ink: 1600 existing items, 24 saves, {sum(conflicts)} conflicts, {perf_counter()-started:.3f}s, zero full reads; pupil median {sorted(t for p,t in times if p=='student-')[6]*1000:.1f}ms")
+        # A compact update and shared eraser also stay on the restricted fast path.
+        version=(await client.get(fast,headers=pupil)).json()["version"]
+        assert version==26
+        edit={"id":"student-11","count":40,"keep":40,"points":[{"x":4,"y":1}],"geometry":{"x":0,"y":0,"width":20,"height":10}}
+        response=await patch(pupil,version,"student-11",{"items":{"point_edits":[edit]}})
+        assert response.status_code==200,response.text
+        response=await patch(pupil,version+1,"erase:regression",{"items":{"remove":["old-0"]}})
+        assert response.status_code==200,response.text
+    finally:
+        async with app.state.pool.acquire() as conn:
+            await conn.execute(definition)
+    final=(await client.get(url,headers=owner)).json()
+    assert final["version"]==28
+    items={item["id"]:item for item in final["document"]["items"]}
+    assert len(items)==1623 and "old-0" not in items
+    assert all(items[item["id"]]==item for item in baseline[1:])
+    assert all("teacher-"+str(i) in items and "student-"+str(i) in items for i in range(12))
+    assert len(items["student-11"]["points"])==41
+    restored=await client.get(root+"/history/28",headers=owner)
+    assert restored.status_code==200 and restored.json()==final["document"]
+
+
+@pytest.mark.asyncio
 async def test_share_link_access_and_atomic_use_limit(client):
     _, owner = await sign_in(client, "teacher@example.test")
     _, student = await sign_in(client, "student@example.test")
