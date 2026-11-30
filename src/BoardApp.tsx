@@ -106,7 +106,7 @@ import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostMarkBoardTraceApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostMarkBoardTraceApplied, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -8528,6 +8528,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   receiveRemote.current = row => {
     if (!boardMounted.current || row.board_id !== boardSummary.id) return;
+    const tracePreviousVersion=remoteVersion.current??-1;
+    if(selfhostMode&&row.version>tracePreviousVersion)selfhostJournalRevisionReceived(boardSummary.id,row);
     for(const cursor of row.ink_cursors??[]){
       if(cursor.user_id===authUser.id)continue;
       const previous=pendingCommittedCursors.current.get(cursor.user_id);
@@ -8669,7 +8671,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       setNotice("Не удалось прочитать новую серверную версию. Повторяем синхронизацию.");
       return false;
     }
-    finally{publishCommittedCursors();journalSettleRevision();}
+    finally{
+      if(selfhostMode&&row.version>tracePreviousVersion&&(remoteVersion.current??-1)>=row.version&&row.updated_by!==authUser.id)
+        selfhostJournalRevisionApplied(boardSummary.id,row);
+      publishCommittedCursors();journalSettleRevision();
+    }
   };
   useEffect(()=>{
     if(!boardRealtimeAwake||!boardResumePending||demoMode||layoutEditing)return;

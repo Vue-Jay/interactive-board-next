@@ -1232,12 +1232,18 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  const frame=ws.sent.at(-1);
  assert.ok(frame.sync_trace.trace_id);
  assert.equal(frame.sync_trace.sender_clock,"server");
+ for(let seq=2;seq<=100;seq++)assert.ok(channel.sendEvent({type:"object_transform",client_id:"client",seq,finished:false,items:[{id:"private-geometry",x:42}]}));
+ assert.ok(ws.sent.filter(r=>r.type==="object_transform"&&r.sync_trace).length<=2,"Busy pointer packets remain deliverable but tracing is bounded");
+ api.selfhostJournalRevisionReceived(board,{version:2,updated_by:"00000000-0000-4000-8000-000000000001",updated_at:new Date().toISOString()});
+ api.selfhostJournalRevisionApplied(board,{version:2,updated_by:"00000000-0000-4000-8000-000000000001"});
  ws.emit({...frame,user_id:"00000000-0000-4000-8000-000000000001",name:"Peer",role:"editor",server_received_at_ms:Date.now(),server_relay_at_ms:Date.now()});
  finish();await api.selfhostExportBoardSync(board);
  const batches=env.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").flatMap(r=>r.body.events).filter(r=>r.event==="action_trace_batch");
  const traces=batches.flatMap(r=>r.traces);
  assert.ok(traces.some(r=>r.phase==="sent"&&r.trace_id===frame.sync_trace.trace_id));
  assert.ok(traces.some(r=>r.phase==="received"&&r.trace_id===frame.sync_trace.trace_id));
+ assert.ok(traces.some(r=>r.kind==="document_revision"&&r.phase==="received"&&r.version===2));
+ assert.ok(traces.some(r=>r.kind==="document_revision"&&r.phase==="applied"&&r.version===2));
  assert.ok(!JSON.stringify(traces).includes("private-geometry"));
  channel();await Promise.resolve();
 }

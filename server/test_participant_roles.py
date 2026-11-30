@@ -378,6 +378,8 @@ def test_sync_trace_schema_metadata_only():
            "receiver_uncertainty_ms":15}
     row=SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[trace]})
     assert row.traces[0].trace_id==trace["trace_id"]
+    revision={"kind":"document_revision","trace_id":"revision:42","version":42,"phase":"applied","time_ms":1800000000090,"clock":"server","uncertainty_ms":15}
+    assert SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[revision]}).traces[0].version==42
     with pytest.raises(ValidationError):
         SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[{**trace,"text":"private"}]})
     with pytest.raises(ValidationError):
