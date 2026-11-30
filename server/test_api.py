@@ -321,7 +321,7 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
     async with app.state.pool.acquire() as conn:
         definition=await conn.fetchval("SELECT pg_get_functiondef('lektrus_board_document(board_documents)'::regprocedure)")
         await conn.execute("""CREATE OR REPLACE FUNCTION lektrus_board_document(d board_documents)
-            RETURNS jsonb LANGUAGE plpgsql STABLE AS $ BEGIN RAISE EXCEPTION 'Unexpected full student ink read'; END; $""")
+            RETURNS jsonb LANGUAGE plpgsql STABLE AS $guard$ BEGIN RAISE EXCEPTION 'Unexpected full student ink read'; END; $guard$""")
     times=[]
     async def patch(headers,version,gesture,delta):
         return await client.patch(fast+"&ink_gesture="+gesture,headers=headers,json={"expected_version":version,"delta":delta})
