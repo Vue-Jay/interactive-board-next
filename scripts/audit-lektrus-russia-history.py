@@ -164,6 +164,22 @@ for r in regional_records:
     for y in range(max(r['from'],manifest['from']),min(r['to'],manifest['to'])+1):
         if y: year_counts[y]+=1
 ledger={'schemaVersion':1,'mode':'discovery-only','sourceSha256':manifest['source']['sha256'],'notice':scope['scopeNotice'],'counts':{'openCandidates':len(findings),'closed':0,'reviewUnits':len(regional_records),'yearsScreened':len(years),'yearRevisionOccurrences':sum(year_counts.values())},'byKind':{kind:sum(x['kind']==kind for x in findings.values()) for kind in sorted({x['kind'] for x in findings.values()})},'annualCoverage':[{'year':y,'reviewUnits':year_counts[y],'historicalAcceptance':'pending'} for y in years],'findings':sorted(findings.values(),key=lambda x:(-x['to'],x['kind'],x['id'])),'reviewUnits':sorted(regional_records,key=lambda r:(-r['to'],r['id'])),'completionGates':{'fullAnnualDataScreening':True,'independentHistoricalReview':False,'allPhysicalBrowserYears':False,'modernDatedGeometry':False,'fixingAuthorized':False}}
+# Read adjudication observations without closing any candidate.
+evidence_file=pathlib.Path(__file__).resolve().parents[1]/'docs/historical-atlas-russia-owner-evidence-20261130.json'
+evidence=json.loads(evidence_file.read_text(encoding='utf-8'))
+for row in evidence['observations']:
+    if row['id'] in findings:
+        findings[row['id']]['historicalAssessment']=row
+period_rows=[]
+for period in scope['auditPeriods']:
+    lo,hi=period['from'],period['to']
+    yy=[y for y in years if lo<=y<=hi]
+    scoped=[r for r in regional_records if r['from']<=hi and r['to']>=lo]
+    open_rows=[r for r in findings.values() if r['from']<=hi and r['to']>=lo]
+    period_rows.append({**period,'yearsScreened':len(yy),'reviewUnits':len(scoped),'yearRevisionOccurrences':sum(year_counts[y] for y in yy),'openCandidates':len(open_rows),'historicalReviewComplete':False})
+assert sum(p['yearsScreened'] for p in period_rows)==len(years)
+ledger['periodCoverage']=period_rows
+print('RUSSIA_PERIOD_DISCOVERY '+json.dumps(period_rows,ensure_ascii=False))
 out.with_name('russia-discovery-ledger.json').write_text(json.dumps(ledger,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 # Distinguish aliases and fragment-sized matches from absent contours without closing any candidate.
 triage = defaultdict(list)

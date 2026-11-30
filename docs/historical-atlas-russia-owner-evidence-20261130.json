@@ -1,0 +1,82 @@
+{
+  "testedCommit": "99771eff140d89d2a3304a5ede1ce6c30532e991",
+  "workflowRun": 46427509243,
+  "mode": "discovery-only",
+  "observations": [
+    {
+      "id": "561799941969921af845",
+      "disposition": "confirmed-anchor-contradiction",
+      "from": 1876,
+      "to": 1876,
+      "observed": "Empire of Japan",
+      "expected": "Russian Empire",
+      "sources": [
+        "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+      ],
+      "note": "Treaty of 1875 transferred Japanese rights over Sakhalin to Russia; southern Sakhalin ceded in 1905."
+    },
+    {
+      "id": "7aa6e44798a9b0ba0f4f",
+      "disposition": "confirmed-chronology-and-title-candidate",
+      "from": 1922,
+      "to": 1923,
+      "observed": "Ottoman Empire",
+      "expected": "Turkish national government, then Republic of Turkey",
+      "sources": [
+        "https://nakhchivan.preslib.az/en_b3.html",
+        "https://nzhistory.govt.nz/war/ottoman-empire/birth-of-turkey"
+      ],
+      "note": "Treaty signed by Ankara national government in 1921; sultanate abolished November 1922, republic proclaimed October 1923. Annual date convention requires care; no geographic boundary correction proved."
+    },
+    {
+      "id": "7c9e970bdf1d3d86db0e",
+      "disposition": "confirmed-map-convention-inconsistency",
+      "from": 2024,
+      "to": 2024,
+      "observed": "Russian Federation",
+      "expected": "Ukraine in international-recognition layer; Russian administration in control layer",
+      "sources": [
+        "https://mandates.un.org/mandate/A/RES/68/262",
+        "https://digitallibrary.un.org/record/4071986"
+      ],
+      "note": "Separate legal recognition, Russian claims, and factual control. Not a claim that Russian administration ceased."
+    },
+    {
+      "id": "bbf4d3225e90119e943c",
+      "disposition": "mixed-alias-and-chronology-review",
+      "from": 1920,
+      "to": 1935,
+      "observed": "Weimar Republic",
+      "expected": "German state; 1934–1935 requires separate regime name",
+      "sources": [
+        "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar",
+        "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588"
+      ],
+      "note": "1920–1932 is a name-equivalence false alarm; after 1933 this name is a chronological candidate. Verify visible label before deciding. Preserve original finding."
+    },
+    {
+      "id": "801f2d070f18f42bb643",
+      "disposition": "coastline-or-anchor-review",
+      "sources": [
+        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+      ],
+      "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+    },
+    {
+      "id": "54ff3d2224d27c96ed48",
+      "disposition": "coastline-or-anchor-review",
+      "sources": [
+        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+      ],
+      "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+    },
+    {
+      "id": "c243affee490fa541e16",
+      "disposition": "coastline-or-anchor-review",
+      "sources": [
+        "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+      ],
+      "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+    }
+  ]
+}

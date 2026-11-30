@@ -835,6 +835,78 @@
       "beforePattern": "russia|russian",
       "afterPattern": "turkey|türkiye|turkish",
       "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198"
+    },
+    {
+      "id": "annexation-novgorod",
+      "anchor": "novgorod",
+      "before": 1477,
+      "after": 1479,
+      "beforePattern": "novgorod",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/618966"
+    },
+    {
+      "id": "annexation-tver",
+      "anchor": "tver",
+      "before": 1484,
+      "after": 1486,
+      "beforePattern": "tver",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/618966"
+    },
+    {
+      "id": "annexation-pskov",
+      "anchor": "pskov",
+      "before": 1509,
+      "after": 1511,
+      "beforePattern": "pskov",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/node/619666"
+    },
+    {
+      "id": "annexation-ryazan",
+      "anchor": "ryazan",
+      "before": 1520,
+      "after": 1522,
+      "beforePattern": "ryazan|riazan",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/node/619666"
+    },
+    {
+      "id": "annexation-kazan",
+      "anchor": "kazan",
+      "before": 1551,
+      "after": 1553,
+      "beforePattern": "kazan",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/1902481"
+    },
+    {
+      "id": "annexation-astrakhan",
+      "anchor": "astrakhan",
+      "before": 1555,
+      "after": 1557,
+      "beforePattern": "astrakhan",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/1902481"
+    },
+    {
+      "id": "annexation-simferopol",
+      "anchor": "simferopol",
+      "before": 1782,
+      "after": 1784,
+      "beforePattern": "crimea|crimean",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/619179"
+    },
+    {
+      "id": "tuva-1944",
+      "anchor": "kyzyl",
+      "before": 1943,
+      "after": 1945,
+      "beforePattern": "tuva|tannu|tuvin|tyva",
+      "afterPattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.prlib.ru/item/1955079"
     }
   ],
   "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Russian Republic|Russian Soviet Federative Socialist Republic|Finland|Republic of Finland|Grand Duchy of Finland|Empire of Japan|Japan|Crimean Khanate|Astrakhan Khanate|Nogai Horde|Ryazan|Principality of Ryazan|Blue Horde|Chagatai Khanate|Kingdom of Georgia|Georgia)$",
@@ -1300,6 +1372,320 @@
       "pattern": "german|prussia",
       "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430",
       "note": "Prewar East Prussia."
+    },
+    {
+      "anchor": "novgorod",
+      "from": 1479,
+      "to": 1720,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/618966",
+      "note": "City anchor only, not complete territory; transitional year excluded."
+    },
+    {
+      "anchor": "tver",
+      "from": 1486,
+      "to": 1720,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/618966",
+      "note": "City anchor only, not complete territory; transitional year excluded."
+    },
+    {
+      "anchor": "pskov",
+      "from": 1511,
+      "to": 1720,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/node/619666",
+      "note": "City anchor only, not complete territory; transitional year excluded."
+    },
+    {
+      "anchor": "ryazan",
+      "from": 1522,
+      "to": 1720,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/node/619666",
+      "note": "City anchor only, not complete territory; transitional year excluded."
+    },
+    {
+      "anchor": "kazan",
+      "from": 1553,
+      "to": 1720,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/1902481",
+      "note": "City anchor only, not complete territory; transitional year excluded."
+    },
+    {
+      "anchor": "astrakhan",
+      "from": 1557,
+      "to": 1720,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/1902481",
+      "note": "City anchor only, not complete territory; transitional year excluded."
+    },
+    {
+      "anchor": "simferopol",
+      "from": 1784,
+      "to": 1916,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/619179",
+      "note": "City anchor only, not complete territory; transitional year excluded."
+    },
+    {
+      "anchor": "kyzyl",
+      "from": 1922,
+      "to": 1943,
+      "pattern": "tuva|tannu|tuvin|tyva",
+      "source": "https://www.prlib.ru/section/1969702",
+      "note": "Separate Tuvan polity; do not infer international recognition."
+    },
+    {
+      "anchor": "kyzyl",
+      "from": 1945,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.prlib.ru/item/1955079",
+      "note": "After formal incorporation in October 1944."
+    },
+    {
+      "anchor": "kyzyl",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Russian Federation."
+    },
+    {
+      "anchor": "moscow",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "novgorod",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "pskov",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "tver",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "ryazan",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "vladimir",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "smolensk",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "petersburg",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "kazan",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "astrakhan",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "perm",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "ufa",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "tobolsk",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "tomsk",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "irkutsk",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "yakutsk",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "chita",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "vladivostok",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "khabarovsk",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "kamchatka",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "north-sakhalin",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "south-sakhalin",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Modern Russian Federation control at city anchor only."
+    },
+    {
+      "anchor": "kaliningrad",
+      "from": 1919,
+      "to": 1932,
+      "pattern": "german|prussia|weimar",
+      "source": "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar",
+      "note": "Equivalent historical name, separate from political regime dates."
+    },
+    {
+      "anchor": "kaliningrad",
+      "from": 1934,
+      "to": 1938,
+      "pattern": "german|prussia|third reich|nazi",
+      "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
+      "note": "Do not count Weimar Republic as historically current after 1933."
+    }
+  ],
+  "auditPeriods": [
+    {
+      "id": "modern",
+      "from": 1992,
+      "to": 2024
+    },
+    {
+      "id": "ussr",
+      "from": 1922,
+      "to": 1991
+    },
+    {
+      "id": "revolution",
+      "from": 1917,
+      "to": 1921
+    },
+    {
+      "id": "empire",
+      "from": 1721,
+      "to": 1916
+    },
+    {
+      "id": "tsardom",
+      "from": 1547,
+      "to": 1720
+    },
+    {
+      "id": "muscovy",
+      "from": 1263,
+      "to": 1546
+    },
+    {
+      "id": "rus",
+      "from": 862,
+      "to": 1262
+    },
+    {
+      "id": "early",
+      "from": -3400,
+      "to": 861
     }
   ]
 }

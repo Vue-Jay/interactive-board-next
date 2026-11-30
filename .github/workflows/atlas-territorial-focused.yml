@@ -17,6 +17,7 @@ on:
       - 'scripts/audit-russia-visible-labels.mjs'
       - 'scripts/build-russia-discovery-index.py'
       - 'docs/historical-atlas-russia-discovery-seed.json'
+      - 'docs/historical-atlas-russia-owner-evidence-20261130.json'
       - 'docs/historical-atlas-russia-scope.json'
       - 'src/lektrusHistoricalReferences.ts'
       - 'src/lektrusHistoryEncyclopedia.ts'
