@@ -1825,7 +1825,7 @@ export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["
   selfhostLogBoardSync(boardId,{event:"session_start",role,visibility:document.hidden?"hidden":"visible"});
   const session=journalSessions.get(boardId);
   return ()=>{
-    if(journalSessions.get(boardId)!==session)return;
+    if(!session||journalSessions.get(boardId)!==session)return;
     const now=journalClock();
     for(const [kind,sample] of session.delivery)flushJournalDelivery(boardId,kind,sample,now);
     selfhostLogBoardSync(boardId,{event:"session_end",visibility:document.hidden?"hidden":"visible"});

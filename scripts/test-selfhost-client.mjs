@@ -1046,11 +1046,12 @@ for(const [i,frame] of eraseFrames.entries())
   streamSocket.emit({type:"ink_commit_ack",request_id:frame.request_id,version:streamVersion+2+i});
 assert.equal((await eraseStream.done).version,streamVersion+3);
 assert.deepEqual(eraseAcks,[streamVersion+2,streamVersion+3]);
-const peerStream=streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion+3,streamDocument(1),"pipeline-pen",undefined,()=>{});
+const peerDocument=n=>({...streamDocument(n),items:[...eraseFinal.items,...streamDocument(n).items]});
+const peerStream=streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion+3,peerDocument(1),"pipeline-pen",undefined,()=>{});
 assert.ok(peerStream);
 const peerRequest=streamSocket.sent.at(-1);
 streamSocket.emit({type:"document_changed",version:streamVersion+4,base_version:streamVersion+3,delta:{items:{upsert:[{id:"peer",kind:"pen"}]}},updated_at:"2026-11-30T00:00:00Z",updated_by:"peer"});
-assert.equal(peerStream.offer(streamDocument(2),undefined,()=>{}),false,"Do not queue more predicted revisions after a known foreign commit");
+assert.equal(peerStream.offer(peerDocument(2),undefined,()=>{}),false,"Do not queue more predicted revisions after a known foreign commit");
 const peerFailed=assert.rejects(peerStream.done,error=>error.status===409);
 streamSocket.emit({type:"ink_commit_ack",request_id:peerRequest.request_id,status:409,detail:"peer version"});
 await peerFailed;
