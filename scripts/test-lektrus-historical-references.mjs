@@ -16,6 +16,22 @@ for(const r of historicalReferences){
 }
 assert.equal(findHistoricalReference("СССР",1945)?.id,"ussr");
 assert.equal(findHistoricalReference("USSR",1945)?.id,"ussr");
+assert.equal(findHistoricalReference("Muscovy",1546)?.id,"muscovy");
+assert.equal(findHistoricalReference("Muscovy",1547)?.id,"russian-tsardom");
+assert.equal(findHistoricalReference("Tsardom of Russia",1546),undefined);
+assert.equal(findHistoricalReference("Tsardom of Russia",1721)?.id,"russian-tsardom");
+assert.equal(findHistoricalReference("Tsardom of Russia",1722),undefined);
+assert.equal(findHistoricalReference("Russia",1990),undefined);
+assert.equal(findHistoricalReference("Russia",1992)?.id,"russian-federation");
+assert.equal(findHistoricalReference("RSFSR",1923)?.id,"rsfsr");
+const conflictSource=fs.readFileSync(new URL("../src/lektrusHistoricalConflictContext.ts",import.meta.url),"utf8");
+const conflictLib={};new Function("exports",ts.transpileModule(conflictSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(conflictLib);
+assert.equal(conflictLib.historicalConflictContext("Russia",2013),null);
+assert.equal(conflictLib.historicalConflictContext("Russia",2014).sources.length,1);
+assert.equal(conflictLib.historicalConflictContext("Ukraine",2022).sources.length,2);
+assert.equal(conflictLib.historicalConflictContext("USSR",1939),null);
+assert.ok(conflictLib.historicalConflictContext("USSR",1940));
+assert.equal(conflictLib.historicalConflictContext("USSR",1992),null);
 assert.equal(findHistoricalReference("Римская империя",1300),undefined);
 assert.equal(findHistoricalReference("неизвестная империя",1914),undefined);
 const atlas=fs.readFileSync(new URL("../src/LektrusMapAtlas.tsx",import.meta.url),"utf8");

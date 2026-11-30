@@ -13,6 +13,12 @@ on:
       - 'docs/historical-atlas-uae-rak-mask.json'
       - 'scripts/test-lektrus-historical-timeline.mjs'
       - 'scripts/test-lektrus-annual-atlas-browser.mjs'
+      - 'scripts/audit-lektrus-russia-history.py'
+      - 'docs/historical-atlas-russia-scope.json'
+      - 'src/lektrusHistoricalReferences.ts'
+      - 'src/lektrusHistoryEncyclopedia.ts'
+      - 'src/lektrusHistoricalConflictContext.ts'
+      - 'scripts/test-lektrus-historical-references.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -75,12 +81,17 @@ jobs:
           grep -F 'Добавлено в очередь · 0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Изменена группа или геометрия при том же исходном ключе · 0' /tmp/lektrus-queue-comparison.txt
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
+      - name: Russia history audit and territorial transition diagnostics
+        run: |
+          set -euo pipefail
+          node scripts/test-lektrus-historical-references.mjs
+          python scripts/audit-lektrus-russia-history.py /tmp/lektrus-candidate /tmp/lektrus-candidate/unique-geometry-audit.json /tmp/lektrus-candidate/russia-history-audit.json
       - name: Verify affected years and physical interactions in Chromium
         env:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '1970,1971,1972,1973,1974'
+          LEKTRUS_ATLAS_YEARS: '2024,2023,2022,2014,1992,1991,1990'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost
@@ -95,7 +106,7 @@ jobs:
             if curl -fsS http://127.0.0.1:4175/ > /dev/null; then break; fi
             sleep 1
           done
-          export LEKTRUS_ATLAS_SOURCE_INDICES=13350
+          export LEKTRUS_ATLAS_SOURCE_INDICES=$(node -p 'require("/tmp/lektrus-candidate/russia-history-audit.json").browserSourceIndices.join(",")')
           node scripts/test-lektrus-annual-atlas-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -108,6 +119,7 @@ jobs:
             /tmp/lektrus-candidate/logs/*.log
             /tmp/lektrus-candidate/technical-annual-audit.json
             /tmp/lektrus-candidate/unique-geometry-audit.json
+            /tmp/lektrus-candidate/russia-history-audit.json
             /tmp/lektrus-browser-audit/*.jsonl
             /tmp/lektrus-browser-audit/*.ndjson
             /tmp/lektrus-vite.log

@@ -271,10 +271,10 @@ const editorialHistoricalArticles:HistoricalArticle[]=[
   {
     "name": "Московское княжество",
     "aliases": [
-      "Grand Duchy of Moscow"
+      "Grand Duchy of Moscow", "Muscovy"
     ],
     "from": 1263,
-    "to": 1547,
+    "to": 1546,
     "capital": "Москва",
     "summary": "Одно из русских княжеств, ставшее центром объединения значительной части русских земель.",
     "turn": "В 1547 году Иван IV принял царский титул.",
@@ -283,7 +283,7 @@ const editorialHistoricalArticles:HistoricalArticle[]=[
   {
     "name": "Русское царство",
     "aliases": [
-      "Tsardom of Muscovy"
+      "Tsardom of Muscovy", "Tsardom of Russia", "Muscovy"
     ],
     "from": 1547,
     "to": 1721,

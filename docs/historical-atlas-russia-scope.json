@@ -1,0 +1,630 @@
+{
+  "schemaVersion": 1,
+  "notice": "Diagnostic geographic anchors, not surveyed city coordinates, proof of sovereignty or exhaustive border coverage. Scope includes territories before, during and after Russian/Soviet rule, claimed territories, and leased or dependent territories, without treating them as legally equivalent.",
+  "anchors": [
+    {
+      "id": "moscow",
+      "lon": 37.62,
+      "lat": 55.75,
+      "region": "European Russia"
+    },
+    {
+      "id": "novgorod",
+      "lon": 31.28,
+      "lat": 58.52,
+      "region": "Northwest"
+    },
+    {
+      "id": "pskov",
+      "lon": 28.34,
+      "lat": 57.82,
+      "region": "Northwest"
+    },
+    {
+      "id": "tver",
+      "lon": 35.91,
+      "lat": 56.86,
+      "region": "European Russia"
+    },
+    {
+      "id": "ryazan",
+      "lon": 39.72,
+      "lat": 54.63,
+      "region": "European Russia"
+    },
+    {
+      "id": "vladimir",
+      "lon": 40.4,
+      "lat": 56.13,
+      "region": "European Russia"
+    },
+    {
+      "id": "smolensk",
+      "lon": 32.05,
+      "lat": 54.78,
+      "region": "Western frontier"
+    },
+    {
+      "id": "petersburg",
+      "lon": 30.32,
+      "lat": 59.94,
+      "region": "Baltic"
+    },
+    {
+      "id": "kazan",
+      "lon": 49.12,
+      "lat": 55.79,
+      "region": "Volga"
+    },
+    {
+      "id": "astrakhan",
+      "lon": 48.04,
+      "lat": 46.35,
+      "region": "Volga"
+    },
+    {
+      "id": "perm",
+      "lon": 56.25,
+      "lat": 58.01,
+      "region": "Urals"
+    },
+    {
+      "id": "ufa",
+      "lon": 55.96,
+      "lat": 54.73,
+      "region": "Urals"
+    },
+    {
+      "id": "tobolsk",
+      "lon": 68.25,
+      "lat": 58.2,
+      "region": "Siberia"
+    },
+    {
+      "id": "tomsk",
+      "lon": 84.95,
+      "lat": 56.49,
+      "region": "Siberia"
+    },
+    {
+      "id": "irkutsk",
+      "lon": 104.3,
+      "lat": 52.29,
+      "region": "Siberia"
+    },
+    {
+      "id": "yakutsk",
+      "lon": 129.73,
+      "lat": 62.03,
+      "region": "Siberia"
+    },
+    {
+      "id": "chita",
+      "lon": 113.5,
+      "lat": 52.03,
+      "region": "Siberia"
+    },
+    {
+      "id": "vladivostok",
+      "lon": 131.9,
+      "lat": 43.13,
+      "region": "Far East"
+    },
+    {
+      "id": "khabarovsk",
+      "lon": 135.08,
+      "lat": 48.48,
+      "region": "Far East"
+    },
+    {
+      "id": "kamchatka",
+      "lon": 158.65,
+      "lat": 53,
+      "region": "Far East"
+    },
+    {
+      "id": "north-sakhalin",
+      "lon": 142.95,
+      "lat": 53.5,
+      "region": "Far East"
+    },
+    {
+      "id": "south-sakhalin",
+      "lon": 142.74,
+      "lat": 46.96,
+      "region": "Far East"
+    },
+    {
+      "id": "iturup",
+      "lon": 147.95,
+      "lat": 45.05,
+      "region": "Kurils"
+    },
+    {
+      "id": "kunashir",
+      "lon": 145.86,
+      "lat": 44.08,
+      "region": "Kurils"
+    },
+    {
+      "id": "shikotan",
+      "lon": 146.75,
+      "lat": 43.82,
+      "region": "Kurils"
+    },
+    {
+      "id": "kyzyl",
+      "lon": 94.45,
+      "lat": 51.72,
+      "region": "Tuva"
+    },
+    {
+      "id": "kaliningrad",
+      "lon": 20.51,
+      "lat": 54.71,
+      "region": "Baltic"
+    },
+    {
+      "id": "helsinki",
+      "lon": 24.94,
+      "lat": 60.17,
+      "region": "Finland"
+    },
+    {
+      "id": "viipuri",
+      "lon": 28.74,
+      "lat": 60.71,
+      "region": "Karelia"
+    },
+    {
+      "id": "tallinn",
+      "lon": 24.75,
+      "lat": 59.44,
+      "region": "Baltic"
+    },
+    {
+      "id": "riga",
+      "lon": 24.11,
+      "lat": 56.95,
+      "region": "Baltic"
+    },
+    {
+      "id": "vilnius",
+      "lon": 25.28,
+      "lat": 54.69,
+      "region": "Baltic"
+    },
+    {
+      "id": "warsaw",
+      "lon": 21.01,
+      "lat": 52.23,
+      "region": "Poland"
+    },
+    {
+      "id": "kyiv",
+      "lon": 30.52,
+      "lat": 50.45,
+      "region": "Ukraine"
+    },
+    {
+      "id": "kharkiv",
+      "lon": 36.23,
+      "lat": 49.99,
+      "region": "Ukraine"
+    },
+    {
+      "id": "donetsk",
+      "lon": 37.8,
+      "lat": 48,
+      "region": "Ukraine"
+    },
+    {
+      "id": "luhansk",
+      "lon": 39.31,
+      "lat": 48.57,
+      "region": "Ukraine"
+    },
+    {
+      "id": "zaporizhzhia",
+      "lon": 35.14,
+      "lat": 47.84,
+      "region": "Ukraine"
+    },
+    {
+      "id": "kherson",
+      "lon": 32.62,
+      "lat": 46.64,
+      "region": "Ukraine"
+    },
+    {
+      "id": "simferopol",
+      "lon": 34.1,
+      "lat": 44.95,
+      "region": "Crimea"
+    },
+    {
+      "id": "minsk",
+      "lon": 27.56,
+      "lat": 53.9,
+      "region": "Belarus"
+    },
+    {
+      "id": "chisinau",
+      "lon": 28.83,
+      "lat": 47.01,
+      "region": "Moldova"
+    },
+    {
+      "id": "tbilisi",
+      "lon": 44.79,
+      "lat": 41.72,
+      "region": "Caucasus"
+    },
+    {
+      "id": "yerevan",
+      "lon": 44.51,
+      "lat": 40.18,
+      "region": "Caucasus"
+    },
+    {
+      "id": "baku",
+      "lon": 49.87,
+      "lat": 40.41,
+      "region": "Caucasus"
+    },
+    {
+      "id": "grozny",
+      "lon": 45.7,
+      "lat": 43.32,
+      "region": "Caucasus"
+    },
+    {
+      "id": "makhachkala",
+      "lon": 47.5,
+      "lat": 42.98,
+      "region": "Caucasus"
+    },
+    {
+      "id": "almaty",
+      "lon": 76.95,
+      "lat": 43.24,
+      "region": "Central Asia"
+    },
+    {
+      "id": "astana",
+      "lon": 71.43,
+      "lat": 51.13,
+      "region": "Central Asia"
+    },
+    {
+      "id": "tashkent",
+      "lon": 69.24,
+      "lat": 41.31,
+      "region": "Central Asia"
+    },
+    {
+      "id": "khiva",
+      "lon": 60.36,
+      "lat": 41.38,
+      "region": "Central Asia"
+    },
+    {
+      "id": "bukhara",
+      "lon": 64.42,
+      "lat": 39.77,
+      "region": "Central Asia"
+    },
+    {
+      "id": "kokand",
+      "lon": 70.94,
+      "lat": 40.53,
+      "region": "Central Asia"
+    },
+    {
+      "id": "ashgabat",
+      "lon": 58.38,
+      "lat": 37.95,
+      "region": "Central Asia"
+    },
+    {
+      "id": "dushanbe",
+      "lon": 68.78,
+      "lat": 38.56,
+      "region": "Central Asia"
+    },
+    {
+      "id": "bishkek",
+      "lon": 74.6,
+      "lat": 42.87,
+      "region": "Central Asia"
+    },
+    {
+      "id": "sitka",
+      "lon": -135.31,
+      "lat": 57.05,
+      "region": "Russian America"
+    },
+    {
+      "id": "fort-ross",
+      "lon": -123.24,
+      "lat": 38.51,
+      "region": "Russian America"
+    },
+    {
+      "id": "port-arthur",
+      "lon": 121.25,
+      "lat": 38.82,
+      "region": "Leased China"
+    },
+    {
+      "id": "tianjin",
+      "lon": 117.2,
+      "lat": 39.13,
+      "region": "Leased China"
+    },
+    {
+      "id": "svalbard",
+      "lon": 15.65,
+      "lat": 78.22,
+      "region": "Arctic"
+    },
+    {
+      "id": "franz-josef-land",
+      "lon": 55,
+      "lat": 80.8,
+      "region": "Arctic"
+    },
+    {
+      "id": "wrangel",
+      "lon": 179,
+      "lat": 71.2,
+      "region": "Arctic"
+    },
+    {
+      "id": "brest",
+      "lon": 23.69,
+      "lat": 52.1,
+      "region": "Western frontier"
+    },
+    {
+      "id": "bessarabia",
+      "lon": 29.17,
+      "lat": 45.85,
+      "region": "Bessarabia"
+    },
+    {
+      "id": "kars",
+      "lon": 43.1,
+      "lat": 40.6,
+      "region": "Caucasus"
+    },
+    {
+      "id": "batumi",
+      "lon": 41.64,
+      "lat": 41.65,
+      "region": "Caucasus"
+    },
+    {
+      "id": "tiraspol",
+      "lon": 29.64,
+      "lat": 46.84,
+      "region": "Moldova"
+    },
+    {
+      "id": "abkhazia",
+      "lon": 41.02,
+      "lat": 43,
+      "region": "Caucasus"
+    },
+    {
+      "id": "south-ossetia",
+      "lon": 43.97,
+      "lat": 42.23,
+      "region": "Caucasus"
+    },
+    {
+      "id": "nakhchivan",
+      "lon": 45.41,
+      "lat": 39.21,
+      "region": "Caucasus"
+    },
+    {
+      "id": "nagorno-karabakh",
+      "lon": 46.75,
+      "lat": 39.82,
+      "region": "Caucasus"
+    }
+  ],
+  "archiveNamesPattern": "russia|russian|soviet|ussr|muscov|rus\\b|novgorod|pskov|vladimir|suzdal|ryazan|tver|kazan|astrakhan|crimea|horde|finland|poland|lithuania|estonia|latvia|ukraine|belarus|georgia|armenia|azerbaijan|kazakh|uzbek|turkmen|tajik|kyrgyz|khiva|bukhara|kokand|siber|alaska|tuva|sakhalin|kuril|manchuria|caucas|moldov|bessarab|tianjin|port arthur|karafuto|livonia|chagatai|prussia",
+  "browserYears": [
+    2024,
+    2023,
+    2022,
+    2014,
+    1992,
+    1991,
+    1990
+  ],
+  "transitionChecks": [
+    {
+      "id": "alaska-cession",
+      "anchor": "sitka",
+      "before": 1866,
+      "after": 1868,
+      "beforePattern": "russia|russian",
+      "afterPattern": "united states|alaska",
+      "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase"
+    },
+    {
+      "id": "finland-independence",
+      "anchor": "helsinki",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://history.state.gov/countries/finland"
+    },
+    {
+      "id": "sakhalin-portsmouth",
+      "anchor": "south-sakhalin",
+      "before": 1904,
+      "after": 1906,
+      "beforePattern": "russia|russian",
+      "afterPattern": "japan|karafuto",
+      "source": "https://history.state.gov/milestones/1899-1913/portsmouth-treaty"
+    },
+    {
+      "id": "sakhalin-1945",
+      "anchor": "south-sakhalin",
+      "before": 1944,
+      "after": 1946,
+      "beforePattern": "japan|karafuto",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d503"
+    },
+    {
+      "id": "post-soviet-tallinn",
+      "anchor": "tallinn",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "estonia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-riga",
+      "anchor": "riga",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "latvia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-vilnius",
+      "anchor": "vilnius",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "lithuania",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-kyiv",
+      "anchor": "kyiv",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "ukraine",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-minsk",
+      "anchor": "minsk",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "belarus|byelorussia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-chisinau",
+      "anchor": "chisinau",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "moldov",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-tbilisi",
+      "anchor": "tbilisi",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "georgia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-yerevan",
+      "anchor": "yerevan",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "armenia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-baku",
+      "anchor": "baku",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "azerbaijan",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-astana",
+      "anchor": "astana",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "kazakh",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-tashkent",
+      "anchor": "tashkent",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "uzbek",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-ashgabat",
+      "anchor": "ashgabat",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "turkmen",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-dushanbe",
+      "anchor": "dushanbe",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "tajik",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "post-soviet-bishkek",
+      "anchor": "bishkek",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "kyrgyz",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "id": "crimea-legal",
+      "anchor": "simferopol",
+      "before": 2013,
+      "after": 2015,
+      "beforePattern": "ukraine",
+      "afterPattern": "ukraine",
+      "source": "https://mandates.un.org/mandate/A/RES/68/262"
+    },
+    {
+      "id": "crimea-2022-legal",
+      "anchor": "simferopol",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "ukraine",
+      "afterPattern": "ukraine",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4"
+    }
+  ]
+}
