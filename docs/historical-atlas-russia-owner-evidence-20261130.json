@@ -458,7 +458,58 @@
         "status": "candidate-needs-review"
       },
       "workflowRun": 46431472992
+    },
+    {
+      "id": "ea81d59da471c4b9463b",
+      "disposition": "linked-confirmed-post-occupation-contradiction",
+      "from": 1813,
+      "to": 1813,
+      "note": "Same underlying Smolensk 1813 contradiction as b740111bf6fb8bfdc0a6; liberated November 1812. Distinguish actual control and sovereign boundary.",
+      "sources": [
+        "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "smolensk",
+          "from": 1813,
+          "to": 1916,
+          "pattern": "russia|russian",
+          "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+          "note": "Post-liberation actual control as well as sovereign territory; do not extend temporary occupation to 1813."
+        },
+        "observed": [
+          "First French Empire"
+        ]
+      },
+      "workflowRun": 46434313424
+    },
+    {
+      "id": "94c7497eadbcd8d742be",
+      "disposition": "linked-confirmed-post-occupation-contradiction",
+      "from": 1811,
+      "to": 1813,
+      "note": "Same underlying Smolensk 1813 contradiction as b740111bf6fb8bfdc0a6; liberated November 1812. Distinguish actual control and sovereign boundary.",
+      "sources": [
+        "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+      ],
+      "observed": {
+        "id": "smolensk-liberation-1812",
+        "anchor": "smolensk",
+        "before": 1811,
+        "after": 1813,
+        "beforePattern": "russia|russian",
+        "afterPattern": "russia|russian",
+        "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+        "beforeOwners": [
+          "Russian Empire"
+        ],
+        "afterOwners": [
+          "First French Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46434313424
     }
   ],
-  "latestTestedCommit": "6409e058ff02099cc94e74f7e495a594284afa1d"
+  "latestTestedCommit": "751dd1d28d566d9046ad309aaa9820ddc84f23e1"
 }

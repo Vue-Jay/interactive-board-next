@@ -1,0 +1,59 @@
+"""Locate archive-only and atlas-only areas for all scoped named-union findings.
+Diagnostic differences are NOT instructions to replace the atlas with archival data.
+"""
+import hashlib
+import json
+import pathlib
+import sys
+from collections import defaultdict
+from pyproj import Transformer
+from shapely import transform
+from shapely.ops import unary_union
+from audit_historical_unique_geometries import diagnostic_geometry, polygons
+
+root, archive = map(pathlib.Path, sys.argv[1:3])
+read = lambda p: json.loads(p.read_text(encoding='utf-8'))
+ledger = read(root/'russia-discovery-ledger.json')
+geos = read(root/'unique-geometry-audit.json')
+manifest = read(root/'manifest.json')
+keys = {(r['from'],r['key']):r['id'] for r in ledger['findings'] if r['kind']=='archive-union-disagreement'}
+groups = [(s,r,keys[(s['year'],r['archiveName'])]) for s in geos['snapshots'] for r in s['namedUnionComparisons'] if (s['year'],r['archiveName']) in keys]
+wanted = {gid for _,r,_ in groups for gid in r['atlasGeometryIds']}
+geom = {}
+for block in manifest['blocks']:
+    data=(root/block['file']).read_bytes()
+    assert hashlib.sha256(data).hexdigest()==block['sha256']
+    for gid,raw in json.loads(data)['geometries'].items():
+        if gid in wanted and gid not in geom:
+            geom[gid] = diagnostic_geometry(raw)[0]
+assert set(geom)==wanted
+inverse=Transformer.from_crs('EPSG:6933','EPSG:4326',always_xy=True)
+def summary(g):
+    parts=sorted(polygons(g),key=lambda p:p.area,reverse=True)
+    out=[]
+    for p in parts[:12]:
+        q=transform(p,inverse.transform,interleaved=False)
+        out.append({'areaKm2':round(p.area/1e6,2),'bounds':[round(v,4) for v in q.bounds],'representativePoint':[round(v,4) for v in q.representative_point().coords[0]]})
+    return {'totalKm2':round(g.area/1e6,2),'componentCount':len(parts),'largestComponents':out}
+rows=[]
+cached={}
+for s,r,ident in groups:
+    if s['file'] not in cached:
+        data=(archive/s['file']).read_bytes()
+        assert hashlib.sha256(data).hexdigest()==s['sha256']
+        cached[s['file']]=json.loads(data)['features']
+    features=cached[s['file']]
+    a=[diagnostic_geometry(features[i]['geometry'])[0] for i in r['archiveIndices']]
+    b=[geom[g] for g in r['atlasGeometryIds']]
+    if any(g is None for g in a+b) or not a or not b:
+        rows.append({'id':ident,'year':s['year'],'name':r['archiveName'],'status':'uncomparable','reason':'Excluded or empty geometry'})
+        continue
+    old,new=unary_union(a),unary_union(b)
+    row={'id':ident,'year':s['year'],'name':r['archiveName'],'status':'open-difference-localized','iou':r['iou'],'atlasRevisionIds':r['atlasRevisionIds'],'archiveIndices':r['archiveIndices'],'archiveOnly':summary(old.difference(new)),'atlasOnly':summary(new.difference(old))}
+    rows.append(row)
+    if r['archiveName']=='Russian Empire' or (r['archiveName']=='Japan' and s['year']>=1992):
+        print('RUSSIA_LOCALIZED_DIFFERENCE '+json.dumps(row,ensure_ascii=False))
+missing=set(keys.values())-{r['id'] for r in rows}
+report={'notice':'Equal-area EPSG:6933 diagnostic; coordinates and difference components do not certify which source is correct. No candidate is closed.','counts':{'requested':len(keys),'localized':sum(r['status']=='open-difference-localized' for r in rows),'uncomparable':sum(r['status']=='uncomparable' for r in rows),'notReproduced':len(missing)},'notReproducedIds':sorted(missing),'findings':rows}
+(root/'russia-archive-differences.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+print('RUSSIA_LOCALIZED_SUMMARY '+json.dumps(report['counts']))

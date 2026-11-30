@@ -1,0 +1,2347 @@
+{
+  "testedCommit": "751dd1d28d566d9046ad309aaa9820ddc84f23e1",
+  "workflowRun": 46434313424,
+  "jobId": 141902067310,
+  "conclusion": "success",
+  "counts": {
+    "openCandidates": 8629,
+    "closed": 0,
+    "reviewUnits": 5966,
+    "yearsScreened": 5424,
+    "yearRevisionOccurrences": 80537
+  },
+  "byKind": {
+    "archive-identity-unmatched": 2722,
+    "archive-union-disagreement": 118,
+    "dated-geometry-not-certified": 2,
+    "expected-owner-missing": 16,
+    "multiple-political-owners": 48,
+    "record-metadata-review": 5715,
+    "transition-mismatch": 8
+  },
+  "completionGates": {
+    "fullAnnualDataScreening": true,
+    "independentHistoricalReview": false,
+    "allPhysicalBrowserYears": false,
+    "modernDatedGeometry": false,
+    "fixingAuthorized": false
+  },
+  "periods": [
+    {
+      "id": "modern",
+      "from": 1992,
+      "to": 2024,
+      "yearsScreened": 33,
+      "reviewUnits": 140,
+      "yearRevisionOccurrences": 1563,
+      "openCandidates": 237,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "ussr",
+      "from": 1922,
+      "to": 1991,
+      "yearsScreened": 70,
+      "reviewUnits": 412,
+      "yearRevisionOccurrences": 1897,
+      "openCandidates": 516,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "revolution",
+      "from": 1917,
+      "to": 1921,
+      "yearsScreened": 5,
+      "reviewUnits": 97,
+      "yearRevisionOccurrences": 147,
+      "openCandidates": 141,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "empire",
+      "from": 1721,
+      "to": 1916,
+      "yearsScreened": 196,
+      "reviewUnits": 867,
+      "yearRevisionOccurrences": 5108,
+      "openCandidates": 1082,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "tsardom",
+      "from": 1547,
+      "to": 1720,
+      "yearsScreened": 174,
+      "reviewUnits": 576,
+      "yearRevisionOccurrences": 6017,
+      "openCandidates": 755,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "muscovy",
+      "from": 1263,
+      "to": 1546,
+      "yearsScreened": 284,
+      "reviewUnits": 1173,
+      "yearRevisionOccurrences": 15227,
+      "openCandidates": 1697,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "rus",
+      "from": 862,
+      "to": 1262,
+      "yearsScreened": 401,
+      "reviewUnits": 1165,
+      "yearRevisionOccurrences": 16903,
+      "openCandidates": 1482,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "early",
+      "from": -3400,
+      "to": 861,
+      "yearsScreened": 4261,
+      "reviewUnits": 1670,
+      "yearRevisionOccurrences": 33675,
+      "openCandidates": 2853,
+      "historicalReviewComplete": false
+    }
+  ],
+  "owners": [
+    {
+      "id": "7c9e970bdf1d3d86db0e",
+      "kind": "expected-owner-missing",
+      "key": "simferopol",
+      "from": 2024,
+      "to": 2024,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "simferopol",
+            "from": 2014,
+            "to": 2024,
+            "pattern": "^Ukraine$",
+            "source": "https://digitallibrary.un.org/record/767883",
+            "note": "Internationally recognised sovereign boundaries, not military control"
+          },
+          "observed": [
+            "Russian Federation"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "7c9e970bdf1d3d86db0e",
+        "disposition": "confirmed-map-convention-inconsistency",
+        "from": 2024,
+        "to": 2024,
+        "observed": "Russian Federation",
+        "expected": "Ukraine in international-recognition layer; Russian administration in control layer",
+        "sources": [
+          "https://mandates.un.org/mandate/A/RES/68/262",
+          "https://digitallibrary.un.org/record/4071986"
+        ],
+        "note": "Separate legal recognition, Russian claims, and factual control. Not a claim that Russian administration ceased."
+      }
+    },
+    {
+      "id": "801f2d070f18f42bb643",
+      "kind": "expected-owner-missing",
+      "key": "helsinki",
+      "from": 1918,
+      "to": 2024,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "helsinki",
+            "from": 1918,
+            "to": 2024,
+            "pattern": "finland",
+            "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "801f2d070f18f42bb643",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "e694e6abc802f19c3c1f",
+      "kind": "transition-mismatch",
+      "key": "tuva-1944",
+      "from": 1943,
+      "to": 1945,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "tuva-1944",
+          "anchor": "kyzyl",
+          "before": 1943,
+          "after": 1945,
+          "beforePattern": "tuva|tannu|tuvin|tyva",
+          "afterPattern": "soviet|ussr|rsfsr|russia",
+          "source": "https://www.prlib.ru/item/1955079",
+          "beforeOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "afterOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "e694e6abc802f19c3c1f",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1943,
+        "to": 1945,
+        "note": "The 1943 anchor incorrectly already belongs to USSR; 1945 anchor is consistent. Same underlying issue as dc06489eb73aa50a667c.",
+        "sources": [
+          "https://www.prlib.ru/item/1823458",
+          "https://www.prlib.ru/item/1955079"
+        ],
+        "observed": {
+          "id": "tuva-1944",
+          "anchor": "kyzyl",
+          "before": 1943,
+          "after": 1945,
+          "beforePattern": "tuva|tannu|tuvin|tyva",
+          "afterPattern": "soviet|ussr|rsfsr|russia",
+          "source": "https://www.prlib.ru/item/1955079",
+          "beforeOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "afterOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "dc06489eb73aa50a667c",
+      "kind": "expected-owner-missing",
+      "key": "kyzyl",
+      "from": 1922,
+      "to": 1943,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kyzyl",
+            "from": 1922,
+            "to": 1943,
+            "pattern": "tuva|tannu|tuvin|tyva",
+            "source": "https://www.prlib.ru/section/1969702",
+            "note": "Separate Tuvan polity; do not infer international recognition."
+          },
+          "observed": [
+            "Union of Soviet Socialist Republics"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "dc06489eb73aa50a667c",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1922,
+        "to": 1943,
+        "note": "Separate Tuvan People's Republic through 1943; protocol of USSR Presidium dated 11 October 1944 and RSFSR decree dated 13 October 1944 establish the formal admission, not 1922.",
+        "sources": [
+          "https://www.prlib.ru/item/1823458",
+          "https://www.prlib.ru/item/1955079"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "kyzyl",
+            "from": 1922,
+            "to": 1943,
+            "pattern": "tuva|tannu|tuvin|tyva",
+            "source": "https://www.prlib.ru/section/1969702",
+            "note": "Separate Tuvan polity; do not infer international recognition."
+          },
+          "observed": [
+            "Union of Soviet Socialist Republics"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "b2c88137722ef6f44672",
+      "kind": "expected-owner-missing",
+      "key": "kaliningrad",
+      "from": 1934,
+      "to": 1935,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1934,
+            "to": 1938,
+            "pattern": "german|prussia|third reich|nazi",
+            "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
+            "note": "Do not count Weimar Republic as historically current after 1933."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b2c88137722ef6f44672",
+        "disposition": "chronology-title-candidate",
+        "from": 1934,
+        "to": 1935,
+        "note": "Weimar designation remains after 1933, check visible title and card; territorial assignment to Germany is not thereby wrong.",
+        "sources": [
+          "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1934,
+            "to": 1938,
+            "pattern": "german|prussia|third reich|nazi",
+            "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
+            "note": "Do not count Weimar Republic as historically current after 1933."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "bbf4d3225e90119e943c",
+      "kind": "expected-owner-missing",
+      "key": "kaliningrad",
+      "from": 1920,
+      "to": 1935,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1919,
+            "to": 1938,
+            "pattern": "german|prussia",
+            "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430",
+            "note": "Prewar East Prussia."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "bbf4d3225e90119e943c",
+        "disposition": "mixed-alias-and-chronology-review",
+        "from": 1920,
+        "to": 1935,
+        "observed": "Weimar Republic",
+        "expected": "German state; 1934–1935 requires separate regime name",
+        "sources": [
+          "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar",
+          "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588"
+        ],
+        "note": "1920–1932 is a name-equivalence false alarm; after 1933 this name is a chronological candidate. Verify visible label before deciding. Preserve original finding."
+      }
+    },
+    {
+      "id": "7aa6e44798a9b0ba0f4f",
+      "kind": "expected-owner-missing",
+      "key": "kars",
+      "from": 1922,
+      "to": 1923,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kars",
+            "from": 1922,
+            "to": 2024,
+            "pattern": "turkey|türkiye|turkish",
+            "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+            "note": "Kars treaty 1921; state name may change."
+          },
+          "observed": [
+            "Ottoman Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "7aa6e44798a9b0ba0f4f",
+        "disposition": "confirmed-chronology-and-title-candidate",
+        "from": 1922,
+        "to": 1923,
+        "observed": "Ottoman Empire",
+        "expected": "Turkish national government, then Republic of Turkey",
+        "sources": [
+          "https://nakhchivan.preslib.az/en_b3.html",
+          "https://nzhistory.govt.nz/war/ottoman-empire/birth-of-turkey"
+        ],
+        "note": "Treaty signed by Ankara national government in 1921; sultanate abolished November 1922, republic proclaimed October 1923. Annual date convention requires care; no geographic boundary correction proved."
+      }
+    },
+    {
+      "id": "50fff9029a7a4e780c17",
+      "kind": "transition-mismatch",
+      "key": "kars-treaty",
+      "from": 1914,
+      "to": 1923,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "kars-treaty",
+          "anchor": "kars",
+          "before": 1914,
+          "after": 1923,
+          "beforePattern": "russia|russian",
+          "afterPattern": "turkey|türkiye|turkish",
+          "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Ottoman Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "50fff9029a7a4e780c17",
+        "disposition": "linked-transition-candidate",
+        "from": 1914,
+        "to": 1923,
+        "note": "Same title/chronology issue as 7aa6e44798a9b0ba0f4f, not an additional distinct historical error.",
+        "sources": [
+          "https://nzhistory.govt.nz/war/ottoman-empire/birth-of-turkey"
+        ],
+        "observed": {
+          "id": "kars-treaty",
+          "anchor": "kars",
+          "before": 1914,
+          "after": 1923,
+          "beforePattern": "russia|russian",
+          "afterPattern": "turkey|türkiye|turkish",
+          "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Ottoman Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "c243affee490fa541e16",
+      "kind": "transition-mismatch",
+      "key": "finland-independence",
+      "from": 1916,
+      "to": 1918,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "earlierObservation": {
+            "id": "finland-independence",
+            "anchor": "helsinki",
+            "before": 1916,
+            "after": 1918,
+            "beforePattern": "russia|russian|finland",
+            "afterPattern": "finland",
+            "source": "https://history.state.gov/countries/finland",
+            "beforeOwners": [],
+            "afterOwners": [],
+            "status": "candidate-needs-review"
+          },
+          "workflowRun": 46418843899
+        },
+        {
+          "id": "finland-independence",
+          "anchor": "helsinki",
+          "before": 1916,
+          "after": 1918,
+          "beforePattern": "russia|russian|finland",
+          "afterPattern": "finland",
+          "source": "https://history.state.gov/countries/finland",
+          "beforeOwners": [],
+          "afterOwners": [],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "c243affee490fa541e16",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "54ff3d2224d27c96ed48",
+      "kind": "expected-owner-missing",
+      "key": "helsinki",
+      "from": 1809,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "helsinki",
+            "from": 1809,
+            "to": 1916,
+            "pattern": "russia|russian|finland",
+            "source": "https://infofinland.fi/en/information-about-finland/finnish-history"
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "54ff3d2224d27c96ed48",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "561799941969921af845",
+      "kind": "expected-owner-missing",
+      "key": "south-sakhalin",
+      "from": 1876,
+      "to": 1876,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "south-sakhalin",
+            "from": 1876,
+            "to": 1904,
+            "pattern": "russia|russian",
+            "source": "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html",
+            "secondarySource": "https://history.state.gov/historicaldocuments/frus1905/d915"
+          },
+          "observed": [
+            "Empire of Japan"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "561799941969921af845",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1876,
+        "to": 1876,
+        "observed": "Empire of Japan",
+        "expected": "Russian Empire",
+        "sources": [
+          "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+        ],
+        "note": "Treaty of 1875 transferred Japanese rights over Sakhalin to Russia; southern Sakhalin ceded in 1905."
+      }
+    },
+    {
+      "id": "6550a80e12ebcd1de67d",
+      "kind": "transition-mismatch",
+      "key": "sakhalin-1875",
+      "from": 1874,
+      "to": 1876,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "sakhalin-1875",
+          "anchor": "south-sakhalin",
+          "before": 1874,
+          "after": 1876,
+          "beforePattern": "russia|russian|japan|sakhalin",
+          "afterPattern": "russia|russian",
+          "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+          "beforeOwners": [
+            "Empire of Japan"
+          ],
+          "afterOwners": [
+            "Empire of Japan"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "6550a80e12ebcd1de67d",
+        "disposition": "linked-confirmed-transition",
+        "from": 1874,
+        "to": 1876,
+        "note": "Same underlying 1876 Sakhalin issue as 561799941969921af845.",
+        "sources": [
+          "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+        ],
+        "observed": {
+          "id": "sakhalin-1875",
+          "anchor": "south-sakhalin",
+          "before": 1874,
+          "after": 1876,
+          "beforePattern": "russia|russian|japan|sakhalin",
+          "afterPattern": "russia|russian",
+          "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+          "beforeOwners": [
+            "Empire of Japan"
+          ],
+          "afterOwners": [
+            "Empire of Japan"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "b740111bf6fb8bfdc0a6",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1812,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1668,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "After Andrusovo truce; avoid transition years."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b740111bf6fb8bfdc0a6",
+        "disposition": "mixed-occupation-and-chronology-candidate",
+        "from": 1812,
+        "to": 1813,
+        "note": "French troops temporarily occupied Smolensk in 1812; museum chronology establishes liberation in November 1812. France in 1813 is inconsistent even with actual control; 1812 requires date and layer convention.",
+        "sources": [
+          "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1668,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "After Andrusovo truce; avoid transition years."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "ea81d59da471c4b9463b",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1813,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1813,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+            "note": "Post-liberation actual control as well as sovereign territory; do not extend temporary occupation to 1813."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "94c7497eadbcd8d742be",
+      "kind": "transition-mismatch",
+      "key": "smolensk-liberation-1812",
+      "from": 1811,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "smolensk-liberation-1812",
+          "anchor": "smolensk",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ]
+    },
+    {
+      "id": "71671bb0e9983dbb8d2e",
+      "kind": "transition-mismatch",
+      "key": "smolensk-1654",
+      "from": 1653,
+      "to": 1655,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "smolensk-1654",
+          "anchor": "smolensk",
+          "before": 1653,
+          "after": 1655,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/619017",
+          "beforeOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "afterOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "71671bb0e9983dbb8d2e",
+        "disposition": "confirmed-control-chronology-candidate",
+        "from": 1653,
+        "to": 1655,
+        "note": "Smolensk captured in 1654; formal territorial recognition by the Andrusovo truce in 1667. 1655 Commonwealth label may reflect legal rather than actual control; clarify layer convention, not a blanket incorrect-boundary verdict.",
+        "sources": [
+          "https://www.admin-smolensk.ru/our_region/letopis-smolenskoj-oblasti/",
+          "https://www.prlib.ru/history/619017"
+        ],
+        "observed": {
+          "id": "smolensk-1654",
+          "anchor": "smolensk",
+          "before": 1653,
+          "after": 1655,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/619017",
+          "beforeOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "afterOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "5f3c943b3b471e30a2bc",
+      "kind": "expected-owner-missing",
+      "key": "yakutsk",
+      "from": 1643,
+      "to": 1652,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "yakutsk",
+            "from": 1643,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/section/2101587",
+            "note": "Administrative centre from 1642; do not infer entire Yakutia sovereignty from one point."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "5f3c943b3b471e30a2bc",
+        "disposition": "confirmed-settlement-coverage-gap",
+        "from": 1643,
+        "to": 1652,
+        "note": "Yakutsk fortress moved to the current vicinity in 1642–1643; verify exact anchor against historical settlement location before deciding on polygon versus marker. Missing 1643–1652 coverage does not prove sovereignty over the entire region.",
+        "sources": [
+          "https://yakutskcity.ru/yakutsk/history/",
+          "https://www.prlib.ru/collections/2062290",
+          "https://archivesakha.ru/2026/09/11/stolicza-na-vechnoj-merzlote/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "yakutsk",
+            "from": 1643,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/section/2101587",
+            "note": "Administrative centre from 1642; do not infer entire Yakutia sovereignty from one point."
+          },
+          "observed": []
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "f9185a24489feaa3de15",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1632,
+      "to": 1635,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1619,
+            "to": 1653,
+            "pattern": "poland|polish|lithuania|commonwealth",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "Pre-1654 recovery, Polish-Lithuanian administration."
+          },
+          "observed": [
+            "Tsardom of Russia"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "f9185a24489feaa3de15",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1632,
+        "to": 1635,
+        "note": "Smolensk remained in the Commonwealth after the unsuccessful siege of 1632–1634; the city anchor assigned to Russia in 1632–1635 is inconsistent with municipal and regional history. Do not equate siege with occupation.",
+        "sources": [
+          "https://www.admin-smolensk.ru/our_region/letopis-smolenskoj-oblasti/",
+          "https://www.smoladmin.ru/o-smolenske/istoriya-goroda-v-datah/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1619,
+            "to": 1653,
+            "pattern": "poland|polish|lithuania|commonwealth",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "Pre-1654 recovery, Polish-Lithuanian administration."
+          },
+          "observed": [
+            "Tsardom of Russia"
+          ]
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "aada1dff139f0d4a2e31",
+      "kind": "expected-owner-missing",
+      "key": "tomsk",
+      "from": 1605,
+      "to": 1618,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "tomsk",
+            "from": 1605,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618992",
+            "note": "Russian fortress after 1604 request; city point only."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "aada1dff139f0d4a2e31",
+        "disposition": "confirmed-settlement-coverage-gap",
+        "from": 1605,
+        "to": 1618,
+        "note": "Tomsk fortress founded in 1604, official regional chronology; absence of polygon coverage 1605–1618 proves a cartographic representation gap at the anchor, not a historically surveyed border. A settlement marker may be appropriate.",
+        "sources": [
+          "https://tomsk.gov.ru/istoriya",
+          "https://tomsk.gov.ru/history"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "tomsk",
+            "from": 1605,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618992",
+            "note": "Russian fortress after 1604 request; city point only."
+          },
+          "observed": []
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "d3e8f11c3d21fd63f298",
+      "kind": "expected-owner-missing",
+      "key": "tver",
+      "from": 1609,
+      "to": 1611,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "tver",
+            "from": 1486,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "d3e8f11c3d21fd63f298",
+        "disposition": "historical-control-review",
+        "from": 1609,
+        "to": 1611,
+        "note": "Tver no owner 1609–1611; Time of Troubles requires distinction between legal allegiance, military control and coverage gap. No final attribution inferred.",
+        "sources": [
+          "https://www.prlib.ru/item/446273",
+          "https://www.prlib.ru/item/366252"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "tver",
+            "from": 1486,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": []
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "b8f77bd8b4f88b3ec373",
+      "kind": "expected-owner-missing",
+      "key": "pskov",
+      "from": 1511,
+      "to": 1511,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "pskov",
+            "from": 1511,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/node/619666",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Pskov Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b8f77bd8b4f88b3ec373",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1511,
+        "to": 1511,
+        "note": "Pskov republic abolished in January 1510. 1511 point still reads independent republic. Exact extent to be investigated after discovery.",
+        "sources": [
+          "https://pskov.ru/region/istoriya/prisoedinenie-k-moskve",
+          "https://old.bigenc.ru/text/3042245"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "pskov",
+            "from": 1511,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/node/619666",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Pskov Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "c8b76b265b1b8d90c0ae",
+      "kind": "transition-mismatch",
+      "key": "annexation-pskov",
+      "from": 1509,
+      "to": 1511,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "annexation-pskov",
+          "anchor": "pskov",
+          "before": 1509,
+          "after": 1511,
+          "beforePattern": "pskov",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/node/619666",
+          "beforeOwners": [
+            "Pskov Republic"
+          ],
+          "afterOwners": [
+            "Pskov Republic"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "c8b76b265b1b8d90c0ae",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1509,
+        "to": 1511,
+        "note": "Same underlying issue as b8f77bd8b4f88b3ec373, 1510 annexation.",
+        "sources": [
+          "https://pskov.ru/region/istoriya/prisoedinenie-k-moskve"
+        ],
+        "observed": {
+          "id": "annexation-pskov",
+          "anchor": "pskov",
+          "before": 1509,
+          "after": 1511,
+          "beforePattern": "pskov",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/node/619666",
+          "beforeOwners": [
+            "Pskov Republic"
+          ],
+          "afterOwners": [
+            "Pskov Republic"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "742950ff9c33012f8b1e",
+      "kind": "expected-owner-missing",
+      "key": "novgorod",
+      "from": 1479,
+      "to": 1481,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "novgorod",
+            "from": 1479,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Novgorod Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "742950ff9c33012f8b1e",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1479,
+        "to": 1481,
+        "note": "Novgorod ceased independence in 1478; 1479–1481 point still reads Novgorod Republic. Exact contours not yet independently reviewed.",
+        "sources": [
+          "https://www.prlib.ru/history/618966"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "novgorod",
+            "from": 1479,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Novgorod Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "39edf1de56b3ec11687c",
+      "kind": "transition-mismatch",
+      "key": "annexation-novgorod",
+      "from": 1477,
+      "to": 1479,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "annexation-novgorod",
+          "anchor": "novgorod",
+          "before": 1477,
+          "after": 1479,
+          "beforePattern": "novgorod",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618966",
+          "beforeOwners": [
+            "Novgorod Republic"
+          ],
+          "afterOwners": [
+            "Novgorod Republic"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "39edf1de56b3ec11687c",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1477,
+        "to": 1479,
+        "note": "Same underlying issue as 742950ff9c33012f8b1e, 1478 annexation.",
+        "sources": [
+          "https://www.prlib.ru/history/618966"
+        ],
+        "observed": {
+          "id": "annexation-novgorod",
+          "anchor": "novgorod",
+          "before": 1477,
+          "after": 1479,
+          "beforePattern": "novgorod",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618966",
+          "beforeOwners": [
+            "Novgorod Republic"
+          ],
+          "afterOwners": [
+            "Novgorod Republic"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    }
+  ],
+  "browser": [
+    {
+      "year": 1991,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 31,
+      "clicked": 31,
+      "verified": 31,
+      "attempted": 31,
+      "issues": 0,
+      "candidates": 28,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1990,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 28,
+      "clicked": 28,
+      "verified": 28,
+      "attempted": 28,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1989,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1988,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1987,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1986,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1985,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1984,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1983,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1982,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1981,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1980,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1979,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1978,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1977,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 23,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1976,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 23,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1975,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1974,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1973,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1972,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1971,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1970,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1969,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1968,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 23,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1967,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 23,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1966,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 29,
+      "clicked": 29,
+      "verified": 29,
+      "attempted": 29,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1965,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 29,
+      "clicked": 29,
+      "verified": 29,
+      "attempted": 29,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1964,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 29,
+      "clicked": 29,
+      "verified": 29,
+      "attempted": 29,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1963,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 28,
+      "clicked": 28,
+      "verified": 28,
+      "attempted": 28,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1962,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 28,
+      "clicked": 28,
+      "verified": 28,
+      "attempted": 28,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1961,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 28,
+      "clicked": 28,
+      "verified": 28,
+      "attempted": 28,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1960,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 27,
+      "clicked": 27,
+      "verified": 27,
+      "attempted": 27,
+      "issues": 0,
+      "candidates": 23,
+      "coverageGaps": 0,
+      "rejected": 2,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1959,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1958,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1957,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1956,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1955,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 21,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1954,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 21,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1953,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 21,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1952,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 24,
+      "clicked": 24,
+      "verified": 24,
+      "attempted": 24,
+      "issues": 0,
+      "candidates": 20,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1951,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 24,
+      "clicked": 24,
+      "verified": 24,
+      "attempted": 24,
+      "issues": 0,
+      "candidates": 20,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1950,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 24,
+      "clicked": 24,
+      "verified": 24,
+      "attempted": 24,
+      "issues": 0,
+      "candidates": 20,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1949,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1948,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 22,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1947,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 21,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1946,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 20,
+      "clicked": 20,
+      "verified": 20,
+      "attempted": 20,
+      "issues": 0,
+      "candidates": 16,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1945,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 25,
+      "clicked": 25,
+      "verified": 25,
+      "attempted": 25,
+      "issues": 0,
+      "candidates": 19,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1944,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 23,
+      "clicked": 23,
+      "verified": 23,
+      "attempted": 23,
+      "issues": 0,
+      "candidates": 18,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1943,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 24,
+      "clicked": 24,
+      "verified": 24,
+      "attempted": 24,
+      "issues": 0,
+      "candidates": 19,
+      "coverageGaps": 0,
+      "rejected": 1,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1942,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 24,
+      "clicked": 24,
+      "verified": 24,
+      "attempted": 24,
+      "issues": 0,
+      "candidates": 19,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1941,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 22,
+      "clicked": 22,
+      "verified": 22,
+      "attempted": 22,
+      "issues": 0,
+      "candidates": 17,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1940,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 24,
+      "clicked": 24,
+      "verified": 24,
+      "attempted": 24,
+      "issues": 0,
+      "candidates": 18,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1939,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 30,
+      "clicked": 30,
+      "verified": 30,
+      "attempted": 30,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1938,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 31,
+      "clicked": 31,
+      "verified": 31,
+      "attempted": 31,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1937,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 31,
+      "clicked": 31,
+      "verified": 31,
+      "attempted": 31,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1936,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 31,
+      "clicked": 31,
+      "verified": 31,
+      "attempted": 31,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1935,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 31,
+      "clicked": 31,
+      "verified": 31,
+      "attempted": 31,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1934,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 31,
+      "clicked": 31,
+      "verified": 31,
+      "attempted": 31,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1933,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 31,
+      "clicked": 31,
+      "verified": 31,
+      "attempted": 31,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1932,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 31,
+      "clicked": 31,
+      "verified": 31,
+      "attempted": 31,
+      "issues": 0,
+      "candidates": 24,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1931,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 33,
+      "clicked": 33,
+      "verified": 33,
+      "attempted": 33,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1930,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 33,
+      "clicked": 33,
+      "verified": 33,
+      "attempted": 33,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1929,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 33,
+      "clicked": 33,
+      "verified": 33,
+      "attempted": 33,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1928,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 33,
+      "clicked": 33,
+      "verified": 33,
+      "attempted": 33,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1927,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 33,
+      "clicked": 33,
+      "verified": 33,
+      "attempted": 33,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1926,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 33,
+      "clicked": 33,
+      "verified": 33,
+      "attempted": 33,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1925,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 33,
+      "clicked": 33,
+      "verified": 33,
+      "attempted": 33,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1924,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 33,
+      "clicked": 33,
+      "verified": 33,
+      "attempted": 33,
+      "issues": 0,
+      "candidates": 25,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1923,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 36,
+      "clicked": 36,
+      "verified": 36,
+      "attempted": 36,
+      "issues": 0,
+      "candidates": 28,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1922,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 36,
+      "clicked": 36,
+      "verified": 36,
+      "attempted": 36,
+      "issues": 0,
+      "candidates": 27,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1921,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 34,
+      "clicked": 34,
+      "verified": 34,
+      "attempted": 34,
+      "issues": 0,
+      "candidates": 26,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1920,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 34,
+      "clicked": 34,
+      "verified": 34,
+      "attempted": 34,
+      "issues": 0,
+      "candidates": 26,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1919,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 39,
+      "clicked": 39,
+      "verified": 39,
+      "attempted": 39,
+      "issues": 0,
+      "candidates": 29,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1918,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 26,
+      "clicked": 26,
+      "verified": 26,
+      "attempted": 26,
+      "issues": 0,
+      "candidates": 17,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    },
+    {
+      "year": 1917,
+      "completed": true,
+      "coverageStatus": "candidate",
+      "expected": 19,
+      "clicked": 19,
+      "verified": 19,
+      "attempted": 19,
+      "issues": 0,
+      "candidates": 13,
+      "coverageGaps": 0,
+      "rejected": 0,
+      "physicalClicks": 0,
+      "physicalTouchTaps": 0,
+      "physicalExpected": 0
+    }
+  ],
+  "notice": "All observations open; browser synthetic only."
+}
