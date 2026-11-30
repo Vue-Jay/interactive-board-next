@@ -82,7 +82,7 @@ export type SelfhostBoardChannel=(()=>void)&{
   sendCursor:(clientId:string,x:number,y:number)=>boolean;
   sendInk:(ink:SelfhostLiveInkPacket)=>boolean;
   sendObjectPreview:(preview:SelfhostObjectPreview)=>boolean;
-  sendEvent:(event:Record<string,unknown>)=>boolean};
+  sendEvent:(event:Record<string,unknown>,actionAt?:number)=>boolean};
 
 const SESSION_KEY="lektrus.selfhost.session.v1";
 const REMEMBERED_SESSION_KEY="lektrus.selfhost.remembered.v1";
@@ -867,7 +867,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
     if(!prepared)return false;
     const request=JSON.parse(prepared.body) as {expected_version:number;delta:DocumentDelta};
     if(!inkPipelineDelta(planned,prepared.next,request.delta,inkGesture))return false;
-    const target=version+1;
+    const target=version+1,started=journalClock();
     const sent=socket.commitInk({...request,ink_gesture:inkGesture,
       ...(previousId?{after_request_id:previousId}:{}),...(position?{cursor:position}:{})});
     if(!sent)return false;
@@ -877,6 +877,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
       if(result.version!==target||failed)throw failed??new SelfhostHttpError(409,"Нарушена последовательность версий штриха.");
       committed=result.version;
       rememberDocument(boardId,userId,committed,prepared.next);
+      journalRevisionAck(boardId,committed,started,userId);
       pending--;
       try{ack(committed)}catch(error){failed=error instanceof Error?error:new Error(String(error))}
       settle();
@@ -894,7 +895,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
 }
 
 export async function selfhostSaveDocument(boardId:string,expectedVersion:number,document:JsonObject,inkGesture?:string,inkCursor?:InkCommitCursor,studentBase?:JsonObject){
-  const userId=loadSession()?.user.id;
+  const userId=loadSession()?.user.id,started=journalClock();
   let base=documentBase?.boardId===boardId&&documentBase.userId===userId&&documentBase.version===expectedVersion?documentBase:null;
   if(studentBase&&expectedVersion>0&&!base){
     const row=await selfhostReadDocument(boardId,undefined,false);
@@ -945,6 +946,7 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
   if(!result||!Number.isSafeInteger(result.version)||result.version!==expectedVersion+1)
     throw new SelfhostHttpError(409,"Некорректное подтверждение сохранения. Сверяем версию доски.");
   rememberDocument(boardId,userId,result.version,next);
+  journalRevisionAck(boardId,result.version,started,userId);
   if(inkCursor&&!sentOverSocket)selfhostBoardSockets.get(boardId)?.sendCursor(inkCursor);
   return result;
 }
@@ -1142,12 +1144,14 @@ function connectSelfhostBoard(
   let rejectedAccessToken:string|undefined;
   let activityTimer:ReturnType<typeof setTimeout>|undefined;
   let ready=false;
+  let traceEnabled=false;
+  let traceClock:JournalClockEstimate|null=null;
   let compactInk=false;
   let durableInkCommits=false,durableObjectCommits=false,inkCommitChain=false,inkMotion=false,commitSequence=0;
   let lastInkRequestId:string|undefined;
   const pendingCommits=new Map<string,{resolve:(value:{version:number})=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
   let lastCursorSent=0;
-  let pendingCursor:{clientId:string;x:number;y:number}|null=null;
+  let pendingCursor:{clientId:string;x:number;y:number;actionAt:number}|null=null;
   let cursorTimer:ReturnType<typeof setTimeout>|undefined;
   let retryFinals:ReturnType<typeof setInterval>|undefined;
   const pendingFinals=new Map<string,{packet:SelfhostLiveInkPacket;lastSent:number;attempts:number}>();
@@ -1155,12 +1159,17 @@ function connectSelfhostBoard(
   let lastObjectSent=0;
   let pendingObject:SelfhostObjectPreview|null=null;
   let objectTimer:ReturnType<typeof setTimeout>|undefined;
-  const sendRaw=(frame:Record<string,unknown>):boolean=>{
+  const sendRaw=(frame:Record<string,unknown>,actionAt?:number,serialized?:string):boolean=>{
     if(!ready||!socket||socket.readyState!==WebSocket.OPEN)return false;
     try{
       const wire=compactInk&&(frame.type==="live_ink"||frame.type==="live_erase")&&Array.isArray(frame.points)
         ?{...frame,points:frame.points.map((point:SelfhostPoint)=>[point.x,point.y])}:frame;
-      socket.send(JSON.stringify(wire));return true
+      const traced=traceEnabled?prepareSyncTrace(boardId,wire,actionAt,traceClock):null;
+      // Reuse the existing serialization on ordinary unsampled frames.
+      // Only a selected sample gets an extra metadata serialization.
+      socket.send(traced?JSON.stringify({...wire,sync_trace:traced}):wire===frame&&serialized!==undefined?serialized:JSON.stringify(wire));
+      if(traced)journalTrace(boardId,{...traced,kind:String(wire.type),phase:"sent"});
+      return true
     }
     catch{reconnect();return false}
   };
@@ -1210,14 +1219,14 @@ function connectSelfhostBoard(
     clearTimeout(cursorTimer);cursorTimer=undefined;
     if(!pendingCursor)return;
     const current=pendingCursor;
-    if(sendRaw({type:"cursor",client_id:current.clientId,x:current.x,y:current.y})){
+    if(sendRaw({type:"cursor",client_id:current.clientId,x:current.x,y:current.y},current.actionAt)){
       lastCursorSent=Date.now();pendingCursor=null;
     }
   };
   const sendCursor=(clientId:string,x:number,y:number):boolean=>{
     if(!ready||!Number.isFinite(x)||!Number.isFinite(y)||
        !/^[A-Za-z0-9_-]{1,96}$/.test(clientId))return false;
-    pendingCursor={clientId,x,y};
+    pendingCursor={clientId,x,y,actionAt:journalClock()};
     const delay=Math.max(0,50-(Date.now()-lastCursorSent));
     if(!cursorTimer)cursorTimer=setTimeout(flushCursor,delay);
     return true;
@@ -1249,14 +1258,14 @@ function connectSelfhostBoard(
       lastObjectSent=Date.now();pendingObject=null;
     }
   };
-  const sendEvent=(event:Record<string,unknown>):boolean=>{
+  const sendEvent=(event:Record<string,unknown>,actionAt?:number):boolean=>{
     if(typeof event.type!=="string"||!event.type)return false;
     if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&(!canSendInkMotion()||(socket?.bufferedAmount??0)>128*1024))return false;
     let serialized="";
     try{serialized=JSON.stringify(event)}catch{return false}
     if(serialized.length>120_000)return false;
     if(!ready||!socket||socket.readyState!==WebSocket.OPEN)return false;
-    try{socket.send(serialized);return true}catch{reconnect();return false}
+    return sendRaw(event,actionAt,serialized);
   };
   const sendObjectPreview=(next:SelfhostObjectPreview):boolean=>{
     if(!ready||next.type!=="object_preview"||
@@ -1285,7 +1294,7 @@ function connectSelfhostBoard(
     clearTimeout(activityTimer);activityTimer=undefined;
   };
   const closeSocket=()=>{
-    ready=false;idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
+    ready=false;traceEnabled=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
     compactInk=false;durableInkCommits=false;durableObjectCommits=false;inkCommitChain=false;inkMotion=false;lastInkRequestId=undefined;
     for(const entry of pendingCommits.values()){
       clearTimeout(entry.timer);entry.reject(new SelfhostHttpError(409,"Соединение прервано. Сверяем версию доски."));
@@ -1357,7 +1366,7 @@ function connectSelfhostBoard(
         if(!active())return;
         try{
           ws.send(JSON.stringify({
-            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,ink_motion:true,
+            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,ink_motion:true,sync_trace:true,
             ...(presence?{presence:true,visible:presence.visible}:{}),
             ...(presence?.idle&&activity?{idle_age_ms:Math.floor(boardIdleAge(activity())),background_idle:true,background:activity()!==null}:{}),
           }));
@@ -1377,6 +1386,12 @@ function connectSelfhostBoard(
       };
       ws.onmessage=event=>{
         if(!active())return;
+        const arrival=journalClock();
+        const dispatch=(message:SelfhostLiveEvent)=>{
+          const trace=beginSyncTrace(boardId,message,arrival,traceClock);
+          onLive?.(message);
+          if(trace)finishSyncTrace(boardId,message,trace,traceClock);
+        };
         try{
           const message=JSON.parse(String(event.data));
           if(message?.type==="plan_limit"){notifyPlanLimit(message);closeSocket();clearTimers();onStatus("offline");return;}
@@ -1387,11 +1402,14 @@ function connectSelfhostBoard(
               if(Number.isSafeInteger(message.server_time_ms)&&message.server_time_ms>0&&rtt<=2000)
                 serverClock={at:(pingStarted+now)/2,serverMs:message.server_time_ms,uncertainty:rtt/2};
               else serverClock=null;
+              traceClock=serverClock;
+              if(serverClock)journalBoardClocks.set(boardId,serverClock);else journalBoardClocks.delete(boardId);
             }
             pingStarted=null;
             clearTimeout(responseDeadline);responseDeadline=undefined;
           }
           if(message?.type==="ready"&&!ready){
+            traceEnabled=message.sync_trace===true;
             compactInk=message.compact_ink===true;
             durableInkCommits=message.durable_ink_commits===true;
             durableObjectCommits=message.durable_object_commits===true;
@@ -1402,6 +1420,7 @@ function connectSelfhostBoard(
             attempt=0;ready=true;
             if(idleLease)flushActivity();
             confirmReady();
+            if(traceEnabled&&sendRaw({type:"ping",diagnostics:true}))pingStarted=journalClock();
             // Final packets contain the full <=200-point stroke window in the
             // selfhost. Replay them if the socket died before the ack arrived.
             for(const item of pendingFinals.values()){
@@ -1436,12 +1455,12 @@ function connectSelfhostBoard(
               pending.packet.offset===message.offset)
               pendingFinals.delete(message.stroke_id);
             if(typeof message.client_id==="string"&&Number.isSafeInteger(message.offset)&&typeof message.finished==="boolean")
-              onLive?.(message as SelfhostLiveEvent);
+              dispatch(message as SelfhostLiveEvent);
           }
           if(message?.type==="cursor"&&typeof message.client_id==="string"&&
              typeof message.user_id==="string"&&Number.isFinite(message.x)&&
              Number.isFinite(message.y)){
-            onLive?.(message as SelfhostLiveEvent);
+            dispatch(message as SelfhostLiveEvent);
           }
           if((message?.type==="live_ink"||message?.type==="live_erase")&&typeof message.stroke_id==="string"&&
              Array.isArray(message.points)&&message.points.length<=200&&
@@ -1450,14 +1469,14 @@ function connectSelfhostBoard(
             const points=message.points.map((point:unknown)=>Array.isArray(point)&&point.length===2
               ?{x:point[0],y:point[1]}:point);
             if(points.every((point:unknown)=>jsonObject(point)&&typeof point.x==="number"&&typeof point.y==="number"&&Number.isFinite(point.x)&&Number.isFinite(point.y)))
-              onLive?.({...message,points} as SelfhostLiveEvent);
+              dispatch({...message,points} as SelfhostLiveEvent);
           }
           if(message?.type==="object_preview"&&
              typeof message.object_id==="string"&&typeof message.client_id==="string"&&
              typeof message.gesture_id==="string"&&typeof message.user_id==="string"&&
              Number.isSafeInteger(message.seq)&&Number.isSafeInteger(message.object_revision)&&
              Number.isFinite(message.x)&&Number.isFinite(message.y)){
-            onLive?.(message as SelfhostRemoteObjectPreview);
+            dispatch(message as SelfhostRemoteObjectPreview);
           }
           if(message?.type==="presence_state"&&Array.isArray(message.users)){
             const users=message.users.filter((user:unknown)=>
@@ -1484,10 +1503,10 @@ function connectSelfhostBoard(
           if(relayedTypes.includes(String(message?.type))&&typeof message.user_id==="string"&&
              typeof message.name==="string"&&
              ["owner","editor","viewer"].includes(String(message.role))){
-            onLive?.(message as SelfhostLiveEvent);
+            dispatch(message as SelfhostLiveEvent);
           }
           if(message?.type==="event_error"&&typeof message.reason==="string"){
-            onLive?.(message as SelfhostLiveEvent);
+            dispatch(message as SelfhostLiveEvent);
           }
           if(!ready)return;
           if(message?.type==="ink_commit_ack"){
@@ -1668,7 +1687,7 @@ class SharedSelfhostBoard {
       sendCursor:(id:string,x:number,y:number)=>this.listeners.has(listener)&&!!this.socket?.sendCursor(id,x,y),
       sendInk:(ink:SelfhostLiveInkPacket)=>this.listeners.has(listener)&&!!this.socket?.sendInk(ink),
       sendObjectPreview:(preview:SelfhostObjectPreview)=>this.listeners.has(listener)&&!!this.socket?.sendObjectPreview(preview),
-      sendEvent:(event:Record<string,unknown>)=>this.listeners.has(listener)&&!!this.socket?.sendEvent(event),
+      sendEvent:(event:Record<string,unknown>,actionAt?:number)=>this.listeners.has(listener)&&!!this.socket?.sendEvent(event,actionAt),
     });
   }
 }
@@ -1692,8 +1711,8 @@ export function selfhostSubscribeBoard(
 
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
-type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number};
-type JournalSession={id:string;seq:number;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
+type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[]};
+type JournalSession={id:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
 type JournalRow=SyncJournalEvent&{session_id:string;sequence:number;occurred_at_ms:number;session_elapsed_ms:number;build_id:string;platform:"web"|"android"|"ios";dropped_count:number;first_version?:number;sequence_end?:number;last_occurred_at_ms?:number;event_count?:number};
 type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;sending?:Promise<void>;nextSendAt:number};
 const syncJournalQueues=new Map<string,JournalQueue>();
@@ -1704,7 +1723,7 @@ function journalSession(boardId:string){
   let state=journalSessions.get(boardId);
   if(!state){
     const id=globalThis.crypto?.randomUUID?.()??Array.from({length:4},()=>Math.floor(Math.random()*0x100000000).toString(16).padStart(8,"0")).join("");
-    state={id,seq:0,started:journalClock(),dropped:0,live:new Map(),delivery:new Map()};
+    state={id,seq:0,traceSeq:0,traceRows:[],traceLastCursor:-Infinity,traceLastAction:-Infinity,traceReceiveWindow:0,traceReceiveCount:0,traceSampleSkipped:0,traceOverloadSkipped:0,traceStatsAt:journalClock(),revisionReceived:new Set(),revisionApplied:new Set(),framePending:[],frameScheduled:false,started:journalClock(),dropped:0,live:new Map(),delivery:new Map()};
     journalSessions.set(boardId,state);
   }
   return state;
@@ -1820,12 +1839,157 @@ function journalLiveDelivery(boardId:string,kind:string,elapsed:number,uncertain
     flushJournalDelivery(boardId,kind,sample,now);session.delivery.delete(kind);
   }
 }
+type JournalClockEstimate={at:number;serverMs:number;uncertainty:number};
+const journalBoardClocks=new Map<string,JournalClockEstimate>();
+type TraceEnvelope={trace_id:string;action_at_ms:number;sent_at_ms:number;sender_clock:"server"|"device";sender_uncertainty_ms?:number};
+type SyncTraceRow=TraceEnvelope&{kind:string;phase:"sent"|"received"|"frame";sender_id?:string;server_received_at_ms?:number;server_relay_at_ms?:number;received_at_ms?:number;frame_at_ms?:number;receiver_clock?:"server"|"device";receiver_uncertainty_ms?:number;frame_status?:"model_applied"|"after_dispatch"|"hidden"|"unobserved";frame_clock?:"server"|"device";frame_uncertainty_ms?:number};
+type RevisionTraceRow={kind:"document_revision";trace_id:string;version:number;phase:"received"|"applied"|"frame"|"ack";sender_id?:string;server_committed_at_ms?:number;time_ms:number;request_started_at_ms?:number;clock:"server"|"device";uncertainty_ms?:number;frame_status?:"model_applied"|"hidden"|"unobserved"};
+type JournalTraceRow=SyncTraceRow|RevisionTraceRow;
+const tracedKinds=new Set(["cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation"]);
+const TRACE_ACTION_INTERVAL_MS=250,TRACE_CURSOR_INTERVAL_MS=1000,TRACE_RECEIVE_LIMIT=16,TRACE_BUFFER_LIMIT=128;
+function traceBacklogged(boardId:string){
+  const queue=syncJournalQueues.get(boardId);
+  return !!queue&&queue.rows.length>=80;
+}
+const traceApplied=new WeakSet<object>();
+// A board handler may explicitly confirm that the remote model changed.
+export function selfhostMarkBoardTraceApplied(event:object){traceApplied.add(event);}
+function traceUtc(at:number,clock:JournalClockEstimate|null){
+  if(clock&&Math.abs(at-clock.at)<=60000)return {ms:Math.round(clock.serverMs+at-clock.at),source:"server" as const,uncertainty:Math.ceil(clock.uncertainty)};
+  return {ms:Math.round(Date.now()+at-journalClock()),source:"device" as const,uncertainty:undefined};
+}
+function prepareSyncTrace(boardId:string,frame:Record<string,unknown>,actionAt:number|undefined,clock:JournalClockEstimate|null):TraceEnvelope|null{
+  const session=journalSessions.get(boardId);
+  if(!session||!tracedKinds.has(String(frame.type)))return null;
+  const now=journalClock();
+  if(traceBacklogged(boardId)||session.traceRows.length>=TRACE_BUFFER_LIMIT){session.traceOverloadSkipped++;return null;}
+  const cursor=frame.type==="cursor";
+  if(now-(cursor?session.traceLastCursor:session.traceLastAction)<(cursor?TRACE_CURSOR_INTERVAL_MS:TRACE_ACTION_INTERVAL_MS)){
+    session.traceSampleSkipped++;return null;
+  }
+  if(cursor)session.traceLastCursor=now;else session.traceLastAction=now;
+  const sent=traceUtc(now,clock);
+  const action=traceUtc(typeof actionAt==="number"&&Number.isFinite(actionAt)&&actionAt<=now&&now-actionAt<=60000?actionAt:now,clock);
+  return {trace_id:session.id+":"+ (++session.traceSeq),action_at_ms:action.ms,sent_at_ms:sent.ms,
+    sender_clock:sent.source,...(sent.uncertainty!==undefined?{sender_uncertainty_ms:sent.uncertainty}:{})};
+}
+function flushSyncTraces(boardId:string,session:JournalSession,final=false){
+  clearTimeout(session.traceTimer);session.traceTimer=undefined;
+  if(journalSessions.get(boardId)!==session)return;
+  // Never compete with ordinary diagnostics for the remaining queue space.
+  if(traceBacklogged(boardId)){session.traceOverloadSkipped+=session.traceRows.length;session.traceRows.length=0;}
+  while(session.traceRows.length){
+    const traces=session.traceRows.splice(0,32);
+    selfhostLogBoardSync(boardId,{event:"action_trace_batch",traces,event_count:traces.length});
+  }
+  const now=journalClock();
+  if((final||now-session.traceStatsAt>=15000)&&(session.traceSampleSkipped||session.traceOverloadSkipped)){
+    selfhostLogBoardSync(boardId,{event:"action_trace_stats",trace_sample_skipped:session.traceSampleSkipped,
+      trace_overload_skipped:session.traceOverloadSkipped});
+    session.traceSampleSkipped=0;session.traceOverloadSkipped=0;session.traceStatsAt=now;
+  }
+}
+function journalTrace(boardId:string,trace:JournalTraceRow){
+  const session=journalSessions.get(boardId);
+  if(!session)return;
+  if(traceBacklogged(boardId)||session.traceRows.length>=TRACE_BUFFER_LIMIT){session.traceOverloadSkipped++;return;}
+  session.traceRows.push(trace);
+  // One timer for the entire board, never an HTTP request per trace.
+  if(session.traceTimer===undefined){
+    session.traceTimer=setTimeout(()=>flushSyncTraces(boardId,session),5000);
+    (session.traceTimer as unknown as {unref?:()=>void})?.unref?.();
+  }
+}
+function beginSyncTrace(boardId:string,event:SelfhostLiveEvent,arrival:number,clock:JournalClockEstimate|null):SyncTraceRow|null{
+  const session=journalSessions.get(boardId);
+  if(!session||!tracedKinds.has(event.type))return null;
+  const raw=event as unknown as Record<string,unknown>,wire=raw.sync_trace;
+  if(!jsonObject(wire)||typeof wire.trace_id!=="string"||!Number.isSafeInteger(wire.action_at_ms)||!Number.isSafeInteger(wire.sent_at_ms))return null;
+  if(arrival-session.traceReceiveWindow>=1000){session.traceReceiveWindow=arrival;session.traceReceiveCount=0;}
+  if(session.traceReceiveCount>=TRACE_RECEIVE_LIMIT||traceBacklogged(boardId)){session.traceOverloadSkipped++;return null;}
+  session.traceReceiveCount++;
+  const received=traceUtc(arrival,clock);
+  const row:SyncTraceRow={...(wire as unknown as TraceEnvelope),kind:event.type,phase:"received",
+    sender_id:typeof raw.user_id==="string"?raw.user_id:undefined,
+    server_received_at_ms:typeof raw.server_received_at_ms==="number"?raw.server_received_at_ms:undefined,
+    server_relay_at_ms:typeof raw.server_relay_at_ms==="number"?raw.server_relay_at_ms:undefined,
+    received_at_ms:received.ms,receiver_clock:received.source,receiver_uncertainty_ms:received.uncertainty};
+  journalTrace(boardId,row);return row;
+}
+function finishSyncTrace(boardId:string,event:SelfhostLiveEvent,row:SyncTraceRow,clock:JournalClockEstimate|null){
+  const session=journalSessions.get(boardId);
+  if(!session)return;
+  // No forced repaint, layout measurement or per-packet animation loop.
+  enqueueTraceFrame(boardId,session,hidden=>{
+    if(hidden){journalTrace(boardId,{...row,phase:"frame",frame_status:"hidden"});return;}
+    const stamp=traceUtc(journalClock(),clock);
+    journalTrace(boardId,{...row,phase:"frame",frame_at_ms:stamp.ms,frame_clock:stamp.source,
+      frame_uncertainty_ms:stamp.uncertainty,frame_status:traceApplied.has(event)?"model_applied":"after_dispatch"});
+  });
+}
+function enqueueTraceFrame(boardId:string,session:JournalSession,callback:(hidden:boolean)=>void){
+  if(typeof document==="undefined"||document.hidden||typeof requestAnimationFrame!=="function"){callback(true);return;}
+  if(session.framePending.length>=32){session.traceOverloadSkipped++;return;}
+  session.framePending.push(callback);
+  if(session.frameScheduled)return;
+  session.frameScheduled=true;
+  // At most one pair of callbacks per board per rendering opportunity.
+  requestAnimationFrame(()=>{
+    const batch=session.framePending.splice(0);
+    requestAnimationFrame(()=>{
+      if(journalSessions.get(boardId)!==session)return;
+      session.frameScheduled=false;
+      for(const complete of batch)complete(document.hidden);
+      // Callbacks received after the first frame belong to the next batch.
+      if(session.framePending.length){
+        const next=session.framePending.shift()!;
+        enqueueTraceFrame(boardId,session,next);
+      }
+    });
+  });
+}
+// Durable revision traces are small metadata records, not document copies.
+function rememberRevision(set:Set<number>,version:number){
+  if(set.has(version))return false;
+  set.add(version);
+  if(set.size>4096)set.delete(set.values().next().value!);
+  return true;
+}
+type RevisionTraceDocument={version:number;updated_by?:string|null;updated_at?:string|null};
+function revisionTraceRow(boardId:string,row:RevisionTraceDocument,phase:RevisionTraceRow["phase"],requestStart?:number):RevisionTraceRow{
+  const clock=journalBoardClocks.get(boardId)??null,now=journalClock(),stamp=traceUtc(now,clock);
+  const committed=row.updated_at?Date.parse(row.updated_at):NaN;
+  return {kind:"document_revision",trace_id:"revision:"+row.version,version:row.version,phase,
+    ...(row.updated_by?{sender_id:row.updated_by}:{}),
+    ...(Number.isFinite(committed)?{server_committed_at_ms:committed}:{}),
+    time_ms:stamp.ms,clock:stamp.source,uncertainty_ms:stamp.uncertainty,
+    ...(requestStart!==undefined?{request_started_at_ms:traceUtc(requestStart,clock).ms}:{})};
+}
+export function selfhostJournalRevisionReceived(boardId:string,row:RevisionTraceDocument){
+  const session=journalSessions.get(boardId);
+  if(session&&rememberRevision(session.revisionReceived,row.version))journalTrace(boardId,revisionTraceRow(boardId,row,"received"));
+}
+export function selfhostJournalRevisionApplied(boardId:string,row:RevisionTraceDocument){
+  const session=journalSessions.get(boardId);
+  if(!session||!rememberRevision(session.revisionApplied,row.version))return;
+  journalTrace(boardId,revisionTraceRow(boardId,row,"applied"));
+  if(traceBacklogged(boardId))return;
+  enqueueTraceFrame(boardId,session,hidden=>{
+    journalTrace(boardId,{...revisionTraceRow(boardId,row,"frame"),frame_status:hidden?"hidden":"model_applied"});
+  });
+}
+function journalRevisionAck(boardId:string,version:number,started:number,userId:string|undefined){
+  if(journalSessions.has(boardId))journalTrace(boardId,revisionTraceRow(boardId,{version,updated_by:userId},"ack",started));
+}
 export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["role"]){
   journalSessions.delete(boardId);
   selfhostLogBoardSync(boardId,{event:"session_start",role,visibility:document.hidden?"hidden":"visible"});
   const session=journalSessions.get(boardId);
   return ()=>{
     if(!session||journalSessions.get(boardId)!==session)return;
+    session.traceOverloadSkipped+=session.framePending.length;
+    session.framePending.length=0;
+    flushSyncTraces(boardId,session,true);
     const now=journalClock();
     for(const [kind,sample] of session.delivery)flushJournalDelivery(boardId,kind,sample,now);
     selfhostLogBoardSync(boardId,{event:"session_end",visibility:document.hidden?"hidden":"visible"});
@@ -1836,6 +2000,7 @@ export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["
 }
 export async function selfhostExportBoardSync(boardId:string){
   // Best effort: flush one current admin batch; other tabs can still be buffered.
+  const session=journalSessions.get(boardId);if(session)flushSyncTraces(boardId,session);
   const queue=syncJournalQueues.get(boardId);
   if(queue)await flushJournal(boardId,queue);
   return selfhostRequest<unknown>("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal");
@@ -1877,6 +2042,7 @@ export function selfhostWatchDocument(
       const row=await selfhostReadDocument(boardId,controller.signal,!forceFullRead);
       if(controller.signal.aborted||accessDenied)return;
       if(row.version>Math.max(currentVersion(),delivered)){
+        selfhostJournalRevisionReceived(boardId,row);
         if(!row.document||onDocument(attachCursors(row))===false){
           selfhostLogBoardSync(boardId,{event:"revision_rejected",version:row.version,transport:"http"});
           forceFullRead=true;
@@ -1943,6 +2109,7 @@ export function selfhostWatchDocument(
     },typeof document!=="undefined"&&document.hidden?15000:accessDenied?5000:status==="online"?5000:2500);
   };
   const socket=selfhostSubscribeBoard(boardId,(version,patch)=>{
+    if(patch&&version>Math.max(currentVersion(),delivered))selfhostJournalRevisionReceived(boardId,{version,updated_at:patch.updated_at,updated_by:patch.updated_by});
     target=Math.max(target,version);
     if(patch?.ink_cursor&&version>Math.max(currentVersion(),delivered))committedCursors.set(patch.ink_cursor.user_id,{version,cursor:patch.ink_cursor});
     if(!controller.signal.aborted&&!accessDenied&&!forceFullRead&&patch&&version>Math.max(currentVersion(),delivered)){

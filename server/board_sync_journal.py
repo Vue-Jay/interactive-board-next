@@ -9,13 +9,52 @@ from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
 
 MAX_EVENTS = 12000
+TRACE_KINDS = ("cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation")
+UTC_MAX_MS = 253402300799999
+
+class SyncTraceEnvelope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trace_id: str = Field(pattern=r"^[0-9a-f-]{32,36}:[1-9][0-9]{0,15}$")
+    action_at_ms: int = Field(ge=0,le=UTC_MAX_MS)
+    sent_at_ms: int = Field(ge=0,le=UTC_MAX_MS)
+    sender_clock: Literal["server","device"]
+    sender_uncertainty_ms: int | None = Field(None,ge=0,le=2000)
+
+class SyncTraceRow(SyncTraceEnvelope):
+    kind: Literal["cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation"]
+    phase: Literal["sent","received","frame"]
+    sender_id: str | None = Field(None,pattern=r"^[0-9a-f-]{36}$")
+    server_received_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    server_relay_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    received_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    frame_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    receiver_clock: Literal["server","device"] | None = None
+    receiver_uncertainty_ms: int | None = Field(None,ge=0,le=2000)
+    frame_status: Literal["model_applied","after_dispatch","hidden","unobserved"] | None = None
+    frame_clock: Literal["server","device"] | None = None
+    frame_uncertainty_ms: int | None = Field(None,ge=0,le=2000)
+
+class RevisionTraceRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["document_revision"]
+    trace_id: str = Field(pattern=r"^revision:[0-9]{1,19}$")
+    version: int = Field(ge=0,le=2**63-1)
+    phase: Literal["received","applied","frame","ack"]
+    sender_id: str | None = Field(None,pattern=r"^[0-9a-f-]{36}$")
+    server_committed_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    time_ms: int = Field(ge=0,le=UTC_MAX_MS)
+    request_started_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    clock: Literal["server","device"]
+    uncertainty_ms: int | None = Field(None,ge=0,le=2000)
+    frame_status: Literal["model_applied","hidden","unobserved"] | None = None
+
 
 class SyncJournalEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","socket_online","socket_offline","socket_reconnecting",
                    "session_start","session_end","visibility_changed","state_checkpoint",
-                   "revision_waiting","revision_settled","ink_save_sample","live_dispatch_sample","live_delivery_sample","socket_rtt"]
+                   "revision_waiting","revision_settled","ink_save_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
     status: int | None = Field(None, ge=0, le=599)
@@ -49,6 +88,9 @@ class SyncJournalEvent(BaseModel):
     max_ms: int | None = Field(None, ge=0, le=86400000)
     window_ms: int | None = Field(None, ge=0, le=86400000)
     uncertainty_ms: int | None = Field(None, ge=0, le=86400000)
+    traces: list[SyncTraceRow | RevisionTraceRow] | None = Field(None,min_length=1,max_length=32)
+    trace_sample_skipped: int | None = Field(None,ge=0,le=2**53-1)
+    trace_overload_skipped: int | None = Field(None,ge=0,le=2**53-1)
 
 class SyncJournalBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -92,6 +134,8 @@ class ServerSyncJournal:
         self.task = None
         self.dropped = 0
         self.ink_sampled = {}
+        self.trace_buffers = {}
+        self.trace_dropped = 0
 
     def submit(self, board_id, actor_id, event):
         if len(self.queue) >= 512:
@@ -113,6 +157,32 @@ class ServerSyncJournal:
         self.ink_sampled[key] = now
         return True
 
+    def flush_trace(self, board_id):
+        entry = self.trace_buffers.pop(board_id, None)
+        if entry and entry[1]:
+            if len(self.queue) >= 128:
+                self.trace_dropped += len(entry[1])
+            else:
+                self.submit(board_id, None, {"event":"action_trace_batch","traces":entry[1],"event_count":len(entry[1])})
+
+    def record_trace(self, board_id, trace):
+        # Bounded server-side batching; no queries or awaits on the live relay.
+        now = time.monotonic()
+        entry = self.trace_buffers.get(board_id)
+        if entry and now-entry[0]>=10:
+            self.flush_trace(board_id)
+            entry = None
+        if entry is None:
+            if len(self.trace_buffers)>=128:
+                self.trace_dropped += 1
+                return
+            entry = (now, [])
+            self.trace_buffers[board_id] = entry
+        if len(entry[1])>=64:
+            self.trace_dropped += 1
+            return
+        entry[1].append(trace)
+
     async def _run(self):
         while self.queue:
             board_id, actor_id, event = self.queue.popleft()
@@ -127,13 +197,17 @@ class ServerSyncJournal:
                 pass
 
     async def close(self):
+        for board_id in list(self.trace_buffers):
+            self.flush_trace(board_id)
         await self.drain()
         if self.task and not self.task.done():
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
 
     def metadata(self):
-        return {"server_writer_dropped_since_start": self.dropped,
+        return {"server_trace_dropped_since_start": self.trace_dropped,
+                "server_trace_buffered": sum(len(entry[1]) for entry in self.trace_buffers.values()),
+                "server_writer_dropped_since_start": self.dropped,
                 "server_writer_pending": len(self.queue) + int(self.task is not None and not self.task.done())}
 
 
@@ -146,7 +220,11 @@ def server_sync_journal(app):
 
 
 def export_metadata(rows, version, writer):
-    return {"schema_version": 2, "retention_days": 7, "max_events": MAX_EVENTS,
+    return {"schema_version": 2, "trace_version": 1, "trace_time_unit": "unix_epoch_ms_utc",
+            "trace_clock_note": "server estimates include uncertainty; device timestamps are uncalibrated; frame is a browser rendering opportunity, not measured pixels",
+            "trace_live_sampling": {"cursor_interval_ms":1000,"other_interval_ms":250,"receiver_samples_per_second":16,"client_buffer_records":128,"server_batch_interval_ms":10000,"server_buffer_records_per_board":64},
+            "trace_notes": "Live motion is sampled; durable revisions are traced individually when observed, subject to overload limits; actor_id identifies the reporting participant, sender_id the origin; revision IDs are board scoped.",
+            "retention_days": 7, "max_events": MAX_EVENTS,
             "possibly_truncated": len(rows) == MAX_EVENTS,
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "latest_server_version": version,

@@ -34,7 +34,7 @@ from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
 from fastapi.responses import JSONResponse
 from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group
-from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata
+from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS
 import attachment_approvals as approvals
 from board_visits import make_visit_router
 from feedback_mail import run_feedback_mail
@@ -1289,6 +1289,7 @@ async def get_board_sync_journal(board_id: UUID, request: Request, user=Depends(
     if not user["is_admin"]:
         error(403, "Журнал доступен только администратору.")
     writer = server_sync_journal(request.app)
+    writer.flush_trace(board_id)
     await writer.drain()
     async with request.app.state.pool.acquire() as conn:
         await board_access(conn, board_id, user["id"])
@@ -1403,6 +1404,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             return
         ink_commit_chain = initial.get("ink_commit_chain", False)
         ink_motion = initial.get("ink_motion", False)
+        sync_trace = initial.get("sync_trace") is True
         idle_age = initial.get("idle_age_ms")
         idle_enabled = idle_age is not None
         if idle_enabled and (not presence_enabled or not valid_idle_age(idle_age)):
@@ -1467,7 +1469,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                                    **({"ink_commit_chain": True} if durable_ink_commits and ink_commit_chain else {}),
                                    **({"ink_motion": True} if ink_motion and durable_ink_commits else {}),
                                    **({"idle_lease": True} if idle_enabled else {}),
-                                   **({"background_idle": True} if background_idle else {})})
+                                   **({"background_idle": True} if background_idle else {}),
+                                   **({"sync_trace": True} if sync_trace else {})})
         if presence_enabled:
             await websocket.send_json({"type": "presence_state", "users": _unique_presence(board_id)})
             if presence_visible and not already_present:
@@ -1476,6 +1479,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
         limiter = EventRateLimit()
         last_activity_auth = time.monotonic()
         last_ink_commit = None
+        trace_window, trace_count = time.monotonic(), 0
 
         async def commit_one(message, refreshed_user=None):
             nonlocal last_ink_commit
@@ -1584,6 +1588,20 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 if not isinstance(message, dict):
                     await websocket.send_json({"type": "event_error", "reason": "invalid_frame"})
                     continue
+                trace = None
+                if sync_trace and message.get("type") in TRACE_KINDS and "sync_trace" in message:
+                    raw_trace = message.pop("sync_trace")
+                    trace_now = time.monotonic()
+                    if trace_now-trace_window>=1:
+                        trace_window, trace_count = trace_now, 0
+                    # Permit normal jitter, but never let untrusted tracing
+                    # metadata turn every pointer packet into journal work.
+                    if trace_count<8:
+                        trace_count += 1
+                        try:
+                            trace = SyncTraceEnvelope.model_validate(raw_trace).model_dump(exclude_none=True)
+                        except ValueError:
+                            pass  # Optional telemetry cannot invalidate a valid action.
                 if message.get("type") == "activity":
                     fields = {"type","idle_age_ms","background"} if background_idle else {"type","idle_age_ms"}
                     if not idle_enabled or set(message) != fields or not valid_idle_age(message["idle_age_ms"]):
@@ -1748,13 +1766,20 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                             "type": "event_error", "reason": "stale_object"
                         })
                         continue
-                if event["type"] in ("ink_motion", "live_ink", "live_erase", "object_transform"):
+                if event["type"] in ("ink_motion", "live_ink", "live_erase", "object_transform") or trace is not None:
                     event["server_received_at_ms"] = received_at_ms
+                if trace is not None:
+                    event["server_relay_at_ms"] = round(time.time()*1000)
+                    event["sync_trace"] = trace
                 if checked_peers is not None:
                     await broadcast_checked(board_id, event, websocket.app.state.pool,
                                             checked_peers, authorized=checked_rows)
                 else:
                     await relay_live_event(board_id, websocket, event, websocket.app.state.pool)
+                if trace is not None:
+                    server_sync_journal(websocket.app).record_trace(board_id, {**trace,"kind":event["type"],"phase":"relay",
+                        "sender_id":str(refreshed_user["id"]),"server_received_at_ms":received_at_ms,
+                        "server_relay_at_ms":event["server_relay_at_ms"]})
                 if event["type"] in ("live_ink", "live_erase"):
                     # An ack confirms delivery to the server's relay, not that
                     # the stroke is saved in the durable board document.

@@ -366,3 +366,21 @@ async def test_student_normalized_ink_fast_path_preserves_permissions(client):
     assert (await patch(3,{"items":{"remove":["a"]}})).status_code == 200
     result = await client.get(root+"/document", headers=owner)
     assert result.json()["document"]["items"] == [quiz]
+
+
+def test_sync_trace_schema_metadata_only():
+    from board_sync_journal import SyncJournalEvent
+    from pydantic import ValidationError
+    trace={"trace_id":"a"*32+":1","action_at_ms":1800000000000,"sent_at_ms":1800000000020,
+           "sender_clock":"server","sender_uncertainty_ms":12,"kind":"ink_motion","phase":"received",
+           "sender_id":str(TEACHER),"server_received_at_ms":1800000000050,
+           "server_relay_at_ms":1800000000054,"received_at_ms":1800000000090,"receiver_clock":"server",
+           "receiver_uncertainty_ms":15}
+    row=SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[trace]})
+    assert row.traces[0].trace_id==trace["trace_id"]
+    revision={"kind":"document_revision","trace_id":"revision:42","version":42,"phase":"applied","time_ms":1800000000090,"clock":"server","uncertainty_ms":15}
+    assert SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[revision]}).traces[0].version==42
+    with pytest.raises(ValidationError):
+        SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[{**trace,"text":"private"}]})
+    with pytest.raises(ValidationError):
+        SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[trace]*33})

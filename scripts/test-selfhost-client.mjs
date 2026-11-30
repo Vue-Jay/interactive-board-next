@@ -1215,3 +1215,35 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  const block=boardModelSource.slice(boardModelSource.indexOf("const persistedGraphKeys"),boardModelSource.indexOf("function persistedGraphData"));
  assert.match(block,/"subjectBoardStandalone"/,"Standalone subject object must survive parsing and remote reload");
 }
+
+// UTC traces are opt-in, correlate sender and receiver, and never contain geometry.
+{
+ const env=await loadSelfhost(true);
+ const api=env.api;
+ await api.selfhostLogin("teacher@example.test","test-password");
+ const board="trace-board";
+ const finish=api.selfhostStartBoardJournal(board,"owner");
+ const channel=api.selfhostSubscribeBoard(board,()=>{},()=>{},()=>{});
+ await new Promise(resolve=>setTimeout(resolve,0));
+ const ws=env.sockets[0];ws.open();ws.emit({type:"ready",version:1,sync_trace:true});
+ const ping=ws.sent.at(-1);assert.equal(ping.type,"ping");
+ ws.emit({type:"pong",version:1,server_time_ms:Date.now()});
+ assert.ok(channel.sendEvent({type:"object_transform",client_id:"client",seq:1,finished:false,items:[{id:"private-geometry",x:42}]}));
+ const frame=ws.sent.at(-1);
+ assert.ok(frame.sync_trace.trace_id);
+ assert.equal(frame.sync_trace.sender_clock,"server");
+ for(let seq=2;seq<=100;seq++)assert.ok(channel.sendEvent({type:"object_transform",client_id:"client",seq,finished:false,items:[{id:"private-geometry",x:42}]}));
+ assert.ok(ws.sent.filter(r=>r.type==="object_transform"&&r.sync_trace).length<=2,"Busy pointer packets remain deliverable but tracing is bounded");
+ api.selfhostJournalRevisionReceived(board,{version:2,updated_by:"00000000-0000-4000-8000-000000000001",updated_at:new Date().toISOString()});
+ api.selfhostJournalRevisionApplied(board,{version:2,updated_by:"00000000-0000-4000-8000-000000000001"});
+ ws.emit({...frame,user_id:"00000000-0000-4000-8000-000000000001",name:"Peer",role:"editor",server_received_at_ms:Date.now(),server_relay_at_ms:Date.now()});
+ finish();await api.selfhostExportBoardSync(board);
+ const batches=env.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").flatMap(r=>r.body.events).filter(r=>r.event==="action_trace_batch");
+ const traces=batches.flatMap(r=>r.traces);
+ assert.ok(traces.some(r=>r.phase==="sent"&&r.trace_id===frame.sync_trace.trace_id));
+ assert.ok(traces.some(r=>r.phase==="received"&&r.trace_id===frame.sync_trace.trace_id));
+ assert.ok(traces.some(r=>r.kind==="document_revision"&&r.phase==="received"&&r.version===2));
+ assert.ok(traces.some(r=>r.kind==="document_revision"&&r.phase==="applied"&&r.version===2));
+ assert.ok(!JSON.stringify(traces).includes("private-geometry"));
+ channel();await Promise.resolve();
+}
