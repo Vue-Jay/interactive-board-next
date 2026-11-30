@@ -806,7 +806,139 @@
         "status": "candidate-needs-review"
       },
       "workflowRun": 46443939409
+    },
+    {
+      "id": "6b2f892fbe6ea06736e9",
+      "disposition": "confirmed-post-war-overlap",
+      "from": 1857,
+      "to": 1859,
+      "note": "Sevastopol has simultaneous Russian and French polity coverage in 1857–1859, after the 1856 peace treaty returned occupied Russian territory. Treaty Article 4; actual troop evacuation completed in 1856; do not extend wartime occupation into 1857.",
+      "sources": [
+        "https://mjp.univ-perp.fr/traites/1856paris.htm",
+        "https://hansard.parliament.uk/Lords/1856-05-05/debates/fc43e844-1957-489a-9547-df6d7f25a23d/TheTreatyOfPeace"
+      ],
+      "observed": {
+        "from": 1857,
+        "to": 1859,
+        "owners": [
+          "Russian Empire",
+          "Second French Empire"
+        ]
+      },
+      "workflowRun": 46445612992
+    },
+    {
+      "id": "102611369246ec639b0f",
+      "disposition": "occupation-layer-review",
+      "from": 1942,
+      "to": 1942,
+      "note": "1942 overlapping USSR and German coverage may represent actual occupation versus legal sovereignty. Sevastopol fell in July 1942; year convention needs clarification. Not automatically an erroneous USSR boundary.",
+      "sources": [
+        "https://www.prlib.ru/section/1152917"
+      ],
+      "observed": {
+        "from": 1942,
+        "to": 1942,
+        "owners": [
+          "Nazi Germany",
+          "Union of Soviet Socialist Republics"
+        ]
+      },
+      "workflowRun": 46445612992
+    },
+    {
+      "id": "a5d60cb88ff6ac9ce5a3",
+      "disposition": "coastal-point-review",
+      "from": 1814,
+      "to": 1914,
+      "note": "Derbent city point uncovered 1814–1914; UNESCO locates its historic defensive complex on narrow coastal plain and confirms incorporation into Russia in 19th century. Check independently documented inland citadel point before inferring missing territory.",
+      "sources": [
+        "https://whc.unesco.org/en/list/1070/",
+        "https://www.iranicaonline.org/articles/golestan-treaty/"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "derbent",
+          "from": 1814,
+          "to": 1916,
+          "pattern": "russia|russian",
+          "source": "https://www.iranicaonline.org/articles/golestan-treaty/",
+          "note": "Post-Golestan treaty; city anchor; not exact historical frontier."
+        },
+        "observed": []
+      },
+      "workflowRun": 46445612992
+    },
+    {
+      "id": "a25ba5413b2f3e3844bb",
+      "disposition": "coastal-point-review",
+      "from": 1868,
+      "to": 2024,
+      "note": "Kodiak point uncovered 1868–2024. Historical Russian-American Company Magazin survives and passed to Alaska Commercial Company; compare nearby verified settlement points, not proof entire island omitted.",
+      "sources": [
+        "https://www.nps.gov/places/russian-american-magazin.htm",
+        "https://www.loc.gov/pictures/item/ak0005/"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "kodiak",
+          "from": 1868,
+          "to": 2024,
+          "pattern": "united states|alaska",
+          "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+          "note": "US administration after 1867 transfer."
+        },
+        "observed": []
+      },
+      "workflowRun": 46445612992
+    },
+    {
+      "id": "2105b5a9d9a71963f7aa",
+      "disposition": "coastal-point-review",
+      "from": 1828,
+      "to": 1866,
+      "note": "Kodiak point uncovered 1828–1866 despite Russian settlement from 1792. Investigate coastal generalization vs missing island geometry; no inference on all indigenous lands.",
+      "sources": [
+        "https://www.nps.gov/places/three-saints-bay-site.htm",
+        "https://www.nps.gov/subjects/nhlalaska/russian-alaska.htm"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "kodiak",
+          "from": 1805,
+          "to": 1866,
+          "pattern": "russia|russian",
+          "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+          "note": "Russian-American Company settlement/control point, not indigenous territorial extent."
+        },
+        "observed": []
+      },
+      "workflowRun": 46445612992
+    },
+    {
+      "id": "eb7c3b8874899c8d1c09",
+      "disposition": "linked-coastal-point-review",
+      "from": 1866,
+      "to": 1868,
+      "note": "Same Kodiak coverage issue as a25ba5413b2f3e3844bb and 2105b5a9d9a71963f7aa; preserve before/after observation, not independent defect.",
+      "sources": [
+        "https://www.nps.gov/places/russian-american-magazin.htm",
+        "https://history.state.gov/milestones/1866-1898/alaska-purchase"
+      ],
+      "observed": {
+        "id": "kodiak-1867",
+        "anchor": "kodiak",
+        "before": 1866,
+        "after": 1868,
+        "beforePattern": "russia|russian",
+        "afterPattern": "united states|alaska",
+        "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+        "beforeOwners": [],
+        "afterOwners": [],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46445612992
     }
   ],
-  "latestTestedCommit": "897d6a181da13cb44f53f41c10afb54e515592d0"
+  "latestTestedCommit": "116ade60e8ee09d78d289ef54ffce85a38ce5a10"
 }

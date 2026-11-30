@@ -203,6 +203,15 @@ for row in ledger['findings']:
     if row['kind'] in ('expected-owner-missing','transition-mismatch','multiple-political-owners'):
         print('RUSSIA_OWNER_FINDING '+json.dumps(row,ensure_ascii=False))
 print('RUSSIA_ARCHIVE_SCOPE '+json.dumps({'snapshots':len(archive_region_indices),'archiveFeaturesInRegions':sum(map(len,archive_region_indices.values()))},ensure_ascii=False))
+overlap_groups = defaultdict(list)
+for row in ledger['findings']:
+    if row['kind'] != 'multiple-political-owners': continue
+    observation = row['observations'][-1]
+    key = tuple(sorted(observation.get('owners',[])))
+    overlap_groups[key].append({'id':row['id'],'anchor':row['key'],'from':row['from'],'to':row['to']})
+overlap_report=[{'owners':list(k),'observations':v,'count':len(v)} for k,v in sorted(overlap_groups.items(),key=lambda item:(-len(item[1]),item[0]))]
+out.with_name('russia-overlap-groups.json').write_text(json.dumps({'notice':'Grouping only; shared titles do not prove a single cause. All observations retained.','groups':overlap_report},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+print('RUSSIA_OVERLAP_GROUPS '+json.dumps([{'owners':r['owners'],'count':r['count']} for r in overlap_report],ensure_ascii=False))
 print('RUSSIA_DISCOVERY_SUMMARY '+json.dumps({'counts':ledger['counts'],'byKind':ledger['byKind'],'completionGates':ledger['completionGates']},ensure_ascii=False))
 print('RUSSIA_FINLAND_TRACE '+json.dumps({str(y):{a:sorted(annual[y][a]) for a in ['helsinki','tampere','jyvaskyla','kuopio','viipuri','sortavala','petsamo','hamina','helsinki-un']} for y in [1809,1815,1914,1916,1917,1918,1920,1938,1939,1940,1944,1945,1947]},ensure_ascii=False))
 report = {'notice': scope['notice'], 'years': len(years), 'from': manifest['from'], 'to': manifest['to'], 'anchors': len(anchors), 'regionalRecordCount': len(regional_records), 'yearAnchorChecks': len(years)*len(anchors), 'transitionChecks': checks, 'namedUnionComparisons': archive, 'browserSourceIndices': sorted(browser), 'traces': traces, 'regionalRecords': regional_records, 'unverifiedYears': [2025,2026]}
