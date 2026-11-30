@@ -57,9 +57,9 @@ jobs:
           grep -Eo 'world_[a-z0-9]+\.geojson' src/lektrusAtlasModel.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$HIST/geojson/%" -o "$OUT/%"
           grep -Eo 'ne_[A-Za-z0-9_]+\.geojson' src/lektrusAtlasData.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$NATURAL/%" -o "$OUT/%"
           test -s "$OUT/ne_10m_admin_0_countries.geojson"
-          curl -fsSL --retry 3 --max-time 180 "$NATURAL/ne_10m_admin_1_states_provinces.geojson" -o "$OUT/uae-admin1.geojson"
-          node scripts/extract-lektrus-uae-rak-mask.mjs "$OUT/uae-admin1.geojson" docs/historical-atlas-uae-rak-mask.json
-          cat docs/historical-atlas-uae-rak-mask.json
+          # The mask was extracted from the pinned Natural Earth ADM1 archive in
+          # run 46416032565. The generator verifies the committed geometry SHA-256.
+          test -s docs/historical-atlas-uae-rak-mask.json
       - name: Verify mixed regional reconstructions and exact queue reduction
         run: |
           set -euo pipefail

@@ -947,8 +947,11 @@ if(outDir&&sourceFile){
         if(year===1971){
           const a=uae[0],b=rak[0];
           assert.ok(capitalInsideCountry([54.55,24.37],a.geometry));
-          assert.ok(capitalInsideCountry([55.95,25.78],b.geometry));
-          assert.ok(!capitalInsideCountry([55.95,25.78],a.geometry));
+          // UNESCO tentative list coordinates: N25 53 1 E56 03 23.
+          const dhayah=[56+3/60+23/3600,25+53/60+1/3600];
+          assert.ok(capitalInsideCountry(dhayah,b.geometry));
+          assert.ok(!capitalInsideCountry(dhayah,a.geometry));
+          assert.ok(b.record.review.sources.includes('https://whc.unesco.org/en/tentativelists/6463/'));
           assert.equal(a.record.datedGeography.outlineGeometryId,b.record.datedGeography.outlineGeometryId);
           assert.ok(a.record.review.reasonRu.includes('10 февраля 1972'));
           assert.ok(b.record.review.reasonRu.includes('не входила'));
