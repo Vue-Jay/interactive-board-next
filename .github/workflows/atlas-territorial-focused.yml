@@ -14,6 +14,7 @@ on:
       - 'scripts/test-lektrus-historical-timeline.mjs'
       - 'scripts/test-lektrus-annual-atlas-browser.mjs'
       - 'scripts/audit-lektrus-russia-history.py'
+      - 'scripts/audit-russia-visible-labels.mjs'
       - 'scripts/build-russia-discovery-index.py'
       - 'docs/historical-atlas-russia-discovery-seed.json'
       - 'docs/historical-atlas-russia-scope.json'
@@ -79,14 +80,15 @@ jobs:
       - name: Russia history audit and territorial transition diagnostics
         run: |
           set -euo pipefail
-          python scripts/audit-lektrus-russia-history.py /tmp/lektrus-candidate /tmp/lektrus-candidate/unique-geometry-audit.json /tmp/lektrus-candidate/russia-history-audit.json
+          python scripts/audit-lektrus-russia-history.py /tmp/lektrus-candidate /tmp/lektrus-candidate/unique-geometry-audit.json /tmp/lektrus-candidate/russia-history-audit.json /tmp/lektrus-atlas-data
+          node scripts/audit-russia-visible-labels.mjs /tmp/lektrus-candidate/russia-discovery-ledger.json /tmp/lektrus-candidate/russia-metadata-classification.json
           node scripts/test-lektrus-historical-references.mjs
       - name: Verify affected years and physical interactions in Chromium
         env:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '1993,1992,1991,1990,1947,1945,1944,1940,1939,1938,1920,1918,1917,1916,1815'
+          LEKTRUS_ATLAS_YEARS: '2024,1991,1946,1938,1922,1918,1917,1916,1906,1904,1876,1874,1815,1600,1530,1500,1492,1400,1300,1100,1000'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost
@@ -117,6 +119,7 @@ jobs:
             /tmp/lektrus-candidate/unique-geometry-audit.json
             /tmp/lektrus-candidate/russia-history-audit.json
             /tmp/lektrus-candidate/russia-discovery-ledger.json
+            /tmp/lektrus-candidate/russia-metadata-classification.json
             /tmp/lektrus-browser-audit/*.jsonl
             /tmp/lektrus-browser-audit/*.ndjson
             /tmp/lektrus-vite.log

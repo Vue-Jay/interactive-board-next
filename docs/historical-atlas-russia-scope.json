@@ -469,25 +469,38 @@
       "lon": 27.2,
       "lat": 60.57,
       "region": "Finland / Karelian frontier"
+    },
+    {
+      "id": "helsinki-un",
+      "lon": 24.9177837161,
+      "lat": 60.2000007781,
+      "region": "Finland",
+      "source": "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
     }
   ],
   "archiveNamesPattern": "russia|russian|soviet|ussr|muscov|rus\\b|novgorod|pskov|vladimir|suzdal|ryazan|tver|kazan|astrakhan|crimea|horde|finland|poland|lithuania|estonia|latvia|ukraine|belarus|georgia|armenia|azerbaijan|kazakh|uzbek|turkmen|tajik|kyrgyz|khiva|bukhara|kokand|siber|alaska|tuva|sakhalin|kuril|manchuria|caucas|moldov|bessarab|tianjin|port arthur|karafuto|livonia|chagatai|prussia",
   "browserYears": [
-    1993,
-    1992,
+    2024,
     1991,
-    1990,
-    1947,
-    1945,
-    1944,
-    1940,
-    1939,
+    1946,
     1938,
-    1920,
+    1922,
     1918,
     1917,
     1916,
-    1815
+    1906,
+    1904,
+    1876,
+    1874,
+    1815,
+    1600,
+    1530,
+    1500,
+    1492,
+    1400,
+    1300,
+    1100,
+    1000
   ],
   "transitionChecks": [
     {
@@ -768,9 +781,27 @@
       "beforePattern": "russia|russian|japan|sakhalin",
       "afterPattern": "russia|russian",
       "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263"
+    },
+    {
+      "id": "helsinki-un-independence",
+      "anchor": "helsinki-un",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+    },
+    {
+      "id": "koenigsberg-1945",
+      "anchor": "kaliningrad",
+      "before": 1938,
+      "after": 1946,
+      "beforePattern": "german|prussia",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430"
     }
   ],
-  "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Finland|Republic of Finland|Grand Duchy of Finland)$",
+  "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Russian Republic|Russian Soviet Federative Socialist Republic|Finland|Republic of Finland|Grand Duchy of Finland|Empire of Japan|Japan|Crimean Khanate|Astrakhan Khanate|Nogai Horde|Ryazan|Principality of Ryazan|Blue Horde|Chagatai Khanate|Kingdom of Georgia|Georgia)$",
   "auditMode": "discovery-only",
   "scopeBoxes": [
     {
@@ -1124,6 +1155,43 @@
       "pattern": "japan",
       "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
       "note": "Japanese administration prior to Soviet occupation in 1945; later legal status not inferred."
+    },
+    {
+      "anchor": "helsinki-un",
+      "from": 1809,
+      "to": 1916,
+      "pattern": "russia|russian|finland",
+      "source": "https://infofinland.fi/en/information-about-finland/finnish-history"
+    },
+    {
+      "anchor": "helsinki-un",
+      "from": 1918,
+      "to": 2024,
+      "pattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "anchor": "south-sakhalin",
+      "from": 1876,
+      "to": 1904,
+      "pattern": "russia|russian",
+      "source": "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html",
+      "secondarySource": "https://history.state.gov/historicaldocuments/frus1905/d915"
+    },
+    {
+      "anchor": "kaliningrad",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|russia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430",
+      "note": "Postwar Soviet administration, not exact treaty survey."
+    },
+    {
+      "anchor": "kaliningrad",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "russia|russian",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation"
     }
   ]
 }
