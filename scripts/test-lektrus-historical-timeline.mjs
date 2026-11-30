@@ -944,9 +944,9 @@ if(outDir&&sourceFile){
         for(const name of ['Gwynedd','Powys']){
           const component=state.records.filter(r=>r.role!=='polity').flatMap(r=>r.components).find(n=>n===name||n==='Kingdom of '+name);
           assert.ok(component);
-          const region=state.drawable.filter(({record})=>record.name===component);
+          const region=state.overlays.filter(({record})=>record.name===component);
           assert.equal(region.length,1,'Welsh regional coverage '+name+'/'+year);
-          const {record,geometry}=region[0];assert.equal(record.datedGeography.referenceYear,1099);
+          const {record,geometry}=region[0];assert.equal(record.datedGeography.referenceYear,1099);assert.equal(record.role,'relation');assert.equal(record.datedGeography.kind,'regional-reference');assert.equal(record.geometryId,record.datedGeography.outlineGeometryId);assert.ok(!state.drawable.some(({record})=>record.name===component));
           assert.match(record.review.reasonRu,/не утверждение о полном контроле/);
           assert.ok(record.memberOf.length&&record.memberOf.every(n=>state.records.some(r=>r.role!=='polity'&&r.name===n&&r.components.includes(component))));
           assert.ok(geometry.coordinates.length);
@@ -1789,7 +1789,7 @@ if(outDir&&sourceFile){
   assert.deepEqual(rows.filter(r=>r.membershipWarnings?.length).map(r=>[r.year,...r.membershipWarnings.map(w=>w.name)]),[[1971,'United Arab Emirates']]);
   assert.equal(historicalGapLocators['United Arab Emirates'].iso,'ARE');
   assert.match(historicalGapLocators['United Arab Emirates'].historicalNote,/10 февраля 1972/);
-  assert.equal(datedRecordYears,72);assert.equal(checkedSupplementYears,140);
+  assert.equal(datedRecordYears,72);assert.equal(checkedSupplementYears,130);
   console.log(`Reviewed batch: ${batchReady} original corrections; ${batchResolved} newly resolved attributions; ${batchPending} open; ${extended} adjacent cases; ${restoredRecordYears} restored territory-years`);
   assert.equal(seen.size,manifest.counts.revisions);
   assert.equal(allGeometries.size,manifest.counts.uniqueGeometries);
