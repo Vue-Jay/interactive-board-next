@@ -759,6 +759,15 @@
       "beforePattern": "^Ukraine$",
       "afterPattern": "^Ukraine$",
       "source": "https://mandates.un.org/mandate/A/RES/ES-11/4"
+    },
+    {
+      "id": "sakhalin-1875",
+      "anchor": "south-sakhalin",
+      "before": 1874,
+      "after": 1876,
+      "beforePattern": "russia|russian|japan|sakhalin",
+      "afterPattern": "russia|russian",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263"
     }
   ],
   "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Finland|Republic of Finland|Grand Duchy of Finland)$",
@@ -1077,6 +1086,44 @@
       "pattern": "^Ukraine$",
       "source": "https://digitallibrary.un.org/record/767883",
       "note": "Internationally recognised sovereign boundaries, not military control"
+    },
+    {
+      "anchor": "north-sakhalin",
+      "from": 1876,
+      "to": 1916,
+      "pattern": "russia|russian",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263"
+    },
+    {
+      "anchor": "north-sakhalin",
+      "from": 1926,
+      "to": 1990,
+      "pattern": "soviet|ussr|russia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263"
+    },
+    {
+      "anchor": "iturup",
+      "from": 1876,
+      "to": 1944,
+      "pattern": "japan",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+      "note": "Japanese administration prior to Soviet occupation in 1945; later legal status not inferred."
+    },
+    {
+      "anchor": "kunashir",
+      "from": 1876,
+      "to": 1944,
+      "pattern": "japan",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+      "note": "Japanese administration prior to Soviet occupation in 1945; later legal status not inferred."
+    },
+    {
+      "anchor": "shikotan",
+      "from": 1876,
+      "to": 1944,
+      "pattern": "japan",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+      "note": "Japanese administration prior to Soviet occupation in 1945; later legal status not inferred."
     }
   ]
 }

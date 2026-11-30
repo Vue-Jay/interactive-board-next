@@ -85,7 +85,10 @@ assert browser, 'No Russian/Soviet browser source identities found'
 findings = {}
 def add(kind, key, start, end, evidence):
     ident = hashlib.sha256(json.dumps([kind,key,start,end],sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:20]
-    findings[ident] = {'id':ident,'kind':kind,'key':key,'from':start,'to':end,'status':'open-candidate','evidence':evidence}
+    if ident in findings:
+        findings[ident]['observations'].append(evidence)
+    else:
+        findings[ident] = {'id':ident,'kind':kind,'key':key,'from':start,'to':end,'status':'open-candidate','observations':[evidence]}
 def spans_for(predicate, start, end):
     spans = []
     for y in range(start,end+1):
@@ -97,6 +100,11 @@ def spans_for(predicate, start, end):
         else:
             spans.append([y,y,value])
     return spans
+# Preserve earlier observed candidates even when the new comparison does not reproduce them.
+seed_file = pathlib.Path(__file__).resolve().parents[1] / 'docs/historical-atlas-russia-discovery-seed.json'
+seed = json.loads(seed_file.read_text(encoding='utf-8'))
+for row in seed['findings']:
+    add(row['kind'],row['key'],row['from'],row['to'],{'earlierObservation':row['evidence'],'workflowRun':seed['workflowRun']})
 for rule in checks:
     if rule['status'] != 'anchor-match-not-boundary-proof':
         add('transition-mismatch',rule['id'],rule['before'],rule['after'],rule)

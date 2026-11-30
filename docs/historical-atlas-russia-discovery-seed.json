@@ -1,0 +1,237 @@
+{
+  "mode": "discovery-only",
+  "testedCommit": "1b035c4216c0c9c7b2104b7c16be0e2c0c65ae38",
+  "workflowRun": 46418843899,
+  "notice": "Observed diagnostic discrepancies, not necessarily confirmed historical boundary errors. Preserve across reruns.",
+  "findings": [
+    {
+      "kind": "transition-mismatch",
+      "key": "finland-independence",
+      "from": 1916,
+      "to": 1918,
+      "evidence": {
+        "id": "finland-independence",
+        "anchor": "helsinki",
+        "before": 1916,
+        "after": 1918,
+        "beforePattern": "russia|russian|finland",
+        "afterPattern": "finland",
+        "source": "https://history.state.gov/countries/finland",
+        "beforeOwners": [],
+        "afterOwners": [],
+        "status": "candidate-needs-review"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Russian Empire",
+      "from": 1815,
+      "to": 1815,
+      "evidence": {
+        "year": 1815,
+        "archiveName": "Russian Empire",
+        "iou": 0.80738,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 2,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Crimean Khanate",
+      "from": 1600,
+      "to": 1600,
+      "evidence": {
+        "year": 1600,
+        "archiveName": "Crimean Khanate",
+        "iou": 0.31932,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Astrakhan Khanate",
+      "from": 1530,
+      "to": 1530,
+      "evidence": {
+        "year": 1530,
+        "archiveName": "Astrakhan Khanate",
+        "iou": 0.028569,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Crimean Khanate",
+      "from": 1530,
+      "to": 1530,
+      "evidence": {
+        "year": 1530,
+        "archiveName": "Crimean Khanate",
+        "iou": 0.561566,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Nogai Horde",
+      "from": 1530,
+      "to": 1530,
+      "evidence": {
+        "year": 1530,
+        "archiveName": "Nogai Horde",
+        "iou": 0.24395,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Crimean Khanate",
+      "from": 1500,
+      "to": 1500,
+      "evidence": {
+        "year": 1500,
+        "archiveName": "Crimean Khanate",
+        "iou": 0.338688,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Ryazan",
+      "from": 1500,
+      "to": 1500,
+      "evidence": {
+        "year": 1500,
+        "archiveName": "Ryazan",
+        "iou": 0.343694,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Crimean Khanate",
+      "from": 1492,
+      "to": 1492,
+      "evidence": {
+        "year": 1492,
+        "archiveName": "Crimean Khanate",
+        "iou": 0.338294,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Ryazan",
+      "from": 1492,
+      "to": 1492,
+      "evidence": {
+        "year": 1492,
+        "archiveName": "Ryazan",
+        "iou": 0.111017,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Blue Horde",
+      "from": 1400,
+      "to": 1400,
+      "evidence": {
+        "year": 1400,
+        "archiveName": "Blue Horde",
+        "iou": 0.503107,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Chagatai Khanate",
+      "from": 1400,
+      "to": 1400,
+      "evidence": {
+        "year": 1400,
+        "archiveName": "Chagatai Khanate",
+        "iou": 0.534464,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Chagatai Khanate",
+      "from": 1300,
+      "to": 1300,
+      "evidence": {
+        "year": 1300,
+        "archiveName": "Chagatai Khanate",
+        "iou": 0.685727,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Kingdom of Georgia",
+      "from": 1100,
+      "to": 1100,
+      "evidence": {
+        "year": 1100,
+        "archiveName": "Kingdom of Georgia",
+        "iou": 0.675185,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "archive-union-disagreement",
+      "key": "Georgia",
+      "from": 1000,
+      "to": 1000,
+      "evidence": {
+        "year": 1000,
+        "archiveName": "Georgia",
+        "iou": 0,
+        "status": "named-union-disagreement",
+        "archivePolygonCount": 1,
+        "atlasPolygonCount": 1
+      },
+      "status": "open-candidate"
+    }
+  ]
+}

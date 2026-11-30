@@ -14,6 +14,8 @@ on:
       - 'scripts/test-lektrus-historical-timeline.mjs'
       - 'scripts/test-lektrus-annual-atlas-browser.mjs'
       - 'scripts/audit-lektrus-russia-history.py'
+      - 'scripts/build-russia-discovery-index.py'
+      - 'docs/historical-atlas-russia-discovery-seed.json'
       - 'docs/historical-atlas-russia-scope.json'
       - 'src/lektrusHistoricalReferences.ts'
       - 'src/lektrusHistoryEncyclopedia.ts'
@@ -72,6 +74,7 @@ jobs:
           OUT=/tmp/lektrus-atlas-data
           python -m py_compile scripts/audit-lektrus-russia-history.py
           node --max-old-space-size=4096 scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-candidate
+          python scripts/build-russia-discovery-index.py /tmp/lektrus-candidate
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
       - name: Russia history audit and territorial transition diagnostics
         run: |
@@ -108,6 +111,7 @@ jobs:
             docs/historical-atlas-uae-rak-mask.json
             /tmp/lektrus-queue-comparison.txt
             /tmp/lektrus-candidate/manifest.json
+            /tmp/lektrus-candidate/change-review-registry.json
             /tmp/lektrus-candidate/logs/*.log
             /tmp/lektrus-candidate/technical-annual-audit.json
             /tmp/lektrus-candidate/unique-geometry-audit.json
