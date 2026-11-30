@@ -2984,10 +2984,22 @@ export function normalizeHistoricalSource(source) {
      {index:11576,from:1853,name:'New Caledonia',nameRu:'Новая Каледония (французское владение)',iso:'NCL',parts:[1],owners:[],colonial:true,sources:['https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000555817','https://mjp.univ-perp.fr/constit/nc1853.htm','https://www.unc.nc/wp-content/uploads/2021/11/Understanding-New-Caledonia-Web.pdf'],note:'24 сентября 1853 г. Франция объявила о присоединении Гранд-Тер. Показан юридический территориальный акт, не фактический охват управления над канакскими общинами. Луайоте не включены.'},
      {index:12107,from:1893,name:'Kerguelen (French possession)',nameRu:'Кергелен (французское владение)',iso:'ATF',parts:[0],owners:[],colonial:true,restoredSuccessor:true,sources:['https://taaf.fr/actualite/2-janvier-1893-une-date-historique-pour-kerguelen/','https://taaf.fr/collectivites/presentation-des-territoires/les-iles-australes/'],note:'2 января 1893 г. Франция официально подтвердила суверенитет над архипелагом. Использован только островной компонент карты 1895 г., а не весь исходный агрегат Индокитая.'}
     ];
-    for(const d of [...independenceTransitions,...restitutions,...colonialGaps]){
+    // The Welsh revolt did not establish today's boundaries or uninterrupted
+    // control by either prince. Use the first subsequent dated source only
+    // for the geographic footprint not already attributed in the same year.
+    const welshSources=['https://www.biography.wales/article/s-GRUF-APC-1055.html','https://research.bangor.ac.uk/files/22766847/IColcough_SJ.pdf','https://hwb.gov.wales/api/storage/77092d0f-7761-45b8-8fe4-ea077dfe57ea/Teyrnas%20Gwynedd.pdf','https://www.academia.edu/37905831/Anglo_Norman_Studies_XXX_The_Resurgence_of_Powys_in_the_Late_Eleventh_and_Early_Twelfth_Centuries'];
+    const welshGaps=['Gwynedd','Powys'].map((name,i)=>{
+      const groups=records.filter(r=>r.role!=='polity'&&r.from<=1094&&r.to>=1094&&r.components.some(n=>n===name||n==='Kingdom of '+name));
+      assert.equal(groups.length,1,'Expected one source Welsh composite '+name);
+      const component=groups[0].components.find(n=>n===name||n==='Kingdom of '+name);
+      const candidates=source.features.map((f,index)=>({f,index})).filter(({f})=>f.properties.Type==='POLITY'&&f.properties.Name.trim()===component&&f.properties.FromYear===1099);
+      assert.equal(candidates.length,1,'Expected first subsequent dated Welsh polygon '+component);
+      return {index:candidates[0].index,from:1094,name:component,nameRu:i?'Поуис (область валлийского сопротивления)':'Гвинед (область валлийского сопротивления)',iso:'GBR',owners:[],welsh:true,sources:welshSources,note:'Восстание 1094 г., нормандское наступление 1098 г. и возвращение валлийских правителей в 1099 г. не устанавливают постоянную границу. Использован только непокрытый остаток близкого по времени контура 1099 г., не утверждение о полном контроле конкретного правителя.'};
+    });
+    for(const d of [...independenceTransitions,...restitutions,...colonialGaps,...welshGaps]){
       const f=source.features[d.index],p=f.properties,to=p.FromYear-1;
       assert.ok(to>=d.from&&to-d.from<5);
-      const raw=polygons(f.geometry),sources=d.restitution||d.colonial?d.sources:[un,decolonization,...(d.sources??[])];
+      const raw=polygons(f.geometry),sources=d.restitution||d.colonial||d.welsh?d.sources:[un,decolonization,...(d.sources??[])];
       for(let year=d.from;year<=to;year++){
         const selectedParts=year===d.from&&d.initialParts?d.initialParts:d.parts??raw.map((_,i)=>i);
         const outline={type:'MultiPolygon',coordinates:selectedParts.map(i=>raw[i])},outlineGeometryId=saveGeometry(outline);
@@ -3002,7 +3014,7 @@ export function normalizeHistoricalSource(source) {
             trimGeometryIds.push(r.geometryId);
           }
         }
-        assert.ok(area(candidate.coordinates)>area(outline.coordinates)*0.95,`Too much neighboring land in ${d.iso}/${year}`);
+        assert.ok(area(candidate.coordinates)>area(outline.coordinates)*(d.welsh?0:0.95),`Too much neighboring land in ${d.iso}/${year}/${d.name}`);
         const geometryId=saveGeometry(candidate);
         for(let i=0;i<records.length;i++){
           const r=records[i];
@@ -3019,7 +3031,7 @@ export function normalizeHistoricalSource(source) {
         }
         const successor=records.find(r=>r.sourceIndex===d.index&&r.from<=p.FromYear&&r.to>=p.FromYear&&Boolean(r.editorialRestoration)===Boolean(d.restoredSuccessor)&&(!d.restoredSuccessor||r.name===d.name)&&!r.datedGeography);
         assert.ok(successor);
-        records.push({id:identity(d.colonial?'dated-colonial-possession':d.restitution?'dated-colonial-restitution':'dated-independence',d.index,year),entityId:successor.entityId,geometryId,role:'polity',components:[],memberOf:[],...(d.colonial?{sourceMemberOf:String(p.MemberOf??'').split(';').map(s=>s.trim()).filter(Boolean)}:{}),sourceSeshatId:String(p.SeshatID??''),sourceWikipedia:String(p.Wikipedia??''),sourceName:p.Name.trim(),sourceWikidata:p.Wikidata??'',sourceIndex:d.index,sourceFrom:p.FromYear,sourceTo:p.ToYear,from:year,to:year,name:d.namesByYear?.[year]?.[0]??d.name,nameRu:d.namesByYear?.[year]?.[1]??d.nameRu,nameStatus:'reviewed',geometryStatus:'candidate',datedGeography:{referenceYear:p.FromYear,outlineGeometryId,trimGeometryIds,parts:selectedParts},review:{reason:`${d.colonial?'Documented colonial claim over the island, not exact effective territorial control':d.restitution?'Documented return of colonial settlements':'Documented independent state or provisional administrative zone in the transition year'}; generalized outline from first subsequent dated source, adjusted to avoid neighboring overlaps, not an exact contemporary boundary.`,reasonRu:`${d.colonial?'Документированное французское владение':d.restitution?'Возвращённые колониальные поселения':d.namesByYear||d.iso==='VNM'?'Административная зона':'Независимое государство'} в конце ${year} года. Контур основан на датированном источнике за ${p.FromYear} год и согласован с соседними полигонами; точная граница переходного года не подтверждена. ${d.note??''}`,sources}});
+        records.push({id:identity(d.colonial?'dated-colonial-possession':d.restitution?'dated-colonial-restitution':'dated-independence',d.index,year),entityId:successor.entityId,geometryId,role:'polity',components:[],memberOf:d.welsh?records.filter(r=>r.role!=='polity'&&r.from<=year&&r.to>=year&&r.components.includes(d.name)).map(r=>r.name):[],...(d.colonial?{sourceMemberOf:String(p.MemberOf??'').split(';').map(s=>s.trim()).filter(Boolean)}:{}),sourceSeshatId:String(p.SeshatID??''),sourceWikipedia:String(p.Wikipedia??''),sourceName:p.Name.trim(),sourceWikidata:p.Wikidata??'',sourceIndex:d.index,sourceFrom:p.FromYear,sourceTo:p.ToYear,from:year,to:year,name:d.namesByYear?.[year]?.[0]??d.name,nameRu:d.namesByYear?.[year]?.[1]??d.nameRu,nameStatus:'reviewed',geometryStatus:'candidate',datedGeography:{referenceYear:p.FromYear,outlineGeometryId,trimGeometryIds,parts:selectedParts},review:{reason:`${d.welsh?'Welsh resistance and regional political identity during a disputed period, not uniform territorial control':d.colonial?'Documented colonial claim over the island, not exact effective territorial control':d.restitution?'Documented return of colonial settlements':'Documented independent state or provisional administrative zone in the transition year'}; generalized outline from first subsequent dated source, adjusted to avoid neighboring overlaps, not an exact contemporary boundary.`,reasonRu:`${d.welsh?'Область валлийского сопротивления, а не граница единовременной власти':d.colonial?'Документированное французское владение':d.restitution?'Возвращённые колониальные поселения':d.namesByYear||d.iso==='VNM'?'Административная зона':'Независимое государство'} в конце ${year} года. Контур основан на датированном источнике за ${p.FromYear} год и согласован с соседними полигонами; точная граница переходного года не подтверждена. ${d.note??''}`,sources}});
         counts.reviewedNames++;
       }
     }
