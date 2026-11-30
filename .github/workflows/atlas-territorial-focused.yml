@@ -91,7 +91,7 @@ jobs:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '2024,2023,2022,2014,1992,1991,1990'
+          LEKTRUS_ATLAS_YEARS: '1993,1992,1991,1990,1947,1945,1944,1940,1939,1938,1920,1918,1917,1916,1815'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost

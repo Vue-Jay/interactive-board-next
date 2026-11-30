@@ -433,17 +433,61 @@
       "lon": 46.75,
       "lat": 39.82,
       "region": "Caucasus"
+    },
+    {
+      "id": "tampere",
+      "lon": 23.76,
+      "lat": 61.5,
+      "region": "Finland / Karelian frontier"
+    },
+    {
+      "id": "jyvaskyla",
+      "lon": 25.75,
+      "lat": 62.24,
+      "region": "Finland / Karelian frontier"
+    },
+    {
+      "id": "kuopio",
+      "lon": 27.68,
+      "lat": 62.89,
+      "region": "Finland / Karelian frontier"
+    },
+    {
+      "id": "petsamo",
+      "lon": 31.17,
+      "lat": 69.55,
+      "region": "Finland / Karelian frontier"
+    },
+    {
+      "id": "sortavala",
+      "lon": 30.69,
+      "lat": 61.7,
+      "region": "Finland / Karelian frontier"
+    },
+    {
+      "id": "hamina",
+      "lon": 27.2,
+      "lat": 60.57,
+      "region": "Finland / Karelian frontier"
     }
   ],
   "archiveNamesPattern": "russia|russian|soviet|ussr|muscov|rus\\b|novgorod|pskov|vladimir|suzdal|ryazan|tver|kazan|astrakhan|crimea|horde|finland|poland|lithuania|estonia|latvia|ukraine|belarus|georgia|armenia|azerbaijan|kazakh|uzbek|turkmen|tajik|kyrgyz|khiva|bukhara|kokand|siber|alaska|tuva|sakhalin|kuril|manchuria|caucas|moldov|bessarab|tianjin|port arthur|karafuto|livonia|chagatai|prussia",
   "browserYears": [
-    2024,
-    2023,
-    2022,
-    2014,
+    1993,
     1992,
     1991,
-    1990
+    1990,
+    1947,
+    1945,
+    1944,
+    1940,
+    1939,
+    1938,
+    1920,
+    1918,
+    1917,
+    1916,
+    1815
   ],
   "transitionChecks": [
     {
@@ -625,6 +669,97 @@
       "beforePattern": "ukraine",
       "afterPattern": "ukraine",
       "source": "https://mandates.un.org/mandate/A/RES/ES-11/4"
+    },
+    {
+      "id": "finland-independence-tampere",
+      "anchor": "tampere",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "id": "finland-independence-jyvaskyla",
+      "anchor": "jyvaskyla",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "id": "finland-independence-kuopio",
+      "anchor": "kuopio",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "id": "viipuri-1940",
+      "anchor": "viipuri",
+      "before": 1938,
+      "after": 1940,
+      "beforePattern": "finland",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "id": "sortavala-1940",
+      "anchor": "sortavala",
+      "before": 1938,
+      "after": 1940,
+      "beforePattern": "finland",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "id": "petsamo-1944",
+      "anchor": "petsamo",
+      "before": 1938,
+      "after": 1945,
+      "beforePattern": "finland",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "id": "ukraine-legal-donetsk",
+      "anchor": "donetsk",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "^Ukraine$",
+      "afterPattern": "^Ukraine$",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4"
+    },
+    {
+      "id": "ukraine-legal-luhansk",
+      "anchor": "luhansk",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "^Ukraine$",
+      "afterPattern": "^Ukraine$",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4"
+    },
+    {
+      "id": "ukraine-legal-zaporizhzhia",
+      "anchor": "zaporizhzhia",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "^Ukraine$",
+      "afterPattern": "^Ukraine$",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4"
+    },
+    {
+      "id": "ukraine-legal-kherson",
+      "anchor": "kherson",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "^Ukraine$",
+      "afterPattern": "^Ukraine$",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4"
     }
-  ]
+  ],
+  "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Finland|Republic of Finland|Grand Duchy of Finland)$"
 }

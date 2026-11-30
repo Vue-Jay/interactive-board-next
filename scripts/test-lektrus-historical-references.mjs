@@ -32,6 +32,11 @@ assert.equal(conflictLib.historicalConflictContext("Ukraine",2022).sources.lengt
 assert.equal(conflictLib.historicalConflictContext("USSR",1939),null);
 assert.ok(conflictLib.historicalConflictContext("USSR",1940));
 assert.equal(conflictLib.historicalConflictContext("USSR",1992),null);
+assert.match(conflictLib.historicalConflictContext("USSR",1991).title,/распад/);
+assert.match(conflictLib.historicalConflictContext("Finland",1918).description,/Тартуский/);
+assert.equal(findHistoricalReference("Finland",1916)?.id,"finland-grand-duchy");
+assert.equal(findHistoricalReference("Finland",1917)?.id,"finland-transition");
+assert.equal(findHistoricalReference("Finland",1918)?.id,"finland-independent");
 assert.equal(findHistoricalReference("Римская империя",1300),undefined);
 assert.equal(findHistoricalReference("неизвестная империя",1914),undefined);
 const atlas=fs.readFileSync(new URL("../src/LektrusMapAtlas.tsx",import.meta.url),"utf8");

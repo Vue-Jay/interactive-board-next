@@ -650,6 +650,10 @@ function editorialSegments(base,derived=[]){
  if(base.sourceName==='Denmark-Norway'&&base.sourceWikidata==='Q62651')cut(1814);
  if(base.role==='polity'&&base.sourceName==='Greenland')for(const y of [1721,1901,1917,1933])cut(y);
  if(base.role==='polity'&&base.sourceName==='Estonia')for(const y of [1920,1940])cut(y);
+ if(base.role==='polity'&&['Union of Soviet Socialist Republics','Soviet Union','USSR'].includes(base.sourceName))cut(1991);
+ if(base.role==='polity'&&base.sourceName==='Russian Empire')for(const y of [1809,1815,1917])cut(y);
+ if(base.role==='polity'&&['Finland','Republic of Finland','Grand Duchy of Finland'].includes(base.sourceName))
+  for(const y of [1809,1917,1918,1920,1921,1939,1940,1941,1944,1945,1947])cut(y);
  if(base.role==='polity'&&['Paraguay','Bolivia'].includes(base.sourceName))for(const y of [1879,1904,1938,1939])cut(y);
  if(base.role==='polity'&&base.sourceName==='Czechoslovakia')for(const y of [1938,1939])cut(y);
  if(base.role==='polity'&&base.sourceName==='New Hebrides')cut(1906);
@@ -698,6 +702,32 @@ function editorialSegments(base,derived=[]){
   // transferring sovereignty. The original Cliopatria footprint is retained
   // only as thematic evidence during a split-year transition; no replacement
   // borders are synthesized from it.
+  if(base.role==='polity'&&['Union of Soviet Socialist Republics','Soviet Union','USSR'].includes(base.sourceName)&&from===1991&&to===1991){
+   r={...r,nameRu:'СССР (переходный 1991 год)',nameStatus:'reviewed'};
+   note('The Soviet outline represents a state that existed during 1991, not the borders at the end of December. Russia continued UN membership on 24 December; the union dissolved in December. Successor borders are not inferred from this polygon.',
+    ['https://www.un.org/en/about-us/member-states/russian-federation','https://history.state.gov/milestones/1989-1992/collapse-soviet-union'],
+    'Контур СССР относится к периоду его существования в 1991 г., а не к концу декабря. 24 декабря Россия уведомила ООН о продолжении членства СССР; в декабре Союз прекратил существование. Границы независимых республик этим контуром не определяются.');
+  }
+  if(base.role==='polity'&&base.sourceName==='Russian Empire'&&from>=1809&&to<=1917){
+   note('Finland was an autonomous grand duchy within the empire from 1809 until independence in December 1917. A single imperial outline does not establish its internal boundaries.',
+    ['https://infofinland.fi/en/information-about-finland/finnish-history'],
+    'Финляндия с 1809 г. являлась автономным великим княжеством в составе империи до независимости в декабре 1917 г. Общая заливка империи не устанавливает внутренние границы княжества.');
+   if(from>=1815)note('The Congress of Vienna established the Kingdom of Poland in personal union with the Russian emperor. Its outline and the imperial frontier require separate dated cartographic evidence.',
+    ['https://www.loc.gov/item/2018688636/','https://imperiia.scalar.fas.harvard.edu/imperiia/geographical-atlas'],
+    'После Венского конгресса 1815 г. Царство Польское находилось под властью российского императора. Его внутренние границы и внешние границы империи требуют отдельной датированной картографии.');
+   if(from===1917&&to===1917){
+    r={...r,nameRu:'Российская империя (переходный 1917 год)',nameStatus:'reviewed'};
+    note('The monarchy ended in March 1917. The source outline is not a map of the Russian Republic or of the civil-war front.',
+     ['https://history.state.gov/countries/russia'],'В марте 1917 г. монархия прекратила существование; исходный контур не является картой Российской республики или фронтов Гражданской войны.');
+   }
+  }
+  if(base.role==='polity'&&['Finland','Republic of Finland','Grand Duchy of Finland'].includes(base.sourceName)&&from>=1809&&to<=1947){
+   const urls=['https://finland.fi/life-society/main-outlines-of-finnish-history/','https://um.fi/current-affairs/-/asset_publisher/gc654PySnjTX/content/suomi-vuonna-nolla'];
+   if(to<=1916)note('Autonomous Grand Duchy within the Russian Empire; not an independent state.',urls,'Автономное Великое княжество Финляндское в составе Российской империи, не независимое государство.');
+   if(from===1917)note('Independence declared 6 December 1917; recognised by the Bolshevik government on 31 December. The year is transitional.',urls,'Независимость провозглашена 6 декабря 1917 г.; признана Совнаркомом 31 декабря. Год переходный.');
+   if(from>=1918&&to<=1920)note('Independent Finland; the civil war of 1918 did not remove statehood. The Treaty of Tartu in October 1920 established the border.',urls,'Независимая Финляндия; Гражданская война 1918 г. не прекращала государственность. Тартуский договор октября 1920 г. установил границу.');
+   if(from>=1939&&to<=1947)note('The Winter War peace took effect in March 1940; the 1944 armistice and 1947 peace settled further territorial changes including Petsamo. Military lines and legal borders are distinct.',urls,'После Московского мира марта 1940 г. Финляндия уступила территории СССР; перемирие 1944 г. и мир 1947 г. закрепили дальнейшие изменения, включая Петсамо. Военный контроль и правовая граница различаются.');
+  }
   if(base.role==='polity'&&base.sourceName==='Montenegro'){
    const docs=['https://history.state.gov/historicaldocuments/frus1878/d523',
     'https://www.gov.me/en/digital-museum/13-july-symbol-of-montenegrin-statehood?year=1941',

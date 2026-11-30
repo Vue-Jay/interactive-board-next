@@ -1,0 +1,630 @@
+{
+  "testedCommit": "1b035c4216c0c9c7b2104b7c16be0e2c0c65ae38",
+  "workflowRun": 46418843899,
+  "conclusion": "success",
+  "years": 5424,
+  "anchors": 72,
+  "yearAnchorChecks": 390528,
+  "regionalRecords": 2439,
+  "transitionChecks": [
+    {
+      "id": "alaska-cession",
+      "anchor": "sitka",
+      "before": 1866,
+      "after": 1868,
+      "beforePattern": "russia|russian",
+      "afterPattern": "united states|alaska",
+      "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+      "beforeOwners": [
+        "Russian Empire"
+      ],
+      "afterOwners": [
+        "United States of America"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "finland-independence",
+      "anchor": "helsinki",
+      "before": 1916,
+      "after": 1918,
+      "beforePattern": "russia|russian|finland",
+      "afterPattern": "finland",
+      "source": "https://history.state.gov/countries/finland",
+      "beforeOwners": [],
+      "afterOwners": [],
+      "status": "candidate-needs-review"
+    },
+    {
+      "id": "sakhalin-portsmouth",
+      "anchor": "south-sakhalin",
+      "before": 1904,
+      "after": 1906,
+      "beforePattern": "russia|russian",
+      "afterPattern": "japan|karafuto",
+      "source": "https://history.state.gov/milestones/1899-1913/portsmouth-treaty",
+      "beforeOwners": [
+        "Russian Empire"
+      ],
+      "afterOwners": [
+        "Empire of Japan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "sakhalin-1945",
+      "anchor": "south-sakhalin",
+      "before": 1944,
+      "after": 1946,
+      "beforePattern": "japan|karafuto",
+      "afterPattern": "soviet|ussr|russia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d503",
+      "beforeOwners": [
+        "Empire of Japan"
+      ],
+      "afterOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-tallinn",
+      "anchor": "tallinn",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "estonia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Estonia"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-riga",
+      "anchor": "riga",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "latvia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Latvia"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-vilnius",
+      "anchor": "vilnius",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "lithuania",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Lithuania"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-kyiv",
+      "anchor": "kyiv",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "ukraine",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-minsk",
+      "anchor": "minsk",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "belarus|byelorussia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Belarus"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-chisinau",
+      "anchor": "chisinau",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "moldov",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Moldova"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-tbilisi",
+      "anchor": "tbilisi",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "georgia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Georgia"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-yerevan",
+      "anchor": "yerevan",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "armenia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Armenia"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-baku",
+      "anchor": "baku",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "azerbaijan",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Azerbaijan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-astana",
+      "anchor": "astana",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "kazakh",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Kazakhstan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-tashkent",
+      "anchor": "tashkent",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "uzbek",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Uzbekistan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-ashgabat",
+      "anchor": "ashgabat",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "turkmen",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Turkmenistan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-dushanbe",
+      "anchor": "dushanbe",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "tajik",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Republic of Tajikistan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "post-soviet-bishkek",
+      "anchor": "bishkek",
+      "before": 1989,
+      "after": 1993,
+      "beforePattern": "soviet|ussr|ssr|socialist republic",
+      "afterPattern": "kyrgyz",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership",
+      "beforeOwners": [
+        "Union of Soviet Socialist Republics"
+      ],
+      "afterOwners": [
+        "Kyrgyzstan"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "crimea-legal",
+      "anchor": "simferopol",
+      "before": 2013,
+      "after": 2015,
+      "beforePattern": "ukraine",
+      "afterPattern": "ukraine",
+      "source": "https://mandates.un.org/mandate/A/RES/68/262",
+      "beforeOwners": [
+        "Ukraine"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    },
+    {
+      "id": "crimea-2022-legal",
+      "anchor": "simferopol",
+      "before": 2021,
+      "after": 2023,
+      "beforePattern": "ukraine",
+      "afterPattern": "ukraine",
+      "source": "https://mandates.un.org/mandate/A/RES/ES-11/4",
+      "beforeOwners": [
+        "Ukraine"
+      ],
+      "afterOwners": [
+        "Ukraine"
+      ],
+      "status": "anchor-match-not-boundary-proof"
+    }
+  ],
+  "namedUnionComparisons": [
+    {
+      "year": 2010,
+      "archiveName": "Georgia",
+      "iou": 0.910851,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Kazakhstan",
+      "iou": 0.948062,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Kyrgyzstan",
+      "iou": 0.890143,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Turkmenistan",
+      "iou": 0.948211,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2010,
+      "archiveName": "Ukraine",
+      "iou": 0.96611,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Georgia",
+      "iou": 0.910851,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Kazakhstan",
+      "iou": 0.947923,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Kyrgyzstan",
+      "iou": 0.890143,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Turkmenistan",
+      "iou": 0.948211,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 2000,
+      "archiveName": "Ukraine",
+      "iou": 0.96611,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Georgia",
+      "iou": 0.910851,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Kazakhstan",
+      "iou": 0.947638,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Kyrgyzstan",
+      "iou": 0.890143,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Turkmenistan",
+      "iou": 0.948211,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1994,
+      "archiveName": "Ukraine",
+      "iou": 0.96611,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1920,
+      "archiveName": "Georgia",
+      "iou": 0.893012,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1914,
+      "archiveName": "Russian Empire",
+      "iou": 0.941029,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1900,
+      "archiveName": "Russian Empire",
+      "iou": 0.915418,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1880,
+      "archiveName": "Russian Empire",
+      "iou": 0.939743,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1878,
+      "archiveName": "Russian Empire",
+      "iou": 0.936628,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1815,
+      "archiveName": "Russian Empire",
+      "iou": 0.80738,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1800,
+      "archiveName": "Russian Empire",
+      "iou": 0.937142,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1783,
+      "archiveName": "Russian Empire",
+      "iou": 0.92756,
+      "status": "named-union-high-overlap",
+      "archivePolygonCount": 2,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1600,
+      "archiveName": "Crimean Khanate",
+      "iou": 0.31932,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Astrakhan Khanate",
+      "iou": 0.028569,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Crimean Khanate",
+      "iou": 0.561566,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1530,
+      "archiveName": "Nogai Horde",
+      "iou": 0.24395,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1500,
+      "archiveName": "Crimean Khanate",
+      "iou": 0.338688,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1500,
+      "archiveName": "Ryazan",
+      "iou": 0.343694,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1492,
+      "archiveName": "Crimean Khanate",
+      "iou": 0.338294,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1492,
+      "archiveName": "Ryazan",
+      "iou": 0.111017,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Blue Horde",
+      "iou": 0.503107,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1400,
+      "archiveName": "Chagatai Khanate",
+      "iou": 0.534464,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1300,
+      "archiveName": "Chagatai Khanate",
+      "iou": 0.685727,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1100,
+      "archiveName": "Kingdom of Georgia",
+      "iou": 0.675185,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    },
+    {
+      "year": 1000,
+      "archiveName": "Georgia",
+      "iou": 0,
+      "status": "named-union-disagreement",
+      "archivePolygonCount": 1,
+      "atlasPolygonCount": 1
+    }
+  ],
+  "browserSourceIndices": [
+    13459,
+    13474,
+    13526,
+    13527,
+    13590,
+    13757,
+    13761
+  ],
+  "physicalCards": 12,
+  "physicalClicks": 12,
+  "physicalTouchTaps": 12,
+  "notice": "Point checks and archive comparisons are diagnostics, not acceptance of precise boundaries."
+}

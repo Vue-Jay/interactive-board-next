@@ -940,6 +940,14 @@ if(outDir&&sourceFile){
       assert.equal(historicalYearFeatureCollection(state).features.length,state.drawable.length);
       assert.equal(historicalYearFeatureCollection(state,true).features.length,state.drawable.length+state.overlays.length);
       const activeRecords=new Map(sourceRecords.map(r=>[r.sourceIndex,r]));
+      if(year===1991){
+        const soviet=state.drawable.filter(({record})=>['Union of Soviet Socialist Republics','Soviet Union','USSR'].includes(record.sourceName));
+        assert.ok(soviet.length>0,'Expected transitional Soviet source outline in 1991');
+        for(const {record} of soviet){
+          assert.equal(record.nameRu,'СССР (переходный 1991 год)');
+          assert.ok(record.review.reasonRu.includes('24 декабря'));
+        }
+      }
       if(year>=1970&&year<=1972){
         const uae=state.drawable.filter(({record})=>record.name==='United Arab Emirates');
         const rak=state.drawable.filter(({record})=>record.name==='Ras al-Khaimah');
