@@ -10,6 +10,7 @@ on:
       - 'src/lektrusAtlasData.ts'
       - 'scripts/build-lektrus-historical-timeline.mjs'
       - 'scripts/test-lektrus-historical-timeline.mjs'
+      - 'scripts/test-lektrus-annual-atlas-browser.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,8 +75,8 @@ jobs:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '1528,1529,1531,1535,1536,1537,1539,1540,1551,1552,1555,1556,1661,1662,1664,1665,1767,1768,1769'
-          LEKTRUS_ATLAS_SOURCE_INDICES: '7908,7955,8016,8030,8183,9047,9089,9854,10012'
+          LEKTRUS_ATLAS_YEARS: '1528,1529,1531,1535,1536,1537,1539,1540,1551,1552,1555,1556,1661,1662,1664,1665,1767,1768,1769,1866'
+          LEKTRUS_ATLAS_SOURCE_INDICES: '7908,7955,8016,8030,8183,9047,9089,9854,10012,11671'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost

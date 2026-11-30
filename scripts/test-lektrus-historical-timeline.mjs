@@ -1289,8 +1289,10 @@ if(outDir&&sourceFile){
       for(const [source,target,from,to,left,right,title] of exactConflictSchoolReviews)if(from<=year&&year<=to){
         const group=exactConflictGroupPrefix+title;
         for(const [i,part] of left.entries()){
-          const raw=input.features[source].geometry.coordinates[part];
-          const hash=sourceComponentHash(raw);assert.equal(hash,sourceComponentHash(input.features[target].geometry.coordinates[right[i]]));
+          const leftGeometry=input.features[source].geometry,rightGeometry=input.features[target].geometry;
+          const raw=(leftGeometry.type==='Polygon'?[leftGeometry.coordinates]:leftGeometry.coordinates)[part];
+          const counterpart=(rightGeometry.type==='Polygon'?[rightGeometry.coordinates]:rightGeometry.coordinates)[right[i]];
+          const hash=sourceComponentHash(raw);assert.equal(hash,sourceComponentHash(counterpart));
           assert.ok(!hasPart(activeRecords.get(source),source,part)&&!hasPart(activeRecords.get(target),target,right[i]));
           assert.ok(!state.territorialIssues.some(n=>n.group===group));
           const matches=state.drawable.filter(({record})=>record.mapPartition?.kind==='school-mixed-region'&&sourceComponentHash(pack.geometries[record.mapPartition.outlineGeometryId].coordinates[0])===hash);

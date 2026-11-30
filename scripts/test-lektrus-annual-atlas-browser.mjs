@@ -244,14 +244,23 @@ async function main(){
      const layer=page.getByLabel('Дополнительный исторический слой');
      for(const mode of ['none','composite','relation','settlement']){
       try{
-       await layer.selectOption(mode);
-       // Await the actual React-rendered layer, even when no overlay exists.
-       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
        const expected=[...state.drawable,...state.overlays.filter(r=>r.record.role===mode)].map(({record:r})=>({id:r.id,sourceIndex:r.sourceIndex,sourceName:r.sourceName,name:r.name,nameRu:r.nameRu,role:r.role,from:r.from,to:r.to}));
+       // Slow CI can be busy painting detailed SVG after a trusted zoom.
+       // Require the native control and every expected rendered revision to
+       // actually change before inspecting the layer, without skipping it.
+       await layer.selectOption(mode,{timeout:60000});
+       await page.waitForFunction(({mode,ids})=>{
+        const control=document.querySelector('select[aria-label="Дополнительный исторический слой"]');
+        if(control?.value!==mode)return false;
+        const rendered=[...document.querySelectorAll('path.lektrus-atlas-country[data-atlas-revision-id]')].map(n=>n.dataset.atlasRevisionId);
+        const unique=new Set(rendered);
+        return rendered.length===ids.length&&unique.size===ids.length&&ids.every(id=>unique.has(id));
+       },{mode,ids:expected.map(e=>e.id)},{timeout:60000});
+       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
        row.layers.push(await auditLayer(year,mode,expected));
       }catch(error){row.issues.push({kind:'layer-error',mode,message:String(error?.message??error)});}
      }
-     await layer.selectOption('none');
+     await layer.selectOption('none',{timeout:60000});
     }
     row.completed=true;
    }catch(error){row.issues.push({kind:'year-error',message:String(error?.message??error)});}

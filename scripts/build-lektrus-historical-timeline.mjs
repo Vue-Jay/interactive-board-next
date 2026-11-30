@@ -2656,17 +2656,17 @@ function restoreSchoolMixedRegions(batch,features){
      name='Corsica transition (French claims and Paoli republic)';
      nameRu='Корсика (французская уступка и сопротивление Паоли)';
      reason='Genoa ceded its rights to France on 15 May 1768; Paoli continued resistance until 1769. The separately documented French-controlled Cap Corse core is excluded. The remaining island is a generalized region of contested control, not an independent new state.';
-     sources=[...issue.sources,'https://www.ac-corse.fr/paoli-storia-e-memoria-124634','https://www.napoleon.org/en/magazine/itineraries/napoleon-and-corsica/'];
+     sources=[...issue.sources,'https://www.treccani.it/enciclopedia/pasquale-paoli_%28Dizionario-Biografico%29/','https://www.napoleon.org/en/magazine/itineraries/napoleon-and-corsica/'];
     }else if(title===exactSchoolRegionTitles[1]){
      name='Gold Coast region (Asebu and neighbouring authorities; Dutch fort)';
      nameRu='Золотой Берег (Асебу и соседние владения; нидерландский форт)';
      reason='Local African authorities persisted around Mouri; Fort Nassau was a Dutch trading establishment. Its treaty rights to the coastal strip did not establish Dutch, Danish or Swedish sovereignty over the entire mainland region.';
-     sources=[...issue.sources,'https://mass.cultureelerfgoed.nl/fort-nassau','https://www.uniflection.com/history/gold_coast_1600_1660_read'];
+     sources=[...issue.sources,'https://mass.cultureelerfgoed.nl/fort-nassau','https://gmmb.gov.gh/cape-coast-castle-cape-coast-1653/'];
     }else if(title===exactSchoolRegionTitles[2]){
      name=year===1552?'Muscat coast (Ottoman expedition and Portuguese return)':'Muscat coast (Portuguese port and Omani hinterland)';
      nameRu=year===1552?'Побережье Маската (османский поход и возвращение португальцев)':'Побережье Маската (португальский порт и местные владения Омана)';
      reason='Piri Reis captured Muscat in 1552; Portuguese occupation resumed after his departure. Naval conflict continued through 1555. Port occupation does not establish sovereignty over the surrounding Omani coastal strip.';
-     sources=[...issue.sources,'https://qdl.qa/en/archive/81055/vdc_100023373225.0x000050','https://www.academia.edu/37391570/Oman_and_Omanis_in_Portuguese_Sources_in_the_Early_Modern_Period_ca_1500_1750'];
+     sources=[...issue.sources,'https://qdl.qa/en/archive/81055/vdc_100023373225.0x000050','https://sabrizain.org/malaya/library/portrecords.pdf'];
     }else{
      name=year<1536?'Southern Piedmont (local fiefs and imperial presence)':'Southern Piedmont (French and imperial contest)';
      nameRu=year<1536?'Южный Пьемонт (местные владения и имперское присутствие)':'Южный Пьемонт (французско-имперское соперничество)';

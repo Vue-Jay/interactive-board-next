@@ -592,10 +592,29 @@ function AtlasMap({diagram:d,onChange:emitChange,editorMode=false,userId=""}:Pro
    top:Math.max(0,cy-worldH/2),bottom:Math.min(450,cy+worldH/2)};
  },[scale,position.x,position.y]);
  const politicalColors=useMemo(()=>mode==="political"?colorPoliticalCountries(mapSourceFeatures):[],[mapSourceFeatures,mode]);
- const shapes=useMemo(()=>mapSourceFeatures.map((feature,i)=>({
-  feature,path:mapFeaturePath(feature,historicalDetailWindow&&featureIntersectsViewport(feature,historicalDetailWindow)?historicalDetailPrecision:precision,viewport),
-  name:atlasDisplayName(feature,snapshot.year,historical&&!modernReference),i
- })).filter(f=>f.path&&(historical&&!modernReference||!!f.name)),[mapSourceFeatures,precision,viewport,historicalDetailWindow,historicalDetailPrecision,snapshot.year,historical,modernReference]);
+ // Keep the overview path and the most recent deep-zoom path per immutable
+ // historical feature. Changing overlays or focusing another territory must
+ // not recompute every country's unchanged outline.
+ const historicalPathCache=useRef(new WeakMap<GeoFeature,{basePrecision:number;base:string;detailPrecision?:number;detail?:string}>());
+ const shapes=useMemo(()=>mapSourceFeatures.map((feature,i)=>{
+  const detailed=!!historicalDetailWindow&&featureIntersectsViewport(feature,historicalDetailWindow);
+  let path:string;
+  if(historical&&!modernReference&&!viewport){
+   let cached=historicalPathCache.current.get(feature);
+   if(!cached||cached.basePrecision!==precision){
+    cached={basePrecision:precision,base:mapFeaturePath(feature,precision)};
+    historicalPathCache.current.set(feature,cached);
+   }
+   if(detailed){
+    if(cached.detailPrecision!==historicalDetailPrecision||cached.detail===undefined){
+     cached.detail=mapFeaturePath(feature,historicalDetailPrecision);
+     cached.detailPrecision=historicalDetailPrecision;
+    }
+    path=cached.detail;
+   }else path=cached.base;
+  }else path=mapFeaturePath(feature,detailed?historicalDetailPrecision:precision,viewport);
+  return {feature,path,name:atlasDisplayName(feature,snapshot.year,historical&&!modernReference),i};
+ }).filter(f=>f.path&&(historical&&!modernReference||!!f.name)),[mapSourceFeatures,precision,viewport,historicalDetailWindow,historicalDetailPrecision,snapshot.year,historical,modernReference]);
  // Feature label anchors depend only on immutable source geometry.
  // Reuse them when a deep-zoom viewport pans to the next clipping tile.
  const countryAnchorCache=useMemo(()=>mapSourceFeatures.map(feature=>featureLabelAnchor(feature)),
