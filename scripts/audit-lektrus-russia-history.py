@@ -200,7 +200,7 @@ triage_report={'notice':'Classification only. All candidates retained; not a bou
 out.with_name('russia-archive-triage.json').write_text(json.dumps(triage_report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 print('RUSSIA_ARCHIVE_TRIAGE '+json.dumps(triage_report['counts'],ensure_ascii=False))
 for row in ledger['findings']:
-    if row['kind'] in ('expected-owner-missing','transition-mismatch'):
+    if row['kind'] in ('expected-owner-missing','transition-mismatch','multiple-political-owners'):
         print('RUSSIA_OWNER_FINDING '+json.dumps(row,ensure_ascii=False))
 print('RUSSIA_ARCHIVE_SCOPE '+json.dumps({'snapshots':len(archive_region_indices),'archiveFeaturesInRegions':sum(map(len,archive_region_indices.values()))},ensure_ascii=False))
 print('RUSSIA_DISCOVERY_SUMMARY '+json.dumps({'counts':ledger['counts'],'byKind':ledger['byKind'],'completionGates':ledger['completionGates']},ensure_ascii=False))

@@ -694,7 +694,119 @@
         "status": "candidate-needs-review"
       },
       "workflowRun": 46436949921
+    },
+    {
+      "id": "2e79c751611a2c5a98f1",
+      "disposition": "linked-post-occupation-contradiction",
+      "from": 1813,
+      "to": 1813,
+      "note": "Repeated independent window/transition observation of the same 1813 contradiction; not an additional distinct historical error.",
+      "sources": [
+        "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+        "https://docs.historyrussia.org/ru/indexes/values/7728"
+      ],
+      "linkedFinding": "4a1cad10bbea515203f1",
+      "observed": {
+        "rule": {
+          "anchor": "minsk",
+          "from": 1813,
+          "to": 1815,
+          "pattern": "russia|russian",
+          "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+          "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+        },
+        "observed": [
+          "First French Empire"
+        ]
+      },
+      "workflowRun": 46443939409
+    },
+    {
+      "id": "600243517bc2f81873a3",
+      "disposition": "linked-post-occupation-contradiction",
+      "from": 1813,
+      "to": 1813,
+      "note": "Repeated independent window/transition observation of the same 1813 contradiction; not an additional distinct historical error.",
+      "sources": [
+        "https://www.lituanistika.lt/content/11619",
+        "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+        "https://empirenapoleon.com/en/lieux/vilna"
+      ],
+      "linkedFinding": "6a65c5436615fa6277ca",
+      "observed": {
+        "rule": {
+          "anchor": "vilnius",
+          "from": 1813,
+          "to": 1815,
+          "pattern": "russia|russian",
+          "source": "https://www.lituanistika.lt/content/11619",
+          "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+        },
+        "observed": [
+          "First French Empire"
+        ]
+      },
+      "workflowRun": 46443939409
+    },
+    {
+      "id": "5b45c3ff9b41a208ddc0",
+      "disposition": "linked-post-occupation-contradiction",
+      "from": 1811,
+      "to": 1813,
+      "note": "Repeated independent window/transition observation of the same 1813 contradiction; not an additional distinct historical error.",
+      "sources": [
+        "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+        "https://docs.historyrussia.org/ru/indexes/values/7728"
+      ],
+      "linkedFinding": "4a1cad10bbea515203f1",
+      "observed": {
+        "id": "minsk-liberation-1812",
+        "anchor": "minsk",
+        "before": 1811,
+        "after": 1813,
+        "beforePattern": "russia|russian",
+        "afterPattern": "russia|russian",
+        "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+        "beforeOwners": [
+          "Russian Empire"
+        ],
+        "afterOwners": [
+          "First French Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46443939409
+    },
+    {
+      "id": "a2fe0e7baf28a3b3b541",
+      "disposition": "linked-post-occupation-contradiction",
+      "from": 1811,
+      "to": 1813,
+      "note": "Repeated independent window/transition observation of the same 1813 contradiction; not an additional distinct historical error.",
+      "sources": [
+        "https://www.lituanistika.lt/content/11619",
+        "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+        "https://empirenapoleon.com/en/lieux/vilna"
+      ],
+      "linkedFinding": "6a65c5436615fa6277ca",
+      "observed": {
+        "id": "vilnius-liberation-1812",
+        "anchor": "vilnius",
+        "before": 1811,
+        "after": 1813,
+        "beforePattern": "russia|russian",
+        "afterPattern": "russia|russian",
+        "source": "https://www.lituanistika.lt/content/11619",
+        "beforeOwners": [
+          "Russian Empire"
+        ],
+        "afterOwners": [
+          "First French Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46443939409
     }
   ],
-  "latestTestedCommit": "b556f1c24d626abca2d16a7ac6af3438751af6e1"
+  "latestTestedCommit": "897d6a181da13cb44f53f41c10afb54e515592d0"
 }

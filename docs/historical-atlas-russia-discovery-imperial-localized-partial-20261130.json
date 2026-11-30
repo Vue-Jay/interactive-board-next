@@ -1,0 +1,2925 @@
+{
+  "testedCommit": "897d6a181da13cb44f53f41c10afb54e515592d0",
+  "workflowRun": 46443939409,
+  "jobId": 141936130718,
+  "conclusion": "failure",
+  "completedStages": [
+    "pack generation",
+    "independent GEOS",
+    "regional annual discovery"
+  ],
+  "failedStage": "archive-difference localization: empty polygon representative point IndexError",
+  "browserExecuted": false,
+  "counts": {
+    "openCandidates": 8666,
+    "closed": 0,
+    "reviewUnits": 5966,
+    "yearsScreened": 5424,
+    "yearRevisionOccurrences": 80537
+  },
+  "byKind": {
+    "archive-identity-unmatched": 2722,
+    "archive-union-disagreement": 118,
+    "dated-geometry-not-certified": 2,
+    "expected-owner-missing": 22,
+    "multiple-political-owners": 74,
+    "record-metadata-review": 5715,
+    "transition-mismatch": 13
+  },
+  "completionGates": {
+    "fullAnnualDataScreening": true,
+    "independentHistoricalReview": false,
+    "allPhysicalBrowserYears": false,
+    "modernDatedGeometry": false,
+    "fixingAuthorized": false
+  },
+  "owners": [
+    {
+      "id": "7c9e970bdf1d3d86db0e",
+      "kind": "expected-owner-missing",
+      "key": "simferopol",
+      "from": 2024,
+      "to": 2024,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "simferopol",
+            "from": 2014,
+            "to": 2024,
+            "pattern": "^Ukraine$",
+            "source": "https://digitallibrary.un.org/record/767883",
+            "note": "Internationally recognised sovereign boundaries, not military control"
+          },
+          "observed": [
+            "Russian Federation"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "7c9e970bdf1d3d86db0e",
+        "disposition": "confirmed-map-convention-inconsistency",
+        "from": 2024,
+        "to": 2024,
+        "observed": "Russian Federation",
+        "expected": "Ukraine in international-recognition layer; Russian administration in control layer",
+        "sources": [
+          "https://mandates.un.org/mandate/A/RES/68/262",
+          "https://digitallibrary.un.org/record/4071986"
+        ],
+        "note": "Separate legal recognition, Russian claims, and factual control. Not a claim that Russian administration ceased."
+      }
+    },
+    {
+      "id": "801f2d070f18f42bb643",
+      "kind": "expected-owner-missing",
+      "key": "helsinki",
+      "from": 1918,
+      "to": 2024,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "helsinki",
+            "from": 1918,
+            "to": 2024,
+            "pattern": "finland",
+            "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "801f2d070f18f42bb643",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "e694e6abc802f19c3c1f",
+      "kind": "transition-mismatch",
+      "key": "tuva-1944",
+      "from": 1943,
+      "to": 1945,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "tuva-1944",
+          "anchor": "kyzyl",
+          "before": 1943,
+          "after": 1945,
+          "beforePattern": "tuva|tannu|tuvin|tyva",
+          "afterPattern": "soviet|ussr|rsfsr|russia",
+          "source": "https://www.prlib.ru/item/1955079",
+          "beforeOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "afterOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "e694e6abc802f19c3c1f",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1943,
+        "to": 1945,
+        "note": "The 1943 anchor incorrectly already belongs to USSR; 1945 anchor is consistent. Same underlying issue as dc06489eb73aa50a667c.",
+        "sources": [
+          "https://www.prlib.ru/item/1823458",
+          "https://www.prlib.ru/item/1955079"
+        ],
+        "observed": {
+          "id": "tuva-1944",
+          "anchor": "kyzyl",
+          "before": 1943,
+          "after": 1945,
+          "beforePattern": "tuva|tannu|tuvin|tyva",
+          "afterPattern": "soviet|ussr|rsfsr|russia",
+          "source": "https://www.prlib.ru/item/1955079",
+          "beforeOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "afterOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "dc06489eb73aa50a667c",
+      "kind": "expected-owner-missing",
+      "key": "kyzyl",
+      "from": 1922,
+      "to": 1943,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kyzyl",
+            "from": 1922,
+            "to": 1943,
+            "pattern": "tuva|tannu|tuvin|tyva",
+            "source": "https://www.prlib.ru/section/1969702",
+            "note": "Separate Tuvan polity; do not infer international recognition."
+          },
+          "observed": [
+            "Union of Soviet Socialist Republics"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "dc06489eb73aa50a667c",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1922,
+        "to": 1943,
+        "note": "Separate Tuvan People's Republic through 1943; protocol of USSR Presidium dated 11 October 1944 and RSFSR decree dated 13 October 1944 establish the formal admission, not 1922.",
+        "sources": [
+          "https://www.prlib.ru/item/1823458",
+          "https://www.prlib.ru/item/1955079"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "kyzyl",
+            "from": 1922,
+            "to": 1943,
+            "pattern": "tuva|tannu|tuvin|tyva",
+            "source": "https://www.prlib.ru/section/1969702",
+            "note": "Separate Tuvan polity; do not infer international recognition."
+          },
+          "observed": [
+            "Union of Soviet Socialist Republics"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "b2c88137722ef6f44672",
+      "kind": "expected-owner-missing",
+      "key": "kaliningrad",
+      "from": 1934,
+      "to": 1935,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1934,
+            "to": 1938,
+            "pattern": "german|prussia|third reich|nazi",
+            "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
+            "note": "Do not count Weimar Republic as historically current after 1933."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b2c88137722ef6f44672",
+        "disposition": "chronology-title-candidate",
+        "from": 1934,
+        "to": 1935,
+        "note": "Weimar designation remains after 1933, check visible title and card; territorial assignment to Germany is not thereby wrong.",
+        "sources": [
+          "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1934,
+            "to": 1938,
+            "pattern": "german|prussia|third reich|nazi",
+            "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
+            "note": "Do not count Weimar Republic as historically current after 1933."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "bbf4d3225e90119e943c",
+      "kind": "expected-owner-missing",
+      "key": "kaliningrad",
+      "from": 1920,
+      "to": 1935,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1919,
+            "to": 1938,
+            "pattern": "german|prussia",
+            "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430",
+            "note": "Prewar East Prussia."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "bbf4d3225e90119e943c",
+        "disposition": "mixed-alias-and-chronology-review",
+        "from": 1920,
+        "to": 1935,
+        "observed": "Weimar Republic",
+        "expected": "German state; 1934–1935 requires separate regime name",
+        "sources": [
+          "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar",
+          "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588"
+        ],
+        "note": "1920–1932 is a name-equivalence false alarm; after 1933 this name is a chronological candidate. Verify visible label before deciding. Preserve original finding."
+      }
+    },
+    {
+      "id": "7aa6e44798a9b0ba0f4f",
+      "kind": "expected-owner-missing",
+      "key": "kars",
+      "from": 1922,
+      "to": 1923,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kars",
+            "from": 1922,
+            "to": 2024,
+            "pattern": "turkey|türkiye|turkish",
+            "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+            "note": "Kars treaty 1921; state name may change."
+          },
+          "observed": [
+            "Ottoman Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "7aa6e44798a9b0ba0f4f",
+        "disposition": "confirmed-chronology-and-title-candidate",
+        "from": 1922,
+        "to": 1923,
+        "observed": "Ottoman Empire",
+        "expected": "Turkish national government, then Republic of Turkey",
+        "sources": [
+          "https://nakhchivan.preslib.az/en_b3.html",
+          "https://nzhistory.govt.nz/war/ottoman-empire/birth-of-turkey"
+        ],
+        "note": "Treaty signed by Ankara national government in 1921; sultanate abolished November 1922, republic proclaimed October 1923. Annual date convention requires care; no geographic boundary correction proved."
+      }
+    },
+    {
+      "id": "50fff9029a7a4e780c17",
+      "kind": "transition-mismatch",
+      "key": "kars-treaty",
+      "from": 1914,
+      "to": 1923,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "kars-treaty",
+          "anchor": "kars",
+          "before": 1914,
+          "after": 1923,
+          "beforePattern": "russia|russian",
+          "afterPattern": "turkey|türkiye|turkish",
+          "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Ottoman Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "50fff9029a7a4e780c17",
+        "disposition": "linked-transition-candidate",
+        "from": 1914,
+        "to": 1923,
+        "note": "Same title/chronology issue as 7aa6e44798a9b0ba0f4f, not an additional distinct historical error.",
+        "sources": [
+          "https://nzhistory.govt.nz/war/ottoman-empire/birth-of-turkey"
+        ],
+        "observed": {
+          "id": "kars-treaty",
+          "anchor": "kars",
+          "before": 1914,
+          "after": 1923,
+          "beforePattern": "russia|russian",
+          "afterPattern": "turkey|türkiye|turkish",
+          "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Ottoman Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "c243affee490fa541e16",
+      "kind": "transition-mismatch",
+      "key": "finland-independence",
+      "from": 1916,
+      "to": 1918,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "earlierObservation": {
+            "id": "finland-independence",
+            "anchor": "helsinki",
+            "before": 1916,
+            "after": 1918,
+            "beforePattern": "russia|russian|finland",
+            "afterPattern": "finland",
+            "source": "https://history.state.gov/countries/finland",
+            "beforeOwners": [],
+            "afterOwners": [],
+            "status": "candidate-needs-review"
+          },
+          "workflowRun": 46418843899
+        },
+        {
+          "id": "finland-independence",
+          "anchor": "helsinki",
+          "before": 1916,
+          "after": 1918,
+          "beforePattern": "russia|russian|finland",
+          "afterPattern": "finland",
+          "source": "https://history.state.gov/countries/finland",
+          "beforeOwners": [],
+          "afterOwners": [],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "c243affee490fa541e16",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "54ff3d2224d27c96ed48",
+      "kind": "expected-owner-missing",
+      "key": "helsinki",
+      "from": 1809,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "helsinki",
+            "from": 1809,
+            "to": 1916,
+            "pattern": "russia|russian|finland",
+            "source": "https://infofinland.fi/en/information-about-finland/finnish-history"
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "54ff3d2224d27c96ed48",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "6b881b70f30335fe7786",
+      "kind": "expected-owner-missing",
+      "key": "brest",
+      "from": 1916,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "brest",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/node/618914",
+            "note": "After third partition; wartime occupation can differ from sovereignty."
+          },
+          "observed": [
+            "German Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "6b881b70f30335fe7786",
+        "disposition": "occupation-layer-review",
+        "from": 1916,
+        "to": 1916,
+        "note": "German wartime occupation of western Belarus in 1915–1917 is historically supported; it must not be presented as annexation. Exact Brest military control dates require separate local source.",
+        "sources": [
+          "https://www.degruyterbrill.com/document/doi/10.1515/9789633866344-005/html",
+          "https://ome-lexikon.uni-oldenburg.de/en/regions/upper-east"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "brest",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/node/618914",
+            "note": "After third partition; wartime occupation can differ from sovereignty."
+          },
+          "observed": [
+            "German Empire"
+          ]
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "e57ce00eb8eae303c013",
+      "kind": "expected-owner-missing",
+      "key": "vilnius",
+      "from": 1916,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/2016235",
+            "note": "After third partition."
+          },
+          "observed": [
+            "German Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "e57ce00eb8eae303c013",
+        "disposition": "occupation-layer-review",
+        "from": 1916,
+        "to": 1916,
+        "note": "German occupation of Vilnius from September 1915 is documented; legal sovereignty distinct from military occupation.",
+        "sources": [
+          "https://dbs.herder-institut.de/digitale-angebote/dokumente-und-materialien/themenmodule/modul/24/seite.html",
+          "https://www.lituanistika.lt/content/62146"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/2016235",
+            "note": "After third partition."
+          },
+          "observed": [
+            "German Empire"
+          ]
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "561799941969921af845",
+      "kind": "expected-owner-missing",
+      "key": "south-sakhalin",
+      "from": 1876,
+      "to": 1876,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "south-sakhalin",
+            "from": 1876,
+            "to": 1904,
+            "pattern": "russia|russian",
+            "source": "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html",
+            "secondarySource": "https://history.state.gov/historicaldocuments/frus1905/d915"
+          },
+          "observed": [
+            "Empire of Japan"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "561799941969921af845",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1876,
+        "to": 1876,
+        "observed": "Empire of Japan",
+        "expected": "Russian Empire",
+        "sources": [
+          "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+        ],
+        "note": "Treaty of 1875 transferred Japanese rights over Sakhalin to Russia; southern Sakhalin ceded in 1905."
+      }
+    },
+    {
+      "id": "6550a80e12ebcd1de67d",
+      "kind": "transition-mismatch",
+      "key": "sakhalin-1875",
+      "from": 1874,
+      "to": 1876,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "sakhalin-1875",
+          "anchor": "south-sakhalin",
+          "before": 1874,
+          "after": 1876,
+          "beforePattern": "russia|russian|japan|sakhalin",
+          "afterPattern": "russia|russian",
+          "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+          "beforeOwners": [
+            "Empire of Japan"
+          ],
+          "afterOwners": [
+            "Empire of Japan"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "6550a80e12ebcd1de67d",
+        "disposition": "linked-confirmed-transition",
+        "from": 1874,
+        "to": 1876,
+        "note": "Same underlying 1876 Sakhalin issue as 561799941969921af845.",
+        "sources": [
+          "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+        ],
+        "observed": {
+          "id": "sakhalin-1875",
+          "anchor": "south-sakhalin",
+          "before": 1874,
+          "after": 1876,
+          "beforePattern": "russia|russian|japan|sakhalin",
+          "afterPattern": "russia|russian",
+          "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+          "beforeOwners": [
+            "Empire of Japan"
+          ],
+          "afterOwners": [
+            "Empire of Japan"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "2e79c751611a2c5a98f1",
+      "kind": "expected-owner-missing",
+      "key": "minsk",
+      "from": 1813,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "minsk",
+            "from": 1813,
+            "to": 1815,
+            "pattern": "russia|russian",
+            "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+            "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4a1cad10bbea515203f1",
+      "kind": "expected-owner-missing",
+      "key": "minsk",
+      "from": 1812,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "minsk",
+            "from": 1794,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/1928462",
+            "note": "After second partition."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "4a1cad10bbea515203f1",
+        "disposition": "mixed-occupation-and-chronology-candidate",
+        "from": 1812,
+        "to": 1813,
+        "note": "French troops temporarily occupied Minsk in 1812; Russian control returned in November 1812. The 1813 assignment contradicts both actual control and sovereignty; 1812 needs date convention.",
+        "sources": [
+          "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+          "https://docs.historyrussia.org/ru/indexes/values/7728"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "minsk",
+            "from": 1794,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/1928462",
+            "note": "After second partition."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "600243517bc2f81873a3",
+      "kind": "expected-owner-missing",
+      "key": "vilnius",
+      "from": 1813,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1813,
+            "to": 1815,
+            "pattern": "russia|russian",
+            "source": "https://www.lituanistika.lt/content/11619",
+            "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "6a65c5436615fa6277ca",
+      "kind": "expected-owner-missing",
+      "key": "vilnius",
+      "from": 1812,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/2016235",
+            "note": "After third partition."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "6a65c5436615fa6277ca",
+        "disposition": "mixed-occupation-and-chronology-candidate",
+        "from": 1812,
+        "to": 1813,
+        "note": "Napoleonic administration in Lithuania in 1812 was temporary, and Lithuania returned to Russian control by the end of 1812. 1813 French assignment is a chronology contradiction. Verify exact source contour separately.",
+        "sources": [
+          "https://www.lituanistika.lt/content/11619",
+          "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+          "https://empirenapoleon.com/en/lieux/vilna"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/2016235",
+            "note": "After third partition."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "b740111bf6fb8bfdc0a6",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1812,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1668,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "After Andrusovo truce; avoid transition years."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b740111bf6fb8bfdc0a6",
+        "disposition": "mixed-occupation-and-chronology-candidate",
+        "from": 1812,
+        "to": 1813,
+        "note": "French troops temporarily occupied Smolensk in 1812; museum chronology establishes liberation in November 1812. France in 1813 is inconsistent even with actual control; 1812 requires date and layer convention.",
+        "sources": [
+          "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1668,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "After Andrusovo truce; avoid transition years."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "ea81d59da471c4b9463b",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1813,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1813,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+            "note": "Post-liberation actual control as well as sovereign territory; do not extend temporary occupation to 1813."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "ea81d59da471c4b9463b",
+        "disposition": "linked-confirmed-post-occupation-contradiction",
+        "from": 1813,
+        "to": 1813,
+        "note": "Same underlying Smolensk 1813 contradiction as b740111bf6fb8bfdc0a6; liberated November 1812. Distinguish actual control and sovereign boundary.",
+        "sources": [
+          "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1813,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+            "note": "Post-liberation actual control as well as sovereign territory; do not extend temporary occupation to 1813."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46434313424
+      }
+    },
+    {
+      "id": "5b45c3ff9b41a208ddc0",
+      "kind": "transition-mismatch",
+      "key": "minsk-liberation-1812",
+      "from": 1811,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "minsk-liberation-1812",
+          "anchor": "minsk",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ]
+    },
+    {
+      "id": "94c7497eadbcd8d742be",
+      "kind": "transition-mismatch",
+      "key": "smolensk-liberation-1812",
+      "from": 1811,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "smolensk-liberation-1812",
+          "anchor": "smolensk",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "94c7497eadbcd8d742be",
+        "disposition": "linked-confirmed-post-occupation-contradiction",
+        "from": 1811,
+        "to": 1813,
+        "note": "Same underlying Smolensk 1813 contradiction as b740111bf6fb8bfdc0a6; liberated November 1812. Distinguish actual control and sovereign boundary.",
+        "sources": [
+          "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+        ],
+        "observed": {
+          "id": "smolensk-liberation-1812",
+          "anchor": "smolensk",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46434313424
+      }
+    },
+    {
+      "id": "a2fe0e7baf28a3b3b541",
+      "kind": "transition-mismatch",
+      "key": "vilnius-liberation-1812",
+      "from": 1811,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "vilnius-liberation-1812",
+          "anchor": "vilnius",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://www.lituanistika.lt/content/11619",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ]
+    },
+    {
+      "id": "79a8169fba8ff9c9ce97",
+      "kind": "transition-mismatch",
+      "key": "brest-partition",
+      "from": 1794,
+      "to": 1796,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "brest-partition",
+          "anchor": "brest",
+          "before": 1794,
+          "after": 1796,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/node/618914",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "79a8169fba8ff9c9ce97",
+        "disposition": "military-control-versus-sovereignty",
+        "from": 1794,
+        "to": 1796,
+        "note": "Brest entered Russian Empire by third partition in 1795; archival Suvorov letter establishes Russian army presence in Brest in October 1794. Cannot infer annexation from occupation.",
+        "sources": [
+          "https://docs.historyrussia.org/ru/nodes/485393-pismo-a-v-suvorova-i-p-saltykovu-o-vystuplenii-iz-bresta-k-prage-brest-1794-g-oktyabrya-7",
+          "https://mediabrest.by/news/sobytia/brest-prazdnuet-1000-letniy-yubiley"
+        ],
+        "observed": {
+          "id": "brest-partition",
+          "anchor": "brest",
+          "before": 1794,
+          "after": 1796,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/node/618914",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "8a82d58df96bbd8d17a7",
+      "kind": "transition-mismatch",
+      "key": "vilnius-partition",
+      "from": 1794,
+      "to": 1796,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "vilnius-partition",
+          "anchor": "vilnius",
+          "before": 1794,
+          "after": 1796,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/2016235",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "8a82d58df96bbd8d17a7",
+        "disposition": "military-control-versus-sovereignty",
+        "from": 1794,
+        "to": 1796,
+        "note": "Formal annexation of Vilnius in 1795; 1794 uprising and military intervention require separate occupation layer rather than legal border change.",
+        "sources": [
+          "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+          "https://history.milportal.ru/meshhane-belorussko-litovskix-gubernij-rossijskoj-imperii-v-voennyx-konfliktax-v-1763-1865-gg/"
+        ],
+        "observed": {
+          "id": "vilnius-partition",
+          "anchor": "vilnius",
+          "before": 1794,
+          "after": 1796,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/2016235",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "1592eb6d462e03e66f43",
+      "kind": "transition-mismatch",
+      "key": "minsk-partition",
+      "from": 1792,
+      "to": 1794,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "minsk-partition",
+          "anchor": "minsk",
+          "before": 1792,
+          "after": 1794,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/1928462",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "1592eb6d462e03e66f43",
+        "disposition": "military-control-versus-sovereignty",
+        "from": 1792,
+        "to": 1794,
+        "note": "Minsk formally annexed by second partition in 1793. Russian troops occupied Belarus during 1792 war; exact point and timing to be verified, do not equate military intervention with annexation.",
+        "sources": [
+          "https://www.jewishgen.org/Belarus/lists/borders_timeline.htm",
+          "https://pedskarbonka.by/belworld/10/38"
+        ],
+        "observed": {
+          "id": "minsk-partition",
+          "anchor": "minsk",
+          "before": 1792,
+          "after": 1794,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/1928462",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "71671bb0e9983dbb8d2e",
+      "kind": "transition-mismatch",
+      "key": "smolensk-1654",
+      "from": 1653,
+      "to": 1655,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "smolensk-1654",
+          "anchor": "smolensk",
+          "before": 1653,
+          "after": 1655,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/619017",
+          "beforeOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "afterOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "71671bb0e9983dbb8d2e",
+        "disposition": "confirmed-control-chronology-candidate",
+        "from": 1653,
+        "to": 1655,
+        "note": "Smolensk captured in 1654; formal territorial recognition by the Andrusovo truce in 1667. 1655 Commonwealth label may reflect legal rather than actual control; clarify layer convention, not a blanket incorrect-boundary verdict.",
+        "sources": [
+          "https://www.admin-smolensk.ru/our_region/letopis-smolenskoj-oblasti/",
+          "https://www.prlib.ru/history/619017"
+        ],
+        "observed": {
+          "id": "smolensk-1654",
+          "anchor": "smolensk",
+          "before": 1653,
+          "after": 1655,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/619017",
+          "beforeOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "afterOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "5f3c943b3b471e30a2bc",
+      "kind": "expected-owner-missing",
+      "key": "yakutsk",
+      "from": 1643,
+      "to": 1652,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "yakutsk",
+            "from": 1643,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/section/2101587",
+            "note": "Administrative centre from 1642; do not infer entire Yakutia sovereignty from one point."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "5f3c943b3b471e30a2bc",
+        "disposition": "confirmed-settlement-coverage-gap",
+        "from": 1643,
+        "to": 1652,
+        "note": "Yakutsk fortress moved to the current vicinity in 1642–1643; verify exact anchor against historical settlement location before deciding on polygon versus marker. Missing 1643–1652 coverage does not prove sovereignty over the entire region.",
+        "sources": [
+          "https://yakutskcity.ru/yakutsk/history/",
+          "https://www.prlib.ru/collections/2062290",
+          "https://archivesakha.ru/2026/09/11/stolicza-na-vechnoj-merzlote/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "yakutsk",
+            "from": 1643,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/section/2101587",
+            "note": "Administrative centre from 1642; do not infer entire Yakutia sovereignty from one point."
+          },
+          "observed": []
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "f9185a24489feaa3de15",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1632,
+      "to": 1635,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1619,
+            "to": 1653,
+            "pattern": "poland|polish|lithuania|commonwealth",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "Pre-1654 recovery, Polish-Lithuanian administration."
+          },
+          "observed": [
+            "Tsardom of Russia"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "f9185a24489feaa3de15",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1632,
+        "to": 1635,
+        "note": "Smolensk remained in the Commonwealth after the unsuccessful siege of 1632–1634; the city anchor assigned to Russia in 1632–1635 is inconsistent with municipal and regional history. Do not equate siege with occupation.",
+        "sources": [
+          "https://www.admin-smolensk.ru/our_region/letopis-smolenskoj-oblasti/",
+          "https://www.smoladmin.ru/o-smolenske/istoriya-goroda-v-datah/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1619,
+            "to": 1653,
+            "pattern": "poland|polish|lithuania|commonwealth",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "Pre-1654 recovery, Polish-Lithuanian administration."
+          },
+          "observed": [
+            "Tsardom of Russia"
+          ]
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "aada1dff139f0d4a2e31",
+      "kind": "expected-owner-missing",
+      "key": "tomsk",
+      "from": 1605,
+      "to": 1618,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "tomsk",
+            "from": 1605,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618992",
+            "note": "Russian fortress after 1604 request; city point only."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "aada1dff139f0d4a2e31",
+        "disposition": "confirmed-settlement-coverage-gap",
+        "from": 1605,
+        "to": 1618,
+        "note": "Tomsk fortress founded in 1604, official regional chronology; absence of polygon coverage 1605–1618 proves a cartographic representation gap at the anchor, not a historically surveyed border. A settlement marker may be appropriate.",
+        "sources": [
+          "https://tomsk.gov.ru/istoriya",
+          "https://tomsk.gov.ru/history"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "tomsk",
+            "from": 1605,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618992",
+            "note": "Russian fortress after 1604 request; city point only."
+          },
+          "observed": []
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "d3e8f11c3d21fd63f298",
+      "kind": "expected-owner-missing",
+      "key": "tver",
+      "from": 1609,
+      "to": 1611,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "tver",
+            "from": 1486,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "d3e8f11c3d21fd63f298",
+        "disposition": "historical-control-review",
+        "from": 1609,
+        "to": 1611,
+        "note": "Tver no owner 1609–1611; Time of Troubles requires distinction between legal allegiance, military control and coverage gap. No final attribution inferred.",
+        "sources": [
+          "https://www.prlib.ru/item/446273",
+          "https://www.prlib.ru/item/366252"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "tver",
+            "from": 1486,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": []
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "b8f77bd8b4f88b3ec373",
+      "kind": "expected-owner-missing",
+      "key": "pskov",
+      "from": 1511,
+      "to": 1511,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "pskov",
+            "from": 1511,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/node/619666",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Pskov Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b8f77bd8b4f88b3ec373",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1511,
+        "to": 1511,
+        "note": "Pskov republic abolished in January 1510. 1511 point still reads independent republic. Exact extent to be investigated after discovery.",
+        "sources": [
+          "https://pskov.ru/region/istoriya/prisoedinenie-k-moskve",
+          "https://old.bigenc.ru/text/3042245"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "pskov",
+            "from": 1511,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/node/619666",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Pskov Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "c8b76b265b1b8d90c0ae",
+      "kind": "transition-mismatch",
+      "key": "annexation-pskov",
+      "from": 1509,
+      "to": 1511,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "annexation-pskov",
+          "anchor": "pskov",
+          "before": 1509,
+          "after": 1511,
+          "beforePattern": "pskov",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/node/619666",
+          "beforeOwners": [
+            "Pskov Republic"
+          ],
+          "afterOwners": [
+            "Pskov Republic"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "c8b76b265b1b8d90c0ae",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1509,
+        "to": 1511,
+        "note": "Same underlying issue as b8f77bd8b4f88b3ec373, 1510 annexation.",
+        "sources": [
+          "https://pskov.ru/region/istoriya/prisoedinenie-k-moskve"
+        ],
+        "observed": {
+          "id": "annexation-pskov",
+          "anchor": "pskov",
+          "before": 1509,
+          "after": 1511,
+          "beforePattern": "pskov",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/node/619666",
+          "beforeOwners": [
+            "Pskov Republic"
+          ],
+          "afterOwners": [
+            "Pskov Republic"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "742950ff9c33012f8b1e",
+      "kind": "expected-owner-missing",
+      "key": "novgorod",
+      "from": 1479,
+      "to": 1481,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "novgorod",
+            "from": 1479,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Novgorod Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "742950ff9c33012f8b1e",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1479,
+        "to": 1481,
+        "note": "Novgorod ceased independence in 1478; 1479–1481 point still reads Novgorod Republic. Exact contours not yet independently reviewed.",
+        "sources": [
+          "https://www.prlib.ru/history/618966"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "novgorod",
+            "from": 1479,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Novgorod Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "39edf1de56b3ec11687c",
+      "kind": "transition-mismatch",
+      "key": "annexation-novgorod",
+      "from": 1477,
+      "to": 1479,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "annexation-novgorod",
+          "anchor": "novgorod",
+          "before": 1477,
+          "after": 1479,
+          "beforePattern": "novgorod",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618966",
+          "beforeOwners": [
+            "Novgorod Republic"
+          ],
+          "afterOwners": [
+            "Novgorod Republic"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "39edf1de56b3ec11687c",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1477,
+        "to": 1479,
+        "note": "Same underlying issue as 742950ff9c33012f8b1e, 1478 annexation.",
+        "sources": [
+          "https://www.prlib.ru/history/618966"
+        ],
+        "observed": {
+          "id": "annexation-novgorod",
+          "anchor": "novgorod",
+          "before": 1477,
+          "after": 1479,
+          "beforePattern": "novgorod",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618966",
+          "beforeOwners": [
+            "Novgorod Republic"
+          ],
+          "afterOwners": [
+            "Novgorod Republic"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    }
+  ],
+  "localized": [
+    {
+      "id": "c5e1e7e140647fde2ab0",
+      "year": 2010,
+      "name": "Japan",
+      "status": "open-difference-localized",
+      "iou": 0.80384,
+      "atlasRevisionIds": [
+        "4f2e0166390c70bc45867e1d61a991e7346b038286598ee6137a444471b160bb"
+      ],
+      "archiveIndices": [
+        2
+      ],
+      "archiveOnly": {
+        "totalKm2": 14668.1,
+        "componentCount": 59,
+        "largestComponents": [
+          {
+            "areaKm2": 1252.6,
+            "bounds": [
+              133.6374,
+              34.3857,
+              134.9444,
+              34.7436
+            ],
+            "representativePoint": [
+              134.0859,
+              34.5617
+            ]
+          },
+          {
+            "areaKm2": 969.28,
+            "bounds": [
+              129.3434,
+              32.5874,
+              129.9651,
+              33.2978
+            ],
+            "representativePoint": [
+              129.6285,
+              32.9109
+            ]
+          },
+          {
+            "areaKm2": 815.73,
+            "bounds": [
+              132.4352,
+              32.5489,
+              132.9263,
+              32.8788
+            ],
+            "representativePoint": [
+              132.6476,
+              32.7278
+            ]
+          },
+          {
+            "areaKm2": 693.5,
+            "bounds": [
+              135.0396,
+              33.3423,
+              135.7911,
+              33.8388
+            ],
+            "representativePoint": [
+              135.3492,
+              33.5615
+            ]
+          },
+          {
+            "areaKm2": 676.69,
+            "bounds": [
+              140.0067,
+              41.2731,
+              141.0956,
+              41.7167
+            ],
+            "representativePoint": [
+              140.382,
+              41.4968
+            ]
+          },
+          {
+            "areaKm2": 608.85,
+            "bounds": [
+              131.0931,
+              33.8043,
+              131.9956,
+              33.9718
+            ],
+            "representativePoint": [
+              131.826,
+              33.8973
+            ]
+          },
+          {
+            "areaKm2": 588.29,
+            "bounds": [
+              133.4323,
+              33.1483,
+              134.1134,
+              33.4574
+            ],
+            "representativePoint": [
+              133.8827,
+              33.315
+            ]
+          },
+          {
+            "areaKm2": 565.4,
+            "bounds": [
+              144.4085,
+              42.8596,
+              145.4481,
+              43.2335
+            ],
+            "representativePoint": [
+              145.1625,
+              43.0318
+            ]
+          },
+          {
+            "areaKm2": 549.56,
+            "bounds": [
+              139.803,
+              34.836,
+              140.3436,
+              35.1632
+            ],
+            "representativePoint": [
+              140.0524,
+              34.9759
+            ]
+          },
+          {
+            "areaKm2": 513.66,
+            "bounds": [
+              137.1905,
+              34.4816,
+              138.201,
+              34.6114
+            ],
+            "representativePoint": [
+              137.4215,
+              34.5393
+            ]
+          },
+          {
+            "areaKm2": 511.92,
+            "bounds": [
+              132.1212,
+              32.8904,
+              132.4539,
+              33.3931
+            ],
+            "representativePoint": [
+              132.3439,
+              33.1856
+            ]
+          },
+          {
+            "areaKm2": 489.72,
+            "bounds": [
+              132.317,
+              34.1291,
+              132.9728,
+              34.2933
+            ],
+            "representativePoint": [
+              132.5501,
+              34.1961
+            ]
+          }
+        ]
+      },
+      "atlasOnly": {
+        "totalKm2": 69265.63,
+        "componentCount": 71,
+        "largestComponents": [
+          {
+            "areaKm2": 6890.15,
+            "bounds": [
+              132.0233,
+              33.3288,
+              135.1572,
+              34.6033
+            ],
+            "representativePoint": [
+              133.1254,
+              33.9396
+            ]
+          },
+          {
+            "areaKm2": 6286.55,
+            "bounds": [
+              141.4831,
+              43.8428,
+              145.4041,
+              45.5623
+            ],
+            "representativePoint": [
+              142.8274,
+              44.712
+            ]
+          },
+          {
+            "areaKm2": 5461.63,
+            "bounds": [
+              132.5939,
+              35.2541,
+              135.928,
+              35.7733
+            ],
+            "representativePoint": [
+              133.5569,
+              35.4848
+            ]
+          },
+          {
+            "areaKm2": 5381.39,
+            "bounds": [
+              129.554,
+              33.2604,
+              131.8181,
+              33.9545
+            ],
+            "representativePoint": [
+              131.3351,
+              33.6181
+            ]
+          },
+          {
+            "areaKm2": 4203,
+            "bounds": [
+              139.7685,
+              40.3366,
+              141.5408,
+              41.522
+            ],
+            "representativePoint": [
+              140.8208,
+              40.9255
+            ]
+          },
+          {
+            "areaKm2": 4165.42,
+            "bounds": [
+              136.983,
+              36.6431,
+              140.0301,
+              39.5964
+            ],
+            "representativePoint": [
+              139.374,
+              38.1409
+            ]
+          },
+          {
+            "areaKm2": 4033.61,
+            "bounds": [
+              131.2436,
+              31.4005,
+              132.0885,
+              33.3183
+            ],
+            "representativePoint": [
+              131.5828,
+              32.3401
+            ]
+          },
+          {
+            "areaKm2": 2552.36,
+            "bounds": [
+              130.7992,
+              34.1647,
+              132.4501,
+              35.1911
+            ],
+            "representativePoint": [
+              132.044,
+              34.903
+            ]
+          },
+          {
+            "areaKm2": 2186.1,
+            "bounds": [
+              127.6497,
+              26.0008,
+              128.4168,
+              26.8366
+            ],
+            "representativePoint": [
+              127.8903,
+              26.4508
+            ]
+          },
+          {
+            "areaKm2": 1871.7,
+            "bounds": [
+              139.8182,
+              42.5481,
+              141.3036,
+              43.4072
+            ],
+            "representativePoint": [
+              140.432,
+              42.9565
+            ]
+          },
+          {
+            "areaKm2": 1472.09,
+            "bounds": [
+              141.4519,
+              39.7145,
+              142.0667,
+              40.6755
+            ],
+            "representativePoint": [
+              141.8736,
+              40.1288
+            ]
+          },
+          {
+            "areaKm2": 1427.66,
+            "bounds": [
+              129.9309,
+              32.1717,
+              130.4965,
+              32.5574
+            ],
+            "representativePoint": [
+              130.2007,
+              32.4397
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "ca6504be8dd98a5bd578",
+      "year": 2000,
+      "name": "Japan",
+      "status": "open-difference-localized",
+      "iou": 0.80384,
+      "atlasRevisionIds": [
+        "4f2e0166390c70bc45867e1d61a991e7346b038286598ee6137a444471b160bb"
+      ],
+      "archiveIndices": [
+        2
+      ],
+      "archiveOnly": {
+        "totalKm2": 14668.1,
+        "componentCount": 59,
+        "largestComponents": [
+          {
+            "areaKm2": 1252.6,
+            "bounds": [
+              133.6374,
+              34.3857,
+              134.9444,
+              34.7436
+            ],
+            "representativePoint": [
+              134.0859,
+              34.5617
+            ]
+          },
+          {
+            "areaKm2": 969.28,
+            "bounds": [
+              129.3434,
+              32.5874,
+              129.9651,
+              33.2978
+            ],
+            "representativePoint": [
+              129.6285,
+              32.9109
+            ]
+          },
+          {
+            "areaKm2": 815.73,
+            "bounds": [
+              132.4352,
+              32.5489,
+              132.9263,
+              32.8788
+            ],
+            "representativePoint": [
+              132.6476,
+              32.7278
+            ]
+          },
+          {
+            "areaKm2": 693.5,
+            "bounds": [
+              135.0396,
+              33.3423,
+              135.7911,
+              33.8388
+            ],
+            "representativePoint": [
+              135.3492,
+              33.5615
+            ]
+          },
+          {
+            "areaKm2": 676.69,
+            "bounds": [
+              140.0067,
+              41.2731,
+              141.0956,
+              41.7167
+            ],
+            "representativePoint": [
+              140.382,
+              41.4968
+            ]
+          },
+          {
+            "areaKm2": 608.85,
+            "bounds": [
+              131.0931,
+              33.8043,
+              131.9956,
+              33.9718
+            ],
+            "representativePoint": [
+              131.826,
+              33.8973
+            ]
+          },
+          {
+            "areaKm2": 588.29,
+            "bounds": [
+              133.4323,
+              33.1483,
+              134.1134,
+              33.4574
+            ],
+            "representativePoint": [
+              133.8827,
+              33.315
+            ]
+          },
+          {
+            "areaKm2": 565.4,
+            "bounds": [
+              144.4085,
+              42.8596,
+              145.4481,
+              43.2335
+            ],
+            "representativePoint": [
+              145.1625,
+              43.0318
+            ]
+          },
+          {
+            "areaKm2": 549.56,
+            "bounds": [
+              139.803,
+              34.836,
+              140.3436,
+              35.1632
+            ],
+            "representativePoint": [
+              140.0524,
+              34.9759
+            ]
+          },
+          {
+            "areaKm2": 513.66,
+            "bounds": [
+              137.1905,
+              34.4816,
+              138.201,
+              34.6114
+            ],
+            "representativePoint": [
+              137.4215,
+              34.5393
+            ]
+          },
+          {
+            "areaKm2": 511.92,
+            "bounds": [
+              132.1212,
+              32.8904,
+              132.4539,
+              33.3931
+            ],
+            "representativePoint": [
+              132.3439,
+              33.1856
+            ]
+          },
+          {
+            "areaKm2": 489.72,
+            "bounds": [
+              132.317,
+              34.1291,
+              132.9728,
+              34.2933
+            ],
+            "representativePoint": [
+              132.5501,
+              34.1961
+            ]
+          }
+        ]
+      },
+      "atlasOnly": {
+        "totalKm2": 69265.63,
+        "componentCount": 71,
+        "largestComponents": [
+          {
+            "areaKm2": 6890.15,
+            "bounds": [
+              132.0233,
+              33.3288,
+              135.1572,
+              34.6033
+            ],
+            "representativePoint": [
+              133.1254,
+              33.9396
+            ]
+          },
+          {
+            "areaKm2": 6286.55,
+            "bounds": [
+              141.4831,
+              43.8428,
+              145.4041,
+              45.5623
+            ],
+            "representativePoint": [
+              142.8274,
+              44.712
+            ]
+          },
+          {
+            "areaKm2": 5461.63,
+            "bounds": [
+              132.5939,
+              35.2541,
+              135.928,
+              35.7733
+            ],
+            "representativePoint": [
+              133.5569,
+              35.4848
+            ]
+          },
+          {
+            "areaKm2": 5381.39,
+            "bounds": [
+              129.554,
+              33.2604,
+              131.8181,
+              33.9545
+            ],
+            "representativePoint": [
+              131.3351,
+              33.6181
+            ]
+          },
+          {
+            "areaKm2": 4203,
+            "bounds": [
+              139.7685,
+              40.3366,
+              141.5408,
+              41.522
+            ],
+            "representativePoint": [
+              140.8208,
+              40.9255
+            ]
+          },
+          {
+            "areaKm2": 4165.42,
+            "bounds": [
+              136.983,
+              36.6431,
+              140.0301,
+              39.5964
+            ],
+            "representativePoint": [
+              139.374,
+              38.1409
+            ]
+          },
+          {
+            "areaKm2": 4033.61,
+            "bounds": [
+              131.2436,
+              31.4005,
+              132.0885,
+              33.3183
+            ],
+            "representativePoint": [
+              131.5828,
+              32.3401
+            ]
+          },
+          {
+            "areaKm2": 2552.36,
+            "bounds": [
+              130.7992,
+              34.1647,
+              132.4501,
+              35.1911
+            ],
+            "representativePoint": [
+              132.044,
+              34.903
+            ]
+          },
+          {
+            "areaKm2": 2186.1,
+            "bounds": [
+              127.6497,
+              26.0008,
+              128.4168,
+              26.8366
+            ],
+            "representativePoint": [
+              127.8903,
+              26.4508
+            ]
+          },
+          {
+            "areaKm2": 1871.7,
+            "bounds": [
+              139.8182,
+              42.5481,
+              141.3036,
+              43.4072
+            ],
+            "representativePoint": [
+              140.432,
+              42.9565
+            ]
+          },
+          {
+            "areaKm2": 1472.09,
+            "bounds": [
+              141.4519,
+              39.7145,
+              142.0667,
+              40.6755
+            ],
+            "representativePoint": [
+              141.8736,
+              40.1288
+            ]
+          },
+          {
+            "areaKm2": 1427.66,
+            "bounds": [
+              129.9309,
+              32.1717,
+              130.4965,
+              32.5574
+            ],
+            "representativePoint": [
+              130.2007,
+              32.4397
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "519e098c4184c00c54e3",
+      "year": 1994,
+      "name": "Japan",
+      "status": "open-difference-localized",
+      "iou": 0.80384,
+      "atlasRevisionIds": [
+        "4f2e0166390c70bc45867e1d61a991e7346b038286598ee6137a444471b160bb"
+      ],
+      "archiveIndices": [
+        2
+      ],
+      "archiveOnly": {
+        "totalKm2": 14668.1,
+        "componentCount": 59,
+        "largestComponents": [
+          {
+            "areaKm2": 1252.6,
+            "bounds": [
+              133.6374,
+              34.3857,
+              134.9444,
+              34.7436
+            ],
+            "representativePoint": [
+              134.0859,
+              34.5617
+            ]
+          },
+          {
+            "areaKm2": 969.28,
+            "bounds": [
+              129.3434,
+              32.5874,
+              129.9651,
+              33.2978
+            ],
+            "representativePoint": [
+              129.6285,
+              32.9109
+            ]
+          },
+          {
+            "areaKm2": 815.73,
+            "bounds": [
+              132.4352,
+              32.5489,
+              132.9263,
+              32.8788
+            ],
+            "representativePoint": [
+              132.6476,
+              32.7278
+            ]
+          },
+          {
+            "areaKm2": 693.5,
+            "bounds": [
+              135.0396,
+              33.3423,
+              135.7911,
+              33.8388
+            ],
+            "representativePoint": [
+              135.3492,
+              33.5615
+            ]
+          },
+          {
+            "areaKm2": 676.69,
+            "bounds": [
+              140.0067,
+              41.2731,
+              141.0956,
+              41.7167
+            ],
+            "representativePoint": [
+              140.382,
+              41.4968
+            ]
+          },
+          {
+            "areaKm2": 608.85,
+            "bounds": [
+              131.0931,
+              33.8043,
+              131.9956,
+              33.9718
+            ],
+            "representativePoint": [
+              131.826,
+              33.8973
+            ]
+          },
+          {
+            "areaKm2": 588.29,
+            "bounds": [
+              133.4323,
+              33.1483,
+              134.1134,
+              33.4574
+            ],
+            "representativePoint": [
+              133.8827,
+              33.315
+            ]
+          },
+          {
+            "areaKm2": 565.4,
+            "bounds": [
+              144.4085,
+              42.8596,
+              145.4481,
+              43.2335
+            ],
+            "representativePoint": [
+              145.1625,
+              43.0318
+            ]
+          },
+          {
+            "areaKm2": 549.56,
+            "bounds": [
+              139.803,
+              34.836,
+              140.3436,
+              35.1632
+            ],
+            "representativePoint": [
+              140.0524,
+              34.9759
+            ]
+          },
+          {
+            "areaKm2": 513.66,
+            "bounds": [
+              137.1905,
+              34.4816,
+              138.201,
+              34.6114
+            ],
+            "representativePoint": [
+              137.4215,
+              34.5393
+            ]
+          },
+          {
+            "areaKm2": 511.92,
+            "bounds": [
+              132.1212,
+              32.8904,
+              132.4539,
+              33.3931
+            ],
+            "representativePoint": [
+              132.3439,
+              33.1856
+            ]
+          },
+          {
+            "areaKm2": 489.72,
+            "bounds": [
+              132.317,
+              34.1291,
+              132.9728,
+              34.2933
+            ],
+            "representativePoint": [
+              132.5501,
+              34.1961
+            ]
+          }
+        ]
+      },
+      "atlasOnly": {
+        "totalKm2": 69265.63,
+        "componentCount": 71,
+        "largestComponents": [
+          {
+            "areaKm2": 6890.15,
+            "bounds": [
+              132.0233,
+              33.3288,
+              135.1572,
+              34.6033
+            ],
+            "representativePoint": [
+              133.1254,
+              33.9396
+            ]
+          },
+          {
+            "areaKm2": 6286.55,
+            "bounds": [
+              141.4831,
+              43.8428,
+              145.4041,
+              45.5623
+            ],
+            "representativePoint": [
+              142.8274,
+              44.712
+            ]
+          },
+          {
+            "areaKm2": 5461.63,
+            "bounds": [
+              132.5939,
+              35.2541,
+              135.928,
+              35.7733
+            ],
+            "representativePoint": [
+              133.5569,
+              35.4848
+            ]
+          },
+          {
+            "areaKm2": 5381.39,
+            "bounds": [
+              129.554,
+              33.2604,
+              131.8181,
+              33.9545
+            ],
+            "representativePoint": [
+              131.3351,
+              33.6181
+            ]
+          },
+          {
+            "areaKm2": 4203,
+            "bounds": [
+              139.7685,
+              40.3366,
+              141.5408,
+              41.522
+            ],
+            "representativePoint": [
+              140.8208,
+              40.9255
+            ]
+          },
+          {
+            "areaKm2": 4165.42,
+            "bounds": [
+              136.983,
+              36.6431,
+              140.0301,
+              39.5964
+            ],
+            "representativePoint": [
+              139.374,
+              38.1409
+            ]
+          },
+          {
+            "areaKm2": 4033.61,
+            "bounds": [
+              131.2436,
+              31.4005,
+              132.0885,
+              33.3183
+            ],
+            "representativePoint": [
+              131.5828,
+              32.3401
+            ]
+          },
+          {
+            "areaKm2": 2552.36,
+            "bounds": [
+              130.7992,
+              34.1647,
+              132.4501,
+              35.1911
+            ],
+            "representativePoint": [
+              132.044,
+              34.903
+            ]
+          },
+          {
+            "areaKm2": 2186.1,
+            "bounds": [
+              127.6497,
+              26.0008,
+              128.4168,
+              26.8366
+            ],
+            "representativePoint": [
+              127.8903,
+              26.4508
+            ]
+          },
+          {
+            "areaKm2": 1871.7,
+            "bounds": [
+              139.8182,
+              42.5481,
+              141.3036,
+              43.4072
+            ],
+            "representativePoint": [
+              140.432,
+              42.9565
+            ]
+          },
+          {
+            "areaKm2": 1472.09,
+            "bounds": [
+              141.4519,
+              39.7145,
+              142.0667,
+              40.6755
+            ],
+            "representativePoint": [
+              141.8736,
+              40.1288
+            ]
+          },
+          {
+            "areaKm2": 1427.66,
+            "bounds": [
+              129.9309,
+              32.1717,
+              130.4965,
+              32.5574
+            ],
+            "representativePoint": [
+              130.2007,
+              32.4397
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "fc5e858b109c5b776e20",
+      "year": 1815,
+      "name": "Russian Empire",
+      "status": "open-difference-localized",
+      "iou": 0.80738,
+      "atlasRevisionIds": [
+        "b9235c6aa78881a7b1ad23fee34688297bd392a4f7cea7601360936a08c15e9f"
+      ],
+      "archiveIndices": [
+        408,
+        428
+      ],
+      "archiveOnly": {
+        "totalKm2": 3341529.23,
+        "componentCount": 256,
+        "largestComponents": [
+          {
+            "areaKm2": 1402341.45,
+            "bounds": [
+              -168.1798,
+              54.9097,
+              -130.0027,
+              71.3544
+            ],
+            "representativePoint": [
+              -151.9232,
+              63.1367
+            ]
+          },
+          {
+            "areaKm2": 891848.83,
+            "bounds": [
+              121.0889,
+              42.2768,
+              141.2571,
+              56.1821
+            ],
+            "representativePoint": [
+              135.0273,
+              49.1531
+            ]
+          },
+          {
+            "areaKm2": 691085.54,
+            "bounds": [
+              47.6879,
+              45.2808,
+              81.7039,
+              54.1384
+            ],
+            "representativePoint": [
+              58.2283,
+              49.9364
+            ]
+          },
+          {
+            "areaKm2": 110096.22,
+            "bounds": [
+              -180,
+              64.254,
+              -169.691,
+              68.98
+            ],
+            "representativePoint": [
+              -177.4592,
+              66.62
+            ]
+          },
+          {
+            "areaKm2": 56281.01,
+            "bounds": [
+              37.2597,
+              42.3719,
+              43.3389,
+              45.3659
+            ],
+            "representativePoint": [
+              40.6078,
+              43.9134
+            ]
+          },
+          {
+            "areaKm2": 40012.15,
+            "bounds": [
+              103.5716,
+              51.4465,
+              109.988,
+              55.8398
+            ],
+            "representativePoint": [
+              108.0117,
+              53.6309
+            ]
+          },
+          {
+            "areaKm2": 22419.64,
+            "bounds": [
+              20.2309,
+              49.6879,
+              25.8546,
+              50.8455
+            ],
+            "representativePoint": [
+              23.1142,
+              50.3125
+            ]
+          },
+          {
+            "areaKm2": 15916.22,
+            "bounds": [
+              29.8026,
+              59.7846,
+              32.1655,
+              61.619
+            ],
+            "representativePoint": [
+              31.1706,
+              60.6635
+            ]
+          },
+          {
+            "areaKm2": 14304.78,
+            "bounds": [
+              33.9002,
+              60.9105,
+              36.2246,
+              63.3354
+            ],
+            "representativePoint": [
+              34.7253,
+              62.1885
+            ]
+          },
+          {
+            "areaKm2": 11844.5,
+            "bounds": [
+              96.3257,
+              51.9366,
+              99.431,
+              53.5971
+            ],
+            "representativePoint": [
+              98.056,
+              52.74
+            ]
+          },
+          {
+            "areaKm2": 5898.92,
+            "bounds": [
+              41.484,
+              41.369,
+              42.8893,
+              42.1063
+            ],
+            "representativePoint": [
+              42.163,
+              41.7554
+            ]
+          },
+          {
+            "areaKm2": 4856.97,
+            "bounds": [
+              -162.5897,
+              55.1324,
+              -160.3557,
+              55.8791
+            ],
+            "representativePoint": [
+              -161.7616,
+              55.5197
+            ]
+          }
+        ]
+      },
+      "atlasOnly": {
+        "totalKm2": 653309.79,
+        "componentCount": 279,
+        "largestComponents": [
+          {
+            "areaKm2": 124788.52,
+            "bounds": [
+              42.8893,
+              38.868,
+              50.2604,
+              43.514
+            ],
+            "representativePoint": [
+              46.2258,
+              41.1653
+            ]
+          },
+          {
+            "areaKm2": 112945.14,
+            "bounds": [
+              81.6703,
+              49.0513,
+              96.3257,
+              53.7955
+            ],
+            "representativePoint": [
+              88.5878,
+              51.4466
+            ]
+          },
+          {
+            "areaKm2": 48333.19,
+            "bounds": [
+              25.8418,
+              45.235,
+              30.6137,
+              49.6879
+            ],
+            "representativePoint": [
+              28.3082,
+              47.3746
+            ]
+          },
+          {
+            "areaKm2": 26533.49,
+            "bounds": [
+              148.7109,
+              68.7175,
+              170.9049,
+              71.7353
+            ],
+            "representativePoint": [
+              159.7875,
+              70.3074
+            ]
+          },
+          {
+            "areaKm2": 23970.54,
+            "bounds": [
+              110.9445,
+              70.6783,
+              131.8282,
+              74.1356
+            ],
+            "representativePoint": [
+              127.9318,
+              72.4541
+            ]
+          },
+          {
+            "areaKm2": 18608.55,
+            "bounds": [
+              75.4254,
+              70.2449,
+              83.677,
+              72.685
+            ],
+            "representativePoint": [
+              83.1293,
+              71.4701
+            ]
+          },
+          {
+            "areaKm2": 11331.07,
+            "bounds": [
+              58.3365,
+              68.1793,
+              69.109,
+              70.565
+            ],
+            "representativePoint": [
+              64.5952,
+              69.3729
+            ]
+          },
+          {
+            "areaKm2": 10999.05,
+            "bounds": [
+              28.6964,
+              66.9647,
+              41.3862,
+              70.0247
+            ],
+            "representativePoint": [
+              38.1874,
+              68.4605
+            ]
+          },
+          {
+            "areaKm2": 10855.73,
+            "bounds": [
+              134.8937,
+              53.5971,
+              138.6599,
+              56.9969
+            ],
+            "representativePoint": [
+              135.7451,
+              55.2247
+            ]
+          },
+          {
+            "areaKm2": 9077.5,
+            "bounds": [
+              44.8712,
+              66.7186,
+              54.041,
+              69.0297
+            ],
+            "representativePoint": [
+              49.0544,
+              67.8875
+            ]
+          },
+          {
+            "areaKm2": 8810.28,
+            "bounds": [
+              175.8998,
+              62.3313,
+              179.7606,
+              64.9274
+            ],
+            "representativePoint": [
+              178.488,
+              63.644
+            ]
+          },
+          {
+            "areaKm2": 8351.37,
+            "bounds": [
+              100.9543,
+              76.0436,
+              113.7381,
+              77.7579
+            ],
+            "representativePoint": [
+              107.308,
+              76.9059
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "notice": "Partial localization observations preserved; browser coverage unchanged."
+}

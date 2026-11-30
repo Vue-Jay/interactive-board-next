@@ -8,6 +8,8 @@ import sys
 from collections import defaultdict
 from pyproj import Transformer
 from shapely import transform
+from shapely.errors import GEOSException
+import math
 from shapely.ops import unary_union
 from importlib.util import spec_from_file_location, module_from_spec
 # The existing standalone audit has a hyphenated filename, not a Python module name.
@@ -36,12 +38,21 @@ for block in manifest['blocks']:
 assert set(geom)==wanted
 inverse=Transformer.from_crs('EPSG:6933','EPSG:4326',always_xy=True)
 def summary(g):
-    parts=sorted(polygons(g),key=lambda p:p.area,reverse=True)
+    parts=sorted((p for p in polygons(g) if not p.is_empty and p.area>0),key=lambda p:p.area,reverse=True)
     out=[]
     for p in parts[:12]:
+        # Inverse-project the point computed in the equal-area CRS, rather than
+        # asking GEOS for a representative point of the inverse-projected ring.
         q=transform(p,inverse.transform,interleaved=False)
-        out.append({'areaKm2':round(p.area/1e6,2),'bounds':[round(v,4) for v in q.bounds],'representativePoint':[round(v,4) for v in q.representative_point().coords[0]]})
+        point=transform(p.representative_point(),inverse.transform,interleaved=False)
+        bounds=list(q.bounds)
+        coords=list(point.coords[0]) if not point.is_empty else []
+        if not bounds or not all(math.isfinite(v) for v in bounds+coords) or not coords:
+            out.append({'areaKm2':round(p.area/1e6,2),'coordinateStatus':'unavailable'})
+            continue
+        out.append({'areaKm2':round(p.area/1e6,2),'bounds':[round(v,4) for v in bounds],'representativePoint':[round(v,4) for v in coords]})
     return {'totalKm2':round(g.area/1e6,2),'componentCount':len(parts),'largestComponents':out}
+assert summary(geometry_module.shape({'type':'Polygon','coordinates':[]}))=={'totalKm2':0.0,'componentCount':0,'largestComponents':[]}
 rows=[]
 cached={}
 for s,r,ident in groups:
@@ -55,8 +66,12 @@ for s,r,ident in groups:
     if any(g is None for g in a+b) or not a or not b:
         rows.append({'id':ident,'year':s['year'],'name':r['archiveName'],'status':'uncomparable','reason':'Excluded or empty geometry'})
         continue
-    old,new=unary_union(a),unary_union(b)
-    row={'id':ident,'year':s['year'],'name':r['archiveName'],'status':'open-difference-localized','iou':r['iou'],'atlasRevisionIds':r['atlasRevisionIds'],'archiveIndices':r['archiveIndices'],'archiveOnly':summary(old.difference(new)),'atlasOnly':summary(new.difference(old))}
+    try:
+        old,new=unary_union(a),unary_union(b)
+        row={'id':ident,'year':s['year'],'name':r['archiveName'],'status':'open-difference-localized','iou':r['iou'],'atlasRevisionIds':r['atlasRevisionIds'],'archiveIndices':r['archiveIndices'],'archiveOnly':summary(old.difference(new)),'atlasOnly':summary(new.difference(old))}
+    except (GEOSException, ValueError, IndexError) as err:
+        row={'id':ident,'year':s['year'],'name':r['archiveName'],'status':'uncomparable','reason':str(err)}
+        print('RUSSIA_LOCALIZATION_EXCEPTION '+json.dumps(row,ensure_ascii=False))
     rows.append(row)
     if r['archiveName']=='Russian Empire' or (r['archiveName']=='Japan' and s['year']>=1992):
         print('RUSSIA_LOCALIZED_DIFFERENCE '+json.dumps(row,ensure_ascii=False))
