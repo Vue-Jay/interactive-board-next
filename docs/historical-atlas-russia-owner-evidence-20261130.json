@@ -77,6 +77,210 @@
         "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
       ],
       "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+    },
+    {
+      "id": "dc06489eb73aa50a667c",
+      "disposition": "confirmed-anchor-contradiction",
+      "from": 1922,
+      "to": 1943,
+      "note": "Separate Tuvan People's Republic through 1943; protocol of USSR Presidium dated 11 October 1944 and RSFSR decree dated 13 October 1944 establish the formal admission, not 1922.",
+      "sources": [
+        "https://www.prlib.ru/item/1823458",
+        "https://www.prlib.ru/item/1955079"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "kyzyl",
+          "from": 1922,
+          "to": 1943,
+          "pattern": "tuva|tannu|tuvin|tyva",
+          "source": "https://www.prlib.ru/section/1969702",
+          "note": "Separate Tuvan polity; do not infer international recognition."
+        },
+        "observed": [
+          "Union of Soviet Socialist Republics"
+        ]
+      },
+      "workflowRun": 46429656362
+    },
+    {
+      "id": "e694e6abc802f19c3c1f",
+      "disposition": "confirmed-transition-contradiction",
+      "from": 1943,
+      "to": 1945,
+      "note": "The 1943 anchor incorrectly already belongs to USSR; 1945 anchor is consistent. Same underlying issue as dc06489eb73aa50a667c.",
+      "sources": [
+        "https://www.prlib.ru/item/1823458",
+        "https://www.prlib.ru/item/1955079"
+      ],
+      "observed": {
+        "id": "tuva-1944",
+        "anchor": "kyzyl",
+        "before": 1943,
+        "after": 1945,
+        "beforePattern": "tuva|tannu|tuvin|tyva",
+        "afterPattern": "soviet|ussr|rsfsr|russia",
+        "source": "https://www.prlib.ru/item/1955079",
+        "beforeOwners": [
+          "Union of Soviet Socialist Republics"
+        ],
+        "afterOwners": [
+          "Union of Soviet Socialist Republics"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46429656362
+    },
+    {
+      "id": "b8f77bd8b4f88b3ec373",
+      "disposition": "confirmed-anchor-contradiction",
+      "from": 1511,
+      "to": 1511,
+      "note": "Pskov republic abolished in January 1510. 1511 point still reads independent republic. Exact extent to be investigated after discovery.",
+      "sources": [
+        "https://pskov.ru/region/istoriya/prisoedinenie-k-moskve",
+        "https://old.bigenc.ru/text/3042245"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "pskov",
+          "from": 1511,
+          "to": 1720,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/node/619666",
+          "note": "City anchor only, not complete territory; transitional year excluded."
+        },
+        "observed": [
+          "Pskov Republic"
+        ]
+      },
+      "workflowRun": 46429656362
+    },
+    {
+      "id": "c8b76b265b1b8d90c0ae",
+      "disposition": "confirmed-transition-contradiction",
+      "from": 1509,
+      "to": 1511,
+      "note": "Same underlying issue as b8f77bd8b4f88b3ec373, 1510 annexation.",
+      "sources": [
+        "https://pskov.ru/region/istoriya/prisoedinenie-k-moskve"
+      ],
+      "observed": {
+        "id": "annexation-pskov",
+        "anchor": "pskov",
+        "before": 1509,
+        "after": 1511,
+        "beforePattern": "pskov",
+        "afterPattern": "russia|russian|muscov|moscow|tsardom",
+        "source": "https://www.prlib.ru/node/619666",
+        "beforeOwners": [
+          "Pskov Republic"
+        ],
+        "afterOwners": [
+          "Pskov Republic"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46429656362
+    },
+    {
+      "id": "742950ff9c33012f8b1e",
+      "disposition": "confirmed-anchor-contradiction",
+      "from": 1479,
+      "to": 1481,
+      "note": "Novgorod ceased independence in 1478; 1479–1481 point still reads Novgorod Republic. Exact contours not yet independently reviewed.",
+      "sources": [
+        "https://www.prlib.ru/history/618966"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "novgorod",
+          "from": 1479,
+          "to": 1720,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618966",
+          "note": "City anchor only, not complete territory; transitional year excluded."
+        },
+        "observed": [
+          "Novgorod Republic"
+        ]
+      },
+      "workflowRun": 46429656362
+    },
+    {
+      "id": "39edf1de56b3ec11687c",
+      "disposition": "confirmed-transition-contradiction",
+      "from": 1477,
+      "to": 1479,
+      "note": "Same underlying issue as 742950ff9c33012f8b1e, 1478 annexation.",
+      "sources": [
+        "https://www.prlib.ru/history/618966"
+      ],
+      "observed": {
+        "id": "annexation-novgorod",
+        "anchor": "novgorod",
+        "before": 1477,
+        "after": 1479,
+        "beforePattern": "novgorod",
+        "afterPattern": "russia|russian|muscov|moscow|tsardom",
+        "source": "https://www.prlib.ru/history/618966",
+        "beforeOwners": [
+          "Novgorod Republic"
+        ],
+        "afterOwners": [
+          "Novgorod Republic"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46429656362
+    },
+    {
+      "id": "d3e8f11c3d21fd63f298",
+      "disposition": "historical-control-review",
+      "from": 1609,
+      "to": 1611,
+      "note": "Tver no owner 1609–1611; Time of Troubles requires distinction between legal allegiance, military control and coverage gap. No final attribution inferred.",
+      "sources": [
+        "https://www.prlib.ru/item/446273",
+        "https://www.prlib.ru/item/366252"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "tver",
+          "from": 1486,
+          "to": 1720,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618966",
+          "note": "City anchor only, not complete territory; transitional year excluded."
+        },
+        "observed": []
+      },
+      "workflowRun": 46429656362
+    },
+    {
+      "id": "b2c88137722ef6f44672",
+      "disposition": "chronology-title-candidate",
+      "from": 1934,
+      "to": 1935,
+      "note": "Weimar designation remains after 1933, check visible title and card; territorial assignment to Germany is not thereby wrong.",
+      "sources": [
+        "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "kaliningrad",
+          "from": 1934,
+          "to": 1938,
+          "pattern": "german|prussia|third reich|nazi",
+          "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
+          "note": "Do not count Weimar Republic as historically current after 1933."
+        },
+        "observed": [
+          "Weimar Republic"
+        ]
+      },
+      "workflowRun": 46429656362
     }
-  ]
+  ],
+  "latestTestedCommit": "31ef0ae0195f682bc2fb7ed01f030d0d40681a2b"
 }

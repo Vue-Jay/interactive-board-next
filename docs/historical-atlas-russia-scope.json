@@ -481,26 +481,38 @@
   "archiveNamesPattern": "russia|russian|soviet|ussr|muscov|rus\\b|novgorod|pskov|vladimir|suzdal|ryazan|tver|kazan|astrakhan|crimea|horde|finland|poland|lithuania|estonia|latvia|ukraine|belarus|georgia|armenia|azerbaijan|kazakh|uzbek|turkmen|tajik|kyrgyz|khiva|bukhara|kokand|siber|alaska|tuva|sakhalin|kuril|manchuria|caucas|moldov|bessarab|tianjin|port arthur|karafuto|livonia|chagatai|prussia",
   "browserYears": [
     2024,
-    1991,
-    1946,
-    1938,
-    1922,
-    1918,
-    1917,
-    1916,
-    1906,
-    1904,
-    1876,
-    1874,
-    1815,
-    1600,
-    1530,
-    1500,
-    1492,
-    1400,
-    1300,
-    1100,
-    1000
+    2023,
+    2022,
+    2021,
+    2020,
+    2019,
+    2018,
+    2017,
+    2016,
+    2015,
+    2014,
+    2013,
+    2012,
+    2011,
+    2010,
+    2009,
+    2008,
+    2007,
+    2006,
+    2005,
+    2004,
+    2003,
+    2002,
+    2001,
+    2000,
+    1999,
+    1998,
+    1997,
+    1996,
+    1995,
+    1994,
+    1993,
+    1992
   ],
   "transitionChecks": [
     {
@@ -907,6 +919,24 @@
       "beforePattern": "tuva|tannu|tuvin|tyva",
       "afterPattern": "soviet|ussr|rsfsr|russia",
       "source": "https://www.prlib.ru/item/1955079"
+    },
+    {
+      "id": "smolensk-1654",
+      "anchor": "smolensk",
+      "before": 1653,
+      "after": 1655,
+      "beforePattern": "poland|polish|lithuania|commonwealth",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/619017"
+    },
+    {
+      "id": "vladivostok-1860",
+      "anchor": "vladivostok",
+      "before": 1857,
+      "after": 1862,
+      "beforePattern": "qing|china|chinese|manchu",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/619718"
     }
   ],
   "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Russian Republic|Russian Soviet Federative Socialist Republic|Finland|Republic of Finland|Grand Duchy of Finland|Empire of Japan|Japan|Crimean Khanate|Astrakhan Khanate|Nogai Horde|Ryazan|Principality of Ryazan|Blue Horde|Chagatai Khanate|Kingdom of Georgia|Georgia)$",
@@ -1644,6 +1674,230 @@
       "pattern": "german|prussia|third reich|nazi",
       "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
       "note": "Do not count Weimar Republic as historically current after 1933."
+    },
+    {
+      "anchor": "tobolsk",
+      "from": 1588,
+      "to": 1916,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/619312",
+      "note": "Russian fortified settlement founded 1587; city point only, not all Siberian territory."
+    },
+    {
+      "anchor": "tomsk",
+      "from": 1605,
+      "to": 1916,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/618992",
+      "note": "Russian fortress after 1604 request; city point only."
+    },
+    {
+      "anchor": "yakutsk",
+      "from": 1643,
+      "to": 1916,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/section/2101587",
+      "note": "Administrative centre from 1642; do not infer entire Yakutia sovereignty from one point."
+    },
+    {
+      "anchor": "vladivostok",
+      "from": 1861,
+      "to": 1916,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/619718",
+      "note": "Russian administration after 1860 Beijing treaty."
+    },
+    {
+      "anchor": "khabarovsk",
+      "from": 1861,
+      "to": 1916,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/619718",
+      "note": "Point after 1860 treaty; do not infer all of Amur basin."
+    },
+    {
+      "anchor": "smolensk",
+      "from": 1668,
+      "to": 1916,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.prlib.ru/history/619017",
+      "note": "After Andrusovo truce; avoid transition years."
+    },
+    {
+      "anchor": "smolensk",
+      "from": 1619,
+      "to": 1653,
+      "pattern": "poland|polish|lithuania|commonwealth",
+      "source": "https://www.prlib.ru/history/619017",
+      "note": "Pre-1654 recovery, Polish-Lithuanian administration."
+    },
+    {
+      "anchor": "sitka",
+      "from": 1805,
+      "to": 1866,
+      "pattern": "russia|russian",
+      "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+      "note": "Russian-American Company administration in Sitka; not a claim about all indigenous lands."
+    },
+    {
+      "anchor": "moscow",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "novgorod",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "pskov",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "tver",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "ryazan",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "vladimir",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "smolensk",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "petersburg",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "kazan",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "astrakhan",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "perm",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "ufa",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "tobolsk",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "tomsk",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "irkutsk",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "yakutsk",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "chita",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "vladivostok",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "khabarovsk",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
+    },
+    {
+      "anchor": "kamchatka",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|rsfsr|russia",
+      "source": "https://www.un.org/en/about-us/member-states/russian-federation",
+      "note": "Postwar USSR city anchor; not a military control claim during 1941–1945."
     }
   ],
   "auditPeriods": [
@@ -1687,5 +1941,6 @@
       "from": -3400,
       "to": 861
     }
-  ]
+  ],
+  "browserSelection": "all-regional-drawable"
 }

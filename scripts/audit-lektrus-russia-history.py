@@ -54,7 +54,7 @@ for r in records.values():
         regional_records.append({'id': r['id'], 'entityId': r['entityId'], 'sourceIndex': r['sourceIndex'], 'name': r['name'], 'sourceName': r['sourceName'], 'nameRu': r.get('nameRu'), 'nameStatus': r.get('nameStatus'), 'role': r['role'], 'geometryStatus': r['geometryStatus'], 'from': r['from'], 'to': r['to'], 'geometryId': r['geometryId'], 'anchors': hits, 'regions':regional, 'review':r.get('review'), 'memberOf':r.get('memberOf',[]), 'components':r.get('components',[])})
     if r['role'] != 'polity' or r['geometryStatus'] == 'rejected':
         continue
-    if focus_name.fullmatch(r['name']) and any(r['from'] <= y <= r['to'] for y in focus):
+    if (scope.get('browserSelection') != 'all-regional-drawable' and focus_name.fullmatch(r['name'])) and any(r['from'] <= y <= r['to'] for y in focus):
         browser.add(r['sourceIndex'])
     for y in range(max(r['from'],manifest['from']), min(r['to'],manifest['to'])+1):
         if y == 0:
@@ -100,6 +100,8 @@ if archive_dir:
         archive_region_indices[s['year']] = indices
 archive = [{'year': s['year'], **r} for s in geos['snapshots'] for r in s['namedUnionComparisons'] if pat.search(r['archiveName']) or any(i in archive_region_indices.get(s['year'],set()) for i in r.get('archiveIndices',[]))]
 archive.sort(key=lambda r: (-r['year'],r['archiveName']))
+if scope.get('browserSelection')=='all-regional-drawable':
+    browser={r['sourceIndex'] for r in regional_records if r['geometryStatus']!='rejected' and any(r['from']<=y<=r['to'] for y in focus)}
 assert browser, 'No Russian/Soviet browser source identities found'
 # No finding is automatically closed. A broad region match is a screening unit,
 # and the absence of an early source polygon is not itself a historical error.
