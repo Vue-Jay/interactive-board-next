@@ -3036,6 +3036,43 @@ export function normalizeHistoricalSource(source) {
         counts.reviewedNames++;
       }
     }
+    // Six emirates federated on 2 December 1971. The seventh joined in
+    // February 1972. Only split the later dated outline using an independently
+    // sourced GENERALIZED administrative mask; do not claim a 1971 survey.
+    const uaeMaskPath=new URL('../docs/historical-atlas-uae-rak-mask.json',import.meta.url);
+    assert.ok(fs.existsSync(uaeMaskPath),'Extract the pinned Natural Earth Ras Al Khaimah mask before building the candidate');
+    const rakMask=JSON.parse(fs.readFileSync(uaeMaskPath,'utf8'));
+    assert.equal(rakMask.source,'https://github.com/nvkelso/natural-earth-vector/blob/ca96624a56bd078437bca8184e78163e5039ad19/geojson/ne_10m_admin_1_states_provinces.geojson');
+    assert.equal(rakMask.iso,'AE-RK');assert.equal(rakMask.geometry.type,'MultiPolygon');
+    assert.equal(rakMask.hash,sha256(JSON.stringify(rakMask.geometry)));
+    const uaeIndex=13350,uaeRaw=source.features[uaeIndex],uaeProps=uaeRaw.properties;
+    assert.equal(uaeProps.Name,'United Arab Emirates');assert.ok(uaeProps.FromYear>1971&&uaeProps.FromYear<=1976);
+    const uaeOutline={type:'MultiPolygon',coordinates:polygons(uaeRaw.geometry)},uaeOutlineId=saveGeometry(uaeOutline);
+    let uaeLand=uaeOutline;const neighborTrims=[];
+    for(const r of records.filter(r=>r.role==='polity'&&r.geometryStatus==='candidate'&&r.from<=1971&&r.to>=1971)){
+      const other=geometries.get(r.geometryId);
+      if(overlaps(uaeLand,other)){
+        uaeLand={type:'MultiPolygon',coordinates:polygonClipping.difference(uaeLand.coordinates,polygons(other))};
+        neighborTrims.push(r.geometryId);
+      }
+    }
+    assert.ok(area(uaeLand.coordinates)>area(uaeOutline.coordinates)*0.85,'Federation outline lost substantial land to contemporary neighbors');
+    const rakMaskId=saveGeometry(rakMask.geometry);
+    const six={type:'MultiPolygon',coordinates:polygonClipping.difference(uaeLand.coordinates,rakMask.geometry.coordinates)},sixId=saveGeometry(six);
+    const separate={type:'MultiPolygon',coordinates:polygonClipping.difference(uaeLand.coordinates,six.coordinates)},separateId=saveGeometry(separate);
+    assert.ok(area(six.coordinates)>0&&area(separate.coordinates)>0);
+    assert.ok(capitalInsideCountry([55.95,25.78],separate)&&!capitalInsideCountry([55.95,25.78],six),'Ras Al Khaimah town must be outside the 1971 federation');
+    assert.ok(capitalInsideCountry([54.55,24.37],six),'Abu Dhabi inland core must belong to the federation');
+    const uaeSuccessor=records.find(r=>r.sourceIndex===uaeIndex&&r.name==='United Arab Emirates'&&r.from<=uaeProps.FromYear&&r.to>=uaeProps.FromYear&&!r.datedGeography);
+    assert.ok(uaeSuccessor);
+    const uaeSources=['https://www.nla.ae/en/our-history/historical-periods/the-formation-of-the-federation/','https://www.wipo.int/wipolex/en/text/440260','https://rakheritage.rak.ae/chapters/the-beginnings-of-the-uae/',rakMask.source];
+    for(const [name,nameRu,geometryId,cut,entityId,reasonRu] of [
+      ['United Arab Emirates','ОАЭ (федерация шести эмиратов)',sixId,rakMaskId,uaeSuccessor.entityId,'2 декабря 1971 г. Абу-Даби, Дубай, Шарджа, Аджман, Умм-эль-Кайвайн и Фуджейра образовали федерацию; Рас-эль-Хайма вступила 10 февраля 1972 г.'],
+      ['Ras al-Khaimah','Рас-эль-Хайма (до вступления в ОАЭ)',separateId,sixId,identity('reviewed-polity','ras-al-khaimah-1971'),'На конец 1971 г. Рас-эль-Хайма не входила в федерацию; вступление 10 февраля 1972 г.']
+    ]){
+      records.push({id:identity('uae-federation-partition',name,1971),entityId,geometryId,role:'polity',components:[],memberOf:[],sourceMemberOf:String(uaeProps.MemberOf??'').split(';').map(s=>s.trim()).filter(Boolean),sourceSeshatId:String(uaeProps.SeshatID??''),sourceWikipedia:String(uaeProps.Wikipedia??''),sourceName:uaeProps.Name.trim(),sourceWikidata:uaeProps.Wikidata??'',sourceIndex:uaeIndex,sourceFrom:uaeProps.FromYear,sourceTo:uaeProps.ToYear,from:1971,to:1971,name,nameRu,nameStatus:'reviewed',geometryStatus:'candidate',datedGeography:{referenceYear:uaeProps.FromYear,outlineGeometryId:uaeOutlineId,trimGeometryIds:[...neighborTrims,cut],parts:uaeOutline.coordinates.map((_,i)=>i)},review:{reason:'Federation membership at the end of 1971 is documented. The first subsequent Cliopatria outline is partitioned by the modern Natural Earth administrative mask, not a 1971 boundary survey. Contemporary neighboring land is preserved; islands and disputed frontiers are not independently adjudicated.',reasonRu:reasonRu+' Ближайший датированный контур разделён по современной генерализации Natural Earth 1:10 млн. Это не историческое межевание 1971 г.; спорные границы, острова и небольшие изменения территории отдельно не реконструированы.',sources:uaeSources}});
+      counts.reviewedNames++;
+    }
     // Both successor republics now cover the former federation. Do not draw a
     // sliver of a dissolved polity created by mismatched map generalizations.
     for(const [index,year,reason,reasonRu] of [

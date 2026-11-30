@@ -940,6 +940,21 @@ if(outDir&&sourceFile){
       assert.equal(historicalYearFeatureCollection(state).features.length,state.drawable.length);
       assert.equal(historicalYearFeatureCollection(state,true).features.length,state.drawable.length+state.overlays.length);
       const activeRecords=new Map(sourceRecords.map(r=>[r.sourceIndex,r]));
+      if(year>=1970&&year<=1972){
+        const uae=state.drawable.filter(({record})=>record.name==='United Arab Emirates');
+        const rak=state.drawable.filter(({record})=>record.name==='Ras al-Khaimah');
+        assert.equal(uae.length,year>=1971?1:0);assert.equal(rak.length,year===1971?1:0);
+        if(year===1971){
+          const a=uae[0],b=rak[0];
+          assert.ok(capitalInsideCountry([54.55,24.37],a.geometry));
+          assert.ok(capitalInsideCountry([55.95,25.78],b.geometry));
+          assert.ok(!capitalInsideCountry([55.95,25.78],a.geometry));
+          assert.equal(a.record.datedGeography.outlineGeometryId,b.record.datedGeography.outlineGeometryId);
+          assert.ok(a.record.review.reasonRu.includes('10 февраля 1972'));
+          assert.ok(b.record.review.reasonRu.includes('не входила'));
+          assert.ok(area(polygonClipping.intersection(a.geometry.coordinates,b.geometry.coordinates))<1e-10);
+        }
+      }
       if(year>=1094&&year<=1098){
         for(const name of ['Gwynedd','Powys']){
           const component=state.records.filter(r=>r.role!=='polity').flatMap(r=>r.components).find(n=>n===name||n==='Kingdom of '+name);
@@ -1785,11 +1800,11 @@ if(outDir&&sourceFile){
   assert.equal(groupLinkIssues.length,0);
   const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'},mindanao:{sourceYears:158,regionYears:97,from:1512,to:1608,internalBorders:'not shown'},saintMartin:{sourceYears:28,regionYears:28},tobago:{sourceYears:12,regionYears:12},mare:{sourceYears:5,regionYears:5},davaoEarly:{sourceYears:14,regionYears:14},corsica:{sourceYears:22,regionYears:11},malacca:{sourceYears:10,regionYears:7},ceylonWar:{sourceYears:24,regionYears:24},cochinchina:{sourceYears:13,regionYears:13},goreeMainland:{sourceYears:11,regionYears:11},deniaMainland:{sourceYears:9,regionYears:9-deniaCoveredYears,alreadyCoveredYears:deniaCoveredYears}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length-exactConflictSchoolReviews.length,schoolGeneralized:exactConflictSchoolReviews.length,schoolGeneralizedComponentYears:94,schoolGeneralizedSourceYears:188,schoolGeneralizedCoveredYears:exactSchoolCoveredYears,schoolGeneralizedDrawnYears:exactSchoolDrawnYears,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
   console.log(`Historical audit ledger: ${JSON.stringify(auditLedger)}`);
-  assert.equal(admissionWarnings,1,'Independent-state coverage must not regress');
-  assert.deepEqual(rows.filter(r=>r.membershipWarnings?.length).map(r=>[r.year,...r.membershipWarnings.map(w=>w.name)]),[[1971,'United Arab Emirates']]);
+  assert.equal(admissionWarnings,0,'Independent-state coverage must not regress');
+  assert.deepEqual(rows.filter(r=>r.membershipWarnings?.length),[]);
   assert.equal(historicalGapLocators['United Arab Emirates'].iso,'ARE');
   assert.match(historicalGapLocators['United Arab Emirates'].historicalNote,/10 февраля 1972/);
-  assert.equal(datedRecordYears,72);assert.equal(checkedSupplementYears,130);
+  assert.equal(datedRecordYears,74);assert.equal(checkedSupplementYears,132);
   console.log(`Reviewed batch: ${batchReady} original corrections; ${batchResolved} newly resolved attributions; ${batchPending} open; ${extended} adjacent cases; ${restoredRecordYears} restored territory-years`);
   assert.equal(seen.size,manifest.counts.revisions);
   assert.equal(allGeometries.size,manifest.counts.uniqueGeometries);

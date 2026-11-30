@@ -9,6 +9,8 @@ on:
       - 'src/LektrusMapAtlas.tsx'
       - 'src/lektrusAtlasData.ts'
       - 'scripts/build-lektrus-historical-timeline.mjs'
+      - 'scripts/extract-lektrus-uae-rak-mask.mjs'
+      - 'docs/historical-atlas-uae-rak-mask.json'
       - 'scripts/test-lektrus-historical-timeline.mjs'
       - 'scripts/test-lektrus-annual-atlas-browser.mjs'
   workflow_dispatch:
@@ -55,18 +57,21 @@ jobs:
           grep -Eo 'world_[a-z0-9]+\.geojson' src/lektrusAtlasModel.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$HIST/geojson/%" -o "$OUT/%"
           grep -Eo 'ne_[A-Za-z0-9_]+\.geojson' src/lektrusAtlasData.ts | sort -u | xargs -P 6 -I % curl -fsSL --retry 3 --max-time 60 "$NATURAL/%" -o "$OUT/%"
           test -s "$OUT/ne_10m_admin_0_countries.geojson"
+          curl -fsSL --retry 3 --max-time 180 "$NATURAL/ne_10m_admin_1_states_provinces.geojson" -o "$OUT/uae-admin1.geojson"
+          node scripts/extract-lektrus-uae-rak-mask.mjs "$OUT/uae-admin1.geojson" docs/historical-atlas-uae-rak-mask.json
+          cat docs/historical-atlas-uae-rak-mask.json
       - name: Verify mixed regional reconstructions and exact queue reduction
         run: |
           set -euo pipefail
           OUT=/tmp/lektrus-atlas-data
-          git worktree add --detach /tmp/lektrus-accepted 57c86c170f08f5f8696e4a2419b4800c4c832e4d
+          git worktree add --detach /tmp/lektrus-accepted ce3891b6c07d5714898b3ae8cec43a7de53025f9
           ln -s "$PWD/node_modules" /tmp/lektrus-accepted/node_modules
           node --max-old-space-size=4096 /tmp/lektrus-accepted/scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-baseline
           npm run atlas:audit -- "$OUT/cliopatria.geojson" /tmp/lektrus-candidate --archive "$OUT" --against /tmp/lektrus-baseline | tee /tmp/lektrus-queue-comparison.txt
           grep -F 'Territorial ledger · 6524/6524 closed · 0 open' /tmp/lektrus-queue-comparison.txt
           grep -F 'Отдельный реестр точных совпадений · 0 исходных ячеек-лет · 0 областей-лет' /tmp/lektrus-queue-comparison.txt
           grep -F 'Ушло из очереди, требуется подтверждение исправления · 0' /tmp/lektrus-queue-comparison.txt
-          node -e 'const r=require("/tmp/lektrus-candidate/technical-annual-audit.json");if(r.auditLedger.groupLinks.openGroups!==0||r.auditLedger.groupLinks.openAnnualOccurrences!==0)process.exit(1)'
+          node -e 'const r=require("/tmp/lektrus-candidate/technical-annual-audit.json");if(r.auditLedger.groupLinks.openGroups!==0||r.auditLedger.groupLinks.openAnnualOccurrences!==0||r.admissionWarnings!==0)process.exit(1)'
           grep -F 'Добавлено в очередь · 0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Изменена группа или геометрия при том же исходном ключе · 0' /tmp/lektrus-queue-comparison.txt
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
@@ -75,7 +80,7 @@ jobs:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '1093,1094,1095,1096,1097,1098,1099'
+          LEKTRUS_ATLAS_YEARS: '1970,1971,1972,1973,1974'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost
@@ -90,13 +95,14 @@ jobs:
             if curl -fsS http://127.0.0.1:4175/ > /dev/null; then break; fi
             sleep 1
           done
-          export LEKTRUS_ATLAS_SOURCE_INDICES=$(node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync("/tmp/lektrus-atlas-data/cliopatria.geojson"));const ids=s.features.flatMap((f,i)=>/^(Kingdom of )?(Gwynedd|Powys)$/.test(f.properties.Name.trim())&&f.properties.FromYear<=1099&&f.properties.ToYear>=1093?[i]:[]);if(!ids.length)process.exit(1);console.log(ids.join(","))')
+          export LEKTRUS_ATLAS_SOURCE_INDICES=13350
           node scripts/test-lektrus-annual-atlas-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: lektrus-exact-school-regions
           path: |
+            docs/historical-atlas-uae-rak-mask.json
             /tmp/lektrus-queue-comparison.txt
             /tmp/lektrus-candidate/manifest.json
             /tmp/lektrus-candidate/logs/*.log
