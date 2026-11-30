@@ -106,7 +106,7 @@ import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostMarkBoardTraceApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -8795,12 +8795,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         for(const user of event.leaves)if(inkMotionLedger.leave(user.user_id))setInkMotionRevision(n=>n+1);
       }else if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&event.user_id!==authUser.id){
         // Apply the ordinary item geometry and its cursor in one paint.
-        flushSync(()=>{if(inkMotionLedger.receive(event))setInkMotionRevision(n=>n+1);});
+        flushSync(()=>{if(inkMotionLedger.receive(event)){setInkMotionRevision(n=>n+1);selfhostMarkBoardTraceApplied(event);}});
         if(event.type==="ink_motion")remoteCursorStore.push({userId:event.user_id,name:event.name,role:event.role,
           x:event.x,y:event.y,updatedAt:event.sent_at},true);
       }
     });
-    const sender=createInkMotionSender(createId(),packet=>channel.sendEvent(packet),
+    const sender=createInkMotionSender(createId(),(packet,actionAt)=>channel.sendEvent(packet,actionAt),
       ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0);
     inkMotionSender.current=sender;
     return()=>{active=false;sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);};

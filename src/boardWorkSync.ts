@@ -49,10 +49,11 @@ export function connectBoardWorkChannel(
     let publishTimer: ReturnType<typeof setTimeout> | undefined;
     let transformTimer: ReturnType<typeof setTimeout> | undefined;
     let editTimer:ReturnType<typeof setTimeout>|undefined;
-    type EditPacket={ops:LiveEditorOp[];baseVersion?:number};
+    const clock=()=>globalThis.performance?.now?.()??Date.now();
+    type EditPacket={ops:LiveEditorOp[];baseVersion?:number;actionAt:number};
     const queuedEdits=new Map<string,EditPacket[]>();
     let lastEditSent=0;
-    const pendingTransforms = new Map<string,{pose:BoardObjectPose;finished:boolean}>();
+    const pendingTransforms = new Map<string,{pose:BoardObjectPose;finished:boolean;actionAt:number}>();
     let lastTransformSent = 0, editSequence = 0, transformSeq = 0;
     const clientId = Math.random().toString(36).slice(2) + Date.now().toString(36);
     const seenEdits = new Set<string>();
@@ -73,18 +74,19 @@ export function connectBoardWorkChannel(
       clearTimeout(transformTimer); transformTimer = undefined;
       if (!pendingTransforms.size || !ready) return;
       const items:BoardObjectPose[]=[];
+      let actionAt=0;
       const finished=pendingTransforms.values().next().value!.finished;
       for(const [id,entry] of pendingTransforms){
         if(entry.finished!==finished)continue;
-        items.push(entry.pose);pendingTransforms.delete(id);
+        items.push(entry.pose);actionAt=Math.max(actionAt,entry.actionAt);pendingTransforms.delete(id);
         if(items.length===64)break;
       }
       const sent=channel.sendEvent({
         type: "object_transform", client_id: clientId, seq: ++transformSeq,
         finished, items,
-      });
+      },actionAt);
       if(!sent){
-        for(const pose of items)if(!pendingTransforms.has(pose.id))pendingTransforms.set(pose.id,{pose,finished});
+        for(const pose of items)if(!pendingTransforms.has(pose.id))pendingTransforms.set(pose.id,{pose,finished,actionAt});
         if(!stopped&&ready)transformTimer=setTimeout(sendTransform,100);
         return;
       }
@@ -101,7 +103,7 @@ export function connectBoardWorkChannel(
       // An editor operation must remain atomic. A queued graph point and its
       // segment references cannot be split across a 300-operation boundary.
       if(!channel.sendEvent({type:"editor_mutation",id:clientId+":"+(++editSequence),item_id:itemId,client_id:clientId,
-        ops:packet.ops,...(packet.baseVersion!==undefined?{base_version:packet.baseVersion}:{})})){
+        ops:packet.ops,...(packet.baseVersion!==undefined?{base_version:packet.baseVersion}:{})},packet.actionAt)){
         if(!stopped&&ready)editTimer=setTimeout(flushEdits,100);
         return;
       }
@@ -204,8 +206,8 @@ export function connectBoardWorkChannel(
         const queue=queuedEdits.get(itemId)??[];
         const last=queue.at(-1);
         const merged=last&&last.baseVersion===baseVersion&&last.ops.length+ops.length<=300?[...last.ops,...ops]:null;
-        if(merged&&JSON.stringify(merged).length<=110000)last!.ops=merged;
-        else queue.push({ops:[...ops],baseVersion});
+        if(merged&&JSON.stringify(merged).length<=110000){last!.ops=merged;last!.actionAt=clock();}
+        else queue.push({ops:[...ops],baseVersion,actionAt:clock()});
         if(queue.reduce((n,p)=>n+p.ops.length,0)>1200||queuedEdits.size>=64&&!queuedEdits.has(itemId)){
           queuedEdits.delete(itemId);return;
         }
@@ -219,7 +221,8 @@ export function connectBoardWorkChannel(
         if (stopped || !publishSelf || !items.length || !ready) return;
         // Keep only the newest pose per object. The server's 64-object packet
         // cap is not a selection cap; drain fairly without a network burst.
-        for(const pose of items)pendingTransforms.set(pose.id,{pose,finished});
+        const actionAt=clock();
+        for(const pose of items)pendingTransforms.set(pose.id,{pose,finished,actionAt});
         if(finished&&pendingTransforms.size<=64){sendTransform();return;}
         if (Date.now() - lastTransformSent >= 42) sendTransform();
         else if (!transformTimer) transformTimer = setTimeout(sendTransform, Math.max(1, 42 - (Date.now() - lastTransformSent)));

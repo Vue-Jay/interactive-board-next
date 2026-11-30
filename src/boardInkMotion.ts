@@ -11,7 +11,8 @@ type FullChange=Omit<Change,"value">&{value:MotionShape|null};
 export type InkMotionPacket={type:"ink_motion";client_id:string;gesture:string;base_version:number;seq:number;x:number;y:number;changes:Change[]};
 export type InkMotionAck={type:"ink_motion_ack";client_id:string;seq:number;version:number};
 export type RemoteInkMotion=(InkMotionPacket|InkMotionAck)&{user_id:string;name:string;role:"owner"|"editor"|"viewer";sent_at:number};
-type Send=(packet:InkMotionPacket|InkMotionAck)=>boolean;
+type Send=(packet:InkMotionPacket|InkMotionAck,actionAt?:number)=>boolean;
+const motionClock=()=>globalThis.performance?.now?.()??Date.now();
 const ink=(item:Item|MotionShape|undefined):item is Item&{kind:"pen"|"marker"}=>item?.kind==="pen"||item?.kind==="marker";
 function shape(item:Item):MotionShape|undefined{
   if(item.kind==="sticky")return {kind:"sticky",id:item.id,stickerInk:item.stickerInk??[]};
@@ -107,7 +108,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
   };
   const queue=new Map<string,FullChange>(),wire=new Map<string,MotionShape>();
   const watermarks=new WeakMap<Item[],number>();
-  let sends=0;
+  let sends=0,actionAt=0;
   const flush=()=>{
     clearTimeout(timer);timer=undefined;
     if(!queue.size||!enabled()){queue.clear();wire.clear();return;}
@@ -117,7 +118,8 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
     const packet:InkMotionPacket={type:"ink_motion",client_id:clientId,gesture:lastGesture,base_version:version(),
       seq,x:position.x,y:position.y,changes};
     // Very large cuts/legacy paths use the existing durable checkpoint path.
-    if(changes.length<=MAX_CHANGES&&JSON.stringify(packet).length<105000&&send(packet)){
+    const capturedAt=actionAt;
+    if(changes.length<=MAX_CHANGES&&JSON.stringify(packet).length<105000&&send(packet,capturedAt)){
       for(const change of all){
         if(change.value){wire.delete(change.id);wire.set(change.id,change.value);}else wire.delete(change.id);
       }
@@ -132,7 +134,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       const full={...packet,changes:all};
       if(JSON.stringify(full).length<105000)quietReplay=setTimeout(()=>{
         quietReplay=undefined;
-        if(enabled()&&!queue.size&&seq===packet.seq)send({...full,seq:++seq});
+        if(enabled()&&!queue.size&&seq===packet.seq)send({...full,seq:++seq},capturedAt);
       },90);
     }else wire.clear();
     queue.clear();lastSentAt=Date.now();
@@ -150,7 +152,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       const changes=inkMotionChanges(before,after);
       if(!changes.length){watermarks.set(after,seq);return false;}
       cancelQuietReplay();
-      seq++;lastGesture=gesture;position=cursor;
+      seq++;lastGesture=gesture;position=cursor;actionAt=motionClock();
       for(const change of changes){queue.delete(change.id);queue.set(change.id,{...change,seq});}
       if(queue.size>MAX_CHANGES){queue.clear();wire.clear();return false;}
       watermarks.set(after,seq);schedule();return true;

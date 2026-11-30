@@ -9,13 +9,36 @@ from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict
 
 MAX_EVENTS = 12000
+TRACE_KINDS = ("cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation")
+UTC_MAX_MS = 253402300799999
+
+class SyncTraceEnvelope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trace_id: str = Field(pattern=r"^[0-9a-f-]{32,36}:[1-9][0-9]{0,15}$")
+    action_at_ms: int = Field(ge=0,le=UTC_MAX_MS)
+    sent_at_ms: int = Field(ge=0,le=UTC_MAX_MS)
+    sender_clock: Literal["server","device"]
+    sender_uncertainty_ms: int | None = Field(None,ge=0,le=2000)
+
+class SyncTraceRow(SyncTraceEnvelope):
+    kind: Literal["cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation"]
+    phase: Literal["sent","received","frame"]
+    sender_id: str | None = Field(None,pattern=r"^[0-9a-f-]{36}$")
+    server_received_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    server_relay_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    received_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    frame_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    receiver_clock: Literal["server","device"] | None = None
+    receiver_uncertainty_ms: int | None = Field(None,ge=0,le=2000)
+    frame_status: Literal["model_applied","after_dispatch","hidden"] | None = None
+
 
 class SyncJournalEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","socket_online","socket_offline","socket_reconnecting",
                    "session_start","session_end","visibility_changed","state_checkpoint",
-                   "revision_waiting","revision_settled","ink_save_sample","live_dispatch_sample","live_delivery_sample","socket_rtt"]
+                   "revision_waiting","revision_settled","ink_save_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
     status: int | None = Field(None, ge=0, le=599)
@@ -49,6 +72,7 @@ class SyncJournalEvent(BaseModel):
     max_ms: int | None = Field(None, ge=0, le=86400000)
     window_ms: int | None = Field(None, ge=0, le=86400000)
     uncertainty_ms: int | None = Field(None, ge=0, le=86400000)
+    traces: list[SyncTraceRow] | None = Field(None,min_length=1,max_length=32)
 
 class SyncJournalBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -146,7 +170,9 @@ def server_sync_journal(app):
 
 
 def export_metadata(rows, version, writer):
-    return {"schema_version": 2, "retention_days": 7, "max_events": MAX_EVENTS,
+    return {"schema_version": 2, "trace_version": 1, "trace_time_unit": "unix_epoch_ms_utc",
+            "trace_clock_note": "server estimates include uncertainty; device timestamps are uncalibrated; frame is a browser rendering opportunity, not measured pixels",
+            "retention_days": 7, "max_events": MAX_EVENTS,
             "possibly_truncated": len(rows) == MAX_EVENTS,
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "latest_server_version": version,
