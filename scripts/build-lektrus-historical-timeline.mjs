@@ -1545,7 +1545,7 @@ const exactConflictReviews=[
  [809,830,-202,-198,[4],[10],'Икария — война Филиппа V','Икария была связана с птолемеевской системой восточной Эгеиды в III веке до н. э.; даты перехода под власть Самоса остаются спорными. Захват Самоса в 201 г. до н. э. не доказывает захвата Икарии.','https://www.tandfonline.com/doi/full/10.1080/09518967.2024.2319521'],
 ];
 export const exactConflictGroupPrefix='Неуточнённая принадлежность: ';
-export const exactSchoolRegionTitles=['Корсика — переход 1768 года','Золотой Берег — область восточнее Кейп-Коста','Маскат — португальско-османское соперничество','Южный Пьемонт — спорные владения'];
+export const exactSchoolRegionTitles=['Корсика — переход 1768 года','Золотой Берег — область восточнее Кейп-Коста','Маскат — португальско-османское соперничество','Южный Пьемонт — спорные владения','Южная Аравия — аксумско-сасанидский переход','Хорезм — кидариты и эфталиты','Икария — война Филиппа V'];
 export const exactConflictSchoolReviews=exactConflictReviews.filter(r=>exactSchoolRegionTitles.includes(r[6]));
 export const exactConflictPendingReviews=exactConflictReviews.filter(r=>!exactSchoolRegionTitles.includes(r[6]));
 export const earlyComorosHashes=['5e8c3940ad185cbe4cf1af0d7f420aeaaa9bead9e850dd11ecbb7a72f850de2a','ca0861672c2aec6d4ea750a6f663d4b43e5be11e371c321ed69e8c520313b233','8f31d16f944b3cefe048b3146bf73aea4320e11e4b0dcabb74b7fe8d1886569c','cf8a539df8f350003fa8d49a17d63e1c36f9ff5f3a21c912e39b611680012904'];
@@ -2667,6 +2667,21 @@ function restoreSchoolMixedRegions(batch,features){
      nameRu=year===1552?'Побережье Маската (османский поход и возвращение португальцев)':'Побережье Маската (португальский порт и местные владения Омана)';
      reason='Piri Reis captured Muscat in 1552; Portuguese occupation resumed after his departure. Naval conflict continued through 1555. Port occupation does not establish sovereignty over the surrounding Omani coastal strip.';
      sources=[...issue.sources,'https://qdl.qa/en/archive/81055/vdc_100023373225.0x000050','https://sabrizain.org/malaya/library/portrecords.pdf'];
+    }else if(title===exactSchoolRegionTitles[4]){
+     name='South Arabian region (Aksumite–Sasanian transition)';
+     nameRu='Южная Аравия (переход от аксумской к сасанидской власти)';
+     reason='Persian intervention ended Ethiopian predominance in Yemen in the later sixth century, initially with a local client ruler. Accounts disagree about the sequence and timing of the expeditions; the duplicate source footprints do not establish the limits of control in either 577 or 578.';
+     sources=[...issue.sources,'https://www.iranicaonline.org/articles/arabia-ii-sasanians-and-arabia/','https://www.iranicaonline.org/articles/arab-i/','https://www.iranicaonline.org/articles/ethiopia/'];
+    }else if(title===exactSchoolRegionTitles[5]){
+     name='Eastern Khwarazm vicinity (generalized Kyzylkum region)';
+     nameRu='Восточные окрестности Хорезма (область Кызылкума, обобщённо)';
+     reason='The cells lie in the desert east of the lower Oxus. The Afrighid tradition concerns Khwarazmian shahs; evidence of Kidarite and Hephthalite power in Bactria and surrounding regions does not identify these specific cells. No political frontier or independent desert polity is inferred.';
+     sources=[...issue.sources,'https://www.iranicaonline.org/articles/al-e-afrig/','https://www.iranicaonline.org/articles/hephthalites/','https://www.iranicaonline.org/articles/kidarites/','https://www.iranicaonline.org/articles/khorasan-ii-pre-islamic-history/'];
+    }else if(title===exactSchoolRegionTitles[6]){
+     name='Ikaria (Hellenistic island communities; generalized region)';
+     nameRu='Икария (эллинистические островные общины, обобщённо)';
+     reason='Ikaria was within the Ptolemaic east Aegean network during much of the third century BCE. Epigraphic evidence does not settle the exact date or extent of Samian control. Philip V taking Samos does not establish that he took Ikaria. The island outline indicates geography, not a newly asserted state.';
+     sources=[...issue.sources,'https://www.repository.cam.ac.uk/items/051977c1-2f63-4c87-8e44-f3a14745428e','https://visitikaria.gr/en/discover/monuments/archaeological-site-kambos'];
     }else{
      name=year<1536?'Southern Piedmont (local fiefs and imperial presence)':'Southern Piedmont (French and imperial contest)';
      nameRu=year<1536?'Южный Пьемонт (местные владения и имперское присутствие)':'Южный Пьемонт (французско-имперское соперничество)';
@@ -2688,7 +2703,7 @@ function restoreSchoolMixedRegions(batch,features){
    batch.restorations.push({source,part,from:year,to:year,hash,geometry,outline:{type:'MultiPolygon',coordinates:[polygon]},partitionKind:'school-mixed-region',regionalResidual,exactSchoolRegion:group.startsWith(exactConflictGroupPrefix),decision:{entity:'school-mixed-'+group+'-'+hash,name,nameRu,reason,reasonRu,sources:[...new Set(sources)]}});
   }
  }
- assert.equal(count,94);
+ assert.equal(count,169);
  batch.pending=batch.pending.filter(i=>!schoolMixedGroups.includes(i.group));
 }
 

@@ -863,7 +863,7 @@ if(outDir&&sourceFile){
         }
         else if(r.mapPartition?.kind==='school-mixed-region'){
           const part=r.geometryParts[0].part,raw=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
-          const exactTitle=r.name.startsWith('Corsica transition')?exactSchoolRegionTitles[0]:r.name.startsWith('Gold Coast region')?exactSchoolRegionTitles[1]:r.name.startsWith('Muscat coast')?exactSchoolRegionTitles[2]:r.name.startsWith('Southern Piedmont')?exactSchoolRegionTitles[3]:null;
+          const exactTitle=r.name.startsWith('Corsica transition')?exactSchoolRegionTitles[0]:r.name.startsWith('Gold Coast region')?exactSchoolRegionTitles[1]:r.name.startsWith('Muscat coast')?exactSchoolRegionTitles[2]:r.name.startsWith('Southern Piedmont')?exactSchoolRegionTitles[3]:r.name.startsWith('South Arabian region')?exactSchoolRegionTitles[4]:r.name.startsWith('Eastern Khwarazm vicinity')?exactSchoolRegionTitles[5]:r.name.startsWith('Ikaria (Hellenistic')?exactSchoolRegionTitles[6]:null;
           const group=exactTitle?exactConflictGroupPrefix+exactTitle:r.name.startsWith('Corsica (')?'Corsica':r.name.startsWith('Malacca region')?'Малакка':r.name.startsWith('Central Highlands')?(r.from===1859?'Кохинхина — кампания 1859 года':'Кохинхина — поэтапная уступка'):r.name.startsWith('Cochinchina (')?'Кохинхина — поэтапная уступка':r.name.startsWith('Cape Verde peninsula')?'Горе — материковый контур':r.name.startsWith('Former mainland Dénia')?'Дения — материковый контур':'Цейлон — война VOC';
           assert.equal(r.from,r.to);
           assert.deepEqual(pack.geometries[r.mapPartition.outlineGeometryId],{type:'MultiPolygon',coordinates:[raw[part]]});
@@ -1474,7 +1474,7 @@ if(outDir&&sourceFile){
       }else assert.equal(mindanaoIssues.length,0);
       const mixed=state.drawable.filter(({record})=>record.mapPartition?.kind==='school-mixed-region');
       const mixedCount=(year>=1757&&year<=1767?1:0)+(year>=1641&&year<=1647?1:0)+(year>=1638&&year<=1658?(year>=1640?1:0)+(year<1642?1:0)+(year===1639?1:0):0)+(year>=1859&&year<=1866?1:0)+(year>=1862&&year<=1866?1:0)+(year>=1809&&year<=1819?1:0)+(year>=1085&&year<=1093?state.drawable.filter(({record})=>record.sourceIndex===4524&&record.name.startsWith('Former mainland Dénia')).length:0);
-      const exactMixed=mixed.filter(({record})=>/^(Corsica transition|Gold Coast region|Muscat coast|Southern Piedmont)/.test(record.name));
+      const exactMixed=mixed.filter(({record})=>/^(Corsica transition|Gold Coast region|Muscat coast|Southern Piedmont|South Arabian region|Eastern Khwarazm vicinity|Ikaria \(Hellenistic)/.test(record.name));
       assert.equal(mixed.length,mixedCount+exactMixed.length,`Mixed school region count ${year}`);
       for(const entry of mixed){
         for(const land of entry.geometry.coordinates){
@@ -1543,9 +1543,12 @@ if(outDir&&sourceFile){
       if(year>=1662&&year<=1664)exactCenterIds.push('cape-coast-castle','mouri-fort');
       if(year>=1552&&year<=1555)exactCenterIds.push('muscat-port');
       if(year>=1529&&year<=1539)exactCenterIds.push(year<1536?'bra-imperial':'bra-french',year<1531?'cherasco-before-1531':year<=1536?'cherasco-savoy':year===1537?'cherasco-war':'cherasco-after-1537');
+      if(year>=410&&year<=442)exactCenterIds.push('kath-afrighid');
+      if(year>=577&&year<=578)exactCenterIds.push('sanaa-sasanian-transition');
+      if(year>=-202&&year<=-198)exactCenterIds.push('ikaria-oinoe-hellenistic');
       const exactCenters=historicalDatedGapCenters(year).filter(c=>exactSchoolRegionTitles.some(title=>c.group===exactConflictGroupPrefix+title));
       assert.deepEqual(exactCenters.map(c=>c.id).sort(),exactCenterIds.map(id=>'historical-center-'+id).sort());
-      if(year>=410&&year<=442)expectedCenters.push('kath-afrighid');
+
       if(year>=1809&&year<=1819)assert.ok(historicalDatedGapCenters(year).some(c=>c.id===(year<1817?'historical-center-goree-british':'historical-center-goree-french')));
       const centers=historicalUnresolvedCenters(year,state.territorialIssues);
       assert.deepEqual(centers.map(c=>c.id).sort(),expectedCenters.map(id=>`historical-center-${id}`).sort());
@@ -1745,13 +1748,13 @@ if(outDir&&sourceFile){
   }
   assert.equal(years,5424);
   assert.equal(batchReady,293);assert.equal(batchResolved,696);assert.equal(batchPending,0);
-  assert.equal(sourceRecordYears,254984);assert.ok(deniaCoveredYears>=1&&deniaCoveredYears<=9);assert.equal(exactSchoolCoveredYears+exactSchoolDrawnYears,19);assert.equal(restoredRecordYears,3001-deniaCoveredYears+exactSchoolDrawnYears);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
+  assert.equal(sourceRecordYears,254984);assert.ok(deniaCoveredYears>=1&&deniaCoveredYears<=9);assert.equal(exactSchoolCoveredYears+exactSchoolDrawnYears,94);assert.equal(restoredRecordYears,3001-deniaCoveredYears+exactSchoolDrawnYears);assert.equal(externalRecordYears,477);assert.equal(extended,729);assert.equal([...pendingExtensionsByYear.values()].flat().length,7);
   assert.equal(tianjinClosed,405);assert.equal(tianjinOpen,0);
   assert.equal(unresolvedSourceYears,0);assert.equal(unresolvedRegionYears,0);
   assert.equal(fifthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),18);
   assert.equal(sixthExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0),2);
-  assert.equal(exactConflictPendingReviews.length,3);assert.equal(exactConflictSchoolReviews.length,5);
-  assert.equal(unresolvedExactComponentYears,75);assert.equal(unresolvedExactSourceYears,150);
+  assert.equal(exactConflictPendingReviews.length,0);assert.equal(exactConflictSchoolReviews.length,8);
+  assert.equal(unresolvedExactComponentYears,0);assert.equal(unresolvedExactSourceYears,0);
   const provisionalComponentYears=provisionalExactReviews.reduce((sum,[,,from,to,parts])=>sum+(to-from+1)*parts.length,0);
   assert.equal(provisionalExactReviews.length,1);assert.equal(provisionalComponentYears,3);
   assert.deepEqual(Object.fromEntries(Object.entries(territorialOpenByGroup).map(([g,v])=>[g,v.sourceYears])),{});
@@ -1760,7 +1763,7 @@ if(outDir&&sourceFile){
   const groupLinkIssues=rows.flatMap(r=>r.groupLinkWarnings??[]);
   console.log('Remaining group links:',JSON.stringify([...new Set(groupLinkIssues.map(i=>JSON.stringify(i)))].map(s=>JSON.parse(s))));
   assert.equal(new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,7);assert.equal(groupLinkIssues.length,29);
-  const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'},mindanao:{sourceYears:158,regionYears:97,from:1512,to:1608,internalBorders:'not shown'},saintMartin:{sourceYears:28,regionYears:28},tobago:{sourceYears:12,regionYears:12},mare:{sourceYears:5,regionYears:5},davaoEarly:{sourceYears:14,regionYears:14},corsica:{sourceYears:22,regionYears:11},malacca:{sourceYears:10,regionYears:7},ceylonWar:{sourceYears:24,regionYears:24},cochinchina:{sourceYears:13,regionYears:13},goreeMainland:{sourceYears:11,regionYears:11},deniaMainland:{sourceYears:9,regionYears:9-deniaCoveredYears,alreadyCoveredYears:deniaCoveredYears}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length-exactConflictSchoolReviews.length,schoolGeneralized:exactConflictSchoolReviews.length,schoolGeneralizedComponentYears:19,schoolGeneralizedSourceYears:38,schoolGeneralizedCoveredYears:exactSchoolCoveredYears,schoolGeneralizedDrawnYears:exactSchoolDrawnYears,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
+  const auditLedger={territorial:{total:6524,resolved:6524-unresolvedSourceYears,open:unresolvedSourceYears,openRegionYears:unresolvedRegionYears,openByGroup:territorialOpenByGroup,schoolGeneralizations:{ngazidja:{sourceYears:213,regionYears:209,from:1677,to:1885,internalBorders:'not shown'},mindanao:{sourceYears:158,regionYears:97,from:1512,to:1608,internalBorders:'not shown'},saintMartin:{sourceYears:28,regionYears:28},tobago:{sourceYears:12,regionYears:12},mare:{sourceYears:5,regionYears:5},davaoEarly:{sourceYears:14,regionYears:14},corsica:{sourceYears:22,regionYears:11},malacca:{sourceYears:10,regionYears:7},ceylonWar:{sourceYears:24,regionYears:24},cochinchina:{sourceYears:13,regionYears:13},goreeMainland:{sourceYears:11,regionYears:11},deniaMainland:{sourceYears:9,regionYears:9-deniaCoveredYears,alreadyCoveredYears:deniaCoveredYears}}},exactPairs:{total:82,resolved:82-exactConflictPendingReviews.length,confirmed:82-exactConflictPendingReviews.length-provisionalExactReviews.length-exactConflictSchoolReviews.length,schoolGeneralized:exactConflictSchoolReviews.length,schoolGeneralizedComponentYears:94,schoolGeneralizedSourceYears:188,schoolGeneralizedCoveredYears:exactSchoolCoveredYears,schoolGeneralizedDrawnYears:exactSchoolDrawnYears,provisional:provisionalExactReviews.length,provisionalComponentYears,open:exactConflictPendingReviews.length,openComponentYears:unresolvedExactComponentYears,openSourceYears:unresolvedExactSourceYears,openByGroup:exactOpenByGroup},partialReconstructions:{componentYears:Object.values(documentedCoreByGroup).reduce((a,b)=>a+b,0),byGroup:documentedCoreByGroup},groupLinks:{openGroups:new Set(groupLinkIssues.map(i=>JSON.stringify(i))).size,openAnnualOccurrences:groupLinkIssues.length}};
   console.log(`Historical audit ledger: ${JSON.stringify(auditLedger)}`);
   assert.equal(admissionWarnings,1,'Independent-state coverage must not regress');
   assert.deepEqual(rows.filter(r=>r.membershipWarnings?.length).map(r=>[r.year,...r.membershipWarnings.map(w=>w.name)]),[[1971,'United Arab Emirates']]);

@@ -59,14 +59,14 @@ jobs:
         run: |
           set -euo pipefail
           OUT=/tmp/lektrus-atlas-data
-          git worktree add --detach /tmp/lektrus-accepted 0b3dd2a3eb6dd622a1033735635a8f6dc3837ccd
+          git worktree add --detach /tmp/lektrus-accepted 4f794010eeaf8517fd73c46d540f4eebc606b160
           ln -s "$PWD/node_modules" /tmp/lektrus-accepted/node_modules
           node --max-old-space-size=4096 /tmp/lektrus-accepted/scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-baseline
           npm run atlas:audit -- "$OUT/cliopatria.geojson" /tmp/lektrus-candidate --archive "$OUT" --against /tmp/lektrus-baseline | tee /tmp/lektrus-queue-comparison.txt
           grep -F 'Territorial ledger · 6524/6524 closed · 0 open' /tmp/lektrus-queue-comparison.txt
-          grep -F 'Отдельный реестр точных совпадений · 150 исходных ячеек-лет · 75 областей-лет' /tmp/lektrus-queue-comparison.txt
-          grep -F 'Ушло из очереди, требуется подтверждение исправления · 38' /tmp/lektrus-queue-comparison.txt
-          grep -E '1662…1664  +9047/0' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Отдельный реестр точных совпадений · 0 исходных ячеек-лет · 0 областей-лет' /tmp/lektrus-queue-comparison.txt
+          grep -F 'Ушло из очереди, требуется подтверждение исправления · 150' /tmp/lektrus-queue-comparison.txt
+          grep -E '410…442  +1620/2' /tmp/lektrus-queue-comparison.txt
           grep -F 'Добавлено в очередь · 0' /tmp/lektrus-queue-comparison.txt
           grep -F 'Изменена группа или геометрия при том же исходном ключе · 0' /tmp/lektrus-queue-comparison.txt
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
@@ -75,8 +75,8 @@ jobs:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
           LEKTRUS_ATLAS_DATA_DIR: /tmp/lektrus-atlas-data
           LEKTRUS_PLAYWRIGHT_MODULE: /tmp/lektrus-playwright/node_modules/playwright
-          LEKTRUS_ATLAS_YEARS: '1528,1529,1531,1535,1536,1537,1539,1540,1551,1552,1555,1556,1661,1662,1664,1665,1767,1768,1769,1866'
-          LEKTRUS_ATLAS_SOURCE_INDICES: '7908,7955,8016,8030,8183,9047,9089,9854,10012,11671'
+          LEKTRUS_ATLAS_YEARS: '-203,-202,-200,-198,-197,409,410,426,442,443,576,577,578,579,1866'
+          LEKTRUS_ATLAS_SOURCE_INDICES: '809,830,1620,1661,1986,2144,11671'
           LEKTRUS_ATLAS_PHYSICAL_INPUT: '1'
           LEKTRUS_ATLAS_AUDIT_OUTPUT: /tmp/lektrus-browser-audit
           VITE_LEKTRUS_BACKEND: selfhost
