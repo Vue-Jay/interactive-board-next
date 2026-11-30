@@ -75,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           OUT=/tmp/lektrus-atlas-data
-          python -m py_compile scripts/audit-lektrus-russia-history.py
+          python -m py_compile scripts/audit-lektrus-russia-history.py scripts/audit-russia-archive-differences.py
           node --max-old-space-size=4096 scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-candidate
           python scripts/build-russia-discovery-index.py /tmp/lektrus-candidate
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"

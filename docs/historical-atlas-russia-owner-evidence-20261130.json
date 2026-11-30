@@ -509,7 +509,192 @@
         "status": "candidate-needs-review"
       },
       "workflowRun": 46434313424
+    },
+    {
+      "id": "6b881b70f30335fe7786",
+      "disposition": "occupation-layer-review",
+      "from": 1916,
+      "to": 1916,
+      "note": "German wartime occupation of western Belarus in 1915–1917 is historically supported; it must not be presented as annexation. Exact Brest military control dates require separate local source.",
+      "sources": [
+        "https://www.degruyterbrill.com/document/doi/10.1515/9789633866344-005/html",
+        "https://ome-lexikon.uni-oldenburg.de/en/regions/upper-east"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "brest",
+          "from": 1796,
+          "to": 1916,
+          "pattern": "russia|russian",
+          "source": "https://www.prlib.ru/node/618914",
+          "note": "After third partition; wartime occupation can differ from sovereignty."
+        },
+        "observed": [
+          "German Empire"
+        ]
+      },
+      "workflowRun": 46436949921
+    },
+    {
+      "id": "e57ce00eb8eae303c013",
+      "disposition": "occupation-layer-review",
+      "from": 1916,
+      "to": 1916,
+      "note": "German occupation of Vilnius from September 1915 is documented; legal sovereignty distinct from military occupation.",
+      "sources": [
+        "https://dbs.herder-institut.de/digitale-angebote/dokumente-und-materialien/themenmodule/modul/24/seite.html",
+        "https://www.lituanistika.lt/content/62146"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "vilnius",
+          "from": 1796,
+          "to": 1916,
+          "pattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/2016235",
+          "note": "After third partition."
+        },
+        "observed": [
+          "German Empire"
+        ]
+      },
+      "workflowRun": 46436949921
+    },
+    {
+      "id": "4a1cad10bbea515203f1",
+      "disposition": "mixed-occupation-and-chronology-candidate",
+      "from": 1812,
+      "to": 1813,
+      "note": "French troops temporarily occupied Minsk in 1812; Russian control returned in November 1812. The 1813 assignment contradicts both actual control and sovereignty; 1812 needs date convention.",
+      "sources": [
+        "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+        "https://docs.historyrussia.org/ru/indexes/values/7728"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "minsk",
+          "from": 1794,
+          "to": 1916,
+          "pattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/1928462",
+          "note": "After second partition."
+        },
+        "observed": [
+          "First French Empire"
+        ]
+      },
+      "workflowRun": 46436949921
+    },
+    {
+      "id": "6a65c5436615fa6277ca",
+      "disposition": "mixed-occupation-and-chronology-candidate",
+      "from": 1812,
+      "to": 1813,
+      "note": "Napoleonic administration in Lithuania in 1812 was temporary, and Lithuania returned to Russian control by the end of 1812. 1813 French assignment is a chronology contradiction. Verify exact source contour separately.",
+      "sources": [
+        "https://www.lituanistika.lt/content/11619",
+        "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+        "https://empirenapoleon.com/en/lieux/vilna"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "vilnius",
+          "from": 1796,
+          "to": 1916,
+          "pattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/2016235",
+          "note": "After third partition."
+        },
+        "observed": [
+          "First French Empire"
+        ]
+      },
+      "workflowRun": 46436949921
+    },
+    {
+      "id": "79a8169fba8ff9c9ce97",
+      "disposition": "military-control-versus-sovereignty",
+      "from": 1794,
+      "to": 1796,
+      "note": "Brest entered Russian Empire by third partition in 1795; archival Suvorov letter establishes Russian army presence in Brest in October 1794. Cannot infer annexation from occupation.",
+      "sources": [
+        "https://docs.historyrussia.org/ru/nodes/485393-pismo-a-v-suvorova-i-p-saltykovu-o-vystuplenii-iz-bresta-k-prage-brest-1794-g-oktyabrya-7",
+        "https://mediabrest.by/news/sobytia/brest-prazdnuet-1000-letniy-yubiley"
+      ],
+      "observed": {
+        "id": "brest-partition",
+        "anchor": "brest",
+        "before": 1794,
+        "after": 1796,
+        "beforePattern": "poland|polish|lithuania|commonwealth",
+        "afterPattern": "russia|russian",
+        "source": "https://www.prlib.ru/node/618914",
+        "beforeOwners": [
+          "Russian Empire"
+        ],
+        "afterOwners": [
+          "Russian Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46436949921
+    },
+    {
+      "id": "8a82d58df96bbd8d17a7",
+      "disposition": "military-control-versus-sovereignty",
+      "from": 1794,
+      "to": 1796,
+      "note": "Formal annexation of Vilnius in 1795; 1794 uprising and military intervention require separate occupation layer rather than legal border change.",
+      "sources": [
+        "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+        "https://history.milportal.ru/meshhane-belorussko-litovskix-gubernij-rossijskoj-imperii-v-voennyx-konfliktax-v-1763-1865-gg/"
+      ],
+      "observed": {
+        "id": "vilnius-partition",
+        "anchor": "vilnius",
+        "before": 1794,
+        "after": 1796,
+        "beforePattern": "poland|polish|lithuania|commonwealth",
+        "afterPattern": "russia|russian",
+        "source": "https://www.prlib.ru/item/2016235",
+        "beforeOwners": [
+          "Russian Empire"
+        ],
+        "afterOwners": [
+          "Russian Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46436949921
+    },
+    {
+      "id": "1592eb6d462e03e66f43",
+      "disposition": "military-control-versus-sovereignty",
+      "from": 1792,
+      "to": 1794,
+      "note": "Minsk formally annexed by second partition in 1793. Russian troops occupied Belarus during 1792 war; exact point and timing to be verified, do not equate military intervention with annexation.",
+      "sources": [
+        "https://www.jewishgen.org/Belarus/lists/borders_timeline.htm",
+        "https://pedskarbonka.by/belworld/10/38"
+      ],
+      "observed": {
+        "id": "minsk-partition",
+        "anchor": "minsk",
+        "before": 1792,
+        "after": 1794,
+        "beforePattern": "poland|polish|lithuania|commonwealth",
+        "afterPattern": "russia|russian",
+        "source": "https://www.prlib.ru/item/1928462",
+        "beforeOwners": [
+          "Russian Empire"
+        ],
+        "afterOwners": [
+          "Russian Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46436949921
     }
   ],
-  "latestTestedCommit": "751dd1d28d566d9046ad309aaa9820ddc84f23e1"
+  "latestTestedCommit": "b556f1c24d626abca2d16a7ac6af3438751af6e1"
 }

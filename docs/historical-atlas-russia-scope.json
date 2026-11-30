@@ -476,6 +476,146 @@
       "lat": 60.2000007781,
       "region": "Finland",
       "source": "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+    },
+    {
+      "id": "narva",
+      "lon": 28.19,
+      "lat": 59.38,
+      "region": "Baltic",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "tartu",
+      "lon": 26.72,
+      "lat": 58.38,
+      "region": "Baltic",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "polotsk",
+      "lon": 28.77,
+      "lat": 55.49,
+      "region": "Western frontier",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "vitebsk",
+      "lon": 30.21,
+      "lat": 55.19,
+      "region": "Western frontier",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "mogilev",
+      "lon": 30.34,
+      "lat": 53.9,
+      "region": "Western frontier",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "grodno",
+      "lon": 23.83,
+      "lat": 53.68,
+      "region": "Western frontier",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "lviv",
+      "lon": 24.03,
+      "lat": 49.84,
+      "region": "Western frontier",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "chernihiv",
+      "lon": 31.29,
+      "lat": 51.5,
+      "region": "Ukraine",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "poltava",
+      "lon": 34.55,
+      "lat": 49.59,
+      "region": "Ukraine",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "odesa",
+      "lon": 30.72,
+      "lat": 46.48,
+      "region": "Black Sea",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "sevastopol",
+      "lon": 33.52,
+      "lat": 44.61,
+      "region": "Crimea",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "kerch",
+      "lon": 36.47,
+      "lat": 45.35,
+      "region": "Crimea",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "derbent",
+      "lon": 48.29,
+      "lat": 42.06,
+      "region": "Caucasus",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "gori",
+      "lon": 44.11,
+      "lat": 41.98,
+      "region": "Caucasus",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "shusha",
+      "lon": 46.75,
+      "lat": 39.76,
+      "region": "Caucasus",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "orenburg",
+      "lon": 55.1,
+      "lat": 51.77,
+      "region": "Urals",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "omsk",
+      "lon": 73.37,
+      "lat": 54.99,
+      "region": "Siberia",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "krasnoyarsk",
+      "lon": 92.87,
+      "lat": 56.02,
+      "region": "Siberia",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "ust-kamenogorsk",
+      "lon": 82.61,
+      "lat": 49.95,
+      "region": "Central Asia",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
+    },
+    {
+      "id": "semey",
+      "lon": 80.25,
+      "lat": 50.41,
+      "region": "Central Asia",
+      "note": "Approximate inland/city screening coordinate; not historical survey."
     }
   ],
   "archiveNamesPattern": "russia|russian|soviet|ussr|muscov|rus\\b|novgorod|pskov|vladimir|suzdal|ryazan|tver|kazan|astrakhan|crimea|horde|finland|poland|lithuania|estonia|latvia|ukraine|belarus|georgia|armenia|azerbaijan|kazakh|uzbek|turkmen|tajik|kyrgyz|khiva|bukhara|kokand|siber|alaska|tuva|sakhalin|kuril|manchuria|caucas|moldov|bessarab|tianjin|port arthur|karafuto|livonia|chagatai|prussia",
@@ -1181,6 +1321,24 @@
       "beforePattern": "poland|polish|lithuania|commonwealth",
       "afterPattern": "russia|russian",
       "source": "https://www.prlib.ru/node/618914"
+    },
+    {
+      "id": "minsk-liberation-1812",
+      "anchor": "minsk",
+      "before": 1811,
+      "after": 1813,
+      "beforePattern": "russia|russian",
+      "afterPattern": "russia|russian",
+      "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat="
+    },
+    {
+      "id": "vilnius-liberation-1812",
+      "anchor": "vilnius",
+      "before": 1811,
+      "after": 1813,
+      "beforePattern": "russia|russian",
+      "afterPattern": "russia|russian",
+      "source": "https://www.lituanistika.lt/content/11619"
     }
   ],
   "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Russian Republic|Russian Soviet Federative Socialist Republic|Finland|Republic of Finland|Grand Duchy of Finland|Empire of Japan|Japan|Crimean Khanate|Astrakhan Khanate|Nogai Horde|Ryazan|Principality of Ryazan|Blue Horde|Chagatai Khanate|Kingdom of Georgia|Georgia)$",
@@ -2214,6 +2372,22 @@
       "pattern": "russia|russian",
       "source": "https://www.prlib.ru/node/618914",
       "note": "After third partition; wartime occupation can differ from sovereignty."
+    },
+    {
+      "anchor": "minsk",
+      "from": 1813,
+      "to": 1815,
+      "pattern": "russia|russian",
+      "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+      "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+    },
+    {
+      "anchor": "vilnius",
+      "from": 1813,
+      "to": 1815,
+      "pattern": "russia|russian",
+      "source": "https://www.lituanistika.lt/content/11619",
+      "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
     }
   ],
   "auditPeriods": [

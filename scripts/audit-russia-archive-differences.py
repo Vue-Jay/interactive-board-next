@@ -9,7 +9,14 @@ from collections import defaultdict
 from pyproj import Transformer
 from shapely import transform
 from shapely.ops import unary_union
-from audit_historical_unique_geometries import diagnostic_geometry, polygons
+from importlib.util import spec_from_file_location, module_from_spec
+# The existing standalone audit has a hyphenated filename, not a Python module name.
+spec = spec_from_file_location('atlas_geometry_diagnostics', pathlib.Path(__file__).with_name('audit-historical-unique-geometries.py'))
+assert spec is not None and spec.loader is not None
+geometry_module = module_from_spec(spec)
+spec.loader.exec_module(geometry_module)
+diagnostic_geometry = geometry_module.diagnostic_geometry
+polygons = geometry_module.polygons
 
 root, archive = map(pathlib.Path, sys.argv[1:3])
 read = lambda p: json.loads(p.read_text(encoding='utf-8'))
