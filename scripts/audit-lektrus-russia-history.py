@@ -9,7 +9,7 @@ import re
 import sys
 from collections import defaultdict
 from shapely import make_valid
-from shapely.geometry import Point, shape
+from shapely.geometry import Point, shape, box
 
 root, geos_file, out = map(pathlib.Path, sys.argv[1:])
 scope = json.loads((pathlib.Path(__file__).resolve().parents[1] / 'docs/historical-atlas-russia-scope.json').read_text(encoding='utf-8'))
@@ -17,7 +17,8 @@ manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
 anchors = scope['anchors']
 assert len({a['id'] for a in anchors}) == len(anchors)
 points = {a['id']: Point(a['lon'], a['lat']) for a in anchors}
-geometry_hits, records = {}, {}
+geometry_hits, geometry_regions, records = {}, {}, {}
+regions = {r['id']: box(*r['bounds']) for r in scope['scopeBoxes']}
 for block in manifest['blocks']:
     data = (root / block['file']).read_bytes()
     assert hashlib.sha256(data).hexdigest() == block['sha256']
@@ -28,9 +29,11 @@ for block in manifest['blocks']:
         g = shape(raw)
         lo, bottom, hi, top = g.bounds if not g.is_empty else (0, 0, 0, 0)
         possible = [(aid, pt) for aid, pt in points.items() if lo <= pt.x <= hi and bottom <= pt.y <= top]
-        if possible and not g.is_valid:
+        possible_regions = [(rid, area) for rid, area in regions.items() if not g.is_empty and lo <= area.bounds[2] and hi >= area.bounds[0] and bottom <= area.bounds[3] and top >= area.bounds[1]]
+        if (possible or possible_regions) and not g.is_valid:
             g = make_valid(g)
         geometry_hits[gid] = [aid for aid, pt in possible if g.covers(pt)]
+        geometry_regions[gid] = [rid for rid, area in possible_regions if g.intersects(area) and g.intersection(area).area > 0]
     for r in pack['records']:
         assert r['id'] not in records or records[r['id']] == r
         records[r['id']] = r
@@ -42,13 +45,14 @@ pat = re.compile(scope['archiveNamesPattern'], re.I)
 regional_records = []
 browser = set()
 focus = set(scope['browserYears'])
-focus_name = re.compile(scope.get('browserNamePattern', r'^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics)
+focus_name = re.compile(scope.get('browserNamePattern', r'^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics)$'), re.I)
 for r in records.values():
+    hits = geometry_hits[r['geometryId']]
+    regional = geometry_regions[r['geometryId']]
+    if hits or regional or pat.search(r['name']) or pat.search(r['sourceName']):
+        regional_records.append({'id': r['id'], 'entityId': r['entityId'], 'sourceIndex': r['sourceIndex'], 'name': r['name'], 'sourceName': r['sourceName'], 'nameRu': r.get('nameRu'), 'nameStatus': r.get('nameStatus'), 'role': r['role'], 'geometryStatus': r['geometryStatus'], 'from': r['from'], 'to': r['to'], 'geometryId': r['geometryId'], 'anchors': hits, 'regions':regional, 'review':r.get('review'), 'memberOf':r.get('memberOf',[]), 'components':r.get('components',[])})
     if r['role'] != 'polity' or r['geometryStatus'] == 'rejected':
         continue
-    hits = geometry_hits[r['geometryId']]
-    if hits or pat.search(r['name']) or pat.search(r['sourceName']):
-        regional_records.append({'id': r['id'], 'sourceIndex': r['sourceIndex'], 'name': r['name'], 'sourceName': r['sourceName'], 'from': r['from'], 'to': r['to'], 'geometryId': r['geometryId'], 'anchors': hits})
     if focus_name.fullmatch(r['name']) and any(r['from'] <= y <= r['to'] for y in focus):
         browser.add(r['sourceIndex'])
     for y in range(max(r['from'],manifest['from']), min(r['to'],manifest['to'])+1):
@@ -76,47 +80,64 @@ geos = json.loads(geos_file.read_text(encoding='utf-8'))
 archive = [{'year': s['year'], **r} for s in geos['snapshots'] for r in s['namedUnionComparisons'] if pat.search(r['archiveName'])]
 archive.sort(key=lambda r: (-r['year'],r['archiveName']))
 assert browser, 'No Russian/Soviet browser source identities found'
-focus_anchors = ['helsinki','tampere','jyvaskyla','kuopio','viipuri','sortavala','petsamo','hamina']
-focus_years = [1809,1815,1914,1916,1917,1918,1920,1938,1939,1940,1944,1945,1947]
-print('RUSSIA_FINLAND_TRACE ' + json.dumps({str(y):{a:sorted(annual[y][a]) for a in focus_anchors} for y in focus_years},ensure_ascii=False))
-print('RUSSIA_1991_TRACE ' + json.dumps({a:sorted(annual[1991][a]) for a in points},ensure_ascii=False))
-report = {'notice': scope['notice'], 'years': len(years), 'from': manifest['from'], 'to': manifest['to'], 'anchors': len(anchors), 'regionalRecordCount': len(regional_records), 'yearAnchorChecks': len(years)*len(anchors), 'transitionChecks': checks, 'namedUnionComparisons': archive, 'browserSourceIndices': sorted(browser), 'traces': traces, 'regionalRecords': regional_records, 'unverifiedYears': [2025,2026]}
-out.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-print(json.dumps({'years':len(years),'anchors':len(anchors),'regionalRecords':len(regional_records),'transitionChecks':checks,'namedUnionComparisons':[{k:r[k] for k in ('year','archiveName','iou','status','archivePolygonCount','atlasPolygonCount')} for r in archive],'browserSourceIndices':sorted(browser)},ensure_ascii=False))
-), re.I)
-for r in records.values():
-    if r['role'] != 'polity' or r['geometryStatus'] == 'rejected':
-        continue
-    hits = geometry_hits[r['geometryId']]
-    if hits or pat.search(r['name']) or pat.search(r['sourceName']):
-        regional_records.append({'id': r['id'], 'sourceIndex': r['sourceIndex'], 'name': r['name'], 'sourceName': r['sourceName'], 'from': r['from'], 'to': r['to'], 'geometryId': r['geometryId'], 'anchors': hits})
-    if focus_name.fullmatch(r['name']) and any(r['from'] <= y <= r['to'] for y in focus):
-        browser.add(r['sourceIndex'])
-    for y in range(max(r['from'],manifest['from']), min(r['to'],manifest['to'])+1):
-        if y == 0:
-            continue
-        for aid in hits:
-            annual[y][aid].add(r['name'])
-# Lossless run-length encoding per anchor; preserve no-coverage and overlaps.
-traces = {}
-for aid in points:
+# No finding is automatically closed. A broad region match is a screening unit,
+# and the absence of an early source polygon is not itself a historical error.
+findings = {}
+def add(kind, key, start, end, evidence):
+    ident = hashlib.sha256(json.dumps([kind,key,start,end],sort_keys=True,ensure_ascii=False).encode()).hexdigest()[:20]
+    findings[ident] = {'id':ident,'kind':kind,'key':key,'from':start,'to':end,'status':'open-candidate','evidence':evidence}
+def spans_for(predicate, start, end):
     spans = []
-    for y in years:
-        owners = sorted(annual[y][aid])
-        if spans and spans[-1]['owners'] == owners and spans[-1]['from'] == y + 1:
-            spans[-1]['from'] = y
+    for y in range(start,end+1):
+        if y == 0: continue
+        value = predicate(y)
+        if value is None: continue
+        if spans and spans[-1][1]+1 == y and spans[-1][2] == value:
+            spans[-1][1] = y
         else:
-            spans.append({'from': y, 'to': y, 'owners': owners})
-    traces[aid] = spans
-checks = []
-for rule in scope['transitionChecks']:
-    before, after = [sorted(annual[rule[k]][rule['anchor']]) for k in ('before','after')]
-    matched = [any(re.search(rule[k+'Pattern'], n, re.I) for n in names) for k,names in [('before',before),('after',after)]]
-    checks.append(dict(rule, beforeOwners=before, afterOwners=after, status='anchor-match-not-boundary-proof' if all(matched) else 'candidate-needs-review'))
-geos = json.loads(geos_file.read_text(encoding='utf-8'))
-archive = [{'year': s['year'], **r} for s in geos['snapshots'] for r in s['namedUnionComparisons'] if pat.search(r['archiveName'])]
-archive.sort(key=lambda r: (-r['year'],r['archiveName']))
-assert browser, 'No Russian/Soviet browser source identities found'
+            spans.append([y,y,value])
+    return spans
+for rule in checks:
+    if rule['status'] != 'anchor-match-not-boundary-proof':
+        add('transition-mismatch',rule['id'],rule['before'],rule['after'],rule)
+for rule in scope['expectedWindows']:
+    pattern = re.compile(rule['pattern'],re.I)
+    def unexpected(y):
+        owners = sorted(annual[y][rule['anchor']])
+        return owners if not any(pattern.search(n) for n in owners) else None
+    for start,end,owners in spans_for(unexpected,rule['from'],rule['to']):
+        add('expected-owner-missing',rule['anchor'],start,end,{'rule':rule,'observed':owners})
+for aid,spans in traces.items():
+    for span in spans:
+        if len(span['owners']) > 1:
+            add('multiple-political-owners',aid,span['from'],span['to'],span)
+for r in archive:
+    if r['status'] != 'named-union-high-overlap' or r.get('ambiguousAtlasIdentities'):
+        add('archive-union-disagreement',r['archiveName'],r['year'],r['year'],r)
+for s in geos['snapshots']:
+    for row in s.get('rows',[]):
+        if pat.search(row['archiveName']) and row['status'] in ('spatial-only','no-spatial-match','excluded'):
+            add('archive-identity-unmatched',[row['archiveName'],row['archiveIndex']],s['year'],s['year'],row)
+for r in regional_records:
+    if r['geometryStatus']=='rejected' or r.get('nameStatus') not in ('reviewed','source') or not r.get('nameRu'):
+        # Missing reviewed Russian name or rejected record requires examination,
+        # not automatic resurrection of deliberately rejected source features.
+        add('record-metadata-review',r['id'],r['from'],r['to'],{k:r[k] for k in ('name','sourceName','nameRu','nameStatus','role','geometryStatus','regions','review')})
+    topology = geos.get('topology',{}).get(r['geometryId'],{})
+    if topology.get('invalid') or topology.get('comparisonExcluded'):
+        add('geometry-topology',r['id'],r['from'],r['to'],topology)
+for y in [2026,2025]:
+    add('dated-geometry-not-certified','modern-reference',y,y,{'reason':'A contemporary reference layer is not an independently dated annual snapshot.'})
+# Every scoped revision is an independent review unit with annual interval.
+# Include all years even when no scoped entity exists; no implicit approval.
+year_counts = defaultdict(int)
+for r in regional_records:
+    for y in range(max(r['from'],manifest['from']),min(r['to'],manifest['to'])+1):
+        if y: year_counts[y]+=1
+ledger={'schemaVersion':1,'mode':'discovery-only','sourceSha256':manifest['source']['sha256'],'notice':scope['scopeNotice'],'counts':{'openCandidates':len(findings),'closed':0,'reviewUnits':len(regional_records),'yearsScreened':len(years),'yearRevisionOccurrences':sum(year_counts.values())},'byKind':{kind:sum(x['kind']==kind for x in findings.values()) for kind in sorted({x['kind'] for x in findings.values()})},'annualCoverage':[{'year':y,'reviewUnits':year_counts[y],'historicalAcceptance':'pending'} for y in years],'findings':sorted(findings.values(),key=lambda x:(-x['to'],x['kind'],x['id'])),'reviewUnits':sorted(regional_records,key=lambda r:(-r['to'],r['id'])),'completionGates':{'fullAnnualDataScreening':True,'independentHistoricalReview':False,'allPhysicalBrowserYears':False,'modernDatedGeometry':False,'fixingAuthorized':False}}
+out.with_name('russia-discovery-ledger.json').write_text(json.dumps(ledger,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+print('RUSSIA_DISCOVERY_SUMMARY '+json.dumps({'counts':ledger['counts'],'byKind':ledger['byKind'],'completionGates':ledger['completionGates']},ensure_ascii=False))
+print('RUSSIA_FINLAND_TRACE '+json.dumps({str(y):{a:sorted(annual[y][a]) for a in ['helsinki','tampere','jyvaskyla','kuopio','viipuri','sortavala','petsamo','hamina']} for y in [1809,1815,1914,1916,1917,1918,1920,1938,1939,1940,1944,1945,1947]},ensure_ascii=False))
 report = {'notice': scope['notice'], 'years': len(years), 'from': manifest['from'], 'to': manifest['to'], 'anchors': len(anchors), 'regionalRecordCount': len(regional_records), 'yearAnchorChecks': len(years)*len(anchors), 'transitionChecks': checks, 'namedUnionComparisons': archive, 'browserSourceIndices': sorted(browser), 'traces': traces, 'regionalRecords': regional_records, 'unverifiedYears': [2025,2026]}
 out.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 print(json.dumps({'years':len(years),'anchors':len(anchors),'regionalRecords':len(regional_records),'transitionChecks':checks,'namedUnionComparisons':[{k:r[k] for k in ('year','archiveName','iou','status','archivePolygonCount','atlasPolygonCount')} for r in archive],'browserSourceIndices':sorted(browser)},ensure_ascii=False))

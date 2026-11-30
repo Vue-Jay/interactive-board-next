@@ -761,5 +761,322 @@
       "source": "https://mandates.un.org/mandate/A/RES/ES-11/4"
     }
   ],
-  "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Finland|Republic of Finland|Grand Duchy of Finland)$"
+  "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Finland|Republic of Finland|Grand Duchy of Finland)$",
+  "auditMode": "discovery-only",
+  "scopeBoxes": [
+    {
+      "id": "european-russia-baltic",
+      "bounds": [
+        19,
+        49,
+        60,
+        72
+      ]
+    },
+    {
+      "id": "west-rus-poland-ukraine",
+      "bounds": [
+        17,
+        44,
+        41,
+        57
+      ]
+    },
+    {
+      "id": "finland-north",
+      "bounds": [
+        19,
+        59,
+        33,
+        71
+      ]
+    },
+    {
+      "id": "caucasus-crimea",
+      "bounds": [
+        27,
+        37,
+        51,
+        48
+      ]
+    },
+    {
+      "id": "volga-urals-west-siberia",
+      "bounds": [
+        43,
+        46,
+        87,
+        76
+      ]
+    },
+    {
+      "id": "central-asia",
+      "bounds": [
+        46,
+        34,
+        90,
+        56
+      ]
+    },
+    {
+      "id": "siberia-far-east",
+      "bounds": [
+        80,
+        48,
+        180,
+        82
+      ]
+    },
+    {
+      "id": "far-east-south",
+      "bounds": [
+        117,
+        39,
+        160,
+        52
+      ]
+    },
+    {
+      "id": "chukotka-west-dateline",
+      "bounds": [
+        -180,
+        62,
+        -166,
+        74
+      ]
+    },
+    {
+      "id": "russian-america",
+      "bounds": [
+        -180,
+        50,
+        -129,
+        72
+      ]
+    },
+    {
+      "id": "fort-ross",
+      "bounds": [
+        -124,
+        37,
+        -122,
+        40
+      ]
+    },
+    {
+      "id": "china-concessions",
+      "bounds": [
+        116,
+        38,
+        123,
+        41
+      ]
+    },
+    {
+      "id": "arctic",
+      "bounds": [
+        25,
+        72,
+        180,
+        82
+      ]
+    }
+  ],
+  "scopeNotice": "Broad screening boxes deliberately include neighbouring political entities. Inclusion is not a claim of historical Russian rule. A spatially intersecting polygon must be inspected; it is not automatically an error.",
+  "expectedWindows": [
+    {
+      "anchor": "helsinki",
+      "from": 1809,
+      "to": 1916,
+      "pattern": "russia|russian|finland",
+      "source": "https://infofinland.fi/en/information-about-finland/finnish-history"
+    },
+    {
+      "anchor": "helsinki",
+      "from": 1918,
+      "to": 2024,
+      "pattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "anchor": "tampere",
+      "from": 1918,
+      "to": 2024,
+      "pattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "anchor": "jyvaskyla",
+      "from": 1918,
+      "to": 2024,
+      "pattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "anchor": "kuopio",
+      "from": 1918,
+      "to": 2024,
+      "pattern": "finland",
+      "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+    },
+    {
+      "anchor": "sitka",
+      "from": 1868,
+      "to": 2024,
+      "pattern": "united states|alaska",
+      "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase"
+    },
+    {
+      "anchor": "south-sakhalin",
+      "from": 1906,
+      "to": 1944,
+      "pattern": "japan|karafuto",
+      "source": "https://history.state.gov/milestones/1899-1913/portsmouth-treaty"
+    },
+    {
+      "anchor": "south-sakhalin",
+      "from": 1946,
+      "to": 1990,
+      "pattern": "soviet|ussr|russia",
+      "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d503"
+    },
+    {
+      "anchor": "tallinn",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "estonia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "riga",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "latvia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "vilnius",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "lithuania",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "kyiv",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "ukraine",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "minsk",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "belarus|byelorussia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "chisinau",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "moldov",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "tbilisi",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "georgia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "yerevan",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "armenia",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "baku",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "azerbaijan",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "astana",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "kazakh",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "tashkent",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "uzbek",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "ashgabat",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "turkmen",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "dushanbe",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "tajik",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "bishkek",
+      "from": 1993,
+      "to": 2024,
+      "pattern": "kyrgyz",
+      "source": "https://www.un.org/en/about-us/growth-in-un-membership"
+    },
+    {
+      "anchor": "simferopol",
+      "from": 2014,
+      "to": 2024,
+      "pattern": "^Ukraine$",
+      "source": "https://digitallibrary.un.org/record/767883",
+      "note": "Internationally recognised sovereign boundaries, not military control"
+    },
+    {
+      "anchor": "donetsk",
+      "from": 2014,
+      "to": 2024,
+      "pattern": "^Ukraine$",
+      "source": "https://digitallibrary.un.org/record/767883",
+      "note": "Internationally recognised sovereign boundaries, not military control"
+    },
+    {
+      "anchor": "luhansk",
+      "from": 2014,
+      "to": 2024,
+      "pattern": "^Ukraine$",
+      "source": "https://digitallibrary.un.org/record/767883",
+      "note": "Internationally recognised sovereign boundaries, not military control"
+    },
+    {
+      "anchor": "zaporizhzhia",
+      "from": 2014,
+      "to": 2024,
+      "pattern": "^Ukraine$",
+      "source": "https://digitallibrary.un.org/record/767883",
+      "note": "Internationally recognised sovereign boundaries, not military control"
+    },
+    {
+      "anchor": "kherson",
+      "from": 2014,
+      "to": 2024,
+      "pattern": "^Ukraine$",
+      "source": "https://digitallibrary.un.org/record/767883",
+      "note": "Internationally recognised sovereign boundaries, not military control"
+    }
+  ]
 }

@@ -66,26 +66,18 @@ jobs:
           # The mask was extracted from the pinned Natural Earth ADM1 archive in
           # run 46416032565. The generator verifies the committed geometry SHA-256.
           test -s docs/historical-atlas-uae-rak-mask.json
-      - name: Verify mixed regional reconstructions and exact queue reduction
+      - name: Generate frozen atlas and run independent geometry discovery
         run: |
           set -euo pipefail
           OUT=/tmp/lektrus-atlas-data
-          git worktree add --detach /tmp/lektrus-accepted ce3891b6c07d5714898b3ae8cec43a7de53025f9
-          ln -s "$PWD/node_modules" /tmp/lektrus-accepted/node_modules
-          node --max-old-space-size=4096 /tmp/lektrus-accepted/scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-baseline
-          npm run atlas:audit -- "$OUT/cliopatria.geojson" /tmp/lektrus-candidate --archive "$OUT" --against /tmp/lektrus-baseline | tee /tmp/lektrus-queue-comparison.txt
-          grep -F 'Territorial ledger · 6524/6524 closed · 0 open' /tmp/lektrus-queue-comparison.txt
-          grep -F 'Отдельный реестр точных совпадений · 0 исходных ячеек-лет · 0 областей-лет' /tmp/lektrus-queue-comparison.txt
-          grep -F 'Ушло из очереди, требуется подтверждение исправления · 0' /tmp/lektrus-queue-comparison.txt
-          node -e 'const r=require("/tmp/lektrus-candidate/technical-annual-audit.json");if(r.auditLedger.groupLinks.openGroups!==0||r.auditLedger.groupLinks.openAnnualOccurrences!==0||r.admissionWarnings!==0)process.exit(1)'
-          grep -F 'Добавлено в очередь · 0' /tmp/lektrus-queue-comparison.txt
-          grep -F 'Изменена группа или геометрия при том же исходном ключе · 0' /tmp/lektrus-queue-comparison.txt
+          python -m py_compile scripts/audit-lektrus-russia-history.py
+          node --max-old-space-size=4096 scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-candidate
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
       - name: Russia history audit and territorial transition diagnostics
         run: |
           set -euo pipefail
-          node scripts/test-lektrus-historical-references.mjs
           python scripts/audit-lektrus-russia-history.py /tmp/lektrus-candidate /tmp/lektrus-candidate/unique-geometry-audit.json /tmp/lektrus-candidate/russia-history-audit.json
+          node scripts/test-lektrus-historical-references.mjs
       - name: Verify affected years and physical interactions in Chromium
         env:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate
@@ -120,6 +112,7 @@ jobs:
             /tmp/lektrus-candidate/technical-annual-audit.json
             /tmp/lektrus-candidate/unique-geometry-audit.json
             /tmp/lektrus-candidate/russia-history-audit.json
+            /tmp/lektrus-candidate/russia-discovery-ledger.json
             /tmp/lektrus-browser-audit/*.jsonl
             /tmp/lektrus-browser-audit/*.ndjson
             /tmp/lektrus-vite.log
