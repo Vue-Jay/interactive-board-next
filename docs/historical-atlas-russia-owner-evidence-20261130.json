@@ -280,7 +280,185 @@
         ]
       },
       "workflowRun": 46429656362
+    },
+    {
+      "id": "aada1dff139f0d4a2e31",
+      "disposition": "confirmed-settlement-coverage-gap",
+      "from": 1605,
+      "to": 1618,
+      "note": "Tomsk fortress founded in 1604, official regional chronology; absence of polygon coverage 1605–1618 proves a cartographic representation gap at the anchor, not a historically surveyed border. A settlement marker may be appropriate.",
+      "sources": [
+        "https://tomsk.gov.ru/istoriya",
+        "https://tomsk.gov.ru/history"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "tomsk",
+          "from": 1605,
+          "to": 1916,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618992",
+          "note": "Russian fortress after 1604 request; city point only."
+        },
+        "observed": []
+      },
+      "workflowRun": 46431472992
+    },
+    {
+      "id": "5f3c943b3b471e30a2bc",
+      "disposition": "confirmed-settlement-coverage-gap",
+      "from": 1643,
+      "to": 1652,
+      "note": "Yakutsk fortress moved to the current vicinity in 1642–1643; verify exact anchor against historical settlement location before deciding on polygon versus marker. Missing 1643–1652 coverage does not prove sovereignty over the entire region.",
+      "sources": [
+        "https://yakutskcity.ru/yakutsk/history/",
+        "https://www.prlib.ru/collections/2062290",
+        "https://archivesakha.ru/2026/09/11/stolicza-na-vechnoj-merzlote/"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "yakutsk",
+          "from": 1643,
+          "to": 1916,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/section/2101587",
+          "note": "Administrative centre from 1642; do not infer entire Yakutia sovereignty from one point."
+        },
+        "observed": []
+      },
+      "workflowRun": 46431472992
+    },
+    {
+      "id": "71671bb0e9983dbb8d2e",
+      "disposition": "confirmed-control-chronology-candidate",
+      "from": 1653,
+      "to": 1655,
+      "note": "Smolensk captured in 1654; formal territorial recognition by the Andrusovo truce in 1667. 1655 Commonwealth label may reflect legal rather than actual control; clarify layer convention, not a blanket incorrect-boundary verdict.",
+      "sources": [
+        "https://www.admin-smolensk.ru/our_region/letopis-smolenskoj-oblasti/",
+        "https://www.prlib.ru/history/619017"
+      ],
+      "observed": {
+        "id": "smolensk-1654",
+        "anchor": "smolensk",
+        "before": 1653,
+        "after": 1655,
+        "beforePattern": "poland|polish|lithuania|commonwealth",
+        "afterPattern": "russia|russian|muscov|moscow|tsardom",
+        "source": "https://www.prlib.ru/history/619017",
+        "beforeOwners": [
+          "Polish-Lithuanian Commonwealth"
+        ],
+        "afterOwners": [
+          "Polish-Lithuanian Commonwealth"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46431472992
+    },
+    {
+      "id": "f9185a24489feaa3de15",
+      "disposition": "confirmed-anchor-contradiction",
+      "from": 1632,
+      "to": 1635,
+      "note": "Smolensk remained in the Commonwealth after the unsuccessful siege of 1632–1634; the city anchor assigned to Russia in 1632–1635 is inconsistent with municipal and regional history. Do not equate siege with occupation.",
+      "sources": [
+        "https://www.admin-smolensk.ru/our_region/letopis-smolenskoj-oblasti/",
+        "https://www.smoladmin.ru/o-smolenske/istoriya-goroda-v-datah/"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "smolensk",
+          "from": 1619,
+          "to": 1653,
+          "pattern": "poland|polish|lithuania|commonwealth",
+          "source": "https://www.prlib.ru/history/619017",
+          "note": "Pre-1654 recovery, Polish-Lithuanian administration."
+        },
+        "observed": [
+          "Tsardom of Russia"
+        ]
+      },
+      "workflowRun": 46431472992
+    },
+    {
+      "id": "b740111bf6fb8bfdc0a6",
+      "disposition": "mixed-occupation-and-chronology-candidate",
+      "from": 1812,
+      "to": 1813,
+      "note": "French troops temporarily occupied Smolensk in 1812; museum chronology establishes liberation in November 1812. France in 1813 is inconsistent even with actual control; 1812 requires date and layer convention.",
+      "sources": [
+        "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "smolensk",
+          "from": 1668,
+          "to": 1916,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/619017",
+          "note": "After Andrusovo truce; avoid transition years."
+        },
+        "observed": [
+          "First French Empire"
+        ]
+      },
+      "workflowRun": 46431472992
+    },
+    {
+      "id": "50fff9029a7a4e780c17",
+      "disposition": "linked-transition-candidate",
+      "from": 1914,
+      "to": 1923,
+      "note": "Same title/chronology issue as 7aa6e44798a9b0ba0f4f, not an additional distinct historical error.",
+      "sources": [
+        "https://nzhistory.govt.nz/war/ottoman-empire/birth-of-turkey"
+      ],
+      "observed": {
+        "id": "kars-treaty",
+        "anchor": "kars",
+        "before": 1914,
+        "after": 1923,
+        "beforePattern": "russia|russian",
+        "afterPattern": "turkey|türkiye|turkish",
+        "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+        "beforeOwners": [
+          "Russian Empire"
+        ],
+        "afterOwners": [
+          "Ottoman Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46431472992
+    },
+    {
+      "id": "6550a80e12ebcd1de67d",
+      "disposition": "linked-confirmed-transition",
+      "from": 1874,
+      "to": 1876,
+      "note": "Same underlying 1876 Sakhalin issue as 561799941969921af845.",
+      "sources": [
+        "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+      ],
+      "observed": {
+        "id": "sakhalin-1875",
+        "anchor": "south-sakhalin",
+        "before": 1874,
+        "after": 1876,
+        "beforePattern": "russia|russian|japan|sakhalin",
+        "afterPattern": "russia|russian",
+        "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+        "beforeOwners": [
+          "Empire of Japan"
+        ],
+        "afterOwners": [
+          "Empire of Japan"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46431472992
     }
   ],
-  "latestTestedCommit": "31ef0ae0195f682bc2fb7ed01f030d0d40681a2b"
+  "latestTestedCommit": "6409e058ff02099cc94e74f7e495a594284afa1d"
 }
