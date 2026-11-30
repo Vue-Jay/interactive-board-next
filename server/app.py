@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from realtime_events import EventRateLimit, InvalidLiveEvent, MAX_EVENT_BYTES, validate_live_event
 from document_delta import (
     DeltaHistory, MAX_DELTA_BYTES, apply_delta, item_map, encode as encode_delta,
-    encoded_bytes, document_bytes_from_parts, expand_point_edits,
+    encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys,
 )
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
@@ -1033,6 +1033,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             participant = await board_participant(conn, board_id, user, role)
             restricted = participant == "student" and not user["is_admin"]
             metadata_allowed = can_edit_board_metadata(user, participant)
+            student_ink_keys = student_ink_delta_keys(delta) if restricted and ink_gesture else None
             mark("access_ms")
             if approval_request_id is not None:
                 if not approvals.can_decide(role, participant):
@@ -1051,7 +1052,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                               version,item_bytes,document_metadata IS NOT NULL AS normalized
                          FROM board_documents d WHERE board_id=$1""", board_id,
                     expected_version if expected_version <= 2**63-1 else -1,
-                    version_only and not board["is_pilot"] and not restricted,
+                    version_only and not board["is_pilot"] and (not restricted or student_ink_keys is not None),
                 )
             else:
                 previous = await conn.fetchrow("SELECT version FROM board_documents WHERE board_id=$1", board_id)
@@ -1060,6 +1061,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 error(409, f"Версия доски изменилась: {current_version}.")
             await ensure_baseline(conn, board_id, current_version)
             fast = False
+            student_ink_fast = False
             base = None
             if delta is not None:
                 if previous is None:
@@ -1068,6 +1070,26 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 if fast:
                     base = {**decode_document(previous["metadata"]),
                             "items": [{"id": key} for key in previous["item_order"]]}
+                    if restricted:
+                        # Under the board lock, read real affected objects.
+                        # Legacy ink and non-ink targets use the full guard.
+                        if student_ink_keys and base.get("ink", []) == []:
+                            existing = student_ink_keys.intersection(previous["item_order"])
+                            rows = await conn.fetch(
+                                "SELECT item_id,item FROM board_document_items WHERE board_id=$1 AND item_id=ANY($2::text[])",
+                                board_id, list(existing),
+                            ) if existing else []
+                            actual = {row["item_id"]: decode_document(row["item"]) for row in rows}
+                            student_ink_fast = actual.keys() == existing and all(
+                                isinstance(value, dict) and value.get("id") == key and value.get("kind") in ("pen", "marker")
+                                for key, value in actual.items()
+                            )
+                            if student_ink_fast:
+                                base["items"] = [actual.get(item["id"], item) for item in base["items"]]
+                        if not student_ink_fast:
+                            base = decode_document(await conn.fetchval(
+                                "SELECT lektrus_board_document(d) FROM board_documents d WHERE board_id=$1", board_id))
+                            fast = False
                 else:
                     base = decode_document(previous["document"])
                 if isinstance(delta.get("items"), dict) and "point_edits" in delta["items"]:
@@ -1120,9 +1142,15 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     student_base["items"] = []
                     if "ink" in document:
                         student_base["ink"] = []
+                student_candidate = document
+                if student_ink_fast:
+                    # apply_delta checked the complete ID index and order.
+                    # Never pass untouched placeholder objects to the guard.
+                    student_base = {**base, "items": [item for item in base["items"] if item["id"] in student_ink_keys]}
+                    student_candidate = {**document, "items": [item for item in document["items"] if item["id"] in student_ink_keys]}
                 if not await conn.fetchval(
                     "SELECT lektrus_private.student_document_delta_allowed($1::jsonb,$2::jsonb,$3)",
-                    json.dumps(student_base), json.dumps(document), user["id"]
+                    encode_delta(student_base), encode_delta(student_candidate), user["id"]
                 ):
                     error(403, "Роль ученика не разрешает это изменение доски.")
             normalized_delta = False
@@ -1189,7 +1217,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 await conn.execute("""INSERT INTO board_organization(board_id,subject) VALUES($1,$2)
                     ON CONFLICT(board_id) DO UPDATE SET subject=excluded.subject,updated_at=now()""",board_id,new_subject)
             mark("write_ms")
-            await record_revision(conn,board_id,revision,user,base,document,delta,history_group)
+            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast)
             mark("history_ms")
     mark("commit_ms")
     version = revision["version"]

@@ -334,3 +334,34 @@ async def test_metadata_permissions_before_first_document_revision(client):
     async with app.state.pool.acquire() as conn:
         await conn.execute("UPDATE board_members SET participant_role=NULL WHERE board_id=$1 AND user_id=$2",UUID(board_id),STUDENT)
     assert (await client.patch(root+"/document",headers=pupil,json={"expected_version":1,"delta":{"set":{"subject":"Legacy bypass"}}})).status_code==403
+
+
+@pytest.mark.asyncio
+async def test_student_normalized_ink_fast_path_preserves_permissions(client):
+    _, owner = await sign_in(client, "teacher@example.test")
+    _, pupil = await sign_in(client, "student@example.test")
+    board_id = (await client.post("/api/v1/boards", headers=owner, json={"title": "Ink"})).json()["id"]
+    root = "/api/v1/boards/" + board_id
+    assert (await client.post(root+"/invitations", headers=owner, json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code == 200
+    quiz = {"id":"quiz","kind":"quiz","locked":True,"createdBy":str(TEACHER),"quizQuestions":[]}
+    ink = {"id":"a","kind":"pen","createdBy":str(STUDENT)}
+    assert (await client.put(root+"/document", headers=owner, json={"expected_version":0,"document":{"version":1,"title":"Ink","items":[quiz]}})).status_code == 200
+    async def patch(version, delta, headers=pupil):
+        return await client.patch(root+"/document?version_only=true&ink_gesture=a", headers=headers, json={"expected_version":version,"delta":delta})
+    # First delta normalizes the board; next ones take the fast route.
+    assert (await patch(1, {"items":{"upsert":[ink]}})).status_code == 200
+    for bad in (
+        {"items":{"upsert":[{"id":"quiz","kind":"pen","createdBy":str(STUDENT)}]}},
+        {"items":{"remove":["quiz"]}},
+        {"items":{"upsert":[{"id":"forged","kind":"pen","createdBy":str(TEACHER)}]}},
+        {"items":{"upsert":[{**ink,"locked":True}]}},
+        {"set":{"title":"Spoof"},"items":{"upsert":[ink]}},
+    ):
+        result = await patch(2,bad)
+        assert result.status_code == 403, result.text
+    result = await patch(2,{"items":{"upsert":[{**ink,"color":"red"}]}})
+    assert result.status_code == 200, result.text
+    assert (await patch(2,{"items":{"remove":["a"]}})).status_code == 409
+    assert (await patch(3,{"items":{"remove":["a"]}})).status_code == 200
+    result = await client.get(root+"/document", headers=owner)
+    assert result.json()["document"]["items"] == [quiz]

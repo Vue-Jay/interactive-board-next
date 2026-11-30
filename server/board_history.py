@@ -150,13 +150,13 @@ async def retained_history_versions(conn,board_id,limit):
     ) recent""",board_id,limit)
 
 
-async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None):
+async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False):
     version = revision["version"]
     added, changed, removed = counts(base, document, delta)
     checkpoint = delta is None or version % CHECKPOINT_INTERVAL == 0
-    # A periodic checkpoint is reconstructed from the already persisted
-    # history, rather than rereading every unchanged live item from PostgreSQL.
-    value = (document if delta is None else apply_delta(await load_history_document(conn,board_id,version-1),delta)) if checkpoint else None
+    # The full path already has a validated complete candidate.
+    # A normalized fast path has placeholders and still needs history replay.
+    value = (document if delta is None or complete_document else apply_delta(await load_history_document(conn,board_id,version-1),delta)) if checkpoint else None
     await conn.execute("""INSERT INTO board_history(board_id,version,checkpoint,delta,saved_at,saved_by,
         saved_by_name,title,item_count,ink_count,added_count,changed_count,removed_count,ink_gesture)
         VALUES($1,$2,$3::jsonb,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)""",

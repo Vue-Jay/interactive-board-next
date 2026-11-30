@@ -2,11 +2,25 @@ import unittest
 
 from document_delta import (
     DeltaHistory, MAX_HISTORY_BYTES, MAX_HISTORY_ENTRIES, apply_delta,
-    document_bytes_from_parts, encoded_bytes,
+    document_bytes_from_parts, encoded_bytes, student_ink_delta_keys,
 )
 
 
 class DocumentDeltaTests(unittest.TestCase):
+    def test_student_ink_classifier_is_narrow(self):
+        ink = {"id": "a", "kind": "pen"}
+        self.assertEqual(student_ink_delta_keys({"items": {"upsert": [ink], "remove": ["b"]}}), {"a", "b"})
+        self.assertEqual(student_ink_delta_keys({"items": {"point_edits": [{"id": "a"}]}}), {"a"})
+        for delta in (
+            {"set": {"title": "Changed"}, "items": {"upsert": [ink]}},
+            {"items": {"upsert": [{"id": "a", "kind": "quiz"}]}},
+            {"items": {"point_edits": [{"id": "a", "stroke_id": "b"}]}},
+            {"items": {"remove": [{}]}},
+            {"items": {"upsert": [ink, ink]}},
+            {"items": {"order": ["a"]}},
+        ):
+            self.assertIsNone(student_ink_delta_keys(delta))
+
     def test_split_size_matches_exact_utf8_serialization(self):
         for metadata in ({}, {"version": 1, "title": "Яков\\\n😀", "ink": [{"x": -0.00001}]}):
             for items in ([], [{"id": "a"}], [{"id": "a", "value": 10**20}, {"id": "б", "v": True}]):
