@@ -187,6 +187,13 @@ jobs:
           # Inspect the signed archive itself, not just source resources.
           AAPT="$(dirname "$APK_SIGNER")/aapt"
           "$AAPT" dump badging Lektrus-Android.apk > apk-badging.txt
+          # Inspect merged permissions in the signed binary, including SDKs.
+          "$AAPT" dump permissions Lektrus-Android.apk > apk-permissions.txt
+          cat apk-permissions.txt
+          if grep -Eq "android.permission.(REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES|DELETE_PACKAGES|REQUEST_DELETE_PACKAGES|READ_SMS|RECEIVE_SMS|SEND_SMS|READ_CALL_LOG|WRITE_CALL_LOG|QUERY_ALL_PACKAGES|MANAGE_EXTERNAL_STORAGE)" apk-permissions.txt; then
+            echo "::error::Unexpected high-risk permission in classroom APK"
+            exit 1
+          fi
           unzip -Z1 Lektrus-Android.apk > apk-files.txt
           grep -E "^application:.*icon='res/drawable[^']*/icon\.png'" apk-badging.txt
           grep -E "^launchable-activity:.*icon='res/drawable[^']*/icon\.png'" apk-badging.txt
