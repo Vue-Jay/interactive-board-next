@@ -3443,6 +3443,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             const latest=await selfhostReadDocument(boardSummary.id);
             if(!boardMounted.current)return;
             if(latest.document&&latest.version>(remoteVersion.current??expectedVersion)){
+              selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
+                version:latest.version,elapsed_ms:Date.now()-startedAt});
               if(deferredRemote.current&&deferredRemote.current.version>=latest.version)return;
               deferredRemote.current={
                 board_id:latest.board_id,version:latest.version,

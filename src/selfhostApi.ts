@@ -586,10 +586,15 @@ export function projectStudentDocument(raw:JsonObject,baseline:JsonObject,next:J
   const output:JsonObject={...raw,items:[...after].map(([id,item])=>{
     const old=before.get(id),wire=stored.get(id);
     if(!old||!wire)return item;
-    const edited={...wire};
+    // The local validator and immutable editor share unchanged item refs.
+    // Preserve the wire object instead of walking every field/point on every
+    // student checkpoint. Never normalize or rewrite a peer\'s unchanged item.
+    if(old===item)return wire;
+    let edited=wire;
     for(const key of new Set([...Object.keys(old),...Object.keys(item)])){
       if(equalJson(old[key],item[key]))continue;
       const value=normalizedField(key,item[key]);
+      if(edited===wire)edited={...wire};
       if(value===undefined)delete edited[key];else edited[key]=value;
     }
     return edited;

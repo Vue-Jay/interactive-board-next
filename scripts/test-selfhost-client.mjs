@@ -1258,6 +1258,10 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  const baseline={version:1,title:"Legacy",items:[]};
  const next={...baseline,items:[{id:"new-ink",kind:"pen",createdBy:"student"}]};
  const projected=api.projectStudentDocument(before,baseline,next);
+ const rawItem={id:"peer",kind:"pen",unknownStoredField:"retain"};
+ const canonicalItem={id:"peer",kind:"pen"};
+ const projectedShared=api.projectStudentDocument({...before,items:[rawItem]},{...baseline,items:[canonicalItem]},{...next,items:[canonicalItem,...next.items]});
+ assert.equal(projectedShared.items[0],rawItem,"Unchanged peer items retain exact stored data and identity");
  assert.deepEqual(JSON.parse(JSON.stringify(projected.ink)),[]);
  assert.ok(!api.diffSelfhostDocument(before,projected).remove);
 }

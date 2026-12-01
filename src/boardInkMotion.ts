@@ -277,7 +277,14 @@ export function createInkMotionLedger(){
           if(value.kind==="sticky"&&(!saved||saved.kind!=="sticky"||saved.locked))continue;
           if(value.kind!=="sticky"&&saved&&!ink(saved))continue;
           if(!saved&&value.kind!=="sticky"&&value.createdBy!==event.user_id)continue;
-        }else peer.wire.delete(change.id);
+        }else{
+          peer.wire.delete(change.id);
+          // A delayed erase from before a confirmed deletion must not hide
+          // the same ID restored by undo/redo in a newer durable revision.
+          if((tombstones.get(change.id)??0)>event.base_version&&authoritative.has(change.id)){
+            note("tombstone",peer,change.seq);continue;
+          }
+        }
         if(change.seq<=peer.ack)continue;
         const saved=authoritative.get(change.id);
         if(value&&saved&&(same(value,shape(saved))||

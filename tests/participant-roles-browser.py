@@ -635,7 +635,34 @@ def check_shared_eraser_sync(browser):
                     else:raise AssertionError("Growing stroke stopped while database ACK was blocked")
                     observed_pixel_ms.append((kind+" extension",round((time.monotonic()-observed_start)*1000,1)))
                     assert eraser.locator(".remote-live-ink-layer").count()==0
+                    # Monitor an already visible point through the server
+                    # stall, pointer-up and permanent handoff on EVERY browser
+                    # rendering opportunity. No pixel polling in production.
+                    watch_point={"x":first["x"],"y":first["y"]}
+                    assert ink_pixels(eraser,[watch_point])==[True]
+                    eraser.evaluate("""p=>{
+                        const watch=window.__inkContinuity={frames:0,missing:0,active:true};
+                        const tick=()=>{
+                            if(!watch.active)return;
+                            const world=document.querySelector('.world');
+                            const r=world.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(world).transform).a;
+                            const x=r.left+p.x*s,y=r.top+p.y*s;
+                            const visible=[...document.querySelectorAll('.viewer-ink-canvas')].some(canvas=>{
+                                const b=canvas.getBoundingClientRect();
+                                if(x<b.left||x>b.right||y<b.top||y>b.bottom||!canvas.width||!canvas.height)return false;
+                                const px=Math.max(0,Math.min(canvas.width-1,Math.round((x-b.left)*canvas.width/b.width)));
+                                const py=Math.max(0,Math.min(canvas.height-1,Math.round((y-b.top)*canvas.height/b.height)));
+                                const sx=Math.max(0,px-2),sy=Math.max(0,py-2);
+                                return canvas.getContext('2d').getImageData(sx,sy,Math.min(5,canvas.width-sx),Math.min(5,canvas.height-sy)).data.some((v,i)=>i%4===3&&v>25);
+                            });
+                            watch.frames++;if(!visible)watch.missing++;
+                            requestAnimationFrame(tick);
+                        };
+                        requestAnimationFrame(tick);
+                    }""",watch_point)
                     writer.mouse.up()
+                    writer.wait_for_timeout(2000)
+                    assert {i["id"] for i in inks(read())}==original
                 finally:
                     release_writes(writer,control)
                 saved=wait_row(writer,lambda r:any(i["id"] not in original and i.get("width",0)>180 for i in inks(r)),"Fast stroke was not persisted")
@@ -645,6 +672,9 @@ def check_shared_eraser_sync(browser):
                 stored(eraser,stroke["id"])
                 # Wait until the final saved stroke is visible in both clients.
                 writer.wait_for_timeout(300)
+                continuity=eraser.evaluate("()=>{const w=window.__inkContinuity;w.active=false;return {frames:w.frames,missing:w.missing}}")
+                assert continuity["frames"]>=10 and continuity["missing"]==0,(kind,"Visible stroke disappeared before or during durable handoff",continuity)
+                print("Continuous peer ink raster through blocked save and durable handoff:",kind,continuity)
                 center={"x":stroke["x"]+stroke["width"]/2,"y":stroke["y"]+stroke["height"]/2}
                 target=eraser.evaluate("""p=>{
                     const w=document.querySelector('.world'),r=w.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(w).transform).a;
@@ -1471,8 +1501,19 @@ def check_undo_reconnect_sync(browser):
             print("All six protected assignment kinds: pupil keyboard translation/rotation, peer convergence, deletion and lock denial passed.")
 
             def replace_items(items):
-                row=client.get(url).json()
-                client.put(url,json={"expected_version":row["version"],"document":{**row["document"],"items":items}}).raise_for_status()
+                # This is an intentional admin fixture replacement, not an
+                # editor save. A legitimate pending classroom write may win
+                # the GET/PUT CAS race. Re-read before each bounded attempt;
+                # never retry permission or validation failures.
+                for attempt in range(5):
+                    row=client.get(url).json()
+                    response=client.put(url,json={"expected_version":row["version"],"document":{**row["document"],"items":items}})
+                    if response.status_code!=409:
+                        response.raise_for_status()
+                        break
+                    print("Fixture replacement CAS conflict; re-reading authoritative version",row["version"])
+                    teacher.wait_for_timeout(100*(attempt+1))
+                else:raise AssertionError("Fixture replacement did not settle after five version conflicts")
                 for page in (teacher,pupil):
                     page.wait_for_function("""({ident,ids})=>{
                         const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
