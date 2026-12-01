@@ -1011,6 +1011,7 @@ const streamSocket=streamEnv.sockets.at(-1);
 streamSocket.open();streamSocket.emit({type:"ready",version:streamVersion,durable_ink_commits:true,ink_commit_chain:true});
 const streamDocument=n=>({...streamBase,items:[{id:"pipeline-pen",kind:"pen",x:0,y:0,width:100,height:10,
   text:"",color:"#008080",weight:2,points:Array.from({length:n},(_,i)=>({x:i,y:i%2}))}]});
+const finishStreamJournal=streamApi.selfhostStartBoardJournal(streamBoard.id,"owner");
 const streamAcks=[];
 const stream=streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion,streamDocument(1),"pipeline-pen",undefined,v=>streamAcks.push(v));
 assert.ok(stream,"Negotiated permanent ink pipeline starts from exact committed base");
@@ -1050,16 +1051,26 @@ for(const [i,frame] of eraseFrames.entries())
 assert.equal((await eraseStream.done).version,streamVersion+3);
 assert.deepEqual(eraseAcks,[streamVersion+2,streamVersion+3]);
 const peerDocument=n=>({...streamDocument(n),items:[...eraseFinal.items,...streamDocument(n).items]});
+streamSocket.emit({type:"ink_motion",user_id:"peer",name:"Peer",role:"editor",seq:1,
+  client_id:"peer-device",gesture:"peer-pen",changes:[]});
 const peerStream=streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion+3,peerDocument(1),"pipeline-pen",undefined,()=>{});
 assert.ok(peerStream);
+assert.equal(peerStream.offer(peerDocument(2),undefined,()=>{}),false,"Recent peer ink restricts speculative durable writes to one outstanding checkpoint");
 const peerRequest=streamSocket.sent.at(-1);
 streamSocket.emit({type:"document_changed",version:streamVersion+4,base_version:streamVersion+3,delta:{items:{upsert:[{id:"peer",kind:"pen"}]}},updated_at:"2026-11-30T00:00:00Z",updated_by:"peer"});
 assert.equal(peerStream.offer(peerDocument(2),undefined,()=>{}),false,"Do not queue more predicted revisions after a known foreign commit");
 const peerFailed=assert.rejects(peerStream.done,error=>error.status===409);
 streamSocket.emit({type:"ink_commit_ack",request_id:peerRequest.request_id,status:409,detail:"peer version"});
 await peerFailed;
+await assert.rejects(streamApi.selfhostSaveDocument(streamBoard.id,streamVersion+3,peerDocument(2),"pipeline-pen"),error=>error.status===409);
+assert.equal(streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion+3,peerDocument(2),"pipeline-pen",undefined,()=>{}),null,
+  "Known newer peer revision must be rebased before writing");
+finishStreamJournal();await streamApi.selfhostExportBoardSync(streamBoard.id);
+const ackSamples=streamEnv.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").flatMap(r=>r.body.events).filter(r=>r.event==="ink_ack_sample");
+assert.equal(ackSamples.reduce((sum,r)=>sum+r.count,0),3,"Only individually acknowledged checkpoints contribute to ACK timing");
+assert.ok(ackSamples.every(r=>r.max_ms>=r.elapsed_ms));
 streamChannel();await Promise.resolve();
-console.log("Durable ink pipeline: three unacknowledged frames, bounded coalescing, predecessor and conflict recovery passed.");
+console.log("Durable ink pipeline: three unacknowledged frames when alone, one during peer activity, bounded coalescing, predecessor and conflict recovery passed.");
 
 }
 
@@ -1293,4 +1304,50 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  const batches=env.records.filter(r=>r.method==="POST"&&r.path.endsWith("/sync-journal"));
  assert.equal(batches.length,2);
  assert.deepEqual(batches[1].body.events.map(r=>r.event),["session_start","session_end"],"Old account/session queue cannot leak into a new login");
+}
+
+// Busy diagnostics promote the existing timer; preserve important failure records.
+{
+ const timers=new Map();let seq=0;
+ const env=await loadSelfhost(true,"web",{setTimeout(fn,delay){const id=++seq;timers.set(id,delay);return id;},clearTimeout(id){timers.delete(id)}});
+ const api=env.api,board="journal-pressure";
+ await api.selfhostLogin("teacher@example.test","test-password");
+ api.selfhostStartBoardJournal(board,"owner");
+ assert.ok([...timers.values()].includes(15000),"Sparse journal uses normal interval");
+ api.selfhostLogBoardSync(board,{event:"save_error",status:409,version:12});
+ for(let i=0;i<260;i++)api.selfhostLogBoardSync(board,{event:"live_dispatch_sample",live_type:"ink_motion",count:1,max_ms:1});
+ assert.ok([...timers.values()].includes(5500),"Busy journal advances the existing timer");
+ api.selfhostJournalRevisionWaitStarted(board,13,"save_in_flight");
+ for(let i=0;i<20;i++)api.selfhostJournalRevisionWaitSettled(board,13+i,13+i,100,"save_in_flight");
+ api.selfhostJournalRevisionWaitSettled(board,40,40,700,"save_in_flight");
+ await api.selfhostExportBoardSync(board);
+ const rows=env.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").flatMap(r=>r.body.events);
+ assert.ok(rows.some(r=>r.event==="session_start"));
+ assert.ok(rows.some(r=>r.event==="save_error"&&r.status===409),"Routine samples cannot evict a recent failure");
+ assert.ok(rows.every(r=>r.dropped_count>0),"Evicted records are still counted");
+ api.clearSelfhostSession();
+}
+
+// Repeated short waits are summarized; an anomalous wait retains its exact duration.
+{
+ const env=await loadSelfhost(true);
+ const api=env.api,board="journal-wait-timing";
+ await api.selfhostLogin("teacher@example.test","test-password");
+ const finish=api.selfhostStartBoardJournal(board,"owner");
+ for(let i=0;i<20;i++){
+   api.selfhostJournalRevisionWaitStarted(board,100+i,"save_in_flight");
+   api.selfhostJournalRevisionWaitSettled(board,100+i,100+i,100+i,"save_in_flight");
+ }
+ api.selfhostJournalRevisionWaitStarted(board,120,"save_in_flight");
+ api.selfhostJournalRevisionWaitSettled(board,120,120,700,"save_in_flight");
+ finish();await api.selfhostExportBoardSync(board);
+ const rows=env.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").flatMap(r=>r.body.events);
+ assert.equal(rows.filter(r=>r.event==="revision_waiting").length,1);
+ assert.equal(rows.filter(r=>r.event==="revision_settled").length,1);
+ assert.equal(rows.find(r=>r.event==="revision_settled").elapsed_ms,700);
+ const sample=rows.find(r=>r.event==="revision_wait_sample");
+ assert.equal(sample.count,21);
+ assert.equal(sample.expected_version,100);
+ assert.equal(sample.version,120);
+ assert.equal(sample.max_ms,700);
 }
