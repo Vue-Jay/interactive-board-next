@@ -8763,7 +8763,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     journalSnapshot.current();
     const timer=setInterval(()=>{if(!document.hidden)journalSnapshot.current()},15000);
     document.addEventListener("visibilitychange",visibility);
-    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
+    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());finish()};
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
