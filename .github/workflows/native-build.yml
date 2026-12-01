@@ -34,6 +34,8 @@ on:
       - 'src/inkEraser.ts'
       - 'src/stickerInk.ts'
       - 'src/remoteEraserPreview.ts'
+      - 'src/lektrusRemoteCursor.css'
+      - 'src/RemoteCursorOverlay.tsx'
       - '.github/workflows/native-build.yml'
       - 'android/**'
       - 'ios/**'
