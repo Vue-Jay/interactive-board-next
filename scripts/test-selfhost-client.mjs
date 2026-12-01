@@ -35,7 +35,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   const record=[];
   let expires=900,refreshes=0,documentVersion=3,documentFailures=0,healthStatus=200,healthBody={ok:true,service:'lektrus-selfhost'};
   let refreshStatus=200,rotations=0,activeRefresh="refresh-first",rejectOldAccess=false,transientRefresh401=false;
-  let boardAccess=200,boardResponseOverride=null,writeAckOverride=null;
+  let boardAccess=200,boardResponseOverride=null,writeAckOverride=null,journalStatus=200;
   let lockTail=Promise.resolve();
   const locks={request(_name,callback){
     const result=lockTail.then(callback);lockTail=result.catch(()=>{});return result;
@@ -64,7 +64,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     const headers=new Headers(options.headers);
     record.push({path:u.pathname,method:options.method||"GET",
       bearer:headers.get("Authorization"),
-      query:u.search,
+      query:u.search,redirect:options.redirect,
       body:typeof options.body==="string"?JSON.parse(options.body):
         options.body instanceof Blob?{size:options.body.size,type:options.body.type}:null});
     const ok=(value,status=200)=>Response.json(value,{status});
@@ -253,7 +253,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     if(u.pathname==="/api/v1/invitations/claim")return ok({claimed:1});
     if(u.pathname==="/api/v1/auth/signup")return ok({ok:true,message:"email sent"},202);
     if(u.pathname==="/api/v1/auth/verify-email")return ok({access_token:"token-verified",refresh_token:"refresh-verified",expires_in:900,user});
-    if(u.pathname.endsWith("/sync-journal"))return ok({ok:true});
+    if(u.pathname.endsWith("/sync-journal"))return ok(journalStatus===200?{ok:true}:{detail:"Diagnostic upload unavailable"},journalStatus);
     throw new Error("Unexpected pilot request "+u.pathname);
   };
   const nativeRequests=[];
@@ -302,7 +302,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   const broadcastContext=vm.createContext({exports:{},require:name=>name==="./selfhostApi"?api:{isRemoteBackendEnabled:()=>false},setTimeout,clearTimeout,Date,Math,Map,crypto:globalThis.crypto});
   vm.runInContext(ts.transpileModule(broadcastSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,broadcastContext);
   return {api,broadcast:broadcastContext.exports,records:record,storage:data,refreshCount:()=>refreshes,sockets,listeners,nav:context.navigator,sessionStorage,nativeRequests,setHealth:(status,body)=>{healthStatus=status;healthBody=body;},setNativeFailure:value=>{nativeFailure=value;},setClaimFailure:value=>{claimFailure=value;},setLoginFailure:value=>{loginFailure=value;},changeExpires:v=>{expires=v},changeDocument:(v,failures=0)=>{documentVersion=v;documentFailures=failures},
-    setBoardAccess:v=>{boardAccess=v},setBoardResponse:v=>{boardResponseOverride=v},setWriteAck:v=>{writeAckOverride=v},
+    setJournalStatus:v=>{journalStatus=v},setBoardAccess:v=>{boardAccess=v},setBoardResponse:v=>{boardResponseOverride=v},setWriteAck:v=>{writeAckOverride=v},
     forkApi:(withLocks=true)=>{const tab=makeContext(withLocks);vm.runInContext(compiled,tab);return tab.exports},
     setRefreshStatus:v=>{refreshStatus=v},setTransientRefresh401:()=>{transientRefresh401=true},rejectOldAccess:()=>{rejectOldAccess=true},
     enablePointCapability:()=>{pointCapability=true},remoteNativeEdit:(delta,broken=false)=>{nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,delta)));nativeVersion++;nativeDelta=delta;brokenChain=broken}};
@@ -325,12 +325,14 @@ assert.equal(records[0].body.email,"teacher@example.test");
 assert.equal((await api.selfhostBoards()).length,1);
 assert.equal(env.nativeRequests.length,0,"The regular browser must keep its own Fetch transport");
 const journalBoard="00000000-0000-4000-8000-000000000004";
+api.selfhostLogBoardSync(journalBoard,{event:"object_change",count:1}); // no board session yet
 const endJournal=api.selfhostStartBoardJournal(journalBoard,"owner");
 api.selfhostLogBoardSync(journalBoard,{event:"revision_waiting",version:8,reason:"gesture"});
 api.selfhostLogBoardSync(journalBoard,{event:"revision_deferred",version:8,transport:"socket"});
 api.selfhostLogBoardSync(journalBoard,{event:"revision_deferred",version:9,transport:"socket"});
 api.selfhostLogBoardSync(journalBoard,{event:"revision_settled",version:9,expected_version:8,elapsed_ms:42});
 endJournal();
+api.selfhostLogBoardSync(journalBoard,{event:"object_change",count:2}); // late socket callback
 await api.selfhostExportBoardSync(journalBoard);
 const journalRows=records.find(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").body.events;
 assert.deepEqual(journalRows.map(r=>r.event),["session_start","revision_waiting","revision_deferred","revision_settled","session_end"]);
@@ -338,6 +340,7 @@ assert.equal(new Set(journalRows.map(r=>r.session_id)).size,1);
 assert.deepEqual(journalRows.map(r=>r.sequence),[1,2,3,5,6]);
 assert.equal(journalRows[2].first_version,8);assert.equal(journalRows[2].version,9);assert.equal(journalRows[2].sequence_end,4);assert.equal(journalRows[2].event_count,2);
 assert.ok(journalRows.every(r=>r.occurred_at_ms>0&&r.build_id==="journal-test-build"&&r.platform==="web"));
+assert.equal(records.find(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").redirect,"error","Diagnostic requests cannot follow redirects");
 
 
 // Simulate the actual Android HTTP bridge, checking the transport boundary,
@@ -1239,7 +1242,7 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  assert.ok(ws.sent.filter(r=>r.type==="object_transform"&&r.sync_trace).length<=2,"Busy pointer packets remain deliverable but tracing is bounded");
  api.selfhostJournalRevisionReceived(board,{version:2,updated_by:"00000000-0000-4000-8000-000000000001",updated_at:new Date().toISOString()});
  api.selfhostJournalRevisionApplied(board,{version:2,updated_by:"00000000-0000-4000-8000-000000000001"});
- ws.emit({...frame,user_id:"00000000-0000-4000-8000-000000000001",name:"Peer",role:"editor",server_received_at_ms:Date.now(),server_relay_at_ms:Date.now()});
+ ws.emit({...frame,sync_trace:{...frame.sync_trace,unexpected_payload:"never-copy-private-metadata"},user_id:"00000000-0000-4000-8000-000000000001",name:"Peer",role:"editor",server_received_at_ms:Date.now(),server_relay_at_ms:Date.now()});
  finish();await api.selfhostExportBoardSync(board);
  const batches=env.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").flatMap(r=>r.body.events).filter(r=>r.event==="action_trace_batch");
  const traces=batches.flatMap(r=>r.traces);
@@ -1248,6 +1251,7 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  assert.ok(traces.some(r=>r.kind==="document_revision"&&r.phase==="received"&&r.version===2));
  assert.ok(traces.some(r=>r.kind==="document_revision"&&r.phase==="applied"&&r.version===2));
  assert.ok(!JSON.stringify(traces).includes("private-geometry"));
+ assert.ok(!JSON.stringify(traces).includes("never-copy-private-metadata"),"Trace serialization must select fields, not copy unknown network data");
  channel();await Promise.resolve();
 }
 
@@ -1264,4 +1268,29 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  assert.equal(projectedShared.items[0],rawItem,"Unchanged peer items retain exact stored data and identity");
  assert.deepEqual(JSON.parse(JSON.stringify(projected.ink)),[]);
  assert.ok(!api.diffSelfhostDocument(before,projected).remove);
+}
+
+
+// Failed diagnostics never refresh credentials; logout discards the buffered
+// batch, and reopening the same board starts a separate diagnostic session.
+{
+ const env=await loadSelfhost(true);
+ const api=env.api,board="journal-isolation";
+ await api.selfhostLogin("teacher@example.test","test-password");
+ env.setJournalStatus(401);
+ const finish=api.selfhostStartBoardJournal(board,"owner");
+ api.selfhostLogBoardSync(board,{event:"save_error",status:409});
+ finish();
+ await new Promise(resolve=>setTimeout(resolve,0));
+ assert.equal(env.refreshCount(),0,"Journal rejection must not rotate credentials");
+ assert.equal(env.records.filter(r=>r.method==="POST"&&r.path.endsWith("/sync-journal")).length,1);
+ api.clearSelfhostSession();
+ await api.selfhostLogin("teacher@example.test","test-password");
+ env.setJournalStatus(200);
+ const newFinish=api.selfhostStartBoardJournal(board,"owner");
+ newFinish();
+ await api.selfhostExportBoardSync(board);
+ const batches=env.records.filter(r=>r.method==="POST"&&r.path.endsWith("/sync-journal"));
+ assert.equal(batches.length,2);
+ assert.deepEqual(batches[1].body.events.map(r=>r.event),["session_start","session_end"],"Old account/session queue cannot leak into a new login");
 }

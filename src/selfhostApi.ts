@@ -123,7 +123,7 @@ function loadSession():SelfhostSession|null{
   }catch{return null}
 }
 function saveSession(session:SelfhostSession|null){
-  if(!session||loadSession()?.user.id!==session.user.id)documentBase=null;
+  if(!session||loadSession()?.user.id!==session.user.id){documentBase=null;clearBoardJournals();}
   if(!session)localStorage.removeItem(SESSION_KEY);
   else localStorage.setItem(SESSION_KEY,JSON.stringify(session));
   if(typeof window!=="undefined"&&typeof window.dispatchEvent==="function"&&typeof Event==="function")
@@ -244,7 +244,7 @@ async function androidJsonRequest(url:string,init:RequestInit,headers:Headers,si
 // Report transport failures, not auth/permission errors. Consumers must verify
 // the public health endpoint before treating an individual error as an outage.
 function notifyServiceRequestFailure(path:string){
-  if(path==="/api/v1/health"||path==="/api/v1/mobile/android-update"||path==="/api/v1/maintenance")return;
+  if(path==="/api/v1/health"||path==="/api/v1/mobile/android-update"||path==="/api/v1/maintenance"||path.endsWith("/sync-journal"))return;
   if(typeof window!=="undefined"&&typeof window.dispatchEvent==="function"&&typeof Event==="function")
     window.dispatchEvent(new Event("lektrus:service-request-failed"));
 }
@@ -1729,21 +1729,31 @@ export function selfhostSubscribeBoard(
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
 type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
-type JournalSession={id:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
+type JournalSession={id:string;userId:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
 type JournalRow=SyncJournalEvent&{session_id:string;sequence:number;occurred_at_ms:number;session_elapsed_ms:number;build_id:string;platform:"web"|"android"|"ios";dropped_count:number;first_version?:number;sequence_end?:number;last_occurred_at_ms?:number;event_count?:number};
-type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;sending?:Promise<void>;nextSendAt:number};
+type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;sending?:Promise<void>;nextSendAt:number;failures:number;expiresAt?:number};
 const syncJournalQueues=new Map<string,JournalQueue>();
 const journalSessions=new Map<string,JournalSession>();
 const journalBuild=String(import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD||"lektrus-sync-journal-v2-2026-11-28");
 const journalClock=()=>globalThis.performance?.now?.()??Date.now();
-function journalSession(boardId:string){
+function journalSession(boardId:string,userId:string){
   let state=journalSessions.get(boardId);
   if(!state){
     const id=globalThis.crypto?.randomUUID?.()??Array.from({length:4},()=>Math.floor(Math.random()*0x100000000).toString(16).padStart(8,"0")).join("");
-    state={id,seq:0,traceSeq:0,traceRows:[],traceLastCursor:-Infinity,traceLastAction:-Infinity,traceReceiveWindow:0,traceReceiveCount:0,traceSampleSkipped:0,traceOverloadSkipped:0,traceStatsAt:journalClock(),revisionReceived:new Set(),revisionApplied:new Set(),framePending:[],frameScheduled:false,started:journalClock(),dropped:0,live:new Map(),delivery:new Map()};
+    state={id,userId,seq:0,traceSeq:0,traceRows:[],traceLastCursor:-Infinity,traceLastAction:-Infinity,traceReceiveWindow:0,traceReceiveCount:0,traceSampleSkipped:0,traceOverloadSkipped:0,traceStatsAt:journalClock(),revisionReceived:new Set(),revisionApplied:new Set(),framePending:[],frameScheduled:false,started:journalClock(),dropped:0,live:new Map(),delivery:new Map()};
     journalSessions.set(boardId,state);
   }
   return state;
+}
+// Journals are ephemeral board-session data, not an account-wide activity log.
+function discardJournalQueue(boardId:string,state:JournalQueue){
+  clearTimeout(state.timer);state.timer=undefined;state.rows.length=0;
+  if(syncJournalQueues.get(boardId)===state)syncJournalQueues.delete(boardId);
+}
+function clearBoardJournals(){
+  for(const session of journalSessions.values())clearTimeout(session.traceTimer);
+  journalSessions.clear();
+  for(const [boardId,queue] of syncJournalQueues)discardJournalQueue(boardId,queue);
 }
 function trimJournal(boardId:string,state:JournalQueue){
   const dropped=state.rows.splice(0,Math.max(0,state.rows.length-240));
@@ -1751,19 +1761,19 @@ function trimJournal(boardId:string,state:JournalQueue){
   if(current)current.dropped+=dropped.filter(row=>row.session_id===current.id).reduce((sum,row)=>sum+(row.event_count??1),0);
 }
 function scheduleJournal(boardId:string,state:JournalQueue){
-  if(state.timer!==undefined||state.sending)return;
+  if(syncJournalQueues.get(boardId)!==state||state.timer!==undefined||state.sending)return;
+  if(state.expiresAt!==undefined&&Date.now()>=state.expiresAt){discardJournalQueue(boardId,state);return;}
   // Drain a busy lesson at a bounded rate rather than overflowing the local
   // queue while the normal 15-second batching timer waits.
-  const delay=Math.max(state.rows.length>=40?5500:15000,state.nextSendAt-Date.now());
+  const delay=Math.min(Math.max(state.rows.length>=40?5500:15000,state.nextSendAt-Date.now()),state.expiresAt===undefined?Infinity:Math.max(0,state.expiresAt-Date.now()));
   state.timer=setTimeout(()=>{state.timer=undefined;void flushJournal(boardId,state)},delay);
   (state.timer as unknown as {unref?:()=>void})?.unref?.();
 }
 function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
   if(state.sending)return state.sending;
-  if(syncJournalQueues.get(boardId)!==state||loadSession()?.user.id!==state.userId){
-    if(state.timer!==undefined)clearTimeout(state.timer);
-    if(syncJournalQueues.get(boardId)===state)syncJournalQueues.delete(boardId);
-    return Promise.resolve();
+  if(syncJournalQueues.get(boardId)!==state||loadSession()?.user.id!==state.userId||
+     state.expiresAt!==undefined&&Date.now()>=state.expiresAt){
+    discardJournalQueue(boardId,state);return Promise.resolve();
   }
   if(Date.now()<state.nextSendAt){scheduleJournal(boardId,state);return Promise.resolve();}
   if(state.timer!==undefined){clearTimeout(state.timer);state.timer=undefined;}
@@ -1779,33 +1789,40 @@ function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
       if(!session||session.user.id!==state.userId||session.expires_at*1000-Date.now()<=20000||refreshInFlight)
         throw new SelfhostHttpError(503,"Journal waiting for active session");
       const response=await rawRequest("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal",
-        {method:"POST",body:JSON.stringify({events:rows})},session.access_token,8000);
+        {method:"POST",redirect:"error",body:JSON.stringify({events:rows})},session.access_token,8000);
+      // Do not parse arbitrary error bodies or dispatch global auth/billing
+      // notifications. Native HTTP already disables redirects.
       if(response.status===401)throw new SelfhostHttpError(503,"Journal waiting for token renewal");
-      if(!response.ok)throw await responseError(response);
+      if(!response.ok)throw new SelfhostHttpError(response.status,"Diagnostic upload rejected");
+      state.failures=0;
     }
     catch(error){
-      if(!(error instanceof SelfhostHttpError)||![401,403,404,422].includes(error.status)){
+      if(syncJournalQueues.get(boardId)!==state)return;
+      state.failures=Math.min(4,state.failures+1);
+      const retryable=!(error instanceof SelfhostHttpError)||error.status===408||error.status===429||error.status>=500;
+      if(retryable){
         state.rows=[...rows,...state.rows];trimJournal(boardId,state);
       }else if(current){current.dropped+=rows.filter(row=>row.session_id===current.id).reduce((sum,row)=>sum+(row.event_count??1),0);}
     }
   })().finally(()=>{
-    state.nextSendAt=Date.now()+5000;
     state.sending=undefined;
+    if(syncJournalQueues.get(boardId)!==state)return;
+    state.nextSendAt=Date.now()+(state.failures?Math.min(60000,5000*2**state.failures):5000);
     if(state.rows.length)scheduleJournal(boardId,state);
-    else if(syncJournalQueues.get(boardId)===state)syncJournalQueues.delete(boardId);
+    else discardJournalQueue(boardId,state);
   });
   return state.sending;
 }
 export function selfhostLogBoardSync(boardId:string,event:SyncJournalEvent){
+  const session=journalSessions.get(boardId);
   const userId=loadSession()?.user.id;
-  if(!userId)return;
+  if(!session||!userId||session.userId!==userId)return;
   let queue=syncJournalQueues.get(boardId);
-  if(!queue||queue.userId!==userId){
-    if(queue?.timer!==undefined)clearTimeout(queue.timer);
-    if(queue)journalSessions.delete(boardId);
-    queue={userId,rows:[],nextSendAt:0};syncJournalQueues.set(boardId,queue);
+  if(!queue||queue.userId!==userId||queue.expiresAt!==undefined&&Date.now()>=queue.expiresAt){
+    if(queue)discardJournalQueue(boardId,queue);
+    queue={userId,rows:[],nextSendAt:0,failures:0};syncJournalQueues.set(boardId,queue);
   }
-  const session=journalSession(boardId);
+  queue.expiresAt=undefined;
   const now=Date.now(),platform=Capacitor.getPlatform();
   const sequence=++session.seq;
   const previous=queue.rows[queue.rows.length-1];
@@ -1940,19 +1957,32 @@ function journalTrace(boardId:string,trace:JournalTraceRow){
     (session.traceTimer as unknown as {unref?:()=>void})?.unref?.();
   }
 }
+const journalInt=(value:unknown,min:number,max:number):value is number=>
+  typeof value==="number"&&Number.isSafeInteger(value)&&value>=min&&value<=max;
+const journalUtcValue=(value:unknown):value is number=>journalInt(value,0,253402300799999);
+const journalActor=(value:unknown):value is string=>typeof value==="string"&&/^[0-9a-f-]{36}$/.test(value);
 function beginSyncTrace(boardId:string,event:SelfhostLiveEvent,arrival:number,clock:JournalClockEstimate|null):SyncTraceRow|null{
   const session=journalSessions.get(boardId);
   if(!session||!tracedKinds.has(event.type))return null;
   const raw=event as unknown as Record<string,unknown>,wire=raw.sync_trace;
-  if(!jsonObject(wire)||typeof wire.trace_id!=="string"||!Number.isSafeInteger(wire.action_at_ms)||!Number.isSafeInteger(wire.sent_at_ms))return null;
+  if(!jsonObject(wire)||typeof wire.trace_id!=="string"||!/^[0-9a-f-]{32,36}:[1-9][0-9]{0,15}$/.test(wire.trace_id)||
+     !journalUtcValue(wire.action_at_ms)||!journalUtcValue(wire.sent_at_ms)||
+     (wire.sender_clock!=="server"&&wire.sender_clock!=="device"))return null;
+  // Accept only documented scalar telemetry. Never spread a network object
+  // into a journal record, even when a server or older peer sends extra keys.
+  const envelope:TraceEnvelope={trace_id:wire.trace_id,action_at_ms:wire.action_at_ms,sent_at_ms:wire.sent_at_ms,
+    sender_clock:wire.sender_clock,
+    ...(journalInt(wire.sender_uncertainty_ms,0,2000)?{sender_uncertainty_ms:wire.sender_uncertainty_ms}:{}),
+    ...(journalInt(wire.motion_seq,1,Number.MAX_SAFE_INTEGER)?{motion_seq:wire.motion_seq}:{}),
+    ...(typeof wire.motion_client_id==="string"&&/^[a-zA-Z0-9_-]{1,96}$/.test(wire.motion_client_id)?{motion_client_id:wire.motion_client_id}:{})};
   if(arrival-session.traceReceiveWindow>=1000){session.traceReceiveWindow=arrival;session.traceReceiveCount=0;}
   if(session.traceReceiveCount>=TRACE_RECEIVE_LIMIT||traceBacklogged(boardId)){session.traceOverloadSkipped++;return null;}
   session.traceReceiveCount++;
   const received=traceUtc(arrival,clock);
-  const row:SyncTraceRow={...(wire as unknown as TraceEnvelope),kind:event.type,phase:"received",
-    sender_id:typeof raw.user_id==="string"?raw.user_id:undefined,
-    server_received_at_ms:typeof raw.server_received_at_ms==="number"?raw.server_received_at_ms:undefined,
-    server_relay_at_ms:typeof raw.server_relay_at_ms==="number"?raw.server_relay_at_ms:undefined,
+  const row:SyncTraceRow={...envelope,kind:event.type,phase:"received",
+    sender_id:journalActor(raw.user_id)?raw.user_id:undefined,
+    server_received_at_ms:journalUtcValue(raw.server_received_at_ms)?raw.server_received_at_ms:undefined,
+    server_relay_at_ms:journalUtcValue(raw.server_relay_at_ms)?raw.server_relay_at_ms:undefined,
     received_at_ms:received.ms,receiver_clock:received.source,receiver_uncertainty_ms:received.uncertainty};
   journalTrace(boardId,row);return row;
 }
@@ -2022,9 +2052,13 @@ function journalRevisionAck(boardId:string,version:number,started:number,userId:
   if(journalSessions.has(boardId))journalTrace(boardId,revisionTraceRow(boardId,{version,updated_by:userId},"ack",started));
 }
 export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["role"]){
+  const userId=loadSession()?.user.id;
+  if(!userId)return ()=>{};
+  const previous=journalSessions.get(boardId);
+  if(previous)clearTimeout(previous.traceTimer);
   journalSessions.delete(boardId);
+  const session=journalSession(boardId,userId);
   selfhostLogBoardSync(boardId,{event:"session_start",role,visibility:document.hidden?"hidden":"visible"});
-  const session=journalSessions.get(boardId);
   return ()=>{
     if(!session||journalSessions.get(boardId)!==session)return;
     session.traceOverloadSkipped+=session.framePending.length;
@@ -2035,7 +2069,12 @@ export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["
     selfhostLogBoardSync(boardId,{event:"session_end",visibility:document.hidden?"hidden":"visible"});
     journalSessions.delete(boardId);
     const queue=syncJournalQueues.get(boardId);
-    if(queue)void flushJournal(boardId,queue);
+    if(queue){
+      // Allow a final bounded drain but never keep retrying a closed lesson.
+      queue.expiresAt=Date.now()+60000;
+      clearTimeout(queue.timer);queue.timer=undefined;
+      void flushJournal(boardId,queue);
+    }
   };
 }
 export async function selfhostExportBoardSync(boardId:string){
