@@ -104,12 +104,24 @@ public class LektrusFilesPlugin extends Plugin {
             synchronized (this) { clear(); }
             JSObject response = new JSObject(); response.put("saved", false); call.resolve(response); return;
         }
+        // A document chooser must return a content URI, never a raw local
+        // filename. Reject a malformed/custom provider response before opening
+        // any output; the selected SAF URI carries the temporary write grant.
+        if (!"content".equals(destination.getScheme()) || destination.getAuthority() == null) {
+            synchronized (this) { clear(); }
+            call.reject("Некорректное место сохранения файла");
+            return;
+        }
         getBridge().execute(() -> {
             synchronized (this) {
+                if (staged == null || !staged.isFile() || staged.length() != size) {
+                    clear();
+                    call.reject("Не удалось проверить подготовленный файл");
+                    return;
+                }
                 try (FileInputStream input = new FileInputStream(staged);
                      OutputStream output = getContext().getContentResolver().openOutputStream(destination, "w")) {
                     if (output == null) throw new IOException("Destination unavailable");
-                    if (staged.length() != size) throw new IOException("Staged file size mismatch");
                     byte[] buffer = new byte[64 * 1024];
                     long copied = 0;
                     for (int count; (count = input.read(buffer)) != -1;) {

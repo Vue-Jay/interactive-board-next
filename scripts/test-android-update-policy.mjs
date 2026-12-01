@@ -52,3 +52,17 @@ assert.doesNotMatch(plugin,/github\.com/);
 assert.match(readFileSync(new URL("../android/app/src/main/AndroidManifest.xml",import.meta.url),"utf8"),/android.permission.REQUEST_INSTALL_PACKAGES/);
 
 assert.match(plugin,/call\.getInt\("sizeBytes"\)/,"APK size is a JSON integer, not a Java Long");
+
+// FileProvider must only expose the private APK staging directory, not the
+// complete cache or external storage. Export is independently user-selected.
+const providerPaths=readFileSync(new URL("../android/app/src/main/res/xml/file_paths.xml",import.meta.url),"utf8").replace(/<!--[\s\S]*?-->/g,"");
+assert.deepEqual([...providerPaths.matchAll(/<(?:root-path|files-path|cache-path|external-path|external-files-path|external-cache-path|external-media-path)\b[^>]*\/>/g)].map(m=>m[0]),['<cache-path name="my_cache_images" path="android-updates/" />']);
+const manifest=readFileSync(new URL("../android/app/src/main/AndroidManifest.xml",import.meta.url),"utf8");
+assert.match(manifest,/<provider\b[^>]*android:name="androidx\.core\.content\.FileProvider"[^>]*android:exported="false"[^>]*android:grantUriPermissions="true"/);
+assert.match(manifest,/android:allowBackup="false"/);
+assert.match(manifest,/android:usesCleartextTraffic="false"/);
+assert.deepEqual([...manifest.matchAll(/<uses-permission\s+android:name="([^"]+)"/g)].map(m=>m[1]).sort(),["android.permission.INTERNET","android.permission.REQUEST_INSTALL_PACKAGES"]);
+const fileExport=readFileSync(new URL("../android/app/src/main/java/ru/lektrus/board/LektrusFilesPlugin.java",import.meta.url),"utf8");
+assert.ok(fileExport.indexOf('!"content".equals(destination.getScheme())')<fileExport.indexOf('openOutputStream(destination, "w")'));
+assert.ok(fileExport.indexOf('staged == null || !staged.isFile() || staged.length() != size')<fileExport.indexOf('openOutputStream(destination, "w")'));
+console.log("Android least-privilege provider, SAF destination checks and permission inventory OK.");

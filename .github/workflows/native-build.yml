@@ -5,6 +5,7 @@ on:
       - 'main'
       - 'qa/mobile-native-base-20261117'
     paths:
+      - '.github/workflows/native-build.yml'
       - 'android/**'
       - 'ios/**'
       - 'capacitor.config.ts'
@@ -19,6 +20,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/test-native*'
+      - 'scripts/test-android-apk-security.py'
+      - 'scripts/test-android-update-policy.mjs'
       - 'scripts/test-signed-android*'
       - 'scripts/run-android*'
   push:
@@ -52,6 +55,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/test-native*'
+      - 'scripts/test-android-apk-security.py'
+      - 'scripts/test-android-update-policy.mjs'
       - 'scripts/test-signed-android*'
       - 'scripts/run-android*'
   workflow_dispatch:
@@ -102,10 +107,6 @@ jobs:
     timeout-minutes: 35
     env:
       VITE_LEKTRUS_API_ORIGIN: https://lektrus.ru
-      LEKTRUS_SIGNING_STORE_BASE64: ${{ secrets.LEKTRUS_SIGNING_STORE_BASE64 }}
-      LEKTRUS_SIGNING_STORE_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_STORE_PASSWORD }}
-      LEKTRUS_SIGNING_KEY_ALIAS: ${{ secrets.LEKTRUS_SIGNING_KEY_ALIAS }}
-      LEKTRUS_SIGNING_KEY_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_KEY_PASSWORD }}
       LEKTRUS_ANDROID_VERSION_CODE: ${{ github.run_number }}
       LEKTRUS_ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
     steps:
@@ -153,8 +154,23 @@ jobs:
           python3 scripts/test-signed-android-bundle.py manifest dist "$(git rev-parse HEAD)"
       - name: Sync Android native files
         run: npx cap sync android
+      - name: Audit locked production dependencies
+        shell: bash
+        run: |
+          mkdir -p artifacts/android-security
+          # Never make signing credentials available to dependency tools.
+          npm audit --omit=dev --audit-level=high --json > artifacts/android-security/npm-audit.json
+      - name: Record Android runtime dependencies
+        run: |
+          chmod +x android/gradlew
+          (cd android && ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon) > artifacts/android-security/android-runtime-dependencies.txt
       - name: Require persistent Android signing credentials
         shell: bash
+        env:
+          LEKTRUS_SIGNING_STORE_BASE64: ${{ secrets.LEKTRUS_SIGNING_STORE_BASE64 }}
+          LEKTRUS_SIGNING_STORE_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_STORE_PASSWORD }}
+          LEKTRUS_SIGNING_KEY_ALIAS: ${{ secrets.LEKTRUS_SIGNING_KEY_ALIAS }}
+          LEKTRUS_SIGNING_KEY_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_KEY_PASSWORD }}
         run: |
           for key in LEKTRUS_SIGNING_STORE_BASE64 LEKTRUS_SIGNING_STORE_PASSWORD LEKTRUS_SIGNING_KEY_ALIAS LEKTRUS_SIGNING_KEY_PASSWORD; do
             if [[ -z "${!key}" ]]; then
@@ -164,6 +180,11 @@ jobs:
           done
       - name: Build permanently signed upgrade APK
         shell: bash
+        env:
+          LEKTRUS_SIGNING_STORE_BASE64: ${{ secrets.LEKTRUS_SIGNING_STORE_BASE64 }}
+          LEKTRUS_SIGNING_STORE_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_STORE_PASSWORD }}
+          LEKTRUS_SIGNING_KEY_ALIAS: ${{ secrets.LEKTRUS_SIGNING_KEY_ALIAS }}
+          LEKTRUS_SIGNING_KEY_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           chmod +x android/gradlew
@@ -189,6 +210,8 @@ jobs:
           # Inspect the signed archive itself, not just source resources.
           AAPT="$(dirname "$APK_SIGNER")/aapt"
           "$AAPT" dump badging Lektrus-Android.apk > apk-badging.txt
+          "$AAPT" dump permissions Lektrus-Android.apk > artifacts/android-security/apk-permissions.txt
+          python3 scripts/test-android-apk-security.py Lektrus-Android.apk "$AAPT"
           unzip -Z1 Lektrus-Android.apk > apk-files.txt
           grep -E "^application:.*icon='res/drawable[^']*/icon\.png'" apk-badging.txt
           grep -E "^launchable-activity:.*icon='res/drawable[^']*/icon\.png'" apk-badging.txt
@@ -205,6 +228,13 @@ jobs:
           echo "Package ru.lektrus.board, versionCode $LEKTRUS_ANDROID_VERSION_CODE"
           test -s Lektrus-Android.apk
           python3 scripts/test-signed-android-bundle.py verify Lektrus-Android.apk "$(git rev-parse HEAD)" --dist dist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-security-audit
+          path: artifacts/android-security
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: Lektrus-Android-Update-APK
