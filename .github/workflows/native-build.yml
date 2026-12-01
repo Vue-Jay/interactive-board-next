@@ -5,6 +5,7 @@ on:
       - 'main'
       - 'qa/mobile-native-base-20261117'
     paths:
+      - '.github/workflows/native-build.yml'
       - 'android/**'
       - 'ios/**'
       - 'capacitor.config.ts'
@@ -19,6 +20,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/test-native*'
+      - 'scripts/test-android-apk-security.py'
+      - 'scripts/test-android-update-policy.mjs'
       - 'scripts/test-signed-android*'
       - 'scripts/run-android*'
   push:
@@ -50,6 +53,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/test-native*'
+      - 'scripts/test-android-apk-security.py'
+      - 'scripts/test-android-update-policy.mjs'
       - 'scripts/test-signed-android*'
       - 'scripts/run-android*'
   workflow_dispatch:
