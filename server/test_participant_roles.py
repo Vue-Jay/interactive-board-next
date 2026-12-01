@@ -410,3 +410,19 @@ async def test_unchanged_legacy_locked_ink_does_not_poison_student_saves(client)
     assert result.status_code==200,result.text
     final=(await client.get(root+"/document",headers=owner)).json()
     assert final["version"]==3 and final["document"]["items"]==[legacy,quiz,{**stroke,"color":"blue"}]
+
+
+@pytest.mark.asyncio
+async def test_student_guard_reports_exact_denial_without_changing_permissions(client):
+    original={"version":1,"title":"Lesson","items":[{"id":"a","kind":"quiz","createdBy":str(TEACHER),"locked":True}]}
+    cases=[({**original,"title":"Changed"},"protected_metadata"),
+           ({**original,"items":[*original["items"],{"id":"new","kind":"pen","createdBy":str(TEACHER)}]},"new_item_author_or_kind"),
+           ({**original,"items":[{**original["items"][0],"text":"forbidden"}]},"protected_object_fields"),
+           ({**original,"items":[]},"protected_deletion"),
+           (original,None)]
+    import json
+    async with app.state.pool.acquire() as conn:
+        for candidate,reason in cases:
+            args=(json.dumps(original),json.dumps(candidate),STUDENT)
+            assert await conn.fetchval("SELECT lektrus_private.student_document_delta_denial($1::jsonb,$2::jsonb,$3)",*args)==reason
+            assert await conn.fetchval("SELECT lektrus_private.student_document_delta_allowed($1::jsonb,$2::jsonb,$3)",*args)==(reason is None)

@@ -1723,7 +1723,7 @@ export function selfhostSubscribeBoard(
 
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
-type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[]};
+type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
 type JournalSession={id:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
 type JournalRow=SyncJournalEvent&{session_id:string;sequence:number;occurred_at_ms:number;session_elapsed_ms:number;build_id:string;platform:"web"|"android"|"ios";dropped_count:number;first_version?:number;sequence_end?:number;last_occurred_at_ms?:number;event_count?:number};
 type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;sending?:Promise<void>;nextSendAt:number};
@@ -1861,9 +1861,10 @@ function journalLiveDelivery(boardId:string,kind:string,elapsed:number,uncertain
     flushJournalDelivery(boardId,kind,sample,now);session.delivery.delete(kind);
   }
 }
+type InkLifecycleJournalRow={reason:string;count:number;first_at_ms:number;last_at_ms:number;version:number;motion_seq:number;motion_client_id:string;sender_id:string;clock:"server"|"device";uncertainty_ms?:number};
 type JournalClockEstimate={at:number;serverMs:number;uncertainty:number};
 const journalBoardClocks=new Map<string,JournalClockEstimate>();
-type TraceEnvelope={trace_id:string;action_at_ms:number;sent_at_ms:number;sender_clock:"server"|"device";sender_uncertainty_ms?:number};
+type TraceEnvelope={trace_id:string;action_at_ms:number;sent_at_ms:number;sender_clock:"server"|"device";sender_uncertainty_ms?:number;motion_seq?:number;motion_client_id?:string};
 type SyncTraceRow=TraceEnvelope&{kind:string;phase:"sent"|"received"|"frame";sender_id?:string;server_received_at_ms?:number;server_relay_at_ms?:number;received_at_ms?:number;frame_at_ms?:number;receiver_clock?:"server"|"device";receiver_uncertainty_ms?:number;frame_status?:"model_applied"|"after_dispatch"|"hidden"|"unobserved";frame_clock?:"server"|"device";frame_uncertainty_ms?:number};
 type RevisionTraceRow={kind:"document_revision";trace_id:string;version:number;phase:"received"|"applied"|"frame"|"ack";sender_id?:string;server_committed_at_ms?:number;time_ms:number;request_started_at_ms?:number;clock:"server"|"device";uncertainty_ms?:number;frame_status?:"model_applied"|"hidden"|"unobserved"};
 type JournalTraceRow=SyncTraceRow|RevisionTraceRow;
@@ -1880,6 +1881,17 @@ function traceUtc(at:number,clock:JournalClockEstimate|null){
   if(clock&&Math.abs(at-clock.at)<=60000)return {ms:Math.round(clock.serverMs+at-clock.at),source:"server" as const,uncertainty:Math.ceil(clock.uncertainty)};
   return {ms:Math.round(Date.now()+at-journalClock()),source:"device" as const,uncertainty:undefined};
 }
+export function selfhostJournalInkLifecycle(boardId:string,samples:readonly import("./boardInkMotion").InkLifecycleSample[]){
+  if(!samples.length||!journalSessions.has(boardId))return;
+  const clock=journalBoardClocks.get(boardId)??null;
+  const rows=samples.map(sample=>{
+    const first=traceUtc(sample.firstAt,clock),last=traceUtc(sample.lastAt,clock);
+    return {reason:sample.reason,count:sample.count,first_at_ms:first.ms,last_at_ms:last.ms,
+      version:sample.version,motion_seq:sample.seq,motion_client_id:sample.client,sender_id:sample.user,
+      clock:first.source===last.source?last.source:"device" as const,uncertainty_ms:last.uncertainty};
+  });
+  selfhostLogBoardSync(boardId,{event:"ink_lifecycle",ink_lifecycle:rows});
+}
 function prepareSyncTrace(boardId:string,frame:Record<string,unknown>,actionAt:number|undefined,clock:JournalClockEstimate|null):TraceEnvelope|null{
   const session=journalSessions.get(boardId);
   if(!session||!tracedKinds.has(String(frame.type)))return null;
@@ -1893,7 +1905,8 @@ function prepareSyncTrace(boardId:string,frame:Record<string,unknown>,actionAt:n
   const sent=traceUtc(now,clock);
   const action=traceUtc(typeof actionAt==="number"&&Number.isFinite(actionAt)&&actionAt<=now&&now-actionAt<=60000?actionAt:now,clock);
   return {trace_id:session.id+":"+ (++session.traceSeq),action_at_ms:action.ms,sent_at_ms:sent.ms,
-    sender_clock:sent.source,...(sent.uncertainty!==undefined?{sender_uncertainty_ms:sent.uncertainty}:{})};
+    sender_clock:sent.source,...(sent.uncertainty!==undefined?{sender_uncertainty_ms:sent.uncertainty}:{}),
+    ...(frame.type==="ink_motion"&&typeof frame.seq==="number"&&typeof frame.client_id==="string"?{motion_seq:frame.seq,motion_client_id:frame.client_id}:{})};
 }
 function flushSyncTraces(boardId:string,session:JournalSession,final=false){
   clearTimeout(session.traceTimer);session.traceTimer=undefined;
