@@ -1958,10 +1958,11 @@ function prepareSyncTrace(boardId:string,frame:Record<string,unknown>,actionAt:n
     ...(frame.type==="ink_motion"&&typeof frame.seq==="number"&&typeof frame.client_id==="string"?{motion_seq:frame.seq,motion_client_id:frame.client_id}:{})};
 }
 function flushSyncTraces(boardId:string,session:JournalSession,final=false){
+  const urgent=session.traceUrgent;
   clearTimeout(session.traceTimer);session.traceTimer=undefined;session.traceUrgent=false;
   if(journalSessions.get(boardId)!==session)return;
-  // Never compete with ordinary diagnostics for the remaining queue space.
-  if(traceBacklogged(boardId)){session.traceOverloadSkipped+=session.traceRows.length;session.traceRows.length=0;}
+  // Admission is already bounded. Keep the metadata already collected;
+  // trimJournal reserves space for important events if the queue fills.
   while(session.traceRows.length){
     const traces=session.traceRows.splice(0,32);
     selfhostLogBoardSync(boardId,{event:"action_trace_batch",traces,event_count:traces.length});
@@ -1972,6 +1973,7 @@ function flushSyncTraces(boardId:string,session:JournalSession,final=false){
       trace_overload_skipped:session.traceOverloadSkipped});
     session.traceSampleSkipped=0;session.traceOverloadSkipped=0;session.traceStatsAt=now;
   }
+  if(final||!urgent)flushJournalWindows(boardId,session);
 }
 function journalTrace(boardId:string,trace:JournalTraceRow){
   const session=journalSessions.get(boardId);
