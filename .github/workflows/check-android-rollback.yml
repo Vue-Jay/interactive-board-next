@@ -1,0 +1,32 @@
+name: Check restored Android catalog (read only)
+on:
+  push:
+    branches:
+      - 'ops/restore-android-4897-20261201'
+    paths:
+      - '.github/workflows/check-android-rollback.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public catalog, health and APK response
+        shell: bash
+        run: |
+          set -euo pipefail
+          for endpoint in /api/v1/health /api/v1/mobile/android-update /deployment-check.json; do
+            echo "Endpoint: $endpoint"
+            curl -sS --max-time 15 -w '\nHTTP %{http_code}\n' "https://lektrus.ru$endpoint"
+          done
+          for endpoint in /api/v1/mobile/android-apk/latest/Lektrus-Android.apk.sha256 /api/v1/mobile/android-apk/1.0.4897/Lektrus-Android.apk.sha256; do
+            echo "Endpoint: $endpoint"
+            curl -sS --max-time 30 -w '\nHTTP %{http_code}\n' "https://lektrus.ru$endpoint"
+          done
+          echo "Public GitHub latest"
+          curl -fsS --max-time 15 https://api.github.com/repos/Vue-Jay/interactive-board-next/releases/latest | jq '{tag_name,target_commitish,draft,prerelease}'
+          echo "Public catalog and old APK: strict verification"
+          curl -fsS --max-time 15 https://lektrus.ru/api/v1/mobile/android-update | jq -e '.version=="1.0.4897" and .size_bytes==15140756 and .catalog_stale!=true'
+          curl -fsS --max-time 30 https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk -o "$RUNNER_TEMP/served.apk"
+          printf '%s  %s\n' 6825cabafbb3dc121d092011840c8f749e6c1ddaf9f52245bd13ef2e277ac385 "$RUNNER_TEMP/served.apk" | sha256sum --check
