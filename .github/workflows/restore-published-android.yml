@@ -1,0 +1,100 @@
+name: Restore verified Android 1.0.4897
+on:
+  push:
+    branches:
+      - 'ops/restore-android-4897-20261201'
+    paths:
+      - '.github/workflows/restore-published-android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lektrus-android-public-release
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    name: Restore original signed APK without rebuilding
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET_SHA: a1ec799523036957e0a31d038a7d4e76e7ee1ecb
+      TARGET_TAG: android-v1.0.4897
+      TARGET_DIGEST: 6825cabafbb3dc121d092011840c8f749e6c1ddaf9f52245bd13ef2e277ac385
+    steps:
+      - name: Verify the rollback point and original public release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = Vue-Jay/interactive-board-next
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$TARGET_SHA"
+          gh api "repos/$GH_REPO/releases/tags/$TARGET_TAG" > "$RUNNER_TEMP/target.json"
+          jq -e --arg sha "$TARGET_SHA" --arg digest "sha256:$TARGET_DIGEST" '
+            .id == 463766903 and .target_commitish == $sha and .draft == false and .prerelease == false
+            and ([.assets[] | select(.name == "Lektrus-Android.apk" and .state == "uploaded" and .size == 15140756 and .digest == $digest)] | length == 1)
+            and ([.assets[] | select(.name == "Lektrus-Android.apk.sha256" and .state == "uploaded")] | length == 1)
+          ' "$RUNNER_TEMP/target.json"
+          mkdir -p "$RUNNER_TEMP/original-apk"
+          gh release download "$TARGET_TAG" --pattern 'Lektrus-Android.apk*' --dir "$RUNNER_TEMP/original-apk"
+          cd "$RUNNER_TEMP/original-apk"
+          printf '%s  Lektrus-Android.apk\n' "$TARGET_DIGEST" | sha256sum --check
+          sha256sum --check Lektrus-Android.apk.sha256
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          "$signer" verify --verbose --print-certs Lektrus-Android.apk | tee "$RUNNER_TEMP/signature.txt"
+          grep -Fiq 'certificate SHA-256 digest: ff311eb58be2e59932c28933f1d47f4b14220c64a0764dcefaaff96490fb7c88' "$RUNNER_TEMP/signature.txt"
+      - name: Withdraw only the three reported releases, keep their assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          check_main() {
+            test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$TARGET_SHA"
+          }
+          check_main
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp > "$RUNNER_TEMP/releases.json"
+          # Fail safely if another stable Android release has appeared. Never
+          # withdraw an unrelated or subsequent release automatically.
+          jq -e '
+            [ .[][] | select(.draft == false and .prerelease == false and (.tag_name | test("^android-v[0-9]+\\.[0-9]+\\.[0-9]+$"))) |
+              select((.tag_name | sub("^android-v";"") | split(".") | map(tonumber)) > [1,0,4897]) |
+              .id ] - [464742041,464703098,464423459] | length == 0
+          ' "$RUNNER_TEMP/releases.json"
+          while read -r id tag sha; do
+            check_main
+            gh api "repos/$GH_REPO/releases/$id" > "$RUNNER_TEMP/withdraw.json"
+            jq -e --arg tag "$tag" --arg sha "$sha" '.tag_name == $tag and .target_commitish == $sha' "$RUNNER_TEMP/withdraw.json"
+            # Draft the existing release instead of deleting its assets or tag.
+            gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=true -f make_latest=false --jq '{tag_name,draft}'
+            test "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" = true
+          done <<'RELEASES'
+          464742041 android-v1.0.4901 ae0f32f3d90bffed7e0fa5ac8830943d415910d9
+          464703098 android-v1.0.4900 7c597dbdd7634c12378667d9725ea383032886da
+          464423459 android-v1.0.4898 78fddae58ee426146a94454b9bb629d33cdad10c
+          RELEASES
+          check_main
+          gh api --method PATCH "repos/$GH_REPO/releases/463766903" -f make_latest=true --jq '{tag_name,draft,prerelease}'
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$TARGET_TAG"
+          check_main
+          echo "Original signed APK 1.0.4897 restored as latest. No APK bytes or application source changed."
+      - name: Inspect first-party catalog and served APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The site has its own persistent mirror and catalog cache. Do not
+          # report success if it still advertises/serves a withdrawn version.
+          for attempt in 1 2 3 4 5 6 7; do
+            if curl -fsS --max-time 10 https://lektrus.ru/api/v1/mobile/android-update > "$RUNNER_TEMP/catalog.json" &&
+               jq -e --arg version "1.0.4897" '.version == $version and .size_bytes == 15140756 and .catalog_stale != true' "$RUNNER_TEMP/catalog.json" &&
+               curl -fsS --max-time 30 https://lektrus.ru/api/v1/mobile/android-apk/latest/Lektrus-Android.apk -o "$RUNNER_TEMP/served.apk" &&
+               printf '%s  %s\n' "$TARGET_DIGEST" "$RUNNER_TEMP/served.apk" | sha256sum --check; then
+              echo "First-party catalog and exact original APK verified."
+              exit 0
+            fi
+            if [ "$attempt" -lt 7 ]; then sleep 20; fi
+          done
+          echo "::error::GitHub release rollback completed, but the first-party Android catalog or persistent mirror has not been verified. Investigate deployment/cache without rebuilding the APK."
+          exit 1
