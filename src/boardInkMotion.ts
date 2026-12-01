@@ -218,7 +218,7 @@ export function createInkMotionLedger(){
               (!oldShape||same(oldShape,newShape)||savedContainsDrawingPrefix(newShape,oldShape)))continue;
             // A competing authoritative deletion/edit wins over every
             // queued sample of the conflicting gesture, including cut fragments.
-            if(author!==peer.user&&old&&!same(oldShape,newShape)){
+            if(old&&!now&&entry.value || author!==peer.user&&old&&!same(oldShape,newShape)){
               block(peer,entry.gesture);changed=true;
             }
           }

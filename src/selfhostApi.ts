@@ -76,6 +76,7 @@ const MAX_INK_IN_FLIGHT=3;
 export type SelfhostBoardChannel=(()=>void)&{
   canCommitInk:()=>boolean;
   canPipelineInk:()=>boolean;
+  hasPendingCommits:()=>boolean;
   canSendInkMotion:()=>boolean;
   noteActivity:(expired?:boolean)=>void;
   commitInk:(request:InkCommitRequest)=>InkCommitPromise|null;
@@ -384,7 +385,12 @@ function refreshAfterUnauthorized(session:SelfhostSession):Promise<SelfhostSessi
 }
 export async function selfhostSession():Promise<SelfhostSession|null>{
   const session=loadSession();if(!session)return null;
-  if(session.expires_at>Math.floor(Date.now()/1000)+60)return session;
+  const remaining=session.expires_at*1000-Date.now();
+  if(remaining>60000)return session;
+  // Ordinary HTTP reads must not revoke a bearer with pending durable writes.
+  // A real 401 still uses the normal forced refresh path. The scheduled socket
+  // renewal has its own hard deadline and will stop accepting new commits.
+  if(remaining>20000&&[...selfhostBoardSockets.values()].some(board=>board.hasPendingCommits()))return session;
   return sharedRefresh(session);
 }
 export async function selfhostLogout():Promise<void>{
@@ -1146,6 +1152,7 @@ function connectSelfhostBoard(
   let rejectedAccessToken:string|undefined;
   let activityTimer:ReturnType<typeof setTimeout>|undefined;
   let ready=false;
+  let rotationDue=false;
   let traceEnabled=false;
   let traceClock:JournalClockEstimate|null=null;
   let compactInk=false;
@@ -1191,7 +1198,7 @@ function connectSelfhostBoard(
     // Send lifecycle transitions immediately, before WebView timers freeze.
     flushActivity();
   };
-  const canCommitInk=()=>ready&&durableInkCommits&&socket?.readyState===WebSocket.OPEN;
+  const canCommitInk=()=>ready&&!rotationDue&&durableInkCommits&&socket?.readyState===WebSocket.OPEN;
   const canPipelineInk=()=>canCommitInk()&&inkCommitChain;
   const canSendInkMotion=()=>ready&&inkMotion&&socket?.readyState===WebSocket.OPEN;
   const commitInk=(request:InkCommitRequest):InkCommitPromise|null=>{
@@ -1296,7 +1303,7 @@ function connectSelfhostBoard(
     clearTimeout(activityTimer);activityTimer=undefined;
   };
   const closeSocket=()=>{
-    ready=false;traceEnabled=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
+    ready=false;rotationDue=false;traceEnabled=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
     compactInk=false;durableInkCommits=false;durableObjectCommits=false;inkCommitChain=false;inkMotion=false;lastInkRequestId=undefined;
     for(const entry of pendingCommits.values()){
       clearTimeout(entry.timer);entry.reject(new SelfhostHttpError(409,"Соединение прервано. Сверяем версию доски."));
@@ -1351,6 +1358,7 @@ function connectSelfhostBoard(
       let serverClock:{at:number;serverMs:number;uncertainty:number}|null=null;
       const rotateWhenDrained=()=>{
         if(!active())return;
+        rotationDue=true;
         // Refresh revokes the old server session. Do not cut an acknowledged
         // write chain in half merely because its scheduled renewal is due.
         // Never delay into the final 20 seconds of the bearer lifetime.
@@ -1595,7 +1603,7 @@ function connectSelfhostBoard(
     window.removeEventListener("pageshow",resumeHint);
     document.removeEventListener("visibilitychange",visibleHint);
   };
-  return Object.assign(stop,{canCommitInk,canPipelineInk,canSendInkMotion,noteActivity,commitInk,sendCursor,sendInk,sendObjectPreview,sendEvent});
+  return Object.assign(stop,{canCommitInk,canPipelineInk,hasPendingCommits:()=>pendingCommits.size>0,canSendInkMotion,noteActivity,commitInk,sendCursor,sendInk,sendObjectPreview,sendEvent});
 }
 
 
@@ -1664,6 +1672,7 @@ class SharedSelfhostBoard {
   noteActivity(){this.socket?.noteActivity();}
   canCommitInk(){return !!this.socket?.canCommitInk()}
   canPipelineInk(){return !!this.socket?.canPipelineInk()}
+  hasPendingCommits(){return !!this.socket?.hasPendingCommits()}
   latestForeignRevision(){return this.foreignVersion;}
   canSendInkMotion(){return !!this.socket?.canSendInkMotion()}
   commitInk(request:InkCommitRequest){return this.socket?.commitInk(request)??null}
@@ -1683,6 +1692,7 @@ class SharedSelfhostBoard {
     return Object.assign(stop,{
       canCommitInk:()=>this.listeners.has(listener)&&this.canCommitInk(),
       canPipelineInk:()=>this.listeners.has(listener)&&this.canPipelineInk(),
+      hasPendingCommits:()=>this.listeners.has(listener)&&this.hasPendingCommits(),
       canSendInkMotion:()=>this.listeners.has(listener)&&this.canSendInkMotion(),
       noteActivity:()=>{if(this.listeners.has(listener))this.noteActivity()},
       commitInk:(request:InkCommitRequest)=>this.listeners.has(listener)?this.commitInk(request):null,
@@ -1757,7 +1767,17 @@ function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
   const current=journalSessions.get(boardId);
   for(const row of rows)if(current?.id===row.session_id)row.dropped_count=current.dropped;
   state.sending=(async()=>{
-    try{await selfhostRequest("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal",{method:"POST",body:JSON.stringify({events:rows})},8000)}
+    try{
+      // Diagnostic uploads are deliberately non-authoritative. Never let a
+      // journal POST rotate or revoke the live board socket bearer.
+      const session=loadSession();
+      if(!session||session.user.id!==state.userId||session.expires_at*1000-Date.now()<=20000||refreshInFlight)
+        throw new SelfhostHttpError(503,"Journal waiting for active session");
+      const response=await rawRequest("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal",
+        {method:"POST",body:JSON.stringify({events:rows})},session.access_token,8000);
+      if(response.status===401)throw new SelfhostHttpError(503,"Journal waiting for token renewal");
+      if(!response.ok)throw await responseError(response);
+    }
     catch(error){
       if(!(error instanceof SelfhostHttpError)||![401,403,404,422].includes(error.status)){
         state.rows=[...rows,...state.rows];trimJournal(boardId,state);

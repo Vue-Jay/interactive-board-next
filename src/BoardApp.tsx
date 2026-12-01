@@ -3519,7 +3519,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // a scary "server unavailable" state. The local copy is already safe,
       // so retry the latest snapshot quietly with a small exponential backoff.
       remoteSaveFailures.current += 1;
-      const delay = Math.min(8000, 1000 * 2 ** Math.min(remoteSaveFailures.current - 1, 3));
+      // Permission/validation failures do not heal at network retry speed.
+      // Retain local work, but avoid repeatedly hammering the same rejected
+      // snapshot while waiting for a real document/permission change.
+      const denied=error instanceof SelfhostHttpError&&[403,413,422].includes(error.status);
+      const delay = denied?30000:Math.min(8000, 1000 * 2 ** Math.min(remoteSaveFailures.current - 1, 3));
       setSaveStatus(error instanceof SelfhostHttpError&&[403,413,422].includes(error.status)
         ? "Не отправлено на сервер · "+message.slice(0,140)
         : remoteSaveFailures.current < 3

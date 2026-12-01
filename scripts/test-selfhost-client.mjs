@@ -1178,6 +1178,9 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
    fire(delay=>delay>=830000);
    assert.equal(ws.readyState,1,"Do not disconnect during an in-flight save");
    assert.equal(renewal.refreshCount(),0);
+   assert.equal(channel.canCommitInk(),false,"Renewal must drain instead of accepting more writes");
+   assert.equal((await renewal.api.selfhostSession()).access_token,session.access_token,"HTTP reads cannot revoke an in-flight write");
+   assert.equal(renewal.refreshCount(),0);
    ws.emit({type:"ink_commit_ack",request_id:pending.requestId,version:2});
    assert.equal((await pending).version,2);
    fire(delay=>delay===250);

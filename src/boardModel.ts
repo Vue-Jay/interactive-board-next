@@ -1614,7 +1614,9 @@ export type RealtimeItemCache=WeakMap<object,{item:Item;length:number;points:num
 export function parseRealtimeDocument(value:unknown,cache:RealtimeItemCache):DocumentData{
   if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Неверный формат доски");
   const raw=value as Record<string,unknown>;
-  if(raw.ink!=null)return parseDocument(JSON.stringify(value));
+  // An empty legacy array contains no strokes to expand. Keep the cached
+  // item path for it; malformed and nonempty legacy data still use full validation.
+  if(raw.ink!=null&&(!Array.isArray(raw.ink)||raw.ink.length))return parseDocument(JSON.stringify(value));
   if(!Array.isArray(raw.items)||raw.items.length>10000)throw new Error("Неверный формат доски");
   const header=JSON.stringify({...raw,items:[]});
   const doc=parseDocument(header);

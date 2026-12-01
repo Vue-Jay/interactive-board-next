@@ -17,6 +17,7 @@ export function stampNewBoardItemAuthors(
   const author=existing?existing.createdBy:actorId;
   // Pen and marker strokes are never lockable, including imported legacy ink.
   if(isInkItem(item)){
+   if(!Object.hasOwn(item,"locked")&&item.createdBy===author)return item;
    const {locked:_ignored,...stroke}=item;
    return stroke.createdBy===author?stroke:{...stroke,createdBy:author};
   }
