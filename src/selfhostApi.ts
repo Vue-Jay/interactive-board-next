@@ -588,7 +588,9 @@ export function projectStudentDocument(raw:JsonObject,baseline:JsonObject,next:J
     }
     return edited;
   })};
-  delete output.ink;
+  // Preserve the empty legacy array; removing it is an unrelated metadata
+  // edit that disables the restricted small-ink fast path.
+  if(Array.isArray(raw.ink)&&raw.ink.length)delete output.ink;
   // Title, subject, background and unknown metadata remain server-owned.
   if(next.view!==undefined)output.view=next.view;
   if(next.preview!==undefined)output.preview=next.preview;

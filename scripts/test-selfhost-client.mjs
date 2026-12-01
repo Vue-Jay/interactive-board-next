@@ -1247,3 +1247,14 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  assert.ok(!JSON.stringify(traces).includes("private-geometry"));
  channel();await Promise.resolve();
 }
+
+
+// Preserve an existing empty ink array on ordinary student checkpoints.
+{
+ const before={version:1,title:"Legacy",ink:[],items:[]};
+ const baseline={version:1,title:"Legacy",items:[]};
+ const next={...baseline,items:[{id:"new-ink",kind:"pen",createdBy:"student"}]};
+ const projected=api.projectStudentDocument(before,baseline,next);
+ assert.deepEqual(JSON.parse(JSON.stringify(projected.ink)),[]);
+ assert.ok(!api.diffSelfhostDocument(before,projected).remove);
+}

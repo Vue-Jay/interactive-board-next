@@ -2,6 +2,7 @@ import type {Item,Point,StickerInk} from "./boardModel";
 
 export const INK_MOTION_CHECKPOINT_MS=125;
 const FRAME_MS=34, MAX_CHANGES=256, MAX_POINTS=5000, MAX_CLIENTS=64;
+export const INK_MOTION_GRACE_MS=60000;
 type InkShape={kind:"pen"|"marker";id:string;x:number;y:number;width:number;height:number;color:string;weight:number;points:Point[];rotation?:number;hidden?:boolean;locked?:boolean;createdBy?:string;groupId?:string};
 type StickerShape={kind:"sticky";id:string;stickerInk:StickerInk[]};
 export type MotionShape=InkShape|StickerShape;
@@ -169,8 +170,8 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       pendingAck=undefined;ackFailures=0;queue.clear();wire.clear();lastSentAt=0;},
   };
 }
-type Pending=FullChange&{gesture:string;base:number;order:number};
-type Peer={user:string;last:number;ack:number;acks:{seq:number;version:number}[];pending:Map<string,Pending>;wire:Map<string,MotionShape>;blocked:Set<string>};
+type Pending=FullChange&{gesture:string;base:number;order:number;touchedAt:number};
+type Peer={user:string;last:number;lastSeen:number;ack:number;acks:{seq:number;version:number}[];pending:Map<string,Pending>;wire:Map<string,MotionShape>;blocked:Set<string>};
 /** A single render projection of ordinary Item IDs. The local document, undo,
  * export and persistence NEVER read this unacknowledged network journal. */
 export function createInkMotionLedger(){
@@ -211,6 +212,10 @@ export function createInkMotionLedger(){
               entry.gesture===id&&savedContainsDrawingPrefix(newShape,entry.value)){
               peer.pending.delete(id);changed=true;continue;
             }
+            // A catch-up snapshot names only the final author. A growing
+            // saved prefix is not a competing cut or deletion.
+            if(entry.gesture===id&&savedContainsDrawingPrefix(entry.value??undefined,newShape??null)&&
+              (!oldShape||same(oldShape,newShape)||savedContainsDrawingPrefix(newShape,oldShape)))continue;
             // A competing authoritative deletion/edit wins over every
             // queued sample of the conflicting gesture, including cut fragments.
             if(author!==peer.user&&old&&!same(oldShape,newShape)){
@@ -224,12 +229,14 @@ export function createInkMotionLedger(){
       return changed;
     },
     receive(event:RemoteInkMotion){
+      const now=Date.now();
       const key=event.user_id+":"+event.client_id;
       let peer=peers.get(key);
       if(!peer){
         if(peers.size>=MAX_CLIENTS)return false;
-        peer={user:event.user_id,last:0,ack:0,acks:[],pending:new Map(),wire:new Map(),blocked:new Set()};peers.set(key,peer);
+        peer={user:event.user_id,last:0,lastSeen:now,ack:0,acks:[],pending:new Map(),wire:new Map(),blocked:new Set()};peers.set(key,peer);
       }
+      peer.lastSeen=now;
       if(event.type==="ink_motion_ack"){
         if(event.seq<=peer.ack)return false;
         peer.acks.push({seq:event.seq,version:event.version});if(peer.acks.length>32)peer.acks.shift();
@@ -263,7 +270,7 @@ export function createInkMotionLedger(){
           if(peer.pending.delete(change.id))changed=true;
           continue;
         }
-        peer.pending.set(change.id,{...change,value,gesture:event.gesture,base:event.base_version,order:++serial});
+        peer.pending.set(change.id,{...change,value,gesture:event.gesture,base:event.base_version,order:++serial,touchedAt:now});
         changed=true;
       }
       bounded(peer.wire,64);
@@ -290,6 +297,14 @@ export function createInkMotionLedger(){
       return result;
     },
     hasUser(user:string){return [...peers.values()].some(peer=>peer.user===user&&peer.pending.size>0);},
+    expire(now=Date.now()){
+      let changed=false;
+      for(const [key,peer] of peers){
+        for(const [id,entry] of peer.pending)if(now-entry.touchedAt>=INK_MOTION_GRACE_MS){peer.pending.delete(id);changed=true;}
+        if(!peer.pending.size&&now-peer.lastSeen>=INK_MOTION_GRACE_MS)peers.delete(key);
+      }
+      return changed;
+    },
     leave(user:string){let changed=false;for(const [key,peer] of peers)if(peer.user===user){changed||=peer.pending.size>0;peers.delete(key);}return changed;},
     reset(){const changed=[...peers.values()].some(peer=>peer.pending.size>0);peers.clear();return changed;},
   };

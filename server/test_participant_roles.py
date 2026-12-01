@@ -384,3 +384,29 @@ def test_sync_trace_schema_metadata_only():
         SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[{**trace,"text":"private"}]})
     with pytest.raises(ValidationError):
         SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[trace]*33})
+
+
+@pytest.mark.asyncio
+async def test_unchanged_legacy_locked_ink_does_not_poison_student_saves(client):
+    _, owner = await sign_in(client, "teacher@example.test")
+    _, pupil = await sign_in(client, "student@example.test")
+    board_id = (await client.post("/api/v1/boards",headers=owner,json={"title":"Legacy lesson"})).json()["id"]
+    root = "/api/v1/boards/"+board_id
+    assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    legacy={"id":"legacy","kind":"pen","createdBy":str(TEACHER),"locked":True}
+    quiz={"id":"quiz","kind":"quiz","createdBy":str(TEACHER),"locked":True,"quizQuestions":[]}
+    original={"version":1,"title":"Legacy lesson","ink":[],"items":[legacy,quiz]}
+    assert (await client.put(root+"/document",headers=owner,json={"expected_version":0,"document":original})).status_code==200
+    stroke={"id":"pupil","kind":"pen","createdBy":str(STUDENT)}
+    doc={**original,"items":[legacy,quiz,stroke]}
+    result=await client.put(root+"/document",headers=pupil,json={"expected_version":1,"document":doc})
+    assert result.status_code==200,result.text
+    for tampered in ({**legacy,"color":"red"},{**legacy,"createdBy":str(STUDENT)},{**legacy,"id":"forged"}):
+        candidate={**doc,"items":[tampered,quiz,stroke]}
+        result=await client.put(root+"/document",headers=pupil,json={"expected_version":2,"document":candidate})
+        assert result.status_code==403,result.text
+    result=await client.patch(root+"/document?version_only=true&ink_gesture=pupil",headers=pupil,
+        json={"expected_version":2,"delta":{"items":{"upsert":[{**stroke,"color":"blue"}]}}})
+    assert result.status_code==200,result.text
+    final=(await client.get(root+"/document",headers=owner)).json()
+    assert final["version"]==3 and final["document"]["items"]==[legacy,quiz,{**stroke,"color":"blue"}]

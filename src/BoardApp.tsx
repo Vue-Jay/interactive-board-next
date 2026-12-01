@@ -8513,7 +8513,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     // Receive server changes without closing an editor, dropping the selected
     // object or cancelling the current tool/undo history.
     const incomingItems=expandDocumentInk(data);
-    display(incomingItems,!!row.ink_cursors?.length);
+    // Install durable geometry in the same React update as live retirement.
+    display(incomingItems,true);
     history.current=[eraserSession.current?.before??incomingItems];
     index.current=0;
     snapshot.current=data;
@@ -8636,7 +8637,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         try { localStorage.removeItem(storageKey + ".conflict-backup"); } catch {}
         // Do not call applyDocument(): it resets pointer state, selection,
         // editor windows and the undo stack on EVERY server version.
-        display(mergedItems,!!row.ink_cursors?.length);
+        display(mergedItems,true);
         const mergedIds=new Set(mergedItems.map(item=>item.id));
         setSelected(current=>current.filter(id=>mergedIds.has(id)));
         if(editing){
@@ -8785,7 +8786,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const channel=selfhostSubscribeBoard(boardSummary.id,()=>{},status=>{
       if(!active||status==="online")return;
       inkMotionSender.current?.reset();
-      if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);
+      // A token renewal or short transport loss is not a deletion.
     },event=>{
       if(!active)return;
       if(event.type==="idle_timeout"){
@@ -8797,9 +8798,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }else if(!document.hidden)selfhostSetBoardBackground(boardSummary.id,null);
         return;
       }
-      if(event.type==="presence_diff"){
-        for(const user of event.leaves)if(inkMotionLedger.leave(user.user_id))setInkMotionRevision(n=>n+1);
-      }else if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&event.user_id!==authUser.id){
+      if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&event.user_id!==authUser.id){
         // Apply the ordinary item geometry and its cursor in one paint.
         flushSync(()=>{if(inkMotionLedger.receive(event)){setInkMotionRevision(n=>n+1);selfhostMarkBoardTraceApplied(event);}});
         if(event.type==="ink_motion")remoteCursorStore.push({userId:event.user_id,name:event.name,role:event.role,
@@ -8809,7 +8808,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const sender=createInkMotionSender(createId(),(packet,actionAt)=>channel.sendEvent(packet,actionAt),
       ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0);
     inkMotionSender.current=sender;
-    return()=>{active=false;sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);};
+    const expireTimer=window.setInterval(()=>{if(inkMotionLedger.expire())setInkMotionRevision(n=>n+1)},5000);
+    return()=>{active=false;clearInterval(expireTimer);sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake,inkMotionLedger,remoteCursorStore]);
 
   useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(

@@ -1103,7 +1103,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                         key = edit.get("id")
                         if not isinstance(key, str) or not key or ink_gesture != edit.get("stroke_id", key):
                             raise ValueError("Wrong ink gesture")
-                        if fast:
+                        if fast and not student_ink_fast:
                             raw_item = await conn.fetchval(
                                 "SELECT item FROM board_document_items WHERE board_id=$1 AND item_id=$2", board_id, key)
                             if raw_item is None:
@@ -1152,6 +1152,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     "SELECT lektrus_private.student_document_delta_allowed($1::jsonb,$2::jsonb,$3)",
                     encode_delta(student_base), encode_delta(student_candidate), user["id"]
                 ):
+                    mark("permission_ms")
                     error(403, "Роль ученика не разрешает это изменение доски.")
             normalized_delta = False
             if delta is not None and not board["is_pilot"]:
@@ -1262,7 +1263,15 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
         result = await _persist_document(board_id, expected_version, request, user, version_only,
                                         document, delta, ink_gesture, ink_cursor, approval_request_id, timings)
     except HTTPException as exc:
-        log_event("save_error",status=exc.status_code)
+        reason = None
+        if exc.status_code == 403:
+            if exc.detail == "Роль ученика не разрешает это изменение доски.":
+                reason = "student_delta_denied"
+            elif exc.detail == "Название и предмет доступны владельцу, сопреподавателю и администратору.":
+                reason = "metadata_denied"
+            else:
+                reason = "access_denied"
+        log_event("save_error",status=exc.status_code,**({"denial_reason":reason} if reason else {}))
         raise
     except Exception:
         log_event("save_error",status=500)
