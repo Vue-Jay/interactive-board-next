@@ -106,7 +106,7 @@ import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalInkLifecycle, selfhostMarkBoardTraceApplied, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalInkLifecycle, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostMarkBoardTraceApplied, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -3208,13 +3208,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const acknowledgedBoardData=useRef<DocumentData|null>(
     initialAcknowledged);
   const deferredRemote = useRef<RemoteBoardDocument | null>(null);
-  const journalDeferred=useRef<{first:number;latest:number;started:number}|null>(null);
+  const journalDeferred=useRef<{first:number;latest:number;started:number;reason:"save_in_flight"|"gesture"}|null>(null);
   const journalSettleRevision=()=>{
     const waiting=journalDeferred.current,version=remoteVersion.current;
     if(!selfhostMode||!waiting||version===null||version<waiting.latest)return;
     journalDeferred.current=null;
-    selfhostLogBoardSync(boardSummary.id,{event:"revision_settled",version,expected_version:waiting.first,
-      elapsed_ms:Math.max(0,Math.round(performance.now()-waiting.started))});
+    selfhostJournalRevisionWaitSettled(boardSummary.id,waiting.first,version,
+      Math.max(0,Math.round(performance.now()-waiting.started)),waiting.reason);
   };
   const journalLastInkSample=useRef(0);
   const pendingRemote = useRef<RemoteBoardDocument | null>(null);
@@ -3378,7 +3378,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const inkGesture=lastInkGesture.current;
     const startedAt=Date.now();
     const inkCursor=lastInkCursor.current?.gesture===inkGesture?lastInkCursor.current?.cursor:undefined;
-    let retryAfterFailure=false;
+    let retryAfterFailure=false,streamedInk=false;
     try {
       // Verify/upload ONLY newly introduced attachments. Existing references
       // are already part of the previously persisted board, and checking them
@@ -3423,6 +3423,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture,inkCursor,
             version=>acknowledge(initial,version),
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined):null;
+          streamedInk=!!stream;
           if(stream&&inkGesture){
             inkPipeline.current={gesture:inkGesture,offer:next=>{
               if(!boardMounted.current||lastInkGesture.current!==inkGesture||pendingRemote.current||
@@ -3501,7 +3502,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         const now=Date.now();
         if(!inkGesture||now-journalLastInkSample.current>=5000){
           if(inkGesture)journalLastInkSample.current=now;
-          selfhostLogBoardSync(boardSummary.id,{event:inkGesture?"ink_save_sample":"save_ack",version:result.version,elapsed_ms:now-startedAt,count:data.items.length+(data.ink?.length??0),ink:!!inkGesture});
+          selfhostLogBoardSync(boardSummary.id,{event:inkGesture?(streamedInk?"ink_pipeline_sample":"ink_save_sample"):"save_ack",version:result.version,elapsed_ms:now-startedAt,count:data.items.length+(data.ink?.length??0),ink:!!inkGesture});
         }
         journalSettleRevision();
       }
@@ -8564,8 +8565,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         const waiting=journalDeferred.current;
         if(waiting)waiting.latest=Math.max(waiting.latest,row.version);
         else{
-          journalDeferred.current={first:row.version,latest:row.version,started:performance.now()};
-          selfhostLogBoardSync(boardSummary.id,{event:"revision_waiting",version:row.version,reason:preliminary==="defer"?"save_in_flight":"gesture"});
+          const reason=preliminary==="defer"?"save_in_flight":"gesture";
+          journalDeferred.current={first:row.version,latest:row.version,started:performance.now(),reason};
+          selfhostJournalRevisionWaitStarted(boardSummary.id,row.version,reason);
         }
       }
       if (!deferredRemote.current || row.version > deferredRemote.current.version) deferredRemote.current = row;

@@ -73,6 +73,9 @@ export type InkCommitCursor={x:number;y:number;client_id:string};
 type InkCommitRequest={expected_version:number;delta:DocumentDelta;ink_gesture?:string;cursor?:InkCommitCursor;after_request_id?:string};
 type InkCommitPromise=Promise<{version:number}>&{requestId:string};
 const MAX_INK_IN_FLIGHT=3;
+// Keep live geometry streaming independently. During competing writes, do not
+// speculate several durable versions ahead of the actual accepted revision.
+const INK_CONTENTION_MS=2000;
 export type SelfhostBoardChannel=(()=>void)&{
   canCommitInk:()=>boolean;
   canPipelineInk:()=>boolean;
@@ -861,7 +864,8 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
   const base=documentBase;
   const socket=selfhostBoardSockets.get(boardId);
   if(!userId||!base||base.userId!==userId||base.boardId!==boardId||base.version!==expectedVersion||
-      expectedVersion<1||!deltaSupported||!pointDeltasSupported||!socket?.canPipelineInk())return null;
+      expectedVersion<1||!deltaSupported||!pointDeltasSupported||!socket?.canPipelineInk()||
+      socket.latestForeignRevision()>expectedVersion)return null;
   let planned=base.document,version=expectedVersion,committed=expectedVersion;
   let canonical=studentBase;
   let pending=0,previousId:string|undefined,failed:Error|undefined,closed=false;
@@ -873,7 +877,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
     if(failed)rejectDone(failed);else resolveDone({version:committed});
   };
   const offer:SelfhostInkPipeline["offer"]=(raw,position,ack)=>{
-    if(closed||failed||pending>=MAX_INK_IN_FLIGHT||socket.latestForeignRevision()>committed)return false;
+    if(closed||failed||pending>=socket.inkPipelineLimit()||socket.latestForeignRevision()>committed)return false;
     const wire=canonical?projectStudentDocument(planned,canonical,raw):raw;
     if(!wire)return false;
     const prepared=prepareSmallDocumentDelta(planned,wire,version,inkGesture);
@@ -890,7 +894,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
       if(result.version!==target||failed)throw failed??new SelfhostHttpError(409,"Нарушена последовательность версий штриха.");
       committed=result.version;
       rememberDocument(boardId,userId,committed,prepared.next);
-      journalRevisionAck(boardId,committed,started,userId);
+      journalRevisionAck(boardId,committed,started,userId,true);
       pending--;
       try{ack(committed)}catch(error){failed=error instanceof Error?error:new Error(String(error))}
       settle();
@@ -909,6 +913,8 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
 
 export async function selfhostSaveDocument(boardId:string,expectedVersion:number,document:JsonObject,inkGesture?:string,inkCursor?:InkCommitCursor,studentBase?:JsonObject){
   const userId=loadSession()?.user.id,started=journalClock();
+  if(inkGesture&&(selfhostBoardSockets.get(boardId)?.latestForeignRevision()??-1)>expectedVersion)
+    throw new SelfhostHttpError(409,"Версия доски изменилась.");
   let base=documentBase?.boardId===boardId&&documentBase.userId===userId&&documentBase.version===expectedVersion?documentBase:null;
   if(studentBase&&expectedVersion>0&&!base){
     const row=await selfhostReadDocument(boardId,undefined,false);
@@ -959,7 +965,7 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
   if(!result||!Number.isSafeInteger(result.version)||result.version!==expectedVersion+1)
     throw new SelfhostHttpError(409,"Некорректное подтверждение сохранения. Сверяем версию доски.");
   rememberDocument(boardId,userId,result.version,next);
-  journalRevisionAck(boardId,result.version,started,userId);
+  journalRevisionAck(boardId,result.version,started,userId,!!inkGesture);
   if(inkCursor&&!sentOverSocket)selfhostBoardSockets.get(boardId)?.sendCursor(inkCursor);
   return result;
 }
@@ -1627,6 +1633,7 @@ class SharedSelfhostBoard {
   private hiddenSince:number|null=typeof document!=="undefined"&&document.hidden?Date.now():null;
   private version=-1;
   private foreignVersion=-1;
+  private lastForeignEditAt=-Infinity;
   private status:SelfhostRealtimeStatus="reconnecting";
   private reconcileQueued=false;
 
@@ -1656,12 +1663,17 @@ class SharedSelfhostBoard {
       this.socket=connectSelfhostBoard(this.boardId,(version,patch)=>{
         if(version<=this.version)return;
         this.version=version;
-        if(patch&&patch.updated_by!==loadSession()?.user.id)this.foreignVersion=version;
+        if(patch&&patch.updated_by!==loadSession()?.user.id){
+          this.foreignVersion=version;this.lastForeignEditAt=journalClock();
+        }
         for(const listener of this.listeners)listener.onRevision(version,patch);
       },status=>{
         this.status=status;
         for(const listener of this.listeners)listener.onStatus(status);
       },event=>{
+        // A peer may be drawing before its first durable checkpoint arrives.
+        if(event.type==="ink_motion"&&event.user_id!==loadSession()?.user.id)
+          this.lastForeignEditAt=journalClock();
         const started=journalSessions.has(this.boardId)&&journalLiveTypes.has(event.type)?journalClock():null;
         for(const listener of this.listeners)listener.onLive?.(event);
         if(started!==null)journalLiveDispatch(this.boardId,event.type,journalClock()-started);
@@ -1679,6 +1691,7 @@ class SharedSelfhostBoard {
   canPipelineInk(){return !!this.socket?.canPipelineInk()}
   hasPendingCommits(){return !!this.socket?.hasPendingCommits()}
   latestForeignRevision(){return this.foreignVersion;}
+  inkPipelineLimit(){return journalClock()-this.lastForeignEditAt<INK_CONTENTION_MS?1:MAX_INK_IN_FLIGHT;}
   canSendInkMotion(){return !!this.socket?.canSendInkMotion()}
   commitInk(request:InkCommitRequest){return this.socket?.commitInk(request)??null}
   sendCursor(cursor:InkCommitCursor){return this.socket?.sendCursor(cursor.client_id,cursor.x,cursor.y)??false}
@@ -1729,9 +1742,11 @@ export function selfhostSubscribeBoard(
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
 type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
-type JournalSession={id:string;userId:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
+type JournalWindow={started:number;count:number;max:number;last:number;firstVersion:number;version:number};
+type JournalWaitReason="save_in_flight"|"gesture";
+type JournalSession={inkAckSample?:JournalWindow;waitSamples:Map<JournalWaitReason,JournalWindow>;waitLoggedAt:Map<JournalWaitReason,number>;traceUrgent?:boolean;id:string;userId:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
 type JournalRow=SyncJournalEvent&{session_id:string;sequence:number;occurred_at_ms:number;session_elapsed_ms:number;build_id:string;platform:"web"|"android"|"ios";dropped_count:number;first_version?:number;sequence_end?:number;last_occurred_at_ms?:number;event_count?:number};
-type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;sending?:Promise<void>;nextSendAt:number;failures:number;expiresAt?:number};
+type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;timerAt?:number;sending?:Promise<void>;nextSendAt:number;failures:number;expiresAt?:number};
 const syncJournalQueues=new Map<string,JournalQueue>();
 const journalSessions=new Map<string,JournalSession>();
 const journalBuild=String(import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD||"lektrus-sync-journal-v2-2026-11-28");
@@ -1740,7 +1755,7 @@ function journalSession(boardId:string,userId:string){
   let state=journalSessions.get(boardId);
   if(!state){
     const id=globalThis.crypto?.randomUUID?.()??Array.from({length:4},()=>Math.floor(Math.random()*0x100000000).toString(16).padStart(8,"0")).join("");
-    state={id,userId,seq:0,traceSeq:0,traceRows:[],traceLastCursor:-Infinity,traceLastAction:-Infinity,traceReceiveWindow:0,traceReceiveCount:0,traceSampleSkipped:0,traceOverloadSkipped:0,traceStatsAt:journalClock(),revisionReceived:new Set(),revisionApplied:new Set(),framePending:[],frameScheduled:false,started:journalClock(),dropped:0,live:new Map(),delivery:new Map()};
+    state={id,userId,waitSamples:new Map(),waitLoggedAt:new Map(),seq:0,traceSeq:0,traceRows:[],traceLastCursor:-Infinity,traceLastAction:-Infinity,traceReceiveWindow:0,traceReceiveCount:0,traceSampleSkipped:0,traceOverloadSkipped:0,traceStatsAt:journalClock(),revisionReceived:new Set(),revisionApplied:new Set(),framePending:[],frameScheduled:false,started:journalClock(),dropped:0,live:new Map(),delivery:new Map()};
     journalSessions.set(boardId,state);
   }
   return state;
@@ -1756,17 +1771,29 @@ function clearBoardJournals(){
   for(const [boardId,queue] of syncJournalQueues)discardJournalQueue(boardId,queue);
 }
 function trimJournal(boardId:string,state:JournalQueue){
-  const dropped=state.rows.splice(0,Math.max(0,state.rows.length-240));
+  // Reserve the bounded queue for failures, lifecycle and convergence records
+  // before routine trace samples when a burst exceeds its capacity.
+  const dropped:JournalRow[]=[];
+  while(state.rows.length>240){
+    const routine=state.rows.findIndex(row=>["action_trace_batch","revision_applied","revision_deferred","live_dispatch_sample","live_delivery_sample"].includes(row.event));
+    dropped.push(...state.rows.splice(routine<0?0:routine,1));
+  }
   const current=journalSessions.get(boardId);
   if(current)current.dropped+=dropped.filter(row=>row.session_id===current.id).reduce((sum,row)=>sum+(row.event_count??1),0);
 }
 function scheduleJournal(boardId:string,state:JournalQueue){
-  if(syncJournalQueues.get(boardId)!==state||state.timer!==undefined||state.sending)return;
+  if(syncJournalQueues.get(boardId)!==state||state.sending)return;
   if(state.expiresAt!==undefined&&Date.now()>=state.expiresAt){discardJournalQueue(boardId,state);return;}
   // Drain a busy lesson at a bounded rate rather than overflowing the local
   // queue while the normal 15-second batching timer waits.
   const delay=Math.min(Math.max(state.rows.length>=40?5500:15000,state.nextSendAt-Date.now()),state.expiresAt===undefined?Infinity:Math.max(0,state.expiresAt-Date.now()));
-  state.timer=setTimeout(()=>{state.timer=undefined;void flushJournal(boardId,state)},delay);
+  const due=Date.now()+delay;
+  if(state.timer!==undefined){
+    if((state.timerAt??Infinity)<=due)return;
+    clearTimeout(state.timer);
+  }
+  state.timerAt=due;
+  state.timer=setTimeout(()=>{state.timer=undefined;state.timerAt=undefined;void flushJournal(boardId,state)},delay);
   (state.timer as unknown as {unref?:()=>void})?.unref?.();
 }
 function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
@@ -1931,7 +1958,7 @@ function prepareSyncTrace(boardId:string,frame:Record<string,unknown>,actionAt:n
     ...(frame.type==="ink_motion"&&typeof frame.seq==="number"&&typeof frame.client_id==="string"?{motion_seq:frame.seq,motion_client_id:frame.client_id}:{})};
 }
 function flushSyncTraces(boardId:string,session:JournalSession,final=false){
-  clearTimeout(session.traceTimer);session.traceTimer=undefined;
+  clearTimeout(session.traceTimer);session.traceTimer=undefined;session.traceUrgent=false;
   if(journalSessions.get(boardId)!==session)return;
   // Never compete with ordinary diagnostics for the remaining queue space.
   if(traceBacklogged(boardId)){session.traceOverloadSkipped+=session.traceRows.length;session.traceRows.length=0;}
@@ -1951,8 +1978,13 @@ function journalTrace(boardId:string,trace:JournalTraceRow){
   if(!session)return;
   if(traceBacklogged(boardId)||session.traceRows.length>=TRACE_BUFFER_LIMIT){session.traceOverloadSkipped++;return;}
   session.traceRows.push(trace);
-  // One timer for the entire board, never an HTTP request per trace.
-  if(session.traceTimer===undefined){
+  // Drain a busy metadata buffer into the same bounded upload queue before
+  // its 5-second timer fills up. This never sends an extra HTTP request.
+  if(session.traceRows.length>=96&&!session.traceUrgent){
+    clearTimeout(session.traceTimer);session.traceUrgent=true;
+    session.traceTimer=setTimeout(()=>flushSyncTraces(boardId,session),0);
+    (session.traceTimer as unknown as {unref?:()=>void})?.unref?.();
+  }else if(session.traceTimer===undefined){
     session.traceTimer=setTimeout(()=>flushSyncTraces(boardId,session),5000);
     (session.traceTimer as unknown as {unref?:()=>void})?.unref?.();
   }
@@ -2048,8 +2080,46 @@ export function selfhostJournalRevisionApplied(boardId:string,row:RevisionTraceD
     journalTrace(boardId,{...revisionTraceRow(boardId,row,"frame"),frame_status:hidden?"hidden":"model_applied"});
   });
 }
-function journalRevisionAck(boardId:string,version:number,started:number,userId:string|undefined){
-  if(journalSessions.has(boardId))journalTrace(boardId,revisionTraceRow(boardId,{version,updated_by:userId},"ack",started));
+function addJournalWindow(sample:JournalWindow|undefined,firstVersion:number,version:number,elapsed:number,now:number):JournalWindow{
+  const result=sample??{started:now,count:0,max:0,last:0,firstVersion,version};
+  result.count++;result.max=Math.max(result.max,elapsed);result.last=elapsed;result.version=version;
+  return result;
+}
+function emitJournalWindow(boardId:string,event:"ink_ack_sample"|"revision_wait_sample",sample:JournalWindow,now:number,reason?:JournalWaitReason){
+  selfhostLogBoardSync(boardId,{event,count:sample.count,expected_version:sample.firstVersion,version:sample.version,
+    elapsed_ms:sample.last,max_ms:sample.max,window_ms:Math.max(0,Math.round(now-sample.started)),...(reason?{reason}:{})});
+}
+function flushJournalWindows(boardId:string,session:JournalSession){
+  const now=journalClock();
+  if(session.inkAckSample){emitJournalWindow(boardId,"ink_ack_sample",session.inkAckSample,now);session.inkAckSample=undefined;}
+  for(const [reason,sample] of session.waitSamples)emitJournalWindow(boardId,"revision_wait_sample",sample,now,reason);
+  session.waitSamples.clear();
+}
+export function selfhostJournalRevisionWaitStarted(boardId:string,version:number,reason:JournalWaitReason){
+  const session=journalSessions.get(boardId);if(!session)return;
+  const now=journalClock();
+  if(now-(session.waitLoggedAt.get(reason)??-Infinity)>=5000){
+    session.waitLoggedAt.set(reason,now);
+    selfhostLogBoardSync(boardId,{event:"revision_waiting",version,reason});
+  }
+}
+export function selfhostJournalRevisionWaitSettled(boardId:string,firstVersion:number,version:number,elapsed:number,reason:JournalWaitReason){
+  const session=journalSessions.get(boardId);if(!session)return;
+  const now=journalClock();
+  const sample=addJournalWindow(session.waitSamples.get(reason),firstVersion,version,elapsed,now);
+  session.waitSamples.set(reason,sample);
+  // Preserve every abnormally long wait; aggregate routine own ACK echoes.
+  if(elapsed>=500)selfhostLogBoardSync(boardId,{event:"revision_settled",expected_version:firstVersion,version,elapsed_ms:elapsed,reason});
+  if(now-sample.started>=5000){emitJournalWindow(boardId,"revision_wait_sample",sample,now,reason);session.waitSamples.delete(reason);}
+}
+function journalRevisionAck(boardId:string,version:number,started:number,userId:string|undefined,ink=false){
+  const session=journalSessions.get(boardId);if(!session)return;
+  journalTrace(boardId,revisionTraceRow(boardId,{version,updated_by:userId},"ack",started));
+  if(!ink)return;
+  const now=journalClock(),elapsed=Math.max(0,Math.round(now-started));
+  const sample=addJournalWindow(session.inkAckSample,version,version,elapsed,now);
+  session.inkAckSample=sample;
+  if(now-sample.started>=5000){emitJournalWindow(boardId,"ink_ack_sample",sample,now);session.inkAckSample=undefined;}
 }
 export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["role"]){
   const userId=loadSession()?.user.id;
@@ -2064,6 +2134,7 @@ export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["
     session.traceOverloadSkipped+=session.framePending.length;
     session.framePending.length=0;
     flushSyncTraces(boardId,session,true);
+    flushJournalWindows(boardId,session);
     const now=journalClock();
     for(const [kind,sample] of session.delivery)flushJournalDelivery(boardId,kind,sample,now);
     selfhostLogBoardSync(boardId,{event:"session_end",visibility:document.hidden?"hidden":"visible"});
@@ -2079,7 +2150,7 @@ export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["
 }
 export async function selfhostExportBoardSync(boardId:string){
   // Best effort: flush one current admin batch; other tabs can still be buffered.
-  const session=journalSessions.get(boardId);if(session)flushSyncTraces(boardId,session);
+  const session=journalSessions.get(boardId);if(session){flushSyncTraces(boardId,session);flushJournalWindows(boardId,session);}
   const queue=syncJournalQueues.get(boardId);
   if(queue)await flushJournal(boardId,queue);
   return selfhostRequest<unknown>("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal");

@@ -69,7 +69,7 @@ class SyncJournalEvent(BaseModel):
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","socket_online","socket_offline","socket_reconnecting",
                    "session_start","session_end","visibility_changed","state_checkpoint",
-                   "revision_waiting","revision_settled","ink_save_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle"]
+                   "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
     status: int | None = Field(None, ge=0, le=599)
@@ -245,6 +245,7 @@ def export_metadata(rows, version, writer):
             "trace_clock_note": "server estimates include uncertainty; device timestamps are uncalibrated; frame is a browser rendering opportunity, not measured pixels",
             "trace_live_sampling": {"cursor_interval_ms":1000,"other_interval_ms":250,"receiver_samples_per_second":16,"client_buffer_records":128,"server_batch_interval_ms":10000,"server_buffer_records_per_board":64},
             "trace_notes": "Live motion is sampled; durable revisions are traced individually when observed, subject to overload limits; actor_id identifies the reporting participant, sender_id the origin; revision IDs are board scoped.",
+            "timing_sample_notes": "ink_ack_sample summarizes individual client commit ACKs (count, last elapsed_ms, max_ms); ink_pipeline_sample is the duration of a complete multi-commit stream, not per-request latency. revision_wait_sample summarizes completed waits; waits >=500 ms are also logged individually.",
             "ink_lifecycle_notes": "Counters aggregated per reason per five seconds; first and last UTC time, latest sender/client/sequence/version. Handoff is expected; ack_missing, tail_missing, capacity, expired are diagnostic anomalies. No geometry or content.",
             "retention_days": 7, "max_events": MAX_EVENTS,
             "possibly_truncated": len(rows) == MAX_EVENTS,

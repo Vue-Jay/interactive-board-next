@@ -1058,6 +1058,9 @@ assert.equal(peerStream.offer(peerDocument(2),undefined,()=>{}),false,"Do not qu
 const peerFailed=assert.rejects(peerStream.done,error=>error.status===409);
 streamSocket.emit({type:"ink_commit_ack",request_id:peerRequest.request_id,status:409,detail:"peer version"});
 await peerFailed;
+await assert.rejects(streamApi.selfhostSaveDocument(streamBoard.id,streamVersion+3,peerDocument(2),"pipeline-pen"),error=>error.status===409);
+assert.equal(streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion+3,peerDocument(2),"pipeline-pen",undefined,()=>{}),null,
+  "Known newer peer revision must be rebased before writing");
 streamChannel();await Promise.resolve();
 console.log("Durable ink pipeline: three unacknowledged frames, bounded coalescing, predecessor and conflict recovery passed.");
 
@@ -1293,4 +1296,26 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  const batches=env.records.filter(r=>r.method==="POST"&&r.path.endsWith("/sync-journal"));
  assert.equal(batches.length,2);
  assert.deepEqual(batches[1].body.events.map(r=>r.event),["session_start","session_end"],"Old account/session queue cannot leak into a new login");
+}
+
+// Busy diagnostics promote the existing timer; preserve important failure records.
+{
+ const timers=new Map();let seq=0;
+ const env=await loadSelfhost(true,"web",{setTimeout(fn,delay){const id=++seq;timers.set(id,delay);return id;},clearTimeout(id){timers.delete(id)}});
+ const api=env.api,board="journal-pressure";
+ await api.selfhostLogin("teacher@example.test","test-password");
+ api.selfhostStartBoardJournal(board,"owner");
+ assert.ok([...timers.values()].includes(15000),"Sparse journal uses normal interval");
+ api.selfhostLogBoardSync(board,{event:"save_error",status:409,version:12});
+ for(let i=0;i<260;i++)api.selfhostLogBoardSync(board,{event:"live_dispatch_sample",live_type:"ink_motion",count:1,max_ms:1});
+ assert.ok([...timers.values()].includes(5500),"Busy journal advances the existing timer");
+ api.selfhostJournalRevisionWaitStarted(board,13,"save_in_flight");
+ for(let i=0;i<20;i++)api.selfhostJournalRevisionWaitSettled(board,13+i,13+i,100,"save_in_flight");
+ api.selfhostJournalRevisionWaitSettled(board,40,40,700,"save_in_flight");
+ await api.selfhostExportBoardSync(board);
+ const rows=env.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").flatMap(r=>r.body.events);
+ assert.ok(rows.some(r=>r.event==="session_start"));
+ assert.ok(rows.some(r=>r.event==="save_error"&&r.status===409),"Routine samples cannot evict a recent failure");
+ assert.ok(rows.every(r=>r.dropped_count>0),"Evicted records are still counted");
+ api.clearSelfhostSession();
 }
