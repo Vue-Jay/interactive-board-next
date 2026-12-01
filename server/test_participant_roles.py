@@ -384,3 +384,45 @@ def test_sync_trace_schema_metadata_only():
         SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[{**trace,"text":"private"}]})
     with pytest.raises(ValidationError):
         SyncJournalEvent.model_validate({"event":"action_trace_batch","traces":[trace]*33})
+
+
+@pytest.mark.asyncio
+async def test_unchanged_legacy_locked_ink_does_not_poison_student_saves(client):
+    _, owner = await sign_in(client, "teacher@example.test")
+    _, pupil = await sign_in(client, "student@example.test")
+    board_id = (await client.post("/api/v1/boards",headers=owner,json={"title":"Legacy lesson"})).json()["id"]
+    root = "/api/v1/boards/"+board_id
+    assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    legacy={"id":"legacy","kind":"pen","createdBy":str(TEACHER),"locked":True}
+    quiz={"id":"quiz","kind":"quiz","createdBy":str(TEACHER),"locked":True,"quizQuestions":[]}
+    original={"version":1,"title":"Legacy lesson","ink":[],"items":[legacy,quiz]}
+    assert (await client.put(root+"/document",headers=owner,json={"expected_version":0,"document":original})).status_code==200
+    stroke={"id":"pupil","kind":"pen","createdBy":str(STUDENT)}
+    doc={**original,"items":[legacy,quiz,stroke]}
+    result=await client.put(root+"/document",headers=pupil,json={"expected_version":1,"document":doc})
+    assert result.status_code==200,result.text
+    for tampered in ({**legacy,"color":"red"},{**legacy,"createdBy":str(STUDENT)},{**legacy,"id":"forged"}):
+        candidate={**doc,"items":[tampered,quiz,stroke]}
+        result=await client.put(root+"/document",headers=pupil,json={"expected_version":2,"document":candidate})
+        assert result.status_code==403,result.text
+    result=await client.patch(root+"/document?version_only=true&ink_gesture=pupil",headers=pupil,
+        json={"expected_version":2,"delta":{"items":{"upsert":[{**stroke,"color":"blue"}]}}})
+    assert result.status_code==200,result.text
+    final=(await client.get(root+"/document",headers=owner)).json()
+    assert final["version"]==3 and final["document"]["items"]==[legacy,quiz,{**stroke,"color":"blue"}]
+
+
+@pytest.mark.asyncio
+async def test_student_guard_reports_exact_denial_without_changing_permissions(client):
+    original={"version":1,"title":"Lesson","items":[{"id":"a","kind":"quiz","createdBy":str(TEACHER),"locked":True}]}
+    cases=[({**original,"title":"Changed"},"protected_metadata"),
+           ({**original,"items":[*original["items"],{"id":"new","kind":"pen","createdBy":str(TEACHER)}]},"new_item_author_or_kind"),
+           ({**original,"items":[{**original["items"][0],"text":"forbidden"}]},"protected_object_fields"),
+           ({**original,"items":[]},"protected_deletion"),
+           (original,None)]
+    import json
+    async with app.state.pool.acquire() as conn:
+        for candidate,reason in cases:
+            args=(json.dumps(original),json.dumps(candidate),STUDENT)
+            assert await conn.fetchval("SELECT lektrus_private.student_document_delta_denial($1::jsonb,$2::jsonb,$3)",*args)==reason
+            assert await conn.fetchval("SELECT lektrus_private.student_document_delta_allowed($1::jsonb,$2::jsonb,$3)",*args)==(reason is None)

@@ -1178,6 +1178,9 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
    fire(delay=>delay>=830000);
    assert.equal(ws.readyState,1,"Do not disconnect during an in-flight save");
    assert.equal(renewal.refreshCount(),0);
+   assert.equal(channel.canCommitInk(),false,"Renewal must drain instead of accepting more writes");
+   assert.equal((await renewal.api.selfhostSession()).access_token,session.access_token,"HTTP reads cannot revoke an in-flight write");
+   assert.equal(renewal.refreshCount(),0);
    ws.emit({type:"ink_commit_ack",request_id:pending.requestId,version:2});
    assert.equal((await pending).version,2);
    fire(delay=>delay===250);
@@ -1246,4 +1249,19 @@ console.log("Durable ink pipeline: three unacknowledged frames, bounded coalesci
  assert.ok(traces.some(r=>r.kind==="document_revision"&&r.phase==="applied"&&r.version===2));
  assert.ok(!JSON.stringify(traces).includes("private-geometry"));
  channel();await Promise.resolve();
+}
+
+
+// Preserve an existing empty ink array on ordinary student checkpoints.
+{
+ const before={version:1,title:"Legacy",ink:[],items:[]};
+ const baseline={version:1,title:"Legacy",items:[]};
+ const next={...baseline,items:[{id:"new-ink",kind:"pen",createdBy:"student"}]};
+ const projected=api.projectStudentDocument(before,baseline,next);
+ const rawItem={id:"peer",kind:"pen",unknownStoredField:"retain"};
+ const canonicalItem={id:"peer",kind:"pen"};
+ const projectedShared=api.projectStudentDocument({...before,items:[rawItem]},{...baseline,items:[canonicalItem]},{...next,items:[canonicalItem,...next.items]});
+ assert.equal(projectedShared.items[0],rawItem,"Unchanged peer items retain exact stored data and identity");
+ assert.deepEqual(JSON.parse(JSON.stringify(projected.ink)),[]);
+ assert.ok(!api.diffSelfhostDocument(before,projected).remove);
 }

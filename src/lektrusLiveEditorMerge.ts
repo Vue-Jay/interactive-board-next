@@ -198,6 +198,31 @@ export function mergeEditedValue<T>(base:T,edit:T,latest:T,key=""):T{
   return result as T;
  }
  if(same(base,latest))return edit;
+ // Ink points are expressed relative to their moving bounding box. Generic
+ // positional-array merging can combine one checkpoint\'s box with another\'s
+ // simplified tail, duplicate points, or shorten a stroke. Resolve concurrent
+ // geometry atomically; independent colour/style edits still merge normally.
+ if(record(base)&&record(edit)&&record(latest)&&base.id===edit.id&&base.id===latest.id&&
+    (base.kind==="pen"||base.kind==="marker")&&base.kind===edit.kind&&base.kind===latest.kind&&
+    Array.isArray(base.points)&&Array.isArray(edit.points)&&Array.isArray(latest.points)){
+   const fields=["x","y","width","height","rotation","points"];
+   const geometry=(v:Record<string,unknown>)=>Object.fromEntries(fields.map(k=>[k,v[k]]));
+   const oldGeometry=geometry(base),localGeometry=geometry(edit),serverGeometry=geometry(latest);
+   const localChanged=!same(oldGeometry,localGeometry),remoteChanged=!same(oldGeometry,serverGeometry);
+   if(localChanged&&remoteChanged){
+     const localPoints=edit.points,remotePoints=latest.points;
+     const cent=(v:number)=>Math.round(v*100);
+     const world=(v:Record<string,unknown>,p:Record<string,unknown>,axis:string)=>cent(Number(v[axis]??0)+Number(p[axis]));
+     const extendsLocal=edit.rotation===latest.rotation&&remotePoints.length>localPoints.length&&localPoints.every((p,index)=>{
+       const q=remotePoints[index];return record(p)&&record(q)&&world(edit,p,"x")===world(latest,q,"x")&&world(edit,p,"y")===world(latest,q,"y");
+     });
+     const strip=(v:Record<string,unknown>)=>Object.fromEntries(Object.entries(v).filter(([k])=>!fields.includes(k)));
+     const result=mergeEditedValue(strip(base),strip(edit),strip(latest),key);
+     const chosen=extendsLocal?latest:edit;
+     for(const field of fields)if(Object.hasOwn(chosen,field))result[field]=chosen[field];
+     return result as T;
+   }
+ }
  // Permutations are atomic. Index merging can create duplicate words.
  if(key==="answerOrder"||key==="practice"||key==="response")return edit;
  // Old stickers have no ink field. Concurrent first strokes must merge just

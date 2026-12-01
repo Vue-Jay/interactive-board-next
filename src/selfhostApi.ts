@@ -76,6 +76,7 @@ const MAX_INK_IN_FLIGHT=3;
 export type SelfhostBoardChannel=(()=>void)&{
   canCommitInk:()=>boolean;
   canPipelineInk:()=>boolean;
+  hasPendingCommits:()=>boolean;
   canSendInkMotion:()=>boolean;
   noteActivity:(expired?:boolean)=>void;
   commitInk:(request:InkCommitRequest)=>InkCommitPromise|null;
@@ -384,7 +385,12 @@ function refreshAfterUnauthorized(session:SelfhostSession):Promise<SelfhostSessi
 }
 export async function selfhostSession():Promise<SelfhostSession|null>{
   const session=loadSession();if(!session)return null;
-  if(session.expires_at>Math.floor(Date.now()/1000)+60)return session;
+  const remaining=session.expires_at*1000-Date.now();
+  if(remaining>60000)return session;
+  // Ordinary HTTP reads must not revoke a bearer with pending durable writes.
+  // A real 401 still uses the normal forced refresh path. The scheduled socket
+  // renewal has its own hard deadline and will stop accepting new commits.
+  if(remaining>20000&&[...selfhostBoardSockets.values()].some(board=>board.hasPendingCommits()))return session;
   return sharedRefresh(session);
 }
 export async function selfhostLogout():Promise<void>{
@@ -580,15 +586,22 @@ export function projectStudentDocument(raw:JsonObject,baseline:JsonObject,next:J
   const output:JsonObject={...raw,items:[...after].map(([id,item])=>{
     const old=before.get(id),wire=stored.get(id);
     if(!old||!wire)return item;
-    const edited={...wire};
+    // The local validator and immutable editor share unchanged item refs.
+    // Preserve the wire object instead of walking every field/point on every
+    // student checkpoint. Never normalize or rewrite a peer\'s unchanged item.
+    if(old===item)return wire;
+    let edited=wire;
     for(const key of new Set([...Object.keys(old),...Object.keys(item)])){
       if(equalJson(old[key],item[key]))continue;
       const value=normalizedField(key,item[key]);
+      if(edited===wire)edited={...wire};
       if(value===undefined)delete edited[key];else edited[key]=value;
     }
     return edited;
   })};
-  delete output.ink;
+  // Preserve the empty legacy array; removing it is an unrelated metadata
+  // edit that disables the restricted small-ink fast path.
+  if(Array.isArray(raw.ink)&&raw.ink.length)delete output.ink;
   // Title, subject, background and unknown metadata remain server-owned.
   if(next.view!==undefined)output.view=next.view;
   if(next.preview!==undefined)output.preview=next.preview;
@@ -1144,6 +1157,7 @@ function connectSelfhostBoard(
   let rejectedAccessToken:string|undefined;
   let activityTimer:ReturnType<typeof setTimeout>|undefined;
   let ready=false;
+  let rotationDue=false;
   let traceEnabled=false;
   let traceClock:JournalClockEstimate|null=null;
   let compactInk=false;
@@ -1189,7 +1203,7 @@ function connectSelfhostBoard(
     // Send lifecycle transitions immediately, before WebView timers freeze.
     flushActivity();
   };
-  const canCommitInk=()=>ready&&durableInkCommits&&socket?.readyState===WebSocket.OPEN;
+  const canCommitInk=()=>ready&&!rotationDue&&durableInkCommits&&socket?.readyState===WebSocket.OPEN;
   const canPipelineInk=()=>canCommitInk()&&inkCommitChain;
   const canSendInkMotion=()=>ready&&inkMotion&&socket?.readyState===WebSocket.OPEN;
   const commitInk=(request:InkCommitRequest):InkCommitPromise|null=>{
@@ -1294,7 +1308,7 @@ function connectSelfhostBoard(
     clearTimeout(activityTimer);activityTimer=undefined;
   };
   const closeSocket=()=>{
-    ready=false;traceEnabled=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
+    ready=false;rotationDue=false;traceEnabled=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
     compactInk=false;durableInkCommits=false;durableObjectCommits=false;inkCommitChain=false;inkMotion=false;lastInkRequestId=undefined;
     for(const entry of pendingCommits.values()){
       clearTimeout(entry.timer);entry.reject(new SelfhostHttpError(409,"Соединение прервано. Сверяем версию доски."));
@@ -1349,6 +1363,7 @@ function connectSelfhostBoard(
       let serverClock:{at:number;serverMs:number;uncertainty:number}|null=null;
       const rotateWhenDrained=()=>{
         if(!active())return;
+        rotationDue=true;
         // Refresh revokes the old server session. Do not cut an acknowledged
         // write chain in half merely because its scheduled renewal is due.
         // Never delay into the final 20 seconds of the bearer lifetime.
@@ -1593,7 +1608,7 @@ function connectSelfhostBoard(
     window.removeEventListener("pageshow",resumeHint);
     document.removeEventListener("visibilitychange",visibleHint);
   };
-  return Object.assign(stop,{canCommitInk,canPipelineInk,canSendInkMotion,noteActivity,commitInk,sendCursor,sendInk,sendObjectPreview,sendEvent});
+  return Object.assign(stop,{canCommitInk,canPipelineInk,hasPendingCommits:()=>pendingCommits.size>0,canSendInkMotion,noteActivity,commitInk,sendCursor,sendInk,sendObjectPreview,sendEvent});
 }
 
 
@@ -1662,6 +1677,7 @@ class SharedSelfhostBoard {
   noteActivity(){this.socket?.noteActivity();}
   canCommitInk(){return !!this.socket?.canCommitInk()}
   canPipelineInk(){return !!this.socket?.canPipelineInk()}
+  hasPendingCommits(){return !!this.socket?.hasPendingCommits()}
   latestForeignRevision(){return this.foreignVersion;}
   canSendInkMotion(){return !!this.socket?.canSendInkMotion()}
   commitInk(request:InkCommitRequest){return this.socket?.commitInk(request)??null}
@@ -1681,6 +1697,7 @@ class SharedSelfhostBoard {
     return Object.assign(stop,{
       canCommitInk:()=>this.listeners.has(listener)&&this.canCommitInk(),
       canPipelineInk:()=>this.listeners.has(listener)&&this.canPipelineInk(),
+      hasPendingCommits:()=>this.listeners.has(listener)&&this.hasPendingCommits(),
       canSendInkMotion:()=>this.listeners.has(listener)&&this.canSendInkMotion(),
       noteActivity:()=>{if(this.listeners.has(listener))this.noteActivity()},
       commitInk:(request:InkCommitRequest)=>this.listeners.has(listener)?this.commitInk(request):null,
@@ -1711,7 +1728,7 @@ export function selfhostSubscribeBoard(
 
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
-type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[]};
+type SyncJournalEvent={event:string;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
 type JournalSession={id:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
 type JournalRow=SyncJournalEvent&{session_id:string;sequence:number;occurred_at_ms:number;session_elapsed_ms:number;build_id:string;platform:"web"|"android"|"ios";dropped_count:number;first_version?:number;sequence_end?:number;last_occurred_at_ms?:number;event_count?:number};
 type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;sending?:Promise<void>;nextSendAt:number};
@@ -1755,7 +1772,17 @@ function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
   const current=journalSessions.get(boardId);
   for(const row of rows)if(current?.id===row.session_id)row.dropped_count=current.dropped;
   state.sending=(async()=>{
-    try{await selfhostRequest("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal",{method:"POST",body:JSON.stringify({events:rows})},8000)}
+    try{
+      // Diagnostic uploads are deliberately non-authoritative. Never let a
+      // journal POST rotate or revoke the live board socket bearer.
+      const session=loadSession();
+      if(!session||session.user.id!==state.userId||session.expires_at*1000-Date.now()<=20000||refreshInFlight)
+        throw new SelfhostHttpError(503,"Journal waiting for active session");
+      const response=await rawRequest("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal",
+        {method:"POST",body:JSON.stringify({events:rows})},session.access_token,8000);
+      if(response.status===401)throw new SelfhostHttpError(503,"Journal waiting for token renewal");
+      if(!response.ok)throw await responseError(response);
+    }
     catch(error){
       if(!(error instanceof SelfhostHttpError)||![401,403,404,422].includes(error.status)){
         state.rows=[...rows,...state.rows];trimJournal(boardId,state);
@@ -1839,9 +1866,10 @@ function journalLiveDelivery(boardId:string,kind:string,elapsed:number,uncertain
     flushJournalDelivery(boardId,kind,sample,now);session.delivery.delete(kind);
   }
 }
+type InkLifecycleJournalRow={reason:string;count:number;first_at_ms:number;last_at_ms:number;version:number;motion_seq:number;motion_client_id:string;sender_id:string;clock:"server"|"device";uncertainty_ms?:number};
 type JournalClockEstimate={at:number;serverMs:number;uncertainty:number};
 const journalBoardClocks=new Map<string,JournalClockEstimate>();
-type TraceEnvelope={trace_id:string;action_at_ms:number;sent_at_ms:number;sender_clock:"server"|"device";sender_uncertainty_ms?:number};
+type TraceEnvelope={trace_id:string;action_at_ms:number;sent_at_ms:number;sender_clock:"server"|"device";sender_uncertainty_ms?:number;motion_seq?:number;motion_client_id?:string};
 type SyncTraceRow=TraceEnvelope&{kind:string;phase:"sent"|"received"|"frame";sender_id?:string;server_received_at_ms?:number;server_relay_at_ms?:number;received_at_ms?:number;frame_at_ms?:number;receiver_clock?:"server"|"device";receiver_uncertainty_ms?:number;frame_status?:"model_applied"|"after_dispatch"|"hidden"|"unobserved";frame_clock?:"server"|"device";frame_uncertainty_ms?:number};
 type RevisionTraceRow={kind:"document_revision";trace_id:string;version:number;phase:"received"|"applied"|"frame"|"ack";sender_id?:string;server_committed_at_ms?:number;time_ms:number;request_started_at_ms?:number;clock:"server"|"device";uncertainty_ms?:number;frame_status?:"model_applied"|"hidden"|"unobserved"};
 type JournalTraceRow=SyncTraceRow|RevisionTraceRow;
@@ -1858,6 +1886,17 @@ function traceUtc(at:number,clock:JournalClockEstimate|null){
   if(clock&&Math.abs(at-clock.at)<=60000)return {ms:Math.round(clock.serverMs+at-clock.at),source:"server" as const,uncertainty:Math.ceil(clock.uncertainty)};
   return {ms:Math.round(Date.now()+at-journalClock()),source:"device" as const,uncertainty:undefined};
 }
+export function selfhostJournalInkLifecycle(boardId:string,samples:readonly import("./boardInkMotion").InkLifecycleSample[]){
+  if(!samples.length||!journalSessions.has(boardId))return;
+  const clock=journalBoardClocks.get(boardId)??null;
+  const rows=samples.map(sample=>{
+    const first=traceUtc(sample.firstAt,clock),last=traceUtc(sample.lastAt,clock);
+    return {reason:sample.reason,count:sample.count,first_at_ms:first.ms,last_at_ms:last.ms,
+      version:sample.version,motion_seq:sample.seq,motion_client_id:sample.client,sender_id:sample.user,
+      clock:first.source===last.source?last.source:"device" as const,uncertainty_ms:last.uncertainty};
+  });
+  selfhostLogBoardSync(boardId,{event:"ink_lifecycle",ink_lifecycle:rows});
+}
 function prepareSyncTrace(boardId:string,frame:Record<string,unknown>,actionAt:number|undefined,clock:JournalClockEstimate|null):TraceEnvelope|null{
   const session=journalSessions.get(boardId);
   if(!session||!tracedKinds.has(String(frame.type)))return null;
@@ -1871,7 +1910,8 @@ function prepareSyncTrace(boardId:string,frame:Record<string,unknown>,actionAt:n
   const sent=traceUtc(now,clock);
   const action=traceUtc(typeof actionAt==="number"&&Number.isFinite(actionAt)&&actionAt<=now&&now-actionAt<=60000?actionAt:now,clock);
   return {trace_id:session.id+":"+ (++session.traceSeq),action_at_ms:action.ms,sent_at_ms:sent.ms,
-    sender_clock:sent.source,...(sent.uncertainty!==undefined?{sender_uncertainty_ms:sent.uncertainty}:{})};
+    sender_clock:sent.source,...(sent.uncertainty!==undefined?{sender_uncertainty_ms:sent.uncertainty}:{}),
+    ...(frame.type==="ink_motion"&&typeof frame.seq==="number"&&typeof frame.client_id==="string"?{motion_seq:frame.seq,motion_client_id:frame.client_id}:{})};
 }
 function flushSyncTraces(boardId:string,session:JournalSession,final=false){
   clearTimeout(session.traceTimer);session.traceTimer=undefined;
