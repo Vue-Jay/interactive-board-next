@@ -61,6 +61,15 @@ for(const kind of ["sticky","text","shape","pen","marker","image","pdf","frame",
  assert.deepEqual(sync.mergeBoardItems(a,l,[peerAddition]).map(v=>v.id),[peerAddition.id,addition.id],kind+" remote deletion");
  assert.deepEqual(sync.mergeBoardItems(a,[addition],r).map(v=>v.id),[peerAddition.id,addition.id],kind+" local deletion");
 }
+// Same stroke, changing bounding box and simplified tail: never splice two
+// coordinate systems together during conflict recovery.
+const inkBase={...item("growing",10,10,"pen"),points:[{x:0,y:0},{x:10,y:10}]};
+const inkLocal={...inkBase,x:0,width:110,points:[{x:10,y:0},{x:20,y:10},{x:0,y:20}]};
+const inkPeer={...inkBase,width:110,color:"#f00",points:[{x:0,y:0},{x:10,y:10},{x:15,y:12}]};
+const inkMerged=sync.mergeBoardItems([inkBase],[inkLocal],[inkPeer])[0];
+assert.deepEqual(inkMerged,{...inkLocal,color:"#f00"},"Concurrent stroke checkpoints keep a single coordinate system");
+const inkLonger={...inkLocal,width:120,points:[...inkLocal.points,{x:30,y:30}]};
+assert.deepEqual(sync.mergeBoardItems([inkBase],[inkLocal],[inkLonger])[0],inkLonger,"A longer saved prefix cannot be rolled back");
 assert.deepEqual(sync.mergeBoardItems(base,[base[2],base[0],base[1]],remote).map(v=>v.id),
  ["eraserTarget","box","pen"],"Layer changes survive independent remote edits");
 assert.deepEqual(edit.mergeEditedValue({stickerInk:[{id:"stroke",color:"black"}]},

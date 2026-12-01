@@ -2,6 +2,7 @@ import type {Item,Point,StickerInk} from "./boardModel";
 
 export const INK_MOTION_CHECKPOINT_MS=125;
 const FRAME_MS=34, MAX_CHANGES=256, MAX_POINTS=5000, MAX_CLIENTS=64;
+export const INK_MOTION_GRACE_MS=60000;
 type InkShape={kind:"pen"|"marker";id:string;x:number;y:number;width:number;height:number;color:string;weight:number;points:Point[];rotation?:number;hidden?:boolean;locked?:boolean;createdBy?:string;groupId?:string};
 type StickerShape={kind:"sticky";id:string;stickerInk:StickerInk[]};
 export type MotionShape=InkShape|StickerShape;
@@ -169,14 +170,23 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       pendingAck=undefined;ackFailures=0;queue.clear();wire.clear();lastSentAt=0;},
   };
 }
-type Pending=FullChange&{gesture:string;base:number;order:number};
-type Peer={user:string;last:number;ack:number;acks:{seq:number;version:number}[];pending:Map<string,Pending>;wire:Map<string,MotionShape>;blocked:Set<string>};
+type Pending=FullChange&{gesture:string;base:number;order:number;touchedAt:number};
+type Peer={user:string;client:string;last:number;lastSeen:number;ack:number;acks:{seq:number;version:number}[];pending:Map<string,Pending>;wire:Map<string,MotionShape>;blocked:Set<string>};
 /** A single render projection of ordinary Item IDs. The local document, undo,
  * export and persistence NEVER read this unacknowledged network journal. */
+export type InkLifecycleReason="handoff"|"ack_missing"|"conflicting_revision"|"tombstone"|"expired"|"reset"|"tail_missing"|"capacity"|"stale_packet";
+export type InkLifecycleSample={reason:InkLifecycleReason;count:number;firstAt:number;lastAt:number;version:number;seq:number;client:string;user:string};
 export function createInkMotionLedger(){
   let version=0,serial=0;
   let authoritative=new Map<string,Item>();
   const tombstones=new Map<string,number>(),peers=new Map<string,Peer>();
+  // Fixed nine counters. Only metadata and one latest example per reason.
+  const diagnostics=new Map<InkLifecycleReason,InkLifecycleSample>();
+  const note=(reason:InkLifecycleReason,peer:Pick<Peer,"user"|"client">,seq:number,count=1,revision=version)=>{
+    const now=motionClock(),old=diagnostics.get(reason);
+    if(old){old.count+=count;old.lastAt=now;old.seq=seq;old.version=revision;old.client=peer.client;old.user=peer.user;}
+    else diagnostics.set(reason,{reason,count,firstAt:now,lastAt:now,version:revision,seq,client:peer.client,user:peer.user});
+  };
   const bounded=(map:Map<string,unknown>,limit:number)=>{while(map.size>limit)map.delete(map.keys().next().value!)};
   const applyAcks=(peer:Peer)=>{
     let changed=false;
@@ -184,7 +194,11 @@ export function createInkMotionLedger(){
       if(ack.version>version)return true;
       peer.ack=Math.max(peer.ack,ack.seq);return false;
     });
-    for(const [id,change] of peer.pending)if(change.seq<=peer.ack){peer.pending.delete(id);changed=true;}
+    for(const [id,change] of peer.pending)if(change.seq<=peer.ack){
+      const saved=authoritative.get(id);
+      note(change.value&&!saved?"ack_missing":"handoff",peer,change.seq);
+      peer.pending.delete(id);changed=true;
+    }
     return changed;
   };
   const block=(peer:Peer,gesture:string)=>{
@@ -209,11 +223,17 @@ export function createInkMotionLedger(){
             const oldShape=old?shape(old):undefined,newShape=now?shape(now):undefined;
             if(entry.value&&same(entry.value,newShape)||!entry.value&&old&&!now||
               entry.gesture===id&&savedContainsDrawingPrefix(newShape,entry.value)){
+              note("handoff",peer,entry.seq,1,nextVersion);
               peer.pending.delete(id);changed=true;continue;
             }
+            // A catch-up snapshot names only the final author. A growing
+            // saved prefix is not a competing cut or deletion.
+            if(entry.gesture===id&&savedContainsDrawingPrefix(entry.value??undefined,newShape??null)&&
+              (!oldShape||same(oldShape,newShape)||savedContainsDrawingPrefix(newShape,oldShape)))continue;
             // A competing authoritative deletion/edit wins over every
             // queued sample of the conflicting gesture, including cut fragments.
-            if(author!==peer.user&&old&&!same(oldShape,newShape)){
+            if(old&&!now&&entry.value || author!==peer.user&&old&&!same(oldShape,newShape)){
+              note("conflicting_revision",peer,entry.seq,1,nextVersion);
               block(peer,entry.gesture);changed=true;
             }
           }
@@ -224,38 +244,47 @@ export function createInkMotionLedger(){
       return changed;
     },
     receive(event:RemoteInkMotion){
+      const now=Date.now();
       const key=event.user_id+":"+event.client_id;
       let peer=peers.get(key);
       if(!peer){
-        if(peers.size>=MAX_CLIENTS)return false;
-        peer={user:event.user_id,last:0,ack:0,acks:[],pending:new Map(),wire:new Map(),blocked:new Set()};peers.set(key,peer);
+        if(peers.size>=MAX_CLIENTS){note("capacity",{user:event.user_id,client:event.client_id},event.seq);return false;}
+        peer={user:event.user_id,client:event.client_id,last:0,lastSeen:now,ack:0,acks:[],pending:new Map(),wire:new Map(),blocked:new Set()};peers.set(key,peer);
       }
+      peer.lastSeen=now;
       if(event.type==="ink_motion_ack"){
         if(event.seq<=peer.ack)return false;
         peer.acks.push({seq:event.seq,version:event.version});if(peer.acks.length>32)peer.acks.shift();
         return applyAcks(peer);
       }
-      if(event.seq<=peer.last||peer.blocked.has(event.gesture))return false;
+      if(event.seq<=peer.last||peer.blocked.has(event.gesture)){note("stale_packet",peer,event.seq);return false;}
       peer.last=event.seq;
       let changed=false;
       for(const change of event.changes){
         let value=change.value;
         if(value?.kind==="tail"){
           const expanded=expandTail(peer.wire.get(change.id),value);
-          if(!expanded)continue;
+          if(!expanded){note("tail_missing",peer,change.seq);continue;}
           value=expanded;
         }
         if(value){
           peer.wire.delete(change.id);peer.wire.set(change.id,value);
           if((tombstones.get(change.id)??0)>event.base_version||
              event.gesture===change.id&&tombstones.has(change.id)&&!authoritative.has(change.id)){
-            block(peer,event.gesture);return true;
+            note("tombstone",peer,change.seq);block(peer,event.gesture);return true;
           }
           const saved=authoritative.get(change.id);
           if(value.kind==="sticky"&&(!saved||saved.kind!=="sticky"||saved.locked))continue;
           if(value.kind!=="sticky"&&saved&&!ink(saved))continue;
           if(!saved&&value.kind!=="sticky"&&value.createdBy!==event.user_id)continue;
-        }else peer.wire.delete(change.id);
+        }else{
+          peer.wire.delete(change.id);
+          // A delayed erase from before a confirmed deletion must not hide
+          // the same ID restored by undo/redo in a newer durable revision.
+          if((tombstones.get(change.id)??0)>event.base_version&&authoritative.has(change.id)){
+            note("tombstone",peer,change.seq);continue;
+          }
+        }
         if(change.seq<=peer.ack)continue;
         const saved=authoritative.get(change.id);
         if(value&&saved&&(same(value,shape(saved))||
@@ -263,11 +292,11 @@ export function createInkMotionLedger(){
           if(peer.pending.delete(change.id))changed=true;
           continue;
         }
-        peer.pending.set(change.id,{...change,value,gesture:event.gesture,base:event.base_version,order:++serial});
+        peer.pending.set(change.id,{...change,value,gesture:event.gesture,base:event.base_version,order:++serial,touchedAt:now});
         changed=true;
       }
       bounded(peer.wire,64);
-      if(peer.pending.size>2048){peer.pending.clear();return true;}
+      if(peer.pending.size>2048){note("capacity",peer,event.seq,peer.pending.size);peer.pending.clear();return true;}
       return changed;
     },
     project(items:Item[]):Item[]{
@@ -290,7 +319,16 @@ export function createInkMotionLedger(){
       return result;
     },
     hasUser(user:string){return [...peers.values()].some(peer=>peer.user===user&&peer.pending.size>0);},
+    expire(now=Date.now()){
+      let changed=false;
+      for(const [key,peer] of peers){
+        for(const [id,entry] of peer.pending)if(now-entry.touchedAt>=INK_MOTION_GRACE_MS){note("expired",peer,entry.seq);peer.pending.delete(id);changed=true;}
+        if(!peer.pending.size&&now-peer.lastSeen>=INK_MOTION_GRACE_MS)peers.delete(key);
+      }
+      return changed;
+    },
     leave(user:string){let changed=false;for(const [key,peer] of peers)if(peer.user===user){changed||=peer.pending.size>0;peers.delete(key);}return changed;},
-    reset(){const changed=[...peers.values()].some(peer=>peer.pending.size>0);peers.clear();return changed;},
+    takeDiagnostics(){const result=[...diagnostics.values()];diagnostics.clear();return result;},
+    reset(){const changed=[...peers.values()].some(peer=>peer.pending.size>0);for(const peer of peers.values())if(peer.pending.size)note("reset",peer,peer.last,peer.pending.size);peers.clear();return changed;},
   };
 }

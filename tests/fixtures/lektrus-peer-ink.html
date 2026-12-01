@@ -119,6 +119,7 @@ try{
   assert(secondCursor.style.getPropertyValue('--participant-color')===secondUserColor&&secondUserColor!==firstUserColor,'Distinct participants must display distinct colors');
   assert(getComputedStyle(arrow).fill==='rgb(255, 255, 255)'&&getComputedStyle(arrow).stroke===firstUserRgb,'Peer pointer does not use its assigned identity color');
   assert(getComputedStyle(label).backgroundColor===firstUserRgb&&getComputedStyle(label).fontSize==='11px','Peer name label lost participant color or compact styling');
+  assert(getComputedStyle(firstCursor).gap==='0px'&&getComputedStyle(label).marginTop==='8px'&&getComputedStyle(label).marginLeft==='-5px','Peer name must sit closer to the visible arrow');
   assert(getComputedStyle(firstCursor).pointerEvents==='none','Peer cursor intercepts drawing or erasing');
   document.documentElement.dataset.theme='dark';document.documentElement.dataset.lectrisPalette='jade';
   assert(getComputedStyle(label).backgroundColor===firstUserRgb&&getComputedStyle(arrow).stroke===firstUserRgb,'Peer identity color changed with theme palette');

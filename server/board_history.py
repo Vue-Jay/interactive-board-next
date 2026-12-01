@@ -179,9 +179,12 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
             SELECT target,(SELECT max(version) FROM board_history
                 WHERE board_id=$1 AND checkpoint IS NOT NULL AND version<=target) AS start
             FROM retained
+        ), coverage AS (
+            SELECT COALESCE(range_agg(int8range(start,target,'[]')) FILTER (WHERE start IS NOT NULL),'{}'::int8multirange) AS versions
+            FROM spans
         )
-        DELETE FROM board_history h WHERE h.board_id=$1
-          AND NOT EXISTS(SELECT 1 FROM spans WHERE h.version BETWEEN start AND target)
+        DELETE FROM board_history h USING coverage c WHERE h.board_id=$1
+          AND NOT (c.versions @> h.version)
         """,board_id,limit)
 
 

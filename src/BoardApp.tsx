@@ -106,7 +106,7 @@ import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostMarkBoardTraceApplied, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalInkLifecycle, selfhostMarkBoardTraceApplied, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -3443,6 +3443,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             const latest=await selfhostReadDocument(boardSummary.id);
             if(!boardMounted.current)return;
             if(latest.document&&latest.version>(remoteVersion.current??expectedVersion)){
+              selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
+                version:latest.version,elapsed_ms:Date.now()-startedAt});
               if(deferredRemote.current&&deferredRemote.current.version>=latest.version)return;
               deferredRemote.current={
                 board_id:latest.board_id,version:latest.version,
@@ -3519,7 +3521,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // a scary "server unavailable" state. The local copy is already safe,
       // so retry the latest snapshot quietly with a small exponential backoff.
       remoteSaveFailures.current += 1;
-      const delay = Math.min(8000, 1000 * 2 ** Math.min(remoteSaveFailures.current - 1, 3));
+      // Permission/validation failures do not heal at network retry speed.
+      // Retain local work, but avoid repeatedly hammering the same rejected
+      // snapshot while waiting for a real document/permission change.
+      const denied=error instanceof SelfhostHttpError&&[403,413,422].includes(error.status);
+      const delay = denied?30000:Math.min(8000, 1000 * 2 ** Math.min(remoteSaveFailures.current - 1, 3));
       setSaveStatus(error instanceof SelfhostHttpError&&[403,413,422].includes(error.status)
         ? "Не отправлено на сервер · "+message.slice(0,140)
         : remoteSaveFailures.current < 3
@@ -8513,7 +8519,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     // Receive server changes without closing an editor, dropping the selected
     // object or cancelling the current tool/undo history.
     const incomingItems=expandDocumentInk(data);
-    display(incomingItems,!!row.ink_cursors?.length);
+    // Install durable geometry in the same React update as live retirement.
+    display(incomingItems,true);
     history.current=[eraserSession.current?.before??incomingItems];
     index.current=0;
     snapshot.current=data;
@@ -8636,7 +8643,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         try { localStorage.removeItem(storageKey + ".conflict-backup"); } catch {}
         // Do not call applyDocument(): it resets pointer state, selection,
         // editor windows and the undo stack on EVERY server version.
-        display(mergedItems,!!row.ink_cursors?.length);
+        display(mergedItems,true);
         const mergedIds=new Set(mergedItems.map(item=>item.id));
         setSelected(current=>current.filter(id=>mergedIds.has(id)));
         if(editing){
@@ -8756,7 +8763,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     journalSnapshot.current();
     const timer=setInterval(()=>{if(!document.hidden)journalSnapshot.current()},15000);
     document.addEventListener("visibilitychange",visibility);
-    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
+    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());finish()};
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
@@ -8785,7 +8792,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const channel=selfhostSubscribeBoard(boardSummary.id,()=>{},status=>{
       if(!active||status==="online")return;
       inkMotionSender.current?.reset();
-      if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);
+      // A token renewal or short transport loss is not a deletion.
     },event=>{
       if(!active)return;
       if(event.type==="idle_timeout"){
@@ -8797,9 +8804,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }else if(!document.hidden)selfhostSetBoardBackground(boardSummary.id,null);
         return;
       }
-      if(event.type==="presence_diff"){
-        for(const user of event.leaves)if(inkMotionLedger.leave(user.user_id))setInkMotionRevision(n=>n+1);
-      }else if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&event.user_id!==authUser.id){
+      if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&event.user_id!==authUser.id){
         // Apply the ordinary item geometry and its cursor in one paint.
         flushSync(()=>{if(inkMotionLedger.receive(event)){setInkMotionRevision(n=>n+1);selfhostMarkBoardTraceApplied(event);}});
         if(event.type==="ink_motion")remoteCursorStore.push({userId:event.user_id,name:event.name,role:event.role,
@@ -8809,7 +8814,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const sender=createInkMotionSender(createId(),(packet,actionAt)=>channel.sendEvent(packet,actionAt),
       ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0);
     inkMotionSender.current=sender;
-    return()=>{active=false;sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);};
+    const flushInkDiagnostics=()=>selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());
+    const expireTimer=window.setInterval(()=>{if(inkMotionLedger.expire())setInkMotionRevision(n=>n+1);flushInkDiagnostics()},5000);
+    return()=>{active=false;clearInterval(expireTimer);sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);flushInkDiagnostics();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake,inkMotionLedger,remoteCursorStore]);
 
   useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(

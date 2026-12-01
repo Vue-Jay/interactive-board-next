@@ -1,7 +1,7 @@
 /* Peer pointer uses the same arrow silhouette as the local selection cursor.
    Screen-space sizing and the negative SVG margin preserve its hotspot. */
 .remote-cursor.lektrus-remote-cursor {
-  gap:2px;
+  gap:0;
   pointer-events:none;
 }
 .lektrus-remote-cursor .remote-cursor-pointer {
@@ -19,7 +19,9 @@
   stroke-linejoin:round;
 }
 .remote-cursor.lektrus-remote-cursor > span {
-  margin:12px 0 0 -2px;
+  /* The 22px SVG includes transparent space around its arrow. Bring the
+     name closer to the visible silhouette without moving the hotspot. */
+  margin:8px 0 0 -5px;
   max-width:150px;
   overflow:hidden;
   text-overflow:ellipsis;

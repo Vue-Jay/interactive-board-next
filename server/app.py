@@ -1005,7 +1005,7 @@ async def persist_normalized_items(conn, board_id, previous, base, document, del
 async def _persist_document(board_id: UUID, expected_version: int, request: Request | WebSocket,
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
-                           approval_request_id: str | None = None, timings: dict | None = None):
+                           approval_request_id: str | None = None, timings: dict | None = None, diagnostics: dict | None = None):
     phase_started = time.monotonic()
     def mark(phase):
         nonlocal phase_started
@@ -1031,6 +1031,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             if role not in ("owner", "editor") and not user["is_admin"]:
                 error(403, "Недостаточно прав для изменения доски.")
             participant = await board_participant(conn, board_id, user, role)
+            if diagnostics is not None:
+                diagnostics["role"] = participant
             restricted = participant == "student" and not user["is_admin"]
             metadata_allowed = can_edit_board_metadata(user, participant)
             student_ink_keys = student_ink_delta_keys(delta) if restricted and ink_gesture else None
@@ -1057,6 +1059,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             else:
                 previous = await conn.fetchrow("SELECT version FROM board_documents WHERE board_id=$1", board_id)
             current_version = previous["version"] if previous else 0
+            if diagnostics is not None:
+                diagnostics["actual_version"] = current_version
             if current_version != expected_version:
                 error(409, f"Версия доски изменилась: {current_version}.")
             await ensure_baseline(conn, board_id, current_version)
@@ -1103,7 +1107,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                         key = edit.get("id")
                         if not isinstance(key, str) or not key or ink_gesture != edit.get("stroke_id", key):
                             raise ValueError("Wrong ink gesture")
-                        if fast:
+                        if fast and not student_ink_fast:
                             raw_item = await conn.fetchval(
                                 "SELECT item FROM board_document_items WHERE board_id=$1 AND item_id=$2", board_id, key)
                             if raw_item is None:
@@ -1118,6 +1122,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 base = decode_document(await conn.fetchval(
                     "SELECT lektrus_board_document(d) FROM board_documents d WHERE board_id=$1", board_id))
             mark("prepare_ms")
+            if diagnostics is not None:
+                diagnostics["save_path"] = "student_ink" if student_ink_fast else "normalized" if fast else "delta_full" if delta is not None else "full"
             # Every full save, patch and durable WebSocket commit uses this
             # check. A legacy editor without explicit co-teacher role is not
             # allowed to change shared metadata, even with a teacher account.
@@ -1148,10 +1154,14 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     # Never pass untouched placeholder objects to the guard.
                     student_base = {**base, "items": [item for item in base["items"] if item["id"] in student_ink_keys]}
                     student_candidate = {**document, "items": [item for item in document["items"] if item["id"] in student_ink_keys]}
-                if not await conn.fetchval(
-                    "SELECT lektrus_private.student_document_delta_allowed($1::jsonb,$2::jsonb,$3)",
+                denial = await conn.fetchval(
+                    "SELECT lektrus_private.student_document_delta_denial($1::jsonb,$2::jsonb,$3)",
                     encode_delta(student_base), encode_delta(student_candidate), user["id"]
-                ):
+                )
+                if denial is not None:
+                    if diagnostics is not None:
+                        diagnostics["guard_code"] = denial
+                    mark("permission_ms")
                     error(403, "Роль ученика не разрешает это изменение доски.")
             normalized_delta = False
             if delta is not None and not board["is_pilot"]:
@@ -1253,16 +1263,25 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
     occurred_at = round(time.time()*1000)
     transport = "socket" if isinstance(request, WebSocket) else "http"
     timings = {}
+    diagnostics = {}
     writer = server_sync_journal(request.app)
     def log_event(event, **fields):
         writer.submit(board_id, user["id"], {"event":event, "expected_version":expected_version,
             "transport":transport, "occurred_at_ms":occurred_at, "elapsed_ms":round((time.monotonic()-started)*1000),
-            "timings_ms":timings, "ink":bool(ink_gesture), **fields})
+            "timings_ms":timings, "ink":bool(ink_gesture), **diagnostics, **fields})
     try:
         result = await _persist_document(board_id, expected_version, request, user, version_only,
-                                        document, delta, ink_gesture, ink_cursor, approval_request_id, timings)
+                                        document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics)
     except HTTPException as exc:
-        log_event("save_error",status=exc.status_code)
+        reason = None
+        if exc.status_code == 403:
+            if exc.detail == "Роль ученика не разрешает это изменение доски.":
+                reason = "student_delta_denied"
+            elif exc.detail == "Название и предмет доступны владельцу, сопреподавателю и администратору.":
+                reason = "metadata_denied"
+            else:
+                reason = "access_denied"
+        log_event("save_error",status=exc.status_code,**({"denial_reason":reason} if reason else {}))
         raise
     except Exception:
         log_event("save_error",status=500)
@@ -1537,6 +1556,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             except HTTPException as exc:
                 last_ink_commit = None
                 detail = exc.detail
+                # The dependency failure occurs before persist_document and otherwise has no server journal entry.
+                if exc.status_code == 409 and detail == "Предыдущая запись штриха не подтверждена.":
+                    server_sync_journal(websocket.app).submit(board_id, user["id"], {"event":"commit_chain_rejected","status":409,
+                        "occurred_at_ms":round(time.time()*1000),"expected_version":version,"transport":"socket"})
                 await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,
                     "status":exc.status_code,"detail":detail})
 
@@ -1621,6 +1644,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     continue
                 if message.get("type") == "ink_commit" and ink_worker is not None:
                     if ink_worker.done() or ink_queue.full() or not limiter.check("ink_commit"):
+                        server_sync_journal(websocket.app).submit(board_id, user["id"], {"event":"commit_queue_rejected","status":429,
+                            "occurred_at_ms":round(time.time()*1000),"count":ink_queue.qsize(),"transport":"socket"})
                         await websocket.send_json({"type":"ink_commit_ack","request_id":message.get("request_id"),"status":429,"detail":"Очередь сохранения занята."})
                     else:
                         ink_queue.put_nowait(message)
