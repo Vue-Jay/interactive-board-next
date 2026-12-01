@@ -5,6 +5,7 @@ on:
     branches:
       - 'main'
     paths:
+      - '.github/workflows/android-offline-test.yml'
       - 'android/**'
       - 'ios/**'
       - 'capacitor.config.ts'
@@ -40,10 +41,6 @@ jobs:
       VITE_SUPABASE_URL: ""
       VITE_SUPABASE_ANON_KEY: ""
       VITE_AUTH_REDIRECT_URL: ""
-      LEKTRUS_SIGNING_STORE_BASE64: ${{ secrets.LEKTRUS_SIGNING_STORE_BASE64 }}
-      LEKTRUS_SIGNING_STORE_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_STORE_PASSWORD }}
-      LEKTRUS_SIGNING_KEY_ALIAS: ${{ secrets.LEKTRUS_SIGNING_KEY_ALIAS }}
-      LEKTRUS_SIGNING_KEY_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,6 +74,11 @@ jobs:
         run: npx cap sync android
       - name: Require existing permanent release signing key
         shell: bash
+        env:
+          LEKTRUS_SIGNING_STORE_BASE64: ${{ secrets.LEKTRUS_SIGNING_STORE_BASE64 }}
+          LEKTRUS_SIGNING_STORE_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_STORE_PASSWORD }}
+          LEKTRUS_SIGNING_KEY_ALIAS: ${{ secrets.LEKTRUS_SIGNING_KEY_ALIAS }}
+          LEKTRUS_SIGNING_KEY_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           for key in LEKTRUS_SIGNING_STORE_BASE64 LEKTRUS_SIGNING_STORE_PASSWORD LEKTRUS_SIGNING_KEY_ALIAS LEKTRUS_SIGNING_KEY_PASSWORD; do
@@ -87,6 +89,11 @@ jobs:
           done
       - name: Build and verify signed update APK
         shell: bash
+        env:
+          LEKTRUS_SIGNING_STORE_BASE64: ${{ secrets.LEKTRUS_SIGNING_STORE_BASE64 }}
+          LEKTRUS_SIGNING_STORE_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_STORE_PASSWORD }}
+          LEKTRUS_SIGNING_KEY_ALIAS: ${{ secrets.LEKTRUS_SIGNING_KEY_ALIAS }}
+          LEKTRUS_SIGNING_KEY_PASSWORD: ${{ secrets.LEKTRUS_SIGNING_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           chmod +x android/gradlew
@@ -103,6 +110,7 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk Lektrus-Offline-Test.apk
           SDK_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$SDK_TOOLS/apksigner" verify --verbose --print-certs Lektrus-Offline-Test.apk | tee apk-signing-report.txt
+          grep -Fiq 'certificate SHA-256 digest: ff311eb58be2e59932c28933f1d47f4b14220c64a0764dcefaaff96490fb7c88' apk-signing-report.txt
           "$SDK_TOOLS/aapt" dump badging Lektrus-Offline-Test.apk | head -1 | tee apk-package.txt
           grep -q "name='ru.lektrus.board'" apk-package.txt
           grep -q "versionCode='${LEKTRUS_ANDROID_VERSION_CODE}'" apk-package.txt
