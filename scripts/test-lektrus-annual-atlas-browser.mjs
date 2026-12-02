@@ -59,7 +59,15 @@ async function main(){
    total+=ids.length;
   }
   assert.equal(total,regionalPlan.total,'Regional plan count mismatch');
-  assert.ok(total>0,'Regional plan contains no drawable records');
+  if(total===0){
+   assert.equal(process.env.LEKTRUS_ATLAS_ALLOW_EMPTY_REGIONAL_PLAN,'1','Empty regional plan needs explicit source availability mode');
+   assert.equal(regionalPlan.sourceAvailabilityOnly,true,'Empty regional plan missing independent source-availability witness');
+   assert.ok(Number.isInteger(regionalPlan.earliestRegionalDrawableYear)&&years.every(y=>y<regionalPlan.earliestRegionalDrawableYear),'Empty plan must precede all regional drawable revisions');
+   assert.deepEqual([...regionalPlan.zeroRecordYears].sort((a,b)=>b-a),years,'Empty plan must enumerate every unavailable regional year');
+  }else{
+   assert.notEqual(process.env.LEKTRUS_ATLAS_ALLOW_EMPTY_REGIONAL_PLAN,'1','Source availability mode cannot accept nonempty plans');
+   assert.notEqual(regionalPlan.sourceAvailabilityOnly,true,'Nonempty plan cannot claim source absence');
+  }
  }
  const clickedSources=new Set();
  const output=process.env.LEKTRUS_ATLAS_AUDIT_OUTPUT||path.resolve('atlas-browser-audit');

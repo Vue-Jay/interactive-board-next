@@ -1,0 +1,132 @@
+{
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "latestArtifact": 15630449969,
+  "latestRun": 46920572097,
+  "method": "Locally read all ten downloaded ZIPs, match each year's successful clicked revision IDs to the independently generated current ledger candidate revision IDs, assert no repeated years, no per-year issues, count all required occurrences; not historical or physical acceptance.",
+  "runs": [
+    {
+      "run": 46431472992,
+      "from": 1992,
+      "to": 2024,
+      "years": 33,
+      "actual": 1565,
+      "regionalVerified": 1563,
+      "missing": 0,
+      "extra": 2,
+      "artifactSha256": "b2fc180625b92bba50f1c60261e07b106a448039f2753169c1d99cd58d5e067a"
+    },
+    {
+      "run": 46434313424,
+      "from": 1917,
+      "to": 1991,
+      "years": 75,
+      "actual": 2087,
+      "regionalVerified": 2043,
+      "missing": 0,
+      "extra": 44,
+      "artifactSha256": "d0abb4a80519ca9db485b90b75620726e9a73bfdf9ffed82291db029586770b7"
+    },
+    {
+      "run": 46445612992,
+      "from": 1721,
+      "to": 1916,
+      "years": 196,
+      "actual": 5117,
+      "regionalVerified": 5101,
+      "missing": 0,
+      "extra": 16,
+      "artifactSha256": "7a0a57800c552ca8b783d0f610f573fc882d4f28c5c515b1b805234ebb981a31"
+    },
+    {
+      "run": 46453784797,
+      "from": 1547,
+      "to": 1720,
+      "years": 174,
+      "actual": 5868,
+      "regionalVerified": 5868,
+      "missing": 0,
+      "extra": 0,
+      "artifactSha256": "c2d53dc67771cefa420d7803a0ce1ec52500c5a18c641ada6e7b596f93d921e7"
+    },
+    {
+      "run": 46807001841,
+      "from": 1263,
+      "to": 1546,
+      "years": 284,
+      "actual": 15221,
+      "regionalVerified": 15221,
+      "missing": 0,
+      "extra": 0,
+      "artifactSha256": "f523bb2ed6a0dfce315fe52811291426299f0bfa74aa9bfaf79edda34f5ecbf3"
+    },
+    {
+      "run": 46877073004,
+      "from": 862,
+      "to": 1262,
+      "years": 401,
+      "actual": 16903,
+      "regionalVerified": 16903,
+      "missing": 0,
+      "extra": 0,
+      "artifactSha256": "83baf92b17d3e98b846b7826ed227af45af3a923325565c93bb43fe4254dd30a"
+    },
+    {
+      "run": 46897529284,
+      "from": 401,
+      "to": 861,
+      "years": 461,
+      "actual": 9730,
+      "regionalVerified": 9730,
+      "missing": 0,
+      "extra": 0,
+      "artifactSha256": "08ed23bd63de611ade606ae703fe1b862303cda51381370edd3486c75a177f7c"
+    },
+    {
+      "run": 46904848033,
+      "from": -100,
+      "to": 400,
+      "years": 500,
+      "actual": 10301,
+      "regionalVerified": 10301,
+      "missing": 0,
+      "extra": 0,
+      "artifactSha256": "06166452012b1835c770414dfe5dfcf0be6eda9b896d790e466cf696c8ccc337"
+    },
+    {
+      "run": 46913349969,
+      "from": -700,
+      "to": -101,
+      "years": 600,
+      "actual": 7764,
+      "regionalVerified": 7764,
+      "missing": 0,
+      "extra": 0,
+      "artifactSha256": "5d7eb4b5b9ffe4ca62be161d18ea83b0d880ab9adbf5a95098858211557cf0db"
+    },
+    {
+      "run": 46920572097,
+      "from": -2300,
+      "to": -701,
+      "years": 1600,
+      "actual": 5880,
+      "regionalVerified": 5880,
+      "missing": 0,
+      "extra": 0,
+      "artifactSha256": "7afd8eba444e7c8389cd1fa90d3402eaeb2a70f0433bd4b80cfd8d9de40feea7"
+    }
+  ],
+  "totals": {
+    "years": 4324,
+    "regionalExpected": 80374,
+    "regionalVerified": 80374,
+    "extraChecks": 62,
+    "allChecks": 80436,
+    "missing": 0
+  },
+  "noRegionalDrawableYears": {
+    "from": -3400,
+    "to": -2301,
+    "years": 1100
+  },
+  "notice": "Source limitation, not claim historical communities absent. All 8737 candidates remain open."
+}

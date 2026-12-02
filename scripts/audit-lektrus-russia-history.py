@@ -118,16 +118,24 @@ if scope.get('browserSelection') == 'all-regional-drawable':
         ids = sorted(r['id'] for r in selected if r['from'] <= y <= r['to'])
         assert len(ids) == len(set(ids)), 'Duplicate regional browser identity'
         browser_plan[str(y)] = ids
-    assert any(browser_plan.values()), 'No regional drawable revisions in entire focus'
+    earliest = min(r['from'] for r in selected)
+    empty_focus = not any(browser_plan.values())
+    if empty_focus:
+        assert scope.get('allowEmptyRegionalBrowserPlan') is True, 'No regional drawable revisions in entire focus'
+        assert max(focus) < earliest, 'Empty plan must precede all regional drawable revisions'
+    else:
+        assert not scope.get('allowEmptyRegionalBrowserPlan'), 'Empty-plan mode cannot accept nonempty focus'
     out.with_name('russia-browser-plan.json').write_text(json.dumps({
         'sourceSha256': manifest['source']['sha256'],
+        'sourceAvailabilityOnly': empty_focus,
+        'earliestRegionalDrawableYear': earliest,
         'years': sorted(focus, reverse=True),
         'revisionIdsByYear': browser_plan,
         'total': sum(map(len, browser_plan.values())),
         'zeroRecordYears': [int(y) for y, ids in browser_plan.items() if not ids],
     }, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
     print('RUSSIA_BROWSER_PLAN '+json.dumps({'years':len(focus), 'total':sum(map(len,browser_plan.values())), 'zeroRecordYears':[int(y) for y,ids in browser_plan.items() if not ids]},ensure_ascii=False))
-assert browser, 'No Russian/Soviet browser source identities found'
+assert browser or (scope.get('allowEmptyRegionalBrowserPlan') is True and browser_plan and not any(browser_plan.values())), 'No Russian/Soviet browser source identities found'
 # No finding is automatically closed. A broad region match is a screening unit,
 # and the absence of an early source polygon is not itself a historical error.
 findings = {}
