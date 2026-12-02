@@ -77,16 +77,59 @@ for r in findings.values():
     gid = hashlib.sha256(signature.encode()).hexdigest()
     group = groups.setdefault(gid, {'id':gid, 'kind':kind, 'researchKey':key, 'members':[]})
     group['members'].append({'id':r['id'],'key':r['key'],'from':r['from'],'to':r['to'],'status':r['status']})
+def work_lane(g):
+    kind, key = g['kind'], g['researchKey']
+    if kind == 'record-metadata-review':
+        categories = {entry[0] for entry in key[-1]}
+        if 'visible-russian-label-missing' in categories:
+            return 'localization-missing-in-some-years'
+        if 'rejected-provenance' in categories:
+            return 'rejected-source-provenance'
+        return 'existing-label-needs-historical-review'
+    if kind == 'archive-identity-unmatched':
+        return 'archive-identity-'+key[0]
+    if kind == 'archive-union-disagreement':
+        return 'archive-boundary-comparison'
+    if kind in ('expected-owner-missing','multiple-political-owners','transition-mismatch'):
+        return 'political-authority-and-transition'
+    if kind == 'dated-geometry-not-certified':
+        return 'dated-source-gap'
+    return 'other-diagnostic-review'
+
+lanes = collections.defaultdict(lambda: {'findings':0,'groups':0,'preliminaryAssessed':0})
 for g in groups.values():
     g['members'].sort(key=lambda r:(-r['to'],-r['from'],r['id']))
     g['latestYear'] = max(r['to'] for r in g['members'])
     g['count'] = len(g['members'])
+    g['workLane'] = work_lane(g)
+    g['preliminaryAssessed'] = sum('historicalAssessment' in findings[r['id']] for r in g['members'])
+    lane = lanes[g['workLane']]
+    lane['findings'] += g['count']
+    lane['groups'] += 1
+    lane['preliminaryAssessed'] += g['preliminaryAssessed']
 all_members = [r['id'] for g in groups.values() for r in g['members']]
 if len(all_members) != len(set(all_members)) or set(all_members) != set(findings):
     raise ValueError('Work grouping lost or duplicated findings')
 by_kind = {kind:{'findings':sum(g['count'] for g in groups.values() if g['kind']==kind), 'groups':sum(g['kind']==kind for g in groups.values())} for kind in sorted(ledger['byKind'])}
 if {k:v['findings'] for k,v in by_kind.items()} != ledger['byKind']:
     raise ValueError('Work grouping kind totals differ')
-report = {'notice':'Research grouping only. Shared keys do not prove historical equivalence or justify closing any candidate.', 'sourceSha256':ledger['sourceSha256'], 'counts':{'findings':len(findings),'groups':len(groups),'closed':0}, 'byKind':by_kind, 'groups':sorted(groups.values(),key=lambda g:(-g['latestYear'],g['kind'],-g['count'],g['id']))}
+# Source availability is not historical acceptance. Distinguish genuinely
+# absent regional drawable data from a broken browser selection.
+drawable = [r for r in units.values() if r['geometryStatus']=='candidate']
+zero_ranges = []
+for row in sorted(ledger['annualCoverage'], key=lambda r:r['year'], reverse=True):
+    y = row['year']
+    if any(r['from']<=y<=r['to'] for r in drawable):
+        continue
+    if zero_ranges and zero_ranges[-1]['from']==y+1:
+        zero_ranges[-1]['from']=y
+        zero_ranges[-1]['years']+=1
+    else:
+        zero_ranges.append({'from':y,'to':y,'years':1})
+assessed = sum('historicalAssessment' in r for r in findings.values())
+if sum(v['findings'] for v in lanes.values()) != len(findings) or sum(v['groups'] for v in lanes.values()) != len(groups) or sum(v['preliminaryAssessed'] for v in lanes.values()) != assessed:
+    raise ValueError('Work lane totals differ')
+report = {'notice':'Research grouping only. Shared keys do not prove historical equivalence or justify closing any candidate. No-drawable years indicate a source limitation, not absence of historical communities.', 'sourceSha256':ledger['sourceSha256'], 'counts':{'findings':len(findings),'groups':len(groups),'closed':0}, 'byKind':by_kind, 'workLanes':dict(sorted(lanes.items())), 'preliminaryAssessed':assessed, 'sourceAvailability':{'earliestRegionalDrawableYear':min((r['from'] for r in drawable),default=None),'noRegionalDrawableYearRanges':zero_ranges}, 'groups':sorted(groups.values(),key=lambda g:(-g['latestYear'],g['kind'],-g['count'],g['id']))}
 target.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 print('RUSSIA_RESEARCH_GROUPS '+json.dumps({'counts':report['counts'],'byKind':by_kind},ensure_ascii=False))
+print('RUSSIA_RESEARCH_LANES '+json.dumps({'workLanes':report['workLanes'],'preliminaryAssessed':assessed,'sourceAvailability':report['sourceAvailability']},ensure_ascii=False))
