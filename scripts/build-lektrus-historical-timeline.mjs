@@ -487,6 +487,176 @@ export function deriveTerritorialBatch(features,batch=territorialBatch){
  return {exclusions,pending,resolved,restorations,relabels,attributions,extensions,transfers,subtractions,pendingExtensions,count:seen.size};
 }
 const withinBox=(polygon,box)=>polygon.every(ring=>ring.every(([x,y])=>x>=box[0]&&x<=box[2]&&y>=box[1]&&y<=box[3]));
+// Regional diagnostic artifact 15630449969, pinned geometry IDs. These are
+// conditional school-scale transfers of existing components, never a new border.
+// A failed geometric witness leaves the candidate open and changes no polygons.
+export const russianAnnexationRoutes=[
+ {
+  "source": 7499,
+  "target": 7487,
+  "witness": 7533,
+  "from": 1478,
+  "to": 1481,
+  "names": [
+   "Novgorod Republic",
+   "Grand Principality of Moscow",
+   "Grand Principality of Moscow"
+  ],
+  "hashes": [
+   "eb91e58b71510cd2500ec843a94072feaf993dca0e3522d65147bc577da77845",
+   "27fa5bee934ea0ec2d0bf7fc8eebe8144c08c127dab56f3bc40f7ad277f7bba6",
+   "3b58f3cd912ee13b72aeeb17c4d8fa775b962d1c073f573adfb843d7d498aebe"
+  ],
+  "blockedAnchors": [
+   [
+    28.19,
+    59.38
+   ]
+  ],
+  "sources": [
+   "https://www.prlib.ru/item/400164",
+   "https://www.prlib.ru/node/619451"
+  ],
+  "reasonRu": "Новгород присоединён к Москве в 1478 г. Переносится только целиком подтверждаемый последующим московским контуром исходный компонент, без захвата Нарвы и соседних владений."
+ },
+ {
+  "source": 7747,
+  "target": 7769,
+  "witness": 7804,
+  "from": 1510,
+  "to": 1511,
+  "names": [
+   "Pskov Republic",
+   "Grand Principality of Moscow",
+   "Grand Principality of Moscow"
+  ],
+  "hashes": [
+   "d764592d68755787968eba08d99733b0edec17c2b31b99a1f2d474df07e55f83",
+   "3fdd3e478a45ae595a9c9a43b45f2bc1c775626b4d28fe6505b1702c506c18d8",
+   "6f98e7bfa893f9392af7ffd92537bc9c03bf5d9222a8861ad58677659716a230"
+  ],
+  "sources": [
+   "https://old.bibliopskov.ru/pskov1510.htm"
+  ],
+  "reasonRu": "Псков вошёл в состав Московского государства в 1510 г. Переносится исходный компонент при подтверждении последующим контуром и отсутствии пересечения соседних владений."
+ },
+ {
+  "source": 10852,
+  "target": 10872,
+  "witness": 10921,
+  "from": 1813,
+  "to": 1813,
+  "names": [
+   "First French Empire",
+   "Russian Empire",
+   "Russian Empire"
+  ],
+  "hashes": [
+   "f3078e41eae4d587ebdf3913df8feb8274e5b4358f6ab507e37afd8a874b6361",
+   "1d3c243198836a451be1b719ea6712dda682596c8ee4c6f5d30f3aa516b20b90",
+   "a59184e7c41750bf889f1901c721c631eec2ba1d07f1244e9be09a9c6625b975"
+  ],
+  "before": 10822,
+  "beforeHash": "201750711d350d8e4b308fd1782e57a4caf20d3429b0cd5c1a1b5a2c3d4cfb2f",
+  "sources": [
+   "https://www.napoleon.org/en/history-of-the-two-empires/timelines/napoleons-russian-campaign-the-retreat/",
+   "https://openhistorybook.org/napoleonic-wars/en/vilna/"
+  ],
+  "reasonRu": "После ухода французских войск в конце 1812 г. переносится лишь компонент, целиком находящийся в российских контурах до и после войны."
+ },
+ {
+  "source": 11882,
+  "target": 11915,
+  "witness": 11955,
+  "from": 1876,
+  "to": 1876,
+  "names": [
+   "Empire of Japan",
+   "Russian Empire",
+   "Russian Empire"
+  ],
+  "hashes": [
+   "f6c37bff455995cb38d66d22088816d0241c7a6c59690131d936c42a06ba6039",
+   "86356eec0059b0bad75312c9e3522956f2a00e0bc26650c6b50f1eccedc2cfd6",
+   "78c80f0ccb81fbb7f2b4a4fa4cc35cea26ff58f603820494fc63adabd3a864f4"
+  ],
+  "box": [
+   141.5,
+   45.7,
+   145.1,
+   50.7
+  ],
+  "blockedAnchors": [
+   [
+    147.7,
+    45
+   ],
+   [
+    145.9,
+    44.1
+   ]
+  ],
+  "sources": [
+   "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+  ],
+  "reasonRu": "По договору 1875 г. права Японии на Сахалин перешли России. В 1876 г. перенос допустим только для целого компонента Южного Сахалина; Курильские острова не включаются."
+ }
+];
+export function deriveRussianAnnexationTransfers(features,existingExclusions=[],routes=russianAnnexationRoutes){
+ const exclusions=[],transfers=[],checks=[];
+ const isPolity=f=>f?.properties?.Type==='POLITY'&&!f.properties.Name.startsWith('(');
+ const active=(f,from,to)=>f.properties.FromYear<=from&&f.properties.ToYear>=to;
+ const ringArea=r=>Math.abs(r.slice(1).reduce((a,p,i)=>a+r[i][0]*p[1]-p[0]*r[i][1],0))/2;
+ const area=g=>g.reduce((a,p)=>a+ringArea(p[0])-p.slice(1).reduce((n,r)=>n+ringArea(r),0),0);
+ const box=p=>p[0].reduce(([x,y,X,Y],[a,b])=>[Math.min(x,a),Math.min(y,b),Math.max(X,a),Math.max(Y,b)],[Infinity,Infinity,-Infinity,-Infinity]);
+ const intersects=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
+ const eps=1e-8;
+ for(const r of routes){
+  const indices=[r.source,r.target,r.witness],fs=indices.map(i=>features[i]);
+  if(!fs.every((f,i)=>isPolity(f)&&f.properties.Name===r.names[i]&&sha256(JSON.stringify(f.geometry))===r.hashes[i])||
+   !active(fs[0],r.from,r.to)||!active(fs[1],r.from,r.to)||fs[2].properties.FromYear<=r.to){
+   checks.push({source:r.source,target:r.target,from:r.from,to:r.to,status:'source-mismatch'});continue;
+  }
+  const earlier=r.before===undefined?undefined:features[r.before];
+  if(r.before!==undefined&&(!isPolity(earlier)||earlier.properties.Name!==r.names[1]||earlier.properties.ToYear>=r.from||sha256(JSON.stringify(earlier.geometry))!==r.beforeHash)){
+   checks.push({source:r.source,target:r.target,from:r.from,to:r.to,status:'source-mismatch'});continue;
+  }
+  const donor=rawParts(fs[0]),receiver=rawParts(fs[1]),witness=rawParts(fs[2]);
+  const excluded=(index,part,year)=>exclusionsFor(index,year,[...existingExclusions,...exclusions]).some(e=>e[3].includes(part));
+  const neighbors=features.flatMap((f,i)=>isPolity(f)&&i!==r.source&&i!==r.target&&f.properties.FromYear<=r.to&&f.properties.ToYear>=r.from?rawParts(f).map((p,part)=>({i,f,p,part,b:box(p)})):[]);
+  const decision={group:'Россия — датированная передача',allowSourceOverlap:true,reason:'Documented succession or restitution. Only an unchanged contemporary donor component with corroboration from the subsequent recipient outline and no competing contemporary land overlap is eligible. Boundary remains approximate.',reasonRu:r.reasonRu+' Точные границы не установлены.',sources:r.sources};
+  for(let part=0;part<donor.length;part++){
+   const p=donor[part],b=box(p);
+   if(r.box&&!withinBox(p,r.box)||r.blockedAnchors?.some(a=>capitalInsideCountry(a,{type:'Polygon',coordinates:p})))continue;
+   try{
+    if(area(polygonClipping.difference(p,...witness.filter(q=>intersects(b,box(q)))))>eps)continue;
+    if(earlier&&area(polygonClipping.difference(p,...rawParts(earlier).filter(q=>intersects(b,box(q)))))>eps)continue;
+    // Do not move an already-excluded part or create an overlap with a third
+    // sovereign footprint. Compare all years in the route.
+    let safe=true,alreadyCovered=true,partiallyCovered=false;
+    for(let year=r.from;year<=r.to;year++){
+     if(excluded(r.source,part,year)){safe=false;break;}
+     const current=receiver.filter((q,i)=>!excluded(r.target,i,year)&&intersects(b,box(q)));
+     const residual=area(polygonClipping.difference(p,...current));
+     if(residual>eps)alreadyCovered=false;
+     else partiallyCovered=true;
+     if(neighbors.some(n=>active(n.f,year,year)&&!excluded(n.i,n.part,year)&&intersects(b,n.b)&&area(polygonClipping.intersection(p,n.p))>eps)){safe=false;break;}
+    }
+    // A component covered in only some years must be split explicitly, not
+    // transferred across an entire interval with a changing recipient mask.
+    if(!safe||!alreadyCovered&&partiallyCovered)continue;
+    exclusions.push([r.source,donor.length,r.from,[part],decision.reason,decision.reasonRu,decision.sources[0],r.to]);
+    if(!alreadyCovered)transfers.push({source:r.source,target:r.target,part,from:r.from,to:r.to,decision});
+    checks.push({source:r.source,target:r.target,part,from:r.from,to:r.to,status:alreadyCovered?'duplicate-excluded':'transfer'});
+   }catch(error){
+    checks.push({source:r.source,target:r.target,part,from:r.from,to:r.to,status:'geometry-unverified',reason:String(error)});
+   }
+  }
+  if(!checks.some(c=>c.source===r.source&&c.from===r.from))checks.push({source:r.source,target:r.target,from:r.from,to:r.to,status:'no-safe-component'});
+ }
+ return {exclusions,transfers,checks};
+}
+
 export function deriveConfirmedOverlapExclusions(features,policies=confirmedOverlapPolicies){
  const all=[];
  const partsCache=new Map();
@@ -2859,6 +3029,9 @@ export function normalizeHistoricalSource(source) {
    assert.equal(batch.pending.filter(p=>p.group==='Эльба'&&p.from===1797&&p.to===1798).length,2);
    batch.pending=batch.pending.filter(p=>!(p.group==='Эльба'&&p.from===1797&&p.to===1798));
    restoreSchoolMixedRegions(batch,source.features);
+   const russian=deriveRussianAnnexationTransfers(source.features,[...derivedExclusions,...batch.exclusions]);
+   batch.exclusions.push(...russian.exclusions);batch.transfers.push(...russian.transfers);
+   console.log('RUSSIA_DATED_COMPONENT_TRANSFERS '+JSON.stringify(russian.checks));
   }
   derivedExclusions.push(...batch.exclusions);
   const pendingBySource=new Map();
@@ -2950,7 +3123,7 @@ export function normalizeHistoricalSource(source) {
           if(i===0)continue;
           const t=matchingTransfers[i-(coordinates.length-matchingTransfers.length)],previous=polygonClipping.union(...coordinates.slice(0,i)),overlap=polygonClipping.intersection(previous,coordinates[i]);
           if(t.decision.allowSourceOverlap){
-            assert.ok(['Давао','Сун — объединение','Индия — британская оккупация','Индия — передача поселений','Тяньцзинь — фон','Кохинхина — региональный суверенитет'].includes(t.decision.group));assert.ok(polygonClipping.difference(coordinates[i],previous).length,`Transfer must retain part outside previous geometry ${sourceIndex}`);if(t.decision.group==='Давао')assert.ok(overlap.length);
+            assert.ok(['Давао','Сун — объединение','Индия — британская оккупация','Индия — передача поселений','Тяньцзинь — фон','Кохинхина — региональный суверенитет','Россия — датированная передача'].includes(t.decision.group));assert.ok(polygonClipping.difference(coordinates[i],previous).length,`Transfer must retain part outside previous geometry ${sourceIndex}`);if(t.decision.group==='Давао')assert.ok(overlap.length);
           }else assert.equal(overlap.length,0,`Overlapping transfer ${sourceIndex}`);
         }
         const subtractions=matchingSubtractions.map(t=>({index:t.source,part:t.part}));
