@@ -697,6 +697,8 @@ function editorialSegments(base,derived=[]){
  }
  // The 1922 Far Eastern transition is a dated attribution, not a reconstruction.
  if(base.role==='polity'&&base.sourceIndex===12579&&base.sourceName==='Provisional Priamurye Government'&&base.geometryId==='65ce69fb89fe34c065b5c579bfdd6e7b45de2efc29c485b3960cbe6633565d6e')cut(1923);
+ if(base.role==='polity'&&base.sourceIndex===12567&&base.sourceName==='Ottoman Empire'&&base.geometryId==='731779d47766cadd6ce35d9a4b449fb0445677c0641ba634e428f77867f66a79')cut(1923);
+ if(base.role==='polity'&&base.sourceIndex===12700&&base.sourceName==='Weimar Republic'&&base.geometryId==='1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549'){cut(1933);cut(1934);}
  const statusRules=modernStatusRulesFor(base);
  for(const rule of statusRules){cut(rule.from);cut(rule.to+1);}
  const titleRules=historicalTitleCorrections.filter(([name,qid])=>base.role==='polity'&&base.sourceName===name&&base.sourceWikidata===qid);
@@ -1442,6 +1444,14 @@ function editorialSegments(base,derived=[]){
     r={...r,nameRu:'Временное Приамурское правительство (переходный 1922 год)',nameStatus:'reviewed'};
     note('Vladivostok was taken by the Far Eastern Republic on 25 October 1922, and incorporation into the RSFSR followed on 15 November. The source outline is not a full-year control map.',docs,'Владивосток перешёл под власть Дальневосточной республики 25 октября 1922 года; 15 ноября последовало объединение с РСФСР. Исходный контур не означает неизменную власть на протяжении всего года.');
    }
+  }
+  if(base.role==='polity'&&base.sourceIndex===12567&&base.sourceName==='Ottoman Empire'&&base.geometryId==='731779d47766cadd6ce35d9a4b449fb0445677c0641ba634e428f77867f66a79'){
+   r={...r,name:from>=1923?'Republic of Turkey (transition year)':'Turkey (sultanate abolished in 1922)',nameRu:from>=1923?'Турция (провозглашение республики в 1923 г.)':'Турция (упразднение султаната в 1922 г.)',nameStatus:'reviewed'};
+   note('The Ottoman sultanate was abolished in November 1922; the republic was proclaimed on 29 October 1923. Preserve the source outline; do not infer the treaty borders from the regime name.', ['https://www.ktb.gov.tr/EN-103933/1922.html','https://www.tbmm.gov.tr/history'],'Османский султанат упразднён в ноябре 1922 г.; республика провозглашена 29 октября 1923 г. Исходный контур сохранён; точные договорные границы не выводятся из названия режима.');
+  }
+  if(base.role==='polity'&&base.sourceIndex===12700&&base.sourceName==='Weimar Republic'&&base.geometryId==='1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549'&&from>=1933){
+   r={...r,name:from===1933?'Germany (1933 regime transition)':'Nazi Germany',nameRu:from===1933?'Германия (переход к нацистской диктатуре в 1933 г.)':'Нацистская Германия',nameStatus:'reviewed'};
+   note('The parliamentary system collapsed in 1933 after Hitler was appointed chancellor on 30 January. The Weimar label is not appropriate for 1934–1935. This regime correction does not change the prewar source boundaries.', ['https://www.bundestag.de/en/parliament/history/parliamentarism/weimar','https://www.bundestag.de/en/parliament/history/parliamentarism/third_reich/third_reich-200358'],'После назначения Гитлера рейхсканцлером 30 января 1933 г. парламентская система была разрушена. Название Веймарская республика неприменимо к 1934–1935 гг. Уточнение режима не изменяет исходные довоенные границы.');
   }
   const modernStatus=modernStatusAt(statusRules,from,to);
   if(modernStatus){
