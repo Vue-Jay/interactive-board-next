@@ -517,7 +517,11 @@ export const russianAnnexationRoutes=[
    "https://www.prlib.ru/item/400164",
    "https://www.prlib.ru/node/619451"
   ],
-  "reasonRu": "Новгород присоединён к Москве в 1478 г. Переносится только целиком подтверждаемый последующим московским контуром исходный компонент, без захвата Нарвы и соседних владений."
+  "reasonRu": "Новгород присоединён к Москве в 1478 г. Переносится только целиком подтверждаемый последующим московским контуром исходный компонент, без захвата Нарвы и соседних владений.",
+  "requiredAnchor": [
+   31.275,
+   58.521
+  ]
  },
  {
   "source": 7747,
@@ -536,9 +540,14 @@ export const russianAnnexationRoutes=[
    "6f98e7bfa893f9392af7ffd92537bc9c03bf5d9222a8861ad58677659716a230"
   ],
   "sources": [
+   "https://www.prlib.ru/history/619666",
    "https://old.bibliopskov.ru/pskov1510.htm"
   ],
-  "reasonRu": "Псков вошёл в состав Московского государства в 1510 г. Переносится исходный компонент при подтверждении последующим контуром и отсутствии пересечения соседних владений."
+  "reasonRu": "Псков вошёл в состав Московского государства в 1510 г. Переносится исходный компонент при подтверждении последующим контуром и отсутствии пересечения соседних владений.",
+  "requiredAnchor": [
+   28.3318,
+   57.8194
+  ]
  },
  {
   "source": 10852,
@@ -562,7 +571,11 @@ export const russianAnnexationRoutes=[
    "https://www.napoleon.org/en/history-of-the-two-empires/timelines/napoleons-russian-campaign-the-retreat/",
    "https://openhistorybook.org/napoleonic-wars/en/vilna/"
   ],
-  "reasonRu": "После ухода французских войск в конце 1812 г. переносится лишь компонент, целиком находящийся в российских контурах до и после войны."
+  "reasonRu": "После ухода французских войск в конце 1812 г. переносится лишь компонент, целиком находящийся в российских контурах до и после войны.",
+  "requiredAnchor": [
+   32.045,
+   54.782
+  ]
  },
  {
   "source": 11882,
@@ -599,7 +612,73 @@ export const russianAnnexationRoutes=[
   "sources": [
    "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
   ],
-  "reasonRu": "По договору 1875 г. права Японии на Сахалин перешли России. В 1876 г. перенос допустим только для целого компонента Южного Сахалина; Курильские острова не включаются."
+  "reasonRu": "По договору 1875 г. права Японии на Сахалин перешли России. В 1876 г. перенос допустим только для целого компонента Южного Сахалина; Курильские острова не включаются.",
+  "requiredAnchor": [
+   142.738,
+   46.959
+  ]
+ },
+ {
+  "source": 7517,
+  "target": 7533,
+  "witness": 7571,
+  "from": 1485,
+  "to": 1486,
+  "names": [
+   "Tver",
+   "Grand Principality of Moscow",
+   "Grand Principality of Moscow"
+  ],
+  "hashes": [
+   "97624e1e4cdccecc45936de7a63c5251a1f7beaf509dc1f990e64c24c5bac6d9",
+   "3b58f3cd912ee13b72aeeb17c4d8fa775b962d1c073f573adfb843d7d498aebe",
+   "f9fe022cee5e8b69f9f5c554b64ae5d5e5c453a6c276c0c147a355c7c0ba4d4f"
+  ],
+  "requiredAnchor": [
+   35.9176,
+   56.8587
+  ],
+  "sources": [
+   "https://www.prlib.ru/news/659248",
+   "https://www.prlib.ru/section/2022620"
+  ],
+  "reasonRu": "Тверь присоединена Иваном III в 1485 г.; первый полный год — 1486. Допустимо исключить дублирующий компонент либо передать его, только если он содержит Тверь и полностью подтверждён следующим московским контуром."
+ },
+ {
+  "source": 7776,
+  "target": 7804,
+  "witness": 7817,
+  "from": 1515,
+  "to": 1515,
+  "names": [
+   "House of Jagiellon",
+   "Grand Principality of Moscow",
+   "Grand Principality of Moscow"
+  ],
+  "hashes": [
+   "e8a90b559d5b0971eb8ab7fe6a729edaf94e0db18f8ca1a5a07ff39a0ae005ac",
+   "6f98e7bfa893f9392af7ffd92537bc9c03bf5d9222a8861ad58677659716a230",
+   "be33a2281f33ffe357d9f269d1cf0d67aed4190fbacad2fa732b69786e0da4ba"
+  ],
+  "requiredAnchor": [
+   32.045,
+   54.782
+  ],
+  "blockedAnchors": [
+   [
+    25.2797,
+    54.6872
+   ],
+   [
+    27.5615,
+    53.9045
+   ]
+  ],
+  "sources": [
+   "https://www.prlib.ru/news/1273223",
+   "https://www.prlib.ru/history/619666"
+  ],
+  "reasonRu": "Василий III овладел Смоленском в 1514 г. В 1515 г. рассматривается перенос только исходного компонента, содержащего Смоленск, не содержащего Вильну и Минск и полностью подтверждённого последующим московским контуром."
  }
 ];
 export function deriveRussianAnnexationTransfers(features,existingExclusions=[],routes=russianAnnexationRoutes){
@@ -627,7 +706,8 @@ export function deriveRussianAnnexationTransfers(features,existingExclusions=[],
   const decision={group:'Россия — датированная передача',allowSourceOverlap:true,reason:'Documented succession or restitution. Only an unchanged contemporary donor component with corroboration from the subsequent recipient outline and no competing contemporary land overlap is eligible. Boundary remains approximate.',reasonRu:r.reasonRu+' Точные границы не установлены.',sources:r.sources};
   for(let part=0;part<donor.length;part++){
    const p=donor[part],b=box(p);
-   if(r.box&&!withinBox(p,r.box)||r.blockedAnchors?.some(a=>capitalInsideCountry(a,{type:'Polygon',coordinates:p})))continue;
+   const polygon={type:'Polygon',coordinates:p};
+   if(r.requiredAnchor&&!capitalInsideCountry(r.requiredAnchor,polygon)||r.box&&!withinBox(p,r.box)||r.blockedAnchors?.some(a=>capitalInsideCountry(a,polygon)))continue;
    try{
     if(area(polygonClipping.difference(p,...witness.filter(q=>intersects(b,box(q)))))>eps)continue;
     if(earlier&&area(polygonClipping.difference(p,...rawParts(earlier).filter(q=>intersects(b,box(q)))))>eps)continue;
