@@ -232,6 +232,203 @@
         "atlasPolygonCount": 1
       },
       "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "moscow",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "petersburg",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "novgorod",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "pskov",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "tver",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "ryazan",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "vladimir",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "astrakhan",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1918,
+      "to": 1919,
+      "evidence": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0,
+        "artifactId": 15617880862,
+        "observed": [],
+        "reviewGroup": "civil-war-central-coverage"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "vladivostok",
+      "from": 1923,
+      "to": 1923,
+      "evidence": {
+        "owners": [
+          "Provisional Priamurye Government"
+        ],
+        "revisionId": "3a2037ca12641ec95c98d1cfef597f366cca26949ef00a32e9fcb2df05328f03",
+        "artifactId": 15617880862,
+        "observed": [
+          "Provisional Priamurye Government"
+        ],
+        "reviewGroup": "far-east-1922-transition"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "khabarovsk",
+      "from": 1923,
+      "to": 1923,
+      "evidence": {
+        "owners": [
+          "Provisional Priamurye Government"
+        ],
+        "revisionId": "3a2037ca12641ec95c98d1cfef597f366cca26949ef00a32e9fcb2df05328f03",
+        "artifactId": 15617880862,
+        "observed": [
+          "Provisional Priamurye Government"
+        ],
+        "reviewGroup": "far-east-1922-transition"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "ussuriysk",
+      "from": 1923,
+      "to": 1923,
+      "evidence": {
+        "owners": [
+          "Provisional Priamurye Government"
+        ],
+        "revisionId": "3a2037ca12641ec95c98d1cfef597f366cca26949ef00a32e9fcb2df05328f03",
+        "artifactId": 15617880862,
+        "observed": [
+          "Provisional Priamurye Government"
+        ],
+        "reviewGroup": "far-east-1922-transition"
+      },
+      "status": "open-candidate"
+    },
+    {
+      "kind": "expected-owner-missing",
+      "key": "tver",
+      "from": 1942,
+      "to": 1942,
+      "evidence": {
+        "owners": [
+          "Nazi Germany"
+        ],
+        "artifactId": 15617880862,
+        "observed": [
+          "Nazi Germany"
+        ],
+        "reviewGroup": "kalinin-liberation-1941"
+      },
+      "status": "open-candidate"
     }
   ]
 }

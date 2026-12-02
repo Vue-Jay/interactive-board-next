@@ -3561,7 +3561,551 @@
         ]
       },
       "workflowRun": 46897529284
+    },
+    {
+      "id": "7d3bf38588ba9d7d3fee",
+      "from": 1702,
+      "to": 1717,
+      "disposition": "dynastic-union-and-role-review",
+      "observed": [
+        "Brandenburg-Prussia",
+        "Kingdom of Prussia"
+      ],
+      "sources": [
+        "https://www.dhm.de/museum/geschichte-und-architektur/zoom-in-das-koenigliche-zeughaus/das-hauptportal-an-der-suedseite/",
+        "https://www.treeofeurope.eu/en/story/from-brandenburg-to-prussia/chapter/7"
+      ],
+      "note": "1701 crown in Prussia while Hohenzollern elector in Brandenburg. Shared political union or overlapping territorial identity requires role analysis; not two independently established sovereign fills at Königsberg.",
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "fc5e858b109c5b776e20",
+      "from": 1815,
+      "to": 1815,
+      "disposition": "mixed-archive-chronology-and-colonial-extent-review",
+      "observed": {
+        "iou": 0.80738,
+        "archiveOnlyKm2": 3341529.23,
+        "atlasOnlyKm2": 653309.79,
+        "largestArchiveOnlyComponents": [
+          {
+            "region": "North America",
+            "areaKm2": 1402341.45
+          },
+          {
+            "region": "Amur/Ussuri and Far East",
+            "areaKm2": 891848.83
+          },
+          {
+            "region": "Central Asian steppes",
+            "areaKm2": 691085.54
+          }
+        ]
+      },
+      "sources": [
+        "https://www.loc.gov/resource/gdc.2018694143/",
+        "https://dp.la/item/5df9bc569f4e0940426fdeab083b5aef",
+        "https://www.nps.gov/subjects/nhlalaska/russian-alaska.htm",
+        "https://history.state.gov/historicaldocuments/frus1867p1/d336",
+        "https://history.state.gov/milestones/1866-1898/alaska-purchase"
+      ],
+      "note": "Large archive-only Far Eastern component overlaps areas affected by 1858/1860 treaty acquisition; replacing the entire 1815 shape with archive is unsupported. In Alaska distinguish imperial claims, company settlements and indigenous effective control. Component areas are diagnostic, not proven erroneous area. Steppes need separate historical review.",
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "88bd0af7db621496b16c",
+      "from": 1920,
+      "to": 1921,
+      "disposition": "confirmed-anachronistic-source-name-candidate",
+      "observed": "Republics of the Soviet Union",
+      "sources": [
+        "https://www.prlib.ru/history/619373",
+        "https://www.prlib.ru/node/619858"
+      ],
+      "note": "USSR formally created 30 December 1922. Soviet republics existed earlier, but the source label for 1920–1921 needs correction or explicit retrospective aggregate interpretation; no whole union polygon certified.",
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "5cba7007172b3d1b568b",
+      "from": 1922,
+      "to": 1923,
+      "disposition": "linked-post-transition-name-and-extent-candidate",
+      "observed": "Provisional Priamurye Government",
+      "sources": [
+        "https://rgiadv.ru/news/2020-11-17-podgotovlena-ocherednaya.htm",
+        "https://docs.historyrussia.org/nodes/343231"
+      ],
+      "note": "The 1922 transition year requires dating convention; 1923 is anachronistic. Link to three Far East point findings, do not count as separate historical root cause.",
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "c5e1e7e140647fde2ab0",
+      "from": 2010,
+      "to": 2010,
+      "disposition": "shared-coastline-diagnostic-signature",
+      "observed": {
+        "iou": 0.80384,
+        "archiveOnlyKm2": 14668.1,
+        "atlasOnlyKm2": 69265.63,
+        "atlasGeometryId": "592922e57908ac141cb25d8d44d9219d42498765813ff7d6c1a8f476a1639752"
+      },
+      "sources": [
+        "https://www.env.go.jp/en/wpaper/1994/eae230000000035.html",
+        "https://www.biodic.go.jp/english/kiso/33/33_kaiga_e.html",
+        "https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-coastline/"
+      ],
+      "note": "Same rounded metrics and component summaries for three dates, same atlas geometry. Major differences near Japanese main-island coastlines; shoreline surveys document artificial changes, so use date-appropriate comparison and independently distinguish island claims from shoreline generalization. No equality of exact archive shapes or ownership proved.",
+      "reviewGroup": "japan-1994-2010-shared-signature",
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "ca6504be8dd98a5bd578",
+      "from": 2000,
+      "to": 2000,
+      "disposition": "shared-coastline-diagnostic-signature",
+      "observed": {
+        "iou": 0.80384,
+        "archiveOnlyKm2": 14668.1,
+        "atlasOnlyKm2": 69265.63,
+        "atlasGeometryId": "592922e57908ac141cb25d8d44d9219d42498765813ff7d6c1a8f476a1639752"
+      },
+      "sources": [
+        "https://www.env.go.jp/en/wpaper/1994/eae230000000035.html",
+        "https://www.biodic.go.jp/english/kiso/33/33_kaiga_e.html",
+        "https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-coastline/"
+      ],
+      "note": "Same rounded metrics and component summaries for three dates, same atlas geometry. Major differences near Japanese main-island coastlines; shoreline surveys document artificial changes, so use date-appropriate comparison and independently distinguish island claims from shoreline generalization. No equality of exact archive shapes or ownership proved.",
+      "reviewGroup": "japan-1994-2010-shared-signature",
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "519e098c4184c00c54e3",
+      "from": 1994,
+      "to": 1994,
+      "disposition": "shared-coastline-diagnostic-signature",
+      "observed": {
+        "iou": 0.80384,
+        "archiveOnlyKm2": 14668.1,
+        "atlasOnlyKm2": 69265.63,
+        "atlasGeometryId": "592922e57908ac141cb25d8d44d9219d42498765813ff7d6c1a8f476a1639752"
+      },
+      "sources": [
+        "https://www.env.go.jp/en/wpaper/1994/eae230000000035.html",
+        "https://www.biodic.go.jp/english/kiso/33/33_kaiga_e.html",
+        "https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-coastline/"
+      ],
+      "note": "Same rounded metrics and component summaries for three dates, same atlas geometry. Major differences near Japanese main-island coastlines; shoreline surveys document artificial changes, so use date-appropriate comparison and independently distinguish island claims from shoreline generalization. No equality of exact archive shapes or ownership proved.",
+      "reviewGroup": "japan-1994-2010-shared-signature",
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "3d5a0058a3b106bf2e27",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "confirmed-capital-point-coverage-contradiction",
+      "note": "No regional revision of any role covers the capital point in either year. The capital transfer in March 1918 is independently documented. Verify source geometry and political layers; no whole frontier inferred.",
+      "sources": [
+        "https://www.prlib.ru/history/619089",
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "e47ac8c00ae2fcab9336",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "observed-all-role-coverage-gap",
+      "note": "Both years lack any regional record at the Petrograd point; the capital transfer and Soviet state are documented. Exact annual local authority and war-time date convention need review.",
+      "sources": [
+        "https://www.prlib.ru/history/619089",
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "34577e706a481d398b75",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "observed-all-role-coverage-gap",
+      "note": "Both years lack any regional record at this city point. General RSFSR chronology is context only; independently verify local wartime authority before adding an exclusive territorial expectation.",
+      "sources": [
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "7a144ae9c76f046c6d87",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "observed-all-role-coverage-gap",
+      "note": "Both years lack any regional record at this city point. General RSFSR chronology is context only; independently verify local wartime authority before adding an exclusive territorial expectation.",
+      "sources": [
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "8b9daa7411055c85d93f",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "observed-all-role-coverage-gap",
+      "note": "Both years lack any regional record at this city point. General RSFSR chronology is context only; independently verify local wartime authority before adding an exclusive territorial expectation.",
+      "sources": [
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "4b8b12a1ff35a4d3de60",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "observed-all-role-coverage-gap",
+      "note": "Both years lack any regional record at this city point. General RSFSR chronology is context only; independently verify local wartime authority before adding an exclusive territorial expectation.",
+      "sources": [
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "146e6574a2819abad39e",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "observed-all-role-coverage-gap",
+      "note": "Both years lack any regional record at this city point. General RSFSR chronology is context only; independently verify local wartime authority before adding an exclusive territorial expectation.",
+      "sources": [
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "ea65e1316b50e7b89cf8",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "observed-all-role-coverage-gap",
+      "note": "Both years lack any regional record at this city point. General RSFSR chronology is context only; independently verify local wartime authority before adding an exclusive territorial expectation.",
+      "sources": [
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "560b78c62af57c8f02f7",
+      "from": 1918,
+      "to": 1919,
+      "disposition": "observed-all-role-coverage-gap",
+      "note": "Both years lack any regional record at this city point. General RSFSR chronology is context only; independently verify local wartime authority before adding an exclusive territorial expectation.",
+      "sources": [
+        "https://www.prlib.ru/history/619373"
+      ],
+      "reviewGroup": "civil-war-central-coverage",
+      "observed": {
+        "owners": [],
+        "matchingRegionalRevisionsAnyRole": 0
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "85c5fb20614fab346823",
+      "from": 1923,
+      "to": 1923,
+      "disposition": "post-transition-chronology-candidate",
+      "note": "Vladivostok taken in October 1922, DVP admitted to RSFSR in November, USSR founded December. 1923 provisional government attribution needs correction; city anchor only. Do not extrapolate to all Far East or northern Sakhalin.",
+      "sources": [
+        "https://rgiadv.ru/news/2020-11-17-podgotovlena-ocherednaya.htm",
+        "https://docs.historyrussia.org/nodes/343231",
+        "https://www.prlib.ru/node/619858"
+      ],
+      "reviewGroup": "far-east-1922-transition",
+      "observed": {
+        "owners": [
+          "Provisional Priamurye Government"
+        ],
+        "revisionId": "3a2037ca12641ec95c98d1cfef597f366cca26949ef00a32e9fcb2df05328f03"
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "eddf2f8bc870ccc13962",
+      "from": 1923,
+      "to": 1923,
+      "disposition": "post-transition-chronology-candidate",
+      "note": "Vladivostok taken in October 1922, DVP admitted to RSFSR in November, USSR founded December. 1923 provisional government attribution needs correction; city anchor only. Do not extrapolate to all Far East or northern Sakhalin.",
+      "sources": [
+        "https://rgiadv.ru/news/2020-11-17-podgotovlena-ocherednaya.htm",
+        "https://docs.historyrussia.org/nodes/343231",
+        "https://www.prlib.ru/node/619858"
+      ],
+      "reviewGroup": "far-east-1922-transition",
+      "observed": {
+        "owners": [
+          "Provisional Priamurye Government"
+        ],
+        "revisionId": "3a2037ca12641ec95c98d1cfef597f366cca26949ef00a32e9fcb2df05328f03"
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "4d6da7b8e5b3341511ea",
+      "from": 1923,
+      "to": 1923,
+      "disposition": "post-transition-chronology-candidate",
+      "note": "Vladivostok taken in October 1922, DVP admitted to RSFSR in November, USSR founded December. 1923 provisional government attribution needs correction; city anchor only. Do not extrapolate to all Far East or northern Sakhalin.",
+      "sources": [
+        "https://rgiadv.ru/news/2020-11-17-podgotovlena-ocherednaya.htm",
+        "https://docs.historyrussia.org/nodes/343231",
+        "https://www.prlib.ru/node/619858"
+      ],
+      "reviewGroup": "far-east-1922-transition",
+      "observed": {
+        "owners": [
+          "Provisional Priamurye Government"
+        ],
+        "revisionId": "3a2037ca12641ec95c98d1cfef597f366cca26949ef00a32e9fcb2df05328f03"
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "9490755126f8e02cdf60",
+      "from": 1942,
+      "to": 1942,
+      "disposition": "confirmed-post-occupation-chronology-candidate",
+      "note": "Kalinin was liberated 16 December 1941. Nazi Germany as sole political owner in 1942 contradicts both sovereign attribution and post-liberation control at the city point; inspect actual geometry and separate control layer.",
+      "sources": [
+        "https://www.prlib.ru/item/1865523",
+        "https://mbstver.ru/osvobozhdenie-kalinina/"
+      ],
+      "reviewGroup": "kalinin-liberation-1941",
+      "observed": {
+        "owners": [
+          "Nazi Germany"
+        ]
+      },
+      "workflowRun": 46897529284,
+      "artifactId": 15617880862
+    },
+    {
+      "id": "8aa1652865ef62ba3ce1",
+      "from": 1090,
+      "to": 1121,
+      "disposition": "linked-municipal-authority-review",
+      "note": "Local elders governed after the extinction of Jaffarid line in the 1080s; Georgian king took city in 1122. Generic Seljuk coverage cannot by itself establish direct local administration throughout 1090–1121. Distinguish regional supremacy and city administration.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+        "https://georgianencyclopedia.ge/en/form_eng/835"
+      ],
+      "reviewGroup": "tbilisi-municipal-authority",
+      "linkedFinding": "38a412d3eed0bc9b71c6",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 1090,
+          "to": 1121,
+          "pattern": "tbilisi|tiflis|municip|elders|commune",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Municipal self-government after Jaffarid dynasty; retained prior broader emirate expectation as provenance, linked diagnostics not independent errors."
+        },
+        "observed": [
+          "Great Seljuk Empire"
+        ]
+      },
+      "workflowRun": 46904848033
+    },
+    {
+      "id": "705cd875081d01228076",
+      "from": 402,
+      "to": 406,
+      "disposition": "linked-raid-and-vassal-role-review",
+      "note": "Same Huns/Armenia overlap at additional archaeological anchor. Arsacid monarchy lasted in the Sasanian portion until 428; documented Hunnic incursions do not establish direct sovereignty at these coordinates in 402–406.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/armeno-iranian-relations-in-the-pre-islamic-period/",
+        "https://www.iranicaonline.org/articles/deportations/deportations-ii-in-the-parthian-and-sasanian-periods/"
+      ],
+      "reviewGroup": "huns-armenia-402",
+      "linkedFinding": "12bb8d0ef1e3ec35337e",
+      "observed": {
+        "from": 402,
+        "to": 406,
+        "owners": [
+          "Huns",
+          "Kingdom of Armenia"
+        ]
+      },
+      "workflowRun": 46904848033
+    },
+    {
+      "id": "850fd25315a6a495e991",
+      "from": 402,
+      "to": 406,
+      "disposition": "linked-raid-and-vassal-role-review",
+      "note": "Same Huns/Armenia overlap at additional archaeological anchor. Arsacid monarchy lasted in the Sasanian portion until 428; documented Hunnic incursions do not establish direct sovereignty at these coordinates in 402–406.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/armeno-iranian-relations-in-the-pre-islamic-period/",
+        "https://www.iranicaonline.org/articles/deportations/deportations-ii-in-the-parthian-and-sasanian-periods/"
+      ],
+      "reviewGroup": "huns-armenia-402",
+      "linkedFinding": "12bb8d0ef1e3ec35337e",
+      "observed": {
+        "from": 402,
+        "to": 406,
+        "owners": [
+          "Huns",
+          "Kingdom of Armenia"
+        ]
+      },
+      "workflowRun": 46904848033
+    },
+    {
+      "id": "bc3cf1c34d0f5f608f6a",
+      "from": -400,
+      "to": -300,
+      "disposition": "confirmed-settlement-point-coverage-candidate",
+      "note": "UNESCO dates founding of Tauric Chersonese to fifth century BCE. No polity at the archaeological point for 400–300 BCE; source coverage and city-state representation need examination, not inferred modern or precise ancient borders.",
+      "sources": [
+        "https://whc.unesco.org/en/list/1411/"
+      ],
+      "reviewGroup": "chersonese-antiquity-coverage",
+      "observed": {
+        "rule": {
+          "anchor": "chersonese-site",
+          "from": -400,
+          "to": -300,
+          "pattern": "cherson|taur|greek|hellen",
+          "source": "https://whc.unesco.org/en/list/1411/",
+          "note": "Greek settlement attested from fifth century BCE; generic archaeological identity permitted. Lack of independent state fill is a representation candidate, not proven sovereignty."
+        },
+        "observed": []
+      },
+      "workflowRun": 46904848033
+    },
+    {
+      "id": "da8b72abef7d6ede2478",
+      "from": -650,
+      "to": -616,
+      "disposition": "linked-anachronistic-source-identity-candidate",
+      "note": "Assyrian withdrawal from Egypt dated 664 BCE; the Assyrian Egypt fill on these Caucasian points in 650–616 BCE repeats source identity and chronology issue. No exact alternative boundary established.",
+      "sources": [
+        "https://www.metmuseum.org/essays/egypt-in-the-late-period-ca-712-332-b-c",
+        "https://www.iranicaonline.org/articles/urartu/"
+      ],
+      "reviewGroup": "assyrian-egypt-caucasus",
+      "linkedFinding": "3e7e68599a9fd7ae7276",
+      "observed": {
+        "from": -650,
+        "to": -616,
+        "owners": [
+          "Assyrian Egypt",
+          "Neo-Assyrian Empire"
+        ]
+      },
+      "workflowRun": 46904848033
+    },
+    {
+      "id": "e90a2d40e74526b07f0d",
+      "from": -650,
+      "to": -616,
+      "disposition": "linked-anachronistic-source-identity-candidate",
+      "note": "Assyrian withdrawal from Egypt dated 664 BCE; the Assyrian Egypt fill on these Caucasian points in 650–616 BCE repeats source identity and chronology issue. No exact alternative boundary established.",
+      "sources": [
+        "https://www.metmuseum.org/essays/egypt-in-the-late-period-ca-712-332-b-c",
+        "https://www.iranicaonline.org/articles/urartu/"
+      ],
+      "reviewGroup": "assyrian-egypt-caucasus",
+      "linkedFinding": "3e7e68599a9fd7ae7276",
+      "observed": {
+        "from": -650,
+        "to": -616,
+        "owners": [
+          "Assyrian Egypt",
+          "Neo-Assyrian Empire"
+        ]
+      },
+      "workflowRun": 46904848033
+    },
+    {
+      "id": "b7844ac1a7f01aad57e0",
+      "from": -700,
+      "to": -680,
+      "disposition": "urartian-center-attribution-candidate",
+      "note": "Iranica identifies Argishtikhinili as a northern Urartian center founded by Argishti I and continued Urartian consolidation in seventh century BCE. Assyrian fill at the approximate point 700–680 BCE requires site and source review; military conflict is not proof of annexation.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/urartu/",
+        "https://www.iranicaonline.org/articles/armavir-one-of-the-capitals-of-ancient-armenia/"
+      ],
+      "reviewGroup": "urartu-ararat",
+      "observed": {
+        "rule": {
+          "anchor": "argishtikhinili",
+          "from": -750,
+          "to": -680,
+          "pattern": "urartu|urar|biain",
+          "source": "https://www.iranicaonline.org/articles/urartu/",
+          "note": "Approximate archaeological locality in Ararat plain; diagnostic hypothesis only, not a surveyed city site."
+        },
+        "observed": [
+          "Neo-Assyrian Empire"
+        ]
+      },
+      "workflowRun": 46904848033
     }
   ],
-  "latestTestedCommit": "7e4bfd12af46d877e495eb919247f581bbd2b1f7"
+  "latestTestedCommit": "5b2697ee4f8abf6c5c41916f6e56a975ab124f85"
 }

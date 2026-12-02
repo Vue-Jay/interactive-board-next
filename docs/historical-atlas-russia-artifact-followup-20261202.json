@@ -470,5 +470,13 @@
       "source": "https://www.prlib.ru/item/1865523",
       "note": "City liberated in December 1941; post-liberation point check."
     }
-  ]
+  ],
+  "integration": {
+    "status": "imported-into-seed-evidence-and-scope",
+    "acceptedBrowserRun": 46904848033,
+    "expectedNewUniqueCandidates": 13,
+    "expectedCombinedCount": 8737,
+    "assessmentCount": 186,
+    "notes": "Combined count pending regeneration. All statuses remain open."
+  }
 }

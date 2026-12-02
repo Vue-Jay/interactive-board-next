@@ -69,7 +69,8 @@ for r in findings.values():
     elif kind == 'multiple-political-owners':
         key = sorted(obs['owners'])
     elif kind == 'expected-owner-missing':
-        key = [r['key'], obs.get('rule',{}).get('pattern'), obs.get('observed')]
+        evidence = obs.get('earlierObservation', obs)
+        key = [r['key'], evidence.get('rule',{}).get('pattern'), evidence.get('observed', evidence.get('owners'))]
     else:
         key = [r['id']]
     signature = canonical([kind,key])
