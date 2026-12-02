@@ -686,6 +686,7 @@ function editorialSegments(base,derived=[]){
  // Regional review: preserve source identity and isolate historical transitions.
  if(base.role==='polity'){
   if(base.sourceIndex===7499&&base.sourceName==='Novgorod Republic'){cut(1478);cut(1479);}
+  if(base.sourceIndex===7517&&base.sourceName==='Tver'){cut(1485);cut(1486);}
   if(base.sourceIndex===7747&&base.sourceName==='Pskov Republic'){cut(1510);cut(1511);}
   if(base.sourceIndex===8198&&base.sourceName==='Livonian Conference'){cut(1561);cut(1562);}
   if(base.sourceIndex===13560&&base.sourceName==='Chechen Republic'){cut(2003);}
@@ -1405,6 +1406,14 @@ function editorialSegments(base,derived=[]){
      'Distinguish separatist claims, actual control during war, and the legal status within the Russian Federation. The 2003 constitution defines the republic within the federation; this source polygon is not a dated control map.',
      'Необходимо различать заявления о независимости, фактический контроль во время войны и правовой статус в составе РФ. Конституция 2003 г. определяет статус республики в составе федерации. Исходный контур не является датированной картой контроля.',
      ['https://www.servat.unibe.ch/icl/cc00000_.html','https://www.everycrsreport.com/reports/RL31620.html','https://1997-2001.state.gov/background_notes/russia_0005_bgn.html'],true);
+   }
+   if(base.sourceIndex===7517&&base.sourceName==='Tver'){
+    if(from>=1485){
+     regionalLabel(from===1485?'Тверская земля (присоединение к Москве в 1485 г.)':'Тверская земля в составе Московского государства (архивный контур)',
+      'The Tver elite and townspeople capitulated in September 1485. The old separate footprint is not an independent polity in 1486; the surrounding Moscow polygon already covers Tver.',
+      'Тверская знать и горожане капитулировали в сентябре 1485 г. В 1486 г. отдельный старый контур не означает независимое княжество; исходный московский контур уже покрывает Тверь.',
+      ['https://old.bigenc.ru/domestic_history/text/2218634','https://old.bigenc.ru/text/3042245'],true);
+    }
    }
    if(base.sourceIndex===7499&&base.sourceName==='Novgorod Republic'&&from>=1478){
     regionalLabel(from===1478?'Новгородская земля (присоединение к Москве в 1478 г.)':'Новгородская земля в составе Московского государства (архивный контур)',
