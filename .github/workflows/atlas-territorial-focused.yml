@@ -18,6 +18,8 @@ on:
       - 'scripts/audit-russia-visible-labels.mjs'
       - 'scripts/build-russia-discovery-index.py'
       - 'scripts/group-russia-discovery-work.py'
+      - 'scripts/check-russia-name-review.py'
+      - 'docs/historical-atlas-russia-name-review-20261202.json'
       - 'docs/historical-atlas-russia-discovery-seed.json'
       - 'docs/historical-atlas-russia-owner-evidence-20261130.json'
       - 'docs/historical-atlas-russia-scope.json'
@@ -93,6 +95,8 @@ jobs:
         run: python scripts/audit-russia-archive-differences.py /tmp/lektrus-candidate /tmp/lektrus-atlas-data
       - name: Group complete regional research queue
         run: python scripts/group-russia-discovery-work.py /tmp/lektrus-candidate /tmp/lektrus-candidate/russia-research-groups.json
+      - name: Verify source-backed regional label observations
+        run: python scripts/check-russia-name-review.py /tmp/lektrus-candidate
       - name: Regional annual browser discovery in Chromium
         env:
           LEKTRUS_ANNUAL_TIMELINE_DIR: /tmp/lektrus-candidate

@@ -1,0 +1,1025 @@
+{
+  "schemaVersion": 1,
+  "mode": "discovery-only",
+  "workflowRun": 46920572097,
+  "artifactId": 15630449969,
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "sources": [
+    "https://www.un.org/ru/about-us/member-states",
+    "https://www.un.org/ru/about-us/growth-in-un-membership",
+    "https://www.un.org/about-us/member-states"
+  ],
+  "counts": {
+    "groups": 42,
+    "findings": 111,
+    "missingRussianLabel": 60,
+    "existingCompatibleLabel": 51,
+    "partialIntervals": 15,
+    "closed": 0
+  },
+  "notice": "Name-only assessment based on actual regional metadata-classification spans and UN Russian short country names. Not a verification of dates of formation, borders, territorial control, government or cards. Some original revisions extend before reviewed interval; do not extend these assessments backwards. Do not equate state-name translation with recognition of disputed boundaries. All findings remain open.",
+  "groups": [
+    {
+      "sourceName": "United States of America",
+      "schoolLabelRu": "Соединённые Штаты Америки",
+      "observedLabelRu": "Соединённые Штаты Америки",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "3684da5133b72c1cd984",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "023b4a5a6848f75a98d3",
+          "from": 2006,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "68e391fa7fbf0571c9de",
+          "from": 1996,
+          "to": 2005,
+          "partialRevision": false
+        },
+        {
+          "id": "4b305f7ba1e309174b0c",
+          "from": 1995,
+          "to": 1995,
+          "partialRevision": false
+        },
+        {
+          "id": "096bd7911da85be82ee7",
+          "from": 1994,
+          "to": 1994,
+          "partialRevision": false
+        },
+        {
+          "id": "8e017d3f8d646c4f090d",
+          "from": 1992,
+          "to": 1993,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Sweden",
+      "schoolLabelRu": "Швеция",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "432737ab0e6adb17a487",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "6090f5b4d933ad3b19a3",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Georgia",
+      "schoolLabelRu": "Грузия",
+      "observedLabelRu": "Грузия",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "8c37efeb0c68180dd3c9",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "c419608ebbf964346f59",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of India",
+      "schoolLabelRu": "Индия",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "acce80aaf3bcf70919f0",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "28fb1a7a294db537a234",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Islamic Republic of Pakistan",
+      "schoolLabelRu": "Пакистан",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "f62054f9b320ccc8c3a0",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "7bd5d13faab2d4f5f840",
+          "from": 2006,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "5f6fe3ef1d3925927bf4",
+          "from": 1996,
+          "to": 2005,
+          "partialRevision": false
+        },
+        {
+          "id": "bde1628166081f5ec235",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Finland",
+      "schoolLabelRu": "Финляндия",
+      "observedLabelRu": "Финляндия",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "9e1921ed8f52caeeeff9",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "2e36e3c0f6017f03a3cc",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Norway",
+      "schoolLabelRu": "Норвегия",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "1bc6006a2e0014d94eb7",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "fa3a18cfb72e167d7d3b",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "People's Republic of China",
+      "schoolLabelRu": "Китай",
+      "observedLabelRu": "Китайская Народная Республика",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "4450d9e17fe71462e554",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "057c12b32908cdeaafbc",
+          "from": 2000,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "c36565b2eb152f565506",
+          "from": 1992,
+          "to": 1999,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Islamic Republic of Iran",
+      "schoolLabelRu": "Иран",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "30aab6d0ae846befc451",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "8ad5df36614958e16437",
+          "from": 1996,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "64df684f62e273022bff",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Russian Federation",
+      "schoolLabelRu": "Российская Федерация",
+      "observedLabelRu": "Российская Федерация",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "17a6f94af60a92aeede4",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "6a81c8c65239b4bc6a23",
+          "from": 2014,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "331b3adcae5b1dec44fe",
+          "from": 2006,
+          "to": 2013,
+          "partialRevision": false
+        },
+        {
+          "id": "375a4300eb4a2011fff9",
+          "from": 2000,
+          "to": 2005,
+          "partialRevision": false
+        },
+        {
+          "id": "7ac6bb7b1cb14c384767",
+          "from": 1996,
+          "to": 1999,
+          "partialRevision": false
+        },
+        {
+          "id": "a3e472b0be3c6c3962f6",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Hungary",
+      "schoolLabelRu": "Венгрия",
+      "observedLabelRu": "Венгрия",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "47a495077b5d5acccb9b",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "6ea3abb58b5a1f1e757d",
+          "from": 1996,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "4a60f16b05c23f540f83",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Canada",
+      "schoolLabelRu": "Канада",
+      "observedLabelRu": "Канада",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "012a3ac29041bb1656e2",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "7237b504d3b089a9f755",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Uzbekistan",
+      "schoolLabelRu": "Узбекистан",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "5dc25ccedbe1e9dc9c7a",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "40d44a09f0bf93bf222c",
+          "from": 2006,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "c036ef23137f5b31e7c4",
+          "from": 2000,
+          "to": 2005,
+          "partialRevision": false
+        },
+        {
+          "id": "2504e72606b8d44c9021",
+          "from": 1996,
+          "to": 1999,
+          "partialRevision": false
+        },
+        {
+          "id": "da098616722aab8b2cdc",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Latvia",
+      "schoolLabelRu": "Латвия",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "d79dc230354ffa675b7c",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "e3049d360786bd96920b",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Poland",
+      "schoolLabelRu": "Польша",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "adb8bb71f371b4aadb53",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "c3ba78e2543fe64c35cd",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Second Republic of Austria",
+      "schoolLabelRu": "Австрия",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "25143df0408e4ac630de",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "1995fbf4a453f841dbe5",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Tajikistan",
+      "schoolLabelRu": "Таджикистан",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "777b00d12889a0dabf96",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "f82d619f1d9431c8daf3",
+          "from": 2006,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "19cd877705393f487173",
+          "from": 2000,
+          "to": 2005,
+          "partialRevision": false
+        },
+        {
+          "id": "2fe1a0edf2487f7ad44c",
+          "from": 1992,
+          "to": 1999,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Bosnia and Herzegovina",
+      "schoolLabelRu": "Босния и Герцеговина",
+      "observedLabelRu": "Босния и Герцеговина",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "b14b9a5336c0d8af7796",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "9121a50d25e7dc5a8097",
+          "from": 2006,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "b0ab8cb2584588f14ad2",
+          "from": 1996,
+          "to": 2005,
+          "partialRevision": false
+        },
+        {
+          "id": "5354626ce1dc5d31d5f1",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Kazakhstan",
+      "schoolLabelRu": "Казахстан",
+      "observedLabelRu": "Казахстан",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "080e95a6a07800771362",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "4a4f824e9d71a92a67e1",
+          "from": 2006,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "5d8cbf48a5e4234b1fb7",
+          "from": 1996,
+          "to": 2005,
+          "partialRevision": false
+        },
+        {
+          "id": "cb93b4a6749eb9257a59",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Third Hellenic Republic",
+      "schoolLabelRu": "Греция",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "f26b2fa4329cf82bbb60",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "39394db25059480bf48b",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Lithuania",
+      "schoolLabelRu": "Литва",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "915a625ab87d8e5d3fde",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "7b39d4143836e3e6e653",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Bulgaria",
+      "schoolLabelRu": "Болгария",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "20110e611a01417ccf86",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "3cba9c2d4e4825183223",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Japan",
+      "schoolLabelRu": "Япония",
+      "observedLabelRu": "Япония",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "dc7501d2d582c7296e70",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "e7d51de9fa33d10236d1",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Czech Republic",
+      "schoolLabelRu": "Чехия",
+      "observedLabelRu": "Чехия",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "e7be367e3a91fa1dedcc",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "a2b32868a15a104cfd58",
+          "from": 1996,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "f2f4e66465a82ad7f5a3",
+          "from": 1993,
+          "to": 1995,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Cyprus",
+      "schoolLabelRu": "Кипр",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "3dc7e7ee8098ae069ad0",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "9fe75d07268c76ec58b8",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Croatia",
+      "schoolLabelRu": "Хорватия",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "4a41194420454cfe77c0",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "752f2f4ecdf8fe60e70d",
+          "from": 1996,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "9a8dd6a447f8eec65171",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Armenia",
+      "schoolLabelRu": "Армения",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "bc0c28396639b635c9e9",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "a92531ae22d4c2b995b5",
+          "from": 1996,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "4c7310c9f3c401b22ad2",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Azerbaijan",
+      "schoolLabelRu": "Азербайджан",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "d0d9242d2ad9ad9a0bcd",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "fe282b2973b1529b5cb1",
+          "from": 1996,
+          "to": 2023,
+          "partialRevision": false
+        },
+        {
+          "id": "6f578e18f919062e8d39",
+          "from": 1992,
+          "to": 1995,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Romania",
+      "schoolLabelRu": "Румыния",
+      "observedLabelRu": "Румыния",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "b63649b5bade60514224",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "cbebfd1ce1409d7bcca6",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Democratic People's Republic of Korea",
+      "schoolLabelRu": "Корейская Народно-Демократическая Республика",
+      "observedLabelRu": "Корейская Народно-Демократическая Республика",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "3da1826b3aab3fef96b7",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "0e7062c7d105fb630fea",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Estonia",
+      "schoolLabelRu": "Эстония",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "f67139efa9e8ea3301e6",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "45ab1fd802d93a718237",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Ukraine",
+      "schoolLabelRu": "Украина",
+      "observedLabelRu": "Украина",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "fb3f83982dad4b7ad5fd",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "1244e53641fa063137c7",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Mongolia",
+      "schoolLabelRu": "Монголия",
+      "observedLabelRu": "Монголия",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "a53c3293c1c1d3ad2e92",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "ce1e83a9f3e16251e8c6",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Slovakia",
+      "schoolLabelRu": "Словакия",
+      "observedLabelRu": "Словакия",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "c416e0c68cb3cdb79c71",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "515f29f6556cb0bbe384",
+          "from": 1993,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Moldova",
+      "schoolLabelRu": "Республика Молдова",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "ad7a7879681aad5ad934",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "d806b41c76385c4d916e",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Belarus",
+      "schoolLabelRu": "Беларусь",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "460b1e683fd87b570f8b",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "605d1ef84c8108177234",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Turkmenistan",
+      "schoolLabelRu": "Туркменистан",
+      "observedLabelRu": "Туркменистан",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "f219e34d70a74c6fce02",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "084597659b1da7a43ad4",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Serbia",
+      "schoolLabelRu": "Сербия",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "0dcb719c40e991fe9d5a",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "540e2efb6fb245c5bfaf",
+          "from": 2007,
+          "to": 2023,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Iraq",
+      "schoolLabelRu": "Ирак",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "c4ebaf1abbc559bf6427",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "72abe2b3265e5b0d6c92",
+          "from": 2014,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Kyrgyzstan",
+      "schoolLabelRu": "Кыргызстан",
+      "observedLabelRu": "Кыргызстан",
+      "disposition": "existing-russian-label-compatible-with-name",
+      "members": [
+        {
+          "id": "21fd15065f9ba92c67ff",
+          "from": 2024,
+          "to": 2024,
+          "partialRevision": false
+        },
+        {
+          "id": "5574e102bb0f4238df97",
+          "from": 1992,
+          "to": 2023,
+          "partialRevision": false
+        }
+      ]
+    },
+    {
+      "sourceName": "Republic of Turkey",
+      "schoolLabelRu": "Турция",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "549767246a1baf0836a9",
+          "from": 2014,
+          "to": 2021,
+          "partialRevision": false
+        },
+        {
+          "id": "f07d8b5bdfd735637b14",
+          "from": 2006,
+          "to": 2013,
+          "partialRevision": false
+        },
+        {
+          "id": "58316ea435655f67b11f",
+          "from": 1992,
+          "to": 2005,
+          "partialRevision": true
+        }
+      ]
+    },
+    {
+      "sourceName": "Iraqi Republic",
+      "schoolLabelRu": "Ирак",
+      "observedLabelRu": "",
+      "disposition": "missing-russian-label-confirmed",
+      "members": [
+        {
+          "id": "a24fda0d237e4ec3bd10",
+          "from": 2000,
+          "to": 2005,
+          "partialRevision": false
+        },
+        {
+          "id": "96393357d8d0a226ee6a",
+          "from": 1992,
+          "to": 1999,
+          "partialRevision": true
+        }
+      ]
+    }
+  ]
+}
