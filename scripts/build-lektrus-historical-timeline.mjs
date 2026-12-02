@@ -205,6 +205,9 @@ const exclusionsFor=(index,year,derived=[])=>[...componentExclusions,...derived]
 // when part indices differ among source revisions. Geographic boxes only restrict
 // eligible already-identical components; no geometry is synthesized or clipped.
 const confirmedOverlapPolicies=[
+ // The Paris treaty returned occupied Crimean ports to Russia. Remove only
+ // identical components present in a contemporary Russian source polygon.
+ {index:11557,loser:/^Second French Empire$/,winner:/^Russian Empire$/,from:1857,to:1859,boxes:[[32.9,44.3,34.1,45.05]],reason:'Article IV of the Treaty of Paris (1856) restored occupied Russian towns and ports. Remove only exact Russian duplicate components around Sevastopol.',ru:'Статья IV Парижского мирного договора 1856 г. предусматривала возвращение занятых российских городов и портов. Исключаются только точные дубли российских компонентов в районе Севастополя.',source:'https://mjp.univ-perp.fr/traites/1856paris.htm'},
  {index:10767,loser:/Dutch East Indies/i,winner:/British|Great Britain/i,from:1812,to:1815,boxes:[[105,-9.5,114.75,-5.4]],reason:'British occupation of Java began in 1811 and Dutch government returned in 1816; retain exact contemporary British components in the intervening full years.',ru:'Британская оккупация Явы началась в 1811 году, нидерландская власть восстановлена в 1816 году. Одинаковые компоненты сохранены в британской записи в промежуточные полные годы.',source:'https://digitalcollections.anu.edu.au/entities/publication/d32c0b05-0085-4f2f-9286-1c5df071eb6f/full'},
  {index:10767,loser:/Dutch East Indies/i,winner:/British|Great Britain/i,from:1811,to:1816,boxes:[[127.7,-4.05,128.6,-3.2],[127.2,0.6,127.55,0.98]],reason:'Ambon and Ternate were occupied by Britain from 1810 until the Dutch restoration in 1817; exclude only exact British duplicate components.',ru:'Амбон и Тернате находились под британским управлением с 1810 года до восстановления нидерландской власти в 1817 году; исключены только точные дубли британских компонентов.',source:'https://www.cambridge.org/core/journals/itinerario/article/revolution-and-resistance-an-exploration-of-the-looping-effect-in-the-moluccas-in-1817/4B19594F36FAB6EEBF4B854A417A3CBA'},
  {index:11781,loser:/Dutch East Indies/i,winner:/British|Great Britain/i,from:1870,to:1872,boxes:[[92.4,6.5,94.3,9.7]],reason:'Britain formally took possession of the Nicobar Islands in 1869. Identical Dutch and British source components are attributed to the latter in subsequent full years.',ru:'В 1869 году Великобритания формально вступила во владение Никобарскими островами. Совпадающие нидерландские и британские компоненты в последующие полные годы отнесены к британской записи.',source:'https://nicobars.andaman.nic.in/history/'},
@@ -692,6 +695,8 @@ function editorialSegments(base,derived=[]){
   if(base.sourceIndex===13560&&base.sourceName==='Chechen Republic'){cut(2003);}
   if(base.sourceIndex===13490&&base.sourceName==='Chechen Republic'){cut(1994);}
  }
+ // The 1922 Far Eastern transition is a dated attribution, not a reconstruction.
+ if(base.role==='polity'&&base.sourceIndex===12579&&base.sourceName==='Provisional Priamurye Government'&&base.geometryId==='65ce69fb89fe34c065b5c579bfdd6e7b45de2efc29c485b3960cbe6633565d6e')cut(1923);
  const statusRules=modernStatusRulesFor(base);
  for(const rule of statusRules){cut(rule.from);cut(rule.to+1);}
  const titleRules=historicalTitleCorrections.filter(([name,qid])=>base.role==='polity'&&base.sourceName===name&&base.sourceWikidata===qid);
@@ -1426,6 +1431,16 @@ function editorialSegments(base,derived=[]){
      'Pskov was incorporated into Moscow in 1510. Preserve the source footprint only as thematic evidence, not independent sovereignty or a reconstructed Moscow border.',
      'Псков присоединён к Москве в 1510 г. Исходный контур сохраняется как тематическое свидетельство, а не самостоятельное государство или реконструированная граница Москвы.',
      ['https://niv.ru/doc/encyclopedia/bse/articles/12736/pskovskaya-feodalnaya-respublika.htm'],true);
+   }
+  }
+  if(base.role==='polity'&&base.sourceIndex===12579&&base.sourceName==='Provisional Priamurye Government'&&base.geometryId==='65ce69fb89fe34c065b5c579bfdd6e7b45de2efc29c485b3960cbe6633565d6e'){
+   const docs=['https://docs.historyrussia.org/nodes/343231','https://rgiadv.ru/news/2020-11-17-podgotovlena-ocherednaya.htm'];
+   if(from>=1923){
+    r={...r,name:'RSFSR (Soviet Far East)',nameRu:'РСФСР в составе СССР — Дальний Восток',nameStatus:'reviewed',entityId:identity('reviewed-territory','rsfsr-far-east-1923'),sourceMemberOf:base.memberOf,memberOf:[]};
+    note('The Far Eastern Republic was incorporated into the RSFSR on 15 November 1922. In 1923 the former Priamurye source footprint is not an independent white government. Original polygon preserved as a candidate regional outline; not an independently surveyed border.',docs,'15 ноября 1922 года Дальневосточная республика вошла в РСФСР. В 1923 году исходный приамурский контур не является территорией самостоятельного белого правительства. Контур сохранён как приблизительная региональная геометрия, а не независимо восстановленная граница.');
+   }else if(from===1922&&to===1922){
+    r={...r,nameRu:'Временное Приамурское правительство (переходный 1922 год)',nameStatus:'reviewed'};
+    note('Vladivostok was taken by the Far Eastern Republic on 25 October 1922, and incorporation into the RSFSR followed on 15 November. The source outline is not a full-year control map.',docs,'Владивосток перешёл под власть Дальневосточной республики 25 октября 1922 года; 15 ноября последовало объединение с РСФСР. Исходный контур не означает неизменную власть на протяжении всего года.');
    }
   }
   const modernStatus=modernStatusAt(statusRules,from,to);
