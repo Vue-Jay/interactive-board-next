@@ -45,10 +45,26 @@ async function main(){
   const value=Number(index);assert.ok(Number.isSafeInteger(value));return value;
  }))].sort((a,b)=>a-b);
  if(selectedSources)assert.ok(focused&&years.every(y=>y<=manifest.to),'Source filtering requires explicit annual candidate years');
+ const regionalPlanPath=process.env.LEKTRUS_ATLAS_REGIONAL_PLAN;
+ const regionalPlan=regionalPlanPath?JSON.parse(fs.readFileSync(regionalPlanPath,'utf8')):null;
+ if(regionalPlan){
+  assert.ok(focused&&!selectedSources,'Regional plan requires explicit years and cannot mix source filters');
+  assert.equal(regionalPlan.sourceSha256,manifest.source.sha256,'Regional plan source mismatch');
+  assert.deepEqual(regionalPlan.years,years,'Regional plan years mismatch');
+  assert.deepEqual(Object.keys(regionalPlan.revisionIdsByYear).map(Number).sort((a,b)=>b-a),years,'Regional plan contains missing or extra year');
+  let total=0;
+  for(const year of years){
+   const ids=regionalPlan.revisionIdsByYear[String(year)];
+   assert.ok(Array.isArray(ids)&&ids.every(id=>typeof id==='string'&&/^[0-9a-f]{64}$/.test(id))&&new Set(ids).size===ids.length,'Invalid regional revision IDs');
+   total+=ids.length;
+  }
+  assert.equal(total,regionalPlan.total,'Regional plan count mismatch');
+  assert.ok(total>0,'Regional plan contains no drawable records');
+ }
  const clickedSources=new Set();
  const output=process.env.LEKTRUS_ATLAS_AUDIT_OUTPUT||path.resolve('atlas-browser-audit');
  fs.mkdirSync(output,{recursive:true});
- const focusKey=selectedSources?`${years.join(',')}/${selectedSources.join(',')}`:years.join(',');
+ const focusKey=regionalPlan?JSON.stringify(regionalPlan):selectedSources?`${years.join(',')}/${selectedSources.join(',')}`:years.join(',');
  const file=path.join(output,focused?`focused-year-audit-${createHash('sha256').update(focusKey).digest('hex').slice(0,12)}.jsonl`:`year-audit-${shard}.jsonl`);
  fs.writeFileSync(file,'');
  const receiptFile=path.join(output,`physical-receipts-${focused?path.basename(file,'.jsonl'):shard}.ndjson`);
@@ -74,7 +90,7 @@ async function main(){
    await page.getByTitle('Вписать выбранный регион').click();
    await page.locator('.lektrus-atlas-overlay').waitFor({state:'hidden',timeout:90000});
   };
-  const evaluateLayer=async (year,mode,expected,modern=false)=>page.evaluate(async ({year,mode,expected,modern,selectedSources})=>{
+  const evaluateLayer=async (year,mode,expected,modern=false)=>page.evaluate(async ({year,mode,expected,modern,selectedSources,regionalIds})=>{
    const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    const label=y=>y<0?`${-y} г. до н. э.`:`${y} г.`;
    const norm=s=>(s??'').replace(/\s+/g,' ').trim();
@@ -85,6 +101,7 @@ async function main(){
    const rendered=nodes.map(n=>key(n));
    const renderedIds=new Set(rendered);
    const selected=selectedSources?new Set(selectedSources):null;
+   const regional=regionalIds?new Set(regionalIds):null;
    const issues=[];
    if(renderedIds.size!==rendered.length)issues.push({kind:'duplicate-rendered-id'});
    if(modern){if(rendered.length!==expected.length)issues.push({kind:'modern-count-mismatch',expected:expected.length,actual:rendered.length});}
@@ -104,6 +121,7 @@ async function main(){
     if(!modern&&(role!=='polity'&&(role!==mode||n.getAttribute('fill')!=='none')))issues.push({kind:'wrong-layer-semantics',id,role});
     if(!modern&&mode!=='none'&&role==='polity')continue; // already clicked in THIS year
     if(selected&&!selected.has(byId.get(id)?.sourceIndex))continue;
+    if(regional&&!regional.has(id))continue;
     const e=byId.get(id),item={id,sourceIndex:e?.sourceIndex??null,sourceName:e?.sourceName??null,role,index:n.dataset.atlasFeatureIndex,mapTitle:n.querySelector('title')?.textContent?.trim()??null,expectedName:e?.name??null,from:e?.from??null,to:e?.to??null,errors:[],candidates:[],clicked:false};
     try{
      const identity=modern?'data-atlas-feature-index':'data-atlas-revision-id';
@@ -143,7 +161,7 @@ async function main(){
     results.push(item);
    }
    return {mode,rendered,issues,results};
-  },{year,mode,expected,modern,selectedSources});
+  },{year,mode,expected,modern,selectedSources,regionalIds:regionalPlan?.revisionIdsByYear[String(year)]??null});
   const auditLayer=async(year,mode,expected,modern=false)=>{
    const layer=await evaluateLayer(year,mode,expected,modern);
    if(physicalInput){
@@ -190,7 +208,12 @@ async function main(){
      const state=historicalYearState(pack,year);
      row.gaps=state.coverageGaps;row.rejected=state.rejected.map(r=>({id:r.id,name:r.name,sourceIndex:r.sourceIndex,review:r.review}));
      row.coverageStatus=state.status;
-     row.expectedClicks=selectedSources?[...state.drawable,...state.overlays].filter(({record})=>selectedSources.includes(record.sourceIndex)).length:state.drawable.length+state.overlays.length;
+     const drawable=[...state.drawable,...state.overlays];
+     if(regionalPlan){
+      const ids=regionalPlan.revisionIdsByYear[String(year)],available=new Set(drawable.map(({record})=>record.id));
+      for(const id of ids)if(!available.has(id))row.issues.push({kind:'regional-plan-revision-not-drawable',id});
+      row.expectedClicks=ids.length;
+     }else row.expectedClicks=selectedSources?drawable.filter(({record})=>selectedSources.includes(record.sourceIndex)).length:drawable.length;
      await openYear(year);
      const gaps=page.locator('[data-atlas-annual-gap-count]');
      const gapCount=await gaps.count();
@@ -266,6 +289,11 @@ async function main(){
    }catch(error){row.issues.push({kind:'year-error',message:String(error?.message??error)});}
    row.pageErrors=errors.slice(errorStart);
    const items=row.layers.flatMap(x=>x.results),count=items.filter(x=>x.clicked).length,ok=items.filter(x=>x.clicked&&!x.errors.length).length;
+   if(regionalPlan){
+    const expected=regionalPlan.revisionIdsByYear[String(year)];
+    const actual=items.filter(x=>x.clicked).map(x=>x.id).sort();
+    if(JSON.stringify(actual)!==JSON.stringify([...expected].sort()))row.issues.push({kind:'regional-revision-coverage-mismatch',expected,actual});
+   }
    if(row.expectedClicks!==null&&count!==row.expectedClicks)row.issues.push({kind:'year-click-count-mismatch',expected:row.expectedClicks,actual:count});
    const issueCount=row.issues.length+row.pageErrors.length+row.layers.reduce((n,l)=>n+l.issues.length,0)+items.filter(x=>x.errors.length).length;
    const physical=row.layers.flatMap(l=>l.physicalResults??[]);

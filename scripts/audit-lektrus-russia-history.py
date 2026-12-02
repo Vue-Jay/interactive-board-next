@@ -4,6 +4,7 @@ Usage: python scripts/audit-lektrus-russia-history.py PACK_DIR GEOS_REPORT OUT_J
 """
 import hashlib
 import json
+import os
 import pathlib
 import re
 import sys
@@ -45,7 +46,12 @@ annual = {y: defaultdict(set) for y in years}
 pat = re.compile(scope['archiveNamesPattern'], re.I)
 regional_records = []
 browser = set()
-focus = set(scope['browserYears'])
+configured_focus = os.environ.get('LEKTRUS_ATLAS_YEARS')
+focus = set(map(int, configured_focus.split(','))) if configured_focus else set(scope['browserYears'])
+assert focus and focus.issubset(years), 'Invalid regional browser years'
+if configured_focus:
+    assert focus == set(scope['browserYears']), 'Workflow years differ from regional scope; update both explicitly'
+
 focus_name = re.compile(scope.get('browserNamePattern', r'^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics)$'), re.I)
 for r in records.values():
     hits = geometry_hits[r['geometryId']]
@@ -102,6 +108,25 @@ archive = [{'year': s['year'], **r} for s in geos['snapshots'] for r in s['named
 archive.sort(key=lambda r: (-r['year'],r['archiveName']))
 if scope.get('browserSelection')=='all-regional-drawable':
     browser={r['sourceIndex'] for r in regional_records if r['geometryStatus']!='rejected' and any(r['from']<=y<=r['to'] for y in focus)}
+# The regional browser must use the exact visible revision IDs for each
+# year, not source indices selected for a different era or another revision.
+# Rejected source records stay in the discovery ledger, never in the click plan.
+browser_plan = {}
+if scope.get('browserSelection') == 'all-regional-drawable':
+    selected = [r for r in regional_records if r['geometryStatus'] == 'candidate']
+    for y in sorted(focus, reverse=True):
+        ids = sorted(r['id'] for r in selected if r['from'] <= y <= r['to'])
+        assert len(ids) == len(set(ids)), 'Duplicate regional browser identity'
+        browser_plan[str(y)] = ids
+    assert any(browser_plan.values()), 'No regional drawable revisions in entire focus'
+    out.with_name('russia-browser-plan.json').write_text(json.dumps({
+        'sourceSha256': manifest['source']['sha256'],
+        'years': sorted(focus, reverse=True),
+        'revisionIdsByYear': browser_plan,
+        'total': sum(map(len, browser_plan.values())),
+        'zeroRecordYears': [int(y) for y, ids in browser_plan.items() if not ids],
+    }, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+    print('RUSSIA_BROWSER_PLAN '+json.dumps({'years':len(focus), 'total':sum(map(len,browser_plan.values())), 'zeroRecordYears':[int(y) for y,ids in browser_plan.items() if not ids]},ensure_ascii=False))
 assert browser, 'No Russian/Soviet browser source identities found'
 # No finding is automatically closed. A broad region match is a screening unit,
 # and the absence of an early source polygon is not itself a historical error.

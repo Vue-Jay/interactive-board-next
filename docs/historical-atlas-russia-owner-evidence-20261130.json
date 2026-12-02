@@ -1059,7 +1059,197 @@
         ]
       },
       "workflowRun": 46453784797
+    },
+    {
+      "id": "60b1113426f90a0ed32c",
+      "disposition": "linked-premature-control-candidate",
+      "from": 1864,
+      "to": 1864,
+      "note": "Same underlying Tashkent control contradiction as 504c7a05871167a9d40d; unsuccessful 1864 assault, captured 1865.",
+      "sources": [
+        "https://sbiblio.com/biblio/archive/ist_us/08.html"
+      ],
+      "linkedFinding": "504c7a05871167a9d40d",
+      "observed": {
+        "rule": {
+          "anchor": "tashkent",
+          "from": 1860,
+          "to": 1864,
+          "pattern": "kokand|khoqand",
+          "source": "https://militera.lib.ru/research/halfin_na1/05.html",
+          "note": "City remained outside Russian control before 1865 capture; 1864 attempt failed."
+        },
+        "observed": [
+          "Russian Empire"
+        ]
+      },
+      "workflowRun": 46800445347
+    },
+    {
+      "id": "41aa2a219830f2db9980",
+      "disposition": "confirmed-anchor-contradiction",
+      "from": 1515,
+      "to": 1515,
+      "note": "Smolensk surrendered to Vasily III in 1514. Jagiellon attribution in 1515 is a contradiction at the city point; verify actual source geometry and yearly dating.",
+      "sources": [
+        "https://www.prlib.ru/news/1273223"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "smolensk",
+          "from": 1515,
+          "to": 1610,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.smolensk-museum.ru/catalog/istoricheskiy_muzey/",
+          "note": "City control following capture in 1514 until fall in 1611; siege alone does not establish transfer."
+        },
+        "observed": [
+          "House of Jagiellon"
+        ]
+      },
+      "workflowRun": 46800445347
+    },
+    {
+      "id": "2a513a2b6c581bb3df7d",
+      "disposition": "linked-transition-and-name-review",
+      "from": 1513,
+      "to": 1515,
+      "note": "1515 is the same city contradiction as 41aa2a219830f2db9980; 1513 House of Jagiellon is a dynastic label, not evidence by itself of a wrong Lithuanian frontier.",
+      "sources": [
+        "https://www.prlib.ru/news/1273223"
+      ],
+      "linkedFinding": "41aa2a219830f2db9980",
+      "observed": {
+        "id": "smolensk-1514",
+        "anchor": "smolensk",
+        "before": 1513,
+        "after": 1515,
+        "beforePattern": "lithuania|lithuanian",
+        "afterPattern": "russia|russian|muscov|moscow|tsardom",
+        "source": "https://www.smolensk-museum.ru/catalog/istoricheskiy_muzey/",
+        "beforeOwners": [
+          "House of Jagiellon"
+        ],
+        "afterOwners": [
+          "House of Jagiellon"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46800445347
+    },
+    {
+      "id": "c5cf0d7825e4ca812276",
+      "disposition": "confirmed-anchor-coverage-candidate",
+      "from": 1609,
+      "to": 1610,
+      "note": "Smolensk was besieged in 1609–1611; the city point should not disappear from the control map merely because it was besieged. Inspect actual coverage and source omission; no exact perimeter inferred.",
+      "sources": [
+        "https://www.prlib.ru/news/1273223"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "smolensk",
+          "from": 1515,
+          "to": 1610,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.smolensk-museum.ru/catalog/istoricheskiy_muzey/",
+          "note": "City control following capture in 1514 until fall in 1611; siege alone does not establish transfer."
+        },
+        "observed": []
+      },
+      "workflowRun": 46800445347
+    },
+    {
+      "id": "cb3a318ed4743fc2e860",
+      "disposition": "linked-coverage-transition-candidate",
+      "from": 1610,
+      "to": 1612,
+      "note": "1610 uncovered and 1612 Commonwealth; linked to the preceding siege coverage issue, not a second independent error.",
+      "sources": [
+        "https://www.prlib.ru/news/1273223"
+      ],
+      "linkedFinding": "c5cf0d7825e4ca812276",
+      "observed": {
+        "id": "smolensk-1611",
+        "anchor": "smolensk",
+        "before": 1610,
+        "after": 1612,
+        "beforePattern": "russia|russian|muscov|moscow|tsardom",
+        "afterPattern": "poland|polish|lithuania|commonwealth",
+        "source": "https://www.smolensk-museum.ru/catalog/istoricheskiy_muzey/",
+        "beforeOwners": [],
+        "afterOwners": [
+          "Polish-Lithuanian Commonwealth"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46800445347
+    },
+    {
+      "id": "13c136c7292df4de83c7",
+      "disposition": "confirmed-anchor-coverage-candidate",
+      "from": 1490,
+      "to": 1491,
+      "note": "Final incorporation of Vyatka in 1489 is established. Uncovered Khlynov in 1490–1491 requires inspection of source coverage and exact point; no historic frontier certified.",
+      "sources": [
+        "https://russiahistory.ru/vyatskaya-zemlya/"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "vyatka-khlynov",
+          "from": 1490,
+          "to": 1546,
+          "pattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://old.bigenc.ru/domestic_history/text/3871544",
+          "note": "City anchor after final incorporation of Vyatka in 1489."
+        },
+        "observed": []
+      },
+      "workflowRun": 46800445347
+    },
+    {
+      "id": "df78f396783249ae3a12",
+      "disposition": "linked-coverage-transition-candidate",
+      "from": 1488,
+      "to": 1490,
+      "note": "Both sides of transition uncovered; shares 1490 issue with 13c136c7292df4de83c7. 1488 local self-government and Moscow dependence require separate review.",
+      "sources": [
+        "https://russiahistory.ru/vyatskaya-zemlya/"
+      ],
+      "linkedFinding": "13c136c7292df4de83c7",
+      "observed": {
+        "id": "vyatka-1489",
+        "anchor": "vyatka-khlynov",
+        "before": 1488,
+        "after": 1490,
+        "beforePattern": "vyatka|viatka|khlynov|vyat",
+        "afterPattern": "russia|russian|muscov|moscow|tsardom",
+        "source": "https://old.bigenc.ru/domestic_history/text/3871544",
+        "beforeOwners": [],
+        "afterOwners": [],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46800445347
+    },
+    {
+      "id": "f044a6c94f8cb3589d88",
+      "disposition": "hierarchy-and-chronology-review",
+      "from": 1056,
+      "to": 1235,
+      "note": "Do not treat all overlapping Rus' and Rostov-Suzdal coverage as double sovereignty: distinguish umbrella Rus' from individual principalities and the 1212–1218 fragmentation. No exact borders certified.",
+      "sources": [
+        "https://history.niv.ru/doc/encyclopedia/soviet-historical/articles/1331/vladimiro-suzdalskoe-knyazhestvo.htm"
+      ],
+      "observed": {
+        "from": 1056,
+        "to": 1235,
+        "owners": [
+          "Kievan Rus'",
+          "Principality of Rostov-Suzdal"
+        ]
+      },
+      "workflowRun": 46800445347
     }
   ],
-  "latestTestedCommit": "5d10e4ef95df5843bb912198d92b703a5fed5b1a"
+  "latestTestedCommit": "649bb329d1968a4394a2ba14f7d1ee77a7f5e766"
 }
