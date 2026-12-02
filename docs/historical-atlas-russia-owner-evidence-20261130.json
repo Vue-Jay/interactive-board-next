@@ -2149,7 +2149,813 @@
         ]
       },
       "workflowRun": 46807001841
+    },
+    {
+      "id": "cd3113abfd017b60609c",
+      "disposition": "linked-horde-hierarchy-review",
+      "from": 1385,
+      "to": 1401,
+      "note": "Same named Jochid overlap as the previous nine observations. Iranica establishes reunification under Tokhtamysh; a separate simultaneous fill needs role and chronology review, not a second certified local frontier.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/golden-horde/"
+      ],
+      "reviewGroup": "jochid-overlap-1385-1401",
+      "linkedFinding": "041d1111bb1b4c22f631",
+      "observed": {
+        "from": 1385,
+        "to": 1401,
+        "owners": [
+          "Blue Horde",
+          "Golden Horde"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "e3bca9d97c2491f9447a",
+      "disposition": "linked-horde-hierarchy-review",
+      "from": 1385,
+      "to": 1401,
+      "note": "Same named Jochid overlap as the previous nine observations. Iranica establishes reunification under Tokhtamysh; a separate simultaneous fill needs role and chronology review, not a second certified local frontier.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/golden-horde/"
+      ],
+      "reviewGroup": "jochid-overlap-1385-1401",
+      "linkedFinding": "041d1111bb1b4c22f631",
+      "observed": {
+        "from": 1385,
+        "to": 1401,
+        "owners": [
+          "Blue Horde",
+          "Golden Horde"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "27583bd1291aa309177d",
+      "disposition": "hierarchy-and-local-chronology-review",
+      "from": 1202,
+      "to": 1235,
+      "note": "Generic Rus' and local principality fills need differentiated political roles. Formation of Halych in 1141–1144 and union in 1199 are documented; the cited evidence does not establish exact local frontiers for the entire interval.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "southwest-rus-principalities",
+      "observed": {
+        "from": 1202,
+        "to": 1235,
+        "owners": [
+          "Kievan Rus'",
+          "Principality of Galicia-Volhynia"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "a34ef165230debedfa13",
+      "disposition": "hierarchy-and-local-chronology-review",
+      "from": 1202,
+      "to": 1235,
+      "note": "Generic Rus' and local principality fills need differentiated political roles. Formation of Halych in 1141–1144 and union in 1199 are documented; the cited evidence does not establish exact local frontiers for the entire interval.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "southwest-rus-principalities",
+      "observed": {
+        "from": 1202,
+        "to": 1235,
+        "owners": [
+          "Kievan Rus'",
+          "Principality of Galicia-Volhynia"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "b72b018251ba53b4e3a9",
+      "disposition": "hierarchy-and-local-chronology-review",
+      "from": 1192,
+      "to": 1201,
+      "note": "Generic Rus' and local principality fills need differentiated political roles. Formation of Halych in 1141–1144 and union in 1199 are documented; the cited evidence does not establish exact local frontiers for the entire interval.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "southwest-rus-principalities",
+      "observed": {
+        "from": 1192,
+        "to": 1201,
+        "owners": [
+          "Kievan Rus'",
+          "Principality of Halych"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "f3e86280bfd8ca699dd0",
+      "disposition": "hierarchy-and-local-chronology-review",
+      "from": 1056,
+      "to": 1201,
+      "note": "Generic Rus' and local principality fills need differentiated political roles. Formation of Halych in 1141–1144 and union in 1199 are documented; the cited evidence does not establish exact local frontiers for the entire interval.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "southwest-rus-principalities",
+      "observed": {
+        "from": 1056,
+        "to": 1201,
+        "owners": [
+          "Kievan Rus'",
+          "Principality of Volhynia"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "3386930147bdba689c22",
+      "disposition": "hierarchy-and-local-chronology-review",
+      "from": 1147,
+      "to": 1187,
+      "note": "Generic Rus' and local principality fills need differentiated political roles. Formation of Halych in 1141–1144 and union in 1199 are documented; the cited evidence does not establish exact local frontiers for the entire interval.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "southwest-rus-principalities",
+      "observed": {
+        "from": 1147,
+        "to": 1187,
+        "owners": [
+          "Kievan Rus'",
+          "Principality of Halych"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "7587e525d42421f665ff",
+      "disposition": "hierarchy-and-local-chronology-review",
+      "from": 1056,
+      "to": 1146,
+      "note": "Generic Rus' and local principality fills need differentiated political roles. Formation of Halych in 1141–1144 and union in 1199 are documented; the cited evidence does not establish exact local frontiers for the entire interval.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "southwest-rus-principalities",
+      "observed": {
+        "from": 1056,
+        "to": 1146,
+        "owners": [
+          "Kievan Rus'",
+          "Principality of Peremyshl"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "42a94ae3eaae203b69cb",
+      "disposition": "hierarchy-review",
+      "from": 1056,
+      "to": 1235,
+      "note": "Pereiaslav was assigned to Vsevolod in 1054; the generic Rus' layer is not a second sovereign polity. Check the actual role and boundaries.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CP%5CE%5CPereiaslavprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "rus-principalities-hierarchy",
+      "observed": {
+        "from": 1056,
+        "to": 1235,
+        "owners": [
+          "Kievan Rus'",
+          "Principality of Pereyaslavl"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "100101424953f32fb642",
+      "disposition": "confirmed-union-chronology-candidate",
+      "from": 1200,
+      "to": 1201,
+      "note": "Roman united Galicia and Volhynia in 1199. Separate titles without a displayed union through 1201 are a chronology/representation candidate, not proof either local polygon is inaccurate.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm"
+      ],
+      "reviewGroup": "galicia-union-1199",
+      "observed": {
+        "rule": {
+          "anchor": "halych-medieval",
+          "from": 1200,
+          "to": 1204,
+          "pattern": "galicia.volhynia|halych.volhyn|galich.volyn",
+          "source": "https://old.bigenc.ru/domestic_history/text/3513948",
+          "note": "Roman's union; exclude succession after 1205."
+        },
+        "observed": [
+          "Kievan Rus'",
+          "Principality of Halych"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "f3b8cc4d0ecf964462a1",
+      "disposition": "linked-union-chronology-candidate",
+      "from": 1200,
+      "to": 1201,
+      "note": "The Volhynian anchor shows the same 1200–1201 delay in representing Roman's union; preserve both local records but verify common political role.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm"
+      ],
+      "reviewGroup": "galicia-union-1199",
+      "linkedFinding": "100101424953f32fb642",
+      "observed": {
+        "rule": {
+          "anchor": "volodymyr-volynskyi",
+          "from": 1200,
+          "to": 1204,
+          "pattern": "galicia.volhynia|halych.volhyn|galich.volyn",
+          "source": "https://old.bigenc.ru/domestic_history/text/3513948",
+          "note": "Union under Roman; local administrative identity may persist."
+        },
+        "observed": [
+          "Kievan Rus'",
+          "Principality of Volhynia"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "38fa6cff62b8beb4959b",
+      "disposition": "linked-union-transition-candidate",
+      "from": 1198,
+      "to": 1200,
+      "note": "Same 1199 union representation issue at the before/after transition, not an additional independent error.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm"
+      ],
+      "reviewGroup": "galicia-union-1199",
+      "linkedFinding": "100101424953f32fb642",
+      "observed": {
+        "id": "halych-union-1199",
+        "anchor": "halych-medieval",
+        "before": 1198,
+        "after": 1200,
+        "beforePattern": "halych|galich|galicia",
+        "afterPattern": "galicia.volhynia|halych.volhyn|galich.volyn",
+        "source": "https://old.bigenc.ru/domestic_history/text/3513948",
+        "beforeOwners": [
+          "Kievan Rus'",
+          "Principality of Halych"
+        ],
+        "afterOwners": [
+          "Kievan Rus'",
+          "Principality of Halych"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "65492181a4a0c5b7c3e2",
+      "disposition": "foreign-intervention-and-transition-review",
+      "from": 1188,
+      "to": 1191,
+      "note": "Hungarian intervention in Galicia is historically documented; the entire 1188–1191 span cannot be treated as a simple erroneous Hungarian fill or permanent annexation. Need dated local succession and separate occupation/authority review. The previous unconditional Halych expectation is retained as diagnostic, not asserted as truth.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm"
+      ],
+      "reviewGroup": "galicia-hungarian-intervention",
+      "observed": {
+        "rule": {
+          "anchor": "halych-medieval",
+          "from": 1125,
+          "to": 1198,
+          "pattern": "halych|galich|galicia",
+          "source": "https://old.bigenc.ru/domestic_history/text/5738081",
+          "note": "Medieval site near modern Krylos; city anchor, not complete principality."
+        },
+        "observed": [
+          "Kievan Rus'",
+          "Kingdom of Hungary"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "0207fadc39c44bb52bf6",
+      "disposition": "foreign-intervention-and-transition-review",
+      "from": 1188,
+      "to": 1191,
+      "note": "Hungarian intervention in Galicia is historically documented; the entire 1188–1191 span cannot be treated as a simple erroneous Hungarian fill or permanent annexation. Need dated local succession and separate occupation/authority review. The previous unconditional Halych expectation is retained as diagnostic, not asserted as truth.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm"
+      ],
+      "reviewGroup": "galicia-hungarian-intervention",
+      "observed": {
+        "from": 1188,
+        "to": 1191,
+        "owners": [
+          "Kievan Rus'",
+          "Kingdom of Hungary"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "919a4af6445956e29506",
+      "disposition": "foreign-intervention-and-transition-review",
+      "from": 1188,
+      "to": 1191,
+      "note": "Hungarian intervention in Galicia is historically documented; the entire 1188–1191 span cannot be treated as a simple erroneous Hungarian fill or permanent annexation. Need dated local succession and separate occupation/authority review. The previous unconditional Halych expectation is retained as diagnostic, not asserted as truth.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm"
+      ],
+      "reviewGroup": "galicia-hungarian-intervention",
+      "observed": {
+        "from": 1188,
+        "to": 1191,
+        "owners": [
+          "Kievan Rus'",
+          "Kingdom of Hungary"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "c63585d6267ed42d4bc2",
+      "disposition": "mixed-expectation-and-chronology-review",
+      "from": 1125,
+      "to": 1146,
+      "note": "The earlier diagnostic starts too early to require an independent Halych principality: Halych land entered Volodymyrko's holdings in 1141 and capital was established in 1144. Inspect 1144–1146 separately and keep the original candidate unchanged.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm"
+      ],
+      "reviewGroup": "halych-capital-1144",
+      "observed": {
+        "rule": {
+          "anchor": "halych-medieval",
+          "from": 1125,
+          "to": 1198,
+          "pattern": "halych|galich|galicia",
+          "source": "https://old.bigenc.ru/domestic_history/text/5738081",
+          "note": "Medieval site near modern Krylos; city anchor, not complete principality."
+        },
+        "observed": [
+          "Kievan Rus'",
+          "Principality of Peremyshl"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "bc14fe069bcebb520a63",
+      "disposition": "confirmed-appanage-chronology-candidate",
+      "from": 1055,
+      "to": 1055,
+      "note": "The 1054 succession assigned Pereiaslav to Vsevolod. In 1055 the point has only generic Rus' coverage; separate appanage representation needs review, not a proven gap in overall Rus' sovereignty.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CP%5CE%5CPereiaslavprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "yaroslav-succession-1054",
+      "observed": {
+        "rule": {
+          "anchor": "pereiaslav",
+          "from": 1055,
+          "to": 1238,
+          "pattern": "pereyaslav|pereiaslav|perejaslav|pereislav",
+          "source": "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CP%5CE%5CPereiaslavprincipality.htm",
+          "note": "Separate princely center; gaps or alternate title require review."
+        },
+        "observed": [
+          "Kievan Rus'"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "df1ee8a7c6d3793df5b1",
+      "disposition": "confirmed-appanage-chronology-candidate",
+      "from": 1055,
+      "to": 1055,
+      "note": "Sviatoslav inherited Chernihiv after Yaroslav's reign; only generic Rus' shown in 1055. Review delayed appanage representation.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CC%5CH%5CChernihivprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CI%5CHistoryofUkraine.htm"
+      ],
+      "reviewGroup": "yaroslav-succession-1054",
+      "observed": {
+        "rule": {
+          "anchor": "chernihiv",
+          "from": 1055,
+          "to": 1238,
+          "pattern": "chernig|chernih|chernyh",
+          "source": "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CC%5CH%5CChernihiv.htm",
+          "note": "Princely center before 1239 Mongol capture."
+        },
+        "observed": [
+          "Kievan Rus'"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "4b45b8e8a21dd56bf61c",
+      "disposition": "confirmed-anchor-coverage-candidate",
+      "from": 989,
+      "to": 1035,
+      "note": "Tmutorokan at modern Taman was a documented princely seat from 988, associated with Mstyslav through 1036. No polity at the approximate point 989–1035. Check archaeological point and source polygons; do not infer missing entire principality or precise boundary.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CT%5CM%5CTmutorokanprincipality.htm",
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CT%5CM%5CTmutorokan.htm"
+      ],
+      "reviewGroup": "tmutorokan-coverage",
+      "observed": {
+        "rule": {
+          "anchor": "tmutarakan",
+          "from": 989,
+          "to": 1035,
+          "pattern": "tmutorokan|tmutarakan|tmutorakan|rus",
+          "source": "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CT%5CM%5CTmutorokanprincipality.htm",
+          "note": "Princely seat of Mstyslav; alternate overarching label alone is not proof of a separate role."
+        },
+        "observed": []
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "45f1274dd6dd34d1a1d7",
+      "disposition": "dynastic-name-and-extent-review",
+      "from": 1072,
+      "to": 1125,
+      "note": "Encyclopaedia of Islam places the Hamdanid dynasties in tenth-century Mesopotamia and Syria. The much later Caucasus fill requires source identity, temporal extent and distinction from successor dynasties review. No exact alternative Caucasus contour established.",
+      "sources": [
+        "https://doi.org/10.1163%2F1573-3912_islam_COM_0259",
+        "https://www.iranicaonline.org/articles/kartli/"
+      ],
+      "reviewGroup": "hamdanid-caucasus",
+      "observed": {
+        "from": 1072,
+        "to": 1125,
+        "owners": [
+          "Great Seljuk Empire",
+          "Hamdanid Emirates"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "b1bfb36811b3c91dd27e",
+      "disposition": "dynastic-name-and-extent-review",
+      "from": 1072,
+      "to": 1125,
+      "note": "Encyclopaedia of Islam places the Hamdanid dynasties in tenth-century Mesopotamia and Syria. The much later Caucasus fill requires source identity, temporal extent and distinction from successor dynasties review. No exact alternative Caucasus contour established.",
+      "sources": [
+        "https://doi.org/10.1163%2F1573-3912_islam_COM_0259",
+        "https://www.iranicaonline.org/articles/kartli/"
+      ],
+      "reviewGroup": "hamdanid-caucasus",
+      "observed": {
+        "from": 1072,
+        "to": 1125,
+        "owners": [
+          "Great Seljuk Empire",
+          "Hamdanid Emirates"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "e230d261d3a74365c0fb",
+      "disposition": "dynastic-name-and-extent-review",
+      "from": 1072,
+      "to": 1125,
+      "note": "Encyclopaedia of Islam places the Hamdanid dynasties in tenth-century Mesopotamia and Syria. The much later Caucasus fill requires source identity, temporal extent and distinction from successor dynasties review. No exact alternative Caucasus contour established.",
+      "sources": [
+        "https://doi.org/10.1163%2F1573-3912_islam_COM_0259",
+        "https://www.iranicaonline.org/articles/kartli/"
+      ],
+      "reviewGroup": "hamdanid-caucasus",
+      "observed": {
+        "from": 1072,
+        "to": 1125,
+        "owners": [
+          "Great Seljuk Empire",
+          "Hamdanid Emirates"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "d6eb7f2b7c9e3b5711a2",
+      "disposition": "dynastic-name-and-extent-review",
+      "from": 1010,
+      "to": 1027,
+      "note": "Encyclopaedia of Islam places the Hamdanid dynasties in tenth-century Mesopotamia and Syria. The much later Caucasus fill requires source identity, temporal extent and distinction from successor dynasties review. No exact alternative Caucasus contour established.",
+      "sources": [
+        "https://doi.org/10.1163%2F1573-3912_islam_COM_0259",
+        "https://www.iranicaonline.org/articles/kartli/"
+      ],
+      "reviewGroup": "hamdanid-caucasus",
+      "observed": {
+        "from": 1010,
+        "to": 1027,
+        "owners": [
+          "Hamdanid Emirates",
+          "Kingdom of Georgia"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "450fa664ad590eddbfc0",
+      "disposition": "caliphate-and-local-authority-review",
+      "from": 888,
+      "to": 891,
+      "note": "Tbilisi emirate progressively separated from Caliphate, while Georgian polities competed with it. Generic Abbasid and Georgia coverage in 888–891 is a layered authority candidate; cannot certify ownership of every modern anchor or an exact border.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+        "https://georgianencyclopedia.ge/en/form_eng/242",
+        "https://www.iranicaonline.org/articles/kartli/"
+      ],
+      "reviewGroup": "georgia-caliphate-888",
+      "observed": {
+        "from": 888,
+        "to": 891,
+        "owners": [
+          "Abbasid Caliphate",
+          "Georgia"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "5312b5b3bf4e370a62e0",
+      "disposition": "caliphate-and-local-authority-review",
+      "from": 888,
+      "to": 891,
+      "note": "Tbilisi emirate progressively separated from Caliphate, while Georgian polities competed with it. Generic Abbasid and Georgia coverage in 888–891 is a layered authority candidate; cannot certify ownership of every modern anchor or an exact border.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+        "https://georgianencyclopedia.ge/en/form_eng/242",
+        "https://www.iranicaonline.org/articles/kartli/"
+      ],
+      "reviewGroup": "georgia-caliphate-888",
+      "observed": {
+        "from": 888,
+        "to": 891,
+        "owners": [
+          "Abbasid Caliphate",
+          "Georgia"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "8fc7ba50261f16021e84",
+      "disposition": "caliphate-and-local-authority-review",
+      "from": 888,
+      "to": 891,
+      "note": "Tbilisi emirate progressively separated from Caliphate, while Georgian polities competed with it. Generic Abbasid and Georgia coverage in 888–891 is a layered authority candidate; cannot certify ownership of every modern anchor or an exact border.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+        "https://georgianencyclopedia.ge/en/form_eng/242",
+        "https://www.iranicaonline.org/articles/kartli/"
+      ],
+      "reviewGroup": "georgia-caliphate-888",
+      "observed": {
+        "from": 888,
+        "to": 891,
+        "owners": [
+          "Abbasid Caliphate",
+          "Georgia"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "28786ff06fa8c227b5ae",
+      "disposition": "turkic-polity-hierarchy-and-extent-review",
+      "from": 705,
+      "to": 717,
+      "note": "Iranica documents the rise of the Türgesh in the Ili basin and their interaction with Sogdian princes around 716. Simultaneous generic Turks and Türgesh fills require identity and regional role analysis. Source does not establish these individual cities' precise rulers throughout 705–717.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/arab-ii/"
+      ],
+      "reviewGroup": "turgesh-705-717",
+      "observed": {
+        "from": 705,
+        "to": 717,
+        "owners": [
+          "Turks",
+          "Türgesh"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "35397eae42289930f7bd",
+      "disposition": "turkic-polity-hierarchy-and-extent-review",
+      "from": 705,
+      "to": 717,
+      "note": "Iranica documents the rise of the Türgesh in the Ili basin and their interaction with Sogdian princes around 716. Simultaneous generic Turks and Türgesh fills require identity and regional role analysis. Source does not establish these individual cities' precise rulers throughout 705–717.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/arab-ii/"
+      ],
+      "reviewGroup": "turgesh-705-717",
+      "observed": {
+        "from": 705,
+        "to": 717,
+        "owners": [
+          "Turks",
+          "Türgesh"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "57885ed7fbdcb3122f38",
+      "disposition": "turkic-polity-hierarchy-and-extent-review",
+      "from": 705,
+      "to": 717,
+      "note": "Iranica documents the rise of the Türgesh in the Ili basin and their interaction with Sogdian princes around 716. Simultaneous generic Turks and Türgesh fills require identity and regional role analysis. Source does not establish these individual cities' precise rulers throughout 705–717.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/arab-ii/"
+      ],
+      "reviewGroup": "turgesh-705-717",
+      "observed": {
+        "from": 705,
+        "to": 717,
+        "owners": [
+          "Turks",
+          "Türgesh"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "587ddf599bd2ed99a959",
+      "disposition": "turkic-polity-hierarchy-and-extent-review",
+      "from": 705,
+      "to": 717,
+      "note": "Iranica documents the rise of the Türgesh in the Ili basin and their interaction with Sogdian princes around 716. Simultaneous generic Turks and Türgesh fills require identity and regional role analysis. Source does not establish these individual cities' precise rulers throughout 705–717.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/arab-ii/"
+      ],
+      "reviewGroup": "turgesh-705-717",
+      "observed": {
+        "from": 705,
+        "to": 717,
+        "owners": [
+          "Turks",
+          "Türgesh"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "6498439b16c8cb01c902",
+      "disposition": "turkic-polity-hierarchy-and-extent-review",
+      "from": 705,
+      "to": 717,
+      "note": "Iranica documents the rise of the Türgesh in the Ili basin and their interaction with Sogdian princes around 716. Simultaneous generic Turks and Türgesh fills require identity and regional role analysis. Source does not establish these individual cities' precise rulers throughout 705–717.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/arab-ii/"
+      ],
+      "reviewGroup": "turgesh-705-717",
+      "observed": {
+        "from": 705,
+        "to": 717,
+        "owners": [
+          "Turks",
+          "Türgesh"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "bc34a23441c43e8ac4e9",
+      "disposition": "turkic-polity-hierarchy-and-extent-review",
+      "from": 705,
+      "to": 717,
+      "note": "Iranica documents the rise of the Türgesh in the Ili basin and their interaction with Sogdian princes around 716. Simultaneous generic Turks and Türgesh fills require identity and regional role analysis. Source does not establish these individual cities' precise rulers throughout 705–717.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/arab-ii/"
+      ],
+      "reviewGroup": "turgesh-705-717",
+      "observed": {
+        "from": 705,
+        "to": 717,
+        "owners": [
+          "Turks",
+          "Türgesh"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "41c85b8d701f9ffa699c",
+      "disposition": "ancient-ethnonym-and-chronology-review",
+      "from": 410,
+      "to": 442,
+      "note": "Iranica distinguishes successive, partly overlapping numismatic groups among Iranian Huns. The generic White Huns and Kidarite fill requires identity and dating review rather than automatic exclusive borders. Ancient regional control remains uncertain.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/hunnic-coinage/",
+        "https://www.iranicaonline.org/articles/iran-ii1-pre-islamic-times/"
+      ],
+      "reviewGroup": "kidarites-white-huns",
+      "observed": {
+        "from": 410,
+        "to": 442,
+        "owners": [
+          "Kidarites",
+          "White Huns"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "46c45b8abd8c7b79457b",
+      "disposition": "ancient-ethnonym-and-chronology-review",
+      "from": 410,
+      "to": 442,
+      "note": "Iranica distinguishes successive, partly overlapping numismatic groups among Iranian Huns. The generic White Huns and Kidarite fill requires identity and dating review rather than automatic exclusive borders. Ancient regional control remains uncertain.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/hunnic-coinage/",
+        "https://www.iranicaonline.org/articles/iran-ii1-pre-islamic-times/"
+      ],
+      "reviewGroup": "kidarites-white-huns",
+      "observed": {
+        "from": 410,
+        "to": 442,
+        "owners": [
+          "Kidarites",
+          "White Huns"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "92329ee98771cd423b41",
+      "disposition": "ancient-ethnonym-and-chronology-review",
+      "from": 410,
+      "to": 442,
+      "note": "Iranica distinguishes successive, partly overlapping numismatic groups among Iranian Huns. The generic White Huns and Kidarite fill requires identity and dating review rather than automatic exclusive borders. Ancient regional control remains uncertain.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/hunnic-coinage/",
+        "https://www.iranicaonline.org/articles/iran-ii1-pre-islamic-times/"
+      ],
+      "reviewGroup": "kidarites-white-huns",
+      "observed": {
+        "from": 410,
+        "to": 442,
+        "owners": [
+          "Kidarites",
+          "White Huns"
+        ]
+      },
+      "workflowRun": 46877073004
+    },
+    {
+      "id": "f20f155d88a9f8c45929",
+      "disposition": "ancient-ethnonym-and-chronology-review",
+      "from": 410,
+      "to": 442,
+      "note": "Iranica distinguishes successive, partly overlapping numismatic groups among Iranian Huns. The generic White Huns and Kidarite fill requires identity and dating review rather than automatic exclusive borders. Ancient regional control remains uncertain.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/hunnic-coinage/",
+        "https://www.iranicaonline.org/articles/iran-ii1-pre-islamic-times/"
+      ],
+      "reviewGroup": "kidarites-white-huns",
+      "observed": {
+        "from": 410,
+        "to": 442,
+        "owners": [
+          "Kidarites",
+          "White Huns"
+        ]
+      },
+      "workflowRun": 46877073004
     }
   ],
-  "latestTestedCommit": "691b37140d545eee553853da35a0c2516c556fa5"
+  "latestTestedCommit": "4df9be3410c75a98b86674cc6fca7bf2b683c6ce"
 }
