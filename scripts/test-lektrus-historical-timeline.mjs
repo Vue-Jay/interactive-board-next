@@ -940,6 +940,31 @@ if(outDir&&sourceFile){
       assert.equal(historicalYearFeatureCollection(state).features.length,state.drawable.length);
       assert.equal(historicalYearFeatureCollection(state,true).features.length,state.drawable.length+state.overlays.length);
       const activeRecords=new Map(sourceRecords.map(r=>[r.sourceIndex,r]));
+      // Exact regional archive indices: every active year must preserve source
+      // provenance, show a Russian title, and never resurrect a ceased polity.
+      for(const r of sourceRecords){
+        const i=r.sourceIndex,n=r.sourceName;
+        const small=n==='Small Horde'&&[9704,9318,9268,9179,9105,8808,8450,8331,8257].includes(i);
+        const livonia=n==='Livonian Conference'&&[8198,7856,7777,7019].includes(i);
+        const ambiguous=n==='Halych-Volhynia occupation'&&[5553,5328,5187,5131,4907,4688,4675,4625,4573,4446].includes(i)
+          ||n==='Assyrian Egypt'&&[214,220].includes(i)
+          ||n==='Chechen Republic'&&[13490,13560].includes(i);
+        const annexed=i===7499&&n==='Novgorod Republic'&&year>=1478||i===7747&&n==='Pskov Republic'&&year>=1510;
+        if(small||livonia||ambiguous||annexed){
+          assert.match(r.nameRu??'',/[А-ЯЁа-яё]/);
+          assert.equal(r.nameStatus,'reviewed');
+          assert.ok(r.review?.sources?.length);
+          if(ambiguous||annexed||livonia&&year>=1561){
+            assert.equal(r.role,'settlement',n+'/'+year);
+            assert.equal(r.sourceRole,'polity');
+            assert.ok(!state.drawable.some(x=>x.record.id===r.id),n+'/'+year+' must not be a sovereign fill');
+          }
+          if(small)assert.ok(r.nameRu.includes('Ногайская'));
+          if(livonia&&year<1561)assert.equal(r.nameRu,'Ливонская конфедерация');
+        }
+        if(i===7499&&n==='Novgorod Republic'&&year<1478||i===7747&&n==='Pskov Republic'&&year<1510)assert.equal(r.role,'polity');
+      }
+
       if(year===1991){
         const soviet=state.drawable.filter(({record})=>['Union of Soviet Socialist Republics','Soviet Union','USSR'].includes(record.sourceName));
         assert.ok(soviet.length>0,'Expected transitional Soviet source outline in 1991');
