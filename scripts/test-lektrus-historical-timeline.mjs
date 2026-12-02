@@ -4,7 +4,7 @@ import path from 'node:path';
 import polygonClipping from 'polygon-clipping';
 import {mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {buildHistoricalTimeline,normalizeHistoricalSource,sha256,removeRetracedHole,deriveConfirmedOverlapExclusions,deriveTerritorialBatch,territorialBatch,territorialResolutions,documentedStateCoverageGaps,independentIslands,independentIslandGeometry,partitionHistoricalGeometry,applyReviewedModernIslandGeographies,modernIslandGeography,historicalTitleCorrections,tianjinReviewedSourceOwner,secondaryExactReviews,thirdExactReviews,fourthExactReviews,fifthExactReviews,sixthExactReviews,provisionalExactReviews,exactConflictPendingReviews,exactConflictSchoolReviews,exactSchoolRegionTitles,exactConflictGroupPrefix,elba1797Partition,buildElbaPartition,earlyComorosRoutes,earlyComorosHashes} from './build-lektrus-historical-timeline.mjs';
+import {buildHistoricalTimeline,normalizeHistoricalSource,sha256,removeRetracedHole,deriveConfirmedOverlapExclusions,deriveRussianAnnexationTransfers,deriveTerritorialBatch,territorialBatch,territorialResolutions,documentedStateCoverageGaps,independentIslands,independentIslandGeometry,partitionHistoricalGeometry,applyReviewedModernIslandGeographies,modernIslandGeography,historicalTitleCorrections,tianjinReviewedSourceOwner,secondaryExactReviews,thirdExactReviews,fourthExactReviews,fifthExactReviews,sixthExactReviews,provisionalExactReviews,exactConflictPendingReviews,exactConflictSchoolReviews,exactSchoolRegionTitles,exactConflictGroupPrefix,elba1797Partition,buildElbaPartition,earlyComorosRoutes,earlyComorosHashes} from './build-lektrus-historical-timeline.mjs';
 import {historicalUnresolvedCenters,historicalUnresolvedRegions,historicalTreatyPortCenters,historicalCorsicaLiberationCenters,historicalDatedGapCenters,tianjinConcessionChronology,tianjinConcessionStatus,historicalCenterSources} from '../src/lektrusHistoricalUnresolvedCenters.ts';
 import {capitalInsideCountry} from './atlas-2026-capitals.mjs';
 import {modernStatusRulesFor,modernStatusAt} from './atlas-modern-political-status.mjs';
@@ -86,6 +86,26 @@ for(const [name,qid,year,phrase] of [
  assert.equal(modernStatusRulesFor({sourceName:name,sourceWikidata:qid,role:'composite',from:1994,to:2024}).length,0);
 }
 
+// Dated Russian territorial transfers: exercise the exact source-component
+// guard without depending on the large external archive in this fixture.
+{
+ const donor=feature('Old polity',10,12,square(2));
+ const target=feature('Successor',10,12,square());
+ const witness=feature('Successor',13,14,{type:'MultiPolygon',coordinates:[square().coordinates,square(2).coordinates]});
+ const route={source:0,target:1,witness:2,from:11,to:12,names:['Old polity','Successor','Successor'],
+  hashes:[donor,target,witness].map(x=>sha256(JSON.stringify(x.geometry))),sources:['https://example.com/evidence'],reasonRu:'Датированная передача.'};
+ const source=[donor,target,witness];
+ const good=deriveRussianAnnexationTransfers(source,[],[route]);
+ assert.equal(good.transfers.length,1);
+ assert.deepEqual(good.exclusions.map(e=>[e[0],e[2],e[3],e[7]]),[[0,11,[0],12]]);
+ assert.equal(good.checks[0].status,'transfer');
+ assert.equal(deriveRussianAnnexationTransfers([...source,feature('Third polity',11,11,square(2))],[],[route]).transfers.length,0);
+ assert.equal(deriveRussianAnnexationTransfers(source,[],[{...route,blockedAnchors:[[2.5,0.5]]}]).transfers.length,0);
+ assert.equal(deriveRussianAnnexationTransfers(source,[],[{...route,hashes:['bad',...route.hashes.slice(1)]}]).checks[0].status,'source-mismatch');
+ assert.equal(deriveRussianAnnexationTransfers(source,[[0,1,11,[0],'previous','previous','https://example.com',11]],[route]).transfers.length,0);
+ const unsupported=feature('Successor',13,14,square());
+ assert.equal(deriveRussianAnnexationTransfers([donor,target,unsupported],[],[{...route,hashes:[...route.hashes.slice(0,2),sha256(JSON.stringify(unsupported.geometry))]}]).transfers.length,0);
+}
 const duplicateSource=[feature('Old rule',1800,1806,{type:'MultiPolygon',coordinates:[square().coordinates,square(3).coordinates]}),feature('New rule',1802,1803,square()),feature('New rule',1805,1806,square()),feature('New rule',1802,1806,square(3))];
 const derived=deriveConfirmedOverlapExclusions(duplicateSource,[{index:0,loser:/Old rule/,winner:/New rule/,from:1801,to:1805,boxes:[[-1,-1,2,2]],reason:'evidence',ru:'evidence',source:'https://example.com'}]);
 assert.deepEqual(derived.map(r=>[r[2],r[3],r[7]]),[[1802,[0],1803],[1805,[0],1805]]);
