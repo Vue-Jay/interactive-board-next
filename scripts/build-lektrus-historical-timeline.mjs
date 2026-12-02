@@ -683,6 +683,14 @@ function editorialSegments(base,derived=[]){
  if(base.sourceIndex===13245)cut(1963);
  if(base.sourceIndex===13306)cut(1970);
  if(base.sourceIndex===13371)cut(1990);
+ // Regional review: preserve source identity and isolate historical transitions.
+ if(base.role==='polity'){
+  if(base.sourceIndex===7499&&base.sourceName==='Novgorod Republic'){cut(1478);cut(1479);}
+  if(base.sourceIndex===7747&&base.sourceName==='Pskov Republic'){cut(1510);cut(1511);}
+  if(base.sourceIndex===8198&&base.sourceName==='Livonian Conference'){cut(1561);cut(1562);}
+  if(base.sourceIndex===13560&&base.sourceName==='Chechen Republic'){cut(2003);}
+  if(base.sourceIndex===13490&&base.sourceName==='Chechen Republic'){cut(1994);}
+ }
  const statusRules=modernStatusRulesFor(base);
  for(const rule of statusRules){cut(rule.from);cut(rule.to+1);}
  const titleRules=historicalTitleCorrections.filter(([name,qid])=>base.role==='polity'&&base.sourceName===name&&base.sourceWikidata===qid);
@@ -1360,6 +1368,56 @@ function editorialSegments(base,derived=[]){
    const components=r.components.filter(n=>!(from>=1803&&to<=1805&&n==='British Cape Colony'));
    r={...r,sourceComponents:base.components,components:[...new Set([...components,...names])]};
    note('Separate geographically distinct colonial administrations formerly hidden in the Cape source aggregate; their local boundaries remain approximate.',[capeSource,sierraSource,seychellesSource,gambiaSource],'Раздельно указаны колониальные администрации, ошибочно объединённые в исходной записи Капской колонии; местные границы остаются приблизительными.');
+  }
+  // Russia discovery artifact 15630449969: exact pinned source indices.
+  // Never promote unverified archival footprints into sovereign borders.
+  if(base.role==='polity'){
+   const regionalLabel=(label,english,ru,urls,nonSovereign=false)=>{
+    r={...r,nameRu:label,nameStatus:'reviewed',...(nonSovereign?{role:'settlement',sourceRole:base.role}:{})};
+    note(english,urls,ru);
+   };
+   if(base.sourceName==='Small Horde'&&[9704,9318,9268,9179,9105,8808,8450,8331,8257].includes(base.sourceIndex)){
+    regionalLabel('Малая Ногайская Орда (Казыев улус)',
+     'The Little Nogai Horde emerged in the mid-sixteenth century; its nomadic range and changing dependencies do not establish fixed borders.',
+     'Малая Ногайская Орда (Казыев улус) возникла в середине XVI века; ареал кочевий и меняющаяся зависимость не определяют точных границ.',
+     ['https://tatarica.org/ru/razdely/istoriya/srednie-veka/gosudarstva/nogai-malye','https://guides.rusarchives.ru/terms/9/2584/snosheniya-rossii-s-nogayskimi-tatarami']);
+   }
+   if(base.sourceName==='Livonian Conference'&&[8198,7856,7777,7019].includes(base.sourceIndex)){
+    regionalLabel(from>=1562?'Ливония (архивный контур после распада конфедерации)':from===1561?'Ливонская конфедерация (распад в 1561 г.)':'Ливонская конфедерация',
+     'The source title refers to the Livonian Confederation; in 1561 it broke up. The former aggregate footprint does not establish successor borders or a single sovereign state.',
+     'Исходная подпись относится к Ливонской конфедерации, распавшейся в 1561 г. Сводный контур не устанавливает границы владений её преемников и не означает единой государственной власти.',
+     ['https://onlinelibrary.wiley.com/doi/full/10.1111/ehr.13410'],from>=1561);
+   }
+   if(base.sourceName==='Halych-Volhynia occupation'&&[5553,5328,5187,5131,4907,4688,4675,4625,4573,4446].includes(base.sourceIndex)){
+    regionalLabel('Галицко-волынские владения (непроверенный контур источника)',
+     'Galicia and Volhynia were united in 1199, followed by contested rule and reunification in 1238. The source occupation label and polygon cannot be assigned to a single sovereign polity across 1056–1240.',
+     'Галич и Волынь объединены в 1199 г.; после борьбы за власть объединение восстановлено в 1238 г. Подпись об оккупации и исходный контур нельзя считать доказанной территорией единого государства в 1056–1240 гг.',
+     ['https://www.encyclopediaofukraine.com/display.asp?linkpath=pagesGAGalicia6VolhyniaPrincipalityof.htm'],true);
+   }
+   if(base.sourceName==='Assyrian Egypt'&&[214,220].includes(base.sourceIndex)){
+    regionalLabel('Ассирия и Египет (ошибочно атрибутированный контур источника)',
+     'After Assyrian withdrawal in 664 BCE, Psamtik I consolidated Egypt by 656 BCE. The polygon reaching the Caucasus in 650–616 BCE cannot be treated as an Egyptian sovereign footprint.',
+     'После ухода ассирийцев в 664 г. до н. э. Псамметих I объединил Египет к 656 г. до н. э. Контур, достигающий Кавказа в 650–616 гг. до н. э., не подтверждает египетский суверенитет.',
+     ['https://www.metmuseum.org/essays/egypt-in-the-late-period-ca-712-332-b-c'],true);
+   }
+   if(base.sourceName==='Chechen Republic'&&[13490,13560].includes(base.sourceIndex)){
+    regionalLabel(from>=2003?'Чеченская Республика (субъект РФ; архивный контур)':from>=2000?'Чечня (конфликт и федеральное управление; архивный контур)':from>=1994?'Чечня (самопровозглашённая Ичкерия; конфликт)':'Чечня (самопровозглашённая республика; спорный контроль)',
+     'Distinguish separatist claims, actual control during war, and the legal status within the Russian Federation. The 2003 constitution defines the republic within the federation; this source polygon is not a dated control map.',
+     'Необходимо различать заявления о независимости, фактический контроль во время войны и правовой статус в составе РФ. Конституция 2003 г. определяет статус республики в составе федерации. Исходный контур не является датированной картой контроля.',
+     ['https://www.servat.unibe.ch/icl/cc00000_.html','https://www.everycrsreport.com/reports/RL31620.html','https://1997-2001.state.gov/background_notes/russia_0005_bgn.html'],true);
+   }
+   if(base.sourceIndex===7499&&base.sourceName==='Novgorod Republic'&&from>=1478){
+    regionalLabel(from===1478?'Новгородская земля (присоединение к Москве в 1478 г.)':'Новгородская земля в составе Московского государства (архивный контур)',
+     'Novgorod was incorporated into Moscow in 1478. The old republic footprint cannot be presented as an independent polity after incorporation; no successor boundary is inferred.',
+     'Новгород присоединён к Москве в 1478 г. Старый контур республики не является самостоятельным государством после присоединения; границы Московского государства не восстанавливаются по этому контуру.',
+     ['https://encyclopaedia-russia.ru/article/moskovskoe-gosudarstvo/','https://encyclopaedia-russia.ru/article/novgorodskaya-zemlya/'],true);
+   }
+   if(base.sourceIndex===7747&&base.sourceName==='Pskov Republic'&&from>=1510){
+    regionalLabel(from===1510?'Псковская земля (присоединение к Москве в 1510 г.)':'Псковская земля в составе Московского государства (архивный контур)',
+     'Pskov was incorporated into Moscow in 1510. Preserve the source footprint only as thematic evidence, not independent sovereignty or a reconstructed Moscow border.',
+     'Псков присоединён к Москве в 1510 г. Исходный контур сохраняется как тематическое свидетельство, а не самостоятельное государство или реконструированная граница Москвы.',
+     ['https://niv.ru/doc/encyclopedia/bse/articles/12736/pskovskaya-feodalnaya-respublika.htm'],true);
+   }
   }
   const modernStatus=modernStatusAt(statusRules,from,to);
   if(modernStatus){
