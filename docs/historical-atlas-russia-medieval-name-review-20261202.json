@@ -1,0 +1,407 @@
+{
+  "schemaVersion": 1,
+  "mode": "discovery-only",
+  "workflowRun": 46920572097,
+  "artifactId": 15630449969,
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "counts": {
+    "groups": 14,
+    "findings": 135,
+    "missingRussianLabel": 52,
+    "compatibleLabel": 83,
+    "closed": 0
+  },
+  "excludedPreviouslyReviewed": [],
+  "deferredTransitionReview": [
+    {
+      "id": "069d04f9423ecccf6dd0",
+      "sourceName": "Novgorod Republic",
+      "from": 1475,
+      "to": 1481,
+      "checkFrom": 1479,
+      "checkTo": 1481,
+      "sources": [
+        "https://old.bigenc.ru/text/3042245"
+      ],
+      "note": "Revision extends beyond 1478 annexation; inspect actual displayed annual role, label and geometry."
+    },
+    {
+      "id": "12e8248a4b4cc86c2920",
+      "sourceName": "Pskov Republic",
+      "from": 1507,
+      "to": 1511,
+      "checkFrom": 1511,
+      "checkTo": 1511,
+      "sources": [
+        "https://bigenc.ru/l/moskovskie-riurikovichi-aba133"
+      ],
+      "note": "Revision extends beyond 1510 incorporation; verify rendered role and geometry."
+    },
+    {
+      "id": "7269cc3f968579ba002c",
+      "sourceName": "Kievan Rus'",
+      "from": 1236,
+      "to": 1240,
+      "sources": [
+        "https://bigenc.ru/c/rossiia-istoriia-drevnerusskoe-gosudarstvo-f41276"
+      ],
+      "note": "Bigger issue than translation: distinction between historical regional umbrella and unified polity; verify actual layer."
+    },
+    {
+      "id": "a6649b9bdfb65ea7bb58",
+      "sourceName": "Kievan Rus'",
+      "from": 1220,
+      "to": 1235,
+      "sources": [
+        "https://bigenc.ru/c/rossiia-istoriia-drevnerusskoe-gosudarstvo-f41276"
+      ],
+      "note": "Post-fragmentation umbrella name requires separate role review."
+    },
+    {
+      "id": "5a9fedaaeb4bc371d2bc",
+      "sourceName": "Kievan Rus'",
+      "from": 1126,
+      "to": 1219,
+      "sources": [
+        "https://bigenc.ru/c/rossiia-istoriia-drevnerusskoe-gosudarstvo-f41276"
+      ],
+      "note": "Revision spans fragmentation; no blanket replacement."
+    },
+    {
+      "id": "d96faf93d46beb37703c",
+      "sourceName": "Novgorod Republic",
+      "from": 1126,
+      "to": 1138,
+      "sources": [
+        "https://bigenc.ru/t/historical_states"
+      ],
+      "note": "Spans conventional beginning of republic; review annual role."
+    }
+  ],
+  "deferredByWindowOrMixedSpans": 75,
+  "notice": "Name-only review selected from downloaded immutable artifact by exact sourceName/name, polity role, uniform category/visible label, full revision within conservative date range. Deferred transitions are not counted as reviewed. No status, geometry, card or generator changes.",
+  "groups": [
+    {
+      "sourceName": "Grand Principality of Moscow",
+      "proposedLabelRu": "Великое княжество Московское",
+      "observedLabelRu": "",
+      "from": 1328,
+      "to": 1546,
+      "sources": [
+        "https://old.bigenc.ru/text/3042245"
+      ],
+      "note": "Name aspect; after consolidation prefer Русское государство where appropriate; no assertion of continuous independent sovereignty.",
+      "ids": [
+        "0ac47af64e7597dec7a7",
+        "6f869993606fddf9e0fa",
+        "2e932b909c8cf08fad0c",
+        "48792d14f8d3973fc6ee",
+        "7e762be2108796e75756",
+        "2aaef7839e2ba39a8e9e",
+        "ccd82eb136670fffd4ad",
+        "f9fc2771c648ab12cebb",
+        "5e565ee5c60c6ebb9ab3",
+        "ad70938d02021eb696e0",
+        "7b5b9480a173e1bea9ab",
+        "fa4d99f502d1fd4fceec",
+        "9cabf3045a3c6fcdf358",
+        "967db223408a5c705c4c",
+        "5752fdec46c78111eef7",
+        "be07b89f717a7447e669",
+        "911bab6fa174b2f21889",
+        "28851b0c4776cfb2ffdf",
+        "71f70a57386f165a560f",
+        "db47688eab145ce3a134",
+        "457ff92c116d488aa85e",
+        "61a5136e86bb7e124c26",
+        "ef2331a0fa03bab949d7",
+        "2409cc54b2a7632273ab",
+        "8f1f667944704f9d8207",
+        "103233712d0c9e878665"
+      ]
+    },
+    {
+      "sourceName": "Novgorod Republic",
+      "proposedLabelRu": "Новгородская республика",
+      "observedLabelRu": "Новгородская республика",
+      "from": 1137,
+      "to": 1477,
+      "sources": [
+        "https://bigenc.ru/t/historical_states",
+        "https://old.bigenc.ru/text/3042245"
+      ],
+      "note": "Exclude 1136 and 1478 transition; tributary obligations separate.",
+      "ids": [
+        "c8d05b3e0d67619615b2",
+        "6e3e452433a0b328ecd1",
+        "4d6bf1bd36a548897304",
+        "e45c0ca7f94cbe4b6174",
+        "e96aaf293582933c7cea",
+        "feae991bb72617f0ac19",
+        "67ca30d737fd1b8506f7",
+        "83c352677c43b825e3a8",
+        "9014c4de4416ab7eeb5f",
+        "a2feb045687357b8045e",
+        "0f2084788da7748d48f2",
+        "96b7939bb21dbb4a2efe",
+        "d3548f28597a4070ea7c",
+        "c6e42fb6eb8767eb17fc",
+        "dce31b64773a667b1cfa",
+        "a445f3067a520eeea22e",
+        "4177531169e9611af057"
+      ]
+    },
+    {
+      "sourceName": "Kievan Rus'",
+      "proposedLabelRu": "Древняя Русь",
+      "observedLabelRu": "Древняя Русь",
+      "from": 900,
+      "to": 1131,
+      "sources": [
+        "https://bigenc.ru/c/rossiia-istoriia-drevnerusskoe-gosudarstvo-f41276"
+      ],
+      "note": "Historical label, not a continuous unified territory; conventional 882 date and fragmentation require separate treatment.",
+      "ids": [
+        "c80e7b752805f677ff93",
+        "0ae3dfdd83cbb068e747",
+        "507114a0a1b8125dc241",
+        "22a3034f7d133a7dc77b",
+        "6127262522673febc8d3",
+        "b0011cdc26bbb64b6dfe",
+        "9154bbef642d3060e834",
+        "56ef1d1da091f08a34e8",
+        "ccb9b86aa0a08e238841",
+        "d9db35fc647445f8158a",
+        "950cf123de076c7ade95"
+      ]
+    },
+    {
+      "sourceName": "Grand Duchy of Lithuania",
+      "proposedLabelRu": "Великое княжество Литовское",
+      "observedLabelRu": "Великое княжество Литовское",
+      "from": 1240,
+      "to": 1449,
+      "sources": [
+        "https://m.pravenc.ru/text/2110584.html"
+      ],
+      "note": "Name compatible; Mindaugas's royal title and incorporation of Rus lands are separate aspects.",
+      "ids": [
+        "dbcbf34daa54089747a1",
+        "ef4de4b293c46aa36acb",
+        "3d6da862ee39d5b2d717",
+        "b2c2d009ff42257ff419",
+        "52b091367215f1e98995",
+        "33a41e313d275c713174",
+        "b01ba14df7f2e99d2896",
+        "c483b404656955125d20",
+        "984376fb7301aa6259b2",
+        "3a4eb3ada99ce034aaab",
+        "974869a5f2aa5c7db91e",
+        "0e3b7b16adeebf3960e0",
+        "f9d988c06c185f5f52d2",
+        "a02dc0dcfc77b5bc00cc",
+        "03b848f96f10cdaeb9e1",
+        "376274dca162a7c7d51d",
+        "02f02ebc94ff0d195719",
+        "e33e87f4c6859c0a7208"
+      ]
+    },
+    {
+      "sourceName": "Golden Horde",
+      "proposedLabelRu": "Золотая Орда",
+      "observedLabelRu": "Золотая Орда",
+      "from": 1294,
+      "to": 1430,
+      "sources": [
+        "https://www.cambridge.org/core/books/cambridge-history-of-war/legacy-of-the-nomadic-empires/B614D7B187FB37BE7D778CE293802D99",
+        "https://www.pravenc.ru/text/%D0%9E%D1%80%D0%B4%D1%8B.html"
+      ],
+      "note": "Historiographical label for Ulus Jochi; Great Horde and fragmented successor polities excluded.",
+      "ids": [
+        "55be22a8539bf8103c16",
+        "dc664e66171ba4058d90",
+        "4fad9ff03730fd823af0",
+        "1238599a117f360de4c2",
+        "87511dd388e524cfec4c",
+        "4abb6ae7b49a69511c8f",
+        "61f430ab160af1059996",
+        "7a6d33bcff6e120a41ec",
+        "6463ea54d73b0f4c5a5e",
+        "d19535fde7fe11ae372b"
+      ]
+    },
+    {
+      "sourceName": "Principality of Smolensk",
+      "proposedLabelRu": "Смоленское княжество",
+      "observedLabelRu": "",
+      "from": 1130,
+      "to": 1394,
+      "sources": [
+        "https://m.pravenc.ru/text/2875431.html"
+      ],
+      "note": "Exclude Lithuanian occupations 1395 onward and final incorporation 1404.",
+      "ids": [
+        "0e906f045f13ac3c02b6",
+        "edc5a6907b8b50a9bc0e",
+        "27f66d01f5264e782b60",
+        "8df6ce58dc93ed2da1c2",
+        "b436fa04ca17dc69ad4c",
+        "bf2b8a65c557dda11c95",
+        "a5dc183e69454eba7625",
+        "2fbc5a9836783aee5f0f"
+      ]
+    },
+    {
+      "sourceName": "Principality of Minsk",
+      "proposedLabelRu": "Минское княжество",
+      "observedLabelRu": "",
+      "from": 1111,
+      "to": 1300,
+      "sources": [
+        "https://old.bigenc.ru/domestic_history/text/2216363"
+      ],
+      "note": "Name of appanage; changes of overlordship and interruptions not certified.",
+      "ids": [
+        "112716ad055112e07c49",
+        "46a9fd9dd56309961a19",
+        "b022f6b09f61ebe84256",
+        "902de31a68454eb609e7",
+        "2ec3c2420d88957f272a",
+        "8f8693117db020f13b4e",
+        "77cd88c08645892b8ee1"
+      ]
+    },
+    {
+      "sourceName": "Principality of Kiev",
+      "proposedLabelRu": "Киевское княжество",
+      "observedLabelRu": "",
+      "from": 1056,
+      "to": 1239,
+      "sources": [
+        "https://bigenc.ru/c/rossiia-istoriia-drevnerusskoe-gosudarstvo-f41276"
+      ],
+      "note": "Appanage and wider Rus political system distinct; exclude sack of 1240.",
+      "ids": [
+        "4f53e56d31ec980e2f80",
+        "bc6e5f24b41b7342efce",
+        "8e8c9b4dfcf28d2cfe81",
+        "2c3a5d90b75a9178f766",
+        "76c7cc3293dafa61c69b",
+        "3e4cc9210d64bc6d290e",
+        "9a723ed6a87d5854605e"
+      ]
+    },
+    {
+      "sourceName": "Mongol Empire",
+      "proposedLabelRu": "Монгольская империя",
+      "observedLabelRu": "Монгольская империя",
+      "from": 1207,
+      "to": 1258,
+      "sources": [
+        "https://www.cambridge.org/core/books/cambridge-history-of-war/legacy-of-the-nomadic-empires/B614D7B187FB37BE7D778CE293802D99"
+      ],
+      "note": "Conservative window before collapse of imperial unity; separate later khanates.",
+      "ids": [
+        "6b9b50f9be105fbe16ab",
+        "13378d3382f7db74ca6f",
+        "0396dee8fad9f1c2d83f",
+        "95d3216e94c13ce74832",
+        "7153907633539461be15",
+        "8c791f2271df36fc99ce"
+      ]
+    },
+    {
+      "sourceName": "Chagatai Khanate",
+      "proposedLabelRu": "Чагатайский улус",
+      "observedLabelRu": "Чагатайский улус",
+      "from": 1294,
+      "to": 1330,
+      "sources": [
+        "https://www.cambridge.org/core/books/cambridge-history-of-war/legacy-of-the-nomadic-empires/B614D7B187FB37BE7D778CE293802D99",
+        "https://www.metmuseum.org/ko/toah/ht/07/nc"
+      ],
+      "note": "Conservative interval before fragmentation; title not territorial certification.",
+      "ids": [
+        "53be8f4543338c7038f9"
+      ]
+    },
+    {
+      "sourceName": "Timurid Empire",
+      "proposedLabelRu": "Держава Тимуридов",
+      "observedLabelRu": "Держава Тимуридов",
+      "from": 1375,
+      "to": 1506,
+      "sources": [
+        "https://www.cambridge.org/core/books/cambridge-history-of-war/legacy-of-the-nomadic-empires/B614D7B187FB37BE7D778CE293802D99",
+        "https://www.metmuseum.org/ko/toah/ht/07/nc"
+      ],
+      "note": "Dynasty and actual territorial control distinct; later successor states excluded.",
+      "ids": [
+        "cbe6ecebbdfd9c223f0e",
+        "701f0b10c146c9f2a66f",
+        "cd80613d97b0c58caeae",
+        "225f6887472bccfe40b7",
+        "22d7e535a9dde157f9da",
+        "303709d14e73a9639dda",
+        "2c1451e292d895b1db74",
+        "45fd2c88035093d159e3",
+        "83f8d40aa196519e9be4",
+        "dde9db6acf4621e619da",
+        "7b7a23e8bdd4363982f3",
+        "a33b5ff8b5b44668d7ba",
+        "702e23545e43b34a70e2",
+        "0d843490a29ce5958541",
+        "fcfb24b4e349ee47fc68",
+        "8f21e856cddaddca4bc6"
+      ]
+    },
+    {
+      "sourceName": "Principality of Ryazan",
+      "proposedLabelRu": "Рязанское княжество",
+      "observedLabelRu": "",
+      "from": 1129,
+      "to": 1236,
+      "sources": [
+        "https://terminy.info/history/soviet-historical-encyclopedia/ryazanskoe-knyazhestvo"
+      ],
+      "note": "Separate from Murom and Chernigov; exclude invasion years.",
+      "ids": [
+        "a23c6bfc154e617acfca"
+      ]
+    },
+    {
+      "sourceName": "Principality of Chernigov",
+      "proposedLabelRu": "Черниговское княжество",
+      "observedLabelRu": "",
+      "from": 1056,
+      "to": 1238,
+      "sources": [
+        "https://bigenc.ru/c/rossiia-istoriia-drevnerusskoe-gosudarstvo-f41276"
+      ],
+      "note": "Appanages and senior princely title do not establish unified territorial control.",
+      "ids": [
+        "38a17ebb55c2ff19584a",
+        "c838781ec49f279d7fc0",
+        "732e3727e18fd1513c19"
+      ]
+    },
+    {
+      "sourceName": "Pskov Republic",
+      "proposedLabelRu": "Псковская республика",
+      "observedLabelRu": "Псковская республика",
+      "from": 1349,
+      "to": 1509,
+      "sources": [
+        "https://bigenc.ru/l/moskovskie-riurikovichi-aba133",
+        "https://old.bigenc.ru/domestic_history/text/3871544"
+      ],
+      "note": "Conservative range after 1348 agreement, before 1510 incorporation; dependence on Moscow separate.",
+      "ids": [
+        "e8b8c06dadf21cb108fb",
+        "71b91589cf668c70d98c",
+        "cea5fa28bdab4fed31d2",
+        "b03c73ec210d176698f3"
+      ]
+    }
+  ]
+}
