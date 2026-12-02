@@ -2955,7 +2955,613 @@
         ]
       },
       "workflowRun": 46877073004
+    },
+    {
+      "id": "2e915fb2e90605e07462",
+      "disposition": "linked-postwar-chronology-candidate",
+      "from": 1857,
+      "to": 1859,
+      "note": "Article IV of the 1856 Treaty of Paris required restoration of Sevastopol and other occupied places to Russia. The second anchor near Chersonese reproduces the 1857–1859 dual fill; no new independent border established.",
+      "sources": [
+        "https://ncse-os.kdl.kcl.ac.uk/periodicals/l/issues/cld_03051856/page/5/"
+      ],
+      "reviewGroup": "crimean-war-restoration",
+      "observed": {
+        "from": 1857,
+        "to": 1859,
+        "owners": [
+          "Russian Empire",
+          "Second French Empire"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "412390ed766a81e7e5ac",
+      "disposition": "confirmed-local-capital-chronology-candidate",
+      "from": 1145,
+      "to": 1146,
+      "note": "Halych was established as capital in 1144; the narrowed 1145–1146 diagnostic still gives Peremyshl plus generic Rus'. Review stale title, hierarchy and exact site rather than assume whole Peremyshl polygon erroneous.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm"
+      ],
+      "reviewGroup": "halych-capital-1144",
+      "linkedFinding": "c63585d6267ed42d4bc2",
+      "observed": {
+        "rule": {
+          "anchor": "halych-medieval",
+          "from": 1145,
+          "to": 1146,
+          "pattern": "halych|galich|galicia",
+          "source": "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CH%5CA%5CHalychprincipality.htm",
+          "note": "After documented establishment of capital in 1144. Original broader expectation retained for provenance."
+        },
+        "observed": [
+          "Kievan Rus'",
+          "Principality of Peremyshl"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "6190e126c474d0b32780",
+      "disposition": "confirmed-post-conquest-chronology-candidate",
+      "from": 1123,
+      "to": 1125,
+      "note": "David IV secured the city and fortress in 1122. Continued Seljuk attribution at the city point in 1123–1125 requires dated authority correction; not evidence of exact regional frontier.",
+      "sources": [
+        "https://www.georgianencyclopedia.ge/en/form_eng/835",
+        "https://www.iranicaonline.org/articles/kartli/"
+      ],
+      "reviewGroup": "tbilisi-1122",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 1123,
+          "to": 1200,
+          "pattern": "georgia|georgian|kartli",
+          "source": "https://www.iranicaonline.org/articles/kartli/",
+          "note": "After capture in 1122; later invasions excluded."
+        },
+        "observed": [
+          "Great Seljuk Empire"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "7fcf3281d621505cf541",
+      "disposition": "linked-transition-and-expectation-review",
+      "from": 1121,
+      "to": 1123,
+      "note": "1123 is the same post-conquest issue; 1121 expectation must allow municipal elders, not require a surviving emirate. Georgian Encyclopedia dates the emirate approximately to the 1080s and describes subsequent self-government.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+        "https://www.georgianencyclopedia.ge/en/form_eng/835"
+      ],
+      "reviewGroup": "tbilisi-1122",
+      "linkedFinding": "6190e126c474d0b32780",
+      "observed": {
+        "id": "tbilisi-1122",
+        "anchor": "tbilisi-old-town",
+        "before": 1121,
+        "after": 1123,
+        "beforePattern": "tbilisi|tiflis|emirat.*kartli",
+        "afterPattern": "georgia|georgian|kartli",
+        "source": "https://www.iranicaonline.org/articles/kartli/",
+        "beforeOwners": [
+          "Great Seljuk Empire"
+        ],
+        "afterOwners": [
+          "Great Seljuk Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "38a412d3eed0bc9b71c6",
+      "disposition": "mixed-expectation-and-control-review",
+      "from": 1085,
+      "to": 1121,
+      "note": "The expected label Emirate until 1121 is too strict: after extinction of the Jaffarids in the 1080s local elders governed. Seljuk power in the region does not establish direct control of the city throughout 1085–1121. Preserve original finding and test differentiated role.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+        "https://www.georgianencyclopedia.ge/en/form_eng/835"
+      ],
+      "reviewGroup": "tbilisi-municipal-authority",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 900,
+          "to": 1121,
+          "pattern": "tbilisi|tiflis|emirat.*kartli",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Local emirate until 1122; generic Muslim labels require review, not boundary proof."
+        },
+        "observed": [
+          "Great Seljuk Empire"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "1643682663af164549d3",
+      "disposition": "mixed-local-authority-review",
+      "from": 1028,
+      "to": 1084,
+      "note": "The emir fell under influence of the Georgian king as the territory shrank; Bagrat took the fortress in 1045. Whole 1028–1084 interval cannot be reduced to either exclusive ruler; review episodes and distinction between city and fortress.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+        "https://www.georgianencyclopedia.ge/en/form_eng/835"
+      ],
+      "reviewGroup": "tbilisi-emirate",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 900,
+          "to": 1121,
+          "pattern": "tbilisi|tiflis|emirat.*kartli",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Local emirate until 1122; generic Muslim labels require review, not boundary proof."
+        },
+        "observed": [
+          "Kingdom of Georgia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "b9483736230287c0f803",
+      "disposition": "linked-anchor-coverage-candidate",
+      "from": 989,
+      "to": 1035,
+      "note": "Nearby archaeological anchor also uncovered 989–1035; principality attested from 988, Mstyslav held it until 1036. Both points require site and source inspection; do not treat as two independent omissions.",
+      "sources": [
+        "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CT%5CM%5CTmutorokanprincipality.htm"
+      ],
+      "reviewGroup": "tmutorokan-coverage",
+      "linkedFinding": "4b45b8e8a21dd56bf61c",
+      "observed": {
+        "rule": {
+          "anchor": "taman-hermonassa",
+          "from": 989,
+          "to": 1035,
+          "pattern": "tmutorokan|tmutarakan|tmutorakan|rus",
+          "source": "https://www.encyclopediaofukraine.com/display.asp?linkpath=pages%5CT%5CM%5CTmutorokanprincipality.htm",
+          "note": "Independent nearby archaeological point, same principality hypothesis; not a new independent defect."
+        },
+        "observed": []
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "44ab33d10305661026cc",
+      "disposition": "local-emirate-and-suzerainty-review",
+      "from": 1010,
+      "to": 1027,
+      "note": "Georgian Encyclopedia documents Jaffarid rule from the 880s to the 1080s, gradual de facto separation and shrinking territory. Generic caliphal, dynastic and Georgian coverage needs separation of local administration and regional supremacy. The source does not prove a precise polygon or uninterrupted exclusive rule for all points.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-emirate",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 900,
+          "to": 1121,
+          "pattern": "tbilisi|tiflis|emirat.*kartli",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Local emirate until 1122; generic Muslim labels require review, not boundary proof."
+        },
+        "observed": [
+          "Hamdanid Emirates",
+          "Kingdom of Georgia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "9ff9017a90b1b5a48e3f",
+      "disposition": "local-emirate-and-suzerainty-review",
+      "from": 1010,
+      "to": 1027,
+      "note": "Georgian Encyclopedia documents Jaffarid rule from the 880s to the 1080s, gradual de facto separation and shrinking territory. Generic caliphal, dynastic and Georgian coverage needs separation of local administration and regional supremacy. The source does not prove a precise polygon or uninterrupted exclusive rule for all points.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-emirate",
+      "observed": {
+        "from": 1010,
+        "to": 1027,
+        "owners": [
+          "Hamdanid Emirates",
+          "Kingdom of Georgia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "a483f02516b90af4b808",
+      "disposition": "local-emirate-and-suzerainty-review",
+      "from": 947,
+      "to": 1009,
+      "note": "Georgian Encyclopedia documents Jaffarid rule from the 880s to the 1080s, gradual de facto separation and shrinking territory. Generic caliphal, dynastic and Georgian coverage needs separation of local administration and regional supremacy. The source does not prove a precise polygon or uninterrupted exclusive rule for all points.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-emirate",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 900,
+          "to": 1121,
+          "pattern": "tbilisi|tiflis|emirat.*kartli",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Local emirate until 1122; generic Muslim labels require review, not boundary proof."
+        },
+        "observed": [
+          "Hamdanid Emirates"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "860780c3bda81e9c1e54",
+      "disposition": "local-emirate-and-suzerainty-review",
+      "from": 936,
+      "to": 946,
+      "note": "Georgian Encyclopedia documents Jaffarid rule from the 880s to the 1080s, gradual de facto separation and shrinking territory. Generic caliphal, dynastic and Georgian coverage needs separation of local administration and regional supremacy. The source does not prove a precise polygon or uninterrupted exclusive rule for all points.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-emirate",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 900,
+          "to": 1121,
+          "pattern": "tbilisi|tiflis|emirat.*kartli",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Local emirate until 1122; generic Muslim labels require review, not boundary proof."
+        },
+        "observed": [
+          "Abbasid Caliphate"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "91415eb451622790b690",
+      "disposition": "local-emirate-and-suzerainty-review",
+      "from": 911,
+      "to": 935,
+      "note": "Georgian Encyclopedia documents Jaffarid rule from the 880s to the 1080s, gradual de facto separation and shrinking territory. Generic caliphal, dynastic and Georgian coverage needs separation of local administration and regional supremacy. The source does not prove a precise polygon or uninterrupted exclusive rule for all points.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-emirate",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 900,
+          "to": 1121,
+          "pattern": "tbilisi|tiflis|emirat.*kartli",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Local emirate until 1122; generic Muslim labels require review, not boundary proof."
+        },
+        "observed": [
+          "Sajid Dynasty"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "680ab8f52be6e0997564",
+      "disposition": "local-emirate-and-suzerainty-review",
+      "from": 900,
+      "to": 910,
+      "note": "Georgian Encyclopedia documents Jaffarid rule from the 880s to the 1080s, gradual de facto separation and shrinking territory. Generic caliphal, dynastic and Georgian coverage needs separation of local administration and regional supremacy. The source does not prove a precise polygon or uninterrupted exclusive rule for all points.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-emirate",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 900,
+          "to": 1121,
+          "pattern": "tbilisi|tiflis|emirat.*kartli",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Local emirate until 1122; generic Muslim labels require review, not boundary proof."
+        },
+        "observed": [
+          "Georgia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "9f32de15d9aaf70b07fa",
+      "disposition": "local-emirate-and-suzerainty-review",
+      "from": 888,
+      "to": 891,
+      "note": "Georgian Encyclopedia documents Jaffarid rule from the 880s to the 1080s, gradual de facto separation and shrinking territory. Generic caliphal, dynastic and Georgian coverage needs separation of local administration and regional supremacy. The source does not prove a precise polygon or uninterrupted exclusive rule for all points.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-emirate",
+      "observed": {
+        "from": 888,
+        "to": 891,
+        "owners": [
+          "Abbasid Caliphate",
+          "Georgia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "9a257223299c8b47a45d",
+      "disposition": "raid-versus-rule-review",
+      "from": 763,
+      "to": 767,
+      "note": "Early emirate is documented; a Khazar fill could represent an incursion rather than lasting administration. Exact years of occupation are not verified here; retain candidate.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-early-emirate",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 740,
+          "to": 850,
+          "pattern": "abbasid|umayyad|caliphate|emirat.*tiflis|emirat.*tbilisi|arab",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Early emirate; allow overarching caliphate label in this screening, distinguish actual authority later."
+        },
+        "observed": [
+          "Khazaria"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "c37b65455a302020102d",
+      "disposition": "transition-date-and-role-review",
+      "from": 740,
+      "to": 740,
+      "note": "Georgian Encyclopedia gives approximate foundation in the 730s. Iberian principality and Arab administration may be different political layers; 740 is a dating candidate, not an exact surveyed frontier.",
+      "sources": [
+        "https://georgianencyclopedia.ge/index.php/en/form_eng/834"
+      ],
+      "reviewGroup": "tbilisi-early-emirate",
+      "observed": {
+        "rule": {
+          "anchor": "tbilisi-old-town",
+          "from": 740,
+          "to": 850,
+          "pattern": "abbasid|umayyad|caliphate|emirat.*tiflis|emirat.*tbilisi|arab",
+          "source": "https://georgianencyclopedia.ge/index.php/en/form_eng/834",
+          "note": "Early emirate; allow overarching caliphate label in this screening, distinguish actual authority later."
+        },
+        "observed": [
+          "Principality of Iberia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "cc8542bf350754005c7e",
+      "disposition": "confirmed-anchor-coverage-candidate",
+      "from": 501,
+      "to": 600,
+      "note": "UNESCO identifies Derbent as a Sasanian defensive site with major fortification from the fifth century. An uncovered citadel point throughout 501–600 requires inspection of the atlas source and local coverage; no precise imperial frontier derived.",
+      "sources": [
+        "https://whc.unesco.org/en/list/1070"
+      ],
+      "reviewGroup": "derbent-sasanian-coverage",
+      "observed": {
+        "rule": {
+          "anchor": "derbent-citadel",
+          "from": 501,
+          "to": 600,
+          "pattern": "sasan|sassan|persia|iran",
+          "source": "https://whc.unesco.org/en/list/1070",
+          "note": "Sasanian fortress construction in fifth/sixth centuries. Point screening only."
+        },
+        "observed": []
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "88ce0be045e4ac91e951",
+      "disposition": "raid-versus-rule-review",
+      "from": 1395,
+      "to": 1401,
+      "note": "Iranica documents Timur's destruction of Astrakhan in 1395, not sustained Timurid administrative possession in 1395–1401. Inspect overlapping Horde and Timurid source roles and dates.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/astrakhan/"
+      ],
+      "reviewGroup": "timur-astrakhan",
+      "observed": {
+        "from": 1395,
+        "to": 1401,
+        "owners": [
+          "Blue Horde",
+          "Timurid Empire"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "12bb8d0ef1e3ec35337e",
+      "disposition": "raid-and-vassal-role-review",
+      "from": 402,
+      "to": 406,
+      "note": "Iranica documents Hunnic incursions in 395 and Armenia's partition around 387, with the eastern Arsacid monarchy lasting to 428. That does not establish Hunnic sovereignty over all these anchors in 402–406. Separate raid, imperial suzerainty and surviving local rule.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/armeno-iranian-relations-in-the-pre-islamic-period/",
+        "https://www.iranicaonline.org/articles/huns/"
+      ],
+      "reviewGroup": "huns-armenia-402",
+      "observed": {
+        "from": 402,
+        "to": 406,
+        "owners": [
+          "Huns",
+          "Kingdom of Armenia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "5c22fd51d3798501dc9c",
+      "disposition": "raid-and-vassal-role-review",
+      "from": 402,
+      "to": 406,
+      "note": "Iranica documents Hunnic incursions in 395 and Armenia's partition around 387, with the eastern Arsacid monarchy lasting to 428. That does not establish Hunnic sovereignty over all these anchors in 402–406. Separate raid, imperial suzerainty and surviving local rule.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/armeno-iranian-relations-in-the-pre-islamic-period/",
+        "https://www.iranicaonline.org/articles/huns/"
+      ],
+      "reviewGroup": "huns-armenia-402",
+      "observed": {
+        "from": 402,
+        "to": 406,
+        "owners": [
+          "Huns",
+          "Kingdom of Armenia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "aca261cce60a9c07a1f0",
+      "disposition": "raid-and-vassal-role-review",
+      "from": 402,
+      "to": 406,
+      "note": "Iranica documents Hunnic incursions in 395 and Armenia's partition around 387, with the eastern Arsacid monarchy lasting to 428. That does not establish Hunnic sovereignty over all these anchors in 402–406. Separate raid, imperial suzerainty and surviving local rule.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/armeno-iranian-relations-in-the-pre-islamic-period/",
+        "https://www.iranicaonline.org/articles/huns/"
+      ],
+      "reviewGroup": "huns-armenia-402",
+      "observed": {
+        "from": 402,
+        "to": 406,
+        "owners": [
+          "Huns",
+          "Kingdom of Armenia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "c991995066bce1f1cb1e",
+      "disposition": "raid-and-vassal-role-review",
+      "from": 402,
+      "to": 406,
+      "note": "Iranica documents Hunnic incursions in 395 and Armenia's partition around 387, with the eastern Arsacid monarchy lasting to 428. That does not establish Hunnic sovereignty over all these anchors in 402–406. Separate raid, imperial suzerainty and surviving local rule.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/armeno-iranian-relations-in-the-pre-islamic-period/",
+        "https://www.iranicaonline.org/articles/huns/"
+      ],
+      "reviewGroup": "huns-armenia-402",
+      "observed": {
+        "from": 402,
+        "to": 406,
+        "owners": [
+          "Huns",
+          "Kingdom of Armenia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "cd5d2f2dee24337d2e2c",
+      "disposition": "raid-and-vassal-role-review",
+      "from": 402,
+      "to": 406,
+      "note": "Iranica documents Hunnic incursions in 395 and Armenia's partition around 387, with the eastern Arsacid monarchy lasting to 428. That does not establish Hunnic sovereignty over all these anchors in 402–406. Separate raid, imperial suzerainty and surviving local rule.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/armeno-iranian-relations-in-the-pre-islamic-period/",
+        "https://www.iranicaonline.org/articles/huns/"
+      ],
+      "reviewGroup": "huns-armenia-402",
+      "observed": {
+        "from": 402,
+        "to": 406,
+        "owners": [
+          "Huns",
+          "Kingdom of Armenia"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "3e7e68599a9fd7ae7276",
+      "disposition": "confirmed-source-identity-candidate",
+      "from": -650,
+      "to": -616,
+      "note": "The Metropolitan Museum dates final Assyrian withdrawal from Egypt to 664 BCE. Assyrian Egypt in 650–616 BCE, covering Caucasus anchors, is inconsistent with its territorial name and chronology; compare source geometry and Urartu separately. Do not assign the sites to Urartu merely from this overlap.",
+      "sources": [
+        "https://www.metmuseum.org/essays/egypt-in-the-late-period-ca-712-332-b-c",
+        "https://www.iranicaonline.org/articles/urartu/"
+      ],
+      "reviewGroup": "assyrian-egypt-caucasus",
+      "observed": {
+        "from": -650,
+        "to": -616,
+        "owners": [
+          "Assyrian Egypt",
+          "Neo-Assyrian Empire"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "8d79f4fdf69fa1b52d84",
+      "disposition": "confirmed-source-identity-candidate",
+      "from": -650,
+      "to": -616,
+      "note": "The Metropolitan Museum dates final Assyrian withdrawal from Egypt to 664 BCE. Assyrian Egypt in 650–616 BCE, covering Caucasus anchors, is inconsistent with its territorial name and chronology; compare source geometry and Urartu separately. Do not assign the sites to Urartu merely from this overlap.",
+      "sources": [
+        "https://www.metmuseum.org/essays/egypt-in-the-late-period-ca-712-332-b-c",
+        "https://www.iranicaonline.org/articles/urartu/"
+      ],
+      "reviewGroup": "assyrian-egypt-caucasus",
+      "observed": {
+        "from": -650,
+        "to": -616,
+        "owners": [
+          "Assyrian Egypt",
+          "Neo-Assyrian Empire"
+        ]
+      },
+      "workflowRun": 46897529284
+    },
+    {
+      "id": "ac6f0571e59659e04dcd",
+      "disposition": "confirmed-source-identity-candidate",
+      "from": -650,
+      "to": -616,
+      "note": "The Metropolitan Museum dates final Assyrian withdrawal from Egypt to 664 BCE. Assyrian Egypt in 650–616 BCE, covering Caucasus anchors, is inconsistent with its territorial name and chronology; compare source geometry and Urartu separately. Do not assign the sites to Urartu merely from this overlap.",
+      "sources": [
+        "https://www.metmuseum.org/essays/egypt-in-the-late-period-ca-712-332-b-c",
+        "https://www.iranicaonline.org/articles/urartu/"
+      ],
+      "reviewGroup": "assyrian-egypt-caucasus",
+      "observed": {
+        "from": -650,
+        "to": -616,
+        "owners": [
+          "Assyrian Egypt",
+          "Neo-Assyrian Empire"
+        ]
+      },
+      "workflowRun": 46897529284
     }
   ],
-  "latestTestedCommit": "4df9be3410c75a98b86674cc6fca7bf2b683c6ce"
+  "latestTestedCommit": "7e4bfd12af46d877e495eb919247f581bbd2b1f7"
 }
