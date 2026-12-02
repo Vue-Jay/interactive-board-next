@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "mode": "discovery-only",
+  "workflowRun": 46920572097,
+  "artifactId": 15630449969,
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "counts": {
+    "groups": 7,
+    "findings": 124,
+    "missingRussianLabel": 43,
+    "compatibleLabel": 81,
+    "closed": 0
+  },
+  "excludedPreviouslyReviewed": [],
+  "deferredTransitionReview": [
+    {
+      "id": "f1100a70e423f8d95eec",
+      "sourceName": "Habsburg Monarchy",
+      "from": 1805,
+      "to": 1805,
+      "note": "Broad dynastic term may remain valid, but distinguish Austrian Empire from 1804; no automatic contradiction."
+    },
+    {
+      "id": "95815ad7507a95e8581f",
+      "sourceName": "Habsburg Monarchy",
+      "from": 1803,
+      "to": 1804,
+      "note": "Spans proclamation of Austrian Empire; independent transition review required."
+    },
+    {
+      "id": "ff27bf2b0ca51e61a869",
+      "sourceName": "Austrian Empire",
+      "from": 1866,
+      "to": 1867,
+      "note": "Spans Compromise; review annual snapshot date and polity representation."
+    }
+  ],
+  "notice": "Name-only review of complete open metadata revisions with uniform observed label spans; transition notes excluded from counts. No map, generator, card, or candidate status changes. Previous registers checked for duplicate IDs.",
+  "groups": [
+    {
+      "sourceName": "United States of America",
+      "proposedLabelRu": "Соединённые Штаты Америки",
+      "observedLabelRu": "Соединённые Штаты Америки",
+      "from": 1784,
+      "to": 1916,
+      "sources": [
+        "https://www.archives.gov/milestone-documents/treaty-of-paris",
+        "https://history.state.gov/milestones/1866-1898/alaska-purchase"
+      ],
+      "note": "Label only; acquisition of Alaska in 1867 requires separately dated territorial control.",
+      "ids": [
+        "ed552808888bb5d70bab",
+        "17fa3de7f3252fd464d3",
+        "39ce1bd6664aa84bd0d9",
+        "ea7b61c255eb32a89978",
+        "b2a100426ff6fae336bf",
+        "1e045d001990a6fbc18a",
+        "4529d52bd4ca20697fec",
+        "dbd798cfe10a67674c60",
+        "c4dcd5695670cf39eaa1",
+        "b6b26858717ccd903d59",
+        "9bf161ecb1652a2ef0e1",
+        "e07e438a99c208cbb663",
+        "24a713dcd78a1988f57f",
+        "674fdf0f551bcb9b5a54",
+        "4828e51c6c9611dcf674",
+        "a19fb050b6f784d93cd7",
+        "76535e3af3cfbac08bc4",
+        "9d7a535f7c51abc5e4c3",
+        "ac7ec5dc4e7a75968175",
+        "08f4e1b1edd159182bc9",
+        "265efdc64560a2a37eae",
+        "82ad327b6d67d944965f",
+        "a8f26038b38ced50d733",
+        "5a4976b81e07abe0fa46",
+        "90abd1143adff40d6967"
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Prussia",
+      "proposedLabelRu": "Пруссия",
+      "observedLabelRu": "Пруссия",
+      "from": 1722,
+      "to": 1866,
+      "sources": [
+        "https://germanhistorydocs.org/en/the-holy-roman-empire-1648-1815/prussia-is-proclaimed-a-kingdom-on-january-18-1701-1712"
+      ],
+      "note": "Conservative window before North German Confederation; short school label compatible, no geometry certification.",
+      "ids": [
+        "b787024d208d5b27bd8a",
+        "97a64618d79574d1b663",
+        "786b1f7f8cb9ee9eda2c",
+        "7526b992c69e29ecf78b",
+        "cb5a73cbad6849721fa7",
+        "11a63d127311c32a69de",
+        "4e89b9db4dcd7509534c",
+        "21fe4afb39f4b95af249",
+        "f361297ea2e7166e5f3a",
+        "65505cfeb2d96c0f062a",
+        "d95250be727744912ce3",
+        "a4170afdf2df7629fae8",
+        "6c1838ebcd4b8c8ce36f",
+        "4a3c7c18a6753aa0efe2",
+        "87e42b616b7023086ff5",
+        "687c64a12445a35ad176",
+        "d1cf24ba1801105a8856",
+        "3793f56fdc309f2eb62f",
+        "00982267cafc49f90e46",
+        "ea1fcb703aa8c5793d4a",
+        "188178026b9ac29a7b0e",
+        "8d65dec812715bdc6791",
+        "2e888dcf88e1995148d5"
+      ]
+    },
+    {
+      "sourceName": "Habsburg Monarchy",
+      "proposedLabelRu": "Габсбургская монархия",
+      "observedLabelRu": "",
+      "from": 1722,
+      "to": 1803,
+      "sources": [
+        "https://www.cambridge.org/core/journals/austrian-history-yearbook/article/was-the-habsburg-empire-an-empire/BF49ACF01998A8F11A5F002F05DB884A"
+      ],
+      "note": "Composite monarchy, not identical with Holy Roman Empire; exclude 1804 transition and subsequent years from this conservative label review.",
+      "ids": [
+        "5de156c8a6f0e84ba62f",
+        "f257906ba7d82e2ab2df",
+        "dec825dfead4b9f741e2",
+        "db02dd0512264409f42f",
+        "7eb3e2a01306b09eb795",
+        "0ea84d8d3e051719979c",
+        "24658995d9a6bad203c0",
+        "ea5316912b68b888c036",
+        "6370207ec8d940d648f0",
+        "941c85f8894ed5d185ea",
+        "c8ecf90ef73bc1c9f326",
+        "dcc1e51a1b2617e2f69e",
+        "cd65a89e1a383d78d5a5",
+        "5c6753a7b28e108001e8",
+        "65ef9cb0193c292032c9",
+        "adfdefe41937a7aa655a",
+        "3b4ea563f7af9d93cca2",
+        "d19fc3b293abecdee65e",
+        "a3fa0998c749531386cb",
+        "8b3372a2634689a37360",
+        "71e02a6d6fe2f7022cfd",
+        "52522f49b52807f08f71"
+      ]
+    },
+    {
+      "sourceName": "Austrian Empire",
+      "proposedLabelRu": "Австрийская империя",
+      "observedLabelRu": "",
+      "from": 1805,
+      "to": 1866,
+      "sources": [
+        "https://www.cambridge.org/core/journals/austrian-history-yearbook/article/was-the-habsburg-empire-an-empire/BF49ACF01998A8F11A5F002F05DB884A"
+      ],
+      "note": "Empire proclaimed 1804; Compromise 1867; omit both transition years.",
+      "ids": [
+        "0c8bde45ee45a6dca7d2",
+        "14a7a373976b9424eb29",
+        "5305e6fc3196531ffdee",
+        "9e3cc797c1dfc242ca2a",
+        "6729bca976160870ecec",
+        "950ad97144bad316f18d",
+        "6fc37cb4f0fd6a348f7c",
+        "314a04cb3a097714a2ab",
+        "719e77ac808f0f102375",
+        "4a10321d5608f148d111",
+        "ba1b2e4656c2dfc865e7",
+        "f61edcdf3d59a5f78837",
+        "dfe71eb2f32f42b32326",
+        "cef9d3d5253ad0946669",
+        "c08feebc65ae47134019",
+        "1a3265dbf23235f4c0fe",
+        "c5ccb23799fe926827bb",
+        "bbe62ca1ab95debb2d1e",
+        "dd0dc751d9b61a8e3cbd",
+        "46239a37047880f15c80",
+        "a3748c17a7732b2eb1fa"
+      ]
+    },
+    {
+      "sourceName": "Polish-Lithuanian Commonwealth",
+      "proposedLabelRu": "Речь Посполитая",
+      "observedLabelRu": "Речь Посполитая",
+      "from": 1722,
+      "to": 1794,
+      "sources": [
+        "https://germanhistorydocs.org/en/the-holy-roman-empire-1648-1815/the-partitions-of-poland-1772-1795"
+      ],
+      "note": "Partitions 1772, 1793, 1795; do not infer continued control of ceded territories from name.",
+      "ids": [
+        "d836a5541a74ece74f69",
+        "6b34a7270e817d3a77ab",
+        "bb52741601127db48e0e",
+        "5e98917e8e67ff1ae764",
+        "6b53f6de8cd27efc14e3",
+        "fc86a90a0569d48430b0",
+        "485d7e4cc12a28a08b0c",
+        "ce8fa56f623b20236f88",
+        "0263dc36c3bcf0be7770",
+        "b898462b997de64b474c",
+        "17aa2ed1e877d2f55e57",
+        "0c8fcf853a74081a7c09",
+        "4982fabbe88422c07929"
+      ]
+    },
+    {
+      "sourceName": "German Empire",
+      "proposedLabelRu": "Германская империя",
+      "observedLabelRu": "Германская империя",
+      "from": 1871,
+      "to": 1916,
+      "sources": [
+        "https://germanhistorydocs.org/en/forging-an-empire-bismarckian-germany-1866-1890/the-constitution-of-the-german-empire-april-16-1871"
+      ],
+      "note": "Foundation in January 1871; label only, not wartime control.",
+      "ids": [
+        "7e58aed8144a798d40b3",
+        "135d682285319ce0e525",
+        "5b0e3d27cde711d75927",
+        "a8b3cabbc69900391941",
+        "3d249317a303c81c9963",
+        "2313b26c4407681734c8",
+        "a3c111734e495012a037",
+        "abbefca50afb08310175",
+        "9681b8e1f1e2b742de74",
+        "04d5374690b5d8aab512"
+      ]
+    },
+    {
+      "sourceName": "Austria-Hungary",
+      "proposedLabelRu": "Австро-Венгрия",
+      "observedLabelRu": "Австро-Венгрия",
+      "from": 1868,
+      "to": 1916,
+      "sources": [
+        "https://www.cambridge.org/core/journals/austrian-history-yearbook/article/was-the-habsburg-empire-an-empire/BF49ACF01998A8F11A5F002F05DB884A"
+      ],
+      "note": "Dual monarchy from 1867 compromise; conservative window excludes transition year.",
+      "ids": [
+        "b6621100a0612a2b4493",
+        "61cad3dcedf6efa6faea",
+        "63b260204c88389457b9",
+        "5ce8650ef1e06206aa77",
+        "6f3d70a2e44d25d49f6f",
+        "3baeaeca1b242e7b64d5",
+        "85fdf1c98dadcd2a0e9d",
+        "beb4f39128fd7a2d981a",
+        "b82f308f8d138d7411e9",
+        "0b994d4a03f1a04a17e4"
+      ]
+    }
+  ]
+}
