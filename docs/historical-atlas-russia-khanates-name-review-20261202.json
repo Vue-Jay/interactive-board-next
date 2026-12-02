@@ -1,0 +1,381 @@
+{
+  "schemaVersion": 1,
+  "mode": "discovery-only",
+  "workflowRun": 46920572097,
+  "artifactId": 15630449969,
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "counts": {
+    "groups": 15,
+    "findings": 167,
+    "missingRussianLabel": 72,
+    "compatibleLabel": 95,
+    "closed": 0
+  },
+  "excludedPreviouslyReviewed": [],
+  "deferredByWindowOrMixedSpans": 66,
+  "notice": "Selected from downloaded artifact, exact sourceName/name, polity role, uniform category/visible label, full revision within conservative date range. Review covers name aspect only. No status, geometry, card or generator changes.",
+  "groups": [
+    {
+      "sourceName": "Khanate of Kokand",
+      "proposedLabelRu": "Кокандское ханство",
+      "observedLabelRu": "Кокандское ханство",
+      "from": 1710,
+      "to": 1875,
+      "sources": [
+        "https://www.iranicaonline.org/articles/kokand-khanate/"
+      ],
+      "note": "Exclude foundation and abolition years; annexation in 1876 separate.",
+      "ids": [
+        "0726df527618e4a9e0c2",
+        "d9b63b17712f5b0e2782",
+        "3c624eca7fd77ccb847f",
+        "f2738c5eecf6e775de70",
+        "6a25abe9f9ef863396fc",
+        "c4717bfed1d7ea20c926",
+        "4c7d878caebe9c677187",
+        "2a12df45897defd36c6a",
+        "0dc96af4478429a746a1"
+      ]
+    },
+    {
+      "sourceName": "Khanate of Khiva",
+      "proposedLabelRu": "Хивинское ханство",
+      "observedLabelRu": "Хивинское ханство",
+      "from": 1512,
+      "to": 1916,
+      "sources": [
+        "https://www.iranicaonline.org/articles/khiva/"
+      ],
+      "note": "Protectorate after 1873 is not annexation; name only.",
+      "ids": [
+        "60af25b4f0a88d6e4e46",
+        "a7d351f0a44fac2122e4",
+        "131eb95ded3450fbb6c3",
+        "c448d9cffd5ef0959da6",
+        "dd6d9de5a162894baf9f",
+        "31f53024e5f50648954f",
+        "fd30db4b7d349c4998c9",
+        "5a621a576bb53d666769",
+        "ee7bd9d7214b97247113",
+        "e1db844605431b72c4e2",
+        "8790c987753b193afe58",
+        "cdd4a8148c740aeec235",
+        "39f61b39e269e43ad7e2",
+        "6e4fcf3fe77dbb40ccbb",
+        "50c8a8224f768ed3c3bf"
+      ]
+    },
+    {
+      "sourceName": "Emirate of Bukhara",
+      "proposedLabelRu": "Бухарский эмират",
+      "observedLabelRu": "Бухарский эмират",
+      "from": 1786,
+      "to": 1916,
+      "sources": [
+        "https://www.iranicaonline.org/articles/bukhara-iii/"
+      ],
+      "note": "Conventional emirate period from Shah Murad; nominal khans may persist to 1788/89; protectorate from 1868 is not annexation.",
+      "ids": [
+        "90f8ecda61fbb956dcdf",
+        "c52ee1e7aa5a74cdacef",
+        "aedf8beefedb43f21905",
+        "333215222e7d02b72d8d",
+        "6c170d69c36bf55940ac",
+        "09159bfc4b967b5cefd7",
+        "47f583266876402a13b6",
+        "f656a6adfa5d77bc395a"
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Imereti",
+      "proposedLabelRu": "Имеретинское царство",
+      "observedLabelRu": "",
+      "from": 1500,
+      "to": 1809,
+      "sources": [
+        "https://www.iranicaonline.org/articles/georgia-ii-history/"
+      ],
+      "note": "Separate Georgian kingdom; do not infer independence from name; 1810 annexation excluded.",
+      "ids": [
+        "03ea68caac68b7ef906a",
+        "5b967d8ada7baec52e2f",
+        "c60f147dc5fabda46161",
+        "993bb816480f5a996049",
+        "cc7a86a078de54f2a23a"
+      ]
+    },
+    {
+      "sourceName": "Khanate of Bukhara",
+      "proposedLabelRu": "Бухарское ханство",
+      "observedLabelRu": "",
+      "from": 1501,
+      "to": 1784,
+      "sources": [
+        "https://www.iranicaonline.org/articles/bukhara-iii/"
+      ],
+      "note": "Dynastic changes and Nader Shah's supremacy in 1740 require separate status review.",
+      "ids": [
+        "944d893f7ad36f3c0c29",
+        "9c2ed51ad1c377137581",
+        "646e0baff4822be41609",
+        "41aa9d633626a9d52920",
+        "da9669323dc0c814a9a2",
+        "ea08e9feed5ce60a3a30",
+        "3795d88fc27f988d4114",
+        "5d9514fc31e295072a4f",
+        "0a38dca105fabdfae8ac",
+        "9435efe8f60b774269dc",
+        "e66e0ef38a0f3ee85e11",
+        "75a25001bcfaa01b35c8",
+        "c7de42140caff61e0a9f",
+        "80a0d7745a78a79762f3",
+        "f9f54c1a599d9653439c",
+        "feaaaa7750c86dc41efe",
+        "14a9194e844a147bf755",
+        "88523ba2c3c1aea19d76"
+      ]
+    },
+    {
+      "sourceName": "Crimean Khanate",
+      "proposedLabelRu": "Крымское ханство",
+      "observedLabelRu": "Крымское ханство",
+      "from": 1500,
+      "to": 1782,
+      "sources": [
+        "https://old.bigenc.ru/domestic_history/text/3892808"
+      ],
+      "note": "Distinguish Ottoman suzerainty, 1774 independence and 1783 annexation.",
+      "ids": [
+        "9af39884a5ce9ffc7157",
+        "b6b9be5fa0642c86704e",
+        "21a2989cdda6c2ad0323",
+        "e16981ed29254162f9f9",
+        "1dade26ab31e8a64eea4",
+        "89a044dabd351621e6f8",
+        "872bdd0806ac64e86f99",
+        "1889366f131d8d34a2d0",
+        "ccad3a6457031bd3fa81",
+        "463b8fc94b4a3a8fb0ea",
+        "b3b0f24e2f30b378ed85",
+        "102c5426c52eeb02fa7f",
+        "c3e295a7b5003bf7b9af",
+        "277417985510d8b852d8",
+        "f9604a230e1986b81fae",
+        "0bad92131a958df681bf",
+        "0e0a2604348ddcc5c9aa"
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Kakheti",
+      "proposedLabelRu": "Кахетинское царство",
+      "observedLabelRu": "",
+      "from": 1500,
+      "to": 1761,
+      "sources": [
+        "https://www.iranicaonline.org/articles/kakheti/"
+      ],
+      "note": "Separate kingdom before 1762 union; Persian influence requires role review.",
+      "ids": [
+        "e4ff3fe38765b0f47dd2",
+        "a7714755675ffce263f5"
+      ]
+    },
+    {
+      "sourceName": "Dzungar Khanate",
+      "proposedLabelRu": "Джунгарское ханство",
+      "observedLabelRu": "Джунгарское ханство",
+      "from": 1636,
+      "to": 1754,
+      "sources": [
+        "https://bigenc.ru/b/istoriia-dzhungarskogo-khanst-48e1cf"
+      ],
+      "note": "Conservative range excludes founding and Qing conquest years.",
+      "ids": [
+        "f3a8bd695522fb1558a9",
+        "e84520882cf907b3fd2d",
+        "f152be443a95cd5563a8",
+        "dc3af3559799c79f301d",
+        "2bdee25bd7e51e8fccab",
+        "7bfc528ecfcce40354cb",
+        "582c1561f53a8c8152d1",
+        "5d6684ccc29c6cf6c155",
+        "1638e50093cb1de63366"
+      ]
+    },
+    {
+      "sourceName": "Tsardom of Russia",
+      "proposedLabelRu": "Русское царство",
+      "observedLabelRu": "Русское царство",
+      "from": 1548,
+      "to": 1720,
+      "sources": [
+        "https://old.bigenc.ru/text/3042245"
+      ],
+      "note": "1547 coronation and 1721 proclamation of empire excluded; label only.",
+      "ids": [
+        "6ad4a03f238490d32152",
+        "25e79c6ee50b965044e2",
+        "e80220c10b7fdf03f9a7",
+        "ec6a926491b8a55c4f6e",
+        "ef628cffc11e1375a3b2",
+        "07a205c103ef0ecc6f6b",
+        "eafe747a6c12288cdc6c",
+        "95a9a8bb3e6ea93be89d",
+        "745500cd807211f2ab0e",
+        "16ae5907d68b3168dcba",
+        "eee4222dd8b01ca7962b",
+        "52247dd24f77ab51c7f8",
+        "3307e312463da3c855e3",
+        "3f07e501b9017cf35fb8",
+        "1eebc840031228500003",
+        "2e93131543ab8e465bf8",
+        "9a1a2a804d13d9a13452",
+        "366dad3136ce62e4633c",
+        "c5b4ac3a71e9f4ec3f00",
+        "cb6e9b5d95286276742c",
+        "af1b4629c0567cbcf22a",
+        "3e1be720d63fe9b5e051",
+        "94ede8770ed68ba904a3",
+        "7518efd1165510cb7fcf",
+        "e7f3bcc33dc4df67632e",
+        "da0ee618fa2a94483525",
+        "9974671b5762cf07b29d",
+        "86e2885378b2ae674e23",
+        "64baa448b9255bb41d4a",
+        "b21fcb577d0cdb58607b",
+        "4ed8e64d40e3ce576ef3",
+        "a5ce53b8d65ebe202a3b",
+        "5146bd309bf079e00115",
+        "7deada6ac1b3d4adda33"
+      ]
+    },
+    {
+      "sourceName": "Safavid Dynasty",
+      "proposedLabelRu": "Сефевидский Иран",
+      "observedLabelRu": "",
+      "from": 1502,
+      "to": 1721,
+      "sources": [
+        "https://www.iranicaonline.org/articles/chronology-of-iranian-history-part-1/"
+      ],
+      "note": "Conservative range before 1722 collapse of Safavid control; dynasty and effective rule distinct.",
+      "ids": [
+        "75f1467db44817d06dc5",
+        "7090a4678bbd702c5d88",
+        "712d32f66657c8c07a29",
+        "5c1fd31a3148eec0da3f",
+        "13dbe9d23dde8a933df1",
+        "eab85b9211d383eff092",
+        "b235d279549b20f8c52b",
+        "510c8039b8d9855069d0",
+        "2bf2254d3c484da8bab7",
+        "331205ef94c38d10db1d",
+        "2c5c3d9dd702948a7aba",
+        "0c492ade213bfbe3fd58",
+        "7988af08bdaa7873c0bc",
+        "aa36374c469d1d807751",
+        "72ee23b54b7d69d0f6b4",
+        "41c46dcc00bee54b745a",
+        "4d102002275be6117309",
+        "02435dbbbff1b64acb62",
+        "cd87a4cf9ef02b906755",
+        "7e5f45c64b03f93e95d4",
+        "132f87f800b34fbde736",
+        "4603648901b1c7071b2c",
+        "e6242e3811f57e6ca739",
+        "07f6100eaaacea0014a5",
+        "f5f500207602383db190",
+        "c21a02968464a5c76aac",
+        "5e5800e54eded7db792b"
+      ]
+    },
+    {
+      "sourceName": "Kingdom of Kartli",
+      "proposedLabelRu": "Картлийское царство",
+      "observedLabelRu": "",
+      "from": 1500,
+      "to": 1761,
+      "sources": [
+        "https://www.iranicaonline.org/articles/georgia-ii-history/"
+      ],
+      "note": "Separate kingdom before 1762 union; Persian control needs separate assessment.",
+      "ids": [
+        "98aab7abfa7940d3b4d5",
+        "77a2e185f3ee27b3eb56"
+      ]
+    },
+    {
+      "sourceName": "Kazakh Khanate",
+      "proposedLabelRu": "Казахское ханство",
+      "observedLabelRu": "",
+      "from": 1500,
+      "to": 1710,
+      "sources": [
+        "https://academic.oup.com/edited-volume/61799/chapter-abstract/546328793"
+      ],
+      "note": "Conservative range before fragmented later zhuz representation; does not certify borders.",
+      "ids": [
+        "eeafcb5a6d257333a491",
+        "450622c80da37db66fd0",
+        "6dbd6259cb8049127125",
+        "94003a75e3c1fdb02a83",
+        "6c411aa2b7c7261df855",
+        "292b70675c5357d2e6f2",
+        "d969c4034903fc30ea6c",
+        "a3b8f35e803b7dcd7a4b",
+        "1781e67ee21047dc64e4",
+        "108a440796012c147feb",
+        "30ed08c9de0503c1f4ff",
+        "4887e8dbb34948b69256",
+        "4f99f3ada11f2a2221d8",
+        "3ef49f211c0608ea2614",
+        "1e51c40177ad1a91aef4",
+        "8211eaa6b9e1a159c289"
+      ]
+    },
+    {
+      "sourceName": "Khanate of Sibir",
+      "proposedLabelRu": "Сибирское ханство",
+      "observedLabelRu": "",
+      "from": 1500,
+      "to": 1581,
+      "sources": [
+        "https://old.bigenc.ru/text/3042245"
+      ],
+      "note": "Conservative range before capture of Kashlyk in 1582; subsequent resistance and control separate.",
+      "ids": [
+        "ab0629ba75dca5e13d9a",
+        "8079952cad44b572e394"
+      ]
+    },
+    {
+      "sourceName": "Astrakhan Khanate",
+      "proposedLabelRu": "Астраханское ханство",
+      "observedLabelRu": "Астраханское ханство",
+      "from": 1500,
+      "to": 1555,
+      "sources": [
+        "https://old.bigenc.ru/domestic_history/text/1835859"
+      ],
+      "note": "Exclude 1556 annexation; 1554 dependency separate.",
+      "ids": [
+        "04db03feeb5c5c12d48b"
+      ]
+    },
+    {
+      "sourceName": "Khanate of Kazan",
+      "proposedLabelRu": "Казанское ханство",
+      "observedLabelRu": "Казанское ханство",
+      "from": 1500,
+      "to": 1551,
+      "sources": [
+        "https://old.bigenc.ru/domestic_history/text/2032779"
+      ],
+      "note": "Exclude 1552 annexation; subsequent resistance separate.",
+      "ids": [
+        "13617579bd762a931f86",
+        "387c43d5d68dc22b038d"
+      ]
+    }
+  ]
+}
