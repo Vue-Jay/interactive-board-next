@@ -472,6 +472,19 @@ const orangeTransfer=historicalDatedGapCenters(1674).find(x=>x.id==='historical-
 assert.ok(orangeReturn.description.includes('Антони Колве'));
 assert.ok(orangeTransfer.description.includes('10 ноября 1674 года'));
 assert.ok(orangeTransfer.sources.includes('https://www.archontology.org/nations/us/new_york/01_polity_1673_74.php'));
+// Verify the source-gap markers independently of the polygon layer.
+for(const [id,from,to] of [["moscow-capital-gap",1918,1919],["kyzyl-tuva",1922,1943],["kalinin-1942",1942,1942],["south-sakhalin-1876",1876,1876],["bukhara-dependency",1869,1916],["khiva-protectorate",1874,1916],["tashkent-before-conquest",1864,1864],["sevastopol-peace",1857,1859],["smolensk-1813",1813,1813],["smolensk-siege",1632,1635],["smolensk-1609",1609,1610],["smolensk-1515",1515,1515],["yakutsk-fort",1643,1652],["tomsk-fort",1605,1618],["khlynov-1489",1490,1491],["tmutarakan-center",989,1035],["derbent-citadel",501,600],["chersonese",-400,-300],["tbilisi-1122",1123,1125]]){
+ const key='historical-center-rus-'+id;
+ for(let year=from-1;year<=to+1;year++){
+  const hits=historicalDatedGapCenters(year).filter(c=>c.id===key);
+  assert.equal(hits.length,year>=from&&year<=to?1:0,key+'/'+year);
+  if(hits.length){
+   const c=hits[0];assert.ok(Number.isFinite(c.lon)&&Number.isFinite(c.lat));
+   assert.match(c.title,/[А-ЯЁа-яё]/);assert.ok(c.sources.length);
+   assert.equal(c.year,year);
+  }
+ }
+}
 assert.ok(historicalDatedGapCenters(1630).some(x=>x.title.includes('Ресифи')));
 assert.ok(historicalDatedGapCenters(1630).some(x=>x.title.includes('Олинда')));
 assert.ok(orangeReturn.title.includes('Новый Оранж'));
@@ -949,7 +962,7 @@ if(outDir&&sourceFile){
         const ambiguous=n==='Halych-Volhynia occupation'&&[5553,5328,5187,5131,4907,4688,4675,4625,4573,4446].includes(i)
           ||n==='Assyrian Egypt'&&[214,220].includes(i)
           ||n==='Chechen Republic'&&[13490,13560].includes(i);
-        const annexed=i===7499&&n==='Novgorod Republic'&&year>=1478||i===7747&&n==='Pskov Republic'&&year>=1510;
+        const annexed=i===7499&&n==='Novgorod Republic'&&year>=1478||i===7747&&n==='Pskov Republic'&&year>=1510||i===7517&&n==='Tver'&&year>=1485;
         if(small||livonia||ambiguous||annexed){
           assert.match(r.nameRu??'',/[А-ЯЁа-яё]/);
           assert.equal(r.nameStatus,'reviewed');
@@ -962,7 +975,7 @@ if(outDir&&sourceFile){
           if(small)assert.ok(r.nameRu.includes('Ногайская'));
           if(livonia&&year<1561)assert.equal(r.nameRu,'Ливонская конфедерация');
         }
-        if(i===7499&&n==='Novgorod Republic'&&year<1478||i===7747&&n==='Pskov Republic'&&year<1510)assert.equal(r.role,'polity');
+        if(i===7499&&n==='Novgorod Republic'&&year<1478||i===7747&&n==='Pskov Republic'&&year<1510||i===7517&&n==='Tver'&&year<1485)assert.equal(r.role,'polity');
       }
 
       if(year===1991){
