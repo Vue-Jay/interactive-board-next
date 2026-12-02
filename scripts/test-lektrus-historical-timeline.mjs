@@ -953,6 +953,25 @@ if(outDir&&sourceFile){
       assert.equal(historicalYearFeatureCollection(state).features.length,state.drawable.length);
       assert.equal(historicalYearFeatureCollection(state,true).features.length,state.drawable.length+state.overlays.length);
       const activeRecords=new Map(sourceRecords.map(r=>[r.sourceIndex,r]));
+      // The pinned Far Eastern archive contour must survive the 1922 transition,
+      // but it must no longer identify an independent Priamurye government in 1923.
+      if(year===1922||year===1923){
+        const r=activeRecords.get(12579);
+        assert.ok(r,'Pinned Priamurye source row missing');
+        assert.equal(r.sourceName,'Provisional Priamurye Government');
+        assert.equal(r.geometryId,'65ce69fb89fe34c065b5c579bfdd6e7b45de2efc29c485b3960cbe6633565d6e');
+        assert.equal(r.role,'polity');
+        assert.equal(r.nameStatus,'reviewed');
+        assert.ok(r.review.sources.includes('https://docs.historyrussia.org/nodes/343231'));
+        if(year===1922)assert.match(r.nameRu,/переходный 1922/);
+        else{
+          assert.equal(r.name,'RSFSR (Soviet Far East)');
+          assert.match(r.nameRu,/РСФСР в составе СССР/);
+          for(const [lon,lat] of [[131.8855,43.1155],[135.0719,48.4802],[131.9518,43.7973]])
+            assert.ok(capitalInsideCountry([lon,lat],pack.geometries[r.geometryId]),'Soviet Far East anchor not covered');
+        }
+      }
+
       // Exact regional archive indices: every active year must preserve source
       // provenance, show a Russian title, and never resurrect a ceased polity.
       for(const r of sourceRecords){
