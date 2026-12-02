@@ -101,6 +101,11 @@ for(const [name,qid,year,phrase] of [
  assert.equal(good.checks[0].status,'transfer');
  assert.equal(deriveRussianAnnexationTransfers([...source,feature('Third polity',11,11,square(2))],[],[route]).transfers.length,0);
  assert.equal(deriveRussianAnnexationTransfers(source,[],[{...route,blockedAnchors:[[2.5,0.5]]}]).transfers.length,0);
+ // A transfer must concern the reviewed historical center, not an unrelated
+ // outlying component that happens to lie inside the successor's later map.
+ assert.equal(deriveRussianAnnexationTransfers(source,[],[{...route,requiredAnchor:[2.5,0.5]}]).transfers.length,1);
+ assert.equal(deriveRussianAnnexationTransfers(source,[],[{...route,requiredAnchor:[0.5,0.5]}]).transfers.length,0);
+ assert.equal(deriveRussianAnnexationTransfers(source,[],[{...route,requiredAnchor:[2.5,0.5],blockedAnchors:[[2.5,0.5]]}]).transfers.length,0);
  assert.equal(deriveRussianAnnexationTransfers(source,[],[{...route,hashes:['bad',...route.hashes.slice(1)]}]).checks[0].status,'source-mismatch');
  assert.equal(deriveRussianAnnexationTransfers(source,[[0,1,11,[0],'previous','previous','https://example.com',11]],[route]).transfers.length,0);
  const unsupported=feature('Successor',13,14,square());
