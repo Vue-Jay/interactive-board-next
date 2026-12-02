@@ -938,7 +938,128 @@
         "status": "candidate-needs-review"
       },
       "workflowRun": 46445612992
+    },
+    {
+      "id": "0887e0edc38817726abd",
+      "disposition": "confirmed-dependent-polity-omission-candidate",
+      "from": 1869,
+      "to": 1916,
+      "note": "Bukhara retained a local emir and internal administration despite Russian supremacy; formal protectorate terminology varies, especially in 1868–1873. The city shown only as Russian Empire requires separate dependency representation. No exact boundary established.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/central-asia-vii/",
+        "https://journals.rudn.ru/russian-history/article/view/27272/en_US",
+        "https://uralhist.uran.ru/en/archive/483/487/_aview_b817"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "bukhara",
+          "from": 1869,
+          "to": 1916,
+          "pattern": "bukhara|bokhara|bukhar",
+          "source": "https://www.iranicaonline.org/articles/central-asia-vii/",
+          "note": "Local emirate retained; protectorate-like dependence, not straightforward annexation."
+        },
+        "observed": [
+          "Russian Empire"
+        ]
+      },
+      "workflowRun": 46453784797
+    },
+    {
+      "id": "6e6b053fceb2a1935bb7",
+      "disposition": "confirmed-dependent-polity-omission-candidate",
+      "from": 1874,
+      "to": 1916,
+      "note": "The 1873 treaty subjected Khiva to Russian supremacy but only the right-bank territory of the Amu Darya was annexed; the khanate persisted. City-only finding; do not infer precise extent or complete independence.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/khiva/",
+        "https://uralhist.uran.ru/en/archive/483/487/_aview_b817"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "khiva",
+          "from": 1874,
+          "to": 1916,
+          "pattern": "khiva|khwarazm|khorezm",
+          "source": "https://www.iranicaonline.org/articles/central-asia-vii/",
+          "note": "Local polity in dependency relationship; imperial suzerainty alone does not establish annexation."
+        },
+        "observed": [
+          "Russian Empire"
+        ]
+      },
+      "workflowRun": 46453784797
+    },
+    {
+      "id": "d30d2fccbbbf5f996919",
+      "disposition": "coverage-or-anchor-review",
+      "from": 1814,
+      "to": 1914,
+      "note": "Even the secondary citadel anchor is uncovered through 1914. The post-Golestan expectation is supported, but exact anchor, coastal simplification, geometry gaps and actual representation must be inspected separately before claiming an omitted city.",
+      "sources": [
+        "https://www.iranicaonline.org/articles/golestan-treaty/"
+      ],
+      "observed": {
+        "rule": {
+          "anchor": "derbent-citadel",
+          "from": 1814,
+          "to": 1916,
+          "pattern": "russia|russian",
+          "source": "https://www.iranicaonline.org/articles/golestan-treaty/",
+          "note": "Secondary inland anchor; not a surveyed boundary."
+        },
+        "observed": []
+      },
+      "workflowRun": 46453784797
+    },
+    {
+      "id": "504c7a05871167a9d40d",
+      "disposition": "confirmed-premature-control-candidate",
+      "from": 1864,
+      "to": 1864,
+      "note": "Tashkent was captured in 1865, after the unsuccessful 1864 assault; the 1864 Russian Empire attribution is premature at the city point. 1867 result agrees with subsequent administration. No wider border inferred.",
+      "sources": [
+        "https://old.bigenc.ru/geography/text/4216211",
+        "https://militera.lib.ru/research/halfin_na1/05.html"
+      ],
+      "observed": {
+        "id": "tashkent-annexation",
+        "anchor": "tashkent",
+        "before": 1864,
+        "after": 1867,
+        "beforePattern": "kokand|khoqand",
+        "afterPattern": "russia|russian|turkestan",
+        "source": "https://www.iranicaonline.org/articles/central-asia-vii/",
+        "beforeOwners": [
+          "Russian Empire"
+        ],
+        "afterOwners": [
+          "Russian Empire"
+        ],
+        "status": "candidate-needs-review"
+      },
+      "workflowRun": 46453784797
+    },
+    {
+      "id": "54b91da3568b03322e8a",
+      "disposition": "confirmed-post-annexation-overlap-candidate",
+      "from": 1482,
+      "to": 1486,
+      "note": "Tver's last independent prince capitulated in September 1485; overlap in 1486 needs correction or explicit dependency/subdivision role. Earlier 1482–1484 overlap requires separate review of sovereignty, vassalage and claims; no blanket removal of Tver.",
+      "sources": [
+        "https://old.bigenc.ru/domestic_history/text/2218634",
+        "https://nationalatlas.ru/tom4/210-214.html"
+      ],
+      "observed": {
+        "from": 1482,
+        "to": 1486,
+        "owners": [
+          "Grand Principality of Moscow",
+          "Tver"
+        ]
+      },
+      "workflowRun": 46453784797
     }
   ],
-  "latestTestedCommit": "116ade60e8ee09d78d289ef54ffce85a38ce5a10"
+  "latestTestedCommit": "5d10e4ef95df5843bb912198d92b703a5fed5b1a"
 }

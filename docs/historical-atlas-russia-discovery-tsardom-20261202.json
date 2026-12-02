@@ -1,0 +1,6206 @@
+{
+  "testedCommit": "5d10e4ef95df5843bb912198d92b703a5fed5b1a",
+  "workflowRun": 46453784797,
+  "jobId": 141971101959,
+  "conclusion": "success",
+  "counts": {
+    "openCandidates": 8674,
+    "closed": 0,
+    "reviewUnits": 5966,
+    "yearsScreened": 5424,
+    "yearRevisionOccurrences": 80537
+  },
+  "byKind": {
+    "archive-identity-unmatched": 2722,
+    "archive-union-disagreement": 118,
+    "dated-geometry-not-certified": 2,
+    "expected-owner-missing": 28,
+    "multiple-political-owners": 74,
+    "record-metadata-review": 5715,
+    "transition-mismatch": 15
+  },
+  "completionGates": {
+    "fullAnnualDataScreening": true,
+    "independentHistoricalReview": false,
+    "allPhysicalBrowserYears": false,
+    "modernDatedGeometry": false,
+    "fixingAuthorized": false
+  },
+  "periods": [
+    {
+      "id": "modern",
+      "from": 1992,
+      "to": 2024,
+      "yearsScreened": 33,
+      "reviewUnits": 140,
+      "yearRevisionOccurrences": 1563,
+      "openCandidates": 238,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "ussr",
+      "from": 1922,
+      "to": 1991,
+      "yearsScreened": 70,
+      "reviewUnits": 412,
+      "yearRevisionOccurrences": 1897,
+      "openCandidates": 518,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "revolution",
+      "from": 1917,
+      "to": 1921,
+      "yearsScreened": 5,
+      "reviewUnits": 97,
+      "yearRevisionOccurrences": 147,
+      "openCandidates": 142,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "empire",
+      "from": 1721,
+      "to": 1916,
+      "yearsScreened": 196,
+      "reviewUnits": 867,
+      "yearRevisionOccurrences": 5108,
+      "openCandidates": 1102,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "tsardom",
+      "from": 1547,
+      "to": 1720,
+      "yearsScreened": 174,
+      "reviewUnits": 576,
+      "yearRevisionOccurrences": 6017,
+      "openCandidates": 755,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "muscovy",
+      "from": 1263,
+      "to": 1546,
+      "yearsScreened": 284,
+      "reviewUnits": 1173,
+      "yearRevisionOccurrences": 15227,
+      "openCandidates": 1698,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "rus",
+      "from": 862,
+      "to": 1262,
+      "yearsScreened": 401,
+      "reviewUnits": 1165,
+      "yearRevisionOccurrences": 16903,
+      "openCandidates": 1504,
+      "historicalReviewComplete": false
+    },
+    {
+      "id": "early",
+      "from": -3400,
+      "to": 861,
+      "yearsScreened": 4261,
+      "reviewUnits": 1670,
+      "yearRevisionOccurrences": 33675,
+      "openCandidates": 2854,
+      "historicalReviewComplete": false
+    }
+  ],
+  "owners": [
+    {
+      "id": "7c9e970bdf1d3d86db0e",
+      "kind": "expected-owner-missing",
+      "key": "simferopol",
+      "from": 2024,
+      "to": 2024,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "simferopol",
+            "from": 2014,
+            "to": 2024,
+            "pattern": "^Ukraine$",
+            "source": "https://digitallibrary.un.org/record/767883",
+            "note": "Internationally recognised sovereign boundaries, not military control"
+          },
+          "observed": [
+            "Russian Federation"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "7c9e970bdf1d3d86db0e",
+        "disposition": "confirmed-map-convention-inconsistency",
+        "from": 2024,
+        "to": 2024,
+        "observed": "Russian Federation",
+        "expected": "Ukraine in international-recognition layer; Russian administration in control layer",
+        "sources": [
+          "https://mandates.un.org/mandate/A/RES/68/262",
+          "https://digitallibrary.un.org/record/4071986"
+        ],
+        "note": "Separate legal recognition, Russian claims, and factual control. Not a claim that Russian administration ceased."
+      }
+    },
+    {
+      "id": "801f2d070f18f42bb643",
+      "kind": "expected-owner-missing",
+      "key": "helsinki",
+      "from": 1918,
+      "to": 2024,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "helsinki",
+            "from": 1918,
+            "to": 2024,
+            "pattern": "finland",
+            "source": "https://finland.fi/life-society/main-outlines-of-finnish-history/"
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "801f2d070f18f42bb643",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "a25ba5413b2f3e3844bb",
+      "kind": "expected-owner-missing",
+      "key": "kodiak",
+      "from": 1868,
+      "to": 2024,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kodiak",
+            "from": 1868,
+            "to": 2024,
+            "pattern": "united states|alaska",
+            "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+            "note": "US administration after 1867 transfer."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "a25ba5413b2f3e3844bb",
+        "disposition": "coastal-point-review",
+        "from": 1868,
+        "to": 2024,
+        "note": "Kodiak point uncovered 1868–2024. Historical Russian-American Company Magazin survives and passed to Alaska Commercial Company; compare nearby verified settlement points, not proof entire island omitted.",
+        "sources": [
+          "https://www.nps.gov/places/russian-american-magazin.htm",
+          "https://www.loc.gov/pictures/item/ak0005/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "kodiak",
+            "from": 1868,
+            "to": 2024,
+            "pattern": "united states|alaska",
+            "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+            "note": "US administration after 1867 transfer."
+          },
+          "observed": []
+        },
+        "workflowRun": 46445612992
+      }
+    },
+    {
+      "id": "e694e6abc802f19c3c1f",
+      "kind": "transition-mismatch",
+      "key": "tuva-1944",
+      "from": 1943,
+      "to": 1945,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "tuva-1944",
+          "anchor": "kyzyl",
+          "before": 1943,
+          "after": 1945,
+          "beforePattern": "tuva|tannu|tuvin|tyva",
+          "afterPattern": "soviet|ussr|rsfsr|russia",
+          "source": "https://www.prlib.ru/item/1955079",
+          "beforeOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "afterOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "e694e6abc802f19c3c1f",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1943,
+        "to": 1945,
+        "note": "The 1943 anchor incorrectly already belongs to USSR; 1945 anchor is consistent. Same underlying issue as dc06489eb73aa50a667c.",
+        "sources": [
+          "https://www.prlib.ru/item/1823458",
+          "https://www.prlib.ru/item/1955079"
+        ],
+        "observed": {
+          "id": "tuva-1944",
+          "anchor": "kyzyl",
+          "before": 1943,
+          "after": 1945,
+          "beforePattern": "tuva|tannu|tuvin|tyva",
+          "afterPattern": "soviet|ussr|rsfsr|russia",
+          "source": "https://www.prlib.ru/item/1955079",
+          "beforeOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "afterOwners": [
+            "Union of Soviet Socialist Republics"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "dc06489eb73aa50a667c",
+      "kind": "expected-owner-missing",
+      "key": "kyzyl",
+      "from": 1922,
+      "to": 1943,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kyzyl",
+            "from": 1922,
+            "to": 1943,
+            "pattern": "tuva|tannu|tuvin|tyva",
+            "source": "https://www.prlib.ru/section/1969702",
+            "note": "Separate Tuvan polity; do not infer international recognition."
+          },
+          "observed": [
+            "Union of Soviet Socialist Republics"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "dc06489eb73aa50a667c",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1922,
+        "to": 1943,
+        "note": "Separate Tuvan People's Republic through 1943; protocol of USSR Presidium dated 11 October 1944 and RSFSR decree dated 13 October 1944 establish the formal admission, not 1922.",
+        "sources": [
+          "https://www.prlib.ru/item/1823458",
+          "https://www.prlib.ru/item/1955079"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "kyzyl",
+            "from": 1922,
+            "to": 1943,
+            "pattern": "tuva|tannu|tuvin|tyva",
+            "source": "https://www.prlib.ru/section/1969702",
+            "note": "Separate Tuvan polity; do not infer international recognition."
+          },
+          "observed": [
+            "Union of Soviet Socialist Republics"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "102611369246ec639b0f",
+      "kind": "multiple-political-owners",
+      "key": "sevastopol",
+      "from": 1942,
+      "to": 1942,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1942,
+          "to": 1942,
+          "owners": [
+            "Nazi Germany",
+            "Union of Soviet Socialist Republics"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "102611369246ec639b0f",
+        "disposition": "occupation-layer-review",
+        "from": 1942,
+        "to": 1942,
+        "note": "1942 overlapping USSR and German coverage may represent actual occupation versus legal sovereignty. Sevastopol fell in July 1942; year convention needs clarification. Not automatically an erroneous USSR boundary.",
+        "sources": [
+          "https://www.prlib.ru/section/1152917"
+        ],
+        "observed": {
+          "from": 1942,
+          "to": 1942,
+          "owners": [
+            "Nazi Germany",
+            "Union of Soviet Socialist Republics"
+          ]
+        },
+        "workflowRun": 46445612992
+      }
+    },
+    {
+      "id": "b2c88137722ef6f44672",
+      "kind": "expected-owner-missing",
+      "key": "kaliningrad",
+      "from": 1934,
+      "to": 1935,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1934,
+            "to": 1938,
+            "pattern": "german|prussia|third reich|nazi",
+            "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
+            "note": "Do not count Weimar Republic as historically current after 1933."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b2c88137722ef6f44672",
+        "disposition": "chronology-title-candidate",
+        "from": 1934,
+        "to": 1935,
+        "note": "Weimar designation remains after 1933, check visible title and card; territorial assignment to Germany is not thereby wrong.",
+        "sources": [
+          "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1934,
+            "to": 1938,
+            "pattern": "german|prussia|third reich|nazi",
+            "source": "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588",
+            "note": "Do not count Weimar Republic as historically current after 1933."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "bbf4d3225e90119e943c",
+      "kind": "expected-owner-missing",
+      "key": "kaliningrad",
+      "from": 1920,
+      "to": 1935,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kaliningrad",
+            "from": 1919,
+            "to": 1938,
+            "pattern": "german|prussia",
+            "source": "https://history.state.gov/historicaldocuments/frus1945Berlinv02/d1430",
+            "note": "Prewar East Prussia."
+          },
+          "observed": [
+            "Weimar Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "bbf4d3225e90119e943c",
+        "disposition": "mixed-alias-and-chronology-review",
+        "from": 1920,
+        "to": 1935,
+        "observed": "Weimar Republic",
+        "expected": "German state; 1934–1935 requires separate regime name",
+        "sources": [
+          "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar",
+          "https://www.bundestag.de/parlament/geschichte/100-jahre-weimar/machtuebergabe-972588"
+        ],
+        "note": "1920–1932 is a name-equivalence false alarm; after 1933 this name is a chronological candidate. Verify visible label before deciding. Preserve original finding."
+      }
+    },
+    {
+      "id": "7aa6e44798a9b0ba0f4f",
+      "kind": "expected-owner-missing",
+      "key": "kars",
+      "from": 1922,
+      "to": 1923,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kars",
+            "from": 1922,
+            "to": 2024,
+            "pattern": "turkey|türkiye|turkish",
+            "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+            "note": "Kars treaty 1921; state name may change."
+          },
+          "observed": [
+            "Ottoman Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "7aa6e44798a9b0ba0f4f",
+        "disposition": "confirmed-chronology-and-title-candidate",
+        "from": 1922,
+        "to": 1923,
+        "observed": "Ottoman Empire",
+        "expected": "Turkish national government, then Republic of Turkey",
+        "sources": [
+          "https://nakhchivan.preslib.az/en_b3.html",
+          "https://nzhistory.govt.nz/war/ottoman-empire/birth-of-turkey"
+        ],
+        "note": "Treaty signed by Ankara national government in 1921; sultanate abolished November 1922, republic proclaimed October 1923. Annual date convention requires care; no geographic boundary correction proved."
+      }
+    },
+    {
+      "id": "50fff9029a7a4e780c17",
+      "kind": "transition-mismatch",
+      "key": "kars-treaty",
+      "from": 1914,
+      "to": 1923,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "kars-treaty",
+          "anchor": "kars",
+          "before": 1914,
+          "after": 1923,
+          "beforePattern": "russia|russian",
+          "afterPattern": "turkey|türkiye|turkish",
+          "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Ottoman Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "50fff9029a7a4e780c17",
+        "disposition": "linked-transition-candidate",
+        "from": 1914,
+        "to": 1923,
+        "note": "Same title/chronology issue as 7aa6e44798a9b0ba0f4f, not an additional distinct historical error.",
+        "sources": [
+          "https://nzhistory.govt.nz/war/ottoman-empire/birth-of-turkey"
+        ],
+        "observed": {
+          "id": "kars-treaty",
+          "anchor": "kars",
+          "before": 1914,
+          "after": 1923,
+          "beforePattern": "russia|russian",
+          "afterPattern": "turkey|türkiye|turkish",
+          "source": "https://history.state.gov/historicaldocuments/frus1945v08/d1198",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Ottoman Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "c243affee490fa541e16",
+      "kind": "transition-mismatch",
+      "key": "finland-independence",
+      "from": 1916,
+      "to": 1918,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "earlierObservation": {
+            "id": "finland-independence",
+            "anchor": "helsinki",
+            "before": 1916,
+            "after": 1918,
+            "beforePattern": "russia|russian|finland",
+            "afterPattern": "finland",
+            "source": "https://history.state.gov/countries/finland",
+            "beforeOwners": [],
+            "afterOwners": [],
+            "status": "candidate-needs-review"
+          },
+          "workflowRun": 46418843899
+        },
+        {
+          "id": "finland-independence",
+          "anchor": "helsinki",
+          "before": 1916,
+          "after": 1918,
+          "beforePattern": "russia|russian|finland",
+          "afterPattern": "finland",
+          "source": "https://history.state.gov/countries/finland",
+          "beforeOwners": [],
+          "afterOwners": [],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "c243affee490fa541e16",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "0887e0edc38817726abd",
+      "kind": "expected-owner-missing",
+      "key": "bukhara",
+      "from": 1869,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "bukhara",
+            "from": 1869,
+            "to": 1916,
+            "pattern": "bukhara|bokhara|bukhar",
+            "source": "https://www.iranicaonline.org/articles/central-asia-vii/",
+            "note": "Local emirate retained; protectorate-like dependence, not straightforward annexation."
+          },
+          "observed": [
+            "Russian Empire"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "54ff3d2224d27c96ed48",
+      "kind": "expected-owner-missing",
+      "key": "helsinki",
+      "from": 1809,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "helsinki",
+            "from": 1809,
+            "to": 1916,
+            "pattern": "russia|russian|finland",
+            "source": "https://infofinland.fi/en/information-about-finland/finnish-history"
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "54ff3d2224d27c96ed48",
+        "disposition": "coastline-or-anchor-review",
+        "sources": [
+          "https://ungegn.un.org/dashboard/cities/details?crM49=246&id=168"
+        ],
+        "note": "Original point uncovered; inland UN point correctly covered in all 13 printed sampled years. Does not prove territorial assignment incorrect."
+      }
+    },
+    {
+      "id": "6b881b70f30335fe7786",
+      "kind": "expected-owner-missing",
+      "key": "brest",
+      "from": 1916,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "brest",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/node/618914",
+            "note": "After third partition; wartime occupation can differ from sovereignty."
+          },
+          "observed": [
+            "German Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "6b881b70f30335fe7786",
+        "disposition": "occupation-layer-review",
+        "from": 1916,
+        "to": 1916,
+        "note": "German wartime occupation of western Belarus in 1915–1917 is historically supported; it must not be presented as annexation. Exact Brest military control dates require separate local source.",
+        "sources": [
+          "https://www.degruyterbrill.com/document/doi/10.1515/9789633866344-005/html",
+          "https://ome-lexikon.uni-oldenburg.de/en/regions/upper-east"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "brest",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/node/618914",
+            "note": "After third partition; wartime occupation can differ from sovereignty."
+          },
+          "observed": [
+            "German Empire"
+          ]
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "6e6b053fceb2a1935bb7",
+      "kind": "expected-owner-missing",
+      "key": "khiva",
+      "from": 1874,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "khiva",
+            "from": 1874,
+            "to": 1916,
+            "pattern": "khiva|khwarazm|khorezm",
+            "source": "https://www.iranicaonline.org/articles/central-asia-vii/",
+            "note": "Local polity in dependency relationship; imperial suzerainty alone does not establish annexation."
+          },
+          "observed": [
+            "Russian Empire"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e57ce00eb8eae303c013",
+      "kind": "expected-owner-missing",
+      "key": "vilnius",
+      "from": 1916,
+      "to": 1916,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/2016235",
+            "note": "After third partition."
+          },
+          "observed": [
+            "German Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "e57ce00eb8eae303c013",
+        "disposition": "occupation-layer-review",
+        "from": 1916,
+        "to": 1916,
+        "note": "German occupation of Vilnius from September 1915 is documented; legal sovereignty distinct from military occupation.",
+        "sources": [
+          "https://dbs.herder-institut.de/digitale-angebote/dokumente-und-materialien/themenmodule/modul/24/seite.html",
+          "https://www.lituanistika.lt/content/62146"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/2016235",
+            "note": "After third partition."
+          },
+          "observed": [
+            "German Empire"
+          ]
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "a5d60cb88ff6ac9ce5a3",
+      "kind": "expected-owner-missing",
+      "key": "derbent",
+      "from": 1814,
+      "to": 1914,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "derbent",
+            "from": 1814,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.iranicaonline.org/articles/golestan-treaty/",
+            "note": "Post-Golestan treaty; city anchor; not exact historical frontier."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "a5d60cb88ff6ac9ce5a3",
+        "disposition": "coastal-point-review",
+        "from": 1814,
+        "to": 1914,
+        "note": "Derbent city point uncovered 1814–1914; UNESCO locates its historic defensive complex on narrow coastal plain and confirms incorporation into Russia in 19th century. Check independently documented inland citadel point before inferring missing territory.",
+        "sources": [
+          "https://whc.unesco.org/en/list/1070/",
+          "https://www.iranicaonline.org/articles/golestan-treaty/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "derbent",
+            "from": 1814,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.iranicaonline.org/articles/golestan-treaty/",
+            "note": "Post-Golestan treaty; city anchor; not exact historical frontier."
+          },
+          "observed": []
+        },
+        "workflowRun": 46445612992
+      }
+    },
+    {
+      "id": "d30d2fccbbbf5f996919",
+      "kind": "expected-owner-missing",
+      "key": "derbent-citadel",
+      "from": 1814,
+      "to": 1914,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "derbent-citadel",
+            "from": 1814,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.iranicaonline.org/articles/golestan-treaty/",
+            "note": "Secondary inland anchor; not a surveyed boundary."
+          },
+          "observed": []
+        }
+      ]
+    },
+    {
+      "id": "561799941969921af845",
+      "kind": "expected-owner-missing",
+      "key": "south-sakhalin",
+      "from": 1876,
+      "to": 1876,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "south-sakhalin",
+            "from": 1876,
+            "to": 1904,
+            "pattern": "russia|russian",
+            "source": "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html",
+            "secondarySource": "https://history.state.gov/historicaldocuments/frus1905/d915"
+          },
+          "observed": [
+            "Empire of Japan"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "561799941969921af845",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1876,
+        "to": 1876,
+        "observed": "Empire of Japan",
+        "expected": "Russian Empire",
+        "sources": [
+          "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+        ],
+        "note": "Treaty of 1875 transferred Japanese rights over Sakhalin to Russia; southern Sakhalin ceded in 1905."
+      }
+    },
+    {
+      "id": "6550a80e12ebcd1de67d",
+      "kind": "transition-mismatch",
+      "key": "sakhalin-1875",
+      "from": 1874,
+      "to": 1876,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "sakhalin-1875",
+          "anchor": "south-sakhalin",
+          "before": 1874,
+          "after": 1876,
+          "beforePattern": "russia|russian|japan|sakhalin",
+          "afterPattern": "russia|russian",
+          "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+          "beforeOwners": [
+            "Empire of Japan"
+          ],
+          "afterOwners": [
+            "Empire of Japan"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "6550a80e12ebcd1de67d",
+        "disposition": "linked-confirmed-transition",
+        "from": 1874,
+        "to": 1876,
+        "note": "Same underlying 1876 Sakhalin issue as 561799941969921af845.",
+        "sources": [
+          "https://www.mofa.go.jp/region/europe/russia/territory/edition92/period2.html"
+        ],
+        "observed": {
+          "id": "sakhalin-1875",
+          "anchor": "south-sakhalin",
+          "before": 1874,
+          "after": 1876,
+          "beforePattern": "russia|russian|japan|sakhalin",
+          "afterPattern": "russia|russian",
+          "source": "https://history.state.gov/historicaldocuments/frus1945Malta/d263",
+          "beforeOwners": [
+            "Empire of Japan"
+          ],
+          "afterOwners": [
+            "Empire of Japan"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "eb7c3b8874899c8d1c09",
+      "kind": "transition-mismatch",
+      "key": "kodiak-1867",
+      "from": 1866,
+      "to": 1868,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "kodiak-1867",
+          "anchor": "kodiak",
+          "before": 1866,
+          "after": 1868,
+          "beforePattern": "russia|russian",
+          "afterPattern": "united states|alaska",
+          "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+          "beforeOwners": [],
+          "afterOwners": [],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "eb7c3b8874899c8d1c09",
+        "disposition": "linked-coastal-point-review",
+        "from": 1866,
+        "to": 1868,
+        "note": "Same Kodiak coverage issue as a25ba5413b2f3e3844bb and 2105b5a9d9a71963f7aa; preserve before/after observation, not independent defect.",
+        "sources": [
+          "https://www.nps.gov/places/russian-american-magazin.htm",
+          "https://history.state.gov/milestones/1866-1898/alaska-purchase"
+        ],
+        "observed": {
+          "id": "kodiak-1867",
+          "anchor": "kodiak",
+          "before": 1866,
+          "after": 1868,
+          "beforePattern": "russia|russian",
+          "afterPattern": "united states|alaska",
+          "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+          "beforeOwners": [],
+          "afterOwners": [],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46445612992
+      }
+    },
+    {
+      "id": "504c7a05871167a9d40d",
+      "kind": "transition-mismatch",
+      "key": "tashkent-annexation",
+      "from": 1864,
+      "to": 1867,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "tashkent-annexation",
+          "anchor": "tashkent",
+          "before": 1864,
+          "after": 1867,
+          "beforePattern": "kokand|khoqand",
+          "afterPattern": "russia|russian|turkestan",
+          "source": "https://www.iranicaonline.org/articles/central-asia-vii/",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ]
+    },
+    {
+      "id": "2105b5a9d9a71963f7aa",
+      "kind": "expected-owner-missing",
+      "key": "kodiak",
+      "from": 1828,
+      "to": 1866,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "kodiak",
+            "from": 1805,
+            "to": 1866,
+            "pattern": "russia|russian",
+            "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+            "note": "Russian-American Company settlement/control point, not indigenous territorial extent."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "2105b5a9d9a71963f7aa",
+        "disposition": "coastal-point-review",
+        "from": 1828,
+        "to": 1866,
+        "note": "Kodiak point uncovered 1828–1866 despite Russian settlement from 1792. Investigate coastal generalization vs missing island geometry; no inference on all indigenous lands.",
+        "sources": [
+          "https://www.nps.gov/places/three-saints-bay-site.htm",
+          "https://www.nps.gov/subjects/nhlalaska/russian-alaska.htm"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "kodiak",
+            "from": 1805,
+            "to": 1866,
+            "pattern": "russia|russian",
+            "source": "https://history.state.gov/milestones/1866-1898/alaska-purchase",
+            "note": "Russian-American Company settlement/control point, not indigenous territorial extent."
+          },
+          "observed": []
+        },
+        "workflowRun": 46445612992
+      }
+    },
+    {
+      "id": "6b2f892fbe6ea06736e9",
+      "kind": "multiple-political-owners",
+      "key": "sevastopol",
+      "from": 1857,
+      "to": 1859,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1857,
+          "to": 1859,
+          "owners": [
+            "Russian Empire",
+            "Second French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "6b2f892fbe6ea06736e9",
+        "disposition": "confirmed-post-war-overlap",
+        "from": 1857,
+        "to": 1859,
+        "note": "Sevastopol has simultaneous Russian and French polity coverage in 1857–1859, after the 1856 peace treaty returned occupied Russian territory. Treaty Article 4; actual troop evacuation completed in 1856; do not extend wartime occupation into 1857.",
+        "sources": [
+          "https://mjp.univ-perp.fr/traites/1856paris.htm",
+          "https://hansard.parliament.uk/Lords/1856-05-05/debates/fc43e844-1957-489a-9547-df6d7f25a23d/TheTreatyOfPeace"
+        ],
+        "observed": {
+          "from": 1857,
+          "to": 1859,
+          "owners": [
+            "Russian Empire",
+            "Second French Empire"
+          ]
+        },
+        "workflowRun": 46445612992
+      }
+    },
+    {
+      "id": "2e79c751611a2c5a98f1",
+      "kind": "expected-owner-missing",
+      "key": "minsk",
+      "from": 1813,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "minsk",
+            "from": 1813,
+            "to": 1815,
+            "pattern": "russia|russian",
+            "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+            "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "2e79c751611a2c5a98f1",
+        "disposition": "linked-post-occupation-contradiction",
+        "from": 1813,
+        "to": 1813,
+        "note": "Repeated independent window/transition observation of the same 1813 contradiction; not an additional distinct historical error.",
+        "sources": [
+          "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+          "https://docs.historyrussia.org/ru/indexes/values/7728"
+        ],
+        "linkedFinding": "4a1cad10bbea515203f1",
+        "observed": {
+          "rule": {
+            "anchor": "minsk",
+            "from": 1813,
+            "to": 1815,
+            "pattern": "russia|russian",
+            "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+            "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46443939409
+      }
+    },
+    {
+      "id": "4a1cad10bbea515203f1",
+      "kind": "expected-owner-missing",
+      "key": "minsk",
+      "from": 1812,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "minsk",
+            "from": 1794,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/1928462",
+            "note": "After second partition."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "4a1cad10bbea515203f1",
+        "disposition": "mixed-occupation-and-chronology-candidate",
+        "from": 1812,
+        "to": 1813,
+        "note": "French troops temporarily occupied Minsk in 1812; Russian control returned in November 1812. The 1813 assignment contradicts both actual control and sovereignty; 1812 needs date convention.",
+        "sources": [
+          "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+          "https://docs.historyrussia.org/ru/indexes/values/7728"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "minsk",
+            "from": 1794,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/1928462",
+            "note": "After second partition."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "600243517bc2f81873a3",
+      "kind": "expected-owner-missing",
+      "key": "vilnius",
+      "from": 1813,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1813,
+            "to": 1815,
+            "pattern": "russia|russian",
+            "source": "https://www.lituanistika.lt/content/11619",
+            "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "600243517bc2f81873a3",
+        "disposition": "linked-post-occupation-contradiction",
+        "from": 1813,
+        "to": 1813,
+        "note": "Repeated independent window/transition observation of the same 1813 contradiction; not an additional distinct historical error.",
+        "sources": [
+          "https://www.lituanistika.lt/content/11619",
+          "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+          "https://empirenapoleon.com/en/lieux/vilna"
+        ],
+        "linkedFinding": "6a65c5436615fa6277ca",
+        "observed": {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1813,
+            "to": 1815,
+            "pattern": "russia|russian",
+            "source": "https://www.lituanistika.lt/content/11619",
+            "note": "Post-occupation control and legal sovereignty. Separate from 1812 wartime layer."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46443939409
+      }
+    },
+    {
+      "id": "6a65c5436615fa6277ca",
+      "kind": "expected-owner-missing",
+      "key": "vilnius",
+      "from": 1812,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/2016235",
+            "note": "After third partition."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "6a65c5436615fa6277ca",
+        "disposition": "mixed-occupation-and-chronology-candidate",
+        "from": 1812,
+        "to": 1813,
+        "note": "Napoleonic administration in Lithuania in 1812 was temporary, and Lithuania returned to Russian control by the end of 1812. 1813 French assignment is a chronology contradiction. Verify exact source contour separately.",
+        "sources": [
+          "https://www.lituanistika.lt/content/11619",
+          "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+          "https://empirenapoleon.com/en/lieux/vilna"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "vilnius",
+            "from": 1796,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.prlib.ru/item/2016235",
+            "note": "After third partition."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "b740111bf6fb8bfdc0a6",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1812,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1668,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "After Andrusovo truce; avoid transition years."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b740111bf6fb8bfdc0a6",
+        "disposition": "mixed-occupation-and-chronology-candidate",
+        "from": 1812,
+        "to": 1813,
+        "note": "French troops temporarily occupied Smolensk in 1812; museum chronology establishes liberation in November 1812. France in 1813 is inconsistent even with actual control; 1812 requires date and layer convention.",
+        "sources": [
+          "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1668,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "After Andrusovo truce; avoid transition years."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "ea81d59da471c4b9463b",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1813,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1813,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+            "note": "Post-liberation actual control as well as sovereign territory; do not extend temporary occupation to 1813."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "ea81d59da471c4b9463b",
+        "disposition": "linked-confirmed-post-occupation-contradiction",
+        "from": 1813,
+        "to": 1813,
+        "note": "Same underlying Smolensk 1813 contradiction as b740111bf6fb8bfdc0a6; liberated November 1812. Distinguish actual control and sovereign boundary.",
+        "sources": [
+          "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1813,
+            "to": 1916,
+            "pattern": "russia|russian",
+            "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+            "note": "Post-liberation actual control as well as sovereign territory; do not extend temporary occupation to 1813."
+          },
+          "observed": [
+            "First French Empire"
+          ]
+        },
+        "workflowRun": 46434313424
+      }
+    },
+    {
+      "id": "5b45c3ff9b41a208ddc0",
+      "kind": "transition-mismatch",
+      "key": "minsk-liberation-1812",
+      "from": 1811,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "minsk-liberation-1812",
+          "anchor": "minsk",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "5b45c3ff9b41a208ddc0",
+        "disposition": "linked-post-occupation-contradiction",
+        "from": 1811,
+        "to": 1813,
+        "note": "Repeated independent window/transition observation of the same 1813 contradiction; not an additional distinct historical error.",
+        "sources": [
+          "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+          "https://docs.historyrussia.org/ru/indexes/values/7728"
+        ],
+        "linkedFinding": "4a1cad10bbea515203f1",
+        "observed": {
+          "id": "minsk-liberation-1812",
+          "anchor": "minsk",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://library.by/portalus/modules/belarus/readme.php?archive=refcul1126090284&id=1045750922&start_from=&ucat=",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46443939409
+      }
+    },
+    {
+      "id": "94c7497eadbcd8d742be",
+      "kind": "transition-mismatch",
+      "key": "smolensk-liberation-1812",
+      "from": 1811,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "smolensk-liberation-1812",
+          "anchor": "smolensk",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "94c7497eadbcd8d742be",
+        "disposition": "linked-confirmed-post-occupation-contradiction",
+        "from": 1811,
+        "to": 1813,
+        "note": "Same underlying Smolensk 1813 contradiction as b740111bf6fb8bfdc0a6; liberated November 1812. Distinguish actual control and sovereign boundary.",
+        "sources": [
+          "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/"
+        ],
+        "observed": {
+          "id": "smolensk-liberation-1812",
+          "anchor": "smolensk",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://www.smolensk-museum.ru/novosti/muzeynaya_zhizn/kalendar-istoricheskogo-muzeya-208-let-so-dnya-osvobozhdeniya-smolenska-ot-francuzov/",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46434313424
+      }
+    },
+    {
+      "id": "a2fe0e7baf28a3b3b541",
+      "kind": "transition-mismatch",
+      "key": "vilnius-liberation-1812",
+      "from": 1811,
+      "to": 1813,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "vilnius-liberation-1812",
+          "anchor": "vilnius",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://www.lituanistika.lt/content/11619",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "a2fe0e7baf28a3b3b541",
+        "disposition": "linked-post-occupation-contradiction",
+        "from": 1811,
+        "to": 1813,
+        "note": "Repeated independent window/transition observation of the same 1813 contradiction; not an additional distinct historical error.",
+        "sources": [
+          "https://www.lituanistika.lt/content/11619",
+          "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+          "https://empirenapoleon.com/en/lieux/vilna"
+        ],
+        "linkedFinding": "6a65c5436615fa6277ca",
+        "observed": {
+          "id": "vilnius-liberation-1812",
+          "anchor": "vilnius",
+          "before": 1811,
+          "after": 1813,
+          "beforePattern": "russia|russian",
+          "afterPattern": "russia|russian",
+          "source": "https://www.lituanistika.lt/content/11619",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "First French Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46443939409
+      }
+    },
+    {
+      "id": "79a8169fba8ff9c9ce97",
+      "kind": "transition-mismatch",
+      "key": "brest-partition",
+      "from": 1794,
+      "to": 1796,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "brest-partition",
+          "anchor": "brest",
+          "before": 1794,
+          "after": 1796,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/node/618914",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "79a8169fba8ff9c9ce97",
+        "disposition": "military-control-versus-sovereignty",
+        "from": 1794,
+        "to": 1796,
+        "note": "Brest entered Russian Empire by third partition in 1795; archival Suvorov letter establishes Russian army presence in Brest in October 1794. Cannot infer annexation from occupation.",
+        "sources": [
+          "https://docs.historyrussia.org/ru/nodes/485393-pismo-a-v-suvorova-i-p-saltykovu-o-vystuplenii-iz-bresta-k-prage-brest-1794-g-oktyabrya-7",
+          "https://mediabrest.by/news/sobytia/brest-prazdnuet-1000-letniy-yubiley"
+        ],
+        "observed": {
+          "id": "brest-partition",
+          "anchor": "brest",
+          "before": 1794,
+          "after": 1796,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/node/618914",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "8a82d58df96bbd8d17a7",
+      "kind": "transition-mismatch",
+      "key": "vilnius-partition",
+      "from": 1794,
+      "to": 1796,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "vilnius-partition",
+          "anchor": "vilnius",
+          "before": 1794,
+          "after": 1796,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/2016235",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "8a82d58df96bbd8d17a7",
+        "disposition": "military-control-versus-sovereignty",
+        "from": 1794,
+        "to": 1796,
+        "note": "Formal annexation of Vilnius in 1795; 1794 uprising and military intervention require separate occupation layer rather than legal border change.",
+        "sources": [
+          "https://www.persee.fr/doc/slave_0080-2557_2012_num_83_4_8288",
+          "https://history.milportal.ru/meshhane-belorussko-litovskix-gubernij-rossijskoj-imperii-v-voennyx-konfliktax-v-1763-1865-gg/"
+        ],
+        "observed": {
+          "id": "vilnius-partition",
+          "anchor": "vilnius",
+          "before": 1794,
+          "after": 1796,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/2016235",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "1592eb6d462e03e66f43",
+      "kind": "transition-mismatch",
+      "key": "minsk-partition",
+      "from": 1792,
+      "to": 1794,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "minsk-partition",
+          "anchor": "minsk",
+          "before": 1792,
+          "after": 1794,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/1928462",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "1592eb6d462e03e66f43",
+        "disposition": "military-control-versus-sovereignty",
+        "from": 1792,
+        "to": 1794,
+        "note": "Minsk formally annexed by second partition in 1793. Russian troops occupied Belarus during 1792 war; exact point and timing to be verified, do not equate military intervention with annexation.",
+        "sources": [
+          "https://www.jewishgen.org/Belarus/lists/borders_timeline.htm",
+          "https://pedskarbonka.by/belworld/10/38"
+        ],
+        "observed": {
+          "id": "minsk-partition",
+          "anchor": "minsk",
+          "before": 1792,
+          "after": 1794,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian",
+          "source": "https://www.prlib.ru/item/1928462",
+          "beforeOwners": [
+            "Russian Empire"
+          ],
+          "afterOwners": [
+            "Russian Empire"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46436949921
+      }
+    },
+    {
+      "id": "7d3bf38588ba9d7d3fee",
+      "kind": "multiple-political-owners",
+      "key": "kaliningrad",
+      "from": 1702,
+      "to": 1717,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1702,
+          "to": 1717,
+          "owners": [
+            "Brandenburg-Prussia",
+            "Kingdom of Prussia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "71671bb0e9983dbb8d2e",
+      "kind": "transition-mismatch",
+      "key": "smolensk-1654",
+      "from": 1653,
+      "to": 1655,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "smolensk-1654",
+          "anchor": "smolensk",
+          "before": 1653,
+          "after": 1655,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/619017",
+          "beforeOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "afterOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "71671bb0e9983dbb8d2e",
+        "disposition": "confirmed-control-chronology-candidate",
+        "from": 1653,
+        "to": 1655,
+        "note": "Smolensk captured in 1654; formal territorial recognition by the Andrusovo truce in 1667. 1655 Commonwealth label may reflect legal rather than actual control; clarify layer convention, not a blanket incorrect-boundary verdict.",
+        "sources": [
+          "https://www.admin-smolensk.ru/our_region/letopis-smolenskoj-oblasti/",
+          "https://www.prlib.ru/history/619017"
+        ],
+        "observed": {
+          "id": "smolensk-1654",
+          "anchor": "smolensk",
+          "before": 1653,
+          "after": 1655,
+          "beforePattern": "poland|polish|lithuania|commonwealth",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/619017",
+          "beforeOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "afterOwners": [
+            "Polish-Lithuanian Commonwealth"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "5f3c943b3b471e30a2bc",
+      "kind": "expected-owner-missing",
+      "key": "yakutsk",
+      "from": 1643,
+      "to": 1652,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "yakutsk",
+            "from": 1643,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/section/2101587",
+            "note": "Administrative centre from 1642; do not infer entire Yakutia sovereignty from one point."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "5f3c943b3b471e30a2bc",
+        "disposition": "confirmed-settlement-coverage-gap",
+        "from": 1643,
+        "to": 1652,
+        "note": "Yakutsk fortress moved to the current vicinity in 1642–1643; verify exact anchor against historical settlement location before deciding on polygon versus marker. Missing 1643–1652 coverage does not prove sovereignty over the entire region.",
+        "sources": [
+          "https://yakutskcity.ru/yakutsk/history/",
+          "https://www.prlib.ru/collections/2062290",
+          "https://archivesakha.ru/2026/09/11/stolicza-na-vechnoj-merzlote/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "yakutsk",
+            "from": 1643,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/section/2101587",
+            "note": "Administrative centre from 1642; do not infer entire Yakutia sovereignty from one point."
+          },
+          "observed": []
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "f9185a24489feaa3de15",
+      "kind": "expected-owner-missing",
+      "key": "smolensk",
+      "from": 1632,
+      "to": 1635,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1619,
+            "to": 1653,
+            "pattern": "poland|polish|lithuania|commonwealth",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "Pre-1654 recovery, Polish-Lithuanian administration."
+          },
+          "observed": [
+            "Tsardom of Russia"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "f9185a24489feaa3de15",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1632,
+        "to": 1635,
+        "note": "Smolensk remained in the Commonwealth after the unsuccessful siege of 1632–1634; the city anchor assigned to Russia in 1632–1635 is inconsistent with municipal and regional history. Do not equate siege with occupation.",
+        "sources": [
+          "https://www.admin-smolensk.ru/our_region/letopis-smolenskoj-oblasti/",
+          "https://www.smoladmin.ru/o-smolenske/istoriya-goroda-v-datah/"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "smolensk",
+            "from": 1619,
+            "to": 1653,
+            "pattern": "poland|polish|lithuania|commonwealth",
+            "source": "https://www.prlib.ru/history/619017",
+            "note": "Pre-1654 recovery, Polish-Lithuanian administration."
+          },
+          "observed": [
+            "Tsardom of Russia"
+          ]
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "aada1dff139f0d4a2e31",
+      "kind": "expected-owner-missing",
+      "key": "tomsk",
+      "from": 1605,
+      "to": 1618,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "tomsk",
+            "from": 1605,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618992",
+            "note": "Russian fortress after 1604 request; city point only."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "aada1dff139f0d4a2e31",
+        "disposition": "confirmed-settlement-coverage-gap",
+        "from": 1605,
+        "to": 1618,
+        "note": "Tomsk fortress founded in 1604, official regional chronology; absence of polygon coverage 1605–1618 proves a cartographic representation gap at the anchor, not a historically surveyed border. A settlement marker may be appropriate.",
+        "sources": [
+          "https://tomsk.gov.ru/istoriya",
+          "https://tomsk.gov.ru/history"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "tomsk",
+            "from": 1605,
+            "to": 1916,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618992",
+            "note": "Russian fortress after 1604 request; city point only."
+          },
+          "observed": []
+        },
+        "workflowRun": 46431472992
+      }
+    },
+    {
+      "id": "d3e8f11c3d21fd63f298",
+      "kind": "expected-owner-missing",
+      "key": "tver",
+      "from": 1609,
+      "to": 1611,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "tver",
+            "from": 1486,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": []
+        }
+      ],
+      "historicalAssessment": {
+        "id": "d3e8f11c3d21fd63f298",
+        "disposition": "historical-control-review",
+        "from": 1609,
+        "to": 1611,
+        "note": "Tver no owner 1609–1611; Time of Troubles requires distinction between legal allegiance, military control and coverage gap. No final attribution inferred.",
+        "sources": [
+          "https://www.prlib.ru/item/446273",
+          "https://www.prlib.ru/item/366252"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "tver",
+            "from": 1486,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": []
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "b8f77bd8b4f88b3ec373",
+      "kind": "expected-owner-missing",
+      "key": "pskov",
+      "from": 1511,
+      "to": 1511,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "pskov",
+            "from": 1511,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/node/619666",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Pskov Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "b8f77bd8b4f88b3ec373",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1511,
+        "to": 1511,
+        "note": "Pskov republic abolished in January 1510. 1511 point still reads independent republic. Exact extent to be investigated after discovery.",
+        "sources": [
+          "https://pskov.ru/region/istoriya/prisoedinenie-k-moskve",
+          "https://old.bigenc.ru/text/3042245"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "pskov",
+            "from": 1511,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/node/619666",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Pskov Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "c8b76b265b1b8d90c0ae",
+      "kind": "transition-mismatch",
+      "key": "annexation-pskov",
+      "from": 1509,
+      "to": 1511,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "annexation-pskov",
+          "anchor": "pskov",
+          "before": 1509,
+          "after": 1511,
+          "beforePattern": "pskov",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/node/619666",
+          "beforeOwners": [
+            "Pskov Republic"
+          ],
+          "afterOwners": [
+            "Pskov Republic"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "c8b76b265b1b8d90c0ae",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1509,
+        "to": 1511,
+        "note": "Same underlying issue as b8f77bd8b4f88b3ec373, 1510 annexation.",
+        "sources": [
+          "https://pskov.ru/region/istoriya/prisoedinenie-k-moskve"
+        ],
+        "observed": {
+          "id": "annexation-pskov",
+          "anchor": "pskov",
+          "before": 1509,
+          "after": 1511,
+          "beforePattern": "pskov",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/node/619666",
+          "beforeOwners": [
+            "Pskov Republic"
+          ],
+          "afterOwners": [
+            "Pskov Republic"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "54b91da3568b03322e8a",
+      "kind": "multiple-political-owners",
+      "key": "tver",
+      "from": 1482,
+      "to": 1486,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1482,
+          "to": 1486,
+          "owners": [
+            "Grand Principality of Moscow",
+            "Tver"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "742950ff9c33012f8b1e",
+      "kind": "expected-owner-missing",
+      "key": "novgorod",
+      "from": 1479,
+      "to": 1481,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "rule": {
+            "anchor": "novgorod",
+            "from": 1479,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Novgorod Republic"
+          ]
+        }
+      ],
+      "historicalAssessment": {
+        "id": "742950ff9c33012f8b1e",
+        "disposition": "confirmed-anchor-contradiction",
+        "from": 1479,
+        "to": 1481,
+        "note": "Novgorod ceased independence in 1478; 1479–1481 point still reads Novgorod Republic. Exact contours not yet independently reviewed.",
+        "sources": [
+          "https://www.prlib.ru/history/618966"
+        ],
+        "observed": {
+          "rule": {
+            "anchor": "novgorod",
+            "from": 1479,
+            "to": 1720,
+            "pattern": "russia|russian|muscov|moscow|tsardom",
+            "source": "https://www.prlib.ru/history/618966",
+            "note": "City anchor only, not complete territory; transitional year excluded."
+          },
+          "observed": [
+            "Novgorod Republic"
+          ]
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "39edf1de56b3ec11687c",
+      "kind": "transition-mismatch",
+      "key": "annexation-novgorod",
+      "from": 1477,
+      "to": 1479,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "id": "annexation-novgorod",
+          "anchor": "novgorod",
+          "before": 1477,
+          "after": 1479,
+          "beforePattern": "novgorod",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618966",
+          "beforeOwners": [
+            "Novgorod Republic"
+          ],
+          "afterOwners": [
+            "Novgorod Republic"
+          ],
+          "status": "candidate-needs-review"
+        }
+      ],
+      "historicalAssessment": {
+        "id": "39edf1de56b3ec11687c",
+        "disposition": "confirmed-transition-contradiction",
+        "from": 1477,
+        "to": 1479,
+        "note": "Same underlying issue as 742950ff9c33012f8b1e, 1478 annexation.",
+        "sources": [
+          "https://www.prlib.ru/history/618966"
+        ],
+        "observed": {
+          "id": "annexation-novgorod",
+          "anchor": "novgorod",
+          "before": 1477,
+          "after": 1479,
+          "beforePattern": "novgorod",
+          "afterPattern": "russia|russian|muscov|moscow|tsardom",
+          "source": "https://www.prlib.ru/history/618966",
+          "beforeOwners": [
+            "Novgorod Republic"
+          ],
+          "afterOwners": [
+            "Novgorod Republic"
+          ],
+          "status": "candidate-needs-review"
+        },
+        "workflowRun": 46429656362
+      }
+    },
+    {
+      "id": "041d1111bb1b4c22f631",
+      "kind": "multiple-political-owners",
+      "key": "orenburg",
+      "from": 1385,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "340f27115633eb9add45",
+      "kind": "multiple-political-owners",
+      "key": "vladimir",
+      "from": 1385,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4393e898a2cf9d2181fc",
+      "kind": "multiple-political-owners",
+      "key": "zaporizhzhia",
+      "from": 1385,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "51492f31560b4f31fea8",
+      "kind": "multiple-political-owners",
+      "key": "donetsk",
+      "from": 1385,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "88ce0be045e4ac91e951",
+      "kind": "multiple-political-owners",
+      "key": "astrakhan",
+      "from": 1395,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1395,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Timurid Empire"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "8e2c8df41ccff2f4615e",
+      "kind": "multiple-political-owners",
+      "key": "luhansk",
+      "from": 1385,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ab6026411ed0c29ef47d",
+      "kind": "multiple-political-owners",
+      "key": "kazan",
+      "from": 1385,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f5c683bbaf549d6f14da",
+      "kind": "multiple-political-owners",
+      "key": "grozny",
+      "from": 1385,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f8819abcfe708122f378",
+      "kind": "multiple-political-owners",
+      "key": "ryazan",
+      "from": 1385,
+      "to": 1401,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1401,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "017cccdd6489aa2507b7",
+      "kind": "multiple-political-owners",
+      "key": "astrakhan",
+      "from": 1385,
+      "to": 1394,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1385,
+          "to": 1394,
+          "owners": [
+            "Blue Horde",
+            "Golden Horde"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "14ffbe09b7abf16d06af",
+      "kind": "multiple-political-owners",
+      "key": "lviv",
+      "from": 1202,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1202,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Galicia-Volhynia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2077a2d5f587aacd2444",
+      "kind": "multiple-political-owners",
+      "key": "moscow",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Rostov-Suzdal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "249e674cc27754df81e0",
+      "kind": "multiple-political-owners",
+      "key": "polotsk",
+      "from": 1202,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1202,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Polotsky"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2a0f357495cf4a2bf80b",
+      "kind": "multiple-political-owners",
+      "key": "kyiv",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Kiev"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2d3418aa483c0785ad93",
+      "kind": "multiple-political-owners",
+      "key": "tver",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Novgorod Republic"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3b1566c4e6e5bb1b55b4",
+      "kind": "multiple-political-owners",
+      "key": "chernihiv",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Chernigov"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4d28999841c835782a70",
+      "kind": "multiple-political-owners",
+      "key": "minsk",
+      "from": 1111,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1111,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Minsk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "547110d344e0d4e73ae5",
+      "kind": "multiple-political-owners",
+      "key": "mogilev",
+      "from": 1111,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1111,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Drutsk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "732df84656e6305506fd",
+      "kind": "multiple-political-owners",
+      "key": "smolensk",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Smolensk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "739d3b73e09a78b6dc12",
+      "kind": "multiple-political-owners",
+      "key": "pskov",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Novgorod Republic"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "7ecace83ca72a46f8ca0",
+      "kind": "multiple-political-owners",
+      "key": "vitebsk",
+      "from": 1202,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1202,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Polotsky"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a21098f4e86216b01bad",
+      "kind": "multiple-political-owners",
+      "key": "narva",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Novgorod Republic"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a3b77018df17b3e013b4",
+      "kind": "multiple-political-owners",
+      "key": "brest",
+      "from": 1202,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1202,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Galicia-Volhynia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bbaeff244a6584a60aa8",
+      "kind": "multiple-political-owners",
+      "key": "grodno",
+      "from": 1202,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1202,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Galicia-Volhynia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dfef23116daaeabf0d32",
+      "kind": "multiple-political-owners",
+      "key": "vilnius",
+      "from": 1111,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1111,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Minsk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e02bd9b276d2441aa5f0",
+      "kind": "multiple-political-owners",
+      "key": "poltava",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Pereyaslavl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ef702b828dd1f229c83a",
+      "kind": "multiple-political-owners",
+      "key": "kharkiv",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Pereyaslavl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "efea9abd01bad75a0b28",
+      "kind": "multiple-political-owners",
+      "key": "novgorod",
+      "from": 1056,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Novgorod Republic"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f665fd5e232a7a2ed1a4",
+      "kind": "multiple-political-owners",
+      "key": "vladimir",
+      "from": 1094,
+      "to": 1235,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1094,
+          "to": 1235,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Ryazan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "422018628b777852ac9e",
+      "kind": "multiple-political-owners",
+      "key": "lviv",
+      "from": 1192,
+      "to": 1201,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1192,
+          "to": 1201,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Halych"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "4d8ad16a7a62b81e3b9e",
+      "kind": "multiple-political-owners",
+      "key": "grodno",
+      "from": 1056,
+      "to": 1201,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1201,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Volhynia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "93821f18146daac1a66d",
+      "kind": "multiple-political-owners",
+      "key": "brest",
+      "from": 1056,
+      "to": 1201,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1201,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Volhynia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d0c150f974aed48b593f",
+      "kind": "multiple-political-owners",
+      "key": "vitebsk",
+      "from": 1188,
+      "to": 1201,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1188,
+          "to": 1201,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Smolensk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ee90b83d650e825cbdfd",
+      "kind": "multiple-political-owners",
+      "key": "polotsk",
+      "from": 1188,
+      "to": 1201,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1188,
+          "to": 1201,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Smolensk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "919a4af6445956e29506",
+      "kind": "multiple-political-owners",
+      "key": "lviv",
+      "from": 1188,
+      "to": 1191,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1188,
+          "to": 1191,
+          "owners": [
+            "Kievan Rus'",
+            "Kingdom of Hungary"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "067a2c012d0789384bfd",
+      "kind": "multiple-political-owners",
+      "key": "polotsk",
+      "from": 1111,
+      "to": 1187,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1111,
+          "to": 1187,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Vitebsk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "804b60bf98697e2831d4",
+      "kind": "multiple-political-owners",
+      "key": "vitebsk",
+      "from": 1111,
+      "to": 1187,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1111,
+          "to": 1187,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Vitebsk"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d91c98cbdee1193b7acb",
+      "kind": "multiple-political-owners",
+      "key": "lviv",
+      "from": 1147,
+      "to": 1187,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1147,
+          "to": 1187,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Halych"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "7e1066952f604b91192d",
+      "kind": "multiple-political-owners",
+      "key": "lviv",
+      "from": 1056,
+      "to": 1146,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1146,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Peremyshl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "45f1274dd6dd34d1a1d7",
+      "kind": "multiple-political-owners",
+      "key": "nakhchivan",
+      "from": 1072,
+      "to": 1125,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1072,
+          "to": 1125,
+          "owners": [
+            "Great Seljuk Empire",
+            "Hamdanid Emirates"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b1bfb36811b3c91dd27e",
+      "kind": "multiple-political-owners",
+      "key": "nagorno-karabakh",
+      "from": 1072,
+      "to": 1125,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1072,
+          "to": 1125,
+          "owners": [
+            "Great Seljuk Empire",
+            "Hamdanid Emirates"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e230d261d3a74365c0fb",
+      "kind": "multiple-political-owners",
+      "key": "shusha",
+      "from": 1072,
+      "to": 1125,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1072,
+          "to": 1125,
+          "owners": [
+            "Great Seljuk Empire",
+            "Hamdanid Emirates"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "07a171c0d3c74ea71c65",
+      "kind": "multiple-political-owners",
+      "key": "mogilev",
+      "from": 1056,
+      "to": 1110,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1110,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Polotsky"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "2140bb1ddfc53e32dfd8",
+      "kind": "multiple-political-owners",
+      "key": "minsk",
+      "from": 1056,
+      "to": 1110,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1110,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Polotsky"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "918d402c5a6465fccc96",
+      "kind": "multiple-political-owners",
+      "key": "vilnius",
+      "from": 1056,
+      "to": 1110,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1110,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Polotsky"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b73b524bc52b28dd9440",
+      "kind": "multiple-political-owners",
+      "key": "polotsk",
+      "from": 1056,
+      "to": 1110,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1110,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Polotsky"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c397d2e19ffa78824209",
+      "kind": "multiple-political-owners",
+      "key": "vitebsk",
+      "from": 1056,
+      "to": 1110,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1110,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Polotsky"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3c880309c86bb54696d1",
+      "kind": "multiple-political-owners",
+      "key": "vladimir",
+      "from": 1056,
+      "to": 1093,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1056,
+          "to": 1093,
+          "owners": [
+            "Kievan Rus'",
+            "Principality of Chernigov"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d6eb7f2b7c9e3b5711a2",
+      "kind": "multiple-political-owners",
+      "key": "tbilisi",
+      "from": 1010,
+      "to": 1027,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 1010,
+          "to": 1027,
+          "owners": [
+            "Hamdanid Emirates",
+            "Kingdom of Georgia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "450fa664ad590eddbfc0",
+      "kind": "multiple-political-owners",
+      "key": "gori",
+      "from": 888,
+      "to": 891,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 888,
+          "to": 891,
+          "owners": [
+            "Abbasid Caliphate",
+            "Georgia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5312b5b3bf4e370a62e0",
+      "kind": "multiple-political-owners",
+      "key": "south-ossetia",
+      "from": 888,
+      "to": 891,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 888,
+          "to": 891,
+          "owners": [
+            "Abbasid Caliphate",
+            "Georgia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "8fc7ba50261f16021e84",
+      "kind": "multiple-political-owners",
+      "key": "tbilisi",
+      "from": 888,
+      "to": 891,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 888,
+          "to": 891,
+          "owners": [
+            "Abbasid Caliphate",
+            "Georgia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "28786ff06fa8c227b5ae",
+      "kind": "multiple-political-owners",
+      "key": "bukhara",
+      "from": 705,
+      "to": 717,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 705,
+          "to": 717,
+          "owners": [
+            "Turks",
+            "Türgesh"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "35397eae42289930f7bd",
+      "kind": "multiple-political-owners",
+      "key": "almaty",
+      "from": 705,
+      "to": 717,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 705,
+          "to": 717,
+          "owners": [
+            "Turks",
+            "Türgesh"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "57885ed7fbdcb3122f38",
+      "kind": "multiple-political-owners",
+      "key": "tashkent",
+      "from": 705,
+      "to": 717,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 705,
+          "to": 717,
+          "owners": [
+            "Turks",
+            "Türgesh"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "587ddf599bd2ed99a959",
+      "kind": "multiple-political-owners",
+      "key": "dushanbe",
+      "from": 705,
+      "to": 717,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 705,
+          "to": 717,
+          "owners": [
+            "Turks",
+            "Türgesh"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "6498439b16c8cb01c902",
+      "kind": "multiple-political-owners",
+      "key": "bishkek",
+      "from": 705,
+      "to": 717,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 705,
+          "to": 717,
+          "owners": [
+            "Turks",
+            "Türgesh"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bc34a23441c43e8ac4e9",
+      "kind": "multiple-political-owners",
+      "key": "kokand",
+      "from": 705,
+      "to": 717,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 705,
+          "to": 717,
+          "owners": [
+            "Turks",
+            "Türgesh"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "41c85b8d701f9ffa699c",
+      "kind": "multiple-political-owners",
+      "key": "kokand",
+      "from": 410,
+      "to": 442,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 410,
+          "to": 442,
+          "owners": [
+            "Kidarites",
+            "White Huns"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "46c45b8abd8c7b79457b",
+      "kind": "multiple-political-owners",
+      "key": "bukhara",
+      "from": 410,
+      "to": 442,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 410,
+          "to": 442,
+          "owners": [
+            "Kidarites",
+            "White Huns"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "92329ee98771cd423b41",
+      "kind": "multiple-political-owners",
+      "key": "bishkek",
+      "from": 410,
+      "to": 442,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 410,
+          "to": 442,
+          "owners": [
+            "Kidarites",
+            "White Huns"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f20f155d88a9f8c45929",
+      "kind": "multiple-political-owners",
+      "key": "tashkent",
+      "from": 410,
+      "to": 442,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 410,
+          "to": 442,
+          "owners": [
+            "Kidarites",
+            "White Huns"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "12bb8d0ef1e3ec35337e",
+      "kind": "multiple-political-owners",
+      "key": "nagorno-karabakh",
+      "from": 402,
+      "to": 406,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 402,
+          "to": 406,
+          "owners": [
+            "Huns",
+            "Kingdom of Armenia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "5c22fd51d3798501dc9c",
+      "kind": "multiple-political-owners",
+      "key": "yerevan",
+      "from": 402,
+      "to": 406,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 402,
+          "to": 406,
+          "owners": [
+            "Huns",
+            "Kingdom of Armenia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "aca261cce60a9c07a1f0",
+      "kind": "multiple-political-owners",
+      "key": "shusha",
+      "from": 402,
+      "to": 406,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 402,
+          "to": 406,
+          "owners": [
+            "Huns",
+            "Kingdom of Armenia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c991995066bce1f1cb1e",
+      "kind": "multiple-political-owners",
+      "key": "nakhchivan",
+      "from": 402,
+      "to": 406,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 402,
+          "to": 406,
+          "owners": [
+            "Huns",
+            "Kingdom of Armenia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cd5d2f2dee24337d2e2c",
+      "kind": "multiple-political-owners",
+      "key": "kars",
+      "from": 402,
+      "to": 406,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": 402,
+          "to": 406,
+          "owners": [
+            "Huns",
+            "Kingdom of Armenia"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "3e7e68599a9fd7ae7276",
+      "kind": "multiple-political-owners",
+      "key": "kars",
+      "from": -650,
+      "to": -616,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": -650,
+          "to": -616,
+          "owners": [
+            "Assyrian Egypt",
+            "Neo-Assyrian Empire"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "8d79f4fdf69fa1b52d84",
+      "kind": "multiple-political-owners",
+      "key": "nakhchivan",
+      "from": -650,
+      "to": -616,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": -650,
+          "to": -616,
+          "owners": [
+            "Assyrian Egypt",
+            "Neo-Assyrian Empire"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ac6f0571e59659e04dcd",
+      "kind": "multiple-political-owners",
+      "key": "yerevan",
+      "from": -650,
+      "to": -616,
+      "status": "open-candidate",
+      "observations": [
+        {
+          "from": -650,
+          "to": -616,
+          "owners": [
+            "Assyrian Egypt",
+            "Neo-Assyrian Empire"
+          ]
+        }
+      ]
+    }
+  ],
+  "browser": {
+    "from": 1547,
+    "to": 1720,
+    "years": 174,
+    "syntheticCardChecks": 5868,
+    "technicalIssues": 0,
+    "physicalClicks": 0,
+    "physicalTouchTaps": 0,
+    "yearReceipts": [
+      {
+        "year": 1720,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1719,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1718,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1717,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1716,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1715,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1714,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1713,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1712,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1711,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1710,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1709,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1708,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1707,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1706,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1705,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1704,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1703,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1702,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1701,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1700,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1699,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1698,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1697,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1696,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1695,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1694,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1693,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1692,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1691,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1690,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1689,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1688,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1687,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1686,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1685,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1684,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1683,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1682,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1681,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1680,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1679,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1678,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1677,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1676,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1675,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1674,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1673,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1672,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1671,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1670,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1669,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1668,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1667,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1666,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1665,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1664,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1663,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1662,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 32,
+        "clicked": 32,
+        "verified": 32,
+        "attempted": 32,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1661,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1660,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1659,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1658,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1657,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1656,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1655,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1654,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1653,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1652,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1651,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1650,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1649,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1648,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1647,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1646,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1645,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 33,
+        "clicked": 33,
+        "verified": 33,
+        "attempted": 33,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1644,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1643,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1642,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1641,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1640,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1639,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1638,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1637,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1636,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1635,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 36,
+        "clicked": 36,
+        "verified": 36,
+        "attempted": 36,
+        "issues": 0,
+        "candidates": 28,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1634,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 36,
+        "clicked": 36,
+        "verified": 36,
+        "attempted": 36,
+        "issues": 0,
+        "candidates": 28,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1633,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 36,
+        "clicked": 36,
+        "verified": 36,
+        "attempted": 36,
+        "issues": 0,
+        "candidates": 28,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1632,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 36,
+        "clicked": 36,
+        "verified": 36,
+        "attempted": 36,
+        "issues": 0,
+        "candidates": 28,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1631,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1630,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1629,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1628,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1627,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1626,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1625,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1624,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1623,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1622,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 35,
+        "clicked": 35,
+        "verified": 35,
+        "attempted": 35,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1621,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 36,
+        "clicked": 36,
+        "verified": 36,
+        "attempted": 36,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1620,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 36,
+        "clicked": 36,
+        "verified": 36,
+        "attempted": 36,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1619,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 36,
+        "clicked": 36,
+        "verified": 36,
+        "attempted": 36,
+        "issues": 0,
+        "candidates": 27,
+        "coverageGaps": 0,
+        "rejected": 4,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1618,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1617,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1616,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1615,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1614,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1613,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1612,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 34,
+        "clicked": 34,
+        "verified": 34,
+        "attempted": 34,
+        "issues": 0,
+        "candidates": 26,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1611,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1610,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1609,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 2,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1608,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1607,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1606,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1605,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1604,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1603,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1602,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1601,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1600,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1599,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1598,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1597,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1596,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1595,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 29,
+        "clicked": 29,
+        "verified": 29,
+        "attempted": 29,
+        "issues": 0,
+        "candidates": 22,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1594,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1593,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1592,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1591,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1590,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1589,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1588,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 28,
+        "clicked": 28,
+        "verified": 28,
+        "attempted": 28,
+        "issues": 0,
+        "candidates": 21,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1587,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 30,
+        "clicked": 30,
+        "verified": 30,
+        "attempted": 30,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1586,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 30,
+        "clicked": 30,
+        "verified": 30,
+        "attempted": 30,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1585,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 30,
+        "clicked": 30,
+        "verified": 30,
+        "attempted": 30,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1584,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 30,
+        "clicked": 30,
+        "verified": 30,
+        "attempted": 30,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1583,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 30,
+        "clicked": 30,
+        "verified": 30,
+        "attempted": 30,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1582,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 30,
+        "clicked": 30,
+        "verified": 30,
+        "attempted": 30,
+        "issues": 0,
+        "candidates": 23,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1581,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1580,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1579,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 31,
+        "clicked": 31,
+        "verified": 31,
+        "attempted": 31,
+        "issues": 0,
+        "candidates": 24,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1578,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 37,
+        "clicked": 37,
+        "verified": 37,
+        "attempted": 37,
+        "issues": 0,
+        "candidates": 30,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1577,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 37,
+        "clicked": 37,
+        "verified": 37,
+        "attempted": 37,
+        "issues": 0,
+        "candidates": 30,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1576,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 37,
+        "clicked": 37,
+        "verified": 37,
+        "attempted": 37,
+        "issues": 0,
+        "candidates": 30,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1575,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 37,
+        "clicked": 37,
+        "verified": 37,
+        "attempted": 37,
+        "issues": 0,
+        "candidates": 30,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1574,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 37,
+        "clicked": 37,
+        "verified": 37,
+        "attempted": 37,
+        "issues": 0,
+        "candidates": 30,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1573,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 37,
+        "clicked": 37,
+        "verified": 37,
+        "attempted": 37,
+        "issues": 0,
+        "candidates": 30,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1572,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 37,
+        "clicked": 37,
+        "verified": 37,
+        "attempted": 37,
+        "issues": 0,
+        "candidates": 30,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1571,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 38,
+        "clicked": 38,
+        "verified": 38,
+        "attempted": 38,
+        "issues": 0,
+        "candidates": 32,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1570,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 38,
+        "clicked": 38,
+        "verified": 38,
+        "attempted": 38,
+        "issues": 0,
+        "candidates": 32,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1569,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 38,
+        "clicked": 38,
+        "verified": 38,
+        "attempted": 38,
+        "issues": 0,
+        "candidates": 32,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1568,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 38,
+        "clicked": 38,
+        "verified": 38,
+        "attempted": 38,
+        "issues": 0,
+        "candidates": 32,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1567,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 38,
+        "clicked": 38,
+        "verified": 38,
+        "attempted": 38,
+        "issues": 0,
+        "candidates": 32,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1566,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 38,
+        "clicked": 38,
+        "verified": 38,
+        "attempted": 38,
+        "issues": 0,
+        "candidates": 32,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1565,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 38,
+        "clicked": 38,
+        "verified": 38,
+        "attempted": 38,
+        "issues": 0,
+        "candidates": 32,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1564,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 38,
+        "clicked": 38,
+        "verified": 38,
+        "attempted": 38,
+        "issues": 0,
+        "candidates": 32,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1563,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 40,
+        "clicked": 40,
+        "verified": 40,
+        "attempted": 40,
+        "issues": 0,
+        "candidates": 34,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1562,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 40,
+        "clicked": 40,
+        "verified": 40,
+        "attempted": 40,
+        "issues": 0,
+        "candidates": 34,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1561,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 40,
+        "clicked": 40,
+        "verified": 40,
+        "attempted": 40,
+        "issues": 0,
+        "candidates": 34,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1560,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 40,
+        "clicked": 40,
+        "verified": 40,
+        "attempted": 40,
+        "issues": 0,
+        "candidates": 34,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1559,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 40,
+        "clicked": 40,
+        "verified": 40,
+        "attempted": 40,
+        "issues": 0,
+        "candidates": 34,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1558,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 40,
+        "clicked": 40,
+        "verified": 40,
+        "attempted": 40,
+        "issues": 0,
+        "candidates": 34,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1557,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 40,
+        "clicked": 40,
+        "verified": 40,
+        "attempted": 40,
+        "issues": 0,
+        "candidates": 34,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1556,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 40,
+        "clicked": 40,
+        "verified": 40,
+        "attempted": 40,
+        "issues": 0,
+        "candidates": 34,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1555,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 44,
+        "clicked": 44,
+        "verified": 44,
+        "attempted": 44,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1554,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 44,
+        "clicked": 44,
+        "verified": 44,
+        "attempted": 44,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1553,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 44,
+        "clicked": 44,
+        "verified": 44,
+        "attempted": 44,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1552,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 44,
+        "clicked": 44,
+        "verified": 44,
+        "attempted": 44,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1551,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 45,
+        "clicked": 45,
+        "verified": 45,
+        "attempted": 45,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1550,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 45,
+        "clicked": 45,
+        "verified": 45,
+        "attempted": 45,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1549,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 45,
+        "clicked": 45,
+        "verified": 45,
+        "attempted": 45,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1548,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 45,
+        "clicked": 45,
+        "verified": 45,
+        "attempted": 45,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      },
+      {
+        "year": 1547,
+        "completed": true,
+        "coverageStatus": "candidate",
+        "expected": 45,
+        "clicked": 45,
+        "verified": 45,
+        "attempted": 45,
+        "issues": 0,
+        "candidates": 37,
+        "coverageGaps": 0,
+        "rejected": 3,
+        "physicalClicks": 0,
+        "physicalTouchTaps": 0,
+        "physicalExpected": 0
+      }
+    ],
+    "cumulativeYears": 478,
+    "cumulativeChecks": 14637
+  },
+  "localized": {
+    "requested": 118,
+    "localized": 118,
+    "uncomparable": 0,
+    "notReproduced": 0
+  },
+  "notice": "All observations open. New historical assessments recorded separately; no historical code changed. Browser synthetic only."
+}

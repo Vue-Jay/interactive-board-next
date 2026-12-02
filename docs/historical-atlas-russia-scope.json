@@ -660,6 +660,18 @@
       "region": "Russian America",
       "source": "https://www.nps.gov/places/russian-american-magazin.htm",
       "note": "Approximate inland control point near historic town; not exact historic building coordinate."
+    },
+    {
+      "id": "yaroslavl",
+      "lon": 39.89,
+      "lat": 57.63,
+      "region": "Muscovy"
+    },
+    {
+      "id": "vyatka-khlynov",
+      "lon": 49.67,
+      "lat": 58.6,
+      "region": "Muscovy"
     }
   ],
   "archiveNamesPattern": "russia|russian|soviet|ussr|muscov|rus\\b|novgorod|pskov|vladimir|suzdal|ryazan|tver|kazan|astrakhan|crimea|horde|finland|poland|lithuania|estonia|latvia|ukraine|belarus|georgia|armenia|azerbaijan|kazakh|uzbek|turkmen|tajik|kyrgyz|khiva|bukhara|kokand|siber|alaska|tuva|sakhalin|kuril|manchuria|caucas|moldov|bessarab|tianjin|port arthur|karafuto|livonia|chagatai|prussia",
@@ -1397,6 +1409,33 @@
       "beforePattern": "kokand|khoqand",
       "afterPattern": "russia|russian|turkestan|ferghana|fergana",
       "source": "https://www.iranicaonline.org/articles/kokand-khanate/"
+    },
+    {
+      "id": "smolensk-1514",
+      "anchor": "smolensk",
+      "before": 1513,
+      "after": 1515,
+      "beforePattern": "lithuania|lithuanian",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.smolensk-museum.ru/catalog/istoricheskiy_muzey/"
+    },
+    {
+      "id": "smolensk-1611",
+      "anchor": "smolensk",
+      "before": 1610,
+      "after": 1612,
+      "beforePattern": "russia|russian|muscov|moscow|tsardom",
+      "afterPattern": "poland|polish|lithuania|commonwealth",
+      "source": "https://www.smolensk-museum.ru/catalog/istoricheskiy_muzey/"
+    },
+    {
+      "id": "vyatka-1489",
+      "anchor": "vyatka-khlynov",
+      "before": 1488,
+      "after": 1490,
+      "beforePattern": "vyatka|viatka|khlynov|vyat",
+      "afterPattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://old.bigenc.ru/domestic_history/text/3871544"
     }
   ],
   "browserNamePattern": "^(Russia|Russian Federation|Ukraine|Soviet Union|USSR|Union of Soviet Socialist Republics|Russian Empire|Russian Republic|Russian Soviet Federative Socialist Republic|Finland|Republic of Finland|Grand Duchy of Finland|Empire of Japan|Japan|Crimean Khanate|Astrakhan Khanate|Nogai Horde|Ryazan|Principality of Ryazan|Blue Horde|Chagatai Khanate|Kingdom of Georgia|Georgia)$",
@@ -2606,6 +2645,46 @@
       "pattern": "bukhara|bokhara|bukhar",
       "source": "https://www.iranicaonline.org/articles/central-asia-vii/",
       "note": "Local emirate retained; protectorate-like dependence, not straightforward annexation."
+    },
+    {
+      "anchor": "yaroslavl",
+      "from": 1466,
+      "to": 1546,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://old.bigenc.ru/domestic_history/text/3871544",
+      "note": "City anchor after phased incorporation in and shortly after 1463; no exact perimeter."
+    },
+    {
+      "anchor": "vyatka-khlynov",
+      "from": 1490,
+      "to": 1546,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://old.bigenc.ru/domestic_history/text/3871544",
+      "note": "City anchor after final incorporation of Vyatka in 1489."
+    },
+    {
+      "anchor": "smolensk",
+      "from": 1515,
+      "to": 1610,
+      "pattern": "russia|russian|muscov|moscow|tsardom",
+      "source": "https://www.smolensk-museum.ru/catalog/istoricheskiy_muzey/",
+      "note": "City control following capture in 1514 until fall in 1611; siege alone does not establish transfer."
+    },
+    {
+      "anchor": "smolensk",
+      "from": 1612,
+      "to": 1618,
+      "pattern": "poland|polish|lithuania|commonwealth",
+      "source": "https://www.smolensk-museum.ru/catalog/istoricheskiy_muzey/",
+      "note": "Actual city control following 1611 capture, before/including the 1618 truce; not a legal boundary assertion."
+    },
+    {
+      "anchor": "tashkent",
+      "from": 1860,
+      "to": 1864,
+      "pattern": "kokand|khoqand",
+      "source": "https://militera.lib.ru/research/halfin_na1/05.html",
+      "note": "City remained outside Russian control before 1865 capture; 1864 attempt failed."
     }
   ],
   "auditPeriods": [
