@@ -836,6 +836,27 @@ assert.equal(geoExports.historicalCountryName("Turkish Cypriot-administered area
  "Территория под управлением турок-киприотов");
 assert.equal(geoExports.historicalCountryName("United States Virgin Islands"),"Американские Виргинские острова");
 assert.equal(geoExports.historicalCountryName("West Germany"),"Федеративная Республика Германия");
+// Regional localization batch: 60 exact source names; baseline artifact 15630449969.
+// 1586 missing-label revisions (1402 polity, 184 composite); geometry and chronology remain unverified.
+// Keep unknown names empty and do not infer sovereign status from a translation.
+for(const [raw,expected] of [
+ ["Grand Principality of Moscow","Великое княжество Московское"],
+ ["Khazaria","Хазарский каганат"],
+ ["Kazakh Khanate","Казахское ханство"],
+ ["Khanate of Bukhara","Бухарское ханство"],
+ ["Kingdom of Georgia","Грузинское царство"],
+ ["Kingdom of Armenia","Армянское царство"],
+ ["Habsburg Monarchy","Габсбургская монархия"],
+ ["Holy Roman Empire Minor States","Малые государства Священной Римской империи (сводная группа)"],
+ ["Duchies of Poland","Польские княжества (сводная группа)"],
+ ["British Colonial Empire","Британские колониальные владения"],
+ ["Tang Dynasty","Империя Тан"],
+ ["Warring States China","Китай эпохи Сражающихся царств"],
+ ["Serbs","Сербы"],
+ ["Kimek-Kipchak confederation","Кимакско-кыпчакская конфедерация"],
+ ["  kingdom of bohemia  ","Чешское королевство"],
+])assert.equal(geoExports.historicalCountryName(raw),expected,raw);
+assert.equal(geoExports.historicalCountryName("Kazakh Khanate (unidentified source variant)"),"");
 assert.equal(geoExports.historicalCountryName("Nonexistent Historical Polity"),"",
  "Unknown source names must not receive invented translations");
 
