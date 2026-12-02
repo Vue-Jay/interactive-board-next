@@ -1,0 +1,343 @@
+{
+  "schemaVersion": 1,
+  "mode": "discovery-only",
+  "workflowRun": 46920572097,
+  "artifactId": 15630449969,
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "counts": {
+    "groups": 11,
+    "findings": 129,
+    "missingRussianLabel": 50,
+    "compatibleLabel": 79,
+    "closed": 0
+  },
+  "notice": "Name-only and selected chronology review; exact IDs and source intervals from immutable metadata artifact. Proposed labels apply only to historically appropriate intervals, never automatically to the entire source record. No geometry, cards, or statuses modified.",
+  "groups": [
+    {
+      "sourceName": "Union of Soviet Socialist Republics",
+      "proposedLabelRu": "СССР",
+      "observedLabelRu": "СССР",
+      "from": 1922,
+      "to": 1991,
+      "sources": [
+        "https://old.bigenc.ru/domestic_history/text/4176636",
+        "https://bigenc.ru/b/raspad-sssr-dokumenty-i-fa-155549"
+      ],
+      "note": "Union founded 30 December 1922; transitional year needs dating convention; name does not certify borders.",
+      "ids": [
+        "39994c877521db58c7a0",
+        "266d7169ec3b76f861cd",
+        "47d4920810065b97998e",
+        "91bf5fad3e58540c0174",
+        "11f1448c64f1295a0a8b",
+        "127aef987de7495bc0b8",
+        "ca07d20ebf818c8377d8",
+        "8699d45e7848b361fe25",
+        "951c3758104097d8224c",
+        "ddc6d87aee05ae49b6d9",
+        "421f6d18d9d7589cdb49",
+        "1d15f0b1b014a20ee24e",
+        "036f3f65d8abd292f30e",
+        "83b1c0d2bacc48dfd3f8",
+        "46330cff89e7d2928402",
+        "c5b38054389a89292597",
+        "fbc021eb447d758d6a92",
+        "167d7556090b1c0ca08a",
+        "035cc743451e602a33b2",
+        "7b208dc5329c917aa548",
+        "8fa01b07691002a0d55b",
+        "0d4d108b408b0f12fde9",
+        "0cc887c9d9f72a9cd850",
+        "e087b3dcb8709b25dbf6",
+        "81bc4198d7a5e670c74b"
+      ]
+    },
+    {
+      "sourceName": "Mongolian People's Republic",
+      "proposedLabelRu": "Монгольская Народная Республика",
+      "observedLabelRu": "",
+      "from": 1924,
+      "to": 1991,
+      "sources": [
+        "https://m.pravenc.ru/text/%D0%9C%D0%9E%D0%9D%D0%93%D0%9E%D0%9B%D0%98%D0%95%D0%99.html",
+        "https://1997-2001.state.gov/background_notes/mongolia_0498_bgn.html"
+      ],
+      "note": "Republic proclaimed November 1924; historical name only.",
+      "ids": [
+        "e6ddff2829c264ceaa8b",
+        "784ceb54aa8c7a8f10bd",
+        "2ff6f5a978a38ad6c501",
+        "8ff449e89d244228e253",
+        "9bb2ef5e745bb6c88cf8",
+        "4aedb1a14c4d30e234d4",
+        "9337ec47442bafd1f0f4",
+        "e6601461048e68f1bb72",
+        "2ff82776c9d605e4016e",
+        "89daaecb385c02c0590e",
+        "2a79aca7280eb70269e2",
+        "a1d3abb769ea360cb4a4",
+        "28f94ddd72513453c671",
+        "340854d5136e0d1d5c6f"
+      ]
+    },
+    {
+      "sourceName": "Empire of Japan",
+      "proposedLabelRu": "Японская империя",
+      "observedLabelRu": "Японская империя",
+      "from": 1917,
+      "to": 1945,
+      "sources": [
+        "https://www.ndl.go.jp/constitution/e/etc/c02.html",
+        "https://www.ndl.go.jp/constitution/e/outline/05outline.html"
+      ],
+      "note": "1945 surrender and subsequent constitutional change are distinct; name only, not colonial possession.",
+      "ids": [
+        "8c469dd30c305fe0c37d",
+        "9a206628197f23b73abc",
+        "7bbd7a855275bf6eb6d9",
+        "d1270f9a0a7dcc042bb7",
+        "f88cde869860b6e9ee7a",
+        "ffa24de8d6d44cffd060",
+        "7c1694d79d50f74bc63d",
+        "78b72a2029371db5e424",
+        "84a1c9869aa34526fda7",
+        "c6a0c11d636a0ae63a4b",
+        "b6bb279a16c4ec62c34f",
+        "eae93d9547846077e433",
+        "bcd915ef104400899e3e",
+        "49ab5c2111b5f49e6bfa",
+        "2dc794ba2d8acd36e4d8",
+        "67b661b9ce54aa2010d0",
+        "e810c8b7a3a360bdcc3f",
+        "39a64ca7cd6d7819a703"
+      ]
+    },
+    {
+      "sourceName": "Republic of China",
+      "proposedLabelRu": "Китайская Республика",
+      "observedLabelRu": "Китайская Республика",
+      "from": 1917,
+      "to": 1949,
+      "sources": [
+        "https://history.state.gov/countries/china",
+        "https://history.state.gov/milestones/1945-1952/chinese-rev"
+      ],
+      "note": "Republic of China existed before PRC proclamation; 1949 needs separate mainland/control transition. No territorial or contemporary recognition inferred.",
+      "ids": [
+        "0adf35a9753a3de12971",
+        "bde4ae245754f3b36c58",
+        "02d2b4972c86013d170c",
+        "e1c6fbe9ef9648077212",
+        "2ed5116e1209838341fa",
+        "fd212b44adab36aaca5b",
+        "37132bf6b90fd47c4035",
+        "04211f5efc38b40057ba",
+        "3411f1e98cd945daacc3",
+        "16b5f6694570feeebd12",
+        "a3b64f0479ea36722d74",
+        "b92eaa413f5e80ced2f7",
+        "6343cd4d45aa133bfcbe",
+        "488671a4b843526734d0"
+      ]
+    },
+    {
+      "sourceName": "British Raj",
+      "proposedLabelRu": "Британская Индия",
+      "observedLabelRu": "Британская Индия",
+      "from": 1917,
+      "to": 1946,
+      "sources": [
+        "https://history.state.gov/countries/india"
+      ],
+      "note": "Independence and partition in 1947; distinguish colonial rule and princely states, no boundary certification.",
+      "ids": [
+        "d3b51f6d501871b90ded",
+        "2967ff9b5de8fe407a90",
+        "02a659fb2a76dd260143",
+        "44f383805952a07d1b18",
+        "99889140475cfe03d0be",
+        "9d2f3ccbc7b10884097c",
+        "8d89bb4821b48cd05836",
+        "6b18fc595011b75cd83e",
+        "b6d8b506087bb7f8b25c",
+        "e98825723f275e41f488",
+        "cecba0f2ad92d28a52cb",
+        "16e69c41365ed55e2364",
+        "c7393494f771e39ff293",
+        "0e29f5c098fe7f5c9fa3"
+      ]
+    },
+    {
+      "sourceName": "Czechoslovakia",
+      "proposedLabelRu": "Чехословакия",
+      "observedLabelRu": "Чехословакия",
+      "from": 1919,
+      "to": 1991,
+      "sources": [
+        "https://history.state.gov/countries/czechoslovakia/summary",
+        "https://www.cambridge.org/core/books/abs/nation-state-and-the-economy-in-history/economy-and-the-rise-and-fall-of-a-small-multinational-state-czechoslovakia-19181992/659F9FB2A34298B9E9460D0368CE32C1"
+      ],
+      "note": "Name-compatible only, not an assertion of uninterrupted territorial control during occupation.",
+      "ids": [
+        "fc70634dbbd69115d186",
+        "139ce0832bc3d67d141e",
+        "fe01877d0139880a3842",
+        "098f9b87f2a1f6d6f089",
+        "fd91e18d1ca71ccd88a3",
+        "d3e6762afd02e51ddbcd",
+        "5f17f33587b6c634ed2c",
+        "2de6b7af9bbb36bb9c71"
+      ]
+    },
+    {
+      "sourceName": "Pahlavi Dynasty",
+      "proposedLabelRu": "Иран при династии Пехлеви",
+      "observedLabelRu": "",
+      "from": 1924,
+      "to": 1978,
+      "sources": [
+        "https://www.cambridge.org/core/books/abs/cambridge-history-of-iran/iranian-foreign-policy-19211979/AD3AF33B62ECAFBC0F94AC66EC1187DF"
+      ],
+      "note": "Dynastic accession in 1925, not 1924; flag 1924 separately. Persian state continuity differs from dynasty.",
+      "ids": [
+        "b84fc4491fb02b8856c6",
+        "482489eaea25286ca24b",
+        "555e83844778177b731e",
+        "694353f0ab8441636932",
+        "45a8cd97f9d48c240a0d",
+        "9e8542ac1482e583ae82",
+        "4d45bbd3009ac299c65c",
+        "60456aef930a1f0550cb"
+      ]
+    },
+    {
+      "sourceName": "Nazi Germany",
+      "proposedLabelRu": "Нацистская Германия",
+      "observedLabelRu": "",
+      "from": 1936,
+      "to": 1944,
+      "sources": [
+        "https://encyclopedia.ushmm.org/content/en/article/introduction-to-the-holocaust",
+        "https://encyclopedia.ushmm.org/content/en/article/the-holocaust-and-world-war-ii-key-dates"
+      ],
+      "note": "Regime 1933–1945; distinguish military occupation and sovereignty.",
+      "ids": [
+        "ee6f4add3de05bc142f4",
+        "97a83ec7c8a0078e6b07",
+        "51917faafdc55a8edc27",
+        "25c2d25805c84b756055",
+        "943116e99c657b7484bd",
+        "2f4488ba8c1febc34992",
+        "f367bdd448de644bc02e",
+        "996ba1180c5d7ad4ace5"
+      ]
+    },
+    {
+      "sourceName": "Weimar Republic",
+      "proposedLabelRu": "Веймарская республика",
+      "observedLabelRu": "",
+      "from": 1920,
+      "to": 1935,
+      "sources": [
+        "https://www.bundestag.de/en/parliament/history/parliamentarism/weimar",
+        "https://encyclopedia.ushmm.org/content/en/article/introduction-to-the-holocaust"
+      ],
+      "note": "Republic 1918–1933; 1934–1935 is anachronistic; 1933 transition not inferred from annual label.",
+      "ids": [
+        "29d2c6bf24af2ca80437",
+        "4a3eadfa1166976b22db",
+        "5e2247246eebf095e7bc",
+        "6ba8bf7bd8ce946684b2",
+        "c55ddf83b9877cd3d985",
+        "f88e41ff759d27632b3e"
+      ]
+    },
+    {
+      "sourceName": "Principality of Bulgaria",
+      "proposedLabelRu": "Царство Болгария",
+      "observedLabelRu": "",
+      "from": 1917,
+      "to": 1944,
+      "sources": [
+        "https://www.mfa.bg/en/about_bulgaria/history",
+        "https://militarymuseum.bg/en/exhibitions/chronological-exhibition/declaring-the-independence-of-bulgaria-1908/"
+      ],
+      "note": "All listed 1917–1944 revisions postdate proclamation of independent kingdom in 1908. Not just missing translation.",
+      "ids": [
+        "5dc5c93fd583b368985b",
+        "6a9c9c038180cdc59901",
+        "4194a24b58911c7e2afb",
+        "26ff4ffcf8317a88cd9f",
+        "7d1f4da0edb928ac9e8e",
+        "2dcddeee8c0394f890a6",
+        "3175927d6b481c8fdcb5"
+      ]
+    },
+    {
+      "sourceName": "Hungarian Republic",
+      "proposedLabelRu": "Королевство Венгрия (период регентства)",
+      "observedLabelRu": "",
+      "from": 1919,
+      "to": 1943,
+      "sources": [
+        "https://orderanddreams.osaarchivum.org/en/chapters/05/01",
+        "https://journaloneuropeanhistoryoflaw.eu/index.php/JEHL/article/view/913"
+      ],
+      "note": "1919 multiple republic/regime transitions require separate review. Regency from March 1920; 1921–1943 republic label inconsistent. Do not blanket relabel 1919–1920.",
+      "ids": [
+        "26afd35e31c2b79e7f16",
+        "7a7a7340fe8538667704",
+        "defa8cb90a87e6ce8310",
+        "29ad41353704d6a75a43",
+        "161ecef5ee5b2b87cdef",
+        "416c46fa9b17c83a4325",
+        "f85f661b8aa2bbc53812"
+      ]
+    }
+  ],
+  "chronology": [
+    {
+      "sourceName": "Pahlavi Dynasty",
+      "id": "60456aef930a1f0550cb",
+      "from": 1924,
+      "to": 1924,
+      "note": "Dynasty established 1925."
+    },
+    {
+      "sourceName": "Weimar Republic",
+      "id": "29d2c6bf24af2ca80437",
+      "from": 1934,
+      "to": 1935,
+      "note": "Republic ended in 1933."
+    },
+    {
+      "sourceName": "Principality of Bulgaria",
+      "ids": [
+        "5dc5c93fd583b368985b",
+        "6a9c9c038180cdc59901",
+        "4194a24b58911c7e2afb",
+        "26ff4ffcf8317a88cd9f",
+        "7d1f4da0edb928ac9e8e",
+        "2dcddeee8c0394f890a6",
+        "3175927d6b481c8fdcb5"
+      ],
+      "from": 1917,
+      "to": 1944,
+      "note": "Kingdom from 1908; 1944 political transition needs dating convention."
+    },
+    {
+      "sourceName": "Hungarian Republic",
+      "ids": [
+        "26afd35e31c2b79e7f16",
+        "7a7a7340fe8538667704",
+        "defa8cb90a87e6ce8310",
+        "29ad41353704d6a75a43",
+        "161ecef5ee5b2b87cdef",
+        "416c46fa9b17c83a4325"
+      ],
+      "from": 1921,
+      "to": 1943,
+      "note": "Kingdom under regency; 1919 and transition year 1920 separately."
+    }
+  ]
+}
