@@ -953,6 +953,22 @@ if(outDir&&sourceFile){
       assert.equal(historicalYearFeatureCollection(state).features.length,state.drawable.length);
       assert.equal(historicalYearFeatureCollection(state,true).features.length,state.drawable.length+state.overlays.length);
       const activeRecords=new Map(sourceRecords.map(r=>[r.sourceIndex,r]));
+      // Regime transitions must not alter source outlines or resurrect outdated states.
+      if(year===1922||year===1923){
+        const r=activeRecords.get(12567);
+        assert.equal(r.sourceName,'Ottoman Empire');
+        assert.equal(r.geometryId,'731779d47766cadd6ce35d9a4b449fb0445677c0641ba634e428f77867f66a79');
+        assert.equal(r.nameStatus,'reviewed');
+        assert.match(r.name,/Turkey/);
+        assert.match(r.nameRu,year===1922?/упразднение султаната/:/провозглашение республики/);
+      }
+      if(year>=1933&&year<=1935){
+        const r=activeRecords.get(12700);
+        assert.equal(r.sourceName,'Weimar Republic');
+        assert.equal(r.geometryId,'1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549');
+        assert.equal(r.nameStatus,'reviewed');
+        assert.equal(r.name,year===1933?'Germany (1933 regime transition)':'Nazi Germany');
+      }
       // The pinned Far Eastern archive contour must survive the 1922 transition,
       // but it must no longer identify an independent Priamurye government in 1923.
       if(year===1922||year===1923){
