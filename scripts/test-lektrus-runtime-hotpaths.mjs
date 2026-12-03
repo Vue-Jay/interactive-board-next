@@ -230,6 +230,11 @@ ledger.receive(motion(4,shape({...extended,width:60}),3));
 assert.equal(ledger.project([]).length,0,"Stale motion cannot resurrect deleted ID");
 ledger.receive(motion(5,shape({...extended,width:70}),4));
 assert.equal(ledger.project([]).length,0,"Even a new version cannot resurrect interrupted gesture");
+// Repeated remote erasure of a known durable deletion must not create
+// a phantom pending operation that expires a minute later.
+ledger.receive(motion(2,null,4,"student","erase:repeat"));
+assert.equal(ledger.expire(Date.now()+motionAPI.INK_MOTION_GRACE_MS+1),false);
+assert.ok(!ledger.takeDiagnostics().some(row=>row.reason==="expired"));
 const restoredLedger=motionAPI.createInkMotionLedger();
 restoredLedger.reconcile([motionStroke],1);
 restoredLedger.reconcile([],2,"teacher");

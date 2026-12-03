@@ -130,9 +130,12 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
   const queue=new Map<string,FullChange>(),wire=new Map<string,MotionShape>();
   const watermarks=new WeakMap<Item[],number>();
   let sends=0,actionAt=0,motionFailures=0,queuedBase=0;
+  // A full frame is an independent recovery point. Short strokes are
+  // cheap enough to send independently; cap longer tail chains at 3.
+  const tailDepth=new Map<string,number>();
   const flush=()=>{
     clearTimeout(timer);timer=undefined;
-    if(!queue.size||!enabled()){queue.clear();wire.clear();motionFailures=0;return;}
+    if(!queue.size||!enabled()){queue.clear();wire.clear();tailDepth.clear();motionFailures=0;return;}
     const queued=[...queue.values()].sort((a,b)=>a.seq-b.seq||a.index-b.index);
     // Keep the legacy packet on small sheets for older receivers. A filled
     // sheet cannot fit the old count/byte limits; send just the active stroke
@@ -145,19 +148,30 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       return {...change,value:{kind:"sticky" as const,id:value.id,stroke_id:lastGesture,
         stickerInk:value.stickerInk.filter(stroke=>stroke.id===lastGesture)}};
     });
-    const changes:Change[]=all.map(change=>({...change,value:change.value&&
-      (sends%12!==0?compact(wire.get(change.id),change.value):change.value)}));
-    const packet:InkMotionPacket={type:"ink_motion",client_id:clientId,gesture:lastGesture,base_version:queuedBase,
+    const changes:Change[]=all.map(change=>{
+      const value=change.value;
+      return {...change,value:value&&value.kind!=="sticky"&&value.points.length>256&&
+        (tailDepth.get(change.id)??0)<3&&sends%12!==0?compact(wire.get(change.id),value):value};
+    });
+    let packet:InkMotionPacket={type:"ink_motion",client_id:clientId,gesture:lastGesture,base_version:queuedBase,
       seq,x:position.x,y:position.y,changes};
+    // A very large stroke may no longer fit a full frame. Do not lose an
+    // otherwise valid compact update just because a recovery point is due.
+    // Permanent checkpoints remain the fallback when no packet fits.
+    if(JSON.stringify(packet).length>=105000)
+      packet={...packet,changes:all.map(change=>({...change,value:change.value&&compact(wire.get(change.id),change.value)}))};
     // Very large cuts/legacy paths use the existing durable checkpoint path.
     const capturedAt=actionAt;
-    const withinBudget=changes.length<=MAX_CHANGES&&JSON.stringify(packet).length<105000;
+    const withinBudget=packet.changes.length<=MAX_CHANGES&&JSON.stringify(packet).length<105000;
     if(withinBudget&&send(packet,capturedAt)){
       motionFailures=0;
-      for(const change of all){
-        if(change.value){wire.delete(change.id);wire.set(change.id,change.value);}else wire.delete(change.id);
+      for(const [index,change] of all.entries()){
+        if(change.value){
+          wire.delete(change.id);wire.set(change.id,change.value);
+          tailDepth.set(change.id,packet.changes[index].value?.kind==="tail"?(tailDepth.get(change.id)??0)+1:0);
+        }else{wire.delete(change.id);tailDepth.delete(change.id);}
       }
-      while(wire.size>64)wire.delete(wire.keys().next().value!);
+      while(wire.size>64){const id=wire.keys().next().value!;wire.delete(id);tailDepth.delete(id);}
       sends++;
       // A lost final motion packet has no subsequent pointer sample to repair
       // it. On a quiet edge, replay the full (not tail-delta) state once. The
@@ -168,13 +182,26 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       const full={...packet,changes:all};
       if(JSON.stringify(full).length<105000){
         quietWatermark=Math.max(...all.map(change=>change.seq));
-        quietReplay=setTimeout(()=>{
-          quietReplay=undefined;quietWatermark=0;
-          if(enabled()&&!queue.size&&seq===packet.seq)send({...full,seq:++seq},capturedAt);
-        },90);
+        let attempts=0,expected=packet.seq;
+        const replay=()=>{
+          quietReplay=undefined;
+          if(!enabled()||queue.size||seq!==expected){quietWatermark=0;return;}
+          expected=++seq;
+          if(send({...full,seq:expected},capturedAt)){
+            quietWatermark=0;
+            for(const change of all)if(change.value)tailDepth.set(change.id,0);
+            return;
+          }
+          // The first send may have been lost at the receiver and the
+          // repair refused by local backpressure. Retry the full frame,
+          // without changing its original base or change watermarks.
+          if(++attempts<=3)quietReplay=setTimeout(replay,Math.min(80*2**(attempts-1),320));
+          else{quietWatermark=0;wire.clear();tailDepth.clear();}
+        };
+        quietReplay=setTimeout(replay,90);
       }
     }else {
-      wire.clear();
+      wire.clear();tailDepth.clear();
       // A refused send (e.g. socket backpressure) is not a delivered preview.
       // Keep only the latest full shape per object and retry the quiet edge,
       // even when the pen has stopped. Never replay a tail after a refusal.
@@ -200,7 +227,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
         flush();
         // A still-blocked previous gesture must not be relabelled as the new
         // gesture (especially drawing versus erasing). Its durable save remains.
-        if(queue.size){clearTimeout(timer);timer=undefined;queue.clear();wire.clear();motionFailures=0;}
+        if(queue.size){clearTimeout(timer);timer=undefined;queue.clear();wire.clear();tailDepth.clear();motionFailures=0;}
       }
       const changes=inkMotionChanges(before,after,gesture.startsWith("erase:")&&supportsStickerErase());
       if(!changes.length){watermarks.set(after,seq);return false;}
@@ -214,7 +241,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
         const key=change.value?.kind==="sticky"&&change.value.stroke_id?stickerKey(change.id,change.value.stroke_id):change.id;
         queue.delete(key);queue.set(key,{...change,seq});
       }
-      if(queue.size>MAX_CHANGES){queue.clear();wire.clear();return false;}
+      if(queue.size>MAX_CHANGES){queue.clear();wire.clear();tailDepth.clear();return false;}
       watermarks.set(after,seq);schedule();return true;
     },
     mark(items:Item[]){watermarks.set(items,seq);},
@@ -228,7 +255,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
         cancelQuietReplay();
         // A peer may have missed the full packet; start the next tail from
         // a fresh full baseline rather than relying on a cancelled replay.
-        wire.clear();
+        wire.clear();tailDepth.clear();
       }
       if(!queue.size&&timer!==undefined){clearTimeout(timer);timer=undefined;motionFailures=0;}
       if(pendingAck&&watermark<pendingAck.seq)return;
@@ -236,7 +263,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       if(ackTimer===undefined)flushAck();
     },
     reset(){clearTimeout(timer);clearTimeout(ackTimer);cancelQuietReplay();timer=undefined;ackTimer=undefined;
-      pendingAck=undefined;ackFailures=0;queue.clear();wire.clear();lastSentAt=0;motionFailures=0;},
+      pendingAck=undefined;ackFailures=0;queue.clear();wire.clear();tailDepth.clear();lastSentAt=0;motionFailures=0;},
   };
 }
 type Pending=FullChange&{gesture:string;base:number;order:number;touchedAt:number};
@@ -378,7 +405,14 @@ export function createInkMotionLedger(){
         let value=change.value;
         if(value?.kind==="tail"){
           const expanded=expandTail(peer.wire.get(change.id),value);
-          if(!expanded){note("tail_missing",peer,change.seq);continue;}
+          if(!expanded){
+            // A mismatching prefix is no longer a valid base for any
+            // subsequent compact update. Keep the last visible projection,
+            // but wait for an independent full frame or durable revision.
+            peer.wire.delete(change.id);
+            if(change.seq>peer.ack)note("tail_missing",peer,change.seq);
+            continue;
+          }
           value=expanded;
         }
         if(value?.kind==="sticky"&&(value.stroke_id||event.gesture!==value.id&&!event.gesture.startsWith("erase:"))){
@@ -424,6 +458,12 @@ export function createInkMotionLedger(){
         }
         if(change.seq<=peer.ack)continue;
         const saved=authoritative.get(change.id);
+        // Repeated erasure of an already durably deleted ID is not a new
+        // pending operation. Otherwise it sits for 60s then reports expired.
+        if(!value&&!saved&&tombstones.has(change.id)){
+          if(peer.pending.delete(change.id))changed=true;
+          continue;
+        }
         if(value&&saved&&(same(value,shape(saved))||
           event.base_version<version&&event.gesture===change.id&&savedContainsDrawingPrefix(shape(saved),value))){
           if(peer.pending.delete(change.id))changed=true;

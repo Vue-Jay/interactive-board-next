@@ -312,3 +312,40 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  assert.deepEqual(packets[0].changes.map(c=>[c.value.stroke_id,c.value.stickerInk.length]),[["old-0",0],["old-1",0],["fragment",1]]);
  sender.reset();
 }
+
+// Deterministic clock: a dropped tail must not poison an entire stroke.
+// Long compact chains recover in at most four frames; short strokes never
+// require a previous frame. Quiet repair retries even without pointer input.
+{
+ const api={};let now=1000,nextTimer=0;const timers=new Map();
+ const FakeDate=class extends Date{static now(){return now;}};
+ const tick=ms=>{const target=now+ms;while(true){
+  const next=[...timers.entries()].sort((a,b)=>a[1].due-b[1].due)[0];
+  if(!next||next[1].due>target)break;
+  now=next[1].due;timers.delete(next[0]);next[1].fn();
+ }now=target;};
+ new Function("exports","Date","setTimeout","clearTimeout",ts.transpileModule(read("boardInkMotion.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(api,FakeDate,(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,due:now+ms});return id;},id=>timers.delete(id));
+ const packets=[];let refuse=0;
+ const sender=api.createInkMotionSender("tail-repair",p=>{packets.push(p);return refuse-->0?false:true;},()=>true,()=>1);
+ const stroke=n=>({id:"long",kind:"pen",text:"",createdBy:"peer",x:0,y:0,width:n,height:10,color:"#000",weight:2,points:Array.from({length:n},(_,x)=>({x,y:1}))});
+ let before=[];
+ for(let n=300;n<306;n++){const after=[stroke(n)];sender.publish(before,after,"long",{x:n,y:1});tick(34);before=after;}
+ assert.deepEqual(packets.slice(0,5).map(p=>p.changes[0].value.kind),["pen","tail","tail","tail","pen"]);
+ const ledger=api.createInkMotionLedger();ledger.reconcile([],1);
+ const identity={user_id:"peer",name:"Peer",role:"editor",sent_at:0};
+ for(const index of [0,2,3])ledger.receive({...packets[index],...identity});
+ assert.equal(ledger.project([])[0].points.length,300,"Lost base retains last visible geometry");
+ ledger.receive({...packets[4],...identity});
+ assert.equal(ledger.project([])[0].points.length,304,"Independent full frame repairs lost tail");
+ sender.reset();packets.length=0;before=[];
+ for(let n=90;n<94;n++){const after=[stroke(n)];sender.publish(before,after,"long",{x:n,y:1});tick(34);before=after;}
+ assert.ok(packets.every(p=>p.changes[0].value.kind==="pen"),"Short strokes are self-contained");
+ refuse=2;
+ tick(400);
+ assert.equal(packets.length,7,"Refused quiet repair retries the latest full frame");
+ const repaired=packets.at(-1),original=packets[3];
+ assert.deepEqual(repaired.changes,original.changes);assert.equal(repaired.base_version,original.base_version);
+ sender.reset();
+}
