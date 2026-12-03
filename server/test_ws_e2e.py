@@ -321,6 +321,24 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                     await second.send(json.dumps({"type":"ping","diagnostics":True}))
                     pong=json.loads(await asyncio.wait_for(second.recv(),3))
                     assert pong["type"]=="pong" and pong["version"]==version and pong["server_time_ms"]>=relayed["server_received_at_ms"]
+                    # Mixed clients: scoped packets must never reach old
+                    # receivers as full-sheet snapshots.
+                    async with websockets.connect(native_uri,origin="https://lektrus.ru") as modern, websockets.connect(native_uri,origin="https://lektrus.ru") as modern_peer:
+                        for socket,session in ((modern,owner_session),(modern_peer,owner_session)):
+                            await socket.send(json.dumps({"type":"auth","token":session["access_token"],
+                                "durable_ink_commits":True,"ink_motion":True,"sticker_stroke_motion":True,"sticker_erase_motion":True}))
+                            ready=json.loads(await asyncio.wait_for(socket.recv(),3))
+                            assert ready["sticker_stroke_motion"] and ready["sticker_erase_motion"]
+                        erase_packet={**motion,"gesture":"erase:sheet","seq":2,"base_version":version,"changes":[
+                            {"id":"sheet","index":0,"seq":2,"value":{"kind":"sticky","id":"sheet","stroke_id":key,"stickerInk":[]}}
+                            for key in ("mark-a","mark-b")]}
+                        await modern.send(json.dumps(erase_packet))
+                        scoped=json.loads(await asyncio.wait_for(modern_peer.recv(),3))
+                        assert scoped["changes"]==erase_packet["changes"]
+                        for old in (first,second):
+                            await old.send(json.dumps({"type":"ping"}))
+                            assert json.loads(await asyncio.wait_for(old.recv(),3))["type"]=="pong"
+                        assert (await http.get(url+"?version_only=true",headers=owner)).json()["version"]==version
             # Negotiate a nearly elapsed inactivity window to exercise the
             # real server deadline without waiting ten minutes in CI.
             async with websockets.connect(native_uri,origin="https://lektrus.ru") as idle:

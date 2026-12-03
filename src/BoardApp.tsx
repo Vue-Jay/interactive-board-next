@@ -8823,7 +8823,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }
     });
     const sender=createInkMotionSender(createId(),(packet,actionAt)=>channel.sendEvent(packet,actionAt),
-      ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0,()=>channel.canSendStickerStroke());
+      ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0,()=>channel.canSendStickerStroke(),()=>channel.canSendStickerErase());
     inkMotionSender.current=sender;
     const flushInkDiagnostics=()=>selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());
     const expireTimer=window.setInterval(()=>{if(inkMotionLedger.expire())setInkMotionRevision(n=>n+1);flushInkDiagnostics()},5000);

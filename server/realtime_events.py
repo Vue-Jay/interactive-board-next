@@ -145,19 +145,25 @@ def validate_live_event(frame: Any, *, role: str, user_id: str,
             if not isinstance(changes,list) or not 1<=len(changes)<=256:
                 raise InvalidLiveEvent("invalid_ink_motion_changes")
             ids=set()
+            whole_ids=set()
+            scoped_ids=set()
             for change in changes:
                 if (not isinstance(change,dict) or set(change)!={"id","index","seq","value"}
-                    or not _identifier(change["id"],MAX_STROKE_ID) or change["id"] in ids
+                    or not _identifier(change["id"],MAX_STROKE_ID)
                     or type(change["index"]) is not int or not 0<=change["index"]<=10000
                     or type(change["seq"]) is not int or not 1<=change["seq"]<=frame["seq"]
                     or not _motion_shape(change["value"],change["id"],user_id)):
                     raise InvalidLiveEvent("invalid_ink_motion_change")
                 value=change["value"]
-                if isinstance(value,dict) and "stroke_id" in value and (
-                    value["stroke_id"]!=gesture or gesture.startswith("erase:")
-                ):
+                scoped=isinstance(value,dict) and "stroke_id" in value
+                if scoped and value["stroke_id"]!=gesture and not gesture.startswith("erase:"):
                     raise InvalidLiveEvent("invalid_sticker_stroke_gesture")
-                ids.add(change["id"])
+                identity_key=(change["id"],value["stroke_id"] if scoped else None)
+                if (identity_key in ids or scoped and change["id"] in whole_ids
+                    or not scoped and change["id"] in scoped_ids):
+                    raise InvalidLiveEvent("invalid_ink_motion_change")
+                ids.add(identity_key)
+                (scoped_ids if scoped else whole_ids).add(change["id"])
             # Actual durable writes still undergo the complete version, item,
             # author, student-policy, quota and session checks. This packet is
             # a strictly bounded render update and cannot write the database.

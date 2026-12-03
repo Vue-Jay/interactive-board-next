@@ -290,3 +290,17 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  assert.deepEqual(packets[0].changes[0].value.stickerInk,[added]);
  sender.reset();
 }
+
+// Coalesced eraser motion uses independent keys on a sheet with 300 marks.
+{
+ const motion={};
+ new Function("exports",ts.transpileModule(read("boardInkMotion.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(motion);
+ const packets=[];
+ const sender=motion.createInkMotionSender("sheet-eraser",p=>{packets.push(p);return true;},()=>true,()=>1,()=>true,()=>true);
+ const marks=Array.from({length:300},(_,i)=>({id:"old-"+i,kind:"pen",color:"#112233",weight:.01,points:[{x:.1,y:.2}]}));
+ const before={id:"sheet",kind:"sticky",text:"",x:0,y:0,width:100,height:100,stickerInk:marks};
+ const fragment={...marks[0],id:"fragment"};
+ sender.publish([before],[{...before,stickerInk:[...marks.slice(2),fragment]}],"erase:sheet",{x:10,y:20});
+ assert.deepEqual(packets[0].changes.map(c=>[c.value.stroke_id,c.value.stickerInk.length]),[["old-0",0],["old-1",0],["fragment",1]]);
+ sender.reset();
+}

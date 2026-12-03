@@ -275,6 +275,23 @@ cancelLedger.reconcile([sheet],1);
 cancelLedger.receive(scoped(1,"teacher","a",[aMark]));
 cancelLedger.receive(scoped(2,"teacher","a",[]));
 assert.deepEqual(ids(cancelLedger.project([sheet])),["old"]);
+// Erasing several marks on a filled sheet must not replace unrelated marks.
+const eraseLedger=motionAPI.createInkMotionLedger();
+const eraseBase={...sheet,stickerInk:[oldMark,aMark,bMark]};
+eraseLedger.reconcile([eraseBase],1);
+const fragment=mark("fragment",.8);
+const eraser=motion(1,null,1,"teacher","erase:sheet","sheet");
+eraser.changes=[{id:"sheet",index:0,seq:1,value:{kind:"sticky",id:"sheet",stroke_id:"old",stickerInk:[]}},
+ {id:"sheet",index:0,seq:1,value:{kind:"sticky",id:"sheet",stroke_id:"a",stickerInk:[]}},
+ {id:"sheet",index:0,seq:1,value:{kind:"sticky",id:"sheet",stroke_id:"fragment",stickerInk:[fragment]}}];
+eraseLedger.receive(eraser);
+assert.deepEqual(ids(eraseLedger.project([{...eraseBase,stickerInk:[...eraseBase.stickerInk,localMark]}])),["b","fragment","local"]);
+const peerAdded={...eraseBase,stickerInk:[...eraseBase.stickerInk,localMark]};
+eraseLedger.reconcile([peerAdded],2,"student");
+assert.deepEqual(ids(eraseLedger.project([peerAdded])),["b","fragment","local"]);
+const eraseSaved={...sheet,stickerInk:[bMark,fragment,localMark]};
+eraseLedger.reconcile([eraseSaved],3,"teacher");
+assert.equal(eraseLedger.project([eraseSaved])[0],eraseSaved,"Durable handoff leaves no duplicate or hidden marks");
 const changes=motionAPI.inkMotionChanges([extended],[{...extended,id:"cut-fragment",createdBy:"student"}]);
 assert.deepEqual(Array.from(changes,c=>[c.id,c.value?.kind??null]),[["stroke-a",null],["cut-fragment","pen"]]);
 console.log("Ink motion: one item identity, early rendering, ordered ACK, erase and tombstones verified.");

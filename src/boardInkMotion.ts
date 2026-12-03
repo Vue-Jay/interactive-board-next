@@ -81,7 +81,7 @@ function expandTail(old:MotionShape|undefined,tail:Tail):InkShape|undefined{
   return {...old,x:tail.x,y:tail.y,width:tail.width,height:tail.height,
     points:old.points.slice(0,tail.keep).map(p=>({x:round(p.x+old.x-tail.x),y:round(p.y+old.y-tail.y)})).concat(tail.points)};
 }
-export function inkMotionChanges(before:Item[],after:Item[]):Omit<FullChange,"seq">[]{
+export function inkMotionChanges(before:Item[],after:Item[],scopeEraser=false):Omit<FullChange,"seq">[]{
   const old=new Map(before.map(item=>[item.id,item])),next=new Set(after.map(item=>item.id));
   const changes:Omit<FullChange,"seq">[]=[];
   before.forEach((item,index)=>{if(ink(item)&&!next.has(item.id))changes.push({id:item.id,index,value:null})});
@@ -90,6 +90,17 @@ export function inkMotionChanges(before:Item[],after:Item[]):Omit<FullChange,"se
     if(item===previous)return;
     const value=shape(item);
     if(!value||value.kind==="sticky"&&(!previous||previous.kind!=="sticky"||previous.stickerInk===item.stickerInk))return;
+    if(scopeEraser&&value.kind==="sticky"&&previous?.kind==="sticky"){
+      const oldMarks=new Map((previous.stickerInk??[]).map(s=>[s.id,s]));
+      const nextMarks=new Map(value.stickerInk.map(s=>[s.id,s]));
+      for(const [id,stroke] of oldMarks)if(!nextMarks.has(id)){
+        changes.push({id:item.id,index,value:{kind:"sticky",id:item.id,stroke_id:id,stickerInk:[]}});
+      }
+      for(const [id,stroke] of nextMarks)if(!sameStickerStroke(oldMarks.get(id),stroke)){
+        changes.push({id:item.id,index,value:{kind:"sticky",id:item.id,stroke_id:id,stickerInk:[stroke]}});
+      }
+      return;
+    }
     if(!same(previous?shape(previous):undefined,value))changes.push({id:item.id,index,value});
   });
   return changes;
@@ -97,7 +108,7 @@ export function inkMotionChanges(before:Item[],after:Item[]):Omit<FullChange,"se
 /** Coalesce actual permanent object changes, not pointer previews. Each saved
  * array carries the exact motion watermark it contains. No extra socket. */
 export function createInkMotionSender(clientId:string,send:Send,enabled:()=>boolean,version:()=>number,
-  supportsStickerStroke:()=>boolean=()=>false){
+  supportsStickerStroke:()=>boolean=()=>false,supportsStickerErase:()=>boolean=()=>false){
   let seq=0,lastSentAt=0,lastAck=0,lastGesture="",position:Point={x:0,y:0};
   let timer:ReturnType<typeof setTimeout>|undefined;
   let ackTimer:ReturnType<typeof setTimeout>|undefined;
@@ -125,8 +136,8 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
     const queued=[...queue.values()].sort((a,b)=>a.seq-b.seq||a.index-b.index);
     // Keep the legacy packet on small sheets for older receivers. A filled
     // sheet cannot fit the old count/byte limits; send just the active stroke
-    // when the server negotiated the bounded extension. Erasers retain the
-    // existing full-sheet semantics and durable fallback.
+    // when the server negotiated the bounded extension. New erasers already
+    // supply scoped changes; old servers retain the full-sheet fallback.
     const all=queued.map(change=>{
       const value=change.value;
       if(value?.kind!=="sticky"||lastGesture.startsWith("erase:")||lastGesture===value.id||
@@ -188,11 +199,14 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
         // gesture (especially drawing versus erasing). Its durable save remains.
         if(queue.size){clearTimeout(timer);timer=undefined;queue.clear();wire.clear();motionFailures=0;}
       }
-      const changes=inkMotionChanges(before,after);
+      const changes=inkMotionChanges(before,after,gesture.startsWith("erase:")&&supportsStickerErase());
       if(!changes.length){watermarks.set(after,seq);return false;}
       cancelQuietReplay();
       seq++;lastGesture=gesture;position=cursor;actionAt=motionClock();
-      for(const change of changes){queue.delete(change.id);queue.set(change.id,{...change,seq});}
+      for(const change of changes){
+        const key=change.value?.kind==="sticky"&&change.value.stroke_id?stickerKey(change.id,change.value.stroke_id):change.id;
+        queue.delete(key);queue.set(key,{...change,seq});
+      }
       if(queue.size>MAX_CHANGES){queue.clear();wire.clear();return false;}
       watermarks.set(after,seq);schedule();return true;
     },
@@ -285,11 +299,12 @@ export function createInkMotionLedger(){
                 note("conflicting_revision",peer,entry.seq,1,nextVersion);
                 block(peer,entry.gesture);changed=true;continue;
               }
-              if(sameStickerStroke(preview,saved)||stickerPrefix(saved,preview)){
+              const erase=entry.gesture.startsWith("erase:");
+              if(sameStickerStroke(preview,saved)||!erase&&stickerPrefix(saved,preview)){
                 note("handoff",peer,entry.seq,1,nextVersion);
                 peer.pending.delete(id);changed=true;continue;
               }
-              if(stickerPrefix(preview,saved)&&(!before||sameStickerStroke(before,saved)||stickerPrefix(saved,before)))continue;
+              if(!erase&&stickerPrefix(preview,saved)&&(!before||sameStickerStroke(before,saved)||stickerPrefix(saved,before)))continue;
               // Changes to other marks on the same sheet are independent.
               if(before&&!saved&&preview||author!==peer.user&&!sameStickerStroke(before,saved)){
                 note("conflicting_revision",peer,entry.seq,1,nextVersion);
@@ -347,7 +362,8 @@ export function createInkMotionLedger(){
         if(value?.kind==="sticky"&&(value.stroke_id||event.gesture!==value.id&&!event.gesture.startsWith("erase:"))){
           const strokeId=value.stroke_id??event.gesture;
           const saved=authoritative.get(change.id);
-          if(strokeId!==event.gesture||!saved||saved.kind!=="sticky"||saved.locked)continue;
+          const erase=event.gesture.startsWith("erase:");
+          if((!erase&&strokeId!==event.gesture)||!saved||saved.kind!=="sticky"||saved.locked)continue;
           const key=stickerKey(change.id,strokeId);
           const preview=value.stickerInk.find(s=>s.id===strokeId);
           const permanent=stickerStroke(saved,strokeId);
@@ -356,7 +372,7 @@ export function createInkMotionLedger(){
              preview&&stickerTombstones.has(key)&&!permanent){
             note("tombstone",peer,change.seq);block(peer,event.gesture);changed=true;continue;
           }
-          if(sameStickerStroke(preview,permanent)||event.base_version<version&&stickerPrefix(permanent,preview)){
+          if(sameStickerStroke(preview,permanent)||!erase&&event.base_version<version&&stickerPrefix(permanent,preview)){
             if(peer.pending.delete(key))changed=true;
             continue;
           }
@@ -404,9 +420,9 @@ export function createInkMotionLedger(){
       entries.sort((a,b)=>a.order-b.order);
       const removed=new Set(entries.filter(e=>!e.value).map(e=>e.id));
       const updates=new Map(entries.filter(e=>e.value?.kind!=="sticky").map(e=>[e.id,e]));
-      const sheetUpdates=new Map<string,StickerShape[]>();
+      const sheetUpdates=new Map<string,{patch:StickerShape;erase:boolean}[]>();
       for(const entry of entries)if(entry.value?.kind==="sticky"){
-        const list=sheetUpdates.get(entry.id)??[];list.push(entry.value);sheetUpdates.set(entry.id,list);
+        const list=sheetUpdates.get(entry.id)??[];list.push({patch:entry.value,erase:entry.gesture.startsWith("erase:")});sheetUpdates.set(entry.id,list);
       }
       const seen=new Set<string>();const result:Item[]=[];
       for(const item of items){
@@ -415,11 +431,11 @@ export function createInkMotionLedger(){
         const sheet=sheetUpdates.get(item.id);
         if(sheet&&item.kind==="sticky"&&!item.locked){
           let strokes=item.stickerInk??[];
-          for(const patch of sheet){
+          for(const {patch,erase} of sheet){
             if(!patch.stroke_id){strokes=patch.stickerInk;continue;}
             const id=patch.stroke_id,stroke=patch.stickerInk[0];
             if(!stroke)strokes=strokes.filter(s=>s.id!==id);
-            else if(strokes.some(s=>s.id===id))strokes=strokes.map(s=>s.id===id&&!stickerPrefix(s,stroke)?stroke:s);
+            else if(strokes.some(s=>s.id===id))strokes=strokes.map(s=>s.id===id&&(erase||!stickerPrefix(s,stroke))?stroke:s);
             else strokes=[...strokes,stroke];
           }
           result.push({...item,stickerInk:strokes});continue;

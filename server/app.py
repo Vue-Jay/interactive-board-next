@@ -675,6 +675,7 @@ _compact_ink_subscribers: set[WebSocket] = set()
 _document_patch_subscribers: set[WebSocket] = set()
 _ink_point_delta_subscribers: set[WebSocket] = set()
 _sticker_stroke_subscribers: set[WebSocket] = set()
+_sticker_erase_subscribers: set[WebSocket] = set()
 
 
 async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
@@ -849,6 +850,7 @@ def _detach_subscribers(board_id: UUID, clients) -> list[dict[str, str]]:
         _document_patch_subscribers.discard(client)
         _ink_point_delta_subscribers.discard(client)
         _sticker_stroke_subscribers.discard(client)
+        _sticker_erase_subscribers.discard(client)
         _presence_watchers.get(board_id, set()).discard(client)
         meta = _subscriber_users.get(board_id, {}).pop(client, None)
         if meta:
@@ -1445,6 +1447,11 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             await websocket.close(code=4401)
             return
         sticker_stroke_motion = sticker_stroke_motion and ink_motion is True and durable_ink_commits is True
+        sticker_erase_motion = initial.get("sticker_erase_motion", False)
+        if type(sticker_erase_motion) is not bool:
+            await websocket.close(code=4401)
+            return
+        sticker_erase_motion = sticker_erase_motion and sticker_stroke_motion
         sync_trace = initial.get("sync_trace") is True
         idle_age = initial.get("idle_age_ms")
         idle_enabled = idle_age is not None
@@ -1499,6 +1506,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 _ink_point_delta_subscribers.add(websocket)
         if sticker_stroke_motion:
             _sticker_stroke_subscribers.add(websocket)
+        if sticker_erase_motion:
+            _sticker_erase_subscribers.add(websocket)
         if presence_enabled:
             _presence_watchers[board_id].add(websocket)
             if presence_visible:
@@ -1512,6 +1521,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                                    **({"ink_commit_chain": True} if durable_ink_commits and ink_commit_chain else {}),
                                    **({"ink_motion": True} if ink_motion and durable_ink_commits else {}),
                                    **({"sticker_stroke_motion": True} if sticker_stroke_motion else {}),
+                                   **({"sticker_erase_motion": True} if sticker_erase_motion else {}),
                                    **({"idle_lease": True} if idle_enabled else {}),
                                    **({"background_idle": True} if background_idle else {}),
                                    **({"sync_trace": True} if sync_trace else {})})
@@ -1737,6 +1747,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     isinstance(change["value"],dict) and "stroke_id" in change["value"]
                     for change in event["changes"]
                 )
+                scoped_erase = scoped_sticker and event["gesture"].startswith("erase:")
+                if scoped_erase and not sticker_erase_motion:
+                    await websocket.send_json({"type":"event_error","reason":"sticker_erase_motion_not_negotiated"})
+                    continue
                 if scoped_sticker and not sticker_stroke_motion:
                     await websocket.send_json({"type":"event_error","reason":"sticker_stroke_motion_not_negotiated"})
                     continue
@@ -1834,7 +1848,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                         # as the whole sheet. They still receive durable
                         # revisions; never relay the extension to them.
                         checked_peers = {peer: token for peer, token in checked_peers.items()
-                                         if peer in _sticker_stroke_subscribers}
+                                         if peer in (_sticker_erase_subscribers if scoped_erase else _sticker_stroke_subscribers)}
                     await broadcast_checked(board_id, event, websocket.app.state.pool,
                                             checked_peers, authorized=checked_rows)
                 else:

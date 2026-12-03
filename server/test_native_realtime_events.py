@@ -166,6 +166,15 @@ def test_single_item_ink_motion_validation():
         {**sheet_packet,"changes":[{**sheet_packet["changes"][0],"value":{**scoped,"stickerInk":[{**stroke,"id":"other"}]}}]},
     ):
         with pytest.raises(InvalidLiveEvent):validate(invalid)
+    erased={**scoped,"stickerInk":[]}
+    another={**scoped,"stroke_id":"another","stickerInk":[]}
+    erase_packet={**sheet_packet,"gesture":"erase:sheet","changes":[
+        {**sheet_packet["changes"][0],"value":erased},
+        {**sheet_packet["changes"][0],"value":another}]}
+    assert len(validate(erase_packet)["changes"])==2
+    for changes in ([erase_packet["changes"][0]]*2,
+                    [erase_packet["changes"][0],{**sheet_packet["changes"][0],"value":{"kind":"sticky","id":"sheet","stickerInk":[]}}]):
+        with pytest.raises(InvalidLiveEvent):validate({**erase_packet,"changes":changes})
     with pytest.raises(InvalidLiveEvent):validate(packet,"viewer")
     with pytest.raises(InvalidLiveEvent):validate({**packet,"changes":[{"id":"s1","index":0,"seq":1,"value":{**item,"kind":"image"}}]})
     with pytest.raises(InvalidLiveEvent):validate({**packet,"changes":[{"id":"s1","index":0,"seq":2,"value":item}]})
