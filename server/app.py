@@ -1844,13 +1844,25 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     event["sync_trace"] = trace
                 if checked_peers is not None:
                     if scoped_sticker:
-                        # Old clients would interpret a one-stroke snapshot
-                        # as the whole sheet. They still receive durable
-                        # revisions; never relay the extension to them.
-                        checked_peers = {peer: token for peer, token in checked_peers.items()
-                                         if peer in (_sticker_erase_subscribers if scoped_erase else _sticker_stroke_subscribers)}
-                    await broadcast_checked(board_id, event, websocket.app.state.pool,
-                                            checked_peers, authorized=checked_rows)
+                        # Older clients still need ordinary board erasures
+                        # contained in a mixed packet. Strip the unknown
+                        # scoped sheet fields, not the whole board update.
+                        capable = _sticker_erase_subscribers if scoped_erase else _sticker_stroke_subscribers
+                        legacy_peers = {peer: token for peer, token in checked_peers.items() if peer not in capable}
+                        legacy_changes = [change for change in event["changes"] if not (
+                            isinstance(change["value"],dict) and "stroke_id" in change["value"])]
+                        checked_peers = {peer: token for peer, token in checked_peers.items() if peer in capable}
+                        if legacy_peers and legacy_changes:
+                            # Both fan-outs share the existing access check.
+                            await asyncio.gather(
+                                broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers, authorized=checked_rows),
+                                broadcast_checked(board_id, {**event,"changes":legacy_changes}, websocket.app.state.pool, legacy_peers, authorized=checked_rows))
+                        else:
+                            await broadcast_checked(board_id, event, websocket.app.state.pool,
+                                                    checked_peers, authorized=checked_rows)
+                    else:
+                        await broadcast_checked(board_id, event, websocket.app.state.pool,
+                                                checked_peers, authorized=checked_rows)
                 else:
                     await relay_live_event(board_id, websocket, event, websocket.app.state.pool)
                 if trace is not None:

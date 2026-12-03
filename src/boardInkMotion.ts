@@ -93,7 +93,7 @@ export function inkMotionChanges(before:Item[],after:Item[],scopeEraser=false):O
     if(scopeEraser&&value.kind==="sticky"&&previous?.kind==="sticky"){
       const oldMarks=new Map((previous.stickerInk??[]).map(s=>[s.id,s]));
       const nextMarks=new Map(value.stickerInk.map(s=>[s.id,s]));
-      for(const [id,stroke] of oldMarks)if(!nextMarks.has(id)){
+      for(const id of oldMarks.keys())if(!nextMarks.has(id)){
         changes.push({id:item.id,index,value:{kind:"sticky",id:item.id,stroke_id:id,stickerInk:[]}});
       }
       for(const [id,stroke] of nextMarks)if(!sameStickerStroke(oldMarks.get(id),stroke)){

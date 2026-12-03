@@ -338,6 +338,13 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                         for old in (first,second):
                             await old.send(json.dumps({"type":"ping"}))
                             assert json.loads(await asyncio.wait_for(old.recv(),3))["type"]=="pong"
+                        mixed={**erase_packet,"seq":3,"changes":[*erase_packet["changes"],
+                            {"id":"fast-ink","index":0,"seq":3,"value":None}]}
+                        await modern.send(json.dumps(mixed))
+                        assert json.loads(await asyncio.wait_for(modern_peer.recv(),3))["changes"]==mixed["changes"]
+                        for old in (first,second):
+                            fallback=json.loads(await asyncio.wait_for(old.recv(),3))
+                            assert fallback["type"]=="ink_motion" and fallback["changes"]==mixed["changes"][-1:]
                         assert (await http.get(url+"?version_only=true",headers=owner)).json()["version"]==version
             # Negotiate a nearly elapsed inactivity window to exercise the
             # real server deadline without waiting ten minutes in CI.
