@@ -189,7 +189,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
           expected=++seq;
           if(send({...full,seq:expected},capturedAt)){
             quietWatermark=0;
-            for(const change of all)if(change.value)tailDepth.set(change.id,0);
+            for(const change of all)if(change.value&&wire.has(change.id))tailDepth.set(change.id,0);
             return;
           }
           // The first send may have been lost at the receiver and the
@@ -252,9 +252,11 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       // Do not emit a delayed preview after its authoritative revision.
       for(const [id,change] of queue)if(change.seq<=watermark)queue.delete(id);
       if(quietReplay!==undefined&&quietWatermark<=watermark){
-        cancelQuietReplay();
-        // A peer may have missed the full packet; start the next tail from
-        // a fresh full baseline rather than relying on a cancelled replay.
+        // A successful local commit does not prove that the peer received
+        // either the live frame or the revision notice. Keep the single
+        // bounded full-frame repair; its ORIGINAL change watermark and
+        // base ensure a peer with the durable revision ignores it.
+        // Never reuse a possibly missing prefix for the next sample.
         wire.clear();tailDepth.clear();
       }
       if(!queue.size&&timer!==undefined){clearTimeout(timer);timer=undefined;motionFailures=0;}

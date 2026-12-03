@@ -265,7 +265,9 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  sender.publish([],items,stroke.id,{x:20,y:10});
  sender.ack(items,3);
  await new Promise(resolve=>setTimeout(resolve,160));
- assert.equal(attempts.length,1,"Durable ACK cancels the quiet replay of an already sent frame");
+ assert.equal(attempts.length,2,"A local durable ACK must not cancel the sole repair of an already transmitted frame");
+ assert.deepEqual(attempts[1].changes,attempts[0].changes,"Quiet repair preserves the old watermark after local ACK");
+ assert.equal(attempts[1].base_version,attempts[0].base_version);
  sender.reset();
  // A durable acknowledgement while the outgoing preview is blocked
  // cancels the obsolete queued preview rather than replaying it later.
@@ -347,5 +349,28 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  assert.equal(packets.length,7,"Refused quiet repair retries the latest full frame");
  const repaired=packets.at(-1),original=packets[3];
  assert.deepEqual(repaired.changes,original.changes);assert.equal(repaired.base_version,original.base_version);
+ sender.reset();
+}
+
+// Local commit success is not peer delivery. Drop the first motion and
+// revision notice, deliver ACK first, then the bounded full repair.
+{
+ const api={};new Function("exports",ts.transpileModule(read("boardInkMotion.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(api);
+ const packets=[];
+ const sender=api.createInkMotionSender("ack-repair",p=>{packets.push(p);return true;},()=>true,()=>1);
+ const stroke={id:"lost",kind:"pen",text:"",createdBy:"peer",x:0,y:0,width:20,height:10,color:"#000",weight:2,points:[{x:0,y:0},{x:20,y:10}]};
+ const items=[stroke],identity={user_id:"peer",name:"Peer",role:"editor",sent_at:0};
+ const ledger=api.createInkMotionLedger();ledger.reconcile([],1);
+ sender.publish([],items,"lost",{x:20,y:10});sender.ack(items,2);
+ ledger.receive({...packets.find(p=>p.type==="ink_motion_ack"),...identity});
+ await new Promise(resolve=>setTimeout(resolve,160));
+ const frames=packets.filter(p=>p.type==="ink_motion");
+ assert.equal(frames.length,2);
+ ledger.receive({...frames[1],...identity});
+ assert.equal(ledger.project([])[0].id,"lost","Missed revision must not hide a successful stroke until polling");
+ ledger.reconcile(items,2,"peer");
+ assert.deepEqual(ledger.project(items),items);
  sender.reset();
 }

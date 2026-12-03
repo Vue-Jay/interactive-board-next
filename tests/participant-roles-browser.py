@@ -969,15 +969,16 @@ def check_shared_eraser_sync(browser):
             ordered=sorted(samples)
             # A controlled-network acceptance budget, including the artificial
             # router and automation. It is not a physical-device latency SLA.
-            assert ordered[45]<1000 and ordered[-1]<1500,("Impaired peer raster tail regression",ordered[45],ordered[-1])
             print("Sustained real UI input-dispatch-to-peer-raster (ms):",json.dumps({
                 "seconds":round(time.monotonic()-started,2),"strokes":len(samples),"drops":drops,
                 "injected_delay_ms":120,"median":round((ordered[23]+ordered[24])/2,1),
                 "p95":ordered[45],"max":ordered[-1],"samples":samples,
                 "dispatch_median_ms":round((sorted(dispatch_samples)[23]+sorted(dispatch_samples)[24])/2,1),
                 "post_dispatch_median_ms":round((sorted(post_dispatch_samples)[23]+sorted(post_dispatch_samples)[24])/2,1),
-                "proxy_extra_delay_p95_ms":round(sorted(relay_lateness)[int((len(relay_lateness)-1)*.95)],1)
-            }))
+                "proxy_extra_delay_p95_ms":round(sorted(relay_lateness)[int((len(relay_lateness)-1)*.95)],1),
+                "slow_frames":[{"round":i//2,"side":i%2,"total":v,"dispatch":dispatch_samples[i],"post_dispatch":post_dispatch_samples[i]} for i,v in enumerate(samples) if v>=1000]
+            }),flush=True)
+            assert ordered[45]<1000 and ordered[-1]<1500,("Impaired peer raster tail regression",ordered[45],ordered[-1])
     finally:
         for ctx in contexts: ctx.close()
     print("Durable ink: visible before release; concurrent eraser defeats delayed extensions in both directions.")

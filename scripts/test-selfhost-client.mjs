@@ -1471,16 +1471,16 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
      const count=env.sockets.length;
      for(let i=0;i<30;i++){
        stop.noteActivity();
-       env.win.dispatchEvent(new Event("online"));
-       env.win.dispatchEvent(new Event("focus"));
-       env.win.dispatchEvent(new Event("pageshow"));
+       env.listeners.get("online")?.();
+       env.listeners.get("focus")?.();
+       env.listeners.get("pageshow")?.();
      }
      await settle();
      assert.equal(env.sockets.length,count,"Activity and focus cannot bypass backoff");
      assert.ok(timers.has(retry[0]));
      timers.delete(retry[0]);retry[1].fn();await settle();
      assert.equal(env.sockets.length,count+1);
-     for(let i=0;i<10;i++)env.win.dispatchEvent(new Event("online"));
+     for(let i=0;i<10;i++)env.listeners.get("online")?.();
      await settle();
      assert.equal(env.sockets.length,count+1,"Duplicate online events cannot replace an authenticating socket");
    }
