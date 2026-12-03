@@ -22,7 +22,6 @@ on:
       - 'deploy/amvera-lektrus'
     paths:
       - 'server/**'
-      - 'tests/participant-roles-browser.py'
       - 'supabase/**'
       - 'deploy/**'
       - 'Dockerfile'
