@@ -459,6 +459,8 @@ export function createInkMotionLedger(){
     },
     leave(user:string){let changed=false;for(const [key,peer] of peers)if(peer.user===user){changed||=peer.pending.size>0;peers.delete(key);}return changed;},
     takeDiagnostics(){const result=[...diagnostics.values()];diagnostics.clear();return result;},
-    reset(){const changed=[...peers.values()].some(peer=>peer.pending.size>0);for(const peer of peers.values())if(peer.pending.size)note("reset",peer,peer.last,peer.pending.size);peers.clear();stickerTombstones.clear();return changed;},
+    reset(){const changed=[...peers.values()].some(peer=>peer.pending.size>0);for(const peer of peers.values())if(peer.pending.size)note("reset",peer,peer.last,peer.pending.size);// Reconnecting clears transient peer streams, not durable deletion history.
+      // Keep the bounded nested tombstones just like ordinary ink tombstones.
+      peers.clear();return changed;},
   };
 }

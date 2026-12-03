@@ -273,6 +273,13 @@ assert.equal(sheetLedger.project([committedB])[0].stickerInk.find(s=>s.id==="b")
 sheetLedger.reconcile([committedA],4,"teacher");
 sheetLedger.receive(scoped(3,"student","b",[grownB],3));
 assert.deepEqual(ids(sheetLedger.project([committedA])),["a","old"],"Delayed attached ink must not resurrect erased mark");
+sheetLedger.reset();
+sheetLedger.receive(scoped(4,"student","b",[grownB],3));
+assert.deepEqual(ids(sheetLedger.project([committedA])),["a","old"],"Resetting the connection must retain nested durable deletion history");
+const restored={...committedA,stickerInk:[...committedA.stickerInk,bMark]};
+sheetLedger.reconcile([restored],5,"teacher");
+sheetLedger.receive(scoped(5,"student","b",[grownB],3));
+assert.equal(sheetLedger.project([restored])[0].stickerInk.find(s=>s.id==="b").points.length,bMark.points.length,"Old preview must not override restored durable stroke");
 const cancelLedger=motionAPI.createInkMotionLedger();
 cancelLedger.reconcile([sheet],1);
 cancelLedger.receive(scoped(1,"teacher","a",[aMark]));
