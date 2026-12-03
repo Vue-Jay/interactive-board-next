@@ -20,6 +20,126 @@ from admin import _feedback_attempts
 from document_delta import apply_delta, encoded_bytes
 from schema import apply_schema
 
+
+@pytest.mark.asyncio
+async def test_db_refusal_is_retryable_and_does_not_bypass_maintenance(monkeypatch):
+    from app import connect_database
+
+    class Pool:
+        async def fetchrow(self, _sql):
+            return {"starts_at": None, "ends_at": None, "notice": "", "allowed_accounts": []}
+
+        def acquire(self):
+            return self
+
+        async def __aenter__(self):
+            if unavailable:
+                await connect_database(dsn="private-test-dsn")
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+    async def refused(*_args, **_kwargs):
+        raise ConnectionRefusedError(111, "private database address")
+
+    monkeypatch.setattr(asyncpg, "connect", refused)
+    monkeypatch.setattr(app.state, "pool", Pool(), raising=False)
+    unavailable = True
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        for response in (
+            await client.get("/api/v1/maintenance", headers={"Origin": "https://localhost"}),
+            await client.patch("/api/v1/boards/00000000-0000-4000-8000-000000000091/document"),
+        ):
+            assert response.status_code == 503
+            assert response.json()["code"] == "database_unavailable"
+            assert response.headers["Retry-After"] == "2"
+            assert response.headers["Cache-Control"] == "no-store"
+            assert "private" not in response.text
+        assert (await client.get("/api/v1/maintenance", headers={"Origin": "https://localhost"})).headers[
+            "Access-Control-Allow-Origin"] == "https://localhost"
+        unavailable = False
+        assert (await client.get("/api/v1/maintenance")).status_code == 200
+
+    class StartingPool(Pool):
+        async def __aenter__(self):
+            raise asyncpg.CannotConnectNowError("private startup message")
+
+    monkeypatch.setattr(app.state, "pool", StartingPool())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        response = await client.get("/api/v1/maintenance")
+        assert response.status_code == 503 and "private" not in response.text
+
+    class UnrelatedPool(Pool):
+        async def __aenter__(self):
+            raise RuntimeError("unrelated application regression")
+
+    monkeypatch.setattr(app.state, "pool", UnrelatedPool())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                 base_url="http://testserver") as client:
+        assert (await client.get("/api/v1/maintenance")).status_code == 500
+
+
+def test_db_refusal_in_live_authorization_and_worker(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    board_id = UUID("00000000-0000-4000-8000-000000000091")
+    owner_id = UUID("00000000-0000-4000-8000-000000000092")
+    user = {"role": "owner", "version": 1, "id": owner_id, "owner_id": owner_id,
+            "unlimited": True, "is_pilot": False, "display_name": "Test", "participant_role": "owner"}
+    fail_on = set()
+    calls = 0
+
+    async def lookup(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls in fail_on:
+            raise api.DatabaseUnavailable("private database address")
+        return user
+
+    monkeypatch.setattr(app.state, "pool", object(), raising=False)
+    monkeypatch.setattr(api, "jwt_claims", lambda _token: {"exp": 4_000_000_000})
+    monkeypatch.setattr(api, "lookup_board_session", lookup)
+    async def persist(*_args, **_kwargs):
+        return {"version": 2}
+
+    monkeypatch.setattr(api, "persist_document", persist)
+    client = TestClient(app)
+    url = f"/api/v1/boards/{board_id}/events"
+    auth = {"type": "auth", "token": "test-token", "ink_motion": True, "durable_ink_commits": True}
+
+    # Fail closed during the initial auth, but do not claim a revoked token.
+    fail_on.add(1)
+    with client.websocket_connect(url, headers={"Origin": "https://localhost"}) as ws:
+        ws.send_json(auth)
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 1013
+
+    fail_on.add(3)
+    with client.websocket_connect(url, headers={"Origin": "https://localhost"}) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json({"type": "ink_commit", "request_id": "db-outage", "expected_version": 1,
+                      "ink_gesture": "stroke-1", "delta": {}})
+        result = ws.receive_json()
+        assert result["type"] == "ink_commit_ack" and result["status"] == 503
+        assert result["request_id"] == "db-outage" and "private" not in result["detail"]
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong", "version": 1}
+        ws.send_json({"type": "ink_commit", "request_id": "db-restored", "expected_version": 1,
+                      "ink_gesture": "stroke-1", "delta": {}})
+        assert ws.receive_json() == {"type": "ink_commit_ack", "request_id": "db-restored", "version": 2}
+        # If live frame authorization is no longer available, close without
+        # implying the session expired or rotating the user's token.
+        fail_on.add(calls + 1)
+        ws.send_json({"type": "ping"})
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 1013
+
 @pytest.mark.asyncio
 async def test_native_auth_and_material_cors_use_exact_origins():
     from app import allowed_origins

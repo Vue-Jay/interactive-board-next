@@ -48,6 +48,56 @@ REFRESH_DAYS = 30
 MAX_DOCUMENT_BYTES = 24 * 1024 * 1024
 MAX_DOCUMENT_ITEMS = 10_000
 
+
+class DatabaseUnavailable(RuntimeError):
+    """The driver could not establish a connection to the database."""
+
+
+DATABASE_UNAVAILABLE_ERRORS = (
+    DatabaseUnavailable, asyncpg.PostgresConnectionError,
+    asyncpg.CannotConnectNowError, asyncpg.TooManyConnectionsError,
+)
+DATABASE_UNAVAILABLE_MESSAGE = "База данных временно недоступна."
+
+
+async def connect_database(*args, **kwargs):
+    try:
+        return await asyncpg.connect(*args, **kwargs)
+    except (OSError, TimeoutError) as exc:
+        # Only tag transport failures at the PostgreSQL connect boundary.
+        # An unrelated refused connection elsewhere must not be a DB error.
+        raise DatabaseUnavailable(DATABASE_UNAVAILABLE_MESSAGE) from exc
+
+
+class DatabaseAvailabilityMiddleware:
+    """Return a retryable failure even when maintenance/auth cannot reach PostgreSQL."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        response_started = False
+
+        async def send_with_status(message):
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_status)
+        except DATABASE_UNAVAILABLE_ERRORS:
+            if response_started:
+                raise
+            response = JSONResponse(
+                {"detail": DATABASE_UNAVAILABLE_MESSAGE, "code": "database_unavailable"},
+                status_code=503, headers={"Retry-After": "2", "Cache-Control": "no-store"},
+            )
+            await response(scope, receive, send)
+
 def setting(name: str) -> str:
     value = os.getenv(name, "")
     if not value:
@@ -73,7 +123,8 @@ async def lifespan(app: FastAPI):
     jwt_secret()
     setting("DATABASE_URL")
     app.state.pool = await asyncpg.create_pool(
-        dsn=setting("DATABASE_URL"), min_size=1, max_size=5, command_timeout=20
+        dsn=setting("DATABASE_URL"), min_size=1, max_size=5, command_timeout=20,
+        connect=connect_database
     )
     app.state.document_deltas = DeltaHistory()
     app.state.feedback_mail_wakeup = asyncio.Event()
@@ -125,9 +176,10 @@ app.include_router(android_updates_router)
 
 @app.exception_handler(asyncpg.PostgresError)
 async def handle_database_error(request: Request, exc: asyncpg.PostgresError):
-    resource = exc.message.removeprefix('LEKTRUS_PLAN:')
-    if exc.sqlstate == 'PT409' and resource in MESSAGES:
-        return JSONResponse(status_code=409, content={'detail': limit_detail(resource)})
+    if exc.sqlstate == 'PT409' and isinstance(exc.message, str):
+        resource = exc.message.removeprefix('LEKTRUS_PLAN:')
+        if resource in MESSAGES:
+            return JSONResponse(status_code=409, content={'detail': limit_detail(resource)})
     raise exc
 
 
@@ -393,6 +445,7 @@ async def me(user=Depends(current_user)):
 
 from maintenance import install_maintenance
 install_maintenance(app, lookup_session, current_user)
+app.add_middleware(DatabaseAvailabilityMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins(),
@@ -1625,7 +1678,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 try:
                     saved = await persist_document(board_id, version, websocket, refreshed_user, True,
                         delta=delta, ink_gesture=gesture, ink_cursor=cursor)
-                except HTTPException:
+                except (HTTPException, *DATABASE_UNAVAILABLE_ERRORS):
                     raise
                 except Exception:
                     # Do not terminate the reader/worker for a transient
@@ -1639,6 +1692,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     return
                 last_ink_commit = (request_id, saved["version"]) if gesture is not None else None
                 await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,"version":saved["version"]})
+            except DATABASE_UNAVAILABLE_ERRORS:
+                last_ink_commit = None
+                await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,
+                    "status":503,"detail":DATABASE_UNAVAILABLE_MESSAGE})
             except HTTPException as exc:
                 last_ink_commit = None
                 detail = exc.detail
@@ -1956,6 +2013,13 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     return
                 # Avoid stale sockets after logout/revocation, even without pings.
                 await lookup_board_session(websocket.app.state.pool, board_id, token)
+    except DATABASE_UNAVAILABLE_ERRORS:
+        # Failed auth/presence reads are not revoked sessions. Fail closed,
+        # but use the client's ordinary reconnect path, not token rotation.
+        try:
+            await websocket.close(code=1013)
+        except Exception:
+            pass
     except (WebSocketDisconnect, HTTPException, ValueError, TypeError, asyncio.TimeoutError):
         try:
             await websocket.close(code=4401)
