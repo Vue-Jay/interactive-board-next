@@ -234,3 +234,44 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  assert.deepEqual(ledger.project([stroke]),[stroke]);
  sender.reset();
 }
+
+
+// A backpressured final preview must recover without another pointer event.
+{
+ const motion={};
+ new Function("exports",ts.transpileModule(read("boardInkMotion.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(motion);
+ const stroke={id:"backpressure-stroke",kind:"pen",text:"",x:0,y:0,width:20,height:10,
+  color:"#000",weight:3,points:[{x:0,y:0},{x:20,y:10}]};
+ const items=[stroke],attempts=[],delivered=[];
+ let failures=2;
+ const sender=motion.createInkMotionSender("backpressure-test",packet=>{
+  if(packet.type==="ink_motion"){
+   attempts.push(packet);
+   if(failures-->0)return false;
+  }
+  delivered.push(packet);return true;
+ },()=>true,()=>1);
+ sender.publish([],items,stroke.id,{x:20,y:10});
+ await new Promise(resolve=>setTimeout(resolve,300));
+ assert.equal(attempts.length,3,"Rejected quiet-edge motion retries without further input");
+ assert.equal(delivered.length,1);
+ assert.deepEqual(delivered[0].changes[0].value.points,stroke.points);
+ sender.reset();
+ // A durable acknowledgement while the outgoing preview is blocked
+ // cancels the obsolete queued preview rather than replaying it later.
+ failures=10;attempts.length=0;delivered.length=0;
+ sender.publish([],items,stroke.id,{x:20,y:10});
+ sender.ack(items,2);
+ await new Promise(resolve=>setTimeout(resolve,250));
+ assert.equal(attempts.length,1,"Durable save cancels queued preview retry");
+ assert.equal(delivered.filter(p=>p.type==="ink_motion_ack").length,1);
+ sender.reset();
+ // Reset cancels outstanding retry timers.
+ failures=10;attempts.length=0;
+ sender.publish([],items,stroke.id,{x:20,y:10});
+ sender.reset();
+ await new Promise(resolve=>setTimeout(resolve,200));
+ assert.equal(attempts.length,1,"Reset cancels backpressure retries");
+}
