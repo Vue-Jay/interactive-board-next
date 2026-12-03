@@ -70,6 +70,13 @@ export function documentFingerprint(document: DocumentData,cache?:WeakMap<object
   });
 }
 
+// A foreign exact successor proves that our outstanding compare-and-swap
+// for that version cannot succeed. A jump is NOT proof: an unseen local
+// checkpoint may have committed in the gap and must be ACKed before rebase.
+export function isForeignSuccessor(currentVersion:number|null,nextVersion:number,author:string|null|undefined,localUser:string):boolean{
+  return currentVersion!==null&&Number.isSafeInteger(currentVersion)&&Number.isSafeInteger(nextVersion)&&
+    nextVersion===currentVersion+1&&!!author&&author!==localUser;
+}
 export function remoteUpdateDecision(currentVersion: number | null, nextVersion: number,
   saving: boolean, hasLocalChanges: boolean): "ignore" | "defer" | "conflict" | "apply" {
   if (!Number.isSafeInteger(nextVersion) || nextVersion <= (currentVersion ?? 0)) return "ignore";

@@ -674,6 +674,8 @@ _presence_watchers: dict[UUID, set[WebSocket]] = defaultdict(set)
 _compact_ink_subscribers: set[WebSocket] = set()
 _document_patch_subscribers: set[WebSocket] = set()
 _ink_point_delta_subscribers: set[WebSocket] = set()
+_sticker_stroke_subscribers: set[WebSocket] = set()
+_sticker_erase_subscribers: set[WebSocket] = set()
 
 
 async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
@@ -695,14 +697,20 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
     pairs = list(set(identities.values()))
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            """SELECT u.id, s.id AS session_id, u.display_name, u.is_admin, u.account_role, u.teacher_status,
-                      b.is_pilot, b.owner_id, billing_unlimited(b.owner_id) AS unlimited, COALESCE(d.version, 0) AS version,
+            """WITH board_context AS MATERIALIZED (
+                    SELECT b.id,b.is_pilot,b.owner_id,
+                           billing_unlimited(b.owner_id) AS unlimited,
+                           billing_readonly(b.id) AS readonly
+                    FROM boards b WHERE b.id=$1 AND b.deleted_at IS NULL
+                 )
+                 SELECT u.id, s.id AS session_id, u.display_name, u.is_admin, u.account_role, u.teacher_status,
+                      b.is_pilot, b.owner_id, b.unlimited, COALESCE(d.version, 0) AS version,
                       CASE WHEN b.id IS NULL THEN NULL
-                           WHEN billing_readonly(b.id) AND NOT u.is_admin AND (b.owner_id=u.id OR m.user_id IS NOT NULL) THEN 'viewer'
+                           WHEN b.readonly AND NOT u.is_admin AND (b.owner_id=u.id OR m.user_id IS NOT NULL) THEN 'viewer'
                            WHEN b.owner_id = u.id THEN 'owner'
                            WHEN u.is_admin THEN 'viewer'
                            ELSE m.role END AS role,
-                      CASE WHEN billing_readonly(b.id) AND NOT u.is_admin THEN 'observer'
+                      CASE WHEN b.readonly AND NOT u.is_admin THEN 'observer'
                            WHEN b.owner_id=u.id THEN 'owner'
                            WHEN u.is_admin OR m.role='viewer' THEN 'observer'
                            WHEN m.participant_role='co_teacher' AND u.account_role='teacher' AND u.teacher_status='approved' THEN 'co_teacher'
@@ -711,7 +719,7 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
                  FROM unnest($2::uuid[], $3::uuid[]) AS requested(user_id, session_id)
                  JOIN account_users u ON u.id = requested.user_id
                  JOIN account_sessions s ON s.id = requested.session_id AND s.user_id = u.id
-                 LEFT JOIN boards b ON b.id = $1 AND b.deleted_at IS NULL
+                 LEFT JOIN board_context b ON TRUE
                  LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = u.id
                  LEFT JOIN board_documents d ON $4::boolean AND d.board_id = b.id
                 WHERE s.revoked_at IS NULL AND s.expires_at > now()
@@ -847,6 +855,8 @@ def _detach_subscribers(board_id: UUID, clients) -> list[dict[str, str]]:
         _compact_ink_subscribers.discard(client)
         _document_patch_subscribers.discard(client)
         _ink_point_delta_subscribers.discard(client)
+        _sticker_stroke_subscribers.discard(client)
+        _sticker_erase_subscribers.discard(client)
         _presence_watchers.get(board_id, set()).discard(client)
         meta = _subscriber_users.get(board_id, {}).pop(client, None)
         if meta:
@@ -1084,9 +1094,24 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                                 board_id, list(existing),
                             ) if existing else []
                             actual = {row["item_id"]: decode_document(row["item"]) for row in rows}
-                            student_ink_fast = actual.keys() == existing and all(
-                                isinstance(value, dict) and value.get("id") == key and value.get("kind") in ("pen", "marker")
-                                for key, value in actual.items()
+                            # Attached ink changes target an existing sticker,
+                            # not a new object or an implicit sticker deletion.
+                            # Read its full old value and let the same SQL guard
+                            # compare all protected fields, including lock state.
+                            changes = delta["items"]
+                            if "point_edits" in changes:
+                                edit = changes["point_edits"][0]
+                                sticker_keys = {edit["id"]} if "stroke_id" in edit else set()
+                            else:
+                                sticker_keys = {item["id"] for item in changes.get("upsert", [])
+                                                if item.get("kind") == "sticky"}
+                            student_ink_fast = (
+                                sticker_keys <= existing and actual.keys() == existing and all(
+                                    isinstance(value, dict) and value.get("id") == key and
+                                    (value.get("kind") == "sticky" if key in sticker_keys
+                                     else value.get("kind") in ("pen", "marker"))
+                                    for key, value in actual.items()
+                                )
                             )
                             if student_ink_fast:
                                 base["items"] = [actual.get(item["id"], item) for item in base["items"]]
@@ -1245,9 +1270,19 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 event["_ink_point_delta"] = True
     if ink_cursor is not None:
         event["ink_cursor"] = ink_cursor
-    await announce_board_event(board_id, event, request.app.state.pool)
-    for approval_event in approval_events:
-        await announce_board_event(board_id, approval_event, request.app.state.pool)
+    # The transaction has committed. A failed best-effort notification
+    # cannot undo the write and must not turn its ACK into a false 500.
+    # Peers recover missing revisions via their version watchdog.
+    for notice in [event, *approval_events]:
+        try:
+            await announce_board_event(board_id, notice, request.app.state.pool)
+        except Exception:
+            logging.getLogger("lektrus.realtime").warning("Committed board notification failed", exc_info=True)
+            server_sync_journal(request.app).submit(board_id,user["id"],{
+                "event":"commit_notification_failed","version":version,
+                "occurred_at_ms":round(time.time()*1000),
+                "transport":"socket" if isinstance(request,WebSocket) else "http",
+            })
     mark("broadcast_ms")
     if version_only:
         return {"version": version}
@@ -1423,7 +1458,19 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             return
         ink_commit_chain = initial.get("ink_commit_chain", False)
         ink_motion = initial.get("ink_motion", False)
+        sticker_stroke_motion = initial.get("sticker_stroke_motion", False)
+        if type(sticker_stroke_motion) is not bool:
+            await websocket.close(code=4401)
+            return
+        sticker_stroke_motion = sticker_stroke_motion and ink_motion is True and durable_ink_commits is True
+        sticker_erase_motion = initial.get("sticker_erase_motion", False)
+        if type(sticker_erase_motion) is not bool:
+            await websocket.close(code=4401)
+            return
+        sticker_erase_motion = sticker_erase_motion and sticker_stroke_motion
         sync_trace = initial.get("sync_trace") is True
+        socket_diagnostics = initial.get("socket_diagnostics") is True
+        buffer_diagnostics = socket_diagnostics and initial.get("buffer_diagnostics") is True
         idle_age = initial.get("idle_age_ms")
         idle_enabled = idle_age is not None
         if idle_enabled and (not presence_enabled or not valid_idle_age(idle_age)):
@@ -1475,6 +1522,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             _document_patch_subscribers.add(websocket)
             if ink_point_deltas:
                 _ink_point_delta_subscribers.add(websocket)
+        if sticker_stroke_motion:
+            _sticker_stroke_subscribers.add(websocket)
+        if sticker_erase_motion:
+            _sticker_erase_subscribers.add(websocket)
         if presence_enabled:
             _presence_watchers[board_id].add(websocket)
             if presence_visible:
@@ -1487,9 +1538,13 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                                    **({"durable_object_commits": True} if durable_object_commits else {}),
                                    **({"ink_commit_chain": True} if durable_ink_commits and ink_commit_chain else {}),
                                    **({"ink_motion": True} if ink_motion and durable_ink_commits else {}),
+                                   **({"sticker_stroke_motion": True} if sticker_stroke_motion else {}),
+                                   **({"sticker_erase_motion": True} if sticker_erase_motion else {}),
                                    **({"idle_lease": True} if idle_enabled else {}),
                                    **({"background_idle": True} if background_idle else {}),
-                                   **({"sync_trace": True} if sync_trace else {})})
+                                   **({"sync_trace": True} if sync_trace else {}),
+                                   **({"socket_diagnostics": True} if socket_diagnostics else {}),
+                                   **({"buffer_diagnostics": True} if buffer_diagnostics else {})})
         if presence_enabled:
             await websocket.send_json({"type": "presence_state", "users": _unique_presence(board_id)})
             if presence_visible and not already_present:
@@ -1549,8 +1604,21 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 # lookup_board_session has already verified maintenance,
                 # guest scope, board membership and token revocation.
                 # Reuse its permission fields; no second session query.
-                saved = await persist_document(board_id, version, websocket, refreshed_user, True,
-                    delta=delta, ink_gesture=gesture, ink_cursor=cursor)
+                try:
+                    saved = await persist_document(board_id, version, websocket, refreshed_user, True,
+                        delta=delta, ink_gesture=gesture, ink_cursor=cursor)
+                except HTTPException:
+                    raise
+                except Exception:
+                    # Do not terminate the reader/worker for a transient
+                    # database failure. The write outcome may be ambiguous:
+                    # invalidate the chain, report failure and let the client
+                    # reconcile the version before any retry.
+                    last_ink_commit = None
+                    logging.getLogger("lektrus.realtime").exception("Board checkpoint failed")
+                    await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,
+                        "status":500,"detail":"Не удалось подтвердить запись. Сверяем версию доски."})
+                    return
                 last_ink_commit = (request_id, saved["version"]) if gesture is not None else None
                 await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,"version":saved["version"]})
             except HTTPException as exc:
@@ -1568,10 +1636,20 @@ async def board_events(websocket: WebSocket, board_id: UUID):
         ink_queue = asyncio.Queue(maxsize=4)
 
         async def write_ink_queue():
+            last_sample = -float("inf")
             try:
                 while True:
-                    message = await ink_queue.get()
+                    message, enqueued_at = await ink_queue.get()
                     try:
+                        now = time.monotonic()
+                        wait_ms = round((now-enqueued_at)*1000)
+                        if wait_ms>=250 or now-last_sample>=5:
+                            last_sample = now
+                            server_sync_journal(websocket.app).submit(board_id,user["id"],{
+                                "event":"commit_queue_wait","elapsed_ms":wait_ms,
+                                "count":ink_queue.qsize(),"occurred_at_ms":round(time.time()*1000),
+                                "transport":"socket",
+                            })
                         await commit_one(message)
                     finally:
                         ink_queue.task_done()
@@ -1648,11 +1726,13 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                             "occurred_at_ms":round(time.time()*1000),"count":ink_queue.qsize(),"transport":"socket"})
                         await websocket.send_json({"type":"ink_commit_ack","request_id":message.get("request_id"),"status":429,"detail":"Очередь сохранения занята."})
                     else:
-                        ink_queue.put_nowait(message)
+                        ink_queue.put_nowait((message,time.monotonic()))
                     continue
+                auth_started = time.monotonic() if trace is not None else None
                 refreshed_user, checked_peers, checked_rows = await authorize_live_frame(
                     websocket.app.state.pool, board_id, websocket, token, message.get("type")
                 )
+                auth_ms = round((time.monotonic()-auth_started)*1000) if auth_started is not None else None
                 if not refreshed_user["unlimited"] and not billing_seat_available(board_id,refreshed_user["owner_id"],refreshed_user["id"]):
                     await websocket.send_json({"type":"plan_limit", **limit_detail("participants")})
                     await websocket.close(code=4409)
@@ -1707,6 +1787,17 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     await websocket.send_json({
                         "type": "event_error", "reason": str(exc)
                     })
+                    continue
+                scoped_sticker = event["type"] == "ink_motion" and any(
+                    isinstance(change["value"],dict) and "stroke_id" in change["value"]
+                    for change in event["changes"]
+                )
+                scoped_erase = scoped_sticker and event["gesture"].startswith("erase:")
+                if scoped_erase and not sticker_erase_motion:
+                    await websocket.send_json({"type":"event_error","reason":"sticker_erase_motion_not_negotiated"})
+                    continue
+                if scoped_sticker and not sticker_stroke_motion:
+                    await websocket.send_json({"type":"event_error","reason":"sticker_stroke_motion_not_negotiated"})
                     continue
                 if not limiter.check(event["type"]):
                     await websocket.send_json({
@@ -1796,15 +1887,43 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 if trace is not None:
                     event["server_relay_at_ms"] = round(time.time()*1000)
                     event["sync_trace"] = trace
+                relay_started = time.monotonic() if trace is not None else None
                 if checked_peers is not None:
-                    await broadcast_checked(board_id, event, websocket.app.state.pool,
-                                            checked_peers, authorized=checked_rows)
+                    if scoped_sticker:
+                        # Older clients still need ordinary board erasures
+                        # contained in a mixed packet. Strip the unknown
+                        # scoped sheet fields, not the whole board update.
+                        capable = _sticker_erase_subscribers if scoped_erase else _sticker_stroke_subscribers
+                        legacy_peers = {peer: token for peer, token in checked_peers.items() if peer not in capable}
+                        legacy_changes = [change for change in event["changes"] if not (
+                            isinstance(change["value"],dict) and "stroke_id" in change["value"])]
+                        checked_peers = {peer: token for peer, token in checked_peers.items() if peer in capable}
+                        if legacy_peers and legacy_changes:
+                            # Both fan-outs share the existing access check.
+                            await asyncio.gather(
+                                broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers, authorized=checked_rows),
+                                broadcast_checked(board_id, {**event,"changes":legacy_changes}, websocket.app.state.pool, legacy_peers, authorized=checked_rows))
+                        else:
+                            await broadcast_checked(board_id, event, websocket.app.state.pool,
+                                                    checked_peers, authorized=checked_rows)
+                    else:
+                        await broadcast_checked(board_id, event, websocket.app.state.pool,
+                                                checked_peers, authorized=checked_rows)
                 else:
                     await relay_live_event(board_id, websocket, event, websocket.app.state.pool)
                 if trace is not None:
+                    # Derive only categorical surface metadata from validated
+                    # geometry. No stroke IDs, paths, text or object contents.
+                    surface = None
+                    if event["type"] == "ink_motion":
+                        sheet = any(isinstance(c["value"],dict) and c["value"].get("kind")=="sticky" for c in event["changes"])
+                        ordinary = any(not isinstance(c["value"],dict) or c["value"].get("kind")!="sticky" for c in event["changes"])
+                        surface = "mixed" if sheet and ordinary else "sheet" if sheet else "board"
                     server_sync_journal(websocket.app).record_trace(board_id, {**trace,"kind":event["type"],"phase":"relay",
                         "sender_id":str(refreshed_user["id"]),"server_received_at_ms":received_at_ms,
-                        "server_relay_at_ms":event["server_relay_at_ms"]})
+                        "server_relay_at_ms":event["server_relay_at_ms"],
+                        "authorization_ms":auth_ms,"fanout_ms":round((time.monotonic()-relay_started)*1000),
+                        **({"surface":surface} if surface is not None else {})})
                 if event["type"] in ("live_ink", "live_erase"):
                     # An ack confirms delivery to the server's relay, not that
                     # the stroke is saved in the durable board document.

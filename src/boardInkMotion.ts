@@ -4,7 +4,7 @@ export const INK_MOTION_CHECKPOINT_MS=125;
 const FRAME_MS=34, MAX_CHANGES=256, MAX_POINTS=5000, MAX_CLIENTS=64;
 export const INK_MOTION_GRACE_MS=60000;
 type InkShape={kind:"pen"|"marker";id:string;x:number;y:number;width:number;height:number;color:string;weight:number;points:Point[];rotation?:number;hidden?:boolean;locked?:boolean;createdBy?:string;groupId?:string};
-type StickerShape={kind:"sticky";id:string;stickerInk:StickerInk[]};
+type StickerShape={kind:"sticky";id:string;stickerInk:StickerInk[];stroke_id?:string};
 export type MotionShape=InkShape|StickerShape;
 type Tail={kind:"tail";id:string;count:number;keep:number;from_x:number;from_y:number;x:number;y:number;width:number;height:number;points:Point[]};
 type Change={id:string;index:number;seq:number;value:MotionShape|Tail|null};
@@ -29,6 +29,7 @@ function same(a:MotionShape|undefined,b:MotionShape|undefined):boolean{
   if(a===b)return true;
   if(!a||!b||a.id!==b.id||a.kind!==b.kind)return false;
   if(a.kind==="sticky"&&b.kind==="sticky"){
+    if(a.stroke_id!==b.stroke_id)return false;
     if(a.stickerInk===b.stickerInk)return true;
     return a.stickerInk.length===b.stickerInk.length&&a.stickerInk.every((s,i)=>{
       const t=b.stickerInk[i];return s.id===t.id&&s.kind===t.kind&&s.color===t.color&&s.weight===t.weight&&samePoints(s.points,t.points);
@@ -38,6 +39,13 @@ function same(a:MotionShape|undefined,b:MotionShape|undefined):boolean{
   return a.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.color===b.color&&a.weight===b.weight&&
     (a.rotation??0)===(b.rotation??0)&&!!a.hidden===!!b.hidden&&!!a.locked===!!b.locked&&a.groupId===b.groupId&&samePoints(a.points,b.points);
 }
+const sameStickerStroke=(a:StickerInk|undefined,b:StickerInk|undefined):boolean=>
+  a===b||!!a&&!!b&&a.id===b.id&&a.kind===b.kind&&a.color===b.color&&a.weight===b.weight&&samePoints(a.points,b.points);
+const stickerStroke=(item:Item|undefined,id:string)=>item?.kind==="sticky"?item.stickerInk?.find(s=>s.id===id):undefined;
+const stickerPrefix=(longer:StickerInk|undefined,shorter:StickerInk|undefined):boolean=>
+  !!longer&&!!shorter&&longer.id===shorter.id&&longer.kind===shorter.kind&&longer.color===shorter.color&&longer.weight===shorter.weight&&
+  longer.points.length>shorter.points.length&&shorter.points.every((p,i)=>p.x===longer.points[i].x&&p.y===longer.points[i].y);
+const stickerKey=(sheet:string,stroke:string)=>sheet+"\u0000"+stroke;
 function samePoints(a:Point[],b:Point[]):boolean{
   return a===b||a.length===b.length&&a.every((p,i)=>p.x===b[i].x&&p.y===b[i].y);
 }
@@ -73,7 +81,7 @@ function expandTail(old:MotionShape|undefined,tail:Tail):InkShape|undefined{
   return {...old,x:tail.x,y:tail.y,width:tail.width,height:tail.height,
     points:old.points.slice(0,tail.keep).map(p=>({x:round(p.x+old.x-tail.x),y:round(p.y+old.y-tail.y)})).concat(tail.points)};
 }
-export function inkMotionChanges(before:Item[],after:Item[]):Omit<FullChange,"seq">[]{
+export function inkMotionChanges(before:Item[],after:Item[],scopeEraser=false):Omit<FullChange,"seq">[]{
   const old=new Map(before.map(item=>[item.id,item])),next=new Set(after.map(item=>item.id));
   const changes:Omit<FullChange,"seq">[]=[];
   before.forEach((item,index)=>{if(ink(item)&&!next.has(item.id))changes.push({id:item.id,index,value:null})});
@@ -82,18 +90,30 @@ export function inkMotionChanges(before:Item[],after:Item[]):Omit<FullChange,"se
     if(item===previous)return;
     const value=shape(item);
     if(!value||value.kind==="sticky"&&(!previous||previous.kind!=="sticky"||previous.stickerInk===item.stickerInk))return;
+    if(scopeEraser&&value.kind==="sticky"&&previous?.kind==="sticky"){
+      const oldMarks=new Map((previous.stickerInk??[]).map(s=>[s.id,s]));
+      const nextMarks=new Map(value.stickerInk.map(s=>[s.id,s]));
+      for(const id of oldMarks.keys())if(!nextMarks.has(id)){
+        changes.push({id:item.id,index,value:{kind:"sticky",id:item.id,stroke_id:id,stickerInk:[]}});
+      }
+      for(const [id,stroke] of nextMarks)if(!sameStickerStroke(oldMarks.get(id),stroke)){
+        changes.push({id:item.id,index,value:{kind:"sticky",id:item.id,stroke_id:id,stickerInk:[stroke]}});
+      }
+      return;
+    }
     if(!same(previous?shape(previous):undefined,value))changes.push({id:item.id,index,value});
   });
   return changes;
 }
 /** Coalesce actual permanent object changes, not pointer previews. Each saved
  * array carries the exact motion watermark it contains. No extra socket. */
-export function createInkMotionSender(clientId:string,send:Send,enabled:()=>boolean,version:()=>number){
+export function createInkMotionSender(clientId:string,send:Send,enabled:()=>boolean,version:()=>number,
+  supportsStickerStroke:()=>boolean=()=>false,supportsStickerErase:()=>boolean=()=>false){
   let seq=0,lastSentAt=0,lastAck=0,lastGesture="",position:Point={x:0,y:0};
   let timer:ReturnType<typeof setTimeout>|undefined;
   let ackTimer:ReturnType<typeof setTimeout>|undefined;
-  let quietReplay:ReturnType<typeof setTimeout>|undefined;
-  const cancelQuietReplay=()=>{clearTimeout(quietReplay);quietReplay=undefined;};
+  let quietReplay:ReturnType<typeof setTimeout>|undefined,quietWatermark=0;
+  const cancelQuietReplay=()=>{clearTimeout(quietReplay);quietReplay=undefined;quietWatermark=0;};
   let pendingAck:InkMotionAck|undefined,ackFailures=0;
   const flushAck=()=>{
     clearTimeout(ackTimer);ackTimer=undefined;
@@ -109,18 +129,31 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
   };
   const queue=new Map<string,FullChange>(),wire=new Map<string,MotionShape>();
   const watermarks=new WeakMap<Item[],number>();
-  let sends=0,actionAt=0;
+  let sends=0,actionAt=0,motionFailures=0,queuedBase=0;
   const flush=()=>{
     clearTimeout(timer);timer=undefined;
-    if(!queue.size||!enabled()){queue.clear();wire.clear();return;}
-    const all=[...queue.values()].sort((a,b)=>a.seq-b.seq||a.index-b.index);
+    if(!queue.size||!enabled()){queue.clear();wire.clear();motionFailures=0;return;}
+    const queued=[...queue.values()].sort((a,b)=>a.seq-b.seq||a.index-b.index);
+    // Keep the legacy packet on small sheets for older receivers. A filled
+    // sheet cannot fit the old count/byte limits; send just the active stroke
+    // when the server negotiated the bounded extension. New erasers already
+    // supply scoped changes; old servers retain the full-sheet fallback.
+    const all=queued.map(change=>{
+      const value=change.value;
+      if(value?.kind!=="sticky"||lastGesture.startsWith("erase:")||lastGesture===value.id||
+         !supportsStickerStroke()||(value.stickerInk.length<=256&&JSON.stringify(value).length<90000))return change;
+      return {...change,value:{kind:"sticky" as const,id:value.id,stroke_id:lastGesture,
+        stickerInk:value.stickerInk.filter(stroke=>stroke.id===lastGesture)}};
+    });
     const changes:Change[]=all.map(change=>({...change,value:change.value&&
       (sends%12!==0?compact(wire.get(change.id),change.value):change.value)}));
-    const packet:InkMotionPacket={type:"ink_motion",client_id:clientId,gesture:lastGesture,base_version:version(),
+    const packet:InkMotionPacket={type:"ink_motion",client_id:clientId,gesture:lastGesture,base_version:queuedBase,
       seq,x:position.x,y:position.y,changes};
     // Very large cuts/legacy paths use the existing durable checkpoint path.
     const capturedAt=actionAt;
-    if(changes.length<=MAX_CHANGES&&JSON.stringify(packet).length<105000&&send(packet,capturedAt)){
+    const withinBudget=changes.length<=MAX_CHANGES&&JSON.stringify(packet).length<105000;
+    if(withinBudget&&send(packet,capturedAt)){
+      motionFailures=0;
       for(const change of all){
         if(change.value){wire.delete(change.id);wire.set(change.id,change.value);}else wire.delete(change.id);
       }
@@ -133,11 +166,25 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       // remain subject to the receiver\'s tombstone/conflict rules.
       cancelQuietReplay();
       const full={...packet,changes:all};
-      if(JSON.stringify(full).length<105000)quietReplay=setTimeout(()=>{
-        quietReplay=undefined;
-        if(enabled()&&!queue.size&&seq===packet.seq)send({...full,seq:++seq},capturedAt);
-      },90);
-    }else wire.clear();
+      if(JSON.stringify(full).length<105000){
+        quietWatermark=Math.max(...all.map(change=>change.seq));
+        quietReplay=setTimeout(()=>{
+          quietReplay=undefined;quietWatermark=0;
+          if(enabled()&&!queue.size&&seq===packet.seq)send({...full,seq:++seq},capturedAt);
+        },90);
+      }
+    }else {
+      wire.clear();
+      // A refused send (e.g. socket backpressure) is not a delivered preview.
+      // Keep only the latest full shape per object and retry the quiet edge,
+      // even when the pen has stopped. Never replay a tail after a refusal.
+      if(withinBudget&&++motionFailures<=6){
+        lastSentAt=Date.now();
+        timer=setTimeout(flush,Math.min(80*2**(motionFailures-1),640));
+        return;
+      }
+      motionFailures=0;
+    }
     queue.clear();lastSentAt=Date.now();
   };
   const schedule=()=>{
@@ -149,12 +196,24 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
     enabled,
     publish(before:Item[],after:Item[],gesture:string,cursor:Point){
       if(!enabled())return false;
-      if(queue.size&&lastGesture!==gesture)flush();
-      const changes=inkMotionChanges(before,after);
+      if(queue.size&&lastGesture!==gesture){
+        flush();
+        // A still-blocked previous gesture must not be relabelled as the new
+        // gesture (especially drawing versus erasing). Its durable save remains.
+        if(queue.size){clearTimeout(timer);timer=undefined;queue.clear();wire.clear();motionFailures=0;}
+      }
+      const changes=inkMotionChanges(before,after,gesture.startsWith("erase:")&&supportsStickerErase());
       if(!changes.length){watermarks.set(after,seq);return false;}
       cancelQuietReplay();
+      // A delayed retry is not a new edit against the latest server version.
+      // Keep the oldest captured base for this coalesced packet, so a peer's
+      // intervening deletion still wins over an obsolete cut/drawing sample.
+      queuedBase=queue.size?Math.min(queuedBase,version()):version();
       seq++;lastGesture=gesture;position=cursor;actionAt=motionClock();
-      for(const change of changes){queue.delete(change.id);queue.set(change.id,{...change,seq});}
+      for(const change of changes){
+        const key=change.value?.kind==="sticky"&&change.value.stroke_id?stickerKey(change.id,change.value.stroke_id):change.id;
+        queue.delete(key);queue.set(key,{...change,seq});
+      }
       if(queue.size>MAX_CHANGES){queue.clear();wire.clear();return false;}
       watermarks.set(after,seq);schedule();return true;
     },
@@ -162,12 +221,22 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
     ack(items:Item[],savedVersion:number){
       const watermark=watermarks.get(items)??0;
       if(watermark<=lastAck||!enabled())return;
+      // A durable ACK supersedes any queued motion included in that save.
+      // Do not emit a delayed preview after its authoritative revision.
+      for(const [id,change] of queue)if(change.seq<=watermark)queue.delete(id);
+      if(quietReplay!==undefined&&quietWatermark<=watermark){
+        cancelQuietReplay();
+        // A peer may have missed the full packet; start the next tail from
+        // a fresh full baseline rather than relying on a cancelled replay.
+        wire.clear();
+      }
+      if(!queue.size&&timer!==undefined){clearTimeout(timer);timer=undefined;motionFailures=0;}
       if(pendingAck&&watermark<pendingAck.seq)return;
       pendingAck={type:"ink_motion_ack",client_id:clientId,seq:watermark,version:savedVersion};
       if(ackTimer===undefined)flushAck();
     },
     reset(){clearTimeout(timer);clearTimeout(ackTimer);cancelQuietReplay();timer=undefined;ackTimer=undefined;
-      pendingAck=undefined;ackFailures=0;queue.clear();wire.clear();lastSentAt=0;},
+      pendingAck=undefined;ackFailures=0;queue.clear();wire.clear();lastSentAt=0;motionFailures=0;},
   };
 }
 type Pending=FullChange&{gesture:string;base:number;order:number;touchedAt:number};
@@ -176,10 +245,19 @@ type Peer={user:string;client:string;last:number;lastSeen:number;ack:number;acks
  * export and persistence NEVER read this unacknowledged network journal. */
 export type InkLifecycleReason="handoff"|"ack_missing"|"conflicting_revision"|"tombstone"|"expired"|"reset"|"tail_missing"|"capacity"|"stale_packet";
 export type InkLifecycleSample={reason:InkLifecycleReason;count:number;firstAt:number;lastAt:number;version:number;seq:number;client:string;user:string};
+// Consume each packet in order, but publish at most one render per frame.
+ // The callback reads the already updated ledger; no packet queue is needed.
+export function createInkFramePublisher(publish:()=>void,request:(cb:()=>void)=>number,cancel:(id:number)=>void){
+  let frame:number|undefined;
+  return {
+    schedule(){if(frame!==undefined)return;frame=request(()=>{frame=undefined;publish();});},
+    reset(){if(frame!==undefined)cancel(frame);frame=undefined;},
+  };
+}
 export function createInkMotionLedger(){
   let version=0,serial=0;
   let authoritative=new Map<string,Item>();
-  const tombstones=new Map<string,number>(),peers=new Map<string,Peer>();
+  const tombstones=new Map<string,number>(),stickerTombstones=new Map<string,number>(),peers=new Map<string,Peer>();
   // Fixed nine counters. Only metadata and one latest example per reason.
   const diagnostics=new Map<InkLifecycleReason,InkLifecycleSample>();
   const note=(reason:InkLifecycleReason,peer:Pick<Peer,"user"|"client">,seq:number,count=1,revision=version)=>{
@@ -195,8 +273,12 @@ export function createInkMotionLedger(){
       peer.ack=Math.max(peer.ack,ack.seq);return false;
     });
     for(const [id,change] of peer.pending)if(change.seq<=peer.ack){
-      const saved=authoritative.get(id);
-      note(change.value&&!saved?"ack_missing":"handoff",peer,change.seq);
+      const value=change.value;
+      const actual=authoritative.get(change.id);
+      const missing=value?.kind==="sticky"&&value.stroke_id
+        ?value.stickerInk.length>0&&!stickerStroke(actual,value.stroke_id)
+        :!!value&&!actual;
+      note(missing?"ack_missing":"handoff",peer,change.seq);
       peer.pending.delete(id);changed=true;
     }
     return changed;
@@ -204,7 +286,7 @@ export function createInkMotionLedger(){
   const block=(peer:Peer,gesture:string)=>{
     peer.blocked.add(gesture);
     while(peer.blocked.size>256)peer.blocked.delete(peer.blocked.values().next().value!);
-    for(const [id,change] of peer.pending)if(change.gesture===gesture){peer.pending.delete(id);peer.wire.delete(id);}
+    for(const [id,change] of peer.pending)if(change.gesture===gesture){peer.pending.delete(id);peer.wire.delete(change.id);}
   };
   return {
     reconcile(items:Item[],nextVersion:number,author?:string|null){
@@ -216,10 +298,42 @@ export function createInkMotionLedger(){
           tombstones.delete(id);tombstones.set(id,nextVersion);
         }
         bounded(tombstones,4096);
+        for(const [id,old] of authoritative){
+          if(old.kind!=="sticky"||!old.stickerInk?.length)continue;
+          const following=next.get(id);
+          if(following?.stickerInk===old.stickerInk)continue;
+          const surviving=new Set(following?.kind==="sticky"?following.stickerInk?.map(s=>s.id):[]);
+          for(const stroke of old.stickerInk)if(!surviving.has(stroke.id)){
+            const key=stickerKey(id,stroke.id);
+            stickerTombstones.delete(key);stickerTombstones.set(key,nextVersion);
+          }
+        }
+        bounded(stickerTombstones,4096);
         for(const peer of peers.values()){
           for(const [id,entry] of [...peer.pending]){
             if(entry.base>=nextVersion)continue;
-            const old=authoritative.get(id),now=next.get(id);
+            const old=authoritative.get(entry.id),now=next.get(entry.id);
+            const value=entry.value;
+            if(value?.kind==="sticky"&&value.stroke_id){
+              const strokeId=value.stroke_id,preview=value.stickerInk[0];
+              const before=stickerStroke(old,strokeId),saved=stickerStroke(now,strokeId);
+              if(!now||now.kind!=="sticky"||now.locked){
+                note("conflicting_revision",peer,entry.seq,1,nextVersion);
+                block(peer,entry.gesture);changed=true;continue;
+              }
+              const erase=entry.gesture.startsWith("erase:");
+              if(sameStickerStroke(preview,saved)||!erase&&stickerPrefix(saved,preview)){
+                note("handoff",peer,entry.seq,1,nextVersion);
+                peer.pending.delete(id);changed=true;continue;
+              }
+              if(!erase&&stickerPrefix(preview,saved)&&(!before||sameStickerStroke(before,saved)||stickerPrefix(saved,before)))continue;
+              // Changes to other marks on the same sheet are independent.
+              if(before&&!saved&&preview||author!==peer.user&&!sameStickerStroke(before,saved)){
+                note("conflicting_revision",peer,entry.seq,1,nextVersion);
+                block(peer,entry.gesture);changed=true;
+              }
+              continue;
+            }
             const oldShape=old?shape(old):undefined,newShape=now?shape(now):undefined;
             if(entry.value&&same(entry.value,newShape)||!entry.value&&old&&!now||
               entry.gesture===id&&savedContainsDrawingPrefix(newShape,entry.value)){
@@ -267,6 +381,29 @@ export function createInkMotionLedger(){
           if(!expanded){note("tail_missing",peer,change.seq);continue;}
           value=expanded;
         }
+        if(value?.kind==="sticky"&&(value.stroke_id||event.gesture!==value.id&&!event.gesture.startsWith("erase:"))){
+          const strokeId=value.stroke_id??event.gesture;
+          const saved=authoritative.get(change.id);
+          const erase=event.gesture.startsWith("erase:");
+          if((!erase&&strokeId!==event.gesture)||!saved||saved.kind!=="sticky"||saved.locked)continue;
+          const key=stickerKey(change.id,strokeId);
+          const preview=value.stickerInk.find(s=>s.id===strokeId);
+          const permanent=stickerStroke(saved,strokeId);
+          if(change.seq<=peer.ack)continue;
+          if((stickerTombstones.get(key)??0)>event.base_version||
+             preview&&stickerTombstones.has(key)&&!permanent){
+            note("tombstone",peer,change.seq);block(peer,event.gesture);changed=true;break;
+          }
+          if(sameStickerStroke(preview,permanent)||!erase&&event.base_version<version&&stickerPrefix(permanent,preview)){
+            if(peer.pending.delete(key))changed=true;
+            continue;
+          }
+          // Legacy full-sheet drawing packets are scoped to their gesture as
+          // well. Never replace a different participant's marks with a snapshot.
+          peer.pending.set(key,{...change,value:{kind:"sticky",id:change.id,stroke_id:strokeId,
+            stickerInk:preview?[preview]:[]},gesture:event.gesture,base:event.base_version,order:++serial,touchedAt:now});
+          changed=true;continue;
+        }
         if(value){
           peer.wire.delete(change.id);peer.wire.set(change.id,value);
           if((tombstones.get(change.id)??0)>event.base_version||
@@ -304,12 +441,27 @@ export function createInkMotionLedger(){
       if(!entries.length)return items;
       entries.sort((a,b)=>a.order-b.order);
       const removed=new Set(entries.filter(e=>!e.value).map(e=>e.id));
-      const updates=new Map(entries.map(e=>[e.id,e]));
+      const updates=new Map(entries.filter(e=>e.value?.kind!=="sticky").map(e=>[e.id,e]));
+      const sheetUpdates=new Map<string,{patch:StickerShape;erase:boolean}[]>();
+      for(const entry of entries)if(entry.value?.kind==="sticky"){
+        const list=sheetUpdates.get(entry.id)??[];list.push({patch:entry.value,erase:entry.gesture.startsWith("erase:")});sheetUpdates.set(entry.id,list);
+      }
       const seen=new Set<string>();const result:Item[]=[];
       for(const item of items){
         seen.add(item.id);const update=updates.get(item.id),value=update?.value;
         if(ink(item)&&removed.has(item.id))continue;
-        if(value?.kind==="sticky"&&item.kind==="sticky"&&!item.locked){result.push({...item,stickerInk:value.stickerInk});continue;}
+        const sheet=sheetUpdates.get(item.id);
+        if(sheet&&item.kind==="sticky"&&!item.locked){
+          let strokes=item.stickerInk??[];
+          for(const {patch,erase} of sheet){
+            if(!patch.stroke_id){strokes=patch.stickerInk;continue;}
+            const id=patch.stroke_id,stroke=patch.stickerInk[0];
+            if(!stroke)strokes=strokes.filter(s=>s.id!==id);
+            else if(strokes.some(s=>s.id===id))strokes=strokes.map(s=>s.id===id&&(erase||!stickerPrefix(s,stroke))?stroke:s);
+            else strokes=[...strokes,stroke];
+          }
+          result.push({...item,stickerInk:strokes});continue;
+        }
         if(value&&value.kind!=="sticky"&&ink(item)){result.push({...item,...value});continue;}
         result.push(item);
       }
@@ -329,6 +481,8 @@ export function createInkMotionLedger(){
     },
     leave(user:string){let changed=false;for(const [key,peer] of peers)if(peer.user===user){changed||=peer.pending.size>0;peers.delete(key);}return changed;},
     takeDiagnostics(){const result=[...diagnostics.values()];diagnostics.clear();return result;},
-    reset(){const changed=[...peers.values()].some(peer=>peer.pending.size>0);for(const peer of peers.values())if(peer.pending.size)note("reset",peer,peer.last,peer.pending.size);peers.clear();return changed;},
+    reset(){const changed=[...peers.values()].some(peer=>peer.pending.size>0);for(const peer of peers.values())if(peer.pending.size)note("reset",peer,peer.last,peer.pending.size);// Reconnecting clears transient peer streams, not durable deletion history.
+      // Keep the bounded nested tombstones just like ordinary ink tombstones.
+      peers.clear();return changed;},
   };
 }

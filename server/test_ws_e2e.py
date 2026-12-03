@@ -321,6 +321,56 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                     await second.send(json.dumps({"type":"ping","diagnostics":True}))
                     pong=json.loads(await asyncio.wait_for(second.recv(),3))
                     assert pong["type"]=="pong" and pong["version"]==version and pong["server_time_ms"]>=relayed["server_received_at_ms"]
+                    # Fault injection at the persistence boundary: an error
+                    # is acknowledged without dropping the actual socket,
+                    # and an unconfirmed dependent checkpoint is rejected.
+                    async def failed_checkpoint(*args,**kwargs):
+                        raise RuntimeError("Injected checkpoint failure")
+                    recovery={**live_item,"id":"recovery-ink"}
+                    request={"type":"ink_commit","request_id":"failed-checkpoint","expected_version":version,
+                             "ink_gesture":"recovery-ink","delta":{"items":{"upsert":[recovery]}}}
+                    with monkeypatch.context() as scoped:
+                        scoped.setattr(api,"persist_document",failed_checkpoint)
+                        await first.send(json.dumps(request))
+                        error_ack=json.loads(await asyncio.wait_for(first.recv(),3))
+                        assert error_ack["type"]=="ink_commit_ack" and error_ack["status"]==500
+                        assert error_ack["request_id"]=="failed-checkpoint"
+                    await first.send(json.dumps({**request,"request_id":"failed-successor","after_request_id":"failed-checkpoint",
+                        "expected_version":version+1}))
+                    assert json.loads(await asyncio.wait_for(first.recv(),3))["status"]==409
+                    await first.send(json.dumps({"type":"ping"}))
+                    assert json.loads(await asyncio.wait_for(first.recv(),3))=={"type":"pong","version":version}
+                    await first.send(json.dumps({**request,"request_id":"recovered-checkpoint"}))
+                    version+=1
+                    for socket in (first,second):
+                        assert json.loads(await asyncio.wait_for(socket.recv(),3))["version"]==version
+                    assert json.loads(await asyncio.wait_for(first.recv(),3))=={"type":"ink_commit_ack","request_id":"recovered-checkpoint","version":version}
+                    assert (await http.get(url,headers=owner)).json()["document"]["items"]==[live_item,recovery]
+                    # Mixed clients: scoped packets must never reach old
+                    # receivers as full-sheet snapshots.
+                    async with websockets.connect(native_uri,origin="https://lektrus.ru") as modern, websockets.connect(native_uri,origin="https://lektrus.ru") as modern_peer:
+                        for socket,session in ((modern,owner_session),(modern_peer,owner_session)):
+                            await socket.send(json.dumps({"type":"auth","token":session["access_token"],
+                                "durable_ink_commits":True,"ink_motion":True,"sticker_stroke_motion":True,"sticker_erase_motion":True}))
+                            ready=json.loads(await asyncio.wait_for(socket.recv(),3))
+                            assert ready["sticker_stroke_motion"] and ready["sticker_erase_motion"]
+                        erase_packet={**motion,"gesture":"erase:sheet","seq":2,"base_version":version,"changes":[
+                            {"id":"sheet","index":0,"seq":2,"value":{"kind":"sticky","id":"sheet","stroke_id":key,"stickerInk":[]}}
+                            for key in ("mark-a","mark-b")]}
+                        await modern.send(json.dumps(erase_packet))
+                        scoped=json.loads(await asyncio.wait_for(modern_peer.recv(),3))
+                        assert scoped["changes"]==erase_packet["changes"]
+                        for old in (first,second):
+                            await old.send(json.dumps({"type":"ping"}))
+                            assert json.loads(await asyncio.wait_for(old.recv(),3))["type"]=="pong"
+                        mixed={**erase_packet,"seq":3,"changes":[*erase_packet["changes"],
+                            {"id":"fast-ink","index":0,"seq":3,"value":None}]}
+                        await modern.send(json.dumps(mixed))
+                        assert json.loads(await asyncio.wait_for(modern_peer.recv(),3))["changes"]==mixed["changes"]
+                        for old in (first,second):
+                            fallback=json.loads(await asyncio.wait_for(old.recv(),3))
+                            assert fallback["type"]=="ink_motion" and fallback["changes"]==mixed["changes"][-1:]
+                        assert (await http.get(url+"?version_only=true",headers=owner)).json()["version"]==version
             # Negotiate a nearly elapsed inactivity window to exercise the
             # real server deadline without waiting ten minutes in CI.
             async with websockets.connect(native_uri,origin="https://lektrus.ru") as idle:

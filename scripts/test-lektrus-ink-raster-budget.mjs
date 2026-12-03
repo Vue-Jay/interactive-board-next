@@ -234,3 +234,81 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  assert.deepEqual(ledger.project([stroke]),[stroke]);
  sender.reset();
 }
+
+
+// A backpressured final preview must recover without another pointer event.
+{
+ const motion={};
+ new Function("exports",ts.transpileModule(read("boardInkMotion.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(motion);
+ const stroke={id:"backpressure-stroke",kind:"pen",text:"",x:0,y:0,width:20,height:10,
+  color:"#000",weight:3,points:[{x:0,y:0},{x:20,y:10}]};
+ const items=[stroke],attempts=[],delivered=[];
+ let failures=2,version=1;
+ const sender=motion.createInkMotionSender("backpressure-test",packet=>{
+  if(packet.type==="ink_motion"){
+   attempts.push(packet);
+   if(failures-->0)return false;
+  }
+  delivered.push(packet);return true;
+ },()=>true,()=>version);
+ sender.publish([],items,stroke.id,{x:20,y:10});
+ version=2;
+ await new Promise(resolve=>setTimeout(resolve,300));
+ assert.equal(attempts.length,3,"Rejected quiet-edge motion retries without further input");
+ assert.equal(delivered.length,1);
+ assert.deepEqual(delivered[0].changes[0].value.points,stroke.points);
+ assert.deepEqual(attempts.map(p=>p.base_version),[1,1,1],"Retries must not acquire a newer authoritative base");
+ sender.reset();
+ failures=0;attempts.length=0;delivered.length=0;
+ sender.publish([],items,stroke.id,{x:20,y:10});
+ sender.ack(items,3);
+ await new Promise(resolve=>setTimeout(resolve,160));
+ assert.equal(attempts.length,1,"Durable ACK cancels the quiet replay of an already sent frame");
+ sender.reset();
+ // A durable acknowledgement while the outgoing preview is blocked
+ // cancels the obsolete queued preview rather than replaying it later.
+ failures=10;attempts.length=0;delivered.length=0;
+ sender.publish([],items,stroke.id,{x:20,y:10});
+ sender.ack(items,2);
+ await new Promise(resolve=>setTimeout(resolve,250));
+ assert.equal(attempts.length,1,"Durable save cancels queued preview retry");
+ assert.equal(delivered.filter(p=>p.type==="ink_motion_ack").length,1);
+ sender.reset();
+ // Reset cancels outstanding retry timers.
+ failures=10;attempts.length=0;
+ sender.publish([],items,stroke.id,{x:20,y:10});
+ sender.reset();
+ await new Promise(resolve=>setTimeout(resolve,200));
+ assert.equal(attempts.length,1,"Reset cancels backpressure retries");
+}
+
+// A filled sheet previously exceeded the server's 256-mark limit.
+{
+ const motion={};
+ new Function("exports",ts.transpileModule(read("boardInkMotion.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(motion);
+ const packets=[];
+ const sender=motion.createInkMotionSender("filled-sheet",p=>{packets.push(p);return true;},()=>true,()=>1,()=>true);
+ const marks=Array.from({length:300},(_,i)=>({id:"old-"+i,kind:"pen",color:"#112233",weight:.01,points:[{x:.1,y:.2}]}));
+ const before={id:"sheet",kind:"sticky",text:"",x:0,y:0,width:100,height:100,stickerInk:marks};
+ const added={...marks[0],id:"new-mark"};
+ sender.publish([before],[{...before,stickerInk:[...marks,added]}],added.id,{x:10,y:20});
+ assert.equal(packets[0].changes[0].value.stroke_id,added.id);
+ assert.deepEqual(packets[0].changes[0].value.stickerInk,[added]);
+ sender.reset();
+}
+
+// Coalesced eraser motion uses independent keys on a sheet with 300 marks.
+{
+ const motion={};
+ new Function("exports",ts.transpileModule(read("boardInkMotion.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(motion);
+ const packets=[];
+ const sender=motion.createInkMotionSender("sheet-eraser",p=>{packets.push(p);return true;},()=>true,()=>1,()=>true,()=>true);
+ const marks=Array.from({length:300},(_,i)=>({id:"old-"+i,kind:"pen",color:"#112233",weight:.01,points:[{x:.1,y:.2}]}));
+ const before={id:"sheet",kind:"sticky",text:"",x:0,y:0,width:100,height:100,stickerInk:marks};
+ const fragment={...marks[0],id:"fragment"};
+ sender.publish([before],[{...before,stickerInk:[...marks.slice(2),fragment]}],"erase:sheet",{x:10,y:20});
+ assert.deepEqual(packets[0].changes.map(c=>[c.value.stroke_id,c.value.stickerInk.length]),[["old-0",0],["old-1",0],["fragment",1]]);
+ sender.reset();
+}

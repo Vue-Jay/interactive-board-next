@@ -142,6 +142,11 @@ assert.ok(!code.includes("applyDocument(merged, true)"),"No destructive UI reset
 assert.ok(!code.includes("applyDocument(data, true)"),"No destructive UI reset on clean revisions");
 assert.ok(code.includes("if (queued && !needsRebase)"),"Stale snapshot not sent while rebasing, own ACK cannot suppress queued work");
 assert.ok(code.includes("deferred.version>(remoteVersion.current??-1)"));
+assert.ok(code.includes("saving&&!maySupersede"),"Exact foreign successor bypasses the save wait");
+assert.ok(code.includes("remoteSaveSuperseded.current||version<(remoteVersion.current??-1)"),"Late pipeline ACK cannot overwrite the accepted foreign revision");
+assert.ok(code.includes("queuedRemoteSnapshot.current=maySupersede?merged:null"),"Local merged edits are retained until obsolete writer settles");
+assert.ok(code.indexOf("if(held?.document&&held.version>(remoteVersion.current??expectedVersion))")<
+ code.indexOf("const latest=await selfhostReadDocument(boardSummary.id);"),"Already received conflict revision is reused before HTTP recovery");
 assert.ok(code.includes("items: editing\n        ? itemsRef.current"),"Autosave uses synchronous model during RAF");
 assert.ok(code.includes("const canTransformBoardObject="));
 assert.ok(code.includes("boardLiveContent(entry.item,locallyHeld?undefined:live)"),"Realtime content must preserve durable geometry independently of sequenced poses");

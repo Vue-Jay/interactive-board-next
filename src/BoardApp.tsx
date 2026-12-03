@@ -85,7 +85,7 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
-import {createInkMotionLedger,createInkMotionSender,INK_MOTION_CHECKPOINT_MS} from "./boardInkMotion";
+import {createInkFramePublisher,createInkMotionLedger,createInkMotionSender,INK_MOTION_CHECKPOINT_MS} from "./boardInkMotion";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
 import { placeImageCrop } from "./imageCropGeometry";
 import {resolvePdfAction,nextPdfPage} from "./boardPdfActions";
@@ -125,7 +125,7 @@ import { connectBoardViewControl, type BoardViewControlChannel } from "./boardVi
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
 import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isOwnRemoteRevision, remoteUpdateDecision } from "./boardSync";
+import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -3195,6 +3195,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const lastBoardTouchTitle = useRef(title);
   const remoteVersion = useRef<number | null>(initialRemoteVersion);
   const remoteSaveInFlight = useRef(false);
+  // Only an authenticated exact foreign successor may invalidate an in-flight
+  // CAS before its ACK. Keep the writer serialized until it actually settles.
+  const remoteSaveSuperseded = useRef(false);
   const remoteSavePromise = useRef<Promise<void> | null>(null);
   const queuedRemoteSnapshot = useRef<DocumentData | null>(null);
   const remoteSaveFailures = useRef(0);
@@ -3375,6 +3378,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     if (fingerprint === acknowledgedDocument.current ||
         fingerprint === acknowledgedSharedContent.current) return;
     remoteSaveInFlight.current = true;
+    remoteSaveSuperseded.current = false;
     const inkGesture=lastInkGesture.current;
     const startedAt=Date.now();
     const inkCursor=lastInkCursor.current?.gesture===inkGesture?lastInkCursor.current?.cursor:undefined;
@@ -3391,7 +3395,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         await ensureBoardAssets(boardSummary.id,{...data,items:unsyncedAssets});
         for(const item of unsyncedAssets)if(item.assetId)trustedAssetIds.current.add(item.assetId);
       }
-      if (!boardMounted.current) return;
+      if (!boardMounted.current || remoteSaveSuperseded.current) return;
       saveStep.current = selfhostMode ? "ответ собственного сервера" : "ответ Supabase";
       const expectedVersion = remoteVersion.current ?? 0;
       // Do not block the real board save with canvas rendering or loading media.
@@ -3405,7 +3409,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           // Keep the normal serial save/recovery path for older servers and
           // ordinary edits. Ink-only changes can fill a small versioned window.
           const acknowledge=(accepted:DocumentData,version:number)=>{
-            if(!boardMounted.current)return;
+            if(!boardMounted.current||remoteSaveSuperseded.current||version<(remoteVersion.current??-1))return;
             data=accepted;fingerprint=documentFingerprint(accepted);
             remoteVersion.current=version;
             acknowledgedDocument.current=fingerprint;
@@ -3426,7 +3430,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           streamedInk=!!stream;
           if(stream&&inkGesture){
             inkPipeline.current={gesture:inkGesture,offer:next=>{
-              if(!boardMounted.current||lastInkGesture.current!==inkGesture||pendingRemote.current||
+              if(!boardMounted.current||remoteSaveSuperseded.current||lastInkGesture.current!==inkGesture||pendingRemote.current||
                 (deferredRemote.current&&deferredRemote.current.version>(remoteVersion.current??-1)&&
                   deferredRemote.current.updated_by!==authUser.id))return false;
               const cursor=next===snapshot.current&&lastInkCursor.current?.gesture===inkGesture?lastInkCursor.current.cursor:undefined;
@@ -3441,6 +3445,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           result={conflict:false,version:saved.version};
         }catch(error){
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
+            if(remoteSaveSuperseded.current){
+              // Already rebased the foreign successor on receipt. Another
+              // read would hold newer local work behind an obsolete write.
+              selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
+                version:remoteVersion.current??expectedVersion,elapsed_ms:Date.now()-startedAt});
+              return;
+            }
+            // A version-checked socket patch may already contain the peer
+            // revision that rejected our write. Rebase it immediately in
+            // finally; do not extend save_in_flight by another HTTP round trip.
+            const held=deferredRemote.current;
+            if(held?.document&&held.version>(remoteVersion.current??expectedVersion)){
+              selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
+                version:held.version,elapsed_ms:Date.now()-startedAt});
+              return;
+            }
             const latest=await selfhostReadDocument(boardSummary.id);
             if(!boardMounted.current)return;
             if(latest.document&&latest.version>(remoteVersion.current??expectedVersion)){
@@ -3462,7 +3482,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           boardSummary.id,payload,expectedVersion
         );
       }
-      if (!boardMounted.current) return;
+      if (!boardMounted.current || remoteSaveSuperseded.current || result.version<(remoteVersion.current??-1)) return;
       if (result.conflict) {
         const row = { board_id: boardSummary.id, version: result.version, document: result.document, updated_at: result.updated_at ?? "" };
         if (!deferredRemote.current || row.version > deferredRemote.current.version) deferredRemote.current = row;
@@ -3542,6 +3562,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     } finally {
       inkPipeline.current=null;
       remoteSaveInFlight.current = false;
+      remoteSaveSuperseded.current = false;
       const deferred = deferredRemote.current;
       deferredRemote.current = null;
       const needsRebase=!!deferred&&deferred.version>(remoteVersion.current??-1);
@@ -8554,7 +8575,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }
     };
     // Stale/own echoes cannot occupy the deferred slot during a gesture.
-    const preliminary = remoteUpdateDecision(remoteVersion.current, row.version, remoteSaveInFlight.current, false);
+    const saving=remoteSaveInFlight.current;
+    const maySupersede=selfhostMode&&saving&&!!acknowledgedBoardData.current&&
+      isForeignSuccessor(remoteVersion.current,row.version,row.updated_by,authUser.id);
+    const preliminary = remoteUpdateDecision(remoteVersion.current, row.version, saving&&!maySupersede, false);
     journalSettleRevision();
     if (preliminary === "ignore"){publishCommittedCursors();return;}
     // Real ink may reconcile while drawing or erasing; other gesture geometry
@@ -8668,7 +8692,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         setBackgroundIsShared(merged.backgroundShared!==false);
         setLectrisBoardOrganization(current=>({...current,
           subject:typeof merged.subject==="string"?normalizeLektrusSubject(merged.subject):""}));
-        queuedRemoteSnapshot.current=null;
+        // If a still-running obsolete CAS is superseded, ensure its finally
+        // sends the merged snapshot even if the scheduled flush has not run.
+        queuedRemoteSnapshot.current=maySupersede?merged:null;
         setSaveStatus("Синхронизировано");
         // The newest merged document is the ONLY valid save candidate.
         window.setTimeout(()=>{if(boardMounted.current)flushSave()},0);
@@ -8681,6 +8707,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       return false;
     }
     finally{
+      if(maySupersede&&(remoteVersion.current??-1)>=row.version){
+        remoteSaveSuperseded.current=true;
+        // Never allow a later ACK from the losing CAS to replace the rebase.
+        if(deferredRemote.current&&deferredRemote.current.version<=row.version)deferredRemote.current=null;
+      }
       if(selfhostMode&&row.version>tracePreviousVersion&&(remoteVersion.current??-1)>=row.version&&row.updated_by!==authUser.id)
         selfhostJournalRevisionApplied(boardSummary.id,row);
       publishCommittedCursors();journalSettleRevision();
@@ -8777,7 +8808,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         return latest.ink_cursors?.length
           ?flushSync(()=>receiveRemote.current(row))
           :receiveRemote.current(row);
-      },setRealtimeStatus);
+      },setRealtimeStatus,()=>deferredRemote.current?.version??-1);
     }
     return subscribeBoardDocument(
       boardSummary.id,row=>receiveRemote.current(row),setRealtimeStatus
@@ -8791,6 +8822,16 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     let active=true;
     const initial=acknowledgedBoardData.current;
     if(initial)inkMotionLedger.reconcile(expandDocumentInk(initial),remoteVersion.current??0);
+    let inkChanged=false;
+    const peerCursors=new Map<string,Parameters<typeof remoteCursorStore.push>[0]>();
+    const framePublisher=createInkFramePublisher(()=>{
+      if(!active)return;
+      flushSync(()=>{
+        if(inkChanged){inkChanged=false;setInkMotionRevision(n=>n+1);}
+        for(const cursor of peerCursors.values())remoteCursorStore.push(cursor,true);
+        peerCursors.clear();
+      });
+    },requestAnimationFrame,cancelAnimationFrame);
     const channel=selfhostSubscribeBoard(boardSummary.id,()=>{},status=>{
       if(!active||status==="online")return;
       inkMotionSender.current?.reset();
@@ -8807,18 +8848,26 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         return;
       }
       if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&event.user_id!==authUser.id){
-        // Apply the ordinary item geometry and its cursor in one paint.
-        flushSync(()=>{if(inkMotionLedger.receive(event)){setInkMotionRevision(n=>n+1);selfhostMarkBoardTraceApplied(event);}});
-        if(event.type==="ink_motion")remoteCursorStore.push({userId:event.user_id,name:event.name,role:event.role,
-          x:event.x,y:event.y,updatedAt:event.sent_at},true);
+        // Do not skip intermediate tail/delete/ACK packets. Consume them
+        // synchronously, but render the latest geometry and cursor together
+        // once per frame instead of forcing React to paint each packet.
+        if(inkMotionLedger.receive(event)){inkChanged=true;selfhostMarkBoardTraceApplied(event);}
+        if(event.type==="ink_motion"){
+          const previous=peerCursors.get(event.user_id);
+          if(!previous||previous.updatedAt<=event.sent_at){
+            if(peerCursors.size<64||previous)peerCursors.set(event.user_id,{userId:event.user_id,name:event.name,role:event.role,
+              x:event.x,y:event.y,updatedAt:event.sent_at});
+          }
+        }
+        if(inkChanged||peerCursors.size)framePublisher.schedule();
       }
     });
     const sender=createInkMotionSender(createId(),(packet,actionAt)=>channel.sendEvent(packet,actionAt),
-      ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0);
+      ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0,()=>channel.canSendStickerStroke(),()=>channel.canSendStickerErase());
     inkMotionSender.current=sender;
     const flushInkDiagnostics=()=>selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());
     const expireTimer=window.setInterval(()=>{if(inkMotionLedger.expire())setInkMotionRevision(n=>n+1);flushInkDiagnostics()},5000);
-    return()=>{active=false;clearInterval(expireTimer);sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);flushInkDiagnostics();};
+    return()=>{active=false;framePublisher.reset();peerCursors.clear();clearInterval(expireTimer);sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset()||inkChanged)setInkMotionRevision(n=>n+1);flushInkDiagnostics();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake,inkMotionLedger,remoteCursorStore]);
 
   useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(

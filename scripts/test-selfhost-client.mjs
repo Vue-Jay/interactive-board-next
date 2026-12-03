@@ -276,6 +276,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   class Socket {
     static OPEN=1;
     readyState=0;
+    bufferedAmount=0;
     sent=[];
     constructor(url){this.url=url;sockets.push(this)}
     send(value){this.sent.push(JSON.parse(value))}
@@ -290,7 +291,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     navigator:{onLine:true,locks:withLocks?locks:undefined},
     document:{hidden:false,visibilityState:"visible",addEventListener(){},removeEventListener(){}},
     WebSocket:Socket,
-    localStorage:sessionStorage,sessionStorage,setTimeout:timerHooks.setTimeout,clearTimeout:timerHooks.clearTimeout,setInterval,clearInterval,Date,
+    localStorage:sessionStorage,sessionStorage,setTimeout:timerHooks.setTimeout,clearTimeout:timerHooks.clearTimeout,setInterval:timerHooks.setInterval??setInterval,clearInterval:timerHooks.clearInterval??clearInterval,Date,
     window:{location:{origin:"https://pilot.lektrus.example"},
       addEventListener(name,fn){listeners.set(name,fn)},
       removeEventListener(name){listeners.delete(name)}},
@@ -607,6 +608,32 @@ assert.deepEqual(liveEvents.slice(3).map(x=>x.type),[
 assert.equal(unsubscribe.sendEvent({type:"work_state",selected_ids:["item_1"],editing_id:null}),true);
 assert.ok(sockets[0].sent.some(x=>x.type==="work_state"&&x.selected_ids[0]==="item_1"));
 assert.equal(unsubscribe.sendEvent({type:"x",payload:"a".repeat(120_001)}),false);
+assert.equal(unsubscribe.sendEvent({type:"x",payload:"я".repeat(65_000)}),false,"UTF-8 byte limit must reject oversized Unicode before socket send");
+// A congested socket must not accumulate old cursor and drag positions.
+// Only the latest coalesced state is sent after the buffer drains.
+{
+ const ws=sockets[0];
+ const oldCount=ws.sent.length;
+ ws.bufferedAmount=96*1024;
+ for(let i=0;i<100;i++){
+   unsubscribe.sendCursor("pilot_client",i,i+1);
+   unsubscribe.sendObjectPreview({type:"object_preview",client_id:"pilot_client",object_id:"rect_1",gesture_id:"gesture_2",seq:i,object_revision:1,x:i,y:i+1});
+ }
+ await new Promise(resolve=>setTimeout(resolve,80));
+ assert.equal(ws.sent.length,oldCount,"Congested transport must not receive replaceable preview frames");
+ ws.bufferedAmount=0;
+ await new Promise(resolve=>setTimeout(resolve,160));
+ const sent=ws.sent.slice(oldCount);
+ assert.deepEqual(sent.filter(x=>x.type==="cursor").map(x=>x.x),[99]);
+ assert.deepEqual(sent.filter(x=>x.type==="object_preview").map(x=>x.seq),[99]);
+ // During prolonged congestion, even the final hover is disposable.
+ ws.bufferedAmount=96*1024;
+ unsubscribe.sendCursor("pilot_client",123,124);
+ await new Promise(resolve=>setTimeout(resolve,1150));
+ ws.bufferedAmount=0;
+ await new Promise(resolve=>setTimeout(resolve,150));
+ assert.equal(ws.sent.filter(x=>x.type==="cursor"&&x.x===123).length,0,"Expired hover must not appear after transport recovers");
+}
 sockets[0].emit({type:"document_changed",version:4});
 sockets[0].emit({type:"document_changed",version:4});
 sockets[0].emit({type:"document_changed",version:2});
@@ -807,15 +834,30 @@ await Promise.resolve();
 
 // With a blocked WebSocket, lightweight revision polling still catches saved work.
 const fallbackVersions=[];
-const fallback=api.selfhostWatchDocument("board-1",()=>8,doc=>fallbackVersions.push(doc.version),()=>{});
+let fallbackApplied=8,fallbackHeld=-1,holdFallback=true;
+const fallback=api.selfhostWatchDocument("board-1",()=>fallbackApplied,doc=>{
+  fallbackVersions.push(doc.version);
+  if(holdFallback)fallbackHeld=doc.version;
+  else fallbackApplied=doc.version;
+},()=>{},()=>fallbackHeld);
 await new Promise(resolve=>setTimeout(resolve,0));
 env.changeDocument(9);
 await waitFor(()=>fallbackVersions.length===1);
 assert.deepEqual(fallbackVersions,[9]);
 assert.ok(records.some(x=>x.query==="?version_only=true"&&x.method==="GET"));
-const fullReads=records.filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.method==="GET"&&!x.query).length;
-await new Promise(resolve=>setTimeout(resolve,2700));
-assert.equal(records.filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.method==="GET"&&!x.query).length,fullReads);
+const countFallbackReads=()=>records.filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.method==="GET"&&x.query!=="?version_only=true").length;
+const countProbes=()=>records.filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.method==="GET"&&x.query==="?version_only=true").length;
+const heldReads=countFallbackReads(),heldProbes=countProbes();
+await waitFor(()=>countProbes()>heldProbes);
+await new Promise(resolve=>setTimeout(resolve,150));
+assert.equal(countFallbackReads(),heldReads,"Do not re-download a revision already held during a save");
+assert.deepEqual(fallbackVersions,[9]);
+// A failed deferred apply clears the board's held slot. The next watchdog
+// must recover the revision rather than suppress delivery indefinitely.
+holdFallback=false;fallbackHeld=-1;
+await waitFor(()=>fallbackApplied===9);
+assert.deepEqual(fallbackVersions,[9,9]);
+assert.ok(countFallbackReads()>heldReads,"Dropped held revision must be fetched again");
 fallback();
 await Promise.resolve();
 
@@ -1063,6 +1105,10 @@ const peerFailed=assert.rejects(peerStream.done,error=>error.status===409);
 streamSocket.emit({type:"ink_commit_ack",request_id:peerRequest.request_id,status:409,detail:"peer version"});
 await peerFailed;
 await assert.rejects(streamApi.selfhostSaveDocument(streamBoard.id,streamVersion+3,peerDocument(2),"pipeline-pen"),error=>error.status===409);
+const requestsBeforeStaleObject=streamEnv.records.length,socketFramesBeforeStaleObject=streamSocket.sent.length;
+await assert.rejects(streamApi.selfhostSaveDocument(streamBoard.id,streamVersion+3,{...peerDocument(2),title:"Ordinary stale edit"}),error=>error.status===409);
+assert.equal(streamEnv.records.length,requestsBeforeStaleObject,"Ordinary stale edit must not cause another HTTP CAS");
+assert.equal(streamSocket.sent.length,socketFramesBeforeStaleObject,"Ordinary stale edit must not cause another socket CAS");
 assert.equal(streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion+3,peerDocument(2),"pipeline-pen",undefined,()=>{}),null,
   "Known newer peer revision must be rebased before writing");
 finishStreamJournal();await streamApi.selfhostExportBoardSync(streamBoard.id);
@@ -1160,6 +1206,46 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
  stop();await Promise.resolve();
  assert.equal(third.readyState,3);
  console.log("Reconnect regression: false offline, bearer refresh, room readiness and retry passed.");
+}
+
+// A late pong must not tear down a socket that is still delivering revisions.
+{
+ const timers=new Map();let seq=0;
+ const hooks={
+   setTimeout(fn,delay,...args){
+     if(delay===8000){const id={fake:++seq};timers.set(id,{fn:()=>fn(...args),delay});return id;}
+     return setTimeout(fn,delay,...args);
+   },
+   clearTimeout(id){if(timers.has(id))timers.delete(id);else clearTimeout(id);},
+   setInterval(fn,delay){const id={fake:++seq};timers.set(id,{fn,delay,interval:true});return id;},
+   clearInterval(id){timers.delete(id);}
+ };
+ const heartbeat=await loadSelfhost(true,"web",hooks);
+ await heartbeat.api.selfhostLogin("teacher@example.test","test-password");
+ const board="heartbeat-board";
+ const end=heartbeat.api.selfhostStartBoardJournal(board,"owner");
+ const states=[];
+ const channel=heartbeat.api.selfhostSubscribeBoard(board,()=>{},s=>states.push(s));
+ try{
+   await new Promise(resolve=>setTimeout(resolve,0));
+   const ws=heartbeat.sockets[0];ws.open();
+   ws.emit({type:"ready",version:1,socket_diagnostics:true});
+   const fire=delay=>{
+     const entry=[...timers].find(([,v])=>v.delay===delay);assert.ok(entry);
+     if(!entry[1].interval)timers.delete(entry[0]);entry[1].fn();
+   };
+   fire(20000);
+   ws.emit({type:"document_changed",version:2});
+   fire(8000);
+   assert.equal(ws.readyState,1,"Incoming revision proves socket liveness despite delayed pong");
+   assert.equal(states.at(-1),"online");
+   fire(20000);fire(8000);
+   assert.equal(ws.readyState,3,"A silent socket still reconnects");
+   assert.equal(states.at(-1),"reconnecting");
+   end();await heartbeat.api.selfhostExportBoardSync(board);
+   const rows=heartbeat.records.filter(r=>r.method==="POST"&&r.path.endsWith("/sync-journal")).flatMap(r=>r.body.events);
+   assert.deepEqual(rows.filter(r=>r.event==="socket_diagnostic").map(r=>r.socket_reason),["pong_delayed","heartbeat_timeout"]);
+ }finally{channel();end();await Promise.resolve();}
 }
 
 // Scheduled renewal must preserve pending permanent writes, with a hard

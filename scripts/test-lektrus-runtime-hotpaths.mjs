@@ -116,6 +116,9 @@ for(let n=0;n<count;n++){
 }
 assert.equal(oldHashes,count);assert.equal(newHashes,0);
 assert.equal(syncAPI.remoteUpdateDecision(50,51,true,false),"defer");
+assert.equal(syncAPI.isForeignSuccessor(50,51,"peer","me"),true);
+for(const [current,next,author] of [[50,52,"peer"],[50,50,"peer"],[50,51,"me"],[50,51,null],[null,1,"peer"],[50,51.5,"peer"]])
+ assert.equal(syncAPI.isForeignSuccessor(current,next,author,"me"),false,"Only an exact authenticated foreign successor can supersede an outstanding CAS");
 assert.equal(syncAPI.remoteUpdateDecision(50,51,false,true),"conflict");
 assert.equal(syncAPI.remoteUpdateDecision(50,51,false,false),"apply");
 
@@ -247,6 +250,78 @@ assert.equal(expiredDiagnostic.count,1);
 assert.equal(expiredDiagnostic.seq,1);
 assert.equal(expiredDiagnostic.version,1);
 assert.equal(abandoned.takeDiagnostics().length,0,"Diagnostic counters drain without retaining content");
+// Independent local/remote drawing on one sheet must preserve all marks.
+// A burst of 100 received changes publishes exactly one paint. The next
+// frame can publish again; unmount cancels outstanding work.
+{
+ const frames=new Map();let seq=0,painted=0,received=0;
+ const publisher=motionAPI.createInkFramePublisher(()=>{painted++;assert.ok(received>=100);},
+   cb=>{frames.set(++seq,cb);return seq;},id=>frames.delete(id));
+ for(let i=0;i<100;i++){received++;publisher.schedule();}
+ assert.equal(frames.size,1);assert.equal(painted,0);
+ const frame=[...frames][0];frames.delete(frame[0]);frame[1]();
+ assert.equal(painted,1);
+ publisher.schedule();assert.equal(frames.size,1);
+ publisher.reset();assert.equal(frames.size,0);
+}
+const sheetLedger=motionAPI.createInkMotionLedger();
+const mark=(id,x=0)=>({id,kind:"pen",color:"#112233",weight:.01,points:[{x,y:0},{x:x+.1,y:.1}]});
+const oldMark=mark("old"),aMark=mark("a",.2),bMark=mark("b",.4),localMark=mark("local",.6);
+const sheet={id:"sheet",kind:"sticky",text:"",x:0,y:0,width:100,height:100,stickerInk:[oldMark]};
+const legacy=(seq,user,id,strokes,base=1)=>motion(seq,{kind:"sticky",id:"sheet",stickerInk:strokes},base,user,id,"sheet");
+const scoped=(seq,user,id,strokes,base=1)=>motion(seq,{kind:"sticky",id:"sheet",stroke_id:id,stickerInk:strokes},base,user,id,"sheet");
+const ids=items=>Array.from(items[0].stickerInk,s=>s.id).sort();
+sheetLedger.reconcile([sheet],1);
+sheetLedger.receive(legacy(1,"teacher","a",[oldMark,aMark]));
+sheetLedger.receive(scoped(1,"student","b",[bMark]));
+assert.deepEqual(ids(sheetLedger.project([{...sheet,stickerInk:[oldMark,localMark]}])),["a","b","local","old"]);
+const committedA={...sheet,stickerInk:[oldMark,aMark]};
+sheetLedger.reconcile([committedA],2,"teacher");
+assert.deepEqual(ids(sheetLedger.project([committedA])),["a","b","old"],"Peer checkpoint must not cancel another mark");
+const grownB={...bMark,points:[...bMark.points,{x:.9,y:.9}]};
+sheetLedger.receive(scoped(2,"student","b",[grownB],2));
+const committedB={...sheet,stickerInk:[oldMark,aMark,bMark]};
+sheetLedger.reconcile([committedB],3,"student");
+assert.equal(sheetLedger.project([committedB])[0].stickerInk.find(s=>s.id==="b").points.length,3);
+sheetLedger.reconcile([committedA],4,"teacher");
+sheetLedger.receive(scoped(3,"student","b",[grownB],3));
+assert.deepEqual(ids(sheetLedger.project([committedA])),["a","old"],"Delayed attached ink must not resurrect erased mark");
+sheetLedger.reset();
+sheetLedger.receive(scoped(4,"student","b",[grownB],3));
+assert.deepEqual(ids(sheetLedger.project([committedA])),["a","old"],"Resetting the connection must retain nested durable deletion history");
+const restored={...committedA,stickerInk:[...committedA.stickerInk,bMark]};
+sheetLedger.reconcile([restored],5,"teacher");
+sheetLedger.receive(scoped(5,"student","b",[grownB],3));
+assert.equal(sheetLedger.project([restored])[0].stickerInk.find(s=>s.id==="b").points.length,bMark.points.length,"Old preview must not override restored durable stroke");
+const cancelLedger=motionAPI.createInkMotionLedger();
+cancelLedger.reconcile([sheet],1);
+cancelLedger.receive(scoped(1,"teacher","a",[aMark]));
+cancelLedger.receive(scoped(2,"teacher","a",[]));
+assert.deepEqual(ids(cancelLedger.project([sheet])),["old"]);
+// Erasing several marks on a filled sheet must not replace unrelated marks.
+const eraseLedger=motionAPI.createInkMotionLedger();
+const eraseBase={...sheet,stickerInk:[oldMark,aMark,bMark]};
+eraseLedger.reconcile([eraseBase],1);
+const fragment=mark("fragment",.8);
+const eraser=motion(1,null,1,"teacher","erase:sheet","sheet");
+eraser.changes=[{id:"sheet",index:0,seq:1,value:{kind:"sticky",id:"sheet",stroke_id:"old",stickerInk:[]}},
+ {id:"sheet",index:0,seq:1,value:{kind:"sticky",id:"sheet",stroke_id:"a",stickerInk:[]}},
+ {id:"sheet",index:0,seq:1,value:{kind:"sticky",id:"sheet",stroke_id:"fragment",stickerInk:[fragment]}}];
+eraseLedger.receive(eraser);
+assert.deepEqual(ids(eraseLedger.project([{...eraseBase,stickerInk:[...eraseBase.stickerInk,localMark]}])),["b","fragment","local"]);
+const peerAdded={...eraseBase,stickerInk:[...eraseBase.stickerInk,localMark]};
+eraseLedger.reconcile([peerAdded],2,"student");
+assert.deepEqual(ids(eraseLedger.project([peerAdded])),["b","fragment","local"]);
+const eraseSaved={...sheet,stickerInk:[bMark,fragment,localMark]};
+eraseLedger.reconcile([eraseSaved],3,"teacher");
+assert.equal(eraseLedger.project([eraseSaved])[0],eraseSaved,"Durable handoff leaves no duplicate or hidden marks");
+// A stale cut must not reintroduce fragments later in the same packet.
+const staleCut=motionAPI.createInkMotionLedger();
+staleCut.reconcile([eraseBase],1);
+staleCut.reconcile([{...sheet,stickerInk:[aMark,bMark]}],2,"student");
+staleCut.receive(eraser);
+assert.deepEqual(ids(staleCut.project([{...sheet,stickerInk:[aMark,bMark]}])),["a","b"],
+ "Once a gesture is blocked by a tombstone, subsequent changes in the same packet must not reappear");
 const changes=motionAPI.inkMotionChanges([extended],[{...extended,id:"cut-fragment",createdBy:"student"}]);
 assert.deepEqual(Array.from(changes,c=>[c.id,c.value?.kind??null]),[["stroke-a",null],["cut-fragment","pen"]]);
 console.log("Ink motion: one item identity, early rendering, ordered ACK, erase and tombstones verified.");

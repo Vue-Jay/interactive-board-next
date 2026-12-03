@@ -206,6 +206,15 @@ console.log("Lektrus collaborative editor merges, previews, and event wiring: ch
  const stored={id:"text",kind:"text",x:120,y:80,width:240,height:90,rotation:45,text:"original"};
  const delayed={...stored,x:0,y:0,width:100,height:20,rotation:0,text:"new text"};
  assert.deepEqual(live.boardLiveContent(stored,delayed),{...stored,text:"new text",connectorStart:undefined,connectorEnd:undefined});
+ const mark=id=>({id,kind:"pen",color:"#123456",weight:.01,points:[{x:0,y:0},{x:.5,y:.5}]});
+ const removed=mark("erased"),persisted=mark("saved"),streamed=mark("streaming");
+ const sheet={...stored,id:"sheet",kind:"sticky",stickerInk:[persisted,streamed]};
+ const oldPreview={...sheet,text:"new label",color:"#ffee00",stickerInk:[removed,persisted]};
+ const projected=live.boardLiveContent(sheet,oldPreview);
+ assert.equal(projected.text,"new label");
+ assert.equal(projected.color,"#ffee00");
+ assert.equal(projected.stickerInk,sheet.stickerInk,"Text preview cannot hide streamed handwriting or resurrect erased marks");
+ assert.equal(live.boardLiveContent({...sheet,stickerInk:undefined},oldPreview).stickerInk,undefined,"Empty sheet must not inherit erased handwriting");
 }
 
 // Delayed edits cannot resurrect deleted ID-based editor elements.
