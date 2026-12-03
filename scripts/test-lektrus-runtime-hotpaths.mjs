@@ -77,6 +77,17 @@ const compiledSync=ts.transpileModule(sync,{
 }).outputText;
 const syncAPI={};
 vm.runInNewContext(compiledSync,{exports:syncAPI,require:()=>({})});
+// Exercise the actual save admission path with a pending retry. Repeated
+// pointer/autosave calls must return before even inspecting the document.
+const saveEntry=app.slice(app.indexOf("  const pushRemoteSnapshot = useCallback(async"),app.indexOf("    // An inverse edit can equal"));
+const saveAdmission=saveEntry.slice(saveEntry.indexOf("    if (layoutEditing"));
+const guard=new Function("remoteRetryTimer","layoutEditing","documentSyncEnabled","canEdit","boardMounted","pendingRemote","boardIdleSleeping","boardResumePendingRef",saveAdmission+"return true;");
+const retry={current:1};
+const canSave=()=>guard(retry,false,true,true,{current:true},{current:null},{current:false},{current:false});
+for(let i=0;i<200;i++)assert.equal(canSave(),undefined,"Fresh edits must not bypass an active retry timer");
+retry.current=null;assert.equal(canSave(),true,"Retry timer may send the newest snapshot");
+assert.deepEqual([1,2,3,4,5,50].map(n=>syncAPI.remoteSaveRetryDelay(n,false)),[1000,2000,4000,8000,8000,8000]);
+assert.equal(syncAPI.remoteSaveRetryDelay(1,true),30000);
 // Evaluate the actual apply path's fingerprint and background classification
 // with deterministic inputs. Unchanged connectors keep the receiver's hash.
 const classifySource=apply.slice(0,apply.indexOf("    remoteVersion.current = row.version;"))+

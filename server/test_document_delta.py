@@ -2,7 +2,7 @@ import unittest
 
 from document_delta import (
     DeltaHistory, MAX_HISTORY_BYTES, MAX_HISTORY_ENTRIES, apply_delta,
-    document_bytes_from_parts, encoded_bytes, student_ink_delta_keys,
+    document_bytes_from_parts, encoded_bytes, student_ink_delta_keys, student_object_delta_keys,
 )
 
 
@@ -24,6 +24,19 @@ class DocumentDeltaTests(unittest.TestCase):
             {"items": {"order": ["a"]}},
         ):
             self.assertIsNone(student_ink_delta_keys(delta))
+
+    def test_student_object_classifier(self):
+        item = {"id": "text", "kind": "text", "text": "lesson"}
+        self.assertEqual(student_object_delta_keys({"items": {"upsert": [item], "remove": ["old"]}}), {"text", "old"})
+        for invalid in (
+            {"set": {"title": "Changed"}, "items": {"upsert": [item]}},
+            {"items": {"point_edits": [{"id": "text"}]}},
+            {"items": {"order": ["text"]}},
+            {"items": {"upsert": [item, item]}},
+            {"items": {"remove": [{}]}},
+            {"items": {"upsert": [{"id": "я"*600}]}},
+        ):
+            self.assertIsNone(student_object_delta_keys(invalid))
 
     def test_split_size_matches_exact_utf8_serialization(self):
         for metadata in ({}, {"version": 1, "title": "Яков\\\n😀", "ink": [{"x": -0.00001}]}):

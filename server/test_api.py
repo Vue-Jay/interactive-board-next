@@ -400,19 +400,38 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
         extended={**mark,"points":[*mark["points"],{"x":0.3,"y":0.3}]}
         response=await patch(pupil,30,"erase:sheet",{"items":{"upsert":[{**sheet,"stickerInk":[extended]}]}})
         assert response.status_code==200,response.text
+        # Same large board, ordinary object edits, no ink gesture. Test the
+        # canonical guard against the real old item, not an ID placeholder.
+        saved_sheet={**sheet,"stickerInk":[extended]}
+        moved={**saved_sheet,"x":55}
+        own={"id":"pupil-text","kind":"text","text":"First","createdBy":str(STUDENT)}
+        async def ordinary(version,changes):
+            return await client.patch(fast,headers=pupil,json={"expected_version":version,"delta":{"items":changes}})
+        assert (await ordinary(31,{"upsert":[moved,own]})).json()=={"version":32}
+        assert (await ordinary(32,{"upsert":[{**own,"text":"Edited"}]})).json()=={"version":33}
+        for changes in (
+            {"upsert":[{**moved,"text":"Forged lesson"}]},
+            {"upsert":[{**locked_sheet,"x":99}]},
+            {"upsert":[{**own,"createdBy":str(TEACHER)}]},
+            {"upsert":[{"id":"fake-quiz","kind":"quiz","createdBy":str(STUDENT)}]},
+            {"remove":["lesson-sheet"]},
+        ):
+            denied=await ordinary(33,changes)
+            assert denied.status_code==403,denied.text
+        assert (await ordinary(33,{"remove":["pupil-text"]})).json()=={"version":34}
     finally:
         async with app.state.pool.acquire() as conn:
             await conn.execute(definition)
     final=(await client.get(url,headers=owner)).json()
-    assert final["version"]==31
+    assert final["version"]==34
     items={item["id"]:item for item in final["document"]["items"]}
     assert len(items)==1625 and "old-0" not in items
     assert all(items[item["id"]]==item for item in baseline[1:])
     assert all("teacher-"+str(i) in items and "student-"+str(i) in items for i in range(12))
     assert len(items["student-11"]["points"])==41
-    assert items["lesson-sheet"]=={**sheet,"stickerInk":[extended]}
+    assert items["lesson-sheet"]=={**sheet,"x":55,"stickerInk":[extended]}
     assert items["locked-sheet"]==locked_sheet
-    restored=await client.get(root+"/history/31",headers=owner)
+    restored=await client.get(root+"/history/34",headers=owner)
     assert restored.status_code==200 and restored.json()==final["document"]
 
 

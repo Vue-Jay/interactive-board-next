@@ -125,7 +125,7 @@ import { connectBoardViewControl, type BoardViewControlChannel } from "./boardVi
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
 import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision } from "./boardSync";
+import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -3243,7 +3243,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     boardMounted.current = true;
     return () => {
       boardMounted.current = false;
-      if (remoteRetryTimer.current) clearTimeout(remoteRetryTimer.current);
+      if (remoteRetryTimer.current!==null) {clearTimeout(remoteRetryTimer.current);remoteRetryTimer.current=null;}
       if (displayFrame.current != null) cancelAnimationFrame(displayFrame.current);
       if (gesturePaintFrame.current != null) cancelAnimationFrame(gesturePaintFrame.current);
       if (inkPaintFrame.current != null) cancelAnimationFrame(inkPaintFrame.current);
@@ -3352,6 +3352,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
 
   const pushRemoteSnapshot = useCallback(async (data: DocumentData, knownFingerprint?: string) => {
     if (layoutEditing || !documentSyncEnabled || !canEdit || !boardMounted.current || pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current) return;
+    // Every save entry point (pointer, autosave, rebase, visibility) shares
+    // the same retry gate. Local snapshots and live motion keep advancing.
+    // The timer retries snapshot.current, not a stale captured document.
+    if(remoteRetryTimer.current!==null)return;
     // An inverse edit can equal the OLD acknowledged version while a
     // stroke checkpoint is in flight. Queue it before the equality check.
     if (remoteSaveInFlight.current) {
@@ -3546,7 +3550,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // Retain local work, but avoid repeatedly hammering the same rejected
       // snapshot while waiting for a real document/permission change.
       const denied=error instanceof SelfhostHttpError&&[403,413,422].includes(error.status);
-      const delay = denied?30000:Math.min(8000, 1000 * 2 ** Math.min(remoteSaveFailures.current - 1, 3));
+      const delay = remoteSaveRetryDelay(remoteSaveFailures.current,denied);
       setSaveStatus(error instanceof SelfhostHttpError&&[403,413,422].includes(error.status)
         ? "Не отправлено на сервер · "+message.slice(0,140)
         : remoteSaveFailures.current < 3

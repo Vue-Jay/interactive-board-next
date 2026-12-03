@@ -98,3 +98,9 @@ export function isOwnRemoteRevision(row: RemoteBoardDocument, userId: string,
   return !!attempt && row.updated_by === userId && row.version === attempt.version &&
     documentFingerprint(row.document as DocumentData) === attempt.fingerprint;
 }
+
+// Shared backoff for ordinary and ink saves. A new pointer sample is not
+// permission to retry a failing server before the scheduled deadline.
+export function remoteSaveRetryDelay(failures:number,denied:boolean):number{
+  return denied?30000:Math.min(8000,1000*2**Math.max(0,Math.min(failures-1,3)));
+}

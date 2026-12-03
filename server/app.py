@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from realtime_events import EventRateLimit, InvalidLiveEvent, MAX_EVENT_BYTES, validate_live_event
 from document_delta import (
     DeltaHistory, MAX_DELTA_BYTES, apply_delta, item_map, encode as encode_delta,
-    encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys,
+    encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys, student_object_delta_keys,
 )
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
@@ -1046,6 +1046,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             restricted = participant == "student" and not user["is_admin"]
             metadata_allowed = can_edit_board_metadata(user, participant)
             student_ink_keys = student_ink_delta_keys(delta) if restricted and ink_gesture else None
+            student_object_keys = student_object_delta_keys(delta) if restricted and not ink_gesture else None
+            student_keys = student_ink_keys or student_object_keys
             mark("access_ms")
             if approval_request_id is not None:
                 if not approvals.can_decide(role, participant):
@@ -1064,7 +1066,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                               version,item_bytes,document_metadata IS NOT NULL AS normalized
                          FROM board_documents d WHERE board_id=$1""", board_id,
                     expected_version if expected_version <= 2**63-1 else -1,
-                    version_only and not board["is_pilot"] and (not restricted or student_ink_keys is not None),
+                    version_only and not board["is_pilot"] and (not restricted or student_keys is not None),
                 )
             else:
                 previous = await conn.fetchrow("SELECT version FROM board_documents WHERE board_id=$1", board_id)
@@ -1076,6 +1078,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             await ensure_baseline(conn, board_id, current_version)
             fast = False
             student_ink_fast = False
+            student_object_fast = False
             base = None
             if delta is not None:
                 if previous is None:
@@ -1115,7 +1118,20 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                             )
                             if student_ink_fast:
                                 base["items"] = [actual.get(item["id"], item) for item in base["items"]]
-                        if not student_ink_fast:
+                        if student_object_keys and base.get("ink", []) == []:
+                            existing = student_object_keys.intersection(previous["item_order"])
+                            rows = await conn.fetch(
+                                "SELECT item_id,item FROM board_document_items WHERE board_id=$1 AND item_id=ANY($2::text[])",
+                                board_id, list(existing),
+                            ) if existing else []
+                            actual = {row["item_id"]: decode_document(row["item"]) for row in rows}
+                            student_object_fast = actual.keys() == existing and all(
+                                isinstance(value, dict) and value.get("id") == key
+                                for key, value in actual.items()
+                            )
+                            if student_object_fast:
+                                base["items"] = [actual.get(item["id"], item) for item in base["items"]]
+                        if not (student_ink_fast or student_object_fast):
                             base = decode_document(await conn.fetchval(
                                 "SELECT lektrus_board_document(d) FROM board_documents d WHERE board_id=$1", board_id))
                             fast = False
@@ -1148,7 +1164,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     "SELECT lektrus_board_document(d) FROM board_documents d WHERE board_id=$1", board_id))
             mark("prepare_ms")
             if diagnostics is not None:
-                diagnostics["save_path"] = "student_ink" if student_ink_fast else "normalized" if fast else "delta_full" if delta is not None else "full"
+                diagnostics["save_path"] = "student_ink" if student_ink_fast else "student_object" if student_object_fast else "normalized" if fast else "delta_full" if delta is not None else "full"
             # Every full save, patch and durable WebSocket commit uses this
             # check. A legacy editor without explicit co-teacher role is not
             # allowed to change shared metadata, even with a teacher account.
@@ -1174,11 +1190,13 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     if "ink" in document:
                         student_base["ink"] = []
                 student_candidate = document
-                if student_ink_fast:
+                if student_ink_fast or student_object_fast:
                     # apply_delta checked the complete ID index and order.
                     # Never pass untouched placeholder objects to the guard.
-                    student_base = {**base, "items": [item for item in base["items"] if item["id"] in student_ink_keys]}
-                    student_candidate = {**document, "items": [item for item in document["items"] if item["id"] in student_ink_keys]}
+                    # Each omitted item is unchanged in both snapshots; the
+                    # existing SQL guard checks all affected real objects.
+                    student_base = {**base, "items": [item for item in base["items"] if item["id"] in student_keys]}
+                    student_candidate = {**document, "items": [item for item in document["items"] if item["id"] in student_keys]}
                 denial = await conn.fetchval(
                     "SELECT lektrus_private.student_document_delta_denial($1::jsonb,$2::jsonb,$3)",
                     encode_delta(student_base), encode_delta(student_candidate), user["id"]
