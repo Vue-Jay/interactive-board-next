@@ -315,7 +315,10 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
         return {"id":key,"kind":"pen","createdBy":str(actor),"x":0,"y":0,"width":20,"height":10,
                 "points":[{"x":i/10,"y":i%3} for i in range(40)],"color":"#000000","weight":2}
     baseline=[stroke("old-"+str(i),TEACHER) for i in range(1600)]
-    initial={"version":1,"title":"Lesson load","ink":[],"items":baseline}
+    sheet={"id":"lesson-sheet","kind":"sticky","createdBy":str(TEACHER),"x":0,"y":0,
+           "width":200,"height":200,"text":"Teacher sheet","stickerInk":[]}
+    locked_sheet={**sheet,"id":"locked-sheet","locked":True}
+    initial={"version":1,"title":"Lesson load","ink":[],"items":[*baseline,sheet,locked_sheet]}
     assert (await client.put(url,headers=owner,json={"expected_version":0,"document":initial})).status_code==200
     assert (await client.patch(fast,headers=owner,json={"expected_version":1,"delta":{"set":{"preview":""}}})).status_code==200
     async with app.state.pool.acquire() as conn:
@@ -357,17 +360,37 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
         assert response.status_code==200,response.text
         response=await patch(pupil,version+1,"erase:regression",{"items":{"remove":["old-0"]}})
         assert response.status_code==200,response.text
+        # The same large board must not be reconstructed for a student's
+        # first mark, compact checkpoint, or erasure inside a teacher sheet.
+        mark={"id":"sheet-mark","kind":"pen","color":"#000000","weight":0.01,
+              "points":[{"x":0.1,"y":0.1},{"x":0.2,"y":0.2}]}
+        other={**mark,"id":"sheet-other"}
+        response=await patch(pupil,28,"sheet-mark",{"items":{"upsert":[{**sheet,"stickerInk":[mark,other]}]}})
+        assert response.status_code==200,response.text
+        sheet_edit={"id":"lesson-sheet","stroke_id":"sheet-mark","count":2,"keep":2,
+                    "points":[{"x":0.3,"y":0.3}]}
+        response=await patch(pupil,29,"sheet-mark",{"items":{"point_edits":[sheet_edit]}})
+        assert response.status_code==200,response.text
+        response=await patch(pupil,30,"sheet-mark",{"items":{"upsert":[{**locked_sheet,"stickerInk":[mark]}]}})
+        assert response.status_code==403,response.text
+        response=await patch(pupil,30,"sheet-mark",{"items":{"upsert":[{**sheet,"text":"Unauthorized","stickerInk":[mark]}]}})
+        assert response.status_code==403,response.text
+        extended={**mark,"points":[*mark["points"],{"x":0.3,"y":0.3}]}
+        response=await patch(pupil,30,"erase:sheet",{"items":{"upsert":[{**sheet,"stickerInk":[extended]}]}})
+        assert response.status_code==200,response.text
     finally:
         async with app.state.pool.acquire() as conn:
             await conn.execute(definition)
     final=(await client.get(url,headers=owner)).json()
-    assert final["version"]==28
+    assert final["version"]==31
     items={item["id"]:item for item in final["document"]["items"]}
-    assert len(items)==1623 and "old-0" not in items
+    assert len(items)==1625 and "old-0" not in items
     assert all(items[item["id"]]==item for item in baseline[1:])
     assert all("teacher-"+str(i) in items and "student-"+str(i) in items for i in range(12))
     assert len(items["student-11"]["points"])==41
-    restored=await client.get(root+"/history/28",headers=owner)
+    assert items["lesson-sheet"]=={**sheet,"stickerInk":[extended]}
+    assert items["locked-sheet"]==locked_sheet
+    restored=await client.get(root+"/history/31",headers=owner)
     assert restored.status_code==200 and restored.json()==final["document"]
 
 

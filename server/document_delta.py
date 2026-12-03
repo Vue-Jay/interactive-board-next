@@ -54,7 +54,12 @@ def student_ink_delta_keys(delta):
         if set(changes) != {"point_edits"} or not isinstance(edits, list) or len(edits) != 1:
             return None
         edit = edits[0]
-        if not isinstance(edit, dict) or "stroke_id" in edit:
+        if not isinstance(edit, dict):
+            return None
+        if "stroke_id" in edit and (
+            not isinstance(edit["stroke_id"], str) or not edit["stroke_id"] or
+            len(edit["stroke_id"]) > 1024 or "geometry" in edit
+        ):
             return None
         keys = [edit.get("id")]
     else:
@@ -64,7 +69,9 @@ def student_ink_delta_keys(delta):
             upserts = item_map(changes.get("upsert", []))
         except ValueError:
             return None
-        if any(item.get("kind") not in ("pen", "marker") for item in upserts.values()):
+        if any(item.get("kind") not in ("pen", "marker") and
+               not (item.get("kind") == "sticky" and isinstance(item.get("stickerInk"), list))
+               for item in upserts.values()):
             return None
         removes = changes.get("remove", [])
         if not isinstance(removes, list):

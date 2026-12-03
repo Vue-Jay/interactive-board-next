@@ -11,10 +11,14 @@ class DocumentDeltaTests(unittest.TestCase):
         ink = {"id": "a", "kind": "pen"}
         self.assertEqual(student_ink_delta_keys({"items": {"upsert": [ink], "remove": ["b"]}}), {"a", "b"})
         self.assertEqual(student_ink_delta_keys({"items": {"point_edits": [{"id": "a"}]}}), {"a"})
+        self.assertEqual(student_ink_delta_keys({"items": {"point_edits": [{"id": "sheet", "stroke_id": "a"}]}}), {"sheet"})
+        self.assertEqual(student_ink_delta_keys({"items": {"upsert": [{"id": "sheet", "kind": "sticky", "stickerInk": []}]}}), {"sheet"})
         for delta in (
             {"set": {"title": "Changed"}, "items": {"upsert": [ink]}},
             {"items": {"upsert": [{"id": "a", "kind": "quiz"}]}},
-            {"items": {"point_edits": [{"id": "a", "stroke_id": "b"}]}},
+            {"items": {"point_edits": [{"id": "a", "stroke_id": ""}]}},
+            {"items": {"point_edits": [{"id": "a", "stroke_id": "b", "geometry": {}}]}},
+            {"items": {"upsert": [{"id": "sheet", "kind": "sticky", "stickerInk": {}}]}},
             {"items": {"remove": [{}]}},
             {"items": {"upsert": [ink, ink]}},
             {"items": {"order": ["a"]}},

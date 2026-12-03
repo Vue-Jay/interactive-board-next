@@ -1084,9 +1084,24 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                                 board_id, list(existing),
                             ) if existing else []
                             actual = {row["item_id"]: decode_document(row["item"]) for row in rows}
-                            student_ink_fast = actual.keys() == existing and all(
-                                isinstance(value, dict) and value.get("id") == key and value.get("kind") in ("pen", "marker")
-                                for key, value in actual.items()
+                            # Attached ink changes target an existing sticker,
+                            # not a new object or an implicit sticker deletion.
+                            # Read its full old value and let the same SQL guard
+                            # compare all protected fields, including lock state.
+                            changes = delta["items"]
+                            if "point_edits" in changes:
+                                edit = changes["point_edits"][0]
+                                sticker_keys = {edit["id"]} if "stroke_id" in edit else set()
+                            else:
+                                sticker_keys = {item["id"] for item in changes.get("upsert", [])
+                                                if item.get("kind") == "sticky"}
+                            student_ink_fast = (
+                                sticker_keys <= existing and actual.keys() == existing and all(
+                                    isinstance(value, dict) and value.get("id") == key and
+                                    (value.get("kind") == "sticky" if key in sticker_keys
+                                     else value.get("kind") in ("pen", "marker"))
+                                    for key, value in actual.items()
+                                )
                             )
                             if student_ink_fast:
                                 base["items"] = [actual.get(item["id"], item) for item in base["items"]]
