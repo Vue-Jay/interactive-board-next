@@ -116,6 +116,9 @@ for(let n=0;n<count;n++){
 }
 assert.equal(oldHashes,count);assert.equal(newHashes,0);
 assert.equal(syncAPI.remoteUpdateDecision(50,51,true,false),"defer");
+assert.equal(syncAPI.isForeignSuccessor(50,51,"peer","me"),true);
+for(const [current,next,author] of [[50,52,"peer"],[50,50,"peer"],[50,51,"me"],[50,51,null],[null,1,"peer"],[50,51.5,"peer"]])
+ assert.equal(syncAPI.isForeignSuccessor(current,next,author,"me"),false,"Only an exact authenticated foreign successor can supersede an outstanding CAS");
 assert.equal(syncAPI.remoteUpdateDecision(50,51,false,true),"conflict");
 assert.equal(syncAPI.remoteUpdateDecision(50,51,false,false),"apply");
 
