@@ -1437,3 +1437,53 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
  assert.equal(sample.version,120);
  assert.equal(sample.max_ms,700);
 }
+
+// A room which briefly announces ready then closes must not reset its
+// backoff. Duplicate activity/online/focus events cannot interrupt a
+// scheduled reconnect or an in-progress handshake.
+{
+ const timers=new Map();let seq=0;
+ const hooks={
+   setTimeout(fn,delay,...args){
+     if(delay>=240&&delay<=8000){const id={fake:++seq};timers.set(id,{fn:()=>fn(...args),delay});return id;}
+     return setTimeout(fn,delay,...args);
+   },
+   clearTimeout(id){if(timers.has(id))timers.delete(id);else clearTimeout(id);}
+ };
+ const env=await loadSelfhost(true,"web",hooks);
+ await env.api.selfhostLogin("teacher@example.test","test-password");
+ const board="storm-board";
+ const states=[];
+ const stop=env.api.selfhostSubscribeBoard(board,()=>{},s=>states.push(s),()=>{}, {visible:true,idle:true});
+ const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+ try{
+   await settle();
+   for(let round=0;round<4;round++){
+     const ws=env.sockets.at(-1);ws.open();
+     ws.emit({type:"ready",version:round+1,idle_lease:true});
+     ws.emit({type:"presence_state",users:[]});
+     assert.equal(states.at(-1),"online");
+     ws.reject(round===1?4410:1006);
+     assert.equal(states.at(-1),"reconnecting");
+     const base=300*2**round;
+     const retry=[...timers].find(([,v])=>v.delay>=Math.round(base*.8)&&v.delay<=base);
+     assert.ok(retry,"Rapid closure must increase retry delay: "+round);
+     const count=env.sockets.length;
+     for(let i=0;i<30;i++){
+       stop.noteActivity();
+       env.win.dispatchEvent(new Event("online"));
+       env.win.dispatchEvent(new Event("focus"));
+       env.win.dispatchEvent(new Event("pageshow"));
+     }
+     await settle();
+     assert.equal(env.sockets.length,count,"Activity and focus cannot bypass backoff");
+     assert.ok(timers.has(retry[0]));
+     timers.delete(retry[0]);retry[1].fn();await settle();
+     assert.equal(env.sockets.length,count+1);
+     for(let i=0;i<10;i++)env.win.dispatchEvent(new Event("online"));
+     await settle();
+     assert.equal(env.sockets.length,count+1,"Duplicate online events cannot replace an authenticating socket");
+   }
+ }finally{stop();await Promise.resolve();}
+ console.log("Reconnect storm regression: bounded jitter, rapid ready/close, premature idle close and duplicate lifecycle events passed.");
+}
