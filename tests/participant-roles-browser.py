@@ -810,6 +810,77 @@ def check_shared_eraser_sync(browser):
                         except Exception: pass
                     writer.unroute(pattern,delay_write)
 
+            # Regression for the actual classroom report: a filled sheet
+            # (>256 marks, the legacy packet limit) must show new handwriting
+            # before database ACK, in both directions. Check actual SVG paths
+            # as well as both clients' locally persisted model and the API.
+            row=read()
+            marks=[{"id":f"qa-sheet-old-{i}","kind":"pen","color":"#123456","weight":.002,
+                    "points":[{"x":.02+(i%50)*.018,"y":.78+(i//50)*.025}]} for i in range(300)]
+            sheet={"id":"qa-filled-sheet","kind":"sticky","x":400,"y":180,"width":420,"height":330,
+                   "text":"","color":"#fff2aa","stickerInk":marks}
+            client.put(url,json={"expected_version":row["version"],"document":{**row["document"],"items":[sheet],"ink":[]}}).raise_for_status()
+            sheet_selector='.board-object[data-object="qa-filled-sheet"]'
+            def sheet_marks(row):
+                return next(i.get("stickerInk",[]) for i in row["document"]["items"] if i["id"]==sheet["id"])
+            def sheet_ids(row):return {i["id"] for i in sheet_marks(row)}
+            def sheet_converged(page,expected):
+                page.wait_for_function("""({ident,id,ids})=>{
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                    if(!raw)return false;
+                    const sheet=JSON.parse(raw).items.find(i=>i.id===id);
+                    return sheet&&sheet.stickerInk.length===ids.length&&ids.every(id=>sheet.stickerInk.some(s=>s.id===id));
+                }""",arg={"ident":ident,"id":sheet["id"],"ids":sorted(expected)},timeout=30000)
+                expect(page.locator(sheet_selector+" [data-sticker-ink]")).to_have_count(len(expected),timeout=10000)
+            known={i["id"] for i in marks}
+            for page in (teacher,pupil):sheet_converged(page,known)
+            created=[]
+            for side,(writer,receiver,kind) in enumerate(((teacher,pupil,"pen"),(pupil,teacher,"marker"))):
+                writer.locator(f'[data-interface-control="{kind}"]:visible').first.click()
+                box=writer.locator(sheet_selector).bounding_box()
+                assert box and box["width"]>100 and box["height"]>100
+                x=box["x"]+box["width"]*.22
+                y=box["y"]+box["height"]*(.26+.23*side)
+                control=controls[writer];control["hold_all"]=True;control["motion"].clear()
+                writer.route(pattern,hold_durable_http)
+                writer.mouse.move(x,y);writer.mouse.down()
+                try:
+                    writer.mouse.move(x+box["width"]*.36,y,steps=6)
+                    expect(receiver.locator(sheet_selector+" [data-sticker-ink]")).to_have_count(len(known)+1,timeout=5000)
+                    fresh=receiver.locator(sheet_selector+" [data-sticker-ink]").evaluate_all(
+                        "(nodes,known)=>nodes.map(n=>n.getAttribute('data-sticker-ink')).filter(id=>!known.includes(id))",sorted(known))
+                    assert len(fresh)==1
+                    path=receiver.locator(f'{sheet_selector} [data-sticker-ink="{fresh[0]}"] polyline')
+                    expect(path).to_be_attached(timeout=5000)
+                    assert len((path.get_attribute("points") or "").split())>=2
+                    assert sheet_ids(read())==known,"Sheet preview was not tested before durable ACK"
+                    assert any(c.get("value",{}).get("stroke_id")==fresh[0] for frame in control["motion"] for c in frame["changes"] if isinstance(c.get("value"),dict))
+                finally:
+                    writer.mouse.up();release_writes(writer,control)
+                known.add(fresh[0]);created.append(fresh[0])
+                wait_row(writer,lambda r:sheet_ids(r)==known,"Attached handwriting did not persist")
+                for page in (teacher,pupil):sheet_converged(page,known)
+                assert not inks(read()),"Writing inside a sheet unexpectedly created ordinary board ink"
+            # Student erases the teacher's newly attached mark while the
+            # original 300 marks and the pupil's own mark must remain.
+            pupil.locator('[data-interface-control="eraser"]:visible').first.click()
+            pupil.locator('[data-eraser-mode="stroke"]:visible').first.click()
+            box=pupil.locator(sheet_selector).bounding_box()
+            control=controls[pupil];control["hold_all"]=True
+            pupil.route(pattern,hold_durable_http)
+            pupil.mouse.move(box["x"]+box["width"]*.40,box["y"]+box["height"]*.26)
+            pupil.mouse.down()
+            try:
+                expect(teacher.locator(f'{sheet_selector} [data-sticker-ink="{created[0]}"]')).to_have_count(0,timeout=5000)
+                assert sheet_ids(read())==known,"Attached erase was not tested before durable ACK"
+                expect(teacher.locator(sheet_selector+" [data-sticker-ink]")).to_have_count(len(known)-1,timeout=5000)
+            finally:
+                pupil.mouse.up();release_writes(pupil,control)
+            known.remove(created[0])
+            wait_row(pupil,lambda r:sheet_ids(r)==known,"Attached erasure did not persist")
+            for page in (teacher,pupil):sheet_converged(page,known)
+            print("Filled sheet: bidirectional pre-ACK handwriting, peer erasure, original marks and durable convergence passed.")
+
             # Sustained real two-UI collaboration under controlled incoming
             # packet impairment. Sample from before pointer dispatch through
             # the receiver's actual canvas raster, not transport completion.

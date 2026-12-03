@@ -915,7 +915,9 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
 
 export async function selfhostSaveDocument(boardId:string,expectedVersion:number,document:JsonObject,inkGesture?:string,inkCursor?:InkCommitCursor,studentBase?:JsonObject){
   const userId=loadSession()?.user.id,started=journalClock();
-  if(inkGesture&&(selfhostBoardSockets.get(boardId)?.latestForeignRevision()??-1)>expectedVersion)
+  // Any known foreign revision invalidates this CAS, not just ink. An
+  // ordinary text/shape/worksheet edit must also rebase before transmitting.
+  if((selfhostBoardSockets.get(boardId)?.latestForeignRevision()??-1)>expectedVersion)
     throw new SelfhostHttpError(409,"Версия доски изменилась.");
   let base=documentBase?.boardId===boardId&&documentBase.userId===userId&&documentBase.version===expectedVersion?documentBase:null;
   if(studentBase&&expectedVersion>0&&!base){

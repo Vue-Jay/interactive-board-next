@@ -1105,6 +1105,10 @@ const peerFailed=assert.rejects(peerStream.done,error=>error.status===409);
 streamSocket.emit({type:"ink_commit_ack",request_id:peerRequest.request_id,status:409,detail:"peer version"});
 await peerFailed;
 await assert.rejects(streamApi.selfhostSaveDocument(streamBoard.id,streamVersion+3,peerDocument(2),"pipeline-pen"),error=>error.status===409);
+const requestsBeforeStaleObject=streamEnv.records.length,socketFramesBeforeStaleObject=streamSocket.sent.length;
+await assert.rejects(streamApi.selfhostSaveDocument(streamBoard.id,streamVersion+3,{...peerDocument(2),title:"Ordinary stale edit"}),error=>error.status===409);
+assert.equal(streamEnv.records.length,requestsBeforeStaleObject,"Ordinary stale edit must not cause another HTTP CAS");
+assert.equal(streamSocket.sent.length,socketFramesBeforeStaleObject,"Ordinary stale edit must not cause another socket CAS");
 assert.equal(streamApi.selfhostStartInkPipeline(streamBoard.id,streamVersion+3,peerDocument(2),"pipeline-pen",undefined,()=>{}),null,
   "Known newer peer revision must be rebased before writing");
 finishStreamJournal();await streamApi.selfhostExportBoardSync(streamBoard.id);
