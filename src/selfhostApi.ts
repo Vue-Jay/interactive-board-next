@@ -1167,7 +1167,7 @@ function connectSelfhostBoard(
   let ready=false;
   let rotationDue=false;
   let traceEnabled=false;
-  let socketDiagnostics=false;
+  let socketDiagnostics=false,bufferDiagnostics=false;
   let traceClock:JournalClockEstimate|null=null;
   let compactInk=false;
   let durableInkCommits=false,durableObjectCommits=false,inkCommitChain=false,inkMotion=false,stickerStrokeMotion=false,stickerEraseMotion=false,commitSequence=0;
@@ -1180,10 +1180,18 @@ function connectSelfhostBoard(
   const pendingFinals=new Map<string,{packet:SelfhostLiveInkPacket;lastSent:number;attempts:number}>();
   const queuedInk:SelfhostLiveInkPacket[]=[];
   let lastObjectSent=0;
-  let pendingObject:SelfhostObjectPreview|null=null;
+  let pendingObject:{preview:SelfhostObjectPreview;actionAt:number}|null=null;
   let objectTimer:ReturnType<typeof setTimeout>|undefined;
+  const MAX_PREVIEW_BUFFER=64*1024,MAX_PREVIEW_AGE_MS=1000;
+  let lastBackpressureLog=-Infinity;
+  const previewBlocked=()=>{
+    if((socket?.bufferedAmount??0)<=MAX_PREVIEW_BUFFER)return false;
+    const now=journalClock();
+    if(now-lastBackpressureLog>=5000){lastBackpressureLog=now;logSocket("send_backpressure");}
+    return true;
+  };
   const logSocket=(reason:SocketDiagnosticReason,closeCode?:number)=>{
-    if(!socketDiagnostics)return;
+    if(!socketDiagnostics||reason==="send_backpressure"&&!bufferDiagnostics)return;
     selfhostLogBoardSync(boardId,{event:"socket_diagnostic",socket_reason:reason,
       ...(Number.isInteger(closeCode)&&closeCode!>=1000&&closeCode!<=4999?{close_code:closeCode}:{}),
       buffered_bytes:Math.min(2147483647,Math.max(0,socket?.bufferedAmount??0)),count:pendingCommits.size,
@@ -1252,6 +1260,10 @@ function connectSelfhostBoard(
     clearTimeout(cursorTimer);cursorTimer=undefined;
     if(!pendingCursor)return;
     const current=pendingCursor;
+    // Cursor positions are replaceable; never append stale hover packets
+    // ahead of a permanent ink checkpoint when the transport is congested.
+    if(!ready||journalClock()-current.actionAt>MAX_PREVIEW_AGE_MS){pendingCursor=null;return;}
+    if(previewBlocked()){cursorTimer=setTimeout(flushCursor,100);return;}
     if(sendRaw({type:"cursor",client_id:current.clientId,x:current.x,y:current.y},current.actionAt)){
       lastCursorSent=Date.now();pendingCursor=null;
     }
@@ -1287,7 +1299,9 @@ function connectSelfhostBoard(
     clearTimeout(objectTimer);objectTimer=undefined;
     const next=pendingObject;
     if(!next)return;
-    if(sendRaw(next as unknown as Record<string,unknown>)){
+    if(!ready||journalClock()-next.actionAt>MAX_PREVIEW_AGE_MS){pendingObject=null;return;}
+    if(previewBlocked()){objectTimer=setTimeout(flushObjectPreview,100);return;}
+    if(sendRaw(next.preview as unknown as Record<string,unknown>,next.actionAt)){
       lastObjectSent=Date.now();pendingObject=null;
     }
   };
@@ -1296,7 +1310,10 @@ function connectSelfhostBoard(
     if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&(!canSendInkMotion()||(socket?.bufferedAmount??0)>128*1024))return false;
     let serialized="";
     try{serialized=JSON.stringify(event)}catch{return false}
-    if(serialized.length>120_000)return false;
+    // The server caps UTF-8 bytes, not JS UTF-16 code units. A large
+    // Cyrillic editor event must not close the socket with code 1009.
+    // Below 40k code units even worst-case UTF-8 is within 120k.
+    if(serialized.length>120_000||serialized.length>40_000&&new TextEncoder().encode(serialized).byteLength>120_000)return false;
     if(!ready||!socket||socket.readyState!==WebSocket.OPEN)return false;
     return sendRaw(event,actionAt,serialized);
   };
@@ -1311,7 +1328,7 @@ function connectSelfhostBoard(
        next.x<0||next.y<0||next.x>1000||next.y>1000)return false;
     // Only the latest cursor-like drag preview matters; older samples can be
     // dropped. Do not send dozens of full board JSON objects per second.
-    pendingObject=next;
+    pendingObject={preview:next,actionAt:journalClock()};
     if(!objectTimer){
       const delay=Math.max(0,50-(Date.now()-lastObjectSent));
       objectTimer=setTimeout(flushObjectPreview,delay);
@@ -1321,13 +1338,14 @@ function connectSelfhostBoard(
   const clearTimers=()=>{
     clearTimeout(retry);clearInterval(heartbeat);clearTimeout(expiry);clearTimeout(responseDeadline);
     retry=heartbeat=expiry=responseDeadline=undefined;
-    clearTimeout(cursorTimer);cursorTimer=undefined;
+    clearTimeout(cursorTimer);cursorTimer=undefined;pendingCursor=null;
     clearTimeout(objectTimer);objectTimer=undefined;pendingObject=null;
+    lastBackpressureLog=-Infinity;
     clearInterval(retryFinals);retryFinals=undefined;
     clearTimeout(activityTimer);activityTimer=undefined;
   };
   const closeSocket=()=>{
-    ready=false;rotationDue=false;traceEnabled=false;socketDiagnostics=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
+    ready=false;rotationDue=false;traceEnabled=false;socketDiagnostics=false;bufferDiagnostics=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
     compactInk=false;durableInkCommits=false;durableObjectCommits=false;inkCommitChain=false;inkMotion=false;stickerStrokeMotion=false;stickerEraseMotion=false;lastInkRequestId=undefined;
     for(const entry of pendingCommits.values()){
       clearTimeout(entry.timer);entry.reject(new SelfhostHttpError(409,"Соединение прервано. Сверяем версию доски."));
@@ -1402,7 +1420,7 @@ function connectSelfhostBoard(
         if(!active())return;
         try{
           ws.send(JSON.stringify({
-            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,ink_motion:true,sticker_stroke_motion:true,sticker_erase_motion:true,sync_trace:true,socket_diagnostics:true,
+            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,ink_motion:true,sticker_stroke_motion:true,sticker_erase_motion:true,sync_trace:true,socket_diagnostics:true,buffer_diagnostics:true,
             ...(presence?{presence:true,visible:presence.visible}:{}),
             ...(presence?.idle&&activity?{idle_age_ms:Math.floor(boardIdleAge(activity())),background_idle:true,background:activity()!==null}:{}),
           }));
@@ -1467,6 +1485,7 @@ function connectSelfhostBoard(
           if(message?.type==="ready"&&!ready){
             traceEnabled=message.sync_trace===true;
             socketDiagnostics=message.socket_diagnostics===true;
+            bufferDiagnostics=message.buffer_diagnostics===true;
             compactInk=message.compact_ink===true;
             durableInkCommits=message.durable_ink_commits===true;
             durableObjectCommits=message.durable_object_commits===true;
@@ -1784,7 +1803,7 @@ export function selfhostSubscribeBoard(
 
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
-type SocketDiagnosticReason="token_rotation"|"server_close"|"heartbeat_timeout"|"commit_ack_timeout"|"send_failed"|"pong_delayed";
+type SocketDiagnosticReason="token_rotation"|"server_close"|"heartbeat_timeout"|"commit_ack_timeout"|"send_failed"|"pong_delayed"|"send_backpressure";
 type SyncJournalEvent={event:string;socket_reason?:SocketDiagnosticReason;close_code?:number;buffered_bytes?:number;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
 type JournalWindow={started:number;count:number;max:number;last:number;firstVersion:number;version:number};
 type JournalWaitReason="save_in_flight"|"gesture";

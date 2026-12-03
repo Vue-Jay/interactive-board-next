@@ -91,7 +91,7 @@ class SyncJournalEvent(BaseModel):
     pending: bool | None = None
     deferred_version: int | None = Field(None, ge=0, le=2**63-1)
     reason: Literal["save_in_flight","gesture"] | None = None
-    socket_reason: Literal["token_rotation","server_close","heartbeat_timeout","commit_ack_timeout","send_failed","pong_delayed"] | None = None
+    socket_reason: Literal["token_rotation","server_close","heartbeat_timeout","commit_ack_timeout","send_failed","pong_delayed","send_backpressure"] | None = None
     close_code: int | None = Field(None,ge=1000,le=4999)
     buffered_bytes: int | None = Field(None,ge=0,le=2147483647)
     role: Literal["owner","co_teacher","student","observer"] | None = None

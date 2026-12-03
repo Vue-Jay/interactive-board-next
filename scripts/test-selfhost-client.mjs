@@ -276,6 +276,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   class Socket {
     static OPEN=1;
     readyState=0;
+    bufferedAmount=0;
     sent=[];
     constructor(url){this.url=url;sockets.push(this)}
     send(value){this.sent.push(JSON.parse(value))}
@@ -607,6 +608,32 @@ assert.deepEqual(liveEvents.slice(3).map(x=>x.type),[
 assert.equal(unsubscribe.sendEvent({type:"work_state",selected_ids:["item_1"],editing_id:null}),true);
 assert.ok(sockets[0].sent.some(x=>x.type==="work_state"&&x.selected_ids[0]==="item_1"));
 assert.equal(unsubscribe.sendEvent({type:"x",payload:"a".repeat(120_001)}),false);
+assert.equal(unsubscribe.sendEvent({type:"x",payload:"я".repeat(65_000)}),false,"UTF-8 byte limit must reject oversized Unicode before socket send");
+// A congested socket must not accumulate old cursor and drag positions.
+// Only the latest coalesced state is sent after the buffer drains.
+{
+ const ws=sockets[0];
+ const oldCount=ws.sent.length;
+ ws.bufferedAmount=96*1024;
+ for(let i=0;i<100;i++){
+   unsubscribe.sendCursor("pilot_client",i,i+1);
+   unsubscribe.sendObjectPreview({type:"object_preview",client_id:"pilot_client",object_id:"rect_1",gesture_id:"gesture_2",seq:i,object_revision:1,x:i,y:i+1});
+ }
+ await new Promise(resolve=>setTimeout(resolve,80));
+ assert.equal(ws.sent.length,oldCount,"Congested transport must not receive replaceable preview frames");
+ ws.bufferedAmount=0;
+ await new Promise(resolve=>setTimeout(resolve,160));
+ const sent=ws.sent.slice(oldCount);
+ assert.deepEqual(sent.filter(x=>x.type==="cursor").map(x=>x.x),[99]);
+ assert.deepEqual(sent.filter(x=>x.type==="object_preview").map(x=>x.seq),[99]);
+ // During prolonged congestion, even the final hover is disposable.
+ ws.bufferedAmount=96*1024;
+ unsubscribe.sendCursor("pilot_client",123,124);
+ await new Promise(resolve=>setTimeout(resolve,1150));
+ ws.bufferedAmount=0;
+ await new Promise(resolve=>setTimeout(resolve,150));
+ assert.equal(ws.sent.filter(x=>x.type==="cursor"&&x.x===123).length,0,"Expired hover must not appear after transport recovers");
+}
 sockets[0].emit({type:"document_changed",version:4});
 sockets[0].emit({type:"document_changed",version:4});
 sockets[0].emit({type:"document_changed",version:2});
