@@ -24,7 +24,7 @@ import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from realtime_events import EventRateLimit, InvalidLiveEvent, MAX_EVENT_BYTES, validate_live_event
+from realtime_events import EventRateLimit, InvalidLiveEvent, LiveFrameReader, validate_live_event
 from document_delta import (
     DeltaHistory, MAX_DELTA_BYTES, apply_delta, item_map, encode as encode_delta,
     encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys, student_object_delta_keys,
@@ -1530,6 +1530,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
         return
     await websocket.accept()
     ink_worker = None
+    ingress_task = None
     try:
         initial = await asyncio.wait_for(websocket.receive_json(), timeout=5)
         if not isinstance(initial, dict) or initial.get("type") != "auth":
@@ -1758,6 +1759,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
 
         if ink_motion and durable_ink_commits:
             ink_worker=asyncio.create_task(write_ink_queue())
+        ingress = LiveFrameReader(limiter)
+        ingress_task = asyncio.create_task(ingress.read(websocket.receive_text))
         while True:
             remaining = float(claims["exp"]) - time.time()
             idle_remaining = activity_deadline - time.monotonic() if activity_deadline is not None else float("inf")
@@ -1768,15 +1771,15 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 await websocket.close(code=4401)
                 return
             try:
-                raw = await asyncio.wait_for(
-                    websocket.receive_text(), timeout=min(30, remaining, idle_remaining)
+                frame = await asyncio.wait_for(
+                    ingress.receive(), timeout=min(30, remaining, idle_remaining)
                 )
-                received_at_ms = round(time.time()*1000)
-                if len(raw.encode("utf-8")) > MAX_EVENT_BYTES:
+                received_at_ms = frame.received_at_ms
+                if frame.raw is None:
                     await websocket.close(code=1009)
                     return
                 try:
-                    message = json.loads(raw)
+                    message = json.loads(frame.raw)
                 except (ValueError, TypeError):
                     await websocket.send_json({"type": "event_error", "reason": "invalid_json"})
                     continue
@@ -1893,7 +1896,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 if scoped_sticker and not sticker_stroke_motion:
                     await websocket.send_json({"type":"event_error","reason":"sticker_stroke_motion_not_negotiated"})
                     continue
-                if not limiter.check(event["type"]):
+                allowed = frame.cursor_allowed
+                if allowed is None:
+                    allowed = limiter.check(event["type"])
+                if not allowed:
                     await websocket.send_json({
                         "type": "event_error", "reason": "rate_limited"
                     })
@@ -2045,6 +2051,9 @@ async def board_events(websocket: WebSocket, board_id: UUID):
         except Exception:
             pass
     finally:
+        if ingress_task is not None:
+            ingress_task.cancel()
+            await asyncio.gather(ingress_task, return_exceptions=True)
         if ink_worker is not None:
             ink_worker.cancel()
             await asyncio.gather(ink_worker,return_exceptions=True)

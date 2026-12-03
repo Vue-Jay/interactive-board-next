@@ -212,6 +212,66 @@ def test_stalled_live_authorization_closes_retryably_without_using_stale_permiss
         assert error.value.code == 4401
 
 
+def test_websocket_cursor_burst_does_not_queue_fifteen_permission_reads(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    board_id = UUID("00000000-0000-4000-8000-000000000091")
+    owner_id = UUID("00000000-0000-4000-8000-000000000092")
+    session_id = UUID("00000000-0000-4000-8000-000000000093")
+    row = {"role": "owner", "version": 1, "id": owner_id, "owner_id": owner_id, "session_id": session_id,
+           "unlimited": True, "is_pilot": False, "display_name": "Test", "participant_role": "owner"}
+    queries = 0
+    relayed = []
+    revoked = False
+
+    class Pool:
+        def acquire(self, *, timeout):
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        async def fetch(self, *_args):
+            nonlocal queries
+            queries += 1
+            await asyncio.sleep(.06)
+            return [] if revoked else [row]
+
+    async def capture(_board_id, event, _pool, _peers, *, authorized):
+        assert authorized["test-token"]["id"] == owner_id
+        relayed.append(event)
+
+    monkeypatch.setattr(app.state, "pool", Pool(), raising=False)
+    monkeypatch.setattr(api, "jwt_claims", lambda _token: {"exp": 4_000_000_000,
+                        "sub": str(owner_id), "sid": str(session_id)})
+    monkeypatch.setattr(api, "broadcast_checked", capture)
+    client = TestClient(app)
+    url = f"/api/v1/boards/{board_id}/events"
+    cursor_frame = {"type": "cursor", "client_id": "test", "x": 0, "y": 1}
+    with client.websocket_connect(url, headers={"Origin": "https://localhost"}) as ws:
+        ws.send_json({"type": "auth", "token": "test-token"})
+        assert ws.receive_json()["type"] == "ready"
+        for x in range(15):
+            ws.send_json({**cursor_frame, "x": x})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong", "version": 1}
+        assert relayed[-1]["x"] == 14  # the latest position precedes the FIFO ping
+        assert queries == len(relayed) + 2  # one fresh query per relay, plus auth and ping
+        assert queries <= 6  # previously 17; use work count, not timing, for CI
+
+        revoked = True
+        ws.send_json({**cursor_frame, "x": 15})
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 4401
+        assert relayed[-1]["x"] == 14  # no cursor can bypass the fresh permission read
+
+
 @pytest.mark.asyncio
 async def test_native_auth_and_material_cors_use_exact_origins():
     from app import allowed_origins
