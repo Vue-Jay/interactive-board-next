@@ -1453,6 +1453,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             return
         sticker_erase_motion = sticker_erase_motion and sticker_stroke_motion
         sync_trace = initial.get("sync_trace") is True
+        socket_diagnostics = initial.get("socket_diagnostics") is True
         idle_age = initial.get("idle_age_ms")
         idle_enabled = idle_age is not None
         if idle_enabled and (not presence_enabled or not valid_idle_age(idle_age)):
@@ -1524,7 +1525,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                                    **({"sticker_erase_motion": True} if sticker_erase_motion else {}),
                                    **({"idle_lease": True} if idle_enabled else {}),
                                    **({"background_idle": True} if background_idle else {}),
-                                   **({"sync_trace": True} if sync_trace else {})})
+                                   **({"sync_trace": True} if sync_trace else {}),
+                                   **({"socket_diagnostics": True} if socket_diagnostics else {})})
         if presence_enabled:
             await websocket.send_json({"type": "presence_state", "users": _unique_presence(board_id)})
             if presence_visible and not already_present:

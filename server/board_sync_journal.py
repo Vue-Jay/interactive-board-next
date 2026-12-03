@@ -69,7 +69,7 @@ class SyncJournalEvent(BaseModel):
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","socket_online","socket_offline","socket_reconnecting",
                    "session_start","session_end","visibility_changed","state_checkpoint",
-                   "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle"]
+                   "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle","socket_diagnostic"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
     status: int | None = Field(None, ge=0, le=599)
@@ -91,6 +91,9 @@ class SyncJournalEvent(BaseModel):
     pending: bool | None = None
     deferred_version: int | None = Field(None, ge=0, le=2**63-1)
     reason: Literal["save_in_flight","gesture"] | None = None
+    socket_reason: Literal["token_rotation","server_close","heartbeat_timeout","commit_ack_timeout","send_failed","pong_delayed"] | None = None
+    close_code: int | None = Field(None,ge=1000,le=4999)
+    buffered_bytes: int | None = Field(None,ge=0,le=2147483647)
     role: Literal["owner","co_teacher","student","observer"] | None = None
     visibility: Literal["visible","hidden"] | None = None
     ink: bool | None = None

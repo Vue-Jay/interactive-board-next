@@ -290,7 +290,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     navigator:{onLine:true,locks:withLocks?locks:undefined},
     document:{hidden:false,visibilityState:"visible",addEventListener(){},removeEventListener(){}},
     WebSocket:Socket,
-    localStorage:sessionStorage,sessionStorage,setTimeout:timerHooks.setTimeout,clearTimeout:timerHooks.clearTimeout,setInterval,clearInterval,Date,
+    localStorage:sessionStorage,sessionStorage,setTimeout:timerHooks.setTimeout,clearTimeout:timerHooks.clearTimeout,setInterval:timerHooks.setInterval??setInterval,clearInterval:timerHooks.clearInterval??clearInterval,Date,
     window:{location:{origin:"https://pilot.lektrus.example"},
       addEventListener(name,fn){listeners.set(name,fn)},
       removeEventListener(name){listeners.delete(name)}},
@@ -1175,6 +1175,46 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
  stop();await Promise.resolve();
  assert.equal(third.readyState,3);
  console.log("Reconnect regression: false offline, bearer refresh, room readiness and retry passed.");
+}
+
+// A late pong must not tear down a socket that is still delivering revisions.
+{
+ const timers=new Map();let seq=0;
+ const hooks={
+   setTimeout(fn,delay,...args){
+     if(delay===8000){const id={fake:++seq};timers.set(id,{fn:()=>fn(...args),delay});return id;}
+     return setTimeout(fn,delay,...args);
+   },
+   clearTimeout(id){if(timers.has(id))timers.delete(id);else clearTimeout(id);},
+   setInterval(fn,delay){const id={fake:++seq};timers.set(id,{fn,delay,interval:true});return id;},
+   clearInterval(id){timers.delete(id);}
+ };
+ const heartbeat=await loadSelfhost(true,"web",hooks);
+ await heartbeat.api.selfhostLogin("teacher@example.test","test-password");
+ const board="heartbeat-board";
+ const end=heartbeat.api.selfhostStartBoardJournal(board,"owner");
+ const states=[];
+ const channel=heartbeat.api.selfhostSubscribeBoard(board,()=>{},s=>states.push(s));
+ try{
+   await new Promise(resolve=>setTimeout(resolve,0));
+   const ws=heartbeat.sockets[0];ws.open();
+   ws.emit({type:"ready",version:1,socket_diagnostics:true});
+   const fire=delay=>{
+     const entry=[...timers].find(([,v])=>v.delay===delay);assert.ok(entry);
+     if(!entry[1].interval)timers.delete(entry[0]);entry[1].fn();
+   };
+   fire(20000);
+   ws.emit({type:"document_changed",version:2});
+   fire(8000);
+   assert.equal(ws.readyState,1,"Incoming revision proves socket liveness despite delayed pong");
+   assert.equal(states.at(-1),"online");
+   fire(20000);fire(8000);
+   assert.equal(ws.readyState,3,"A silent socket still reconnects");
+   assert.equal(states.at(-1),"reconnecting");
+   end();await heartbeat.api.selfhostExportBoardSync(board);
+   const rows=heartbeat.records.filter(r=>r.method==="POST"&&r.path.endsWith("/sync-journal")).flatMap(r=>r.body.events);
+   assert.deepEqual(rows.filter(r=>r.event==="socket_diagnostic").map(r=>r.socket_reason),["pong_delayed","heartbeat_timeout"]);
+ }finally{channel();end();await Promise.resolve();}
 }
 
 // Scheduled renewal must preserve pending permanent writes, with a hard
