@@ -2254,6 +2254,7 @@ export function selfhostWatchDocument(
   let status:SelfhostRealtimeStatus="reconnecting";
   let pollTimer:ReturnType<typeof setTimeout>|undefined;
   let polling=false;
+  let pollExpedited=false,lastPollAt=-Infinity;
   let accessDenied=false;
   let forceFullRead=false;
   const committedCursors=new Map<string,{version:number;cursor:SelfhostCommittedCursor}>();
@@ -2310,12 +2311,18 @@ export function selfhostWatchDocument(
   // A healthy socket can still miss a revision notice. A fixed lightweight
   // watchdog cannot be postponed indefinitely by a stream of notifications.
   // Keep at most one probe in flight, even while a full read is running.
-  const schedulePoll=()=>{
-    if(controller.signal.aborted||polling||pollTimer!==undefined)return;
+  const schedulePoll=(expedite=false)=>{
+    if(controller.signal.aborted||polling)return;
+    if(expedite&&(accessDenied||reading||typeof document!=="undefined"&&document.hidden))return;
+    if(pollTimer!==undefined){
+      if(!expedite||pollExpedited)return;
+      clearTimeout(pollTimer);
+    }
+    pollExpedited=expedite;
     pollTimer=setTimeout(async()=>{
-      pollTimer=undefined;
+      pollTimer=undefined;pollExpedited=false;
       if(controller.signal.aborted)return;
-      polling=true;
+      polling=true;lastPollAt=journalClock();
       try{
         const row=await selfhostReadDocumentVersion(boardId,controller.signal);
         if(controller.signal.aborted)return;
@@ -2342,7 +2349,8 @@ export function selfhostWatchDocument(
           forceFullRead=true;accessDenied=true;onStatus("offline");
         }
       }finally{polling=false;schedulePoll()}
-    },typeof document!=="undefined"&&document.hidden?15000:accessDenied?5000:status==="online"?5000:2500);
+    },expedite?Math.max(50,2000-(journalClock()-lastPollAt)):
+      typeof document!=="undefined"&&document.hidden?15000:accessDenied?5000:status==="online"?5000:2500);
   };
   const socket=selfhostSubscribeBoard(boardId,(version,patch)=>{
     if(patch&&version>Math.max(currentVersion(),delivered))selfhostJournalRevisionReceived(boardId,{version,updated_at:patch.updated_at,updated_by:patch.updated_by});
@@ -2389,6 +2397,13 @@ export function selfhostWatchDocument(
     }
     onStatus(accessDenied?"offline":next);
     schedulePoll();
+  },event=>{
+    // A peer watermark is a hint that a revision notice may have been lost.
+    // Never adopt its claimed version or turn it into an unbounded read target.
+    // Only the authenticated HTTP version probe may raise the target here.
+    if(event.type==="ink_motion_ack"&&event.user_id!==loadSession()?.user.id&&
+       Number.isSafeInteger(event.version)&&event.version>Math.max(currentVersion(),delivered,target,heldVersion()))
+      schedulePoll(true);
   });
   schedulePoll();
   return ()=>{

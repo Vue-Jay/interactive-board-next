@@ -779,6 +779,29 @@ assert.equal(recoveredVersion,12,"Version watchdog recovers without socket recon
 assert.equal(recoverySocket.readyState,1);
 recovery();
 await Promise.resolve();
+// A remote ink ACK may arrive when document_changed was lost. Treat it
+// as a rate-limited version probe, never as an authoritative revision.
+let hintedVersion=12;
+const hinted=api.selfhostWatchDocument("board-1",()=>hintedVersion,row=>{hintedVersion=row.version},()=>{});
+try{
+ await new Promise(resolve=>setTimeout(resolve,0));
+ const hintSocket=sockets.at(-1);hintSocket.open();hintSocket.emit({type:"ready",version:12});
+ const hint=(version,seq)=>hintSocket.emit({type:"ink_motion_ack",client_id:"peer",seq,version,user_id:"student",name:"Student",role:"editor",sent_at:0});
+ env.changeDocument(13);
+ const start=records.length;
+ for(let i=1;i<=200;i++)hint(13,i);
+ await waitFor(()=>hintedVersion===13);
+ const probes=()=>records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.query.includes("version_only=true")).length;
+ assert.equal(probes(),1,"One authoritative probe recovers a missing notice despite 200 hints");
+ for(let i=201;i<=400;i++)hint(Number.MAX_SAFE_INTEGER,i);
+ await new Promise(resolve=>setTimeout(resolve,150));
+ assert.equal(probes(),1,"Repeated hints cannot bypass the minimum probe interval");
+ for(let i=0;i<60&&probes()<2;i++)await new Promise(resolve=>setTimeout(resolve,50));
+ assert.equal(probes(),2,"Unverified future version triggers only one bounded probe");
+ await new Promise(resolve=>setTimeout(resolve,150));
+ assert.equal(hintedVersion,13,"A peer cannot advance authoritative revision with a forged ACK");
+ assert.equal(records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&!x.query.includes("version_only=true")).length,1,"False ACK does not start repeated full reads");
+}finally{hinted();await Promise.resolve();}
 env.changeDocument(8);
 
 // Production board adapter receives cumulative pointer windows, not pilot packets.
