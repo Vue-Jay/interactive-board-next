@@ -3441,6 +3441,15 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           result={conflict:false,version:saved.version};
         }catch(error){
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
+            // A version-checked socket patch may already contain the peer
+            // revision that rejected our write. Rebase it immediately in
+            // finally; do not extend save_in_flight by another HTTP round trip.
+            const held=deferredRemote.current;
+            if(held?.document&&held.version>(remoteVersion.current??expectedVersion)){
+              selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
+                version:held.version,elapsed_ms:Date.now()-startedAt});
+              return;
+            }
             const latest=await selfhostReadDocument(boardSummary.id);
             if(!boardMounted.current)return;
             if(latest.document&&latest.version>(remoteVersion.current??expectedVersion)){
@@ -8814,7 +8823,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }
     });
     const sender=createInkMotionSender(createId(),(packet,actionAt)=>channel.sendEvent(packet,actionAt),
-      ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0);
+      ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0,()=>channel.canSendStickerStroke());
     inkMotionSender.current=sender;
     const flushInkDiagnostics=()=>selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());
     const expireTimer=window.setInterval(()=>{if(inkMotionLedger.expire())setInkMotionRevision(n=>n+1);flushInkDiagnostics()},5000);

@@ -275,3 +275,18 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  await new Promise(resolve=>setTimeout(resolve,200));
  assert.equal(attempts.length,1,"Reset cancels backpressure retries");
 }
+
+// A filled sheet previously exceeded the server's 256-mark limit.
+{
+ const motion={};
+ new Function("exports",ts.transpileModule(read("boardInkMotion.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(motion);
+ const packets=[];
+ const sender=motion.createInkMotionSender("filled-sheet",p=>{packets.push(p);return true;},()=>true,()=>1,()=>true);
+ const marks=Array.from({length:300},(_,i)=>({id:"old-"+i,kind:"pen",color:"#112233",weight:.01,points:[{x:.1,y:.2}]}));
+ const before={id:"sheet",kind:"sticky",text:"",x:0,y:0,width:100,height:100,stickerInk:marks};
+ const added={...marks[0],id:"new-mark"};
+ sender.publish([before],[{...before,stickerInk:[...marks,added]}],added.id,{x:10,y:20});
+ assert.equal(packets[0].changes[0].value.stroke_id,added.id);
+ assert.deepEqual(packets[0].changes[0].value.stickerInk,[added]);
+ sender.reset();
+}

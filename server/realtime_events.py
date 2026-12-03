@@ -85,9 +85,13 @@ def _motion_shape(value: Any, key: str, user_id: str) -> bool:
     kind = value.get("kind")
     if kind == "sticky":
         strokes = value.get("stickerInk")
-        return (set(value)=={"kind","id","stickerInk"} and isinstance(strokes,list) and len(strokes)<=256
+        scoped = "stroke_id" in value
+        return (set(value)==({"kind","id","stickerInk","stroke_id"} if scoped else {"kind","id","stickerInk"})
+                and isinstance(strokes,list) and len(strokes)<=(1 if scoped else 256)
                 and all(isinstance(s,dict) and set(s)=={"id","kind","color","weight","points"} and _motion_style(s,sticker=True) for s in strokes)
-                and len({s["id"] for s in strokes})==len(strokes))
+                and len({s["id"] for s in strokes})==len(strokes)
+                and (not scoped or (_identifier(value["stroke_id"],MAX_STROKE_ID)
+                     and all(s["id"]==value["stroke_id"] for s in strokes))))
     geometry = all(finite_position(value.get(k)) for k in ("x","y","width","height"))
     if not geometry or value["width"]<=0 or value["height"]<=0:
         return False
@@ -148,6 +152,11 @@ def validate_live_event(frame: Any, *, role: str, user_id: str,
                     or type(change["seq"]) is not int or not 1<=change["seq"]<=frame["seq"]
                     or not _motion_shape(change["value"],change["id"],user_id)):
                     raise InvalidLiveEvent("invalid_ink_motion_change")
+                value=change["value"]
+                if isinstance(value,dict) and "stroke_id" in value and (
+                    value["stroke_id"]!=gesture or gesture.startswith("erase:")
+                ):
+                    raise InvalidLiveEvent("invalid_sticker_stroke_gesture")
                 ids.add(change["id"])
             # Actual durable writes still undergo the complete version, item,
             # author, student-policy, quota and session checks. This packet is

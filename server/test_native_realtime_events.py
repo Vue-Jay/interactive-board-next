@@ -155,6 +155,17 @@ def test_single_item_ink_motion_validation():
             "x":19,"y":1,"changes":[{"id":"s1","index":0,"seq":1,"value":item}]}
     validate=lambda frame,role="owner":validate_live_event(frame,role=role,user_id="owner1",name="Owner")
     assert validate(packet)["changes"][0]["value"]==item
+    stroke={"id":"attached","kind":"pen","color":"#112233","weight":0.01,"points":[{"x":0.1,"y":0.2}]}
+    scoped={"kind":"sticky","id":"sheet","stroke_id":"attached","stickerInk":[stroke]}
+    sheet_packet={**packet,"gesture":"attached","changes":[{"id":"sheet","index":0,"seq":1,"value":scoped}]}
+    assert validate(sheet_packet)["changes"][0]["value"]==scoped
+    assert validate({**sheet_packet,"changes":[{**sheet_packet["changes"][0],"value":{**scoped,"stickerInk":[]}}]})
+    for invalid in (
+        {**sheet_packet,"gesture":"unrelated"},
+        {**sheet_packet,"changes":[{**sheet_packet["changes"][0],"value":{**scoped,"stickerInk":[stroke,{**stroke,"id":"other"}]}}]},
+        {**sheet_packet,"changes":[{**sheet_packet["changes"][0],"value":{**scoped,"stickerInk":[{**stroke,"id":"other"}]}}]},
+    ):
+        with pytest.raises(InvalidLiveEvent):validate(invalid)
     with pytest.raises(InvalidLiveEvent):validate(packet,"viewer")
     with pytest.raises(InvalidLiveEvent):validate({**packet,"changes":[{"id":"s1","index":0,"seq":1,"value":{**item,"kind":"image"}}]})
     with pytest.raises(InvalidLiveEvent):validate({**packet,"changes":[{"id":"s1","index":0,"seq":2,"value":item}]})

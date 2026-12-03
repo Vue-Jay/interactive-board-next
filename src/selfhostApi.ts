@@ -81,6 +81,7 @@ export type SelfhostBoardChannel=(()=>void)&{
   canPipelineInk:()=>boolean;
   hasPendingCommits:()=>boolean;
   canSendInkMotion:()=>boolean;
+  canSendStickerStroke:()=>boolean;
   noteActivity:(expired?:boolean)=>void;
   commitInk:(request:InkCommitRequest)=>InkCommitPromise|null;
   sendCursor:(clientId:string,x:number,y:number)=>boolean;
@@ -1167,7 +1168,7 @@ function connectSelfhostBoard(
   let traceEnabled=false;
   let traceClock:JournalClockEstimate|null=null;
   let compactInk=false;
-  let durableInkCommits=false,durableObjectCommits=false,inkCommitChain=false,inkMotion=false,commitSequence=0;
+  let durableInkCommits=false,durableObjectCommits=false,inkCommitChain=false,inkMotion=false,stickerStrokeMotion=false,commitSequence=0;
   let lastInkRequestId:string|undefined;
   const pendingCommits=new Map<string,{resolve:(value:{version:number})=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
   let lastCursorSent=0;
@@ -1212,6 +1213,7 @@ function connectSelfhostBoard(
   const canCommitInk=()=>ready&&!rotationDue&&durableInkCommits&&socket?.readyState===WebSocket.OPEN;
   const canPipelineInk=()=>canCommitInk()&&inkCommitChain;
   const canSendInkMotion=()=>ready&&inkMotion&&socket?.readyState===WebSocket.OPEN;
+  const canSendStickerStroke=()=>canSendInkMotion()&&stickerStrokeMotion;
   const commitInk=(request:InkCommitRequest):InkCommitPromise|null=>{
     if(!canCommitInk()||(!request.ink_gesture&&!durableObjectCommits))return null;
     if(request.after_request_id!==undefined){
@@ -1315,7 +1317,7 @@ function connectSelfhostBoard(
   };
   const closeSocket=()=>{
     ready=false;rotationDue=false;traceEnabled=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
-    compactInk=false;durableInkCommits=false;durableObjectCommits=false;inkCommitChain=false;inkMotion=false;lastInkRequestId=undefined;
+    compactInk=false;durableInkCommits=false;durableObjectCommits=false;inkCommitChain=false;inkMotion=false;stickerStrokeMotion=false;lastInkRequestId=undefined;
     for(const entry of pendingCommits.values()){
       clearTimeout(entry.timer);entry.reject(new SelfhostHttpError(409,"Соединение прервано. Сверяем версию доски."));
     }
@@ -1387,7 +1389,7 @@ function connectSelfhostBoard(
         if(!active())return;
         try{
           ws.send(JSON.stringify({
-            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,ink_motion:true,sync_trace:true,
+            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,ink_motion:true,sticker_stroke_motion:true,sync_trace:true,
             ...(presence?{presence:true,visible:presence.visible}:{}),
             ...(presence?.idle&&activity?{idle_age_ms:Math.floor(boardIdleAge(activity())),background_idle:true,background:activity()!==null}:{}),
           }));
@@ -1436,6 +1438,7 @@ function connectSelfhostBoard(
             durableObjectCommits=message.durable_object_commits===true;
             inkCommitChain=message.ink_commit_chain===true;
             inkMotion=message.ink_motion===true;
+            stickerStrokeMotion=message.sticker_stroke_motion===true;
             idleLease=message.idle_lease===true;
             backgroundIdle=message.background_idle===true;
             attempt=0;ready=true;
@@ -1614,7 +1617,7 @@ function connectSelfhostBoard(
     window.removeEventListener("pageshow",resumeHint);
     document.removeEventListener("visibilitychange",visibleHint);
   };
-  return Object.assign(stop,{canCommitInk,canPipelineInk,hasPendingCommits:()=>pendingCommits.size>0,canSendInkMotion,noteActivity,commitInk,sendCursor,sendInk,sendObjectPreview,sendEvent});
+  return Object.assign(stop,{canCommitInk,canPipelineInk,hasPendingCommits:()=>pendingCommits.size>0,canSendInkMotion,canSendStickerStroke,noteActivity,commitInk,sendCursor,sendInk,sendObjectPreview,sendEvent});
 }
 
 
@@ -1693,6 +1696,7 @@ class SharedSelfhostBoard {
   latestForeignRevision(){return this.foreignVersion;}
   inkPipelineLimit(){return journalClock()-this.lastForeignEditAt<INK_CONTENTION_MS?1:MAX_INK_IN_FLIGHT;}
   canSendInkMotion(){return !!this.socket?.canSendInkMotion()}
+  canSendStickerStroke(){return !!this.socket?.canSendStickerStroke()}
   commitInk(request:InkCommitRequest){return this.socket?.commitInk(request)??null}
   sendCursor(cursor:InkCommitCursor){return this.socket?.sendCursor(cursor.client_id,cursor.x,cursor.y)??false}
   subscribe(listener:BoardListener):SelfhostBoardChannel{
@@ -1712,6 +1716,7 @@ class SharedSelfhostBoard {
       canPipelineInk:()=>this.listeners.has(listener)&&this.canPipelineInk(),
       hasPendingCommits:()=>this.listeners.has(listener)&&this.hasPendingCommits(),
       canSendInkMotion:()=>this.listeners.has(listener)&&this.canSendInkMotion(),
+      canSendStickerStroke:()=>this.listeners.has(listener)&&this.canSendStickerStroke(),
       noteActivity:()=>{if(this.listeners.has(listener))this.noteActivity()},
       commitInk:(request:InkCommitRequest)=>this.listeners.has(listener)?this.commitInk(request):null,
       sendCursor:(id:string,x:number,y:number)=>this.listeners.has(listener)&&!!this.socket?.sendCursor(id,x,y),
