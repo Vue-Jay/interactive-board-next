@@ -2254,7 +2254,7 @@ export function selfhostWatchDocument(
   let status:SelfhostRealtimeStatus="reconnecting";
   let pollTimer:ReturnType<typeof setTimeout>|undefined;
   let polling=false;
-  let pollExpedited=false,lastPollAt=-Infinity;
+  let pollHintVersion:number|undefined,lastPollAt=-Infinity;
   let accessDenied=false;
   let forceFullRead=false;
   const committedCursors=new Map<string,{version:number;cursor:SelfhostCommittedCursor}>();
@@ -2311,17 +2311,33 @@ export function selfhostWatchDocument(
   // A healthy socket can still miss a revision notice. A fixed lightweight
   // watchdog cannot be postponed indefinitely by a stream of notifications.
   // Keep at most one probe in flight, even while a full read is running.
-  const schedulePoll=(expedite=false)=>{
+  const knownVersion=()=>Math.max(currentVersion(),delivered,target,heldVersion());
+  const canExpeditePoll=()=>!accessDenied&&!reading&&
+    (typeof document==="undefined"||!document.hidden);
+  const schedulePoll=(hintVersion?:number)=>{
     if(controller.signal.aborted||polling)return;
-    if(expedite&&(accessDenied||reading||typeof document!=="undefined"&&document.hidden))return;
+    const expedite=hintVersion!==undefined;
+    if(hintVersion!==undefined&&(!canExpeditePoll()||hintVersion<=knownVersion()))return;
     if(pollTimer!==undefined){
-      if(!expedite||pollExpedited)return;
+      if(hintVersion===undefined)return;
+      if(pollHintVersion!==undefined){
+        pollHintVersion=Math.max(pollHintVersion,hintVersion);
+        return;
+      }
       clearTimeout(pollTimer);
     }
-    pollExpedited=expedite;
+    pollHintVersion=hintVersion;
     pollTimer=setTimeout(async()=>{
-      pollTimer=undefined;pollExpedited=false;
+      const pendingHint=pollHintVersion;
+      pollTimer=undefined;pollHintVersion=undefined;
       if(controller.signal.aborted)return;
+      // The window can go into the background or an authoritative revision
+      // can arrive during the cooldown. Fall back to the normal watchdog
+      // instead of doing an extra read based on a now-obsolete hint.
+      if(pendingHint!==undefined&&(!canExpeditePoll()||pendingHint<=knownVersion())){
+        schedulePoll();
+        return;
+      }
       polling=true;lastPollAt=journalClock();
       try{
         const row=await selfhostReadDocumentVersion(boardId,controller.signal);
@@ -2401,9 +2417,10 @@ export function selfhostWatchDocument(
     // A peer watermark is a hint that a revision notice may have been lost.
     // Never adopt its claimed version or turn it into an unbounded read target.
     // Only the authenticated HTTP version probe may raise the target here.
-    if(event.type==="ink_motion_ack"&&event.user_id!==loadSession()?.user.id&&
-       Number.isSafeInteger(event.version)&&event.version>Math.max(currentVersion(),delivered,target,heldVersion()))
-      schedulePoll(true);
+    // The relay excludes the originating socket, not other tabs signed in
+    // with the same account. Those tabs need the same recovery path.
+    if(event.type==="ink_motion_ack"&&Number.isSafeInteger(event.version))
+      schedulePoll(event.version);
   });
   schedulePoll();
   return ()=>{

@@ -302,7 +302,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   const broadcastSource=readFileSync(new URL("../src/boardBroadcast.ts",import.meta.url),"utf8");
   const broadcastContext=vm.createContext({exports:{},require:name=>name==="./selfhostApi"?api:{isRemoteBackendEnabled:()=>false},setTimeout,clearTimeout,Date,Math,Map,crypto:globalThis.crypto});
   vm.runInContext(ts.transpileModule(broadcastSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,broadcastContext);
-  return {api,broadcast:broadcastContext.exports,records:record,storage:data,refreshCount:()=>refreshes,sockets,listeners,nav:context.navigator,sessionStorage,nativeRequests,setHealth:(status,body)=>{healthStatus=status;healthBody=body;},setNativeFailure:value=>{nativeFailure=value;},setClaimFailure:value=>{claimFailure=value;},setLoginFailure:value=>{loginFailure=value;},changeExpires:v=>{expires=v},changeDocument:(v,failures=0)=>{documentVersion=v;documentFailures=failures},
+  return {api,broadcast:broadcastContext.exports,records:record,storage:data,refreshCount:()=>refreshes,sockets,listeners,nav:context.navigator,doc:context.document,sessionStorage,nativeRequests,setHealth:(status,body)=>{healthStatus=status;healthBody=body;},setNativeFailure:value=>{nativeFailure=value;},setClaimFailure:value=>{claimFailure=value;},setLoginFailure:value=>{loginFailure=value;},changeExpires:v=>{expires=v},changeDocument:(v,failures=0)=>{documentVersion=v;documentFailures=failures},
     setJournalStatus:v=>{journalStatus=v},setBoardAccess:v=>{boardAccess=v},setBoardResponse:v=>{boardResponseOverride=v},setWriteAck:v=>{writeAckOverride=v},
     forkApi:(withLocks=true)=>{const tab=makeContext(withLocks);vm.runInContext(compiled,tab);return tab.exports},
     setRefreshStatus:v=>{refreshStatus=v},setTransientRefresh401:()=>{transientRefresh401=true},rejectOldAccess:()=>{rejectOldAccess=true},
@@ -786,22 +786,32 @@ const hinted=api.selfhostWatchDocument("board-1",()=>hintedVersion,row=>{hintedV
 try{
  await new Promise(resolve=>setTimeout(resolve,0));
  const hintSocket=sockets.at(-1);hintSocket.open();hintSocket.emit({type:"ready",version:12});
- const hint=(version,seq)=>hintSocket.emit({type:"ink_motion_ack",client_id:"peer",seq,version,user_id:"student",name:"Student",role:"editor",sent_at:0});
+ const hint=(version,seq,userId="student")=>hintSocket.emit({type:"ink_motion_ack",client_id:"peer",seq,version,user_id:userId,name:"Peer",role:"editor",sent_at:0});
  env.changeDocument(13);
  const start=records.length;
- for(let i=1;i<=200;i++)hint(13,i);
- await waitFor(()=>hintedVersion===13);
+ // The server excludes the originating socket, not every tab of its account.
+ // This event came from another tab with the same signed-in user.
+ for(let i=1;i<=200;i++)hint(13,i,api.getCachedSelfhostSession().user.id);
+ // The fallback watchdog would eventually catch this, but not within one
+ // second. Require the accelerated path rather than just eventual delivery.
+ for(let i=0;i<20&&hintedVersion!==13;i++)await new Promise(resolve=>setTimeout(resolve,50));
+ assert.equal(hintedVersion,13,"Same-account peer ACK must recover before the ordinary watchdog");
  const probes=()=>records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.query.includes("version_only=true")).length;
- assert.equal(probes(),1,"One authoritative probe recovers a missing notice despite 200 hints");
+ assert.equal(probes(),1,"Same-account peer hints coalesce into one authoritative probe");
  for(let i=201;i<=400;i++)hint(Number.MAX_SAFE_INTEGER,i);
  await new Promise(resolve=>setTimeout(resolve,150));
  assert.equal(probes(),1,"Repeated hints cannot bypass the minimum probe interval");
+ env.doc.hidden=true;
+ await new Promise(resolve=>setTimeout(resolve,2150));
+ assert.equal(probes(),1,"An expedited probe queued while visible must not fire once hidden");
+ env.doc.hidden=false;
+ for(let i=401;i<=600;i++)hint(Number.MAX_SAFE_INTEGER,i);
  for(let i=0;i<60&&probes()<2;i++)await new Promise(resolve=>setTimeout(resolve,50));
  assert.equal(probes(),2,"Unverified future version triggers only one bounded probe");
  await new Promise(resolve=>setTimeout(resolve,150));
  assert.equal(hintedVersion,13,"A peer cannot advance authoritative revision with a forged ACK");
  assert.equal(records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&!x.query.includes("version_only=true")).length,1,"False ACK does not start repeated full reads");
-}finally{hinted();await Promise.resolve();}
+}finally{env.doc.hidden=false;hinted();await Promise.resolve();}
 env.changeDocument(8);
 
 // Production board adapter receives cumulative pointer windows, not pilot packets.
