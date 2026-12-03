@@ -251,6 +251,19 @@ assert.equal(expiredDiagnostic.seq,1);
 assert.equal(expiredDiagnostic.version,1);
 assert.equal(abandoned.takeDiagnostics().length,0,"Diagnostic counters drain without retaining content");
 // Independent local/remote drawing on one sheet must preserve all marks.
+// A burst of 100 received changes publishes exactly one paint. The next
+// frame can publish again; unmount cancels outstanding work.
+{
+ const frames=new Map();let seq=0,painted=0,received=0;
+ const publisher=motionAPI.createInkFramePublisher(()=>{painted++;assert.ok(received>=100);},
+   cb=>{frames.set(++seq,cb);return seq;},id=>frames.delete(id));
+ for(let i=0;i<100;i++){received++;publisher.schedule();}
+ assert.equal(frames.size,1);assert.equal(painted,0);
+ const frame=[...frames][0];frames.delete(frame[0]);frame[1]();
+ assert.equal(painted,1);
+ publisher.schedule();assert.equal(frames.size,1);
+ publisher.reset();assert.equal(frames.size,0);
+}
 const sheetLedger=motionAPI.createInkMotionLedger();
 const mark=(id,x=0)=>({id,kind:"pen",color:"#112233",weight:.01,points:[{x,y:0},{x:x+.1,y:.1}]});
 const oldMark=mark("old"),aMark=mark("a",.2),bMark=mark("b",.4),localMark=mark("local",.6);

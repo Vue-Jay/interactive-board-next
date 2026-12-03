@@ -232,6 +232,15 @@ type Peer={user:string;client:string;last:number;lastSeen:number;ack:number;acks
  * export and persistence NEVER read this unacknowledged network journal. */
 export type InkLifecycleReason="handoff"|"ack_missing"|"conflicting_revision"|"tombstone"|"expired"|"reset"|"tail_missing"|"capacity"|"stale_packet";
 export type InkLifecycleSample={reason:InkLifecycleReason;count:number;firstAt:number;lastAt:number;version:number;seq:number;client:string;user:string};
+// Consume each packet in order, but publish at most one render per frame.
+ // The callback reads the already updated ledger; no packet queue is needed.
+export function createInkFramePublisher(publish:()=>void,request:(cb:()=>void)=>number,cancel:(id:number)=>void){
+  let frame:number|undefined;
+  return {
+    schedule(){if(frame!==undefined)return;frame=request(()=>{frame=undefined;publish();});},
+    reset(){if(frame!==undefined)cancel(frame);frame=undefined;},
+  };
+}
 export function createInkMotionLedger(){
   let version=0,serial=0;
   let authoritative=new Map<string,Item>();

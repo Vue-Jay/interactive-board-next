@@ -85,7 +85,7 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
-import {createInkMotionLedger,createInkMotionSender,INK_MOTION_CHECKPOINT_MS} from "./boardInkMotion";
+import {createInkFramePublisher,createInkMotionLedger,createInkMotionSender,INK_MOTION_CHECKPOINT_MS} from "./boardInkMotion";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
 import { placeImageCrop } from "./imageCropGeometry";
 import {resolvePdfAction,nextPdfPage} from "./boardPdfActions";
@@ -8822,6 +8822,16 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     let active=true;
     const initial=acknowledgedBoardData.current;
     if(initial)inkMotionLedger.reconcile(expandDocumentInk(initial),remoteVersion.current??0);
+    let inkChanged=false;
+    const peerCursors=new Map<string,Parameters<typeof remoteCursorStore.push>[0]>();
+    const framePublisher=createInkFramePublisher(()=>{
+      if(!active)return;
+      flushSync(()=>{
+        if(inkChanged){inkChanged=false;setInkMotionRevision(n=>n+1);}
+        for(const cursor of peerCursors.values())remoteCursorStore.push(cursor,true);
+        peerCursors.clear();
+      });
+    },requestAnimationFrame,cancelAnimationFrame);
     const channel=selfhostSubscribeBoard(boardSummary.id,()=>{},status=>{
       if(!active||status==="online")return;
       inkMotionSender.current?.reset();
@@ -8838,10 +8848,18 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         return;
       }
       if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&event.user_id!==authUser.id){
-        // Apply the ordinary item geometry and its cursor in one paint.
-        flushSync(()=>{if(inkMotionLedger.receive(event)){setInkMotionRevision(n=>n+1);selfhostMarkBoardTraceApplied(event);}});
-        if(event.type==="ink_motion")remoteCursorStore.push({userId:event.user_id,name:event.name,role:event.role,
-          x:event.x,y:event.y,updatedAt:event.sent_at},true);
+        // Do not skip intermediate tail/delete/ACK packets. Consume them
+        // synchronously, but render the latest geometry and cursor together
+        // once per frame instead of forcing React to paint each packet.
+        if(inkMotionLedger.receive(event)){inkChanged=true;selfhostMarkBoardTraceApplied(event);}
+        if(event.type==="ink_motion"){
+          const previous=peerCursors.get(event.user_id);
+          if(!previous||previous.updatedAt<=event.sent_at){
+            if(peerCursors.size<64||previous)peerCursors.set(event.user_id,{userId:event.user_id,name:event.name,role:event.role,
+              x:event.x,y:event.y,updatedAt:event.sent_at});
+          }
+        }
+        if(inkChanged||peerCursors.size)framePublisher.schedule();
       }
     });
     const sender=createInkMotionSender(createId(),(packet,actionAt)=>channel.sendEvent(packet,actionAt),
@@ -8849,7 +8867,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     inkMotionSender.current=sender;
     const flushInkDiagnostics=()=>selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());
     const expireTimer=window.setInterval(()=>{if(inkMotionLedger.expire())setInkMotionRevision(n=>n+1);flushInkDiagnostics()},5000);
-    return()=>{active=false;clearInterval(expireTimer);sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset())setInkMotionRevision(n=>n+1);flushInkDiagnostics();};
+    return()=>{active=false;framePublisher.reset();peerCursors.clear();clearInterval(expireTimer);sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset()||inkChanged)setInkMotionRevision(n=>n+1);flushInkDiagnostics();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake,inkMotionLedger,remoteCursorStore]);
 
   useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(

@@ -697,14 +697,20 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
     pairs = list(set(identities.values()))
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            """SELECT u.id, s.id AS session_id, u.display_name, u.is_admin, u.account_role, u.teacher_status,
-                      b.is_pilot, b.owner_id, billing_unlimited(b.owner_id) AS unlimited, COALESCE(d.version, 0) AS version,
+            """WITH board_context AS MATERIALIZED (
+                    SELECT b.id,b.is_pilot,b.owner_id,
+                           billing_unlimited(b.owner_id) AS unlimited,
+                           billing_readonly(b.id) AS readonly
+                    FROM boards b WHERE b.id=$1 AND b.deleted_at IS NULL
+                 )
+                 SELECT u.id, s.id AS session_id, u.display_name, u.is_admin, u.account_role, u.teacher_status,
+                      b.is_pilot, b.owner_id, b.unlimited, COALESCE(d.version, 0) AS version,
                       CASE WHEN b.id IS NULL THEN NULL
-                           WHEN billing_readonly(b.id) AND NOT u.is_admin AND (b.owner_id=u.id OR m.user_id IS NOT NULL) THEN 'viewer'
+                           WHEN b.readonly AND NOT u.is_admin AND (b.owner_id=u.id OR m.user_id IS NOT NULL) THEN 'viewer'
                            WHEN b.owner_id = u.id THEN 'owner'
                            WHEN u.is_admin THEN 'viewer'
                            ELSE m.role END AS role,
-                      CASE WHEN billing_readonly(b.id) AND NOT u.is_admin THEN 'observer'
+                      CASE WHEN b.readonly AND NOT u.is_admin THEN 'observer'
                            WHEN b.owner_id=u.id THEN 'owner'
                            WHEN u.is_admin OR m.role='viewer' THEN 'observer'
                            WHEN m.participant_role='co_teacher' AND u.account_role='teacher' AND u.teacher_status='approved' THEN 'co_teacher'
@@ -713,7 +719,7 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
                  FROM unnest($2::uuid[], $3::uuid[]) AS requested(user_id, session_id)
                  JOIN account_users u ON u.id = requested.user_id
                  JOIN account_sessions s ON s.id = requested.session_id AND s.user_id = u.id
-                 LEFT JOIN boards b ON b.id = $1 AND b.deleted_at IS NULL
+                 LEFT JOIN board_context b ON TRUE
                  LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = u.id
                  LEFT JOIN board_documents d ON $4::boolean AND d.board_id = b.id
                 WHERE s.revoked_at IS NULL AND s.expires_at > now()
@@ -1722,9 +1728,11 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     else:
                         ink_queue.put_nowait((message,time.monotonic()))
                     continue
+                auth_started = time.monotonic() if trace is not None else None
                 refreshed_user, checked_peers, checked_rows = await authorize_live_frame(
                     websocket.app.state.pool, board_id, websocket, token, message.get("type")
                 )
+                auth_ms = round((time.monotonic()-auth_started)*1000) if auth_started is not None else None
                 if not refreshed_user["unlimited"] and not billing_seat_available(board_id,refreshed_user["owner_id"],refreshed_user["id"]):
                     await websocket.send_json({"type":"plan_limit", **limit_detail("participants")})
                     await websocket.close(code=4409)
@@ -1879,6 +1887,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 if trace is not None:
                     event["server_relay_at_ms"] = round(time.time()*1000)
                     event["sync_trace"] = trace
+                relay_started = time.monotonic() if trace is not None else None
                 if checked_peers is not None:
                     if scoped_sticker:
                         # Older clients still need ordinary board erasures
@@ -1903,9 +1912,18 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 else:
                     await relay_live_event(board_id, websocket, event, websocket.app.state.pool)
                 if trace is not None:
+                    # Derive only categorical surface metadata from validated
+                    # geometry. No stroke IDs, paths, text or object contents.
+                    surface = None
+                    if event["type"] == "ink_motion":
+                        sheet = any(isinstance(c["value"],dict) and c["value"].get("kind")=="sticky" for c in event["changes"])
+                        ordinary = any(not isinstance(c["value"],dict) or c["value"].get("kind")!="sticky" for c in event["changes"])
+                        surface = "mixed" if sheet and ordinary else "sheet" if sheet else "board"
                     server_sync_journal(websocket.app).record_trace(board_id, {**trace,"kind":event["type"],"phase":"relay",
                         "sender_id":str(refreshed_user["id"]),"server_received_at_ms":received_at_ms,
-                        "server_relay_at_ms":event["server_relay_at_ms"]})
+                        "server_relay_at_ms":event["server_relay_at_ms"],
+                        "authorization_ms":auth_ms,"fanout_ms":round((time.monotonic()-relay_started)*1000),
+                        **({"surface":surface} if surface is not None else {})})
                 if event["type"] in ("live_ink", "live_erase"):
                     # An ack confirms delivery to the server's relay, not that
                     # the stroke is saved in the durable board document.
