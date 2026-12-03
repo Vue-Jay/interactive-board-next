@@ -807,15 +807,30 @@ await Promise.resolve();
 
 // With a blocked WebSocket, lightweight revision polling still catches saved work.
 const fallbackVersions=[];
-const fallback=api.selfhostWatchDocument("board-1",()=>8,doc=>fallbackVersions.push(doc.version),()=>{});
+let fallbackApplied=8,fallbackHeld=-1,holdFallback=true;
+const fallback=api.selfhostWatchDocument("board-1",()=>fallbackApplied,doc=>{
+  fallbackVersions.push(doc.version);
+  if(holdFallback)fallbackHeld=doc.version;
+  else fallbackApplied=doc.version;
+},()=>{},()=>fallbackHeld);
 await new Promise(resolve=>setTimeout(resolve,0));
 env.changeDocument(9);
 await waitFor(()=>fallbackVersions.length===1);
 assert.deepEqual(fallbackVersions,[9]);
 assert.ok(records.some(x=>x.query==="?version_only=true"&&x.method==="GET"));
-const fullReads=records.filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.method==="GET"&&!x.query).length;
-await new Promise(resolve=>setTimeout(resolve,2700));
-assert.equal(records.filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.method==="GET"&&!x.query).length,fullReads);
+const countFallbackReads=()=>records.filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.method==="GET"&&x.query!=="?version_only=true").length;
+const countProbes=()=>records.filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.method==="GET"&&x.query==="?version_only=true").length;
+const heldReads=countFallbackReads(),heldProbes=countProbes();
+await waitFor(()=>countProbes()>heldProbes);
+await new Promise(resolve=>setTimeout(resolve,150));
+assert.equal(countFallbackReads(),heldReads,"Do not re-download a revision already held during a save");
+assert.deepEqual(fallbackVersions,[9]);
+// A failed deferred apply clears the board's held slot. The next watchdog
+// must recover the revision rather than suppress delivery indefinitely.
+holdFallback=false;fallbackHeld=-1;
+await waitFor(()=>fallbackApplied===9);
+assert.deepEqual(fallbackVersions,[9,9]);
+assert.ok(countFallbackReads()>heldReads,"Dropped held revision must be fetched again");
 fallback();
 await Promise.resolve();
 

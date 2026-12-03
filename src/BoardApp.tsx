@@ -8777,7 +8777,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         return latest.ink_cursors?.length
           ?flushSync(()=>receiveRemote.current(row))
           :receiveRemote.current(row);
-      },setRealtimeStatus);
+      },setRealtimeStatus,()=>deferredRemote.current?.version??-1);
     }
     return subscribeBoardDocument(
       boardSummary.id,row=>receiveRemote.current(row),setRealtimeStatus

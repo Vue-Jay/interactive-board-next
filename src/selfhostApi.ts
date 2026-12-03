@@ -2161,6 +2161,7 @@ export async function selfhostExportBoardSync(boardId:string){
 export function selfhostWatchDocument(
   boardId:string,currentVersion:()=>number,onDocument:(row:SelfhostDocument)=>unknown,
   onStatus:(status:SelfhostRealtimeStatus)=>void,
+  heldVersion:()=>number=()=>-1,
 ):()=>void{
   const controller=new AbortController();
   let target=-1;
@@ -2244,10 +2245,11 @@ export function selfhostWatchDocument(
             failures=0;
             if(row.version<=currentVersion())onStatus(status);
           }
-          // A revision may have been queued by an active gesture or rejected
-          // during its later application. Retry from a fresh full snapshot
-          // rather than treating delivery as acknowledgement forever.
-          if(row.version>currentVersion()&&delivered>=row.version){
+          // A delivered revision still held by the board (save/gesture) is
+          // already available locally. Re-reading its full snapshot every
+          // watchdog tick competes with the very save that is blocking it.
+          // If the board drops/rejects that held revision, recover normally.
+          if(row.version>currentVersion()&&delivered>=row.version&&heldVersion()<row.version){
             delivered=currentVersion();
             forceFullRead=true;
           }
