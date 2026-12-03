@@ -315,6 +315,13 @@ assert.deepEqual(ids(eraseLedger.project([peerAdded])),["b","fragment","local"])
 const eraseSaved={...sheet,stickerInk:[bMark,fragment,localMark]};
 eraseLedger.reconcile([eraseSaved],3,"teacher");
 assert.equal(eraseLedger.project([eraseSaved])[0],eraseSaved,"Durable handoff leaves no duplicate or hidden marks");
+// A stale cut must not reintroduce fragments later in the same packet.
+const staleCut=motionAPI.createInkMotionLedger();
+staleCut.reconcile([eraseBase],1);
+staleCut.reconcile([{...sheet,stickerInk:[aMark,bMark]}],2,"student");
+staleCut.receive(eraser);
+assert.deepEqual(ids(staleCut.project([{...sheet,stickerInk:[aMark,bMark]}])),["a","b"],
+ "Once a gesture is blocked by a tombstone, subsequent changes in the same packet must not reappear");
 const changes=motionAPI.inkMotionChanges([extended],[{...extended,id:"cut-fragment",createdBy:"student"}]);
 assert.deepEqual(Array.from(changes,c=>[c.id,c.value?.kind??null]),[["stroke-a",null],["cut-fragment","pen"]]);
 console.log("Ink motion: one item identity, early rendering, ordered ACK, erase and tombstones verified.");

@@ -245,19 +245,27 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  const stroke={id:"backpressure-stroke",kind:"pen",text:"",x:0,y:0,width:20,height:10,
   color:"#000",weight:3,points:[{x:0,y:0},{x:20,y:10}]};
  const items=[stroke],attempts=[],delivered=[];
- let failures=2;
+ let failures=2,version=1;
  const sender=motion.createInkMotionSender("backpressure-test",packet=>{
   if(packet.type==="ink_motion"){
    attempts.push(packet);
    if(failures-->0)return false;
   }
   delivered.push(packet);return true;
- },()=>true,()=>1);
+ },()=>true,()=>version);
  sender.publish([],items,stroke.id,{x:20,y:10});
+ version=2;
  await new Promise(resolve=>setTimeout(resolve,300));
  assert.equal(attempts.length,3,"Rejected quiet-edge motion retries without further input");
  assert.equal(delivered.length,1);
  assert.deepEqual(delivered[0].changes[0].value.points,stroke.points);
+ assert.deepEqual(attempts.map(p=>p.base_version),[1,1,1],"Retries must not acquire a newer authoritative base");
+ sender.reset();
+ failures=0;attempts.length=0;delivered.length=0;
+ sender.publish([],items,stroke.id,{x:20,y:10});
+ sender.ack(items,3);
+ await new Promise(resolve=>setTimeout(resolve,160));
+ assert.equal(attempts.length,1,"Durable ACK cancels the quiet replay of an already sent frame");
  sender.reset();
  // A durable acknowledgement while the outgoing preview is blocked
  // cancels the obsolete queued preview rather than replaying it later.

@@ -112,8 +112,8 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
   let seq=0,lastSentAt=0,lastAck=0,lastGesture="",position:Point={x:0,y:0};
   let timer:ReturnType<typeof setTimeout>|undefined;
   let ackTimer:ReturnType<typeof setTimeout>|undefined;
-  let quietReplay:ReturnType<typeof setTimeout>|undefined;
-  const cancelQuietReplay=()=>{clearTimeout(quietReplay);quietReplay=undefined;};
+  let quietReplay:ReturnType<typeof setTimeout>|undefined,quietWatermark=0;
+  const cancelQuietReplay=()=>{clearTimeout(quietReplay);quietReplay=undefined;quietWatermark=0;};
   let pendingAck:InkMotionAck|undefined,ackFailures=0;
   const flushAck=()=>{
     clearTimeout(ackTimer);ackTimer=undefined;
@@ -129,7 +129,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
   };
   const queue=new Map<string,FullChange>(),wire=new Map<string,MotionShape>();
   const watermarks=new WeakMap<Item[],number>();
-  let sends=0,actionAt=0,motionFailures=0;
+  let sends=0,actionAt=0,motionFailures=0,queuedBase=0;
   const flush=()=>{
     clearTimeout(timer);timer=undefined;
     if(!queue.size||!enabled()){queue.clear();wire.clear();motionFailures=0;return;}
@@ -147,7 +147,7 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
     });
     const changes:Change[]=all.map(change=>({...change,value:change.value&&
       (sends%12!==0?compact(wire.get(change.id),change.value):change.value)}));
-    const packet:InkMotionPacket={type:"ink_motion",client_id:clientId,gesture:lastGesture,base_version:version(),
+    const packet:InkMotionPacket={type:"ink_motion",client_id:clientId,gesture:lastGesture,base_version:queuedBase,
       seq,x:position.x,y:position.y,changes};
     // Very large cuts/legacy paths use the existing durable checkpoint path.
     const capturedAt=actionAt;
@@ -166,10 +166,13 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       // remain subject to the receiver\'s tombstone/conflict rules.
       cancelQuietReplay();
       const full={...packet,changes:all};
-      if(JSON.stringify(full).length<105000)quietReplay=setTimeout(()=>{
-        quietReplay=undefined;
-        if(enabled()&&!queue.size&&seq===packet.seq)send({...full,seq:++seq},capturedAt);
-      },90);
+      if(JSON.stringify(full).length<105000){
+        quietWatermark=Math.max(...all.map(change=>change.seq));
+        quietReplay=setTimeout(()=>{
+          quietReplay=undefined;quietWatermark=0;
+          if(enabled()&&!queue.size&&seq===packet.seq)send({...full,seq:++seq},capturedAt);
+        },90);
+      }
     }else {
       wire.clear();
       // A refused send (e.g. socket backpressure) is not a delivered preview.
@@ -202,6 +205,10 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       const changes=inkMotionChanges(before,after,gesture.startsWith("erase:")&&supportsStickerErase());
       if(!changes.length){watermarks.set(after,seq);return false;}
       cancelQuietReplay();
+      // A delayed retry is not a new edit against the latest server version.
+      // Keep the oldest captured base for this coalesced packet, so a peer's
+      // intervening deletion still wins over an obsolete cut/drawing sample.
+      queuedBase=queue.size?Math.min(queuedBase,version()):version();
       seq++;lastGesture=gesture;position=cursor;actionAt=motionClock();
       for(const change of changes){
         const key=change.value?.kind==="sticky"&&change.value.stroke_id?stickerKey(change.id,change.value.stroke_id):change.id;
@@ -217,6 +224,12 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       // A durable ACK supersedes any queued motion included in that save.
       // Do not emit a delayed preview after its authoritative revision.
       for(const [id,change] of queue)if(change.seq<=watermark)queue.delete(id);
+      if(quietReplay!==undefined&&quietWatermark<=watermark){
+        cancelQuietReplay();
+        // A peer may have missed the full packet; start the next tail from
+        // a fresh full baseline rather than relying on a cancelled replay.
+        wire.clear();
+      }
       if(!queue.size&&timer!==undefined){clearTimeout(timer);timer=undefined;motionFailures=0;}
       if(pendingAck&&watermark<pendingAck.seq)return;
       pendingAck={type:"ink_motion_ack",client_id:clientId,seq:watermark,version:savedVersion};
@@ -379,7 +392,7 @@ export function createInkMotionLedger(){
           if(change.seq<=peer.ack)continue;
           if((stickerTombstones.get(key)??0)>event.base_version||
              preview&&stickerTombstones.has(key)&&!permanent){
-            note("tombstone",peer,change.seq);block(peer,event.gesture);changed=true;continue;
+            note("tombstone",peer,change.seq);block(peer,event.gesture);changed=true;break;
           }
           if(sameStickerStroke(preview,permanent)||!erase&&event.base_version<version&&stickerPrefix(permanent,preview)){
             if(peer.pending.delete(key))changed=true;
