@@ -321,6 +321,31 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                     await second.send(json.dumps({"type":"ping","diagnostics":True}))
                     pong=json.loads(await asyncio.wait_for(second.recv(),3))
                     assert pong["type"]=="pong" and pong["version"]==version and pong["server_time_ms"]>=relayed["server_received_at_ms"]
+                    # Fault injection at the persistence boundary: an error
+                    # is acknowledged without dropping the actual socket,
+                    # and an unconfirmed dependent checkpoint is rejected.
+                    async def failed_checkpoint(*args,**kwargs):
+                        raise RuntimeError("Injected checkpoint failure")
+                    recovery={**live_item,"id":"recovery-ink"}
+                    request={"type":"ink_commit","request_id":"failed-checkpoint","expected_version":version,
+                             "ink_gesture":"recovery-ink","delta":{"items":{"upsert":[recovery]}}}
+                    with monkeypatch.context() as scoped:
+                        scoped.setattr(api,"persist_document",failed_checkpoint)
+                        await first.send(json.dumps(request))
+                        error_ack=json.loads(await asyncio.wait_for(first.recv(),3))
+                        assert error_ack["type"]=="ink_commit_ack" and error_ack["status"]==500
+                        assert error_ack["request_id"]=="failed-checkpoint"
+                    await first.send(json.dumps({**request,"request_id":"failed-successor","after_request_id":"failed-checkpoint",
+                        "expected_version":version+1}))
+                    assert json.loads(await asyncio.wait_for(first.recv(),3))["status"]==409
+                    await first.send(json.dumps({"type":"ping"}))
+                    assert json.loads(await asyncio.wait_for(first.recv(),3))=={"type":"pong","version":version}
+                    await first.send(json.dumps({**request,"request_id":"recovered-checkpoint"}))
+                    version+=1
+                    for socket in (first,second):
+                        assert json.loads(await asyncio.wait_for(socket.recv(),3))["version"]==version
+                    assert json.loads(await asyncio.wait_for(first.recv(),3))=={"type":"ink_commit_ack","request_id":"recovered-checkpoint","version":version}
+                    assert (await http.get(url,headers=owner)).json()["document"]["items"]==[live_item,recovery]
                     # Mixed clients: scoped packets must never reach old
                     # receivers as full-sheet snapshots.
                     async with websockets.connect(native_uri,origin="https://lektrus.ru") as modern, websockets.connect(native_uri,origin="https://lektrus.ru") as modern_peer:

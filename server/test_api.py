@@ -302,6 +302,28 @@ async def test_large_normalized_board_fast_patch_and_concurrent_editors(client, 
 
 
 @pytest.mark.asyncio
+async def test_committed_document_ack_survives_notification_failure(client,monkeypatch):
+    _, owner = await sign_in(client,"teacher@example.test")
+    board_id=(await client.post("/api/v1/boards",headers=owner,json={"title":"Notify failure"})).json()["id"]
+    url="/api/v1/boards/"+board_id+"/document"
+    async def unavailable(*args,**kwargs):
+        raise RuntimeError("Injected notification transport failure")
+    with monkeypatch.context() as scoped:
+        scoped.setattr("app.announce_board_event",unavailable)
+        first=await client.put(url+"?version_only=true",headers=owner,
+            json={"expected_version":0,"document":{"version":1,"items":[]}})
+        assert first.status_code==200,first.text
+        assert first.json()=={"version":1}
+        second=await client.patch(url+"?version_only=true",headers=owner,
+            json={"expected_version":1,"delta":{"items":{"upsert":[{"id":"ink","kind":"pen"}]}}})
+        assert second.status_code==200,second.text
+        assert second.json()=={"version":2}
+    latest=(await client.get(url,headers=owner)).json()
+    assert latest["version"]==2
+    assert latest["document"]["items"]==[{"id":"ink","kind":"pen"}]
+
+
+@pytest.mark.asyncio
 async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
     """Match the 30 November lesson size; fail on a full-board read, not runner speed."""
     _, owner = await sign_in(client, "teacher@example.test")

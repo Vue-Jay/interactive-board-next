@@ -1264,9 +1264,19 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 event["_ink_point_delta"] = True
     if ink_cursor is not None:
         event["ink_cursor"] = ink_cursor
-    await announce_board_event(board_id, event, request.app.state.pool)
-    for approval_event in approval_events:
-        await announce_board_event(board_id, approval_event, request.app.state.pool)
+    # The transaction has committed. A failed best-effort notification
+    # cannot undo the write and must not turn its ACK into a false 500.
+    # Peers recover missing revisions via their version watchdog.
+    for notice in [event, *approval_events]:
+        try:
+            await announce_board_event(board_id, notice, request.app.state.pool)
+        except Exception:
+            logging.getLogger("lektrus.realtime").warning("Committed board notification failed", exc_info=True)
+            server_sync_journal(request.app).submit(board_id,user["id"],{
+                "event":"commit_notification_failed","version":version,
+                "occurred_at_ms":round(time.time()*1000),
+                "transport":"socket" if isinstance(request,WebSocket) else "http",
+            })
     mark("broadcast_ms")
     if version_only:
         return {"version": version}
@@ -1586,8 +1596,21 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 # lookup_board_session has already verified maintenance,
                 # guest scope, board membership and token revocation.
                 # Reuse its permission fields; no second session query.
-                saved = await persist_document(board_id, version, websocket, refreshed_user, True,
-                    delta=delta, ink_gesture=gesture, ink_cursor=cursor)
+                try:
+                    saved = await persist_document(board_id, version, websocket, refreshed_user, True,
+                        delta=delta, ink_gesture=gesture, ink_cursor=cursor)
+                except HTTPException:
+                    raise
+                except Exception:
+                    # Do not terminate the reader/worker for a transient
+                    # database failure. The write outcome may be ambiguous:
+                    # invalidate the chain, report failure and let the client
+                    # reconcile the version before any retry.
+                    last_ink_commit = None
+                    logging.getLogger("lektrus.realtime").exception("Board checkpoint failed")
+                    await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,
+                        "status":500,"detail":"Не удалось подтвердить запись. Сверяем версию доски."})
+                    return
                 last_ink_commit = (request_id, saved["version"]) if gesture is not None else None
                 await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,"version":saved["version"]})
             except HTTPException as exc:
@@ -1605,10 +1628,20 @@ async def board_events(websocket: WebSocket, board_id: UUID):
         ink_queue = asyncio.Queue(maxsize=4)
 
         async def write_ink_queue():
+            last_sample = -float("inf")
             try:
                 while True:
-                    message = await ink_queue.get()
+                    message, enqueued_at = await ink_queue.get()
                     try:
+                        now = time.monotonic()
+                        wait_ms = round((now-enqueued_at)*1000)
+                        if wait_ms>=250 or now-last_sample>=5:
+                            last_sample = now
+                            server_sync_journal(websocket.app).submit(board_id,user["id"],{
+                                "event":"commit_queue_wait","elapsed_ms":wait_ms,
+                                "count":ink_queue.qsize(),"occurred_at_ms":round(time.time()*1000),
+                                "transport":"socket",
+                            })
                         await commit_one(message)
                     finally:
                         ink_queue.task_done()
@@ -1685,7 +1718,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                             "occurred_at_ms":round(time.time()*1000),"count":ink_queue.qsize(),"transport":"socket"})
                         await websocket.send_json({"type":"ink_commit_ack","request_id":message.get("request_id"),"status":429,"detail":"Очередь сохранения занята."})
                     else:
-                        ink_queue.put_nowait(message)
+                        ink_queue.put_nowait((message,time.monotonic()))
                     continue
                 refreshed_user, checked_peers, checked_rows = await authorize_live_frame(
                     websocket.app.state.pool, board_id, websocket, token, message.get("type")
