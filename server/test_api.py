@@ -140,6 +140,78 @@ def test_db_refusal_in_live_authorization_and_worker(monkeypatch):
             ws.receive_json()
         assert error.value.code == 1013
 
+def test_stalled_live_authorization_closes_retryably_without_using_stale_permissions(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    board_id = UUID("00000000-0000-4000-8000-000000000091")
+    owner_id = UUID("00000000-0000-4000-8000-000000000092")
+    session_id = UUID("00000000-0000-4000-8000-000000000093")
+    row = {"role": "owner", "version": 1, "id": owner_id, "owner_id": owner_id, "session_id": session_id,
+           "unlimited": True, "is_pilot": False, "display_name": "Test", "participant_role": "owner"}
+    state = {"stall": "acquire", "entered": 0, "released": 0}
+
+    class Pool:
+        def acquire(self, *, timeout):
+            assert timeout == 0.05
+            return self
+
+        async def __aenter__(self):
+            if state["stall"] == "acquire":
+                await asyncio.Future()
+            state["entered"] += 1
+            return self
+
+        async def __aexit__(self, *_args):
+            state["released"] += 1
+
+        async def fetch(self, *_args):
+            if state["stall"] == "query":
+                await asyncio.Future()
+            return [] if state["stall"] == "revoked" else [row]
+
+    monkeypatch.setattr(api, "LIVE_AUTHORIZATION_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(app.state, "pool", Pool(), raising=False)
+    monkeypatch.setattr(api, "jwt_claims", lambda _token: {"exp": 4_000_000_000,
+                        "sub": str(owner_id), "sid": str(session_id)})
+    client = TestClient(app)
+    url = f"/api/v1/boards/{board_id}/events"
+    auth = {"type": "auth", "token": "test-token"}
+    headers = {"Origin": "https://localhost"}
+
+    with client.websocket_connect(url, headers=headers) as ws:
+        ws.send_json(auth)
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 1013
+
+    state["stall"] = None
+    with client.websocket_connect(url, headers=headers) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["type"] == "ready"
+        state["stall"] = "query"
+        ws.send_json({"type": "cursor", "client_id": "test", "x": 1, "y": 2})
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 1013
+    assert (state["entered"], state["released"]) == (2, 2)
+
+    # Reconnect rechecks access with the same bearer; a real revocation is
+    # still distinguishable from either transport or server contention.
+    state["stall"] = None
+    with client.websocket_connect(url, headers=headers) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong", "version": 1}
+        state["stall"] = "revoked"
+        ws.send_json({"type": "ping"})
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 4401
+
+
 @pytest.mark.asyncio
 async def test_native_auth_and_material_cors_use_exact_origins():
     from app import allowed_origins

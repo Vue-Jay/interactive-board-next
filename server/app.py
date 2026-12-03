@@ -730,6 +730,25 @@ _ink_point_delta_subscribers: set[WebSocket] = set()
 _sticker_stroke_subscribers: set[WebSocket] = set()
 _sticker_erase_subscribers: set[WebSocket] = set()
 
+# Each WebSocket reads, authorizes and relays frames in order. A saturated
+# pool must not leave the reader holding all later ink and pings behind a
+# permission read, or leave a committed write waiting for best-effort fan-out.
+LIVE_AUTHORIZATION_TIMEOUT_SECONDS = 3.0
+
+
+async def fetch_live_authorization_rows(pool: asyncpg.Pool, query: str, *args):
+    timeout = LIVE_AUTHORIZATION_TIMEOUT_SECONDS
+    try:
+        # One budget for pool acquisition and the query, not one full timeout
+        # for each. Pass the same bound to asyncpg's pool cleanup as well.
+        async with asyncio.timeout(timeout):
+            async with pool.acquire(timeout=timeout) as conn:
+                return await conn.fetch(query, *args)
+    except TimeoutError as exc:
+        # Do not mistake unavailable fresh permissions for a revoked session.
+        # This path only reads; no deadline is added to a durable transaction.
+        raise DatabaseUnavailable(DATABASE_UNAVAILABLE_MESSAGE) from exc
+
 
 async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
                                 include_version: bool = False) -> dict[str, asyncpg.Record]:
@@ -748,9 +767,9 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
     if not identities:
         return {}
     pairs = list(set(identities.values()))
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """WITH board_context AS MATERIALIZED (
+    rows = await fetch_live_authorization_rows(
+        pool,
+        """WITH board_context AS MATERIALIZED (
                     SELECT b.id,b.is_pilot,b.owner_id,
                            billing_unlimited(b.owner_id) AS unlimited,
                            billing_readonly(b.id) AS readonly
@@ -783,8 +802,8 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
                     WHERE sm.starts_at<=now() AND (sm.ends_at IS NULL OR sm.ends_at>now())
                       AND NOT (u.guest_board_id IS NULL AND (u.is_admin OR u.id=ANY(sm.allowed_accounts)))
                   )""",
-            board_id, [pair[0] for pair in pairs], [pair[1] for pair in pairs], include_version,
-        )
+        board_id, [pair[0] for pair in pairs], [pair[1] for pair in pairs], include_version,
+    )
     by_identity = {(row["id"], row["session_id"]): row for row in rows}
     return {token: by_identity[pair] for token, pair in identities.items() if pair in by_identity}
 

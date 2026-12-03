@@ -1241,6 +1241,44 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
  console.log("Reconnect regression: false offline, bearer refresh, room readiness and retry passed.");
 }
 
+// A live-authorization timeout closes 1013. A sent checkpoint may have
+// committed before that close; later speculative frames must be reconciled,
+// never reported as saved or resent as an old write on another transport.
+{
+ const recovery=await loadSelfhost(true);
+ await recovery.api.selfhostLogin("teacher@example.test","test-password");
+ const versions=[];
+ const states=[];
+ const channel=recovery.api.selfhostSubscribeBoard("board-1",version=>versions.push(version),status=>states.push(status));
+ try{
+   await new Promise(resolve=>setTimeout(resolve,0));
+   const ws=recovery.sockets[0];ws.open();
+   ws.emit({type:"ready",version:7,durable_ink_commits:true,ink_commit_chain:true});
+   const request={expected_version:7,ink_gesture:"stroke",delta:{items:{upsert:[{id:"stroke",kind:"pen",points:[{x:1,y:2}]}]}}};
+   const first=channel.commitInk(request);
+   const second=channel.commitInk({...request,expected_version:8,after_request_id:first.requestId});
+   assert.ok(first&&second);
+   const failed=Promise.allSettled([first,second]);
+   ws.reject(1013);
+   assert.equal(states.at(-1),"reconnecting");
+   for(const result of await failed){
+     assert.equal(result.status,"rejected");
+     assert.equal(result.reason.status,409,"Recover uncertain write via version reconciliation");
+   }
+   assert.equal(channel.commitInk(request),null);
+   await new Promise(resolve=>setTimeout(resolve,350));
+   const next=recovery.sockets[1];assert.ok(next,"Expect bounded reconnect");
+   next.open();
+   assert.equal(recovery.refreshCount(),0,"A temporary DB delay must not rotate credentials");
+   assert.equal(next.sent[0].token,"token-first");
+   next.emit({type:"ready",version:8,durable_ink_commits:true,ink_commit_chain:true});
+   assert.equal(states.at(-1),"online");
+   assert.deepEqual(versions,[7,8],"Notice the durable first checkpoint after a lost ACK");
+   assert.ok(!next.sent.some(frame=>frame.type==="ink_commit"),"Never replay an old checkpoint after reconnect");
+   assert.ok(!recovery.records.some(frame=>["PUT","PATCH"].includes(frame.method)),"Never silently retry over HTTP");
+ } finally {channel();await Promise.resolve();}
+}
+
 // A late pong must not tear down a socket that is still delivering revisions.
 {
  const timers=new Map();let seq=0;
