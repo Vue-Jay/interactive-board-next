@@ -109,10 +109,10 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
   };
   const queue=new Map<string,FullChange>(),wire=new Map<string,MotionShape>();
   const watermarks=new WeakMap<Item[],number>();
-  let sends=0,actionAt=0;
+  let sends=0,actionAt=0,motionFailures=0;
   const flush=()=>{
     clearTimeout(timer);timer=undefined;
-    if(!queue.size||!enabled()){queue.clear();wire.clear();return;}
+    if(!queue.size||!enabled()){queue.clear();wire.clear();motionFailures=0;return;}
     const all=[...queue.values()].sort((a,b)=>a.seq-b.seq||a.index-b.index);
     const changes:Change[]=all.map(change=>({...change,value:change.value&&
       (sends%12!==0?compact(wire.get(change.id),change.value):change.value)}));
@@ -120,7 +120,9 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
       seq,x:position.x,y:position.y,changes};
     // Very large cuts/legacy paths use the existing durable checkpoint path.
     const capturedAt=actionAt;
-    if(changes.length<=MAX_CHANGES&&JSON.stringify(packet).length<105000&&send(packet,capturedAt)){
+    const withinBudget=changes.length<=MAX_CHANGES&&JSON.stringify(packet).length<105000;
+    if(withinBudget&&send(packet,capturedAt)){
+      motionFailures=0;
       for(const change of all){
         if(change.value){wire.delete(change.id);wire.set(change.id,change.value);}else wire.delete(change.id);
       }
@@ -137,7 +139,18 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
         quietReplay=undefined;
         if(enabled()&&!queue.size&&seq===packet.seq)send({...full,seq:++seq},capturedAt);
       },90);
-    }else wire.clear();
+    }else {
+      wire.clear();
+      // A refused send (e.g. socket backpressure) is not a delivered preview.
+      // Keep only the latest full shape per object and retry the quiet edge,
+      // even when the pen has stopped. Never replay a tail after a refusal.
+      if(withinBudget&&++motionFailures<=6){
+        lastSentAt=Date.now();
+        timer=setTimeout(flush,Math.min(80*2**(motionFailures-1),640));
+        return;
+      }
+      motionFailures=0;
+    }
     queue.clear();lastSentAt=Date.now();
   };
   const schedule=()=>{
@@ -149,7 +162,12 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
     enabled,
     publish(before:Item[],after:Item[],gesture:string,cursor:Point){
       if(!enabled())return false;
-      if(queue.size&&lastGesture!==gesture)flush();
+      if(queue.size&&lastGesture!==gesture){
+        flush();
+        // A still-blocked previous gesture must not be relabelled as the new
+        // gesture (especially drawing versus erasing). Its durable save remains.
+        if(queue.size){clearTimeout(timer);timer=undefined;queue.clear();wire.clear();motionFailures=0;}
+      }
       const changes=inkMotionChanges(before,after);
       if(!changes.length){watermarks.set(after,seq);return false;}
       cancelQuietReplay();
@@ -162,12 +180,16 @@ export function createInkMotionSender(clientId:string,send:Send,enabled:()=>bool
     ack(items:Item[],savedVersion:number){
       const watermark=watermarks.get(items)??0;
       if(watermark<=lastAck||!enabled())return;
+      // A durable ACK supersedes any queued motion included in that save.
+      // Do not emit a delayed preview after its authoritative revision.
+      for(const [id,change] of queue)if(change.seq<=watermark)queue.delete(id);
+      if(!queue.size&&timer!==undefined){clearTimeout(timer);timer=undefined;motionFailures=0;}
       if(pendingAck&&watermark<pendingAck.seq)return;
       pendingAck={type:"ink_motion_ack",client_id:clientId,seq:watermark,version:savedVersion};
       if(ackTimer===undefined)flushAck();
     },
     reset(){clearTimeout(timer);clearTimeout(ackTimer);cancelQuietReplay();timer=undefined;ackTimer=undefined;
-      pendingAck=undefined;ackFailures=0;queue.clear();wire.clear();lastSentAt=0;},
+      pendingAck=undefined;ackFailures=0;queue.clear();wire.clear();lastSentAt=0;motionFailures=0;},
   };
 }
 type Pending=FullChange&{gesture:string;base:number;order:number;touchedAt:number};
