@@ -308,6 +308,11 @@ const datedGapTransitions=[
 // Dated city/settlement evidence from Russia discovery artifact 15630449969.
 // These locators flag contradictions and source gaps; they never replace polygons.
 const russianDatedCenters=[
+ {id:'postwar-warsaw-source-gap',from:1945,to:1950,lon:21.0122,lat:52.2297,
+  title:'Варшава — столица Польши',
+  group:'Польша — послевоенная граница',
+  description:'Варшава не входила в состав СССР. Советская заливка здесь ошибочна. Договор о границе 1945 г. вступил в силу в феврале 1946 г., в 1951 г. последовал отдельный обмен участками. Точка отмечает город, а не восстанавливает границу.',
+  sources:['https://www.bcul.lib.uni.lodz.pl/dlibra/publication/84943/edition/76254','https://docs.historyrussia.org/ru/nodes/270546','https://treaties.un.org/Pages/showDetails.aspx?objid=0800000280133e54']},
  {
   "id": "rus-moscow-capital-gap",
   "from": 1918,

@@ -778,6 +778,20 @@ const reviewedNames=[
  ['Saint Vincent','Q757',1979,'Saint Vincent and the Grenadines','Сент-Винсент и Гренадины',COUNTRY_NAMES],
  ['Federated Republic of Germany','Q183',1991,'Federal Republic of Germany','Федеративная Республика Германия','https://www.bundestag.de/en/parliament/history/parliamentarism/frg_parliamentarism/frg_parliamentarism-200324'],
 ];
+const polishFrontierTreaty='https://docs.historyrussia.org/ru/nodes/270546';
+const polishExchangeTreaty='https://treaties.un.org/Pages/showDetails.aspx?objid=0800000280133e54';
+const polish1952Constitution='https://eli.gov.pl/eli/DU/1952/232/ogl';
+// Annual transition panels show year-end; the 1951 transfer was completed in November.
+// Do not apply this post-exchange outline to 1945–1950.
+const postwarPoland={index:13134,from:1951,name:"Polish People's Republic",
+ nameRu:'Польская Народная Республика',iso:'POL',owners:[13124],
+ referenceHash:'c11ef53596870c21450d4331cd1d4870d89fdf8e229ac63780e84de86cc6f108',
+ ownerHash:'65bc904c17b3e1e3f889db1f64aa73336c86de0c805ddc6b011276494297ab1e',
+ namesByYear:{1951:['Republic of Poland','Республика Польша'],1952:["Polish People's Republic",'Польская Народная Республика']},
+ sources:[polishFrontierTreaty,polishExchangeTreaty,polish1952Constitution,'https://ipn.gov.pl/pl/historia-z-ipn/archiwum/219519,Ryszard-Sodel-Siekierka-na-kijek-Korekta-graniczna-z-1951-r.html'],
+ note:'Обмен участками завершился 26 ноября 1951 г., поэтому показано положение на конец года. Конституция 22 июля 1952 г. закрепила название ПНР. Контур 1953 г. не переносится на 1945–1950 гг.'};
+const muscatWitnessHash='78a9ad37fea351996f9f63f5e9938c04ea9a5c919f858a8fecbc7702e53ec58f';
+
 const ukName=year=>year<1927?'United Kingdom of Great Britain and Ireland':'United Kingdom of Great Britain and Northern Ireland';
 const GREEK_REGIMES='https://www.presidency.gr/en/mansion/history/';
 const DENMARK_SEPARATION='https://www.kongehuset.dk/nyheder/1814-spillet-om-danmark-og-norge';
@@ -800,6 +814,8 @@ export function tianjinReviewedSourceOwner(year){
 }
 
 export const historicalTitleCorrections=[
+ ['Principality of Bulgaria','Q815731',1908,1944,'Kingdom of Bulgaria','Царство Болгария','https://gov.bg/en/About-Bulgaria/HISTORY/tabsss1','Bulgaria proclaimed independence as a kingdom on 22 September 1908; the 1908 snapshot uses the successor title.','22 сентября 1908 г. Болгария провозгласила независимость как царство; годовая карточка 1908 г. использует новое название.'],
+ ['Kingdom of Bulgaria','Q147909',1947,1947,"People's Republic of Bulgaria",'Народная Республика Болгария','https://www.parliament.bg/bg/18','Bulgaria was already a republic in 1947; the 1947 constitution names it the People’s Republic of Bulgaria.','В 1947 г. Болгария уже была республикой; Конституция 1947 г. закрепила название Народная Республика Болгария.'],
  ["Kuomintang","Q31113",1928,1929,"Republic of China (Nationalist government; source aggregate)","Китайская Республика (Националистическое правительство; исходный агрегат)","https://www.tandfonline.com/doi/abs/10.1080/02665433.2017.1408487","After the 1928 Northern Expedition the Nanjing Nationalist Government governed Tianjin, but the party itself was not a separate sovereign country. Exact frontlines of Chinese rival administrations are not established by the imported polygon.","После Северного похода 1928 года Тяньцзинь перешёл под Националистическое правительство Китайской Республики. Гоминьдан не был отдельной суверенной страной, а исходный контур не является картой фронтов."],
  ["Empire of China","Q175379",1916,1916,"Republic of China (Hongxian monarchy until 22 March)","Китайская Республика (монархия Хунсянь до 22 марта)","https://mainuat.chiculture.org.hk/en/photo-story/2348","The Hongxian monarchy was abolished on 22 March 1916. The source outlines cannot present the imperial regime as government of China for all of 1916.","Монархию Юань Шикая упразднили 22 марта 1916 года. Годовая карта обозначает переход власти, не правление императора весь год."],
  ["Kuomintang","Q31113",1917,1927,"Republic of China (Beiyang era; disputed source aggregate)","Китайская Республика (период Бэйян; спорный исходный агрегат)","https://pure.tudelft.nl/ws/files/142459867/9789463666503_WEB.pdf","The Kuomintang was a party and rival southern government, not the administration of Tianjin in 1917–1927. This broad source geometry is not a dated map of authority exercised by the Beiyang government throughout all of China.","Гоминьдан был партией и конкурентом Бэйянского правительства, но не городскими властями Тяньцзиня в 1917–1927 годах. Общий контур источника не доказывает единого контроля Бэйян над всей территорией Китая."],
@@ -961,6 +977,19 @@ function editorialSegments(base,derived=[]){
   const reasons=[],reasonsRu=[],sources=new Set();
   const note=(reason,urls,ru)=>{reasons.push(reason);if(ru)reasonsRu.push(ru);for(const url of urls)sources.add(url)};
   const rename=(name,nameRu,url,reason,reasonRu)=>{r={...r,name,nameRu,nameStatus:'reviewed'};note(reason,[url],reasonRu);};
+  if(base.role==='polity'&&base.sourceName==='Qatar Protectorate'&&base.sourceWikidata==='Q944391'&&
+     [13047,13143].includes(base.sourceIndex)&&base.geometryId===muscatWitnessHash){
+   r={...r,entityId:identity('source-polity','Sultanate of Muscat and Oman','Q157734')};
+   rename('Sultanate of Muscat and Oman','Султанат Маскат и Оман','https://qdl.qa/en/archive/81055/vdc_100023550810.0x000042',
+    'This outline is identical to the 1946 Muscat and Oman source revision and lies in Oman, not Qatar. The contemporary treaties distinguish the sultanate from Qatar. The outline does not establish exact internal control by the sultan and imamate.',
+    'Контур полностью совпадает с исходной картой Маската и Омана за 1946 г. и находится в Омане, а не в Катаре. Договоры того времени различают эти территории. Контур не устанавливает точного раздела власти султана и имамата.');
+  }
+  if(base.role==='polity'&&base.sourceName==='Union of Soviet Socialist Republics'&&
+     [12966,13004,13029,13066,13104,13124].includes(base.sourceIndex)){
+   note('The imported footprint wrongly includes Warsaw and other Polish cities in 1945–1952. The 1945 frontier treaty entered into force in 1946; a separate exchange took place in 1951. The source fill is not evidence of Soviet sovereignty in Poland.',
+    [polishFrontierTreaty,polishExchangeTreaty],
+    'Исходный советский контур ошибочно включает Варшаву и другие польские города. Договор 1945 г. вступил в силу в 1946 г., а в 1951 г. состоялся отдельный обмен участками. Исходная заливка не означает принадлежности этих городов СССР.');
+  }
   // Historical legal scope warnings. Keep the immutable source polygon:
   // these independent treaties are not digital cadastral boundary datasets.
 
@@ -3371,10 +3400,16 @@ export function normalizeHistoricalSource(source) {
       assert.equal(candidates.length,1,'Expected first subsequent dated Welsh polygon '+component);
       return {index:candidates[0].index,from:1094,name:component,nameRu:i?'Поуис (область валлийского сопротивления)':'Гвинед (область валлийского сопротивления)',iso:'GBR',owners:[],welsh:true,sources:welshSources,note:'Восстание 1094 г., нормандское наступление 1098 г. и возвращение валлийских правителей в 1099 г. не устанавливают постоянную границу. Контур 1099 г. показан только пунктиром в слое политических связей как географический ориентир; это не утверждение о полном контроле конкретного правителя.'};
     });
-    for(const d of [...independenceTransitions,...restitutions,...colonialGaps,...welshGaps]){
+    for(const d of [...independenceTransitions,postwarPoland,...restitutions,...colonialGaps,...welshGaps]){
       const f=source.features[d.index],p=f.properties,to=p.FromYear-1;
       assert.ok(to>=d.from&&to-d.from<5);
-      const raw=polygons(f.geometry),sources=d.restitution||d.colonial||d.welsh?d.sources:[un,decolonization,...(d.sources??[])];
+      if(d===postwarPoland){
+        const owner=source.features[d.owners[0]];
+        assert.ok(p.Name==='Republic of Poland'&&p.FromYear===1953&&sha256(JSON.stringify(f.geometry))===d.referenceHash&&
+          owner.properties.Name==='Union of Soviet Socialist Republics'&&owner.properties.ToYear===1952&&
+          sha256(JSON.stringify(owner.geometry))===d.ownerHash,'Unexpected source for the post-exchange Poland correction');
+      }
+      const raw=polygons(f.geometry),sources=d.restitution||d.colonial||d.welsh||d===postwarPoland?d.sources:[un,decolonization,...(d.sources??[])];
       for(let year=d.from;year<=to;year++){
         const selectedParts=year===d.from&&d.initialParts?d.initialParts:d.parts??raw.map((_,i)=>i);
         const outline={type:'MultiPolygon',coordinates:selectedParts.map(i=>raw[i])},outlineGeometryId=saveGeometry(outline);
@@ -3401,13 +3436,13 @@ export function normalizeHistoricalSource(source) {
           const coordinates=checked('predecessor partition',r,()=>partitionHistoricalGeometry(polygons(geometries.get(baseGeometryId)),cuts.map(c=>polygons(geometries.get(c.cutGeometryId)))));
           const exhausted=!coordinates.length;
           const clippedId=exhausted?r.geometryId:saveGeometry({type:'MultiPolygon',coordinates});
-          const adjusted={...r,id:identity('dated-boundary-cut',r.id,year,geometryId),from:year,to:year,geometryId:clippedId,geometryStatus:exhausted?'rejected':r.geometryStatus,boundaryAdjustment:{baseGeometryId,cuts,...(exhausted?{exhausted:true}:{})},review:{reason:[r.review?.reason,d.restitution?'Documented colonial restitution: former occupier outline partitioned using the first subsequent dated settlement outline.':'Documented independence: predecessor partitioned using a generalized dated successor outline.'].filter(Boolean).join(' '),reasonRu:[r.review?.reasonRu,d.restitution?'После возвращения колониальных поселений из контура оккупирующей державы исключены возвращённые территории по ближайшему датированному контуру.':'После документированной независимости из контура предшественника исключена территория нового государства по генерализованному контуру ближайшего последующего года.'].filter(Boolean).join(' '),sources:[...new Set([...(r.review?.sources??[]),...sources])]}};
+          const adjusted={...r,id:identity('dated-boundary-cut',r.id,year,geometryId),from:year,to:year,geometryId:clippedId,geometryStatus:exhausted?'rejected':r.geometryStatus,boundaryAdjustment:{baseGeometryId,cuts,...(exhausted?{exhausted:true}:{})},review:{reason:[r.review?.reason,d===postwarPoland?'Remove the erroneous Polish coverage from the Soviet outline using the first post-exchange Polish candidate.':d.restitution?'Documented colonial restitution: former occupier outline partitioned using the first subsequent dated settlement outline.':'Documented independence: predecessor partitioned using a generalized dated successor outline.'].filter(Boolean).join(' '),reasonRu:[r.review?.reasonRu,d===postwarPoland?'Ошибочная польская часть советского контура исключена по ближайшему контуру Польши после обмена 1951 г.':d.restitution?'После возвращения колониальных поселений из контура оккупирующей державы исключены возвращённые территории по ближайшему датированному контуру.':'После документированной независимости из контура предшественника исключена территория нового государства по генерализованному контуру ближайшего последующего года.'].filter(Boolean).join(' '),sources:[...new Set([...(r.review?.sources??[]),...sources])]}};
           const split=[...(r.from<year?[{...r,id:identity('before-dated-cut',r.id,year),to:year-1}]:[]),adjusted,...(r.to>year?[{...r,id:identity('after-dated-cut',r.id,year),from:year+1}]:[])];
           records.splice(i,1,...split);i+=split.length-1;
         }
         const successor=records.find(r=>r.sourceIndex===d.index&&r.from<=p.FromYear&&r.to>=p.FromYear&&Boolean(r.editorialRestoration)===Boolean(d.restoredSuccessor)&&(!d.restoredSuccessor||r.name===d.name)&&!r.datedGeography);
         assert.ok(successor);
-        records.push({id:identity(d.colonial?'dated-colonial-possession':d.restitution?'dated-colonial-restitution':'dated-independence',d.index,year),entityId:successor.entityId,geometryId,role:d.welsh?'relation':'polity',...(d.welsh?{sourceRole:'polity',sourceMemberOf:String(p.MemberOf??'').split(';').map(s=>s.trim()).filter(Boolean)}:{}),components:[],memberOf:d.welsh?records.filter(r=>r.role!=='polity'&&r.from<=year&&r.to>=year&&r.components.includes(d.name)).map(r=>r.name):[],...(d.colonial?{sourceMemberOf:String(p.MemberOf??'').split(';').map(s=>s.trim()).filter(Boolean)}:{}),sourceSeshatId:String(p.SeshatID??''),sourceWikipedia:String(p.Wikipedia??''),sourceName:p.Name.trim(),sourceWikidata:p.Wikidata??'',sourceIndex:d.index,sourceFrom:p.FromYear,sourceTo:p.ToYear,from:year,to:year,name:d.namesByYear?.[year]?.[0]??d.name,nameRu:d.namesByYear?.[year]?.[1]??d.nameRu,nameStatus:'reviewed',geometryStatus:'candidate',datedGeography:{referenceYear:p.FromYear,outlineGeometryId,trimGeometryIds,parts:selectedParts,...(d.welsh?{kind:'regional-reference'}:{})},review:{reason:`${d.welsh?'Welsh resistance and regional political identity during a disputed period, not uniform territorial control':d.colonial?'Documented colonial claim over the island, not exact effective territorial control':d.restitution?'Documented return of colonial settlements':'Documented independent state or provisional administrative zone in the transition year'}; ${d.welsh?'subsequent dated outline is a non-sovereign regional reference in the optional political relations layer':'generalized outline from first subsequent dated source, adjusted to avoid neighboring overlaps'}, not an exact contemporary boundary.`,reasonRu:`${d.welsh?'Область валлийского сопротивления, а не граница единовременной власти':d.colonial?'Документированное французское владение':d.restitution?'Возвращённые колониальные поселения':d.namesByYear||d.iso==='VNM'?'Административная зона':'Независимое государство'} в конце ${year} года. Контур основан на датированном источнике за ${p.FromYear} год${d.welsh?' и не заменяет политические полигоны': ' и согласован с соседними полигонами'}; точная граница переходного года не подтверждена. ${d.note??''}`,sources}});
+        records.push({id:identity(d.colonial?'dated-colonial-possession':d.restitution?'dated-colonial-restitution':'dated-independence',d.index,year),entityId:successor.entityId,geometryId,role:d.welsh?'relation':'polity',...(d.welsh?{sourceRole:'polity',sourceMemberOf:String(p.MemberOf??'').split(';').map(s=>s.trim()).filter(Boolean)}:{}),components:[],memberOf:d.welsh?records.filter(r=>r.role!=='polity'&&r.from<=year&&r.to>=year&&r.components.includes(d.name)).map(r=>r.name):[],...(d.colonial?{sourceMemberOf:String(p.MemberOf??'').split(';').map(s=>s.trim()).filter(Boolean)}:{}),sourceSeshatId:String(p.SeshatID??''),sourceWikipedia:String(p.Wikipedia??''),sourceName:p.Name.trim(),sourceWikidata:p.Wikidata??'',sourceIndex:d.index,sourceFrom:p.FromYear,sourceTo:p.ToYear,from:year,to:year,name:d.namesByYear?.[year]?.[0]??d.name,nameRu:d.namesByYear?.[year]?.[1]??d.nameRu,nameStatus:'reviewed',geometryStatus:'candidate',datedGeography:{referenceYear:p.FromYear,outlineGeometryId,trimGeometryIds,parts:selectedParts,...(d.welsh?{kind:'regional-reference'}:{})},review:{reason:`${d.welsh?'Welsh resistance and regional political identity during a disputed period, not uniform territorial control':d===postwarPoland?'Poland after the 1951 territorial exchange':d.colonial?'Documented colonial claim over the island, not exact effective territorial control':d.restitution?'Documented return of colonial settlements':'Documented independent state or provisional administrative zone in the transition year'}; ${d.welsh?'subsequent dated outline is a non-sovereign regional reference in the optional political relations layer':'generalized outline from first subsequent dated source, adjusted to avoid neighboring overlaps'}, not an exact contemporary boundary.`,reasonRu:`${d.welsh?'Область валлийского сопротивления, а не граница единовременной власти':d===postwarPoland?'Документированная территория Польши после обмена участками':d.colonial?'Документированное французское владение':d.restitution?'Возвращённые колониальные поселения':d.namesByYear||d.iso==='VNM'?'Административная зона':'Независимое государство'} в конце ${year} года. Контур основан на датированном источнике за ${p.FromYear} год${d.welsh?' и не заменяет политические полигоны': ' и согласован с соседними полигонами'}; точная граница переходного года не подтверждена. ${d.note??''}`,sources}});
         counts.reviewedNames++;
       }
     }

@@ -552,6 +552,11 @@ assert.ok(historicalDatedGapCenters(1838).some(x=>x.description.includes('вож
 assert.ok(historicalDatedGapCenters(1848).some(x=>x.description.includes('фактическое испанское')));
 assert.ok(historicalDatedGapCenters(1940).some(x=>x.title.includes('японская оккупация')));
 assert.ok(!historicalDatedGapCenters(1945).some(x=>x.id.includes('puppet-municipality')));
+for(let year=1944;year<=1953;year++){
+ const warsaw=historicalDatedGapCenters(year).filter(x=>x.id==='historical-center-postwar-warsaw-source-gap');
+ assert.equal(warsaw.length,year>=1945&&year<=1950?1:0);
+ if(warsaw.length)assert.match(warsaw[0].description,/не входила в состав СССР/);
+}
 
 // 1954/1986/2010 Caribbean constitutional changes have real island locators,
 // never invented polygons. The old Netherlands Antilles outline is incomplete.
