@@ -26,10 +26,10 @@ export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remot
   if(!localItem){result.push(serverItem);continue;}
   if(!original){
    result.push(same(localItem,serverItem)?serverItem:localItem);
-  }else if(same(original,localItem)){
-   result.push(serverItem);
   }else if(same(original,serverItem)){
    result.push(localItem);
+  }else if(same(original,localItem)){
+   result.push(serverItem);
   }else if(original.graphFigureId==="chem-experiment-free"&&
     localItem.graphFigureId==="chem-experiment-free"&&
     serverItem.graphFigureId==="chem-experiment-free"&&
@@ -66,6 +66,24 @@ export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remot
   return result.map(item=>shared.has(item.id)?byId.get(localOrder[index++])!:item);
  }
  return result;
+}
+
+/**
+ * Only authenticated committed items and the editor's own draft are rendered.
+ * This read-side projection is not a save candidate or a new CAS baseline.
+ * Normalize unchanged remote items once per incoming revision, so subsequent
+ * pointer frames do not serialize every unchanged stroke to compare it.
+ */
+export type CommittedBoardProjection={version:number;base:readonly Item[];remote:readonly Item[]};
+export function prepareCommittedBoardProjection(version:number,base:readonly Item[],remote:readonly Item[]):CommittedBoardProjection{
+ const byId=new Map(base.map(item=>[item.id,item]));
+ return {version,base,remote:remote.map(item=>{
+  const original=byId.get(item.id);
+  return original&&same(original,item)?original:item;
+ })};
+}
+export function projectCommittedBoardItems(projection:CommittedBoardProjection,local:readonly Item[]):Item[]{
+ return mergeBoardItems(projection.base,local,projection.remote);
 }
 
 export function mergeBoardDocumentEdits(

@@ -9,7 +9,7 @@ const edit=new Function(compile("src/lektrusLiveEditorMerge.ts")+
  "\nreturn {mergeEditedValue};")();
 const sync=new Function("expandDocumentInk","packDocumentInk","mergeEditedValue","mergeLabBench",
  compile("src/lektrusBoardThreeWayMerge.ts")+
- "\nreturn {mergeBoardItems,mergeBoardDocumentEdits,mergeDetachedBoardItem};")(
+ "\nreturn {mergeBoardItems,mergeBoardDocumentEdits,mergeDetachedBoardItem,prepareCommittedBoardProjection,projectCommittedBoardItems};")(
  data=>[...data.items,...(data.ink??[])],
  data=>({...data,items:data.items,ink:[]}),
  edit.mergeEditedValue,
@@ -29,6 +29,21 @@ assert.ok(result.some(v=>v.id==="newStroke"),"Local stroke survives remote move"
 result=sync.mergeBoardItems(base,[...base,item("localStroke",13,12,"pen")],
  [...base,item("remoteStroke",32,12,"pen")]);
 assert.ok(result.some(v=>v.id==="localStroke")&&result.some(v=>v.id==="remoteStroke"));
+// Read-side projection must show committed foreign geometry while the
+// local write baseline is still held by an outstanding save.
+const pendingLocal=item("pending-local",10,70,"pen"),peerCommitted=item("peer-committed",40,50,"pen");
+const heldBase=base.slice(),heldLocal=[...base,pendingLocal];
+const projection=sync.prepareCommittedBoardProjection(51,heldBase,[{...base[0],x:90},base[1],peerCommitted]);
+const visible=sync.projectCommittedBoardItems(projection,heldLocal);
+assert.deepEqual(visible.map(i=>i.id),["box","pen","peer-committed","pending-local"]);
+assert.equal(visible[0].x,90);
+assert.equal(visible.find(i=>i.id==="pending-local"),pendingLocal);
+assert.deepEqual(heldLocal.map(i=>i.id),["box","pen","eraserTarget","pending-local"],"Projection cannot mutate the draft");
+const nextLocal=[...heldLocal,{...item("next-local",50,80,"pen")}];
+assert.deepEqual(sync.projectCommittedBoardItems(projection,nextLocal).map(i=>i.id),["box","pen","peer-committed","pending-local","next-local"]);
+const erasedPeer=sync.prepareCommittedBoardProjection(52,heldBase,[base[0],base[1]]);
+assert.ok(!sync.projectCommittedBoardItems(erasedPeer,nextLocal).some(i=>i.id==="peer-committed"),"Newer committed deletion wins");
+assert.equal(sync.projectCommittedBoardItems(sync.prepareCommittedBoardProjection(53,base,base.map(i=>({...i}))),heldLocal)[0],heldLocal[0],"Unchanged objects retain local identity");
 // Eraser deletes a stroke locally; another user's update must not recreate it.
 result=sync.mergeBoardItems(base,base.filter(v=>v.id!=="eraserTarget"),
  [...base,item("remoteShape",53,32)]);

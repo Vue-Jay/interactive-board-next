@@ -705,6 +705,63 @@ def check_shared_eraser_sync(browser):
             client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":[own["id"]]}}}).raise_for_status()
             stored(teacher,own["id"],False);stored(pupil,own["id"],False)
             print("Real 403 recovery: valid pupil work persists; rejected foreign geometry and another account's draft remain intact.")
+            # Hold the receiver's actual write before it reaches the server.
+            # A committed peer stroke must still paint on its screen before
+            # release, while its own uncommitted ink remains invisible to peers.
+            for writer,peer in ((teacher,pupil),(pupil,teacher)):
+                original={i["id"] for i in inks(read())}
+                for page in (writer,peer):
+                    page.locator('[data-interface-control="pen"]:visible').first.click()
+                control=controls[writer]
+                control["hold_all"]=True
+                writer.route(pattern,hold_durable_http)
+                box=writer.locator("section.board").bounding_box()
+                x,y=box["x"]+box["width"]*.35,box["y"]+box["height"]*.32
+                other=peer.locator("section.board").bounding_box()
+                px,py=other["x"]+other["width"]*.35,other["y"]+other["height"]*.56
+                def world_point(page,x,y):
+                    return page.evaluate("""({x,y})=>{
+                        const w=document.querySelector('.world'),r=w.getBoundingClientRect();
+                        const s=new DOMMatrix(getComputedStyle(w).transform).a;
+                        return {x:(x-r.left)/s,y:(y-r.top)/s};
+                    }""",{"x":x,"y":y})
+                own_point=world_point(writer,x+70,y)
+                peer_point=world_point(peer,px+70,py)
+                try:
+                    writer.mouse.move(x,y);writer.mouse.down()
+                    writer.mouse.move(x+140,y,steps=14)
+                    for _ in range(60):
+                        if control["held"] or held_http:break
+                        writer.wait_for_timeout(25)
+                    else:raise AssertionError("Local write was not held")
+                    assert ink_pixels(writer,[peer_point])==[False]
+                    peer.mouse.move(px,py);peer.mouse.down()
+                    peer.mouse.move(px+140,py,steps=14)
+                    wait_row(peer,lambda r:any(i["id"] not in original and i.get("width",0)>100 for i in inks(r)),"Peer stroke not committed")
+                    for _ in range(60):
+                        if ink_pixels(writer,[own_point,peer_point])==[True,True]:break
+                        writer.wait_for_timeout(25)
+                    else:raise AssertionError("Committed peer pixels waited for local save")
+                    assert control["held"] or held_http,"Local write must still be held"
+                    assert ink_pixels(peer,[own_point])==[False],"Uncommitted local stroke leaked"
+                    assert len([i for i in inks(read()) if i["id"] not in original])==1
+                    peer.mouse.up()
+                finally:
+                    writer.mouse.up();peer.mouse.up();release_writes(writer,control)
+                final=wait_row(writer,lambda r:len([i for i in inks(r) if i["id"] not in original and i.get("width",0)>100])==2,"Concurrent drafts did not converge after release")
+                fresh={i["id"] for i in inks(final)}-original
+                for stroke_id in fresh:
+                    stored(writer,stroke_id);stored(peer,stroke_id)
+                for _ in range(40):
+                    row=read()
+                    response=client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":list(fresh)}}})
+                    if response.status_code!=409:
+                        response.raise_for_status();break
+                    writer.wait_for_timeout(50)
+                else:raise AssertionError("Cleanup could not obtain a current revision")
+                for stroke_id in fresh:
+                    stored(writer,stroke_id,False);stored(peer,stroke_id,False)
+            print("Committed peer pixels visible while local writer is blocked, in both directions.")
             # Both participants write concurrently, without waiting for each
             # other's mouse-up or ACK. Independent IDs must converge.
             original={i["id"] for i in inks(read())}
