@@ -603,113 +603,61 @@ def check_shared_eraser_sync(browser):
                 for route in held_http:route.continue_()
                 held_http.clear()
                 page.unroute(pattern,hold_durable_http)
-            for writer,eraser,mode,kind in ((teacher,pupil,"stroke","pen"),(pupil,teacher,"partial","marker")):
+            # A remote participant must NEVER render an uncommitted stroke.
+            # Block both transports, then release while the pen is still down.
+            for writer,receiver,kind in ((teacher,pupil,"pen"),(pupil,teacher,"marker")):
                 writer.locator(f'[data-interface-control="{kind}"]:visible').first.click()
-                eraser.locator('[data-interface-control="eraser"]:visible').first.click()
-                eraser.locator(f'[data-eraser-mode="{mode}"]:visible').first.click()
                 original={i["id"] for i in inks(read())}
                 control=controls[writer]
                 control["motion"].clear();control["hold_all"]=True
                 writer.route(pattern,hold_durable_http)
                 box=writer.locator("section.board").bounding_box()
                 x,y=box["x"]+box["width"]*.40,box["y"]+box["height"]*.26
+                point=writer.evaluate("""({x,y})=>{
+                    const w=document.querySelector('.world'),r=w.getBoundingClientRect();
+                    const s=new DOMMatrix(getComputedStyle(w).transform).a;
+                    return {x:(x-r.left)/s,y:(y-r.top)/s};
+                }""",{"x":x+70,"y":y})
                 try:
                     writer.mouse.move(x,y);writer.mouse.down()
                     writer.mouse.move(x+140,y,steps=14)
-                    observed_start=time.monotonic()
-                    for _ in range(60):
+                    for _ in range(80):
+                        if control["held"] or held_http:break
                         writer.wait_for_timeout(25)
-                        if control["motion"] and (control["held"] or held_http):
-                            frame=control["motion"][-1]
-                            if ink_pixels(eraser,[{"x":frame["x"],"y":frame["y"]}])==[True]:break
-                    else:raise AssertionError("Peer pixels absent while all durable writes are blocked")
-                    observed_pixel_ms.append((kind+" initial",round((time.monotonic()-observed_start)*1000,1)))
+                    else:raise AssertionError("No durable write while drawing")
+                    assert not control["motion"],"Production emitted speculative geometry"
                     assert {i["id"] for i in inks(read())}==original
-                    first=control["motion"][-1]
-                    writer.mouse.move(x+220,y,steps=10)
-                    observed_start=time.monotonic()
-                    for _ in range(60):
-                        writer.wait_for_timeout(25)
-                        frame=control["motion"][-1]
-                        if frame["seq"]>first["seq"] and ink_pixels(eraser,[{"x":frame["x"],"y":frame["y"]}])==[True]:break
-                    else:raise AssertionError("Growing stroke stopped while database ACK was blocked")
-                    observed_pixel_ms.append((kind+" extension",round((time.monotonic()-observed_start)*1000,1)))
-                    assert eraser.locator(".remote-live-ink-layer").count()==0
-                    # Monitor an already visible point through the server
-                    # stall, pointer-up and permanent handoff on EVERY browser
-                    # rendering opportunity. No pixel polling in production.
-                    watch_point={"x":first["x"],"y":first["y"]}
-                    assert ink_pixels(eraser,[watch_point])==[True]
-                    eraser.evaluate("""p=>{
-                        const watch=window.__inkContinuity={frames:0,missing:0,active:true};
-                        const tick=()=>{
-                            if(!watch.active)return;
-                            const world=document.querySelector('.world');
-                            const r=world.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(world).transform).a;
-                            const x=r.left+p.x*s,y=r.top+p.y*s;
-                            const visible=[...document.querySelectorAll('.viewer-ink-canvas')].some(canvas=>{
-                                const b=canvas.getBoundingClientRect();
-                                if(x<b.left||x>b.right||y<b.top||y>b.bottom||!canvas.width||!canvas.height)return false;
-                                const px=Math.max(0,Math.min(canvas.width-1,Math.round((x-b.left)*canvas.width/b.width)));
-                                const py=Math.max(0,Math.min(canvas.height-1,Math.round((y-b.top)*canvas.height/b.height)));
-                                const sx=Math.max(0,px-2),sy=Math.max(0,py-2);
-                                return canvas.getContext('2d').getImageData(sx,sy,Math.min(5,canvas.width-sx),Math.min(5,canvas.height-sy)).data.some((v,i)=>i%4===3&&v>25);
-                            });
-                            watch.frames++;if(!visible)watch.missing++;
-                            requestAnimationFrame(tick);
-                        };
-                        requestAnimationFrame(tick);
-                    }""",watch_point)
-                    writer.mouse.up()
-                    writer.wait_for_timeout(2000)
-                    assert {i["id"] for i in inks(read())}==original
-                finally:
+                    assert ink_pixels(writer,[point])==[True]
+                    assert ink_pixels(receiver,[point])==[False],"Uncommitted stroke leaked to peer"
                     release_writes(writer,control)
-                saved=wait_row(writer,lambda r:any(i["id"] not in original and i.get("width",0)>180 for i in inks(r)),"Fast stroke was not persisted")
-                new_ink=[i for i in inks(saved) if i["id"] not in original]
-                assert len(new_ink)==1,"Fast drawing must create exactly one permanent ID"
-                stroke=new_ink[0]
-                stored(eraser,stroke["id"])
-                # Wait until the final saved stroke is visible in both clients.
-                writer.wait_for_timeout(300)
-                continuity=eraser.evaluate("()=>{const w=window.__inkContinuity;w.active=false;return {frames:w.frames,missing:w.missing}}")
-                assert continuity["frames"]>=10 and continuity["missing"]==0,(kind,"Visible stroke disappeared before or during durable handoff",continuity)
-                print("Continuous peer ink raster through blocked save and durable handoff:",kind,continuity)
-                center={"x":stroke["x"]+stroke["width"]/2,"y":stroke["y"]+stroke["height"]/2}
-                target=eraser.evaluate("""p=>{
-                    const w=document.querySelector('.world'),r=w.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(w).transform).a;
-                    return {x:r.left+p.x*s,y:r.top+p.y*s};
-                }""",center)
-                control=controls[eraser];control["motion"].clear();control["hold_all"]=True
-                eraser.route(pattern,hold_durable_http)
-                try:
-                    assert ink_pixels(writer,[center])==[True]
-                    eraser.mouse.move(target["x"],target["y"]);eraser.mouse.down()
-                    observed_start=time.monotonic()
-                    for _ in range(60):
-                        eraser.wait_for_timeout(25)
-                        if control["motion"] and (control["held"] or held_http) and ink_pixels(writer,[center])==[False]:break
-                    else:raise AssertionError(f"Peer {mode} eraser did not clear pixels before its database ACK")
-                    observed_pixel_ms.append((mode+" erase",round((time.monotonic()-observed_start)*1000,1)))
-                    assert any(i["id"]==stroke["id"] for i in inks(read()))
-                    eraser.mouse.up()
+                    saved=wait_row(writer,lambda r:any(i["id"] not in original and i.get("width",0)>100 for i in inks(r)),"Stroke did not commit while pointer held")
+                    fresh=[i for i in inks(saved) if i["id"] not in original]
+                    assert len(fresh)==1
+                    ident_ink=fresh[0]["id"]
+                    stored(receiver,ident_ink)
+                    for _ in range(80):
+                        if ink_pixels(receiver,[point])==[True]:break
+                        writer.wait_for_timeout(25)
+                    else:raise AssertionError("Committed stroke not rendered")
+                    control["hold_all"]=True
+                    writer.route(pattern,hold_durable_http)
+                    writer.mouse.move(x+220,y,steps=10)
+                    for _ in range(40):
+                        writer.wait_for_timeout(25)
+                        assert ink_pixels(receiver,[point])==[True],"Previously committed stroke disappeared"
+                    assert not control["motion"]
+                    writer.mouse.up()
                 finally:
-                    release_writes(eraser,control)
-                final=wait_row(eraser,lambda r:all(i["id"]!=stroke["id"] for i in inks(r)),"Fast erase was not persisted")
-                stored(writer,stroke["id"],False)
-                assert len(inks(final))==len(original)+(0 if mode=="stroke" else 2)
-                if mode=="partial":
-                    # Remove the two test fragments so existing race tests
-                    # begin with the exact same clean document.
-                    latest=read()
-                    doc=latest["document"]
-                    doc["items"]=[i for i in doc["items"] if i["kind"] not in ("pen","marker") or i["id"] in original]
-                    client.put(url,json={"expected_version":latest["version"],"document":doc}).raise_for_status()
-                    for item in inks(final):
-                        if item["id"] not in original:
-                            for page in (writer,eraser):stored(page,item["id"],False)
-                print(f"Fast {kind} and {mode} eraser rendered actual pixels while all durable writes were blocked.")
-            print("Post-input to observed peer pixels (ms; includes polling, excludes mouse dispatch):",json.dumps(observed_pixel_ms))
+                    writer.mouse.up();release_writes(writer,control)
+                final=wait_row(writer,lambda r:any(i["id"]==ident_ink and i.get("width",0)>180 for i in inks(r)),"Final extension did not persist")
+                assert {i["id"] for i in inks(final)}==original|{ident_ink}
+                stored(receiver,ident_ink)
+                # Restore a clean board between runs and verify both clients.
+                row=read()
+                doc={**row["document"],"items":[i for i in row["document"]["items"] if i["id"]!=ident_ink]}
+                client.put(url,json={"expected_version":row["version"],"document":doc}).raise_for_status()
+                for page in (writer,receiver):stored(page,ident_ink,False)
+            print("Permanent-only ink: no peer pixels before commit; same ID grows; committed pixels survive a blocked extension.")
             for writer,eraser,mode,kind in ((pupil,teacher,"stroke","pen"),(teacher,pupil,"partial","marker")):
                 writer.locator(f'[data-interface-control="{kind}"]:visible').first.click()
                 eraser.locator('[data-interface-control="eraser"]:visible').first.click()
@@ -811,8 +759,8 @@ def check_shared_eraser_sync(browser):
                     writer.unroute(pattern,delay_write)
 
             # Regression for the actual classroom report: a filled sheet
-            # (>256 marks, the legacy packet limit) must show new handwriting
-            # before database ACK, in both directions. Check actual SVG paths
+            # (>256 marks) must show new handwriting after the durable commit,
+            # while the pointer is still down, in both directions. Check actual SVG paths
             # as well as both clients' locally persisted model and the API.
             row=read()
             marks=[{"id":f"qa-sheet-old-{i}","kind":"pen","color":"#123456","weight":.002,
@@ -846,15 +794,22 @@ def check_shared_eraser_sync(browser):
                 writer.mouse.move(x,y);writer.mouse.down()
                 try:
                     writer.mouse.move(x+box["width"]*.36,y,steps=6)
-                    expect(receiver.locator(sheet_selector+" [data-sticker-ink]")).to_have_count(len(known)+1,timeout=5000)
+                    for _ in range(80):
+                        if control["held"] or held_http:break
+                        writer.wait_for_timeout(25)
+                    else:raise AssertionError("No attached-ink durable write")
+                    expect(receiver.locator(sheet_selector+" [data-sticker-ink]")).to_have_count(len(known))
+                    assert sheet_ids(read())==known and not control["motion"]
+                    release_writes(writer,control)
+                    expect(receiver.locator(sheet_selector+" [data-sticker-ink]")).to_have_count(len(known)+1,timeout=10000)
                     fresh=receiver.locator(sheet_selector+" [data-sticker-ink]").evaluate_all(
                         "(nodes,known)=>nodes.map(n=>n.getAttribute('data-sticker-ink')).filter(id=>!known.includes(id))",sorted(known))
                     assert len(fresh)==1
                     path=receiver.locator(f'{sheet_selector} [data-sticker-ink="{fresh[0]}"] polyline')
                     expect(path).to_be_attached(timeout=5000)
                     assert len((path.get_attribute("points") or "").split())>=2
-                    assert sheet_ids(read())==known,"Sheet preview was not tested before durable ACK"
-                    assert any(c.get("value",{}).get("stroke_id")==fresh[0] for frame in control["motion"] for c in frame["changes"] if isinstance(c.get("value"),dict))
+                    assert sheet_ids(read())==known|{fresh[0]},"Remote sheet ink must already be durable"
+                    assert not control["motion"]
                 finally:
                     writer.mouse.up();release_writes(writer,control)
                 known.add(fresh[0]);created.append(fresh[0])
@@ -871,15 +826,21 @@ def check_shared_eraser_sync(browser):
             pupil.mouse.move(box["x"]+box["width"]*.40,box["y"]+box["height"]*.26)
             pupil.mouse.down()
             try:
-                expect(teacher.locator(f'{sheet_selector} [data-sticker-ink="{created[0]}"]')).to_have_count(0,timeout=5000)
-                assert sheet_ids(read())==known,"Attached erase was not tested before durable ACK"
+                for _ in range(80):
+                    if control["held"] or held_http:break
+                    pupil.wait_for_timeout(25)
+                else:raise AssertionError("No attached erase durable write")
+                expect(teacher.locator(f'{sheet_selector} [data-sticker-ink="{created[0]}"]')).to_have_count(1)
+                assert sheet_ids(read())==known
+                release_writes(pupil,control)
+                expect(teacher.locator(f'{sheet_selector} [data-sticker-ink="{created[0]}"]')).to_have_count(0,timeout=10000)
                 expect(teacher.locator(sheet_selector+" [data-sticker-ink]")).to_have_count(len(known)-1,timeout=5000)
             finally:
                 pupil.mouse.up();release_writes(pupil,control)
             known.remove(created[0])
             wait_row(pupil,lambda r:sheet_ids(r)==known,"Attached erasure did not persist")
             for page in (teacher,pupil):sheet_converged(page,known)
-            print("Filled sheet: bidirectional pre-ACK handwriting, peer erasure, original marks and durable convergence passed.")
+            print("Filled sheet: committed handwriting, peer erasure, original marks and durable convergence passed.")
 
             # Sustained real two-UI collaboration under controlled incoming
             # packet impairment. Sample from before pointer dispatch through

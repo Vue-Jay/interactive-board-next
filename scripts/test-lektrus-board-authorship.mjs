@@ -151,3 +151,24 @@ assert.match(app,/const foreignIds = new Set\(/,
  "Delete keyboard and toolbar preserve foreign selected items");
 
 console.log("Board owner privileges and shared un-lockable pen/marker eraser: OK");
+
+{
+ const own=item("new-pupil-ink","student-A","pen");
+ const foreign=item("deleted-teacher-ink","teacher-A","pen");
+ const unowned=item("legacy-new-ink",undefined,"pen");
+ const protectedNew=item("new-quiz","student-A","quiz");
+ const existing={...teacher,x:20};
+ const partition=policy.partitionStudentDraftInserts([teacher],[existing,foreign,own,unowned,protectedNew],"student-A");
+ assert.deepEqual(partition.items,[existing,own],"Valid own ink must not be blocked by a stale foreign draft");
+ assert.deepEqual(partition.rejected,[foreign,unowned,protectedNew],"Do not forge authors or protected kinds during recovery");
+ assert.equal(partition.rejected[0].createdBy,"teacher-A");
+ const store=new Map();
+ globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+ try{
+  assert.equal(policy.preserveRejectedStudentInserts("board","student-A",[foreign]),true);
+  assert.equal(policy.preserveRejectedStudentInserts("board","student-A",[unowned]),true);
+  assert.deepEqual(JSON.parse(store.get("board.recovery-student-inserts.student-A")).map(x=>x.id),[foreign.id,unowned.id]);
+  globalThis.localStorage.setItem=()=>{throw Error("quota")};
+  assert.equal(policy.preserveRejectedStudentInserts("board","student-A",[protectedNew]),false);
+ }finally{delete globalThis.localStorage;}
+}

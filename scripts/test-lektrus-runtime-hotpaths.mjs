@@ -9,7 +9,8 @@ const app=read("BoardApp.tsx"),preview=read("boardPreview.ts"),sync=read("boardS
 const inkOverlay=read("RemoteInkOverlay.tsx");
 
 assert.doesNotMatch(app,/<RemoteInkOverlay|remoteInkStore|pendingPeerErasures/,"No separate temporary ink overlay in production board");
-assert.match(app,/inkMotionLedger\.project\(visibleItems\)/,"One ordinary item render projection");
+assert.match(app,/const displayInkItems=visibleItems;/,"Render only actual document items");
+assert.doesNotMatch(app,/inkMotionLedger|createInkMotionSender|publishInkMotion|INK_MOTION_GRACE_MS/,"No speculative ink or expiration in production board");
 assert.match(app,/parseRealtimeDocument\(row\.document,validatedRemoteItems\.current\)/);
 assert.match(app,/scheduleRemoteBackup\(data\)/);
 assert.match(app,/let runKey="ink-root"/,"Erasing first stroke must not remount the entire canvas run");

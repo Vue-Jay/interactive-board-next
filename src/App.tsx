@@ -19,7 +19,8 @@ import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument
 import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError } from "./selfhostApi";
 import { documentFingerprint } from "./boardSync";
 import { mergeBoardDocumentEdits } from "./lektrusBoardThreeWayMerge";
-import { parseDocument, type DocumentData } from "./boardModel";
+import { expandDocumentInk, parseDocument, type DocumentData } from "./boardModel";
+import {partitionStudentDraftInserts,preserveRejectedStudentInserts} from "./lektrusBoardObjectAuth";
 import {canEditBoardMetadata} from "./lektrusBoardRolePreview";
 import { ensureBoardAssets } from "./assetStore";
 import { cacheBoardPreview, cachedBoardPreview, previewFromRemoteDocument, scheduleBackgroundBoardPreview } from "./boardPreview";
@@ -530,7 +531,17 @@ export default function App() {
                   const base=parseDocument(baseRaw);
                   const server=parsed;
                   parsed=mergeBoardDocumentEdits(base,local,server);
-                  if(selfhost&&!mayEditMetadata)parsed={...parsed,title:server.title,subject:server.subject};
+                  if(selfhost&&!mayEditMetadata){
+                    parsed={...parsed,title:server.title,subject:server.subject};
+                    if(authUser?.id){
+                      const partition=partitionStudentDraftInserts(expandDocumentInk(server),expandDocumentInk(parsed),authUser.id);
+                      if(partition.rejected.length){
+                        if(!preserveRejectedStudentInserts(key,authUser.id,partition.rejected))
+                          throw new Error("Не удалось сохранить резервную копию конфликтного черновика.");
+                        parsed={...parsed,items:partition.items,ink:undefined};
+                      }
+                    }
+                  }
                   localStorage.setItem(key+".pending-base",JSON.stringify(server));
                 }else{
                   // Older versions did not save a base. Preserve the local
@@ -596,7 +607,7 @@ export default function App() {
     } finally {
       if (isCurrent()) setBoardLoading(false);
     }
-  }, []);
+  }, [authUser?.id]);
 
   // Refreshing the same cached identity must not remount an already opening
   // board or spend the retry budget again. A genuine user/permission change
