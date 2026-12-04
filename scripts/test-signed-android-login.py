@@ -24,6 +24,7 @@ assert MODE in ('production', 'ui'), 'Unknown Android login test mode'
 # Keep consecutive submissions at least 80 seconds apart (8 attempts/600s).
 last_submit = None
 messenger_dialogs_closed = 0
+quickstep_dialogs_closed = 0
 
 
 def adb(*args, timeout=25):
@@ -72,13 +73,37 @@ def close_known_messenger_dialog(nodes):
     return True
 
 
+def close_known_quickstep_dialog(nodes):
+    # Captured API 36 evidence shows a fully rendered Lektrus login covered
+    # by the stock Quickstep launcher ANR. Dismiss ONLY this exact system
+    # dialog, never a Lektrus ANR or a different package's error.
+    global quickstep_dialogs_closed
+    if not any(n.get('package') == 'android' and label(n) == "Quickstep isn't responding" for n in nodes):
+        return False
+    if adb('shell', 'getprop', 'ro.build.version.sdk').strip() != b'36':
+        return False
+    close = next((n for n in nodes if n.get('package') == 'android'
+                  and label(n) == 'Close app' and n.get('enabled') == 'true'), None)
+    if close is None:
+        return False
+    if quickstep_dialogs_closed >= 3:
+        raise AssertionError('Unrelated Quickstep launcher ANR repeatedly obscures the emulator')
+    quickstep_dialogs_closed += 1
+    screenshot(f'00-quickstep-dialog-{quickstep_dialogs_closed}.png')
+    (OUT / f'00-quickstep-dialog-{quickstep_dialogs_closed}.xml').write_bytes(
+        adb('shell', 'cat', '/sdcard/lektrus-login-qa.xml'))
+    print('Dismissed the exact API 36 Quickstep ANR; continuing actual signed-app assertions.', flush=True)
+    tap(close)
+    return True
+
+
 def wait_for(find, description, seconds=70):
     end = time.monotonic() + seconds
     last = None
     while time.monotonic() < end:
         try:
             nodes = snapshot()
-            if close_known_messenger_dialog(nodes):
+            if close_known_messenger_dialog(nodes) or close_known_quickstep_dialog(nodes):
                 continue
             value = find(nodes)
             # ElementTree nodes without children are falsy even if they are
@@ -98,7 +123,7 @@ def label(node):
 
 
 def fields(nodes):
-    items = [n for n in nodes if n.get('class') == 'android.widget.EditText']
+    items = [n for n in nodes if n.get('package') == PACKAGE and n.get('class') == 'android.widget.EditText']
     return items if len(items) >= 2 else None
 
 
@@ -130,6 +155,11 @@ def assert_portrait(name):
 def collect_diagnostics():
     # A failed TLS handshake must expose the reason in the isolated runner.
     try:
+        # Capture the event log too: launcher ANRs may predate the regular
+        # logcat tail, and the foreground window tree distinguishes overlay
+        # failures from an app's missing fields.
+        events=adb('logcat','-b','events','-d','-t','2000',timeout=35).decode(errors='replace')
+        (OUT/'system-anr-events.txt').write_text('\n'.join(line for line in events.splitlines() if 'am_anr' in line or 'am_crash' in line))
         log=adb('logcat','-d','-t','8000',timeout=35).decode(errors='replace')
         terms=('SSLHandshakeException','SSLPeerUnverifiedException','CertPathValidatorException','Trust anchor','CertificateException','CertPath','CapacitorHttp')
         (OUT/'tls-device-diagnostics.txt').write_text('\n'.join(line for line in log.splitlines() if any(t in line for t in terms)))
@@ -252,6 +282,11 @@ try:
 finally:
     try:
         screenshot('03-final-state.png')
+        try:
+            snapshot()
+            (OUT/'03-final-state.xml').write_bytes(adb('shell','cat','/sdcard/lektrus-login-qa.xml'))
+        except (subprocess.SubprocessError, ET.ParseError, OSError):
+            pass
         collect_diagnostics()
     finally:
         if last_submit is not None:
