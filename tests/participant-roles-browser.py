@@ -793,9 +793,27 @@ def check_shared_eraser_sync(browser):
                 positions.append((x,y))
                 writer.mouse.move(x,y);writer.mouse.down()
             try:
-                for step in range(1,13):
+                # Exercise a sustained stream of pointer movement. The previous
+                # test stopped moving and only held the button while waiting for
+                # the database. Test actual peer pixels DURING the input stream,
+                # in both directions, including later additions to the strokes.
+                first_points=[world_point(page,x+72,y) for page,(x,y) in zip((teacher,pupil),positions)]
+                later_points=[world_point(page,x+156,y) for page,(x,y) in zip((teacher,pupil),positions)]
+                seen_first=[False,False]
+                seen_later=[False,False]
+                for step in range(1,121):
                     for writer,(x,y) in zip((teacher,pupil),positions):
-                        writer.mouse.move(x+12*step,y)
+                        if step<=14:
+                            writer.mouse.move(x+12*step,y)
+                        else:
+                            writer.mouse.move(x+168+(step%12)*3,y+((step-14)%8)*3)
+                    if step>=8 and step%4==0:
+                        for side,receiver in enumerate((teacher,pupil)):
+                            first,later=ink_pixels(receiver,[first_points[1-side],later_points[1-side]])
+                            seen_first[side]|=first
+                            if step>=16:seen_later[side]|=later
+                assert all(seen_first),f"Initial peer pixels stalled during continuous input: {seen_first}"
+                assert all(seen_later),f"Later peer pixels stalled during continuous input: {seen_later}"
                 simultaneous=wait_row(teacher,lambda r:len([i for i in inks(r) if i["id"] not in original and i.get("width",0)>100])==2,"Concurrent strokes did not commit while both pointers held")
                 concurrent=[i for i in inks(simultaneous) if i["id"] not in original]
                 assert len(concurrent)==2 and {i.get("createdBy") for i in concurrent}=={owner,actor}
@@ -819,7 +837,7 @@ def check_shared_eraser_sync(browser):
             else:raise AssertionError("Cleanup could not obtain a current revision")
             for item in concurrent:
                 stored(teacher,item["id"],False);stored(pupil,item["id"],False)
-            print("Concurrent pupil/teacher ink: two permanent IDs, no loss, no duplicate, converged before pointer-up.")
+            print("Concurrent pupil/teacher ink: actual initial and later peer pixels visible in both directions during 120 active pointer moves; two durable IDs converge without loss or duplicate.")
             for writer,eraser,mode,kind in ((pupil,teacher,"stroke","pen"),(teacher,pupil,"partial","marker")):
                 writer.locator(f'[data-interface-control="{kind}"]:visible').first.click()
                 eraser.locator('[data-interface-control="eraser"]:visible').first.click()
@@ -1571,7 +1589,16 @@ def check_undo_reconnect_sync(browser):
             text_id="qa-checkpoint-text"
             item={"id":text_id,"kind":"text","x":200,"y":160,"width":240,"height":90,
                   "text":"Initial text","createdBy":author,"color":"#202124"}
-            client.put(url,json={"expected_version":row["version"],"document":{**row["document"],"items":[*row["document"]["items"],item]}}).raise_for_status()
+            # The last recovered stroke may still have a final durable
+            # checkpoint in flight. Add only this fixture with a fresh CAS,
+            # never replace unrelated content or accept a stale write.
+            for _ in range(40):
+                row=client.get(url).json()
+                response=client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"upsert":[item]}}})
+                if response.status_code!=409:
+                    response.raise_for_status();break
+                teacher.wait_for_timeout(50)
+            else:raise AssertionError("Could not insert text fixture at a current revision")
             selector=f'.board-object[data-object="{text_id}"]'
             both(text_id)
             teacher.locator('[data-interface-control="select"]:visible').first.click()
@@ -1583,6 +1610,7 @@ def check_undo_reconnect_sync(browser):
             unrelated=draw(pupil,"pen",.84)
             both(unrelated)
             expect(field).to_have_value("Checkpointed text")
+            expect(field).to_be_focused()
             field.press("Control+Enter")
             expect(field).to_have_count(0)
             undo=teacher.locator(".mobile-undo-redo").get_by_role("button",name="Отменить",exact=True)
