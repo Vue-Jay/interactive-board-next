@@ -1021,5 +1021,35 @@
         }
       ]
     }
-  ]
+  ],
+  "currentLabelCheck": {
+    "notice": "Точные текущие подписи для бывших пропусков. Исходные observedLabelRu и counts описывают архивный снимок, не меняются и не закрывают территориальные замечания.",
+    "expectedFallbackRu": {
+      "Kingdom of Sweden": "Королевство Швеция",
+      "Republic of India": "Республика Индия",
+      "Islamic Republic of Pakistan": "Исламская Республика Пакистан",
+      "Kingdom of Norway": "Королевство Норвегия",
+      "Islamic Republic of Iran": "Исламская Республика Иран",
+      "Republic of Uzbekistan": "Республика Узбекистан",
+      "Republic of Latvia": "Латвийская Республика",
+      "Republic of Poland": "Республика Польша",
+      "Second Republic of Austria": "Вторая Австрийская республика",
+      "Republic of Tajikistan": "Республика Таджикистан",
+      "Third Hellenic Republic": "Третья Греческая республика",
+      "Republic of Lithuania": "Литовская Республика",
+      "Republic of Bulgaria": "Республика Болгария",
+      "Republic of Cyprus": "Республика Кипр",
+      "Republic of Croatia": "Республика Хорватия",
+      "Republic of Armenia": "Республика Армения",
+      "Republic of Azerbaijan": "Азербайджанская Республика",
+      "Republic of Estonia": "Эстонская Республика",
+      "Republic of Moldova": "Республика Молдова",
+      "Republic of Belarus": "Республика Беларусь",
+      "Republic of Serbia": "Республика Сербия",
+      "Republic of Iraq": "Республика Ирак",
+      "Republic of Turkey": "Турецкая Республика",
+      "Iraqi Republic": "Иракская республика"
+    },
+    "expectedUpdatedFindings": 60
+  }
 }

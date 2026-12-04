@@ -83,6 +83,7 @@ jobs:
           python -m py_compile scripts/audit-lektrus-russia-history.py scripts/audit-russia-archive-differences.py
           node --max-old-space-size=4096 scripts/build-lektrus-historical-timeline.mjs "$OUT/cliopatria.geojson" /tmp/lektrus-candidate
           python scripts/build-russia-discovery-index.py /tmp/lektrus-candidate
+          node scripts/test-lektrus-russia-tver-transition.mjs /tmp/lektrus-candidate
           python scripts/audit-historical-unique-geometries.py /tmp/lektrus-candidate "$OUT" /tmp/lektrus-candidate/unique-geometry-audit.json "$OUT/cliopatria.geojson"
       - name: Russia history audit and territorial transition diagnostics
         run: |
@@ -116,6 +117,12 @@ jobs:
             if curl -fsS http://127.0.0.1:4175/ > /dev/null; then break; fi
             sleep 1
           done
+          # Hit-test the changed French/Russian outlines in the actual year,
+          # independently of the broad regional audit's current year range.
+          LEKTRUS_ATLAS_YEARS=1813 LEKTRUS_ATLAS_SOURCE_INDICES=10852,10872 \
+            LEKTRUS_ATLAS_PHYSICAL_INPUT=1 node scripts/test-lektrus-annual-atlas-browser.mjs
+          LEKTRUS_ATLAS_YEARS=1484,1485 LEKTRUS_ATLAS_SOURCE_INDICES=7517,7533 \
+            LEKTRUS_ATLAS_PHYSICAL_INPUT=1 node scripts/test-lektrus-annual-atlas-browser.mjs
           export LEKTRUS_ATLAS_REGIONAL_PLAN=/tmp/lektrus-candidate/russia-browser-plan.json
           export LEKTRUS_ATLAS_ALLOW_EMPTY_REGIONAL_PLAN=1
           node scripts/test-lektrus-annual-atlas-browser.mjs

@@ -3166,6 +3166,22 @@ export function normalizeHistoricalSource(source) {
    restoreSchoolMixedRegions(batch,source.features);
    const russian=deriveRussianAnnexationTransfers(source.features,[...derivedExclusions,...batch.exclusions]);
    batch.exclusions.push(...russian.exclusions);batch.transfers.push(...russian.transfers);
+   // The identical pinned Tver cell is already painted over by the Moscow
+   // source during 1482–1484. Before annexation the Tver cell takes precedence;
+   // from the year-end 1485 slice keep Moscow and reject the Tver duplicate.
+   const tver=russian.checks.find(c=>c.source===7517&&c.target===7533&&c.part===0&&c.from===1485&&c.to===1486&&c.status==='duplicate-excluded');
+   if(tver){
+    const from=1482,to=1484;
+    const tverSource=source.features[tver.source],moscowSource=source.features[tver.target];
+    const exclusions=[...derivedExclusions,...batch.exclusions];
+    assert.ok([tverSource,moscowSource].every(f=>f.properties.FromYear===from&&f.properties.ToYear===1486));
+    assert.ok([from,1483,to].every(y=>exclusionsFor(tver.source,y,exclusions).length===0&&exclusionsFor(tver.target,y,exclusions).length===0));
+    batch.subtractions.push({target:tver.target,source:tver.source,part:tver.part,from,to,decision:{
+     reason:'The Principality of Tver existed independently before the 1485 annexation. Subtract the pinned duplicate Tver outline from Moscow only before annexation; a school-scale correction, not a reconstruction of exact boundaries.',
+     reasonRu:'До присоединения в 1485 г. Тверское княжество сохранялось как отдельное политическое образование. В 1482–1484 гг. его исходный контур исключён из дублирующей московской заливки. Точные исторические границы не реконструировались.',
+     sources:['https://iriran.ru/sites/default/files/2022-06/Rus_k2021_.pdf#page=86','https://journal.tversu.ru/index.php/history/article/download/1184/824/1660#page=15']
+    }});
+   }
    console.log('RUSSIA_DATED_COMPONENT_TRANSFERS '+JSON.stringify(russian.checks));
   }
   derivedExclusions.push(...batch.exclusions);
