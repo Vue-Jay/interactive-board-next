@@ -127,6 +127,7 @@ async def lifespan(app: FastAPI):
         connect=connect_database
     )
     app.state.document_deltas = DeltaHistory()
+    app.state.live_transport_closes = set()
     app.state.feedback_mail_wakeup = asyncio.Event()
     mail_task = None
     telegram_task = None
@@ -162,6 +163,11 @@ async def lifespan(app: FastAPI):
         if mail_task:
             mail_task.cancel()
             await asyncio.gather(mail_task, return_exceptions=True)
+        transport_closes = tuple(app.state.live_transport_closes)
+        if transport_closes:
+            for task in transport_closes:
+                task.cancel()
+            await asyncio.gather(*transport_closes, return_exceptions=True)
         await server_sync_journal(app).close()
         await app.state.pool.close()
 
@@ -822,9 +828,15 @@ def require_board_session(rows: dict[str, asyncpg.Record], token: str) -> asyncp
     return row
 
 
+# Only detached transport failures can be closed off the sender's live path.
+# If the shared budget is exhausted, use the existing bounded close in-line.
+MAX_DEFERRED_LIVE_CLOSES = 100
+
+
 async def broadcast_checked(board_id: UUID, event: dict[str, Any], pool: asyncpg.Pool,
                             peers: dict[WebSocket, str], *, notify: bool = True,
-                            authorized: dict[str, asyncpg.Record] | None = None):
+                            authorized: dict[str, asyncpg.Record] | None = None,
+                            transport_closes: set[asyncio.Task] | None = None):
     if not peers:
         return
     try:
@@ -890,10 +902,22 @@ async def broadcast_checked(board_id: UUID, event: dict[str, Any], pool: asyncpg
         except Exception:
             pass
 
-    closing = [close_failed(client, code) for client, code in failed]
+    closing = []
+    for client, code in failed:
+        close = close_failed(client, code)
+        if code == 1011 and transport_closes is not None and len(transport_closes) < MAX_DEFERRED_LIVE_CLOSES:
+            # The failed socket is already detached and won't be sent the
+            # next frame. Its close handshake must not hold that frame up.
+            task = asyncio.create_task(close)
+            transport_closes.add(task)
+            task.add_done_callback(transport_closes.discard)
+        else:
+            # Keep revocations and budget overflow on the synchronous path.
+            closing.append(close)
     if notify and leaves:
         closing.append(announce_presence(board_id, leaves=leaves, pool=pool))
-    await asyncio.gather(*closing)
+    if closing:
+        await asyncio.gather(*closing)
 
 
 def _unique_presence(board_id: UUID) -> list[dict[str, str]]:
@@ -1641,6 +1665,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             if presence_visible and not already_present:
                 await announce_presence(board_id, joins=[user_meta],
                                         pool=websocket.app.state.pool, exclude=websocket)
+        transport_closes = getattr(websocket.app.state, "live_transport_closes", None)
         limiter = EventRateLimit()
         last_activity_auth = time.monotonic()
         last_ink_commit = None
@@ -2001,14 +2026,17 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                         if legacy_peers and legacy_changes:
                             # Both fan-outs share the existing access check.
                             await asyncio.gather(
-                                broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers, authorized=checked_rows),
-                                broadcast_checked(board_id, {**event,"changes":legacy_changes}, websocket.app.state.pool, legacy_peers, authorized=checked_rows))
+                                broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers,
+                                                  authorized=checked_rows, transport_closes=transport_closes),
+                                broadcast_checked(board_id, {**event,"changes":legacy_changes}, websocket.app.state.pool,
+                                                  legacy_peers, authorized=checked_rows, transport_closes=transport_closes),
+                            )
                         else:
-                            await broadcast_checked(board_id, event, websocket.app.state.pool,
-                                                    checked_peers, authorized=checked_rows)
+                            await broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers,
+                                                    authorized=checked_rows, transport_closes=transport_closes)
                     else:
-                        await broadcast_checked(board_id, event, websocket.app.state.pool,
-                                                checked_peers, authorized=checked_rows)
+                        await broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers,
+                                                authorized=checked_rows, transport_closes=transport_closes)
                 else:
                     await relay_live_event(board_id, websocket, event, websocket.app.state.pool)
                 if trace is not None:

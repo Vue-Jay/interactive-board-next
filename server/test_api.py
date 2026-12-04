@@ -242,7 +242,7 @@ def test_websocket_cursor_burst_does_not_queue_fifteen_permission_reads(monkeypa
             await asyncio.sleep(.06)
             return [] if revoked else [row]
 
-    async def capture(_board_id, event, _pool, _peers, *, authorized):
+    async def capture(_board_id, event, _pool, _peers, *, authorized, transport_closes):
         assert authorized["test-token"]["id"] == owner_id
         relayed.append(event)
 
@@ -270,6 +270,111 @@ def test_websocket_cursor_burst_does_not_queue_fifteen_permission_reads(monkeypa
             ws.receive_json()
         assert error.value.code == 4401
         assert relayed[-1]["x"] == 14  # no cursor can bypass the fresh permission read
+
+
+@pytest.mark.asyncio
+async def test_live_socket_does_not_wait_for_detached_peer_close(monkeypatch):
+    from uuid import uuid4
+    import app as api
+
+    board_id, owner_id = uuid4(), uuid4()
+    path = f"/api/v1/boards/{board_id}/events"
+    tasks = set()
+    close_started, release_close, close_finished = (asyncio.Event() for _ in range(3))
+    write = []
+    users = {
+        token: {"role": "owner" if token == "sender" else "viewer",
+                "participant_role": "owner" if token == "sender" else "observer",
+                "version": 1, "id": owner_id if token == "sender" else uuid4(),
+                "owner_id": owner_id, "unlimited": True, "is_pilot": False,
+                "display_name": token}
+        for token in ("sender", "fast", "slow")
+    }
+
+    async def lookup(_pool, checked_board_id, tokens, include_version=False):
+        assert checked_board_id == board_id
+        return {token: users[token] for token in tokens}
+
+    async def persist(*_args, **kwargs):
+        write.append((kwargs["ink_gesture"], close_finished.is_set()))
+        return {"version": 2}
+
+    monkeypatch.setattr(api, "lookup_board_sessions", lookup)
+    monkeypatch.setattr(api, "jwt_claims", lambda _token: {"exp": 4_000_000_000})
+    monkeypatch.setattr(api, "persist_document", persist)
+    monkeypatch.setattr(api, "server_sync_journal",
+                        lambda _app: SimpleNamespace(submit=lambda *_args: None))
+    monkeypatch.setattr(app.state, "pool", object(), raising=False)
+    monkeypatch.setattr(app.state, "live_transport_closes", tasks, raising=False)
+
+    class Peer:
+        async def open(self, token):
+            self.input, self.output = asyncio.Queue(), asyncio.Queue()
+
+            async def send(message):
+                if token == "slow":
+                    if message["type"] == "websocket.send" and json.loads(message["text"])["type"] == "cursor":
+                        await asyncio.Event().wait()  # Stall the ASGI transport until the bounded send times out.
+                    if message["type"] == "websocket.close":
+                        assert message["code"] == 1011
+                        close_started.set()
+                        try:
+                            await release_close.wait()
+                        finally:
+                            close_finished.set()
+                await self.output.put(message)
+
+            scope = {"type": "websocket", "path": path, "root_path": "", "query_string": b"",
+                     "headers": [(b"origin", b"https://localhost")], "scheme": "ws",
+                     "client": ("127.0.0.1", 1), "server": ("local", 8000), "subprotocols": []}
+            self.task = asyncio.create_task(app(scope, self.input.get, send))
+            self.input.put_nowait({"type": "websocket.connect"})
+            self.send(type="auth", token=token, ink_motion=True, durable_ink_commits=True)
+            assert (await asyncio.wait_for(self.output.get(), 2))["type"] == "websocket.accept"
+            assert (await self.receive())["type"] == "ready"
+
+        def send(self, **frame):
+            self.input.put_nowait({"type": "websocket.receive", "text": json.dumps(frame)})
+
+        async def receive(self):
+            return json.loads((await asyncio.wait_for(self.output.get(), 2))["text"])
+
+    sender, fast, slow = peers = [Peer() for _ in range(3)]
+    try:
+        for peer, token in zip(peers, users):
+            await peer.open(token)
+        sender.send(type="cursor", client_id="drawer", x=1, y=1)
+        assert (await fast.receive())["type"] == "cursor"
+        await asyncio.wait_for(close_started.wait(), 3)
+        assert set(api._subscribers[board_id].values()) == {"sender", "fast"}
+
+        sender.send(type="live_ink", client_id="drawer", stroke_id="first", kind="pen", color="#123456",
+                    weight=3, offset=0, points=[{"x": 1, "y": 1}], finished=True)
+        sender.send(type="ink_commit", request_id="save-a", expected_version=1,
+                    ink_gesture="first", delta={})
+        assert (await fast.receive())["type"] == "live_ink"
+        assert (await sender.receive())["type"] == "ink_ack"
+        assert await sender.receive() == {"type": "ink_commit_ack", "request_id": "save-a", "version": 2}
+        assert write == [("first", False)]
+        assert len(tasks) == 1 and not close_finished.is_set()
+        release_close.set()
+        await asyncio.wait_for(close_finished.wait(), 2)
+        async def drained():
+            while tasks:
+                await asyncio.sleep(0)
+        await asyncio.wait_for(drained(), 2)
+    finally:
+        release_close.set()
+        for peer in peers:
+            if hasattr(peer, "task"):
+                if peer is not slow:
+                    # Use its normal cancellation path rather than synthetic
+                    # disconnect followed by a second, mocked close frame.
+                    peer.task.cancel()
+                else:
+                    peer.input.put_nowait({"type": "websocket.disconnect", "code": 1011})
+        await asyncio.gather(*(peer.task for peer in peers if hasattr(peer, "task")),
+                             return_exceptions=True)
 
 
 @pytest.mark.asyncio
