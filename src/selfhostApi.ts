@@ -1918,6 +1918,11 @@ function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
       // notifications. Native HTTP already disables redirects.
       if(response.status===401)throw new SelfhostHttpError(503,"Journal waiting for token renewal");
       if(!response.ok)throw new SelfhostHttpError(response.status,"Diagnostic upload rejected");
+      // A server can keep the valid rows of a partially invalid batch.
+      // Account for the rejected rows without replaying successful ones.
+      const result=await response.json().catch(()=>null);
+      if(current&&result&&Number.isSafeInteger(result.rejected)&&result.rejected>0&&result.rejected<=rows.length)
+        current.dropped+=result.rejected;
       state.failures=0;
     }
     catch(error){

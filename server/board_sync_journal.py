@@ -6,7 +6,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from typing import Literal
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, ValidationError
 
 MAX_EVENTS = 12000
 TRACE_KINDS = ("cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation")
@@ -114,7 +114,17 @@ class SyncJournalEvent(BaseModel):
 
 class SyncJournalBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    events: list[SyncJournalEvent] = Field(min_length=1,max_length=40)
+    events: list[dict] = Field(min_length=1,max_length=40)
+
+    def validated_events(self):
+        accepted = []
+        rejected = 0
+        for raw in self.events:
+            try:
+                accepted.append(SyncJournalEvent.model_validate(raw).model_dump(exclude_none=True))
+            except ValidationError:
+                rejected += 1
+        return accepted, rejected
 
 async def write_sync_events(pool, board_id, actor_id, source, events):
     try:

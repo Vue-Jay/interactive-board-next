@@ -661,6 +661,7 @@ export default function App() {
     if (!authReady || !authUser) return;
     let alive = true;
     setActiveBoard(null);
+    setPreparedBoard(null);
     setBoardLoadError(null);
     setSharePasswordRequired(false);
     if (route.kind === "site") { setBoardLoading(false); return; }

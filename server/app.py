@@ -1491,11 +1491,19 @@ async def post_board_sync_journal(board_id: UUID, data: SyncJournalBatch, reques
                                  user=Depends(current_user)):
     async with request.app.state.pool.acquire() as conn:
         await board_access(conn, board_id, user["id"])
-    accepted = await write_sync_events(request.app.state.pool, board_id, user["id"], "client",
-                            [event.model_dump(exclude_none=True) for event in data.events])
+    events, rejected = data.validated_events()
+    # Authorized metadata-only diagnostic, not a document write. Keep valid
+    # pupil records even if one trace in the batch fails validation.
+    if rejected:
+        server_sync_journal(request.app).submit(board_id,user["id"],{
+            "event":"client_journal_invalid_rows","count":rejected,
+            "occurred_at_ms":round(time.time()*1000)})
+    if not events:
+        error(422, "Нет допустимых записей журнала.")
+    accepted = await write_sync_events(request.app.state.pool, board_id, user["id"], "client", events)
     if not accepted:
         error(429, "Журнал занят; повторите отправку.")
-    return {"ok": True}
+    return {"ok": True, **({"rejected":rejected} if rejected else {})}
 
 
 @app.get("/api/v1/boards/{board_id}/sync-journal")
