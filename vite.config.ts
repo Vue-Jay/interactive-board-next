@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 
 
 // Ship the same branded, dependency-free recovery screen in every web and
@@ -28,15 +29,20 @@ window.addEventListener('error',function(event){
 </script>`
 
 // Identify the loaded bundle, not a version fetched from the current server.
-const journalBuild=process.env.GITHUB_SHA || JSON.parse(readFileSync(new URL('./public/deployment-check.json',import.meta.url),'utf8')).marker;
+// This identifies the exact compiled bundle even on Amvera without GITHUB_SHA.
+const webBuild=randomUUID();
+const journalBuild=process.env.GITHUB_SHA || webBuild;
 export default defineConfig({
-  define: {'import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD':JSON.stringify(journalBuild)},
+  define: {'import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD':JSON.stringify(journalBuild),'import.meta.env.VITE_LEKTRUS_WEB_BUILD':JSON.stringify(webBuild)},
   plugins: [react(), {
     name: 'lektrus-service-recovery',
     transformIndexHtml: {order:'pre',handler(html){
       return html.replace('</head>',recoveryScript+initialModuleFallback+'</head>').replace('<div id="root"></div>','<div id="root"></div>'+recoveryTemplate)
     }},
-    generateBundle(){this.emitFile({type:'asset',fileName:'service-unavailable.html',source:recoveryDocument})},
+    generateBundle(){
+      this.emitFile({type:'asset',fileName:'service-unavailable.html',source:recoveryDocument});
+      this.emitFile({type:'asset',fileName:'web-build.json',source:JSON.stringify({build:webBuild})});
+    },
     configureServer(server){server.middlewares.use('/service-unavailable.html',(_req,res)=>{
       res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(recoveryDocument)
     })},
