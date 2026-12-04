@@ -118,7 +118,7 @@ def independent_ink_keys(delta, gesture, *, ordered_erase=False):
     if not keys:
         return None
     changes = delta["items"]
-    if "order" in changes and not (ordered_erase and gesture.startswith("erase:")):
+    if "order" in changes and not ordered_erase:
         return None
     if "point_edits" in changes:
         edit = changes["point_edits"][0]
@@ -127,7 +127,11 @@ def independent_ink_keys(delta, gesture, *, ordered_erase=False):
     else:
         if any(item.get("kind") not in ("pen", "marker") for item in changes.get("upsert", [])):
             return None
-        if not gesture.startswith("erase:") and (keys != {gesture} or changes.get("remove")):
+        # A burst of short pen strokes can accumulate several independent
+        # upserts before the writer catches up. The full affected-ID history
+        # proof below protects all of them; remapped chain successors still
+        # require exactly one identical gesture in commit_one.
+        if not gesture.startswith("erase:") and (gesture not in keys or changes.get("remove")):
             return None
     return keys
 

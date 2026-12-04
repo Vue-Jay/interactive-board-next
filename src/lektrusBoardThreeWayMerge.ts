@@ -82,16 +82,25 @@ export function prepareCommittedBoardProjection(version:number,base:readonly Ite
   return original&&same(original,item)?original:item;
  })};
 }
-export function projectCommittedBoardItems(projection:CommittedBoardProjection,local:readonly Item[]):Item[]{
- return mergeBoardItems(projection.base,local,projection.remote);
+// A partially erased fragment can have been inserted and removed while its
+// earlier checkpoint is still in flight. Its ID is not in the acknowledged
+// base yet, so ordinary three-way merge would misclassify it as peer work.
+export function retainLocalInkDeletes(items:Item[],local:readonly Item[],erased?:ReadonlySet<string>):Item[]{
+ if(!erased?.size)return items;
+ const live=new Set(local.map(item=>item.id));
+ return items.filter(item=>!erased.has(item.id)||live.has(item.id));
+}
+export function projectCommittedBoardItems(projection:CommittedBoardProjection,local:readonly Item[],erased?:ReadonlySet<string>):Item[]{
+ return retainLocalInkDeletes(mergeBoardItems(projection.base,local,projection.remote),local,erased);
 }
 
 export function mergeBoardDocumentEdits(
- base:DocumentData|null,local:DocumentData,remote:DocumentData
+ base:DocumentData|null,local:DocumentData,remote:DocumentData,erased?:ReadonlySet<string>
 ):DocumentData{
- const mergedItems=mergeBoardItems(
+ const localItems=expandDocumentInk(local);
+ const mergedItems=retainLocalInkDeletes(mergeBoardItems(
   base?expandDocumentInk(base):[],
-  expandDocumentInk(local),expandDocumentInk(remote));
+  localItems,expandDocumentInk(remote)),localItems,erased);
  return packDocumentInk({
   ...remote,
   title:base?mergeEditedValue(base.title,local.title,remote.title):remote.title,

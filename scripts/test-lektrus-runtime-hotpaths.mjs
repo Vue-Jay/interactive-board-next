@@ -10,7 +10,7 @@ const inkOverlay=read("RemoteInkOverlay.tsx");
 
 assert.doesNotMatch(app,/<RemoteInkOverlay|remoteInkStore|pendingPeerErasures/,"No separate temporary ink overlay in production board");
 assert.match(app,/const displayInkItems=visibleItems;/,"Render only local and server-confirmed document items");
-assert.match(app,/projectCommittedBoardItems\(committedProjection,items\)/);
+assert.match(app,/projectCommittedBoardItems\(committedProjection,items,localInkDeletes\.current\)/);
 assert.match(app,/event:"revision_presented",version:committedProjection\.version/);
 assert.match(app,/const urgent=!!gesture\.current\|\|!!eraserSession\.current\|\|!!latest\.ink_cursors\?\.length;/,
  "Incoming committed geometry has urgent priority during pointer input even without a cursor");
