@@ -1,5 +1,6 @@
 """Integration tests for guest entry plus the migrated board histories."""
 import asyncio
+import json
 from uuid import UUID, uuid4
 
 import pytest
