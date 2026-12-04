@@ -15,7 +15,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { completeEmailConfirmation, getCachedCurrentUser, getCurrentUser, logoutUser, type AuthUser } from "./authStore";
 import { boardStorageKey, getBoardForUser, type BoardSummary } from "./boardStore";
-import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft} from "./boardDraftStorage";
+import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft,tryWriteBoardCache} from "./boardDraftStorage";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError } from "./selfhostApi";
 import { documentFingerprint } from "./boardSync";
@@ -66,7 +66,7 @@ const FeedbackScreen = lazy(() => import("./FeedbackScreen"));
 
 const loadBoardApp = () => import("./BoardApp");
 const BoardApp = lazy(loadBoardApp);
-type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number};
+type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localCacheFailed?:boolean;preserveLocalDraft?:boolean};
 
 type BoardLoadFailure = {message:string;reauth:boolean};
 function isTransientBoardRead(error:unknown):boolean{
@@ -503,11 +503,13 @@ export default function App() {
             const pending = JSON.parse(pendingRaw) as {boardId?:string;document?:DocumentData};
             if (pending.boardId === board.id && pending.document) {
               const document = parseDocument(JSON.stringify({...pending.document,title:board.title}));
-              localStorage.setItem(key,JSON.stringify(document));
+              const localCacheFailed=!tryWriteBoardCache(key,JSON.stringify(document));
               const saved = await saveBoardDocument(document,remote?.version ?? 0);
               if (!isCurrent()) return;
               if (!saved.conflict) {
                 setRemoteVersion(saved.version);
+                if(actorId&&saved.version!==null)prepared={boardId:board.id,actorId,version:saved.version,
+                  document,acknowledged:document,startedAt,documentReadyAt:performance.now(),localCacheFailed};
                 sessionStorage.removeItem("onlinerepetitor.template.apply");
                 appliedTemplate = true;
               }
@@ -533,7 +535,12 @@ export default function App() {
           if(scoped){
             const server=parsed,serverFingerprint=documentFingerprint(server);
             const savedRaw=localStorage.getItem(key);
-            const pending=readBoardDraft(savedRaw);
+            let pending:ReturnType<typeof readBoardDraft>=null;
+            let preserveLocalDraft=false;
+            try{pending=readBoardDraft(savedRaw);}catch{
+              // Never overwrite a damaged local draft if archiving it fails.
+              preserveLocalDraft=savedRaw!==null&&!tryWriteBoardCache(key+".recovery-backup",savedRaw);
+            }
             if(pending&&documentFingerprint(pending.document)!==serverFingerprint){
               if(board.role!=="viewer"&&pending.base&&pending.version!==null&&pending.version<=remote.version){
                 parsed=mergeBoardDocumentEdits(pending.base,pending.document,server);
@@ -541,21 +548,25 @@ export default function App() {
                   parsed={...parsed,title:server.title,subject:server.subject};
                   const partition=partitionStudentDraftInserts(expandDocumentInk(server),expandDocumentInk(parsed),actorId!);
                   if(partition.rejected.length){
-                    if(!preserveRejectedStudentInserts(key,actorId!,partition.rejected))
-                      throw new Error("Не удалось сохранить резервную копию конфликтного черновика.");
-                    parsed={...parsed,items:partition.items,ink:undefined};
+                    if(!preserveRejectedStudentInserts(key,actorId!,partition.rejected)){
+                      // Protect the original draft if rejected work cannot be archived.
+                      preserveLocalDraft=true;
+                      parsed=server;
+                    }else parsed={...parsed,items:partition.items,ink:undefined};
                   }
                 }
               }else{
                 // No trustworthy base, a rolled-back server, or read-only
                 // access: preserve the entire draft, do not upload guesses.
-                localStorage.setItem(key+".recovery-backup",savedRaw!);
+                preserveLocalDraft=!tryWriteBoardCache(key+".recovery-backup",savedRaw!);
               }
             }
             const dirty=documentFingerprint(parsed)!==serverFingerprint;
-            localStorage.setItem(key,dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed));
+            // Open from the validated in-memory document even when quota is exhausted.
+            const localCacheFailed=preserveLocalDraft||!tryWriteBoardCache(key,
+              dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed));
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
-              startedAt,documentReadyAt:performance.now()};
+              startedAt,documentReadyAt:performance.now(),localCacheFailed,preserveLocalDraft};
           }else{
             try{
               const pending=localStorage.getItem(key+".pending-sync")==="1";

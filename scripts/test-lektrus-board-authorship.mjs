@@ -184,6 +184,15 @@ console.log("Board owner privileges and shared un-lockable pen/marker eraser: OK
  const raw=draftAPI.serializeBoardDraft(doc,base,12);
  assert.deepEqual(draftAPI.readBoardDraft(raw),{document:doc,base,version:12});
  assert.equal(draftAPI.readBoardDraft(JSON.stringify(doc)),null);
+ const cached=new Map([["board",raw]]);
+ globalThis.localStorage={getItem:k=>cached.get(k)??null,setItem:()=>{throw new Error("QuotaExceededError")}};
+ try{
+   assert.equal(draftAPI.tryWriteBoardCache("board",JSON.stringify(doc)),false);
+   assert.equal(cached.get("board"),raw,"Quota failure must preserve the previous draft");
+   globalThis.localStorage.setItem=(k,v)=>cached.set(k,v);
+   assert.equal(draftAPI.tryWriteBoardCache("board",JSON.stringify(doc)),true);
+   assert.equal(cached.get("board"),JSON.stringify(doc));
+ }finally{delete globalThis.localStorage;}
  assert.notEqual(draftAPI.accountBoardStorageKey("board","teacher-A"),draftAPI.accountBoardStorageKey("board","student-A"));
  assert.throws(()=>draftAPI.readBoardDraft(JSON.stringify({...doc,__lektrusDraft:{base,version:"invalid"}})));
 }

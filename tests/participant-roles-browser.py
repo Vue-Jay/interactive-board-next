@@ -421,6 +421,25 @@ def check_shared_eraser_sync(browser):
         login(pupil,"learner")
         assert_board(teacher,ident,True,True)
         assert_board(pupil,ident,False,False)
+        # Reproduce quota failure without clearing authentication or any draft.
+        teacher.add_init_script("""() => {
+          const original=Storage.prototype.setItem;
+          Storage.prototype.setItem=function(key,value){
+            if(this===localStorage&&sessionStorage.getItem('qa-board-quota')==='1'&&key.startsWith('lesson-board.document.v1.board.')){
+              throw new DOMException('The quota has been exceeded.','QuotaExceededError');
+            }
+            return original.call(this,key,value);
+          };
+        }""")
+        teacher.evaluate("sessionStorage.setItem('qa-board-quota','1')")
+        teacher.reload()
+        expect(teacher.locator("section.board")).to_be_visible(timeout=90000)
+        expect(teacher.get_by_role("alertdialog",name="Не удалось открыть доску")).to_have_count(0)
+        assert_drawing_saved(teacher,ident,"owner")
+        teacher.evaluate("sessionStorage.removeItem('qa-board-quota')")
+        teacher.reload()
+        expect(teacher.locator("section.board")).to_be_visible(timeout=90000)
+        print("Full localStorage: board opens and ink/undo/redo persist to server despite QuotaExceededError.")
         # Real peer geometry is checked while the pointer is still down.
         # Use the existing sessions rather than a mock WebSocket or source regex.
         with httpx.Client(base_url=API,headers=headers("owner")) as api:
