@@ -344,3 +344,14 @@ assert.deepEqual(ids(staleCut.project([{...sheet,stickerInk:[aMark,bMark]}])),["
 const changes=motionAPI.inkMotionChanges([extended],[{...extended,id:"cut-fragment",createdBy:"student"}]);
 assert.deepEqual(Array.from(changes,c=>[c.id,c.value?.kind??null]),[["stroke-a",null],["cut-fragment","pen"]]);
 console.log("Ink motion: one item identity, early rendering, ordered ACK, erase and tombstones verified.");
+
+// Cold-open work must not run again on every React render or first stroke.
+const coldBoard=readFileSync("src/BoardApp.tsx","utf8");
+const coldApp=readFileSync("src/App.tsx","utf8");
+assert.match(coldApp,/void loadBoardApp\(\)\.catch\(\(\)=>\{\}\);\s*const board = await readBoardWithRetry/);
+assert.match(coldApp,/initialPrepared=\{preparedBoard\?\.boardId===activeBoard\.id&&preparedBoard\.actorId===authUser\.id/);
+assert.match(coldBoard,/initialPrepared\?\{data:initialPrepared\.document,error:""\}/);
+assert.match(coldBoard,/const \[initialFingerprint\]=useState\(\(\)=>initialAcknowledged===null\?null:documentFingerprint\(initialAcknowledged\)\)/);
+assert.doesNotMatch(coldBoard,/trustedAssetIds\.current\.clear\(\)/);
+assert.match(coldBoard,/event:"board_document_ready"/);
+assert.match(coldBoard,/event:"board_first_frame"/);

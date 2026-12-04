@@ -140,6 +140,47 @@ def test_db_refusal_in_live_authorization_and_worker(monkeypatch):
             ws.receive_json()
         assert error.value.code == 1013
 
+def test_negotiated_ink_chain_uses_real_predecessor_after_disjoint_rebase(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    board_id=UUID("00000000-0000-4000-8000-000000000091")
+    owner_id=UUID("00000000-0000-4000-8000-000000000092")
+    user={"role":"owner","version":8,"id":owner_id,"owner_id":owner_id,
+          "unlimited":True,"is_pilot":False,"display_name":"Test","participant_role":"owner"}
+    monkeypatch.setattr(app.state,"pool",object(),raising=False)
+    monkeypatch.setattr(api,"jwt_claims",lambda _token:{"exp":4_000_000_000})
+    async def lookup(*args,**kwargs):
+        return user
+    monkeypatch.setattr(api,"lookup_board_session",lookup)
+    committed=[]
+    async def persist(board,base,request,actor,version_only,**kwargs):
+        committed.append((base,kwargs))
+        if base==8:
+            return {"version":10,"rebased":True}
+        return {"version":base+1}
+    monkeypatch.setattr(api,"persist_document",persist)
+    client=TestClient(app)
+    auth={"type":"auth","token":"test","ink_motion":True,"durable_ink_commits":True,
+          "ink_commit_chain":True,"disjoint_ink_rebase":True}
+    with client.websocket_connect(f"/api/v1/boards/{board_id}/events",headers={"Origin":"https://localhost"}) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["disjoint_ink_rebase"] is True
+        def send(key,version,gesture,previous=None):
+            message={"type":"ink_commit","request_id":key,"expected_version":version,
+                     "ink_gesture":gesture,"delta":{"items":{"upsert":[{"id":gesture,"kind":"pen"}]}}}
+            if previous:
+                message["after_request_id"]=previous
+            ws.send_json(message)
+            return ws.receive_json()
+        assert send("first",8,"a")=={"type":"ink_commit_ack","request_id":"first","version":10,"rebased":True}
+        assert send("next",9,"a","first")=={"type":"ink_commit_ack","request_id":"next","version":11,"rebased":True}
+        assert committed[0][0]==8 and committed[1][0]==10
+        assert all(kwargs["allow_disjoint_rebase"] for _,kwargs in committed)
+        assert send("wrong-target",10,"b","next")["status"]==409
+        assert send("broken-chain",11,"a","wrong-target")["status"]==409
+        assert len(committed)==2
+
+
 def test_stalled_live_authorization_closes_retryably_without_using_stale_permissions(monkeypatch):
     import app as api
     from starlette.testclient import TestClient
