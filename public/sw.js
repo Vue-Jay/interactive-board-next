@@ -1,7 +1,7 @@
 /* Lektrus PWA: only the app shell and versioned public assets are cached.
    Board documents, invitations, authentication, Supabase and realtime are
    deliberately network-only. Offline access does NOT imply offline syncing. */
-const CACHE = "lektrus-shell-20261123-v14";
+const CACHE = "lektrus-shell-20261204-v15";
 const SHELL = ["/", "/manifest.webmanifest", "/lektrus-icon-192.png", "/lektrus-icon-512.png", "/lektrus-pwa-icon-192.png", "/lektrus-pwa-icon-512.png", "/lektrus-pwa-maskable-512.png", "/service-unavailable.html"];
 
 self.addEventListener("install", event => {
@@ -31,7 +31,7 @@ self.addEventListener("fetch", event => {
 
   // Direct API navigation must retain JSON status, and secrets must never be
   // cached. A standalone HTML fallback is only for document navigation.
-  if(url.pathname==="/api/v1"||url.pathname.startsWith("/api/v1/"))return;
+  if(url.pathname==="/api/v1"||url.pathname.startsWith("/api/v1/")||url.pathname==="/web-build.json")return;
   if (request.mode === "navigate") {
     // Do not persist route URLs: /join/:token may contain a secret.
     const offlinePage=async()=>{

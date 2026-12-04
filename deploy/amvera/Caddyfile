@@ -23,7 +23,7 @@
   @legacy_page {
     host www.lektrus.ru lectrus.ru www.lectrus.ru lektrus-vuejay.msk1.amvera.tech
     method GET HEAD
-    not path /api/v1 /api/v1/* /assets/* /fonts/* /models/* /site/* /sw.js /manifest.webmanifest /icons.svg /lektrus-*.png /version.json /deployment-check.json
+    not path /api/v1 /api/v1/* /assets/* /fonts/* /models/* /site/* /sw.js /manifest.webmanifest /icons.svg /lektrus-*.png /version.json /deployment-check.json /web-build.json
   }
   handle @legacy_page {
     redir https://lektrus.ru{uri} 308
@@ -32,6 +32,12 @@
   @api path /api/v1 /api/v1/*
   handle @api {
     reverse_proxy 127.0.0.1:8000
+  }
+
+  handle /web-build.json {
+    root * /srv/web
+    header Cache-Control "no-store, max-age=0, must-revalidate"
+    file_server
   }
 
   handle /assets/* {

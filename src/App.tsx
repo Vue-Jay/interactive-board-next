@@ -27,6 +27,7 @@ import { ensureBoardAssets } from "./assetStore";
 import { cacheBoardPreview, cachedBoardPreview, previewFromRemoteDocument, scheduleBackgroundBoardPreview } from "./boardPreview";
 import {ServiceUnavailableScreen} from "./ServiceUnavailableScreen";
 import {useServiceAvailability} from "./useServiceAvailability";
+import {ensureCurrentWebBuild} from "./webBuildGate";
 import {BoardLoadingScreen,BrowserBoardLandscape,wantsBrowserBoardLandscape,requestBrowserBoardLandscape,releaseBrowserBoardLandscape} from "./BrowserBoardLandscape";
 
 const INTERFACE_STUDIO_BOARD_ID="00000000-0000-4000-8000-00000000a11a";
@@ -665,6 +666,12 @@ export default function App() {
     void (async () => {
       try {
         if (route.kind === "invalid") throw new Error("Ссылка недействительна");
+        // An already-open workspace may predate a deployment. Check before
+        // entering a new shared board or redeeming an invitation, not on a
+        // timer inside a running lesson.
+        const build=await ensureCurrentWebBuild(()=>alive);
+        if(!alive||build==="cancelled"||build==="reloading")return;
+        if(build!=="current")throw new Error("Не удалось загрузить актуальную версию Lektrus. Обновите страницу и повторите попытку.");
         if (route.kind === "join") {
           rememberShareToken(route.token);
           if(authUser.guestBoardId){await logoutUser();if(alive)setAuthUser(null);return;}

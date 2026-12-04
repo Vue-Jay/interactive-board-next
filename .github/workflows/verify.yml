@@ -38,7 +38,9 @@ jobs:
           node scripts/test-lektrus-runtime-hotpaths.mjs
           node scripts/test-lektrus-peer-ink-browser.mjs
       - name: Typecheck and build
-        run: npm run build
+        run: |
+          npm run build
+          node scripts/test-lektrus-web-build-gate.mjs --built
       - name: Check curated subject catalogue, saved objects and sentence dragging
         run: |
           node scripts/test-lektrus-release-tools.mjs
