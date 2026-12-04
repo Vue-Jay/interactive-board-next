@@ -12,8 +12,11 @@ assert.doesNotMatch(app,/<RemoteInkOverlay|remoteInkStore|pendingPeerErasures/,"
 assert.match(app,/const displayInkItems=visibleItems;/,"Render only local and server-confirmed document items");
 assert.match(app,/projectCommittedBoardItems\(committedProjection,items\)/);
 assert.match(app,/event:"revision_presented",version:committedProjection\.version/);
-assert.match(app,/return flushSync\(\(\)=>receiveRemote\.current\(row\)\)/,
- "Incoming committed geometry has urgent priority even without a cursor");
+assert.match(app,/const urgent=!!gesture\.current\|\|!!eraserSession\.current\|\|!!latest\.ink_cursors\?\.length;/,
+ "Incoming committed geometry has urgent priority during pointer input even without a cursor");
+assert.match(app,/return urgent\?flushSync\(\(\)=>receiveRemote\.current\(row\)\):receiveRemote\.current\(row\)/);
+assert.match(app,/inert=\{!!committedProjection&&!locallyHeld&&editing!==entry\.item\.id&&itemById\.get\(entry\.item\.id\)!==entry\.item\}/,
+ "A deferred own checkpoint must not blur the currently focused text editor");
 assert.doesNotMatch(app,/flushSync\(\(\)=>paintDurableInk\(g\)\)/,
  "Continuous local pointer frames must not monopolize synchronous React commits");
 assert.match(app,/parseRealtimeDocument\(currentDocument\(\),validatedLocalItems\.current\)/,

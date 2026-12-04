@@ -1589,7 +1589,16 @@ def check_undo_reconnect_sync(browser):
             text_id="qa-checkpoint-text"
             item={"id":text_id,"kind":"text","x":200,"y":160,"width":240,"height":90,
                   "text":"Initial text","createdBy":author,"color":"#202124"}
-            client.put(url,json={"expected_version":row["version"],"document":{**row["document"],"items":[*row["document"]["items"],item]}}).raise_for_status()
+            # The last recovered stroke may still have a final durable
+            # checkpoint in flight. Add only this fixture with a fresh CAS,
+            # never replace unrelated content or accept a stale write.
+            for _ in range(40):
+                row=client.get(url).json()
+                response=client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"upsert":[item]}}})
+                if response.status_code!=409:
+                    response.raise_for_status();break
+                teacher.wait_for_timeout(50)
+            else:raise AssertionError("Could not insert text fixture at a current revision")
             selector=f'.board-object[data-object="{text_id}"]'
             both(text_id)
             teacher.locator('[data-interface-control="select"]:visible').first.click()
@@ -1601,6 +1610,7 @@ def check_undo_reconnect_sync(browser):
             unrelated=draw(pupil,"pen",.84)
             both(unrelated)
             expect(field).to_have_value("Checkpointed text")
+            expect(field).to_be_focused()
             field.press("Control+Enter")
             expect(field).to_have_count(0)
             undo=teacher.locator(".mobile-undo-redo").get_by_role("button",name="Отменить",exact=True)

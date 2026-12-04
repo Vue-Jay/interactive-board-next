@@ -8956,10 +8956,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         if(!latest.document)return;
         const row={board_id:latest.board_id,version:latest.version,document:latest.document,
           updated_at:latest.updated_at??"",updated_by:latest.updated_by,ink_cursors:latest.ink_cursors};
-        // A cursor is optional (hidden administrators, HTTP catch-up,
-        // ordinary edits). Never leave those committed pixels at a lower
-        // React priority than a continuous stream of pointer input.
-        return flushSync(()=>receiveRemote.current(row));
+        // A cursor is optional (hidden administrators, HTTP catch-up).
+        // Give peer geometry urgent priority during pointer input, but do
+        // not force a synchronous commit for an unrelated own text ACK.
+        const urgent=!!gesture.current||!!eraserSession.current||!!latest.ink_cursors?.length;
+        return urgent?flushSync(()=>receiveRemote.current(row)):receiveRemote.current(row);
       },setRealtimeStatus,()=>deferredRemote.current?.version??-1);
     }
     return subscribeBoardDocument(
@@ -11194,7 +11195,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
               <div
                 data-object={item.id}
                 key={item.id}
-                inert={!!committedProjection&&!locallyHeld&&itemById.get(entry.item.id)!==entry.item}
+                inert={!!committedProjection&&!locallyHeld&&editing!==entry.item.id&&itemById.get(entry.item.id)!==entry.item}
                 className={`board-object object-${item.kind} ${selectedIds.has(item.id) ? "selected" : ""} ${item.locked ? "locked" : ""} ${item.kind==="image"&&imageCropEditorId===item.id?"image-crop-editing":""}`}
                 data-subject-tone={subjectToneForItem(item)}
                 style={{
