@@ -2169,7 +2169,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   onLogout: () => void;
   onBoardChanged: (board: BoardSummary) => void;
   initialRemoteVersion?: number | null;
-  initialPrepared?: {document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number};
+  initialPrepared?: {document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localCacheFailed?:boolean;preserveLocalDraft?:boolean};
   demoMode?: boolean;
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
@@ -2478,6 +2478,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const [connectorRouting, setConnectorRouting] = useState<ConnectorRouting>("straight");
   const [notice, setNoticeState] = useState(()=>{
     let message="";
+    if(initialPrepared?.preserveLocalDraft)return {message:"Старая локальная копия сохранена без изменений. Открыта серверная доска; новые изменения сохраняются на сервере.",sequence:0};
+    if(initialPrepared?.localCacheFailed)return {message:"Доска открыта с сервера. Локальная резервная копия недоступна: проверьте свободное место в браузере.",sequence:0};
     try{if(!demoMode&&localStorage.getItem(storageKey+".recovery-backup"))
       message="Неподтверждённая старая копия сохранена отдельно; открыта актуальная общая доска.";}catch{}
     return {message,sequence:0};
@@ -3190,7 +3192,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const labSimulationOnly = useRef(false);
   const labCheckpointStartedAt = useRef<number|null>(null);
   const lastLocalSerialized = useRef<string | null>(null);
-  const localBackupValid = useRef(true);
+  const localBackupValid = useRef(!initialPrepared?.localCacheFailed);
+  // Never overwrite the sole unarchived recovery draft.
+  const preserveLocalDraft=!!initialPrepared?.preserveLocalDraft;
+  const writeLocalWorkingCopy=(serialized:string)=>{
+    if(preserveLocalDraft)throw new Error("Старая локальная копия защищена от перезаписи.");
+    localStorage.setItem(storageKey,serialized);
+  };
   // Assets already referenced by a remotely loaded document must never be
   // re-downloaded just because the teacher drew another pencil stroke.
   const [initialTrustedAssetIds]=useState(()=>new Set((selfhostMode?initialAcknowledged?.items??[]:initial.data.items)
@@ -3572,7 +3580,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         try{
           const serialized=latestIsCommitted?JSON.stringify(latestLocal):
             serializeBoardDraft(latestLocal,data,result.version);
-          localStorage.setItem(storageKey,serialized);
+          writeLocalWorkingCopy(serialized);
           lastLocalSerialized.current=serialized;localBackupValid.current=true;
         }catch{localBackupValid.current=false;}
       }
@@ -3693,7 +3701,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const serialized = pendingSelfhost?serializeBoardDraft(data,acknowledgedBoardData.current,remoteVersion.current):JSON.stringify(data);
       if (serialized !== lastLocalSerialized.current) {
         try {
-          localStorage.setItem(storageKey,serialized);
+          writeLocalWorkingCopy(serialized);
           lastLocalSerialized.current=serialized;
           localBackupValid.current=true;
           if(documentSyncEnabled&&!selfhostMode){
@@ -8586,7 +8594,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       try{
         const serialized=JSON.stringify(latest);
         if(serialized!==lastLocalSerialized.current){
-          localStorage.setItem(storageKey,serialized);lastLocalSerialized.current=serialized;
+          writeLocalWorkingCopy(serialized);lastLocalSerialized.current=serialized;
           localBackupValid.current=true;
         }
       }catch{/* server remains authoritative */}

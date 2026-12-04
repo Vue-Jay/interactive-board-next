@@ -23,3 +23,9 @@ export function readBoardDraft(raw:string|null):PendingBoardDraft|null{
   throw new Error("Повреждена базовая версия локального черновика.");
  return {document:parseDocument(raw),base:draft.base===null?null:parseDocument(JSON.stringify(draft.base)),version:draft.version};
 }
+
+/** A server-backed cache is optional. Failed setItem is atomic: leave the
+ * previous working copy intact rather than freeing space by deleting drafts. */
+export function tryWriteBoardCache(key:string,raw:string):boolean{
+ try{localStorage.setItem(key,raw);return true;}catch{return false;}
+}
