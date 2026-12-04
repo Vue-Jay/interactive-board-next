@@ -76,19 +76,23 @@ async def ink_history_group(conn, board_id, user, base, document, delta, gesture
             # Preserve the relative order of all unaffected ordinary objects.
             if [k for k in old if k not in affected] != [k for k in new if k not in affected]:
                 return None
-            async def prior(key):
+            # One batched lookup instead of a query per erased stroke.
+            placeholders = [key for key in affected if old.get(key) == {"id":key}]
+            prior_rows = await conn.fetch(
+                "SELECT item_id,item FROM board_document_items WHERE board_id=$1 AND item_id=ANY($2::text[])",
+                board_id, placeholders) if placeholders else []
+            loaded = {row["item_id"]:decode(row["item"]) for row in prior_rows}
+            def prior(key):
                 value = old.get(key)
-                if value == {"id":key}:
-                    value = decode(await conn.fetchval("SELECT item FROM board_document_items WHERE board_id=$1 AND item_id=$2",board_id,key))
-                return value
+                return loaded.get(key) if value == {"id":key} else value
             sources = []
             for key in removed:
-                previous = await prior(key)
+                previous = prior(key)
                 if not previous or previous.get("kind") not in ("pen","marker"):
                     return None
                 sources.append(previous)
             for item in upserts:
-                previous = await prior(item["id"])
+                previous = prior(item["id"])
                 if item.get("kind") in ("pen","marker"):
                     # New fragment IDs belong to the erasing actor; visual
                     # properties must agree with the removed shared ink.
@@ -150,7 +154,7 @@ async def retained_history_versions(conn,board_id,limit):
     ) recent""",board_id,limit)
 
 
-async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False):
+async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False, wire_delta=None):
     version = revision["version"]
     added, changed, removed = counts(base, document, delta)
     checkpoint = delta is None or version % CHECKPOINT_INTERVAL == 0
@@ -161,7 +165,10 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
         saved_by_name,title,item_count,ink_count,added_count,changed_count,removed_count,ink_gesture)
         VALUES($1,$2,$3::jsonb,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)""",
         board_id, version, encode(value) if value is not None else None,
-        None if checkpoint else encode(delta), revision["updated_at"], user["id"], user["display_name"],
+        # Validated compact suffixes replay losslessly with apply_delta;
+        # store them between checkpoints rather than rewriting the entire
+        # growing stroke for every sample.
+        None if checkpoint else encode(wire_delta if wire_delta is not None else delta), revision["updated_at"], user["id"], user["display_name"],
         str(document.get("title") or "Доска")[:160], len(document["items"]), len(document.get("ink", [])),
         added, changed, removed, ink_gesture)
     # Keep the restore chain for each displayed version; intermediate ink

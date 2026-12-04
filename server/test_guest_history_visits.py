@@ -1,5 +1,6 @@
 """Integration tests for guest entry plus the migrated board histories."""
 import asyncio
+import json
 from uuid import UUID, uuid4
 
 import pytest
@@ -128,6 +129,27 @@ async def test_durable_history_checkpoints_retention_restore_and_permissions(cli
         assert count<=109 and checkpoints<=11
     assert (await client.put(url,headers=owner,json={"expected_version":111,"document":old})).json()=={"version":112}
     assert (await client.get(root+"/document",headers=owner)).json()["document"]==old
+
+
+@pytest.mark.asyncio
+async def test_compact_ink_history_restores_exact_geometry(client):
+    _, owner=await sign_in(client,"teacher@example.test")
+    target=await board(client,owner)
+    root=f"/api/v1/boards/{target}"
+    url=root+"/document?version_only=true"
+    initial={"version":1,"title":"Compact history","items":[]}
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":initial})).status_code==200
+    stroke={"id":"pen","kind":"pen","createdBy":str(TEACHER),"x":0,"y":0,"width":10,"height":10,
+            "points":[{"x":0,"y":0},{"x":1,"y":1}]}
+    assert (await client.patch(url+"&ink_gesture=pen",headers=owner,json={"expected_version":1,"delta":{"items":{"upsert":[stroke]}}})).status_code==200
+    edit={"id":"pen","count":2,"keep":2,"geometry":{"x":0,"y":0,"width":10,"height":10},"points":[{"x":2,"y":2}]}
+    patch={"items":{"point_edits":[edit]}}
+    result=await client.patch(url+"&ink_gesture=pen",headers=owner,json={"expected_version":2,"delta":patch})
+    assert result.status_code==200,result.text
+    async with app.state.pool.acquire() as conn:
+        stored=await conn.fetchval("SELECT delta FROM board_history WHERE board_id=$1 AND version=3",UUID(target))
+        assert json.loads(stored)==patch
+    assert (await client.get(root+"/history/3",headers=owner)).json()==(await client.get(root+"/document",headers=owner)).json()["document"]
 
 
 @pytest.mark.asyncio

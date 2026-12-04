@@ -661,6 +661,7 @@ export default function App() {
     if (!authReady || !authUser) return;
     let alive = true;
     setActiveBoard(null);
+    setPreparedBoard(null);
     setBoardLoadError(null);
     setSharePasswordRequired(false);
     if (route.kind === "site") { setBoardLoading(false); return; }
@@ -784,7 +785,9 @@ export default function App() {
     // and subsequent real screen rotations. The parent alone loads the board.
     const payload=activeBoard?.id.toLowerCase()===id.toLowerCase()?{authUser,boardSummary:activeBoard.planReadOnly?{...activeBoard,role:"viewer" as const,participantRole:"observer" as const}:activeBoard,accountRole,isAppAdmin,
       globalRolePreview:appRolePreview,adminMaintenance:adminInspecting&&isAppAdmin&&adminEdit,
-      adminInvisible,initialRemoteVersion:remoteVersion,selfhostMode:isSelfhostBackendEnabled(),mountKey:boardMountKey}:undefined;
+      adminInvisible,initialRemoteVersion:remoteVersion,selfhostMode:isSelfhostBackendEnabled(),mountKey:boardMountKey,
+      initialPrepared:preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?
+        {...preparedBoard,startedAt:performance.timeOrigin+preparedBoard.startedAt,documentReadyAt:performance.timeOrigin+preparedBoard.documentReadyAt}:undefined}:undefined;
     const path=route.kind==="board"?window.location.pathname+window.location.search+window.location.hash:`/board/${id}`;
     return <BrowserBoardLandscape key={path} path={path} payload={payload} onBack={returnFromBoard} onLogout={logout} onChanged={boardChanged} onRoleChange={changeAppRolePreview}/>;
   }

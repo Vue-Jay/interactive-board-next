@@ -6,7 +6,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from typing import Literal
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, ValidationError
 
 MAX_EVENTS = 12000
 TRACE_KINDS = ("cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation")
@@ -68,7 +68,7 @@ class SyncJournalEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","socket_online","socket_offline","socket_reconnecting",
-                   "session_start","session_end","visibility_changed","state_checkpoint","ink_rebased","board_document_ready","board_first_frame",
+                   "session_start","session_end","visibility_changed","state_checkpoint","ink_rebased","board_document_ready","board_first_frame","board_startup_performance",
                    "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle","socket_diagnostic"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
@@ -103,6 +103,7 @@ class SyncJournalEvent(BaseModel):
     last_occurred_at_ms: int | None = Field(None, ge=0, le=2**53-1)
     event_count: int | None = Field(None, ge=1, le=10000)
     live_type: Literal["cursor","ink_motion","ink_motion_ack","live_ink","live_erase","object_transform","object_preview","editor_mutation"] | None = None
+    slow_frames: int | None = Field(None, ge=0, le=10000)
     max_ms: int | None = Field(None, ge=0, le=86400000)
     window_ms: int | None = Field(None, ge=0, le=86400000)
     uncertainty_ms: int | None = Field(None, ge=0, le=86400000)
@@ -113,7 +114,17 @@ class SyncJournalEvent(BaseModel):
 
 class SyncJournalBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    events: list[SyncJournalEvent] = Field(min_length=1,max_length=40)
+    events: list[dict] = Field(min_length=1,max_length=40)
+
+    def validated_events(self):
+        accepted = []
+        rejected = 0
+        for raw in self.events:
+            try:
+                accepted.append(SyncJournalEvent.model_validate(raw).model_dump(exclude_none=True))
+            except ValidationError:
+                rejected += 1
+        return accepted, rejected
 
 async def write_sync_events(pool, board_id, actor_id, source, events):
     try:

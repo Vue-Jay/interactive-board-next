@@ -1174,25 +1174,36 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 diagnostics["actual_version"] = current_version
             if current_version != expected_version:
                 replacement = None
+                if diagnostics is not None:
+                    diagnostics["conflict_reason"] = "strict_cas"
                 # Prove disjointness under the same board lock as persistence.
                 # Old clients, full saves and unknown history retain strict CAS.
                 if (allow_disjoint_rebase and version_only and delta is not None
                         and previous and previous["normalized"] and previous["item_bytes"] is not None
                         and not board["is_pilot"] and current_version > expected_version
-                        and independent_ink_keys(delta, ink_gesture)):
-                    chain = request.app.state.document_deltas.chain(board_id, expected_version, current_version)
-                    replacement = rebase_disjoint_ink(delta, ink_gesture, chain)
+                        and independent_ink_keys(delta, ink_gesture, ordered_erase=True)):
+                    # Compact point suffixes avoid rejecting a complete recent
+                    # chain just because its expanded strokes exceed 1 MiB.
+                    chain = request.app.state.document_deltas.chain(board_id, expected_version, current_version, True)
+                    if diagnostics is not None:
+                        diagnostics["conflict_reason"] = "history_gap" if chain is None else "overlap_or_order"
+                    if chain is not None:
+                        previous = await conn.fetchrow(
+                            """SELECT NULL::jsonb AS document,document_metadata AS metadata,item_order,
+                                      version,item_bytes,TRUE AS normalized FROM board_documents WHERE board_id=$1""", board_id)
+                        replacement = rebase_disjoint_ink(delta, ink_gesture, chain, previous["item_order"])
+                elif diagnostics is not None and allow_disjoint_rebase and ink_gesture:
+                    diagnostics["conflict_reason"] = "unsupported_ink_delta"
                 if replacement is None:
                     error(409, f"Версия доски изменилась: {current_version}.")
-                previous = await conn.fetchrow(
-                    """SELECT NULL::jsonb AS document,document_metadata AS metadata,item_order,
-                              version,item_bytes,TRUE AS normalized FROM board_documents WHERE board_id=$1""", board_id)
+                if diagnostics is not None:
+                    diagnostics["conflict_reason"] = "legacy_ink_or_target"
                 if previous["metadata"] is None or decode_document(previous["metadata"]).get("ink", []) != []:
                     error(409, f"Версия доски изменилась: {current_version}.")
                 # Existing affected objects must really be top-level ink.
                 # A forged erase gesture must not opt ordinary shapes into
                 # this narrower concurrent-write protocol.
-                touched = independent_ink_keys(replacement, ink_gesture)
+                touched = independent_ink_keys(replacement, ink_gesture, ordered_erase=True)
                 existing = touched.intersection(previous["item_order"])
                 if existing:
                     rows = await conn.fetch(
@@ -1202,6 +1213,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                         error(409, f"Версия доски изменилась: {current_version}.")
                 delta = replacement
                 rebased = True
+                if diagnostics is not None:
+                    diagnostics.pop("conflict_reason", None)
             await ensure_baseline(conn, board_id, current_version)
             fast = False
             student_ink_fast = False
@@ -1397,7 +1410,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 await conn.execute("""INSERT INTO board_organization(board_id,subject) VALUES($1,$2)
                     ON CONFLICT(board_id) DO UPDATE SET subject=excluded.subject,updated_at=now()""",board_id,new_subject)
             mark("write_ms")
-            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast)
+            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast,wire_delta=wire_delta)
             mark("history_ms")
     mark("commit_ms")
     version = revision["version"]
@@ -1478,11 +1491,19 @@ async def post_board_sync_journal(board_id: UUID, data: SyncJournalBatch, reques
                                  user=Depends(current_user)):
     async with request.app.state.pool.acquire() as conn:
         await board_access(conn, board_id, user["id"])
-    accepted = await write_sync_events(request.app.state.pool, board_id, user["id"], "client",
-                            [event.model_dump(exclude_none=True) for event in data.events])
+    events, rejected = data.validated_events()
+    # Authorized metadata-only diagnostic, not a document write. Keep valid
+    # pupil records even if one trace in the batch fails validation.
+    if rejected:
+        server_sync_journal(request.app).submit(board_id,user["id"],{
+            "event":"client_journal_invalid_rows","count":rejected,
+            "occurred_at_ms":round(time.time()*1000)})
+    if not events:
+        error(422, "Нет допустимых записей журнала.")
+    accepted = await write_sync_events(request.app.state.pool, board_id, user["id"], "client", events)
     if not accepted:
         error(429, "Журнал занят; повторите отправку.")
-    return {"ok": True}
+    return {"ok": True, **({"rejected":rejected} if rejected else {})}
 
 
 @app.get("/api/v1/boards/{board_id}/sync-journal")

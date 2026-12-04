@@ -658,6 +658,45 @@ async def test_disjoint_ink_commits_keep_permissions_order_and_erasure(client):
 
 
 @pytest.mark.asyncio
+async def test_ordered_partial_erase_rebases_without_reordering_peer(client):
+    _, owner=await sign_in(client,"teacher@example.test")
+    _, pupil=await sign_in(client,"student@example.test")
+    root="/api/v1/boards/"+(await client.post("/api/v1/boards",headers=owner,json={"title":"Ordered erase"})).json()["id"]
+    assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    url=root+"/document?version_only=true"
+    def stroke(key,actor):
+        return {"id":key,"kind":"pen","createdBy":str(actor),"x":0,"y":0,"width":10,"height":10,"color":"#000000","weight":2,"points":[{"x":0,"y":0},{"x":1,"y":1}]}
+    a,old,b=[stroke(key,TEACHER) for key in ("a","old","b")]
+    peer=stroke("peer",STUDENT)
+    fragment=stroke("fragment",TEACHER)
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":{"version":1,"title":"Ordered erase","items":[a,old,b]}})).status_code==200
+    assert (await client.patch(url,headers=owner,json={"expected_version":1,"delta":{"set":{"preview":""}}})).status_code==200
+    assert (await client.patch(url+"&ink_gesture=peer",headers=pupil,json={"expected_version":2,"delta":{"items":{"upsert":[peer]}}})).status_code==200
+    result=await client.patch(url+"&ink_gesture=erase:00000000-0000-4000-8000-000000000091&disjoint_ink_rebase=true",headers=owner,
+        json={"expected_version":2,"delta":{"items":{"remove":["old"],"upsert":[fragment],"order":["a","fragment","b"]}}})
+    assert result.status_code==200,result.text
+    assert result.json()=={"version":4,"rebased":True}
+    assert (await client.get(root+"/document",headers=owner)).json()["document"]["items"]==[a,fragment,b,peer]
+
+
+@pytest.mark.asyncio
+async def test_partial_journal_batch_preserves_pupil_rows(client):
+    _, owner=await sign_in(client,"teacher@example.test")
+    _, pupil=await sign_in(client,"student@example.test")
+    root="/api/v1/boards/"+(await client.post("/api/v1/boards",headers=owner,json={"title":"Journal"})).json()["id"]
+    assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    result=await client.post(root+"/sync-journal",headers=pupil,json={"events":[
+        {"event":"session_start","role":"student"},{"event":"unrecognized","arbitrary":"DO NOT STORE"},
+        {"event":"board_startup_performance","count":120,"slow_frames":0,"max_ms":16,"window_ms":30000}]})
+    assert result.status_code==200,result.text
+    assert result.json()=={"ok":True,"rejected":1}
+    async with app.state.pool.acquire() as conn:
+        rows=await conn.fetch("SELECT event FROM board_sync_journal WHERE board_id=$1 AND source='client'",UUID(root.rsplit("/",1)[1]))
+    assert {json.loads(row["event"])["event"] for row in rows}=={"session_start","board_startup_performance"}
+    assert all("DO NOT STORE" not in row["event"] for row in rows)
+
+
+@pytest.mark.asyncio
 async def test_large_normalized_board_fast_patch_and_concurrent_editors(client, monkeypatch):
     _, owner = await sign_in(client, "teacher@example.test")
     _, editor = await sign_in(client, "student@example.test")
