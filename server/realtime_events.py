@@ -5,13 +5,18 @@ are always assigned by the server from the authenticated board membership.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import math
 import re
 import time
 from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Any
 
 MAX_EVENT_BYTES = 128_000
+LIVE_READ_AHEAD = 8
 MAX_INK_POINTS = 200
 MAX_CLIENT_ID = 96
 MAX_STROKE_ID = 128
@@ -30,11 +35,82 @@ class InvalidLiveEvent(ValueError):
 
 
 def finite_position(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value) and abs(value) <= MAX_XY
+    return type(value) in (int, float) and -MAX_XY <= value <= MAX_XY
 
 
 def _identifier(value: Any, maximum: int = 128) -> bool:
     return isinstance(value, str) and 1 <= len(value) <= maximum and bool(ID_RE.fullmatch(value))
+
+
+def _cursor_replacement_key(raw: str) -> str | None:
+    # Only small, ordinary cursor frames are replaceable. Do not lose a
+    # diagnostic sample or hide an invalid frame's normal validation error.
+    if len(raw) > 512 or '"cursor"' not in raw:
+        return None
+    try:
+        frame = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if (not isinstance(frame, dict) or set(frame) != {"type", "x", "y", "client_id"}
+            or frame["type"] != "cursor" or not _identifier(frame["client_id"], MAX_CLIENT_ID)
+            or not finite_position(frame["x"]) or not finite_position(frame["y"])):
+        return None
+    return frame["client_id"]
+
+
+@dataclass(slots=True)
+class LiveFrame:
+    raw: str | None  # None marks the old oversized-frame close, in FIFO order.
+    received_at_ms: int
+    cursor_key: str | None
+    cursor_allowed: bool | None = None  # ingress budget for an ordinary cursor
+
+
+class LiveFrameReader:
+    """Bounded socket ingress; only adjacent unsent positions can be replaced."""
+
+    def __init__(self, limiter: EventRateLimit):
+        self._limiter = limiter
+        self._frames: asyncio.Queue[LiveFrame | Exception] = asyncio.Queue(LIVE_READ_AHEAD)
+
+    async def read(self, receive_text: Callable[[], Awaitable[str]]) -> None:
+        tail: LiveFrame | None = None
+        received = 0
+        while True:
+            try:
+                raw = await receive_text()
+                received_at_ms = round(time.time() * 1000)
+                oversized = len(raw.encode("utf-8")) > MAX_EVENT_BYTES
+                key = None if oversized else _cursor_replacement_key(raw)
+            except Exception as exc:
+                await self._frames.put(exc)
+                return
+            if oversized:
+                await self._frames.put(LiveFrame(None, received_at_ms, None))
+                return
+            # Charge every ordinary cursor before coalescing. Denied frames
+            # remain barriers and go through the established auth/error path.
+            cursor_allowed = self._limiter.check("cursor") if key is not None else None
+            if cursor_allowed is False:
+                key = None
+            if key is not None and tail is not None and tail.cursor_key == key:
+                tail.raw, tail.received_at_ms = raw, received_at_ms
+            else:
+                tail = LiveFrame(raw, received_at_ms, key, cursor_allowed)
+                await self._frames.put(tail)
+            received += 1
+            if received >= LIVE_READ_AHEAD:
+                # A continuous replaceable stream need not fill the queue.
+                # Yield even if the transport already buffered every read.
+                received = 0
+                await asyncio.sleep(0)
+
+    async def receive(self) -> LiveFrame:
+        frame = await self._frames.get()
+        if isinstance(frame, Exception):
+            raise frame
+        frame.cursor_key = None  # the reader can no longer replace this frame
+        return frame
 
 
 def _safe_json(value: Any, depth: int = 0) -> bool:

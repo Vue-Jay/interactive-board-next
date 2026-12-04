@@ -1167,6 +1167,7 @@ function connectSelfhostBoard(
   let rejectedAccessToken:string|undefined;
   let activityTimer:ReturnType<typeof setTimeout>|undefined;
   let ready=false;
+  let healthySince:number|null=null;
   let rotationDue=false;
   let traceEnabled=false;
   let socketDiagnostics=false,bufferDiagnostics=false;
@@ -1224,8 +1225,10 @@ function connectSelfhostBoard(
   };
   const noteActivity=(expired=false)=>{
     if(stopped||!activity)return;
-    if(expired||idlePaused||retry!==undefined){reconnect(true);return;}
-    if(!ready||!idleLease)return;
+    if(expired||idlePaused){reconnect(true);return;}
+    // Pointer/activity and duplicate foreground events do not bypass the
+    // reconnect cooldown. Only a genuinely expired idle lease wakes now.
+    if(retry!==undefined||!ready||!idleLease)return;
     // Send lifecycle transitions immediately, before WebView timers freeze.
     flushActivity();
   };
@@ -1347,7 +1350,7 @@ function connectSelfhostBoard(
     clearTimeout(activityTimer);activityTimer=undefined;
   };
   const closeSocket=()=>{
-    ready=false;rotationDue=false;traceEnabled=false;socketDiagnostics=false;bufferDiagnostics=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
+    ready=false;healthySince=null;rotationDue=false;traceEnabled=false;socketDiagnostics=false;bufferDiagnostics=false;traceClock=null;journalBoardClocks.delete(boardId);idleLease=false;backgroundIdle=false;lastReportedActivity=undefined;
     compactInk=false;durableInkCommits=false;durableObjectCommits=false;inkCommitChain=false;inkMotion=false;stickerStrokeMotion=false;stickerEraseMotion=false;lastInkRequestId=undefined;
     for(const entry of pendingCommits.values()){
       clearTimeout(entry.timer);entry.reject(new SelfhostHttpError(409,"Соединение прервано. Сверяем версию доски."));
@@ -1367,12 +1370,18 @@ function connectSelfhostBoard(
     if(stopped)return;
     if(reason)logSocket(reason);
     if(activity&&boardIdleExpired(activity())){pauseForIdle();return;}
+    // A socket that says ready and immediately closes is not recovered.
+    // Reset the consecutive-failure counter only after sustained health.
+    if(healthySince!==null&&journalClock()-healthySince>=20000)attempt=0;
     idlePaused=false;generation++;closeSocket();clearTimers();
     // VPN/PWA/WebView network hints are not proof that our origin is unreachable.
     onStatus("reconnecting");
     if(immediate){attempt=0;void connect();return;}
     const maxDelay=typeof document!=="undefined"&&document.hidden?30000:8000;
-    retry=setTimeout(()=>{retry=undefined;void connect()},Math.min(maxDelay,300*2**Math.min(attempt++,6)));
+    const base=Math.min(maxDelay,300*2**Math.min(attempt++,6));
+    // Dephase a whole classroom reconnecting after the same server outage.
+    // Keep the original maximum delay and avoid synchronized retry bursts.
+    retry=setTimeout(()=>{retry=undefined;void connect()},Math.round(base*(.8+.2*Math.random())));
   };
   const connect=async()=>{
     if(stopped)return;
@@ -1415,6 +1424,7 @@ function connectSelfhostBoard(
       };
       const confirmReady=()=>{
         if(!ready||!presenceReady)return;
+        healthySince??=journalClock();
         clearTimeout(responseDeadline);responseDeadline=undefined;
         onStatus("online");
       };
@@ -1497,7 +1507,7 @@ function connectSelfhostBoard(
             stickerEraseMotion=message.sticker_erase_motion===true;
             idleLease=message.idle_lease===true;
             backgroundIdle=message.background_idle===true;
-            attempt=0;ready=true;
+            ready=true;
             if(idleLease)flushActivity();
             confirmReady();
             if(traceEnabled&&sendRaw({type:"ping",diagnostics:true}))pingStarted=journalClock();
@@ -1645,18 +1655,25 @@ function connectSelfhostBoard(
           }).catch(()=>{if(!stopped&&generation===refreshGeneration)reconnect()});
           return;
         }
-        reconnect(event?.code===4410);
+        // A genuine idle expiry was handled above. A premature server
+        // lease-close must use normal backoff rather than spin indefinitely.
+        reconnect();
       };
     }catch{if(!stopped&&current===generation)reconnect()}
   };
-  const networkOnline=()=>{if(!stopped&&!idlePaused&&!ready)reconnect(true)};
+  const networkOnline=()=>{
+    if(stopped||idlePaused||ready||retry!==undefined||responseDeadline!==undefined||socket!==null)return;
+    void connect();
+  };
   const networkOffline=()=>{
     // Do not break a working socket because the OS misreported connectivity.
     if(!stopped&&!ready&&retry===undefined&&socket===null)reconnect();
   };
   const resumeHint=()=>{
-    if(stopped||idlePaused||ready||retry===undefined)return;
-    clearTimeout(retry);retry=undefined;attempt=0;void connect();
+    // Focus/pageshow/visibility can arrive in a burst for one WebView.
+    // Preserve the scheduled retry and any handshake already in progress.
+    if(stopped||idlePaused||ready||retry!==undefined||responseDeadline!==undefined||socket!==null)return;
+    void connect();
   };
   const visibleHint=()=>{if(document.visibilityState==="visible")resumeHint()};
   window.addEventListener("online",networkOnline);
@@ -2237,6 +2254,7 @@ export function selfhostWatchDocument(
   let status:SelfhostRealtimeStatus="reconnecting";
   let pollTimer:ReturnType<typeof setTimeout>|undefined;
   let polling=false;
+  let pollHintVersion:number|undefined,lastPollAt=-Infinity;
   let accessDenied=false;
   let forceFullRead=false;
   const committedCursors=new Map<string,{version:number;cursor:SelfhostCommittedCursor}>();
@@ -2293,12 +2311,34 @@ export function selfhostWatchDocument(
   // A healthy socket can still miss a revision notice. A fixed lightweight
   // watchdog cannot be postponed indefinitely by a stream of notifications.
   // Keep at most one probe in flight, even while a full read is running.
-  const schedulePoll=()=>{
-    if(controller.signal.aborted||polling||pollTimer!==undefined)return;
+  const knownVersion=()=>Math.max(currentVersion(),delivered,target,heldVersion());
+  const canExpeditePoll=()=>!accessDenied&&!reading&&
+    (typeof document==="undefined"||!document.hidden);
+  const schedulePoll=(hintVersion?:number)=>{
+    if(controller.signal.aborted||polling)return;
+    const expedite=hintVersion!==undefined;
+    if(hintVersion!==undefined&&(!canExpeditePoll()||hintVersion<=knownVersion()))return;
+    if(pollTimer!==undefined){
+      if(hintVersion===undefined)return;
+      if(pollHintVersion!==undefined){
+        pollHintVersion=Math.max(pollHintVersion,hintVersion);
+        return;
+      }
+      clearTimeout(pollTimer);
+    }
+    pollHintVersion=hintVersion;
     pollTimer=setTimeout(async()=>{
-      pollTimer=undefined;
+      const pendingHint=pollHintVersion;
+      pollTimer=undefined;pollHintVersion=undefined;
       if(controller.signal.aborted)return;
-      polling=true;
+      // The window can go into the background or an authoritative revision
+      // can arrive during the cooldown. Fall back to the normal watchdog
+      // instead of doing an extra read based on a now-obsolete hint.
+      if(pendingHint!==undefined&&(!canExpeditePoll()||pendingHint<=knownVersion())){
+        schedulePoll();
+        return;
+      }
+      polling=true;lastPollAt=journalClock();
       try{
         const row=await selfhostReadDocumentVersion(boardId,controller.signal);
         if(controller.signal.aborted)return;
@@ -2325,7 +2365,8 @@ export function selfhostWatchDocument(
           forceFullRead=true;accessDenied=true;onStatus("offline");
         }
       }finally{polling=false;schedulePoll()}
-    },typeof document!=="undefined"&&document.hidden?15000:accessDenied?5000:status==="online"?5000:2500);
+    },expedite?Math.max(50,2000-(journalClock()-lastPollAt)):
+      typeof document!=="undefined"&&document.hidden?15000:accessDenied?5000:status==="online"?5000:2500);
   };
   const socket=selfhostSubscribeBoard(boardId,(version,patch)=>{
     if(patch&&version>Math.max(currentVersion(),delivered))selfhostJournalRevisionReceived(boardId,{version,updated_at:patch.updated_at,updated_by:patch.updated_by});
@@ -2372,6 +2413,14 @@ export function selfhostWatchDocument(
     }
     onStatus(accessDenied?"offline":next);
     schedulePoll();
+  },event=>{
+    // A peer watermark is a hint that a revision notice may have been lost.
+    // Never adopt its claimed version or turn it into an unbounded read target.
+    // Only the authenticated HTTP version probe may raise the target here.
+    // The relay excludes the originating socket, not other tabs signed in
+    // with the same account. Those tabs need the same recovery path.
+    if(event.type==="ink_motion_ack"&&Number.isSafeInteger(event.version))
+      schedulePoll(event.version);
   });
   schedulePoll();
   return ()=>{

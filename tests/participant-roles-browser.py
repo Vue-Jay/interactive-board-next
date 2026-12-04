@@ -969,15 +969,16 @@ def check_shared_eraser_sync(browser):
             ordered=sorted(samples)
             # A controlled-network acceptance budget, including the artificial
             # router and automation. It is not a physical-device latency SLA.
-            assert ordered[45]<1000 and ordered[-1]<1500,("Impaired peer raster tail regression",ordered[45],ordered[-1])
             print("Sustained real UI input-dispatch-to-peer-raster (ms):",json.dumps({
                 "seconds":round(time.monotonic()-started,2),"strokes":len(samples),"drops":drops,
                 "injected_delay_ms":120,"median":round((ordered[23]+ordered[24])/2,1),
                 "p95":ordered[45],"max":ordered[-1],"samples":samples,
                 "dispatch_median_ms":round((sorted(dispatch_samples)[23]+sorted(dispatch_samples)[24])/2,1),
                 "post_dispatch_median_ms":round((sorted(post_dispatch_samples)[23]+sorted(post_dispatch_samples)[24])/2,1),
-                "proxy_extra_delay_p95_ms":round(sorted(relay_lateness)[int((len(relay_lateness)-1)*.95)],1)
-            }))
+                "proxy_extra_delay_p95_ms":round(sorted(relay_lateness)[int((len(relay_lateness)-1)*.95)],1),
+                "slow_frames":[{"round":i//2,"side":i%2,"total":v,"dispatch":dispatch_samples[i],"post_dispatch":post_dispatch_samples[i]} for i,v in enumerate(samples) if v>=1000]
+            }),flush=True)
+            assert ordered[45]<1000 and ordered[-1]<1500,("Impaired peer raster tail regression",ordered[45],ordered[-1])
     finally:
         for ctx in contexts: ctx.close()
     print("Durable ink: visible before release; concurrent eraser defeats delayed extensions in both directions.")
@@ -2283,34 +2284,30 @@ def check_undo_reconnect_sync(browser):
             both(pdf["id"],False);both(copy["id"],False)
             print("Real two-page PDF upload, durable teacher approval, bidirectional pagination, movement and deletion passed.")
 
-            # Change only the wall-clock read, not Chromium timers. Installing
-            # a fake timer scheduler after the board mounted can invalidate
-            # existing heartbeat/expiry timers. Actual socket and API remain real.
+            # Backdate only the start of the hidden visit. Moving the whole
+            # browser clock forward can also expire a real learner bearer
+            # during the foreground HTTP poll and cause a token rotation
+            # unrelated to the board idle lease.
             replace_items([])
             pupil.bring_to_front()
-            pupil.evaluate("""()=>{
-                window.__qaRealNow=Date.now;
-                window.__qaClockOffset=0;
-                Date.now=()=>window.__qaRealNow()+window.__qaClockOffset;
-            }""")
-            def visibility(hidden):
-                pupil.evaluate("""hidden=>{
+            def visibility(hidden, age_ms=0):
+                pupil.evaluate("""({hidden,age})=>{
                     Object.defineProperty(document,"hidden",{configurable:true,get:()=>hidden});
                     Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>hidden?"hidden":"visible"});
-                    document.dispatchEvent(new Event("visibilitychange"));
-                }""",hidden)
+                    const realNow=Date.now;
+                    try{
+                        if(age) Date.now=()=>realNow()-age;
+                        document.dispatchEvent(new Event("visibilitychange"));
+                    }finally{Date.now=realNow;}
+                }""",{"hidden":hidden,"age":age_ms})
             indicator=pupil.locator(".lektrus-board-idle-indicator")
             try:
                 expect(indicator).to_have_count(0,timeout=15000)
                 pupil.wait_for_timeout(500)
                 initial_sockets=len(pupil_sockets)
                 assert initial_sockets>0
-                visibility(True)
-                # Advance wall time but not timers: like an OS suspending a
-                # WebView for just under ten minutes.
-                pupil.evaluate("window.__qaClockOffset=590000")
+                visibility(True, 590000)
                 visibility(False)
-                pupil.evaluate("window.__qaClockOffset=0")
                 expect(indicator).to_have_count(0,timeout=10000)
                 assert len(pupil_sockets)==initial_sockets,("Short background visit unnecessarily replaced the board socket",pupil_lifecycle[-12:])
                 assert any(n==initial_sockets and t=="activity" and bg is True and age is not None and age<1000 for n,t,bg,age in pupil_lifecycle),"Short visit did not notify server of background"
@@ -2319,12 +2316,9 @@ def check_undo_reconnect_sync(browser):
                 assert len(pupil_sockets)==initial_sockets,"First input after short background visit reconnected the socket"
                 print("Browser background below 10 minutes: same socket, immediate first stroke, both copies converged.")
 
-                visibility(True)
-                # Advance browser wall time beyond the limit. Negotiate a
-                # near-expired real server lease through the test proxy, so
-                # the actual 4410 close arrives without a ten-minute wait.
-                # This tests the browser on the server-driven idle path.
-                pupil.evaluate("window.__qaClockOffset=601000")
+                # An expired local hidden visit plus a near-expired real
+                # lease from the proxy exercise the server-driven 4410 path.
+                visibility(True, 601000)
                 pupil_sockets[-1][1].send(json.dumps({"type":"activity","idle_age_ms":599000,"background":True}))
                 expect(indicator).to_contain_text("Соединение приостановлено",timeout=15000)
                 asleep_sockets=len(pupil_sockets)
@@ -2336,7 +2330,6 @@ def check_undo_reconnect_sync(browser):
                 }""",{"ident":ident,"id":missed}),"Suspended board unexpectedly received a durable revision"
                 assert len(pupil_sockets)==asleep_sockets,"Suspended board opened a new socket"
                 visibility(False)
-                pupil.evaluate("window.__qaClockOffset=0")
                 # No click or reload: foreground alone must recover the missed revision.
                 expect(indicator).to_have_count(0,timeout=30000)
                 both(missed)
@@ -2345,8 +2338,7 @@ def check_undo_reconnect_sync(browser):
                 assert len(pupil_sockets)>asleep_sockets,"Expired background lease did not establish a fresh socket"
                 print("Browser background above 10 minutes: suspended, missed revision recovered on foreground, first new stroke converged.")
             finally:
-                pupil.evaluate("""()=>{delete document.hidden;delete document.visibilityState;
-                    Date.now=window.__qaRealNow;delete window.__qaRealNow;delete window.__qaClockOffset;}""")
+                pupil.evaluate("()=>{delete document.hidden;delete document.visibilityState;}")
 
             # Real authenticated Chromium touch events through the landscape
             # phone/tablet board iframe, not JS calls to React handlers.

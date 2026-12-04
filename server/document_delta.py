@@ -82,6 +82,34 @@ def student_ink_delta_keys(delta):
     return set(keys)
 
 
+def student_object_delta_keys(delta):
+    """Affected IDs for ordinary item-only patches on normalized boards.
+
+    No legacy ink, metadata edits, point suffixes or order-only optimization.
+    The existing complete ID-index validation and canonical SQL guard remain
+    authoritative; this function is not an authorization decision.
+    """
+    if not isinstance(delta, dict) or set(delta) - {"set", "remove", "items"}:
+        return None
+    fields = delta.get("set", {})
+    if not isinstance(fields, dict) or set(fields) - {"view", "preview"} or delta.get("remove", []) != []:
+        return None
+    changes = delta.get("items")
+    if not isinstance(changes, dict) or set(changes) - {"upsert", "remove", "order"}:
+        return None
+    try:
+        upserts = item_map(changes.get("upsert", []))
+    except ValueError:
+        return None
+    removes = changes.get("remove", [])
+    if not isinstance(removes, list):
+        return None
+    keys = [*upserts, *removes]
+    if not keys or any(not isinstance(key, str) or not key or len(key.encode("utf-8", errors="surrogatepass")) > 1024 for key in keys):
+        return None
+    return set(keys)
+
+
 def _number(value):
     try:
         return type(value) in (int, float) and math.isfinite(value)

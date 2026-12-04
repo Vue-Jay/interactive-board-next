@@ -265,7 +265,9 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  sender.publish([],items,stroke.id,{x:20,y:10});
  sender.ack(items,3);
  await new Promise(resolve=>setTimeout(resolve,160));
- assert.equal(attempts.length,1,"Durable ACK cancels the quiet replay of an already sent frame");
+ assert.equal(attempts.length,2,"A local durable ACK must not cancel the sole repair of an already transmitted frame");
+ assert.deepEqual(attempts[1].changes,attempts[0].changes,"Quiet repair preserves the old watermark after local ACK");
+ assert.equal(attempts[1].base_version,attempts[0].base_version);
  sender.reset();
  // A durable acknowledgement while the outgoing preview is blocked
  // cancels the obsolete queued preview rather than replaying it later.
@@ -310,5 +312,65 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  const fragment={...marks[0],id:"fragment"};
  sender.publish([before],[{...before,stickerInk:[...marks.slice(2),fragment]}],"erase:sheet",{x:10,y:20});
  assert.deepEqual(packets[0].changes.map(c=>[c.value.stroke_id,c.value.stickerInk.length]),[["old-0",0],["old-1",0],["fragment",1]]);
+ sender.reset();
+}
+
+// Deterministic clock: a dropped tail must not poison an entire stroke.
+// Long compact chains recover in at most four frames; short strokes never
+// require a previous frame. Quiet repair retries even without pointer input.
+{
+ const api={};let now=1000,nextTimer=0;const timers=new Map();
+ const FakeDate=class extends Date{static now(){return now;}};
+ const tick=ms=>{const target=now+ms;while(true){
+  const next=[...timers.entries()].sort((a,b)=>a[1].due-b[1].due)[0];
+  if(!next||next[1].due>target)break;
+  now=next[1].due;timers.delete(next[0]);next[1].fn();
+ }now=target;};
+ new Function("exports","Date","setTimeout","clearTimeout",ts.transpileModule(read("boardInkMotion.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(api,FakeDate,(fn,ms)=>{const id=++nextTimer;timers.set(id,{fn,due:now+ms});return id;},id=>timers.delete(id));
+ const packets=[];let refuse=0;
+ const sender=api.createInkMotionSender("tail-repair",p=>{packets.push(p);return refuse-->0?false:true;},()=>true,()=>1);
+ const stroke=n=>({id:"long",kind:"pen",text:"",createdBy:"peer",x:0,y:0,width:n,height:10,color:"#000",weight:2,points:Array.from({length:n},(_,x)=>({x,y:1}))});
+ let before=[];
+ for(let n=300;n<306;n++){const after=[stroke(n)];sender.publish(before,after,"long",{x:n,y:1});tick(34);before=after;}
+ assert.deepEqual(packets.slice(0,5).map(p=>p.changes[0].value.kind),["pen","tail","tail","tail","pen"]);
+ const ledger=api.createInkMotionLedger();ledger.reconcile([],1);
+ const identity={user_id:"peer",name:"Peer",role:"editor",sent_at:0};
+ for(const index of [0,2,3])ledger.receive({...packets[index],...identity});
+ assert.equal(ledger.project([])[0].points.length,300,"Lost base retains last visible geometry");
+ ledger.receive({...packets[4],...identity});
+ assert.equal(ledger.project([])[0].points.length,304,"Independent full frame repairs lost tail");
+ sender.reset();packets.length=0;before=[];
+ for(let n=90;n<94;n++){const after=[stroke(n)];sender.publish(before,after,"long",{x:n,y:1});tick(34);before=after;}
+ assert.ok(packets.every(p=>p.changes[0].value.kind==="pen"),"Short strokes are self-contained");
+ refuse=2;
+ tick(400);
+ assert.equal(packets.length,7,"Refused quiet repair retries the latest full frame");
+ const repaired=packets.at(-1),original=packets[3];
+ assert.deepEqual(repaired.changes,original.changes);assert.equal(repaired.base_version,original.base_version);
+ sender.reset();
+}
+
+// Local commit success is not peer delivery. Drop the first motion and
+// revision notice, deliver ACK first, then the bounded full repair.
+{
+ const api={};new Function("exports",ts.transpileModule(read("boardInkMotion.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(api);
+ const packets=[];
+ const sender=api.createInkMotionSender("ack-repair",p=>{packets.push(p);return true;},()=>true,()=>1);
+ const stroke={id:"lost",kind:"pen",text:"",createdBy:"peer",x:0,y:0,width:20,height:10,color:"#000",weight:2,points:[{x:0,y:0},{x:20,y:10}]};
+ const items=[stroke],identity={user_id:"peer",name:"Peer",role:"editor",sent_at:0};
+ const ledger=api.createInkMotionLedger();ledger.reconcile([],1);
+ sender.publish([],items,"lost",{x:20,y:10});sender.ack(items,2);
+ ledger.receive({...packets.find(p=>p.type==="ink_motion_ack"),...identity});
+ await new Promise(resolve=>setTimeout(resolve,160));
+ const frames=packets.filter(p=>p.type==="ink_motion");
+ assert.equal(frames.length,2);
+ ledger.receive({...frames[1],...identity});
+ assert.equal(ledger.project([])[0].id,"lost","Missed revision must not hide a successful stroke until polling");
+ ledger.reconcile(items,2,"peer");
+ assert.deepEqual(ledger.project(items),items);
  sender.reset();
 }

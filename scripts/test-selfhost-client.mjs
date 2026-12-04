@@ -302,7 +302,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   const broadcastSource=readFileSync(new URL("../src/boardBroadcast.ts",import.meta.url),"utf8");
   const broadcastContext=vm.createContext({exports:{},require:name=>name==="./selfhostApi"?api:{isRemoteBackendEnabled:()=>false},setTimeout,clearTimeout,Date,Math,Map,crypto:globalThis.crypto});
   vm.runInContext(ts.transpileModule(broadcastSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,broadcastContext);
-  return {api,broadcast:broadcastContext.exports,records:record,storage:data,refreshCount:()=>refreshes,sockets,listeners,nav:context.navigator,sessionStorage,nativeRequests,setHealth:(status,body)=>{healthStatus=status;healthBody=body;},setNativeFailure:value=>{nativeFailure=value;},setClaimFailure:value=>{claimFailure=value;},setLoginFailure:value=>{loginFailure=value;},changeExpires:v=>{expires=v},changeDocument:(v,failures=0)=>{documentVersion=v;documentFailures=failures},
+  return {api,broadcast:broadcastContext.exports,records:record,storage:data,refreshCount:()=>refreshes,sockets,listeners,nav:context.navigator,doc:context.document,sessionStorage,nativeRequests,setHealth:(status,body)=>{healthStatus=status;healthBody=body;},setNativeFailure:value=>{nativeFailure=value;},setClaimFailure:value=>{claimFailure=value;},setLoginFailure:value=>{loginFailure=value;},changeExpires:v=>{expires=v},changeDocument:(v,failures=0)=>{documentVersion=v;documentFailures=failures},
     setJournalStatus:v=>{journalStatus=v},setBoardAccess:v=>{boardAccess=v},setBoardResponse:v=>{boardResponseOverride=v},setWriteAck:v=>{writeAckOverride=v},
     forkApi:(withLocks=true)=>{const tab=makeContext(withLocks);vm.runInContext(compiled,tab);return tab.exports},
     setRefreshStatus:v=>{refreshStatus=v},setTransientRefresh401:()=>{transientRefresh401=true},rejectOldAccess:()=>{rejectOldAccess=true},
@@ -779,6 +779,39 @@ assert.equal(recoveredVersion,12,"Version watchdog recovers without socket recon
 assert.equal(recoverySocket.readyState,1);
 recovery();
 await Promise.resolve();
+// A remote ink ACK may arrive when document_changed was lost. Treat it
+// as a rate-limited version probe, never as an authoritative revision.
+let hintedVersion=12;
+const hinted=api.selfhostWatchDocument("board-1",()=>hintedVersion,row=>{hintedVersion=row.version},()=>{});
+try{
+ await new Promise(resolve=>setTimeout(resolve,0));
+ const hintSocket=sockets.at(-1);hintSocket.open();hintSocket.emit({type:"ready",version:12});
+ const hint=(version,seq,userId="student")=>hintSocket.emit({type:"ink_motion_ack",client_id:"peer",seq,version,user_id:userId,name:"Peer",role:"editor",sent_at:0});
+ env.changeDocument(13);
+ const start=records.length;
+ // The server excludes the originating socket, not every tab of its account.
+ // This event came from another tab with the same signed-in user.
+ for(let i=1;i<=200;i++)hint(13,i,api.getCachedSelfhostSession().user.id);
+ // The fallback watchdog would eventually catch this, but not within one
+ // second. Require the accelerated path rather than just eventual delivery.
+ for(let i=0;i<20&&hintedVersion!==13;i++)await new Promise(resolve=>setTimeout(resolve,50));
+ assert.equal(hintedVersion,13,"Same-account peer ACK must recover before the ordinary watchdog");
+ const probes=()=>records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.query.includes("version_only=true")).length;
+ assert.equal(probes(),1,"Same-account peer hints coalesce into one authoritative probe");
+ for(let i=201;i<=400;i++)hint(Number.MAX_SAFE_INTEGER,i);
+ await new Promise(resolve=>setTimeout(resolve,150));
+ assert.equal(probes(),1,"Repeated hints cannot bypass the minimum probe interval");
+ env.doc.hidden=true;
+ await new Promise(resolve=>setTimeout(resolve,2150));
+ assert.equal(probes(),1,"An expedited probe queued while visible must not fire once hidden");
+ env.doc.hidden=false;
+ for(let i=401;i<=600;i++)hint(Number.MAX_SAFE_INTEGER,i);
+ for(let i=0;i<60&&probes()<2;i++)await new Promise(resolve=>setTimeout(resolve,50));
+ assert.equal(probes(),2,"Unverified future version triggers only one bounded probe");
+ await new Promise(resolve=>setTimeout(resolve,150));
+ assert.equal(hintedVersion,13,"A peer cannot advance authoritative revision with a forged ACK");
+ assert.equal(records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&!x.query.includes("version_only=true")).length,1,"False ACK does not start repeated full reads");
+}finally{env.doc.hidden=false;hinted();await Promise.resolve();}
 env.changeDocument(8);
 
 // Production board adapter receives cumulative pointer windows, not pilot packets.
@@ -1208,6 +1241,44 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
  console.log("Reconnect regression: false offline, bearer refresh, room readiness and retry passed.");
 }
 
+// A live-authorization timeout closes 1013. A sent checkpoint may have
+// committed before that close; later speculative frames must be reconciled,
+// never reported as saved or resent as an old write on another transport.
+{
+ const recovery=await loadSelfhost(true);
+ await recovery.api.selfhostLogin("teacher@example.test","test-password");
+ const versions=[];
+ const states=[];
+ const channel=recovery.api.selfhostSubscribeBoard("board-1",version=>versions.push(version),status=>states.push(status));
+ try{
+   await new Promise(resolve=>setTimeout(resolve,0));
+   const ws=recovery.sockets[0];ws.open();
+   ws.emit({type:"ready",version:7,durable_ink_commits:true,ink_commit_chain:true});
+   const request={expected_version:7,ink_gesture:"stroke",delta:{items:{upsert:[{id:"stroke",kind:"pen",points:[{x:1,y:2}]}]}}};
+   const first=channel.commitInk(request);
+   const second=channel.commitInk({...request,expected_version:8,after_request_id:first.requestId});
+   assert.ok(first&&second);
+   const failed=Promise.allSettled([first,second]);
+   ws.reject(1013);
+   assert.equal(states.at(-1),"reconnecting");
+   for(const result of await failed){
+     assert.equal(result.status,"rejected");
+     assert.equal(result.reason.status,409,"Recover uncertain write via version reconciliation");
+   }
+   assert.equal(channel.commitInk(request),null);
+   await new Promise(resolve=>setTimeout(resolve,350));
+   const next=recovery.sockets[1];assert.ok(next,"Expect bounded reconnect");
+   next.open();
+   assert.equal(recovery.refreshCount(),0,"A temporary DB delay must not rotate credentials");
+   assert.equal(next.sent[0].token,"token-first");
+   next.emit({type:"ready",version:8,durable_ink_commits:true,ink_commit_chain:true});
+   assert.equal(states.at(-1),"online");
+   assert.deepEqual(versions,[7,8],"Notice the durable first checkpoint after a lost ACK");
+   assert.ok(!next.sent.some(frame=>frame.type==="ink_commit"),"Never replay an old checkpoint after reconnect");
+   assert.ok(!recovery.records.some(frame=>["PUT","PATCH"].includes(frame.method)),"Never silently retry over HTTP");
+ } finally {channel();await Promise.resolve();}
+}
+
 // A late pong must not tear down a socket that is still delivering revisions.
 {
  const timers=new Map();let seq=0;
@@ -1436,4 +1507,54 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
  assert.equal(sample.expected_version,100);
  assert.equal(sample.version,120);
  assert.equal(sample.max_ms,700);
+}
+
+// A room which briefly announces ready then closes must not reset its
+// backoff. Duplicate activity/online/focus events cannot interrupt a
+// scheduled reconnect or an in-progress handshake.
+{
+ const timers=new Map();let seq=0;
+ const hooks={
+   setTimeout(fn,delay,...args){
+     if(delay>=240&&delay<=8000){const id={fake:++seq};timers.set(id,{fn:()=>fn(...args),delay});return id;}
+     return setTimeout(fn,delay,...args);
+   },
+   clearTimeout(id){if(timers.has(id))timers.delete(id);else clearTimeout(id);}
+ };
+ const env=await loadSelfhost(true,"web",hooks);
+ await env.api.selfhostLogin("teacher@example.test","test-password");
+ const board="storm-board";
+ const states=[];
+ const stop=env.api.selfhostSubscribeBoard(board,()=>{},s=>states.push(s),()=>{}, {visible:true,idle:true});
+ const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+ try{
+   await settle();
+   for(let round=0;round<4;round++){
+     const ws=env.sockets.at(-1);ws.open();
+     ws.emit({type:"ready",version:round+1,idle_lease:true});
+     ws.emit({type:"presence_state",users:[]});
+     assert.equal(states.at(-1),"online");
+     ws.reject(round===1?4410:1006);
+     assert.equal(states.at(-1),"reconnecting");
+     const base=300*2**round;
+     const retry=[...timers].find(([,v])=>v.delay>=Math.round(base*.8)&&v.delay<=base);
+     assert.ok(retry,"Rapid closure must increase retry delay: "+round);
+     const count=env.sockets.length;
+     for(let i=0;i<30;i++){
+       stop.noteActivity();
+       env.listeners.get("online")?.();
+       env.listeners.get("focus")?.();
+       env.listeners.get("pageshow")?.();
+     }
+     await settle();
+     assert.equal(env.sockets.length,count,"Activity and focus cannot bypass backoff");
+     assert.ok(timers.has(retry[0]));
+     timers.delete(retry[0]);retry[1].fn();await settle();
+     assert.equal(env.sockets.length,count+1);
+     for(let i=0;i<10;i++)env.listeners.get("online")?.();
+     await settle();
+     assert.equal(env.sockets.length,count+1,"Duplicate online events cannot replace an authenticating socket");
+   }
+ }finally{stop();await Promise.resolve();}
+ console.log("Reconnect storm regression: bounded jitter, rapid ready/close, premature idle close and duplicate lifecycle events passed.");
 }

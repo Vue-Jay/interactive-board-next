@@ -24,10 +24,10 @@ import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from realtime_events import EventRateLimit, InvalidLiveEvent, MAX_EVENT_BYTES, validate_live_event
+from realtime_events import EventRateLimit, InvalidLiveEvent, LiveFrameReader, validate_live_event
 from document_delta import (
     DeltaHistory, MAX_DELTA_BYTES, apply_delta, item_map, encode as encode_delta,
-    encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys,
+    encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys, student_object_delta_keys,
 )
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
@@ -47,6 +47,56 @@ ACCESS_SECONDS = 900
 REFRESH_DAYS = 30
 MAX_DOCUMENT_BYTES = 24 * 1024 * 1024
 MAX_DOCUMENT_ITEMS = 10_000
+
+
+class DatabaseUnavailable(RuntimeError):
+    """The driver could not establish a connection to the database."""
+
+
+DATABASE_UNAVAILABLE_ERRORS = (
+    DatabaseUnavailable, asyncpg.PostgresConnectionError,
+    asyncpg.CannotConnectNowError, asyncpg.TooManyConnectionsError,
+)
+DATABASE_UNAVAILABLE_MESSAGE = "База данных временно недоступна."
+
+
+async def connect_database(*args, **kwargs):
+    try:
+        return await asyncpg.connect(*args, **kwargs)
+    except (OSError, TimeoutError) as exc:
+        # Only tag transport failures at the PostgreSQL connect boundary.
+        # An unrelated refused connection elsewhere must not be a DB error.
+        raise DatabaseUnavailable(DATABASE_UNAVAILABLE_MESSAGE) from exc
+
+
+class DatabaseAvailabilityMiddleware:
+    """Return a retryable failure even when maintenance/auth cannot reach PostgreSQL."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        response_started = False
+
+        async def send_with_status(message):
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_with_status)
+        except DATABASE_UNAVAILABLE_ERRORS:
+            if response_started:
+                raise
+            response = JSONResponse(
+                {"detail": DATABASE_UNAVAILABLE_MESSAGE, "code": "database_unavailable"},
+                status_code=503, headers={"Retry-After": "2", "Cache-Control": "no-store"},
+            )
+            await response(scope, receive, send)
 
 def setting(name: str) -> str:
     value = os.getenv(name, "")
@@ -73,9 +123,11 @@ async def lifespan(app: FastAPI):
     jwt_secret()
     setting("DATABASE_URL")
     app.state.pool = await asyncpg.create_pool(
-        dsn=setting("DATABASE_URL"), min_size=1, max_size=5, command_timeout=20
+        dsn=setting("DATABASE_URL"), min_size=1, max_size=5, command_timeout=20,
+        connect=connect_database
     )
     app.state.document_deltas = DeltaHistory()
+    app.state.live_transport_closes = set()
     app.state.feedback_mail_wakeup = asyncio.Event()
     mail_task = None
     telegram_task = None
@@ -111,6 +163,11 @@ async def lifespan(app: FastAPI):
         if mail_task:
             mail_task.cancel()
             await asyncio.gather(mail_task, return_exceptions=True)
+        transport_closes = tuple(app.state.live_transport_closes)
+        if transport_closes:
+            for task in transport_closes:
+                task.cancel()
+            await asyncio.gather(*transport_closes, return_exceptions=True)
         await server_sync_journal(app).close()
         await app.state.pool.close()
 
@@ -125,9 +182,10 @@ app.include_router(android_updates_router)
 
 @app.exception_handler(asyncpg.PostgresError)
 async def handle_database_error(request: Request, exc: asyncpg.PostgresError):
-    resource = exc.message.removeprefix('LEKTRUS_PLAN:')
-    if exc.sqlstate == 'PT409' and resource in MESSAGES:
-        return JSONResponse(status_code=409, content={'detail': limit_detail(resource)})
+    if exc.sqlstate == 'PT409' and isinstance(exc.message, str):
+        resource = exc.message.removeprefix('LEKTRUS_PLAN:')
+        if resource in MESSAGES:
+            return JSONResponse(status_code=409, content={'detail': limit_detail(resource)})
     raise exc
 
 
@@ -393,6 +451,7 @@ async def me(user=Depends(current_user)):
 
 from maintenance import install_maintenance
 install_maintenance(app, lookup_session, current_user)
+app.add_middleware(DatabaseAvailabilityMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins(),
@@ -677,6 +736,25 @@ _ink_point_delta_subscribers: set[WebSocket] = set()
 _sticker_stroke_subscribers: set[WebSocket] = set()
 _sticker_erase_subscribers: set[WebSocket] = set()
 
+# Each WebSocket reads, authorizes and relays frames in order. A saturated
+# pool must not leave the reader holding all later ink and pings behind a
+# permission read, or leave a committed write waiting for best-effort fan-out.
+LIVE_AUTHORIZATION_TIMEOUT_SECONDS = 3.0
+
+
+async def fetch_live_authorization_rows(pool: asyncpg.Pool, query: str, *args):
+    timeout = LIVE_AUTHORIZATION_TIMEOUT_SECONDS
+    try:
+        # One budget for pool acquisition and the query, not one full timeout
+        # for each. Pass the same bound to asyncpg's pool cleanup as well.
+        async with asyncio.timeout(timeout):
+            async with pool.acquire(timeout=timeout) as conn:
+                return await conn.fetch(query, *args)
+    except TimeoutError as exc:
+        # Do not mistake unavailable fresh permissions for a revoked session.
+        # This path only reads; no deadline is added to a durable transaction.
+        raise DatabaseUnavailable(DATABASE_UNAVAILABLE_MESSAGE) from exc
+
 
 async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
                                 include_version: bool = False) -> dict[str, asyncpg.Record]:
@@ -695,9 +773,9 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
     if not identities:
         return {}
     pairs = list(set(identities.values()))
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """WITH board_context AS MATERIALIZED (
+    rows = await fetch_live_authorization_rows(
+        pool,
+        """WITH board_context AS MATERIALIZED (
                     SELECT b.id,b.is_pilot,b.owner_id,
                            billing_unlimited(b.owner_id) AS unlimited,
                            billing_readonly(b.id) AS readonly
@@ -730,8 +808,8 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
                     WHERE sm.starts_at<=now() AND (sm.ends_at IS NULL OR sm.ends_at>now())
                       AND NOT (u.guest_board_id IS NULL AND (u.is_admin OR u.id=ANY(sm.allowed_accounts)))
                   )""",
-            board_id, [pair[0] for pair in pairs], [pair[1] for pair in pairs], include_version,
-        )
+        board_id, [pair[0] for pair in pairs], [pair[1] for pair in pairs], include_version,
+    )
     by_identity = {(row["id"], row["session_id"]): row for row in rows}
     return {token: by_identity[pair] for token, pair in identities.items() if pair in by_identity}
 
@@ -750,9 +828,15 @@ def require_board_session(rows: dict[str, asyncpg.Record], token: str) -> asyncp
     return row
 
 
+# Only detached transport failures can be closed off the sender's live path.
+# If the shared budget is exhausted, use the existing bounded close in-line.
+MAX_DEFERRED_LIVE_CLOSES = 100
+
+
 async def broadcast_checked(board_id: UUID, event: dict[str, Any], pool: asyncpg.Pool,
                             peers: dict[WebSocket, str], *, notify: bool = True,
-                            authorized: dict[str, asyncpg.Record] | None = None):
+                            authorized: dict[str, asyncpg.Record] | None = None,
+                            transport_closes: set[asyncio.Task] | None = None):
     if not peers:
         return
     try:
@@ -818,10 +902,22 @@ async def broadcast_checked(board_id: UUID, event: dict[str, Any], pool: asyncpg
         except Exception:
             pass
 
-    closing = [close_failed(client, code) for client, code in failed]
+    closing = []
+    for client, code in failed:
+        close = close_failed(client, code)
+        if code == 1011 and transport_closes is not None and len(transport_closes) < MAX_DEFERRED_LIVE_CLOSES:
+            # The failed socket is already detached and won't be sent the
+            # next frame. Its close handshake must not hold that frame up.
+            task = asyncio.create_task(close)
+            transport_closes.add(task)
+            task.add_done_callback(transport_closes.discard)
+        else:
+            # Keep revocations and budget overflow on the synchronous path.
+            closing.append(close)
     if notify and leaves:
         closing.append(announce_presence(board_id, leaves=leaves, pool=pool))
-    await asyncio.gather(*closing)
+    if closing:
+        await asyncio.gather(*closing)
 
 
 def _unique_presence(board_id: UUID) -> list[dict[str, str]]:
@@ -1046,6 +1142,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             restricted = participant == "student" and not user["is_admin"]
             metadata_allowed = can_edit_board_metadata(user, participant)
             student_ink_keys = student_ink_delta_keys(delta) if restricted and ink_gesture else None
+            student_object_keys = student_object_delta_keys(delta) if restricted and not ink_gesture else None
+            student_keys = student_ink_keys or student_object_keys
             mark("access_ms")
             if approval_request_id is not None:
                 if not approvals.can_decide(role, participant):
@@ -1064,7 +1162,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                               version,item_bytes,document_metadata IS NOT NULL AS normalized
                          FROM board_documents d WHERE board_id=$1""", board_id,
                     expected_version if expected_version <= 2**63-1 else -1,
-                    version_only and not board["is_pilot"] and (not restricted or student_ink_keys is not None),
+                    version_only and not board["is_pilot"] and (not restricted or student_keys is not None),
                 )
             else:
                 previous = await conn.fetchrow("SELECT version FROM board_documents WHERE board_id=$1", board_id)
@@ -1076,6 +1174,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             await ensure_baseline(conn, board_id, current_version)
             fast = False
             student_ink_fast = False
+            student_object_fast = False
             base = None
             if delta is not None:
                 if previous is None:
@@ -1115,7 +1214,20 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                             )
                             if student_ink_fast:
                                 base["items"] = [actual.get(item["id"], item) for item in base["items"]]
-                        if not student_ink_fast:
+                        if student_object_keys and base.get("ink", []) == []:
+                            existing = student_object_keys.intersection(previous["item_order"])
+                            rows = await conn.fetch(
+                                "SELECT item_id,item FROM board_document_items WHERE board_id=$1 AND item_id=ANY($2::text[])",
+                                board_id, list(existing),
+                            ) if existing else []
+                            actual = {row["item_id"]: decode_document(row["item"]) for row in rows}
+                            student_object_fast = actual.keys() == existing and all(
+                                isinstance(value, dict) and value.get("id") == key
+                                for key, value in actual.items()
+                            )
+                            if student_object_fast:
+                                base["items"] = [actual.get(item["id"], item) for item in base["items"]]
+                        if not (student_ink_fast or student_object_fast):
                             base = decode_document(await conn.fetchval(
                                 "SELECT lektrus_board_document(d) FROM board_documents d WHERE board_id=$1", board_id))
                             fast = False
@@ -1148,7 +1260,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     "SELECT lektrus_board_document(d) FROM board_documents d WHERE board_id=$1", board_id))
             mark("prepare_ms")
             if diagnostics is not None:
-                diagnostics["save_path"] = "student_ink" if student_ink_fast else "normalized" if fast else "delta_full" if delta is not None else "full"
+                diagnostics["save_path"] = "student_ink" if student_ink_fast else "student_object" if student_object_fast else "normalized" if fast else "delta_full" if delta is not None else "full"
             # Every full save, patch and durable WebSocket commit uses this
             # check. A legacy editor without explicit co-teacher role is not
             # allowed to change shared metadata, even with a teacher account.
@@ -1174,11 +1286,13 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     if "ink" in document:
                         student_base["ink"] = []
                 student_candidate = document
-                if student_ink_fast:
+                if student_ink_fast or student_object_fast:
                     # apply_delta checked the complete ID index and order.
                     # Never pass untouched placeholder objects to the guard.
-                    student_base = {**base, "items": [item for item in base["items"] if item["id"] in student_ink_keys]}
-                    student_candidate = {**document, "items": [item for item in document["items"] if item["id"] in student_ink_keys]}
+                    # Each omitted item is unchanged in both snapshots; the
+                    # existing SQL guard checks all affected real objects.
+                    student_base = {**base, "items": [item for item in base["items"] if item["id"] in student_keys]}
+                    student_candidate = {**document, "items": [item for item in document["items"] if item["id"] in student_keys]}
                 denial = await conn.fetchval(
                     "SELECT lektrus_private.student_document_delta_denial($1::jsonb,$2::jsonb,$3)",
                     encode_delta(student_base), encode_delta(student_candidate), user["id"]
@@ -1440,6 +1554,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
         return
     await websocket.accept()
     ink_worker = None
+    ingress_task = None
     try:
         initial = await asyncio.wait_for(websocket.receive_json(), timeout=5)
         if not isinstance(initial, dict) or initial.get("type") != "auth":
@@ -1550,6 +1665,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             if presence_visible and not already_present:
                 await announce_presence(board_id, joins=[user_meta],
                                         pool=websocket.app.state.pool, exclude=websocket)
+        transport_closes = getattr(websocket.app.state, "live_transport_closes", None)
         limiter = EventRateLimit()
         last_activity_auth = time.monotonic()
         last_ink_commit = None
@@ -1607,7 +1723,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 try:
                     saved = await persist_document(board_id, version, websocket, refreshed_user, True,
                         delta=delta, ink_gesture=gesture, ink_cursor=cursor)
-                except HTTPException:
+                except (HTTPException, *DATABASE_UNAVAILABLE_ERRORS):
                     raise
                 except Exception:
                     # Do not terminate the reader/worker for a transient
@@ -1621,6 +1737,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     return
                 last_ink_commit = (request_id, saved["version"]) if gesture is not None else None
                 await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,"version":saved["version"]})
+            except DATABASE_UNAVAILABLE_ERRORS:
+                last_ink_commit = None
+                await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,
+                    "status":503,"detail":DATABASE_UNAVAILABLE_MESSAGE})
             except HTTPException as exc:
                 last_ink_commit = None
                 detail = exc.detail
@@ -1664,6 +1784,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
 
         if ink_motion and durable_ink_commits:
             ink_worker=asyncio.create_task(write_ink_queue())
+        ingress = LiveFrameReader(limiter)
+        ingress_task = asyncio.create_task(ingress.read(websocket.receive_text))
         while True:
             remaining = float(claims["exp"]) - time.time()
             idle_remaining = activity_deadline - time.monotonic() if activity_deadline is not None else float("inf")
@@ -1674,15 +1796,15 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 await websocket.close(code=4401)
                 return
             try:
-                raw = await asyncio.wait_for(
-                    websocket.receive_text(), timeout=min(30, remaining, idle_remaining)
+                frame = await asyncio.wait_for(
+                    ingress.receive(), timeout=min(30, remaining, idle_remaining)
                 )
-                received_at_ms = round(time.time()*1000)
-                if len(raw.encode("utf-8")) > MAX_EVENT_BYTES:
+                received_at_ms = frame.received_at_ms
+                if frame.raw is None:
                     await websocket.close(code=1009)
                     return
                 try:
-                    message = json.loads(raw)
+                    message = json.loads(frame.raw)
                 except (ValueError, TypeError):
                     await websocket.send_json({"type": "event_error", "reason": "invalid_json"})
                     continue
@@ -1799,7 +1921,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 if scoped_sticker and not sticker_stroke_motion:
                     await websocket.send_json({"type":"event_error","reason":"sticker_stroke_motion_not_negotiated"})
                     continue
-                if not limiter.check(event["type"]):
+                allowed = frame.cursor_allowed
+                if allowed is None:
+                    allowed = limiter.check(event["type"])
+                if not allowed:
                     await websocket.send_json({
                         "type": "event_error", "reason": "rate_limited"
                     })
@@ -1901,14 +2026,17 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                         if legacy_peers and legacy_changes:
                             # Both fan-outs share the existing access check.
                             await asyncio.gather(
-                                broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers, authorized=checked_rows),
-                                broadcast_checked(board_id, {**event,"changes":legacy_changes}, websocket.app.state.pool, legacy_peers, authorized=checked_rows))
+                                broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers,
+                                                  authorized=checked_rows, transport_closes=transport_closes),
+                                broadcast_checked(board_id, {**event,"changes":legacy_changes}, websocket.app.state.pool,
+                                                  legacy_peers, authorized=checked_rows, transport_closes=transport_closes),
+                            )
                         else:
-                            await broadcast_checked(board_id, event, websocket.app.state.pool,
-                                                    checked_peers, authorized=checked_rows)
+                            await broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers,
+                                                    authorized=checked_rows, transport_closes=transport_closes)
                     else:
-                        await broadcast_checked(board_id, event, websocket.app.state.pool,
-                                                checked_peers, authorized=checked_rows)
+                        await broadcast_checked(board_id, event, websocket.app.state.pool, checked_peers,
+                                                authorized=checked_rows, transport_closes=transport_closes)
                 else:
                     await relay_live_event(board_id, websocket, event, websocket.app.state.pool)
                 if trace is not None:
@@ -1938,12 +2066,22 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     return
                 # Avoid stale sockets after logout/revocation, even without pings.
                 await lookup_board_session(websocket.app.state.pool, board_id, token)
+    except DATABASE_UNAVAILABLE_ERRORS:
+        # Failed auth/presence reads are not revoked sessions. Fail closed,
+        # but use the client's ordinary reconnect path, not token rotation.
+        try:
+            await websocket.close(code=1013)
+        except Exception:
+            pass
     except (WebSocketDisconnect, HTTPException, ValueError, TypeError, asyncio.TimeoutError):
         try:
             await websocket.close(code=4401)
         except Exception:
             pass
     finally:
+        if ingress_task is not None:
+            ingress_task.cancel()
+            await asyncio.gather(ingress_task, return_exceptions=True)
         if ink_worker is not None:
             ink_worker.cancel()
             await asyncio.gather(ink_worker,return_exceptions=True)

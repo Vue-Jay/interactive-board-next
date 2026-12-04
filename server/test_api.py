@@ -20,6 +20,363 @@ from admin import _feedback_attempts
 from document_delta import apply_delta, encoded_bytes
 from schema import apply_schema
 
+
+@pytest.mark.asyncio
+async def test_db_refusal_is_retryable_and_does_not_bypass_maintenance(monkeypatch):
+    from app import connect_database
+
+    class Pool:
+        async def fetchrow(self, _sql):
+            return {"starts_at": None, "ends_at": None, "notice": "", "allowed_accounts": []}
+
+        def acquire(self):
+            return self
+
+        async def __aenter__(self):
+            if unavailable:
+                await connect_database(dsn="private-test-dsn")
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+    async def refused(*_args, **_kwargs):
+        raise ConnectionRefusedError(111, "private database address")
+
+    monkeypatch.setattr(asyncpg, "connect", refused)
+    monkeypatch.setattr(app.state, "pool", Pool(), raising=False)
+    unavailable = True
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        for response in (
+            await client.get("/api/v1/maintenance", headers={"Origin": "https://localhost"}),
+            await client.patch("/api/v1/boards/00000000-0000-4000-8000-000000000091/document"),
+        ):
+            assert response.status_code == 503
+            assert response.json()["code"] == "database_unavailable"
+            assert response.headers["Retry-After"] == "2"
+            assert response.headers["Cache-Control"] == "no-store"
+            assert "private" not in response.text
+        assert (await client.get("/api/v1/maintenance", headers={"Origin": "https://localhost"})).headers[
+            "Access-Control-Allow-Origin"] == "https://localhost"
+        unavailable = False
+        assert (await client.get("/api/v1/maintenance")).status_code == 200
+
+    class StartingPool(Pool):
+        async def __aenter__(self):
+            raise asyncpg.CannotConnectNowError("private startup message")
+
+    monkeypatch.setattr(app.state, "pool", StartingPool())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        response = await client.get("/api/v1/maintenance")
+        assert response.status_code == 503 and "private" not in response.text
+
+    class UnrelatedPool(Pool):
+        async def __aenter__(self):
+            raise RuntimeError("unrelated application regression")
+
+    monkeypatch.setattr(app.state, "pool", UnrelatedPool())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+                                 base_url="http://testserver") as client:
+        assert (await client.get("/api/v1/maintenance")).status_code == 500
+
+
+def test_db_refusal_in_live_authorization_and_worker(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    board_id = UUID("00000000-0000-4000-8000-000000000091")
+    owner_id = UUID("00000000-0000-4000-8000-000000000092")
+    user = {"role": "owner", "version": 1, "id": owner_id, "owner_id": owner_id,
+            "unlimited": True, "is_pilot": False, "display_name": "Test", "participant_role": "owner"}
+    fail_on = set()
+    calls = 0
+
+    async def lookup(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls in fail_on:
+            raise api.DatabaseUnavailable("private database address")
+        return user
+
+    monkeypatch.setattr(app.state, "pool", object(), raising=False)
+    monkeypatch.setattr(api, "jwt_claims", lambda _token: {"exp": 4_000_000_000})
+    monkeypatch.setattr(api, "lookup_board_session", lookup)
+    async def persist(*_args, **_kwargs):
+        return {"version": 2}
+
+    monkeypatch.setattr(api, "persist_document", persist)
+    client = TestClient(app)
+    url = f"/api/v1/boards/{board_id}/events"
+    auth = {"type": "auth", "token": "test-token", "ink_motion": True, "durable_ink_commits": True}
+
+    # Fail closed during the initial auth, but do not claim a revoked token.
+    fail_on.add(1)
+    with client.websocket_connect(url, headers={"Origin": "https://localhost"}) as ws:
+        ws.send_json(auth)
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 1013
+
+    fail_on.add(3)
+    with client.websocket_connect(url, headers={"Origin": "https://localhost"}) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json({"type": "ink_commit", "request_id": "db-outage", "expected_version": 1,
+                      "ink_gesture": "stroke-1", "delta": {}})
+        result = ws.receive_json()
+        assert result["type"] == "ink_commit_ack" and result["status"] == 503
+        assert result["request_id"] == "db-outage" and "private" not in result["detail"]
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong", "version": 1}
+        ws.send_json({"type": "ink_commit", "request_id": "db-restored", "expected_version": 1,
+                      "ink_gesture": "stroke-1", "delta": {}})
+        assert ws.receive_json() == {"type": "ink_commit_ack", "request_id": "db-restored", "version": 2}
+        # If live frame authorization is no longer available, close without
+        # implying the session expired or rotating the user's token.
+        fail_on.add(calls + 1)
+        ws.send_json({"type": "ping"})
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 1013
+
+def test_stalled_live_authorization_closes_retryably_without_using_stale_permissions(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    board_id = UUID("00000000-0000-4000-8000-000000000091")
+    owner_id = UUID("00000000-0000-4000-8000-000000000092")
+    session_id = UUID("00000000-0000-4000-8000-000000000093")
+    row = {"role": "owner", "version": 1, "id": owner_id, "owner_id": owner_id, "session_id": session_id,
+           "unlimited": True, "is_pilot": False, "display_name": "Test", "participant_role": "owner"}
+    state = {"stall": "acquire", "entered": 0, "released": 0}
+
+    class Pool:
+        def acquire(self, *, timeout):
+            assert timeout == 0.05
+            return self
+
+        async def __aenter__(self):
+            if state["stall"] == "acquire":
+                await asyncio.Future()
+            state["entered"] += 1
+            return self
+
+        async def __aexit__(self, *_args):
+            state["released"] += 1
+
+        async def fetch(self, *_args):
+            if state["stall"] == "query":
+                await asyncio.Future()
+            return [] if state["stall"] == "revoked" else [row]
+
+    monkeypatch.setattr(api, "LIVE_AUTHORIZATION_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(app.state, "pool", Pool(), raising=False)
+    monkeypatch.setattr(api, "jwt_claims", lambda _token: {"exp": 4_000_000_000,
+                        "sub": str(owner_id), "sid": str(session_id)})
+    client = TestClient(app)
+    url = f"/api/v1/boards/{board_id}/events"
+    auth = {"type": "auth", "token": "test-token"}
+    headers = {"Origin": "https://localhost"}
+
+    with client.websocket_connect(url, headers=headers) as ws:
+        ws.send_json(auth)
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 1013
+
+    state["stall"] = None
+    with client.websocket_connect(url, headers=headers) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["type"] == "ready"
+        state["stall"] = "query"
+        ws.send_json({"type": "cursor", "client_id": "test", "x": 1, "y": 2})
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 1013
+    assert (state["entered"], state["released"]) == (2, 2)
+
+    # Reconnect rechecks access with the same bearer; a real revocation is
+    # still distinguishable from either transport or server contention.
+    state["stall"] = None
+    with client.websocket_connect(url, headers=headers) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong", "version": 1}
+        state["stall"] = "revoked"
+        ws.send_json({"type": "ping"})
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 4401
+
+
+def test_websocket_cursor_burst_does_not_queue_fifteen_permission_reads(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    board_id = UUID("00000000-0000-4000-8000-000000000091")
+    owner_id = UUID("00000000-0000-4000-8000-000000000092")
+    session_id = UUID("00000000-0000-4000-8000-000000000093")
+    row = {"role": "owner", "version": 1, "id": owner_id, "owner_id": owner_id, "session_id": session_id,
+           "unlimited": True, "is_pilot": False, "display_name": "Test", "participant_role": "owner"}
+    queries = 0
+    relayed = []
+    revoked = False
+
+    class Pool:
+        def acquire(self, *, timeout):
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        async def fetch(self, *_args):
+            nonlocal queries
+            queries += 1
+            await asyncio.sleep(.06)
+            return [] if revoked else [row]
+
+    async def capture(_board_id, event, _pool, _peers, *, authorized, transport_closes):
+        assert authorized["test-token"]["id"] == owner_id
+        relayed.append(event)
+
+    monkeypatch.setattr(app.state, "pool", Pool(), raising=False)
+    monkeypatch.setattr(api, "jwt_claims", lambda _token: {"exp": 4_000_000_000,
+                        "sub": str(owner_id), "sid": str(session_id)})
+    monkeypatch.setattr(api, "broadcast_checked", capture)
+    client = TestClient(app)
+    url = f"/api/v1/boards/{board_id}/events"
+    cursor_frame = {"type": "cursor", "client_id": "test", "x": 0, "y": 1}
+    with client.websocket_connect(url, headers={"Origin": "https://localhost"}) as ws:
+        ws.send_json({"type": "auth", "token": "test-token"})
+        assert ws.receive_json()["type"] == "ready"
+        for x in range(15):
+            ws.send_json({**cursor_frame, "x": x})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong", "version": 1}
+        assert relayed[-1]["x"] == 14  # the latest position precedes the FIFO ping
+        assert queries == len(relayed) + 2  # one fresh query per relay, plus auth and ping
+        assert queries <= 6  # previously 17; use work count, not timing, for CI
+
+        revoked = True
+        ws.send_json({**cursor_frame, "x": 15})
+        with pytest.raises(WebSocketDisconnect) as error:
+            ws.receive_json()
+        assert error.value.code == 4401
+        assert relayed[-1]["x"] == 14  # no cursor can bypass the fresh permission read
+
+
+@pytest.mark.asyncio
+async def test_live_socket_does_not_wait_for_detached_peer_close(monkeypatch):
+    from uuid import uuid4
+    import app as api
+
+    board_id, owner_id = uuid4(), uuid4()
+    path = f"/api/v1/boards/{board_id}/events"
+    tasks = set()
+    close_started, release_close, close_finished = (asyncio.Event() for _ in range(3))
+    write = []
+    users = {
+        token: {"role": "owner" if token == "sender" else "viewer",
+                "participant_role": "owner" if token == "sender" else "observer",
+                "version": 1, "id": owner_id if token == "sender" else uuid4(),
+                "owner_id": owner_id, "unlimited": True, "is_pilot": False,
+                "display_name": token}
+        for token in ("sender", "fast", "slow")
+    }
+
+    async def lookup(_pool, checked_board_id, tokens, include_version=False):
+        assert checked_board_id == board_id
+        return {token: users[token] for token in tokens}
+
+    async def persist(*_args, **kwargs):
+        write.append((kwargs["ink_gesture"], close_finished.is_set()))
+        return {"version": 2}
+
+    monkeypatch.setattr(api, "lookup_board_sessions", lookup)
+    monkeypatch.setattr(api, "jwt_claims", lambda _token: {"exp": 4_000_000_000})
+    monkeypatch.setattr(api, "persist_document", persist)
+    monkeypatch.setattr(api, "server_sync_journal",
+                        lambda _app: SimpleNamespace(submit=lambda *_args: None))
+    monkeypatch.setattr(app.state, "pool", object(), raising=False)
+    monkeypatch.setattr(app.state, "live_transport_closes", tasks, raising=False)
+
+    class Peer:
+        async def open(self, token):
+            self.input, self.output = asyncio.Queue(), asyncio.Queue()
+
+            async def send(message):
+                if token == "slow":
+                    if message["type"] == "websocket.send" and json.loads(message["text"])["type"] == "cursor":
+                        await asyncio.Event().wait()  # Stall the ASGI transport until the bounded send times out.
+                    if message["type"] == "websocket.close":
+                        assert message["code"] == 1011
+                        close_started.set()
+                        try:
+                            await release_close.wait()
+                        finally:
+                            close_finished.set()
+                await self.output.put(message)
+
+            scope = {"type": "websocket", "path": path, "root_path": "", "query_string": b"",
+                     "headers": [(b"origin", b"https://localhost")], "scheme": "ws",
+                     "client": ("127.0.0.1", 1), "server": ("local", 8000), "subprotocols": []}
+            self.task = asyncio.create_task(app(scope, self.input.get, send))
+            self.input.put_nowait({"type": "websocket.connect"})
+            self.send(type="auth", token=token, ink_motion=True, durable_ink_commits=True)
+            assert (await asyncio.wait_for(self.output.get(), 2))["type"] == "websocket.accept"
+            assert (await self.receive())["type"] == "ready"
+
+        def send(self, **frame):
+            self.input.put_nowait({"type": "websocket.receive", "text": json.dumps(frame)})
+
+        async def receive(self):
+            return json.loads((await asyncio.wait_for(self.output.get(), 2))["text"])
+
+    sender, fast, slow = peers = [Peer() for _ in range(3)]
+    try:
+        for peer, token in zip(peers, users):
+            await peer.open(token)
+        sender.send(type="cursor", client_id="drawer", x=1, y=1)
+        assert (await fast.receive())["type"] == "cursor"
+        await asyncio.wait_for(close_started.wait(), 3)
+        assert set(api._subscribers[board_id].values()) == {"sender", "fast"}
+
+        sender.send(type="live_ink", client_id="drawer", stroke_id="first", kind="pen", color="#123456",
+                    weight=3, offset=0, points=[{"x": 1, "y": 1}], finished=True)
+        sender.send(type="ink_commit", request_id="save-a", expected_version=1,
+                    ink_gesture="first", delta={})
+        assert (await fast.receive())["type"] == "live_ink"
+        assert (await sender.receive())["type"] == "ink_ack"
+        assert await sender.receive() == {"type": "ink_commit_ack", "request_id": "save-a", "version": 2}
+        assert write == [("first", False)]
+        assert len(tasks) == 1 and not close_finished.is_set()
+        release_close.set()
+        await asyncio.wait_for(close_finished.wait(), 2)
+        async def drained():
+            while tasks:
+                await asyncio.sleep(0)
+        await asyncio.wait_for(drained(), 2)
+    finally:
+        release_close.set()
+        for peer in peers:
+            if hasattr(peer, "task"):
+                if peer is not slow:
+                    # Use its normal cancellation path rather than synthetic
+                    # disconnect followed by a second, mocked close frame.
+                    peer.task.cancel()
+                else:
+                    peer.input.put_nowait({"type": "websocket.disconnect", "code": 1011})
+        await asyncio.gather(*(peer.task for peer in peers if hasattr(peer, "task")),
+                             return_exceptions=True)
+
+
 @pytest.mark.asyncio
 async def test_native_auth_and_material_cors_use_exact_origins():
     from app import allowed_origins
@@ -400,19 +757,38 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
         extended={**mark,"points":[*mark["points"],{"x":0.3,"y":0.3}]}
         response=await patch(pupil,30,"erase:sheet",{"items":{"upsert":[{**sheet,"stickerInk":[extended]}]}})
         assert response.status_code==200,response.text
+        # Same large board, ordinary object edits, no ink gesture. Test the
+        # canonical guard against the real old item, not an ID placeholder.
+        saved_sheet={**sheet,"stickerInk":[extended]}
+        moved={**saved_sheet,"x":55}
+        own={"id":"pupil-text","kind":"text","text":"First","createdBy":str(STUDENT)}
+        async def ordinary(version,changes):
+            return await client.patch(fast,headers=pupil,json={"expected_version":version,"delta":{"items":changes}})
+        assert (await ordinary(31,{"upsert":[moved,own]})).json()=={"version":32}
+        assert (await ordinary(32,{"upsert":[{**own,"text":"Edited"}]})).json()=={"version":33}
+        for changes in (
+            {"upsert":[{**moved,"text":"Forged lesson"}]},
+            {"upsert":[{**locked_sheet,"x":99}]},
+            {"upsert":[{**own,"createdBy":str(TEACHER)}]},
+            {"upsert":[{"id":"fake-quiz","kind":"quiz","createdBy":str(STUDENT)}]},
+            {"remove":["lesson-sheet"]},
+        ):
+            denied=await ordinary(33,changes)
+            assert denied.status_code==403,denied.text
+        assert (await ordinary(33,{"remove":["pupil-text"]})).json()=={"version":34}
     finally:
         async with app.state.pool.acquire() as conn:
             await conn.execute(definition)
     final=(await client.get(url,headers=owner)).json()
-    assert final["version"]==31
+    assert final["version"]==34
     items={item["id"]:item for item in final["document"]["items"]}
     assert len(items)==1625 and "old-0" not in items
     assert all(items[item["id"]]==item for item in baseline[1:])
     assert all("teacher-"+str(i) in items and "student-"+str(i) in items for i in range(12))
     assert len(items["student-11"]["points"])==41
-    assert items["lesson-sheet"]=={**sheet,"stickerInk":[extended]}
+    assert items["lesson-sheet"]=={**sheet,"x":55,"stickerInk":[extended]}
     assert items["locked-sheet"]==locked_sheet
-    restored=await client.get(root+"/history/31",headers=owner)
+    restored=await client.get(root+"/history/34",headers=owner)
     assert restored.status_code==200 and restored.json()==final["document"]
 
 

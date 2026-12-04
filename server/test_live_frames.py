@@ -1,9 +1,12 @@
 """Strict transient live-event input contract and per-socket traffic budgets."""
+import asyncio
+import json
 import math
 
 import pytest
 
-from realtime_events import EventRateLimit, InvalidLiveEvent, validate_live_event
+from realtime_events import (EventRateLimit, InvalidLiveEvent, LIVE_READ_AHEAD, LiveFrameReader,
+                             MAX_EVENT_BYTES, validate_live_event)
 
 
 def cursor():
@@ -114,3 +117,99 @@ def test_unknown_event_and_rate_limits():
     assert all(limiter.check("live_ink") for _ in range(30))
     assert limiter.check("live_ink") is False
     assert limiter.violations==3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("barrier", [
+    {"type": "ping"},
+    {"type": "ink_commit", "request_id": "first"},
+    {"type": "ink_commit", "request_id": "second", "after_request_id": "first"},
+    {"type": "ink_motion", "changes": []},
+    ink(),
+    {**ink(), "finished": True},
+    {**cursor(), "client_id": "another-tab"},
+    {**cursor(), "x": True},
+    {**cursor(), "x": 10**400},
+    {**cursor(), "sync_trace": {"trace_id": "preserve"}},
+])
+async def test_ingress_replaces_only_adjacent_valid_positions_for_the_same_client(barrier):
+    first, newest = ({**cursor(), "x": n} for n in (1, 2))
+    next_first, next_newest = ({**cursor(), "x": n} for n in (3, 4))
+    payloads = iter(map(json.dumps, [first, newest, barrier, next_first, next_newest]))
+
+    async def receive_text():
+        try:
+            return next(payloads)
+        except StopIteration:
+            raise ConnectionError("disconnected") from None
+
+    ingress = LiveFrameReader(EventRateLimit())
+    await ingress.read(receive_text)
+    actual = [json.loads((await ingress.receive()).raw) for _ in range(3)]
+    assert actual == [newest, barrier, next_newest]
+    with pytest.raises(ConnectionError, match="disconnected"):
+        await ingress.receive()
+
+
+@pytest.mark.asyncio
+async def test_ingress_bounds_read_ahead_and_closes_at_the_oversized_frame():
+    ingress = LiveFrameReader(EventRateLimit())
+    filled = asyncio.Event()
+    calls = 0
+
+    async def receive_text():
+        nonlocal calls
+        calls += 1
+        if calls == LIVE_READ_AHEAD + 1:
+            filled.set()
+            return "Я" * (MAX_EVENT_BYTES // 2 + 1)
+        return json.dumps({"type": "ping", "sequence": calls})
+
+    reader = asyncio.create_task(ingress.read(receive_text))
+    try:
+        await asyncio.wait_for(filled.wait(), 1)
+        assert not reader.done()
+        assert calls == LIVE_READ_AHEAD + 1  # bounded queue plus its current receive
+        for seq in range(1, LIVE_READ_AHEAD + 1):
+            frame = await asyncio.wait_for(ingress.receive(), 1)
+            assert json.loads(frame.raw)["sequence"] == seq
+        assert (await asyncio.wait_for(ingress.receive(), 1)).raw is None
+        await asyncio.wait_for(reader, 1)
+        assert calls == LIVE_READ_AHEAD + 1
+    finally:
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_ingress_coalescing_still_charges_every_cursor_to_rate_budget(monkeypatch):
+    # Hold the clock constant: this models one raw burst, not 30 queries that
+    # consume a whole second and accidentally make the flood look harmless.
+    monkeypatch.setattr("realtime_events.time", type("Clock", (), {
+        "monotonic": staticmethod(lambda: 0), "time": staticmethod(lambda: 1)})())
+    limiter = EventRateLimit()
+    ingress = LiveFrameReader(limiter)
+    payloads = iter(map(json.dumps, [{**cursor(), "x": i} for i in range(30)]))
+
+    async def receive_text():
+        try:
+            return next(payloads)
+        except StopIteration:
+            raise ConnectionError("disconnected") from None
+
+    reader = asyncio.create_task(ingress.read(receive_text))
+    rejected = []
+    accepted = []
+    try:
+        while True:
+            try:
+                frame = await asyncio.wait_for(ingress.receive(), 1)
+            except ConnectionError:
+                break
+            (accepted if frame.cursor_allowed else rejected).append(json.loads(frame.raw)["x"])
+        assert 1 <= len(accepted) < 20 and accepted[-1] == 19
+        assert rejected == list(range(20, 30))
+        assert limiter.violations == 10
+    finally:
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)

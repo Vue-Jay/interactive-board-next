@@ -75,6 +75,32 @@ async def test_document_notice_rechecks_live_board_permission(client):
 
 
 @pytest.mark.asyncio
+async def test_live_authorization_deadline_cancels_blocked_postgres_read(client, monkeypatch):
+    import app as api
+
+    owner_session, owner = await sign_in(client, "teacher@example.test")
+    board_id = UUID((await client.post("/api/v1/boards", headers=owner, json={"title": "Deadline"})).json()["id"])
+    token = owner_session["access_token"]
+    pool = app.state.pool
+    async with pool.acquire() as conn:
+        # Keep a second initialized connection available for the test SELECT.
+        # This makes the simulated delay a PostgreSQL lock wait, not startup.
+        async with pool.acquire() as read_conn:
+            assert await read_conn.fetchval("SELECT 1") == 1
+        async with conn.transaction():
+            # Reproduce a live SELECT waiting on PostgreSQL, not just a
+            # handler stub. The next socket frame must never use cached access.
+            await conn.execute("LOCK TABLE account_sessions IN ACCESS EXCLUSIVE MODE")
+            with monkeypatch.context() as settings:
+                settings.setattr(api, "LIVE_AUTHORIZATION_TIMEOUT_SECONDS", 0.1)
+                with pytest.raises(api.DatabaseUnavailable):
+                    await asyncio.wait_for(lookup_board_sessions(pool, board_id, [token]), 5)
+
+    # The timed-out operation was retired; a new frame can freshly authorize.
+    assert (await lookup_board_sessions(pool, board_id, [token]))[token]["role"] == "owner"
+
+
+@pytest.mark.asyncio
 async def test_fanout_batches_query_and_does_not_block_fast_peers(client):
     owner_session, owner = await sign_in(client, "teacher@example.test")
     viewer_session, _ = await sign_in(client, "student@example.test")
@@ -88,9 +114,9 @@ async def test_fanout_batches_query_and_does_not_block_fast_peers(client):
         def __init__(self,pool):
             self.pool=pool
             self.calls=0
-        def acquire(self):
+        def acquire(self, **kwargs):
             self.calls+=1
-            return self.pool.acquire()
+            return self.pool.acquire(**kwargs)
     pool=CountingPool(app.state.pool)
     owner_token,viewer_token,outsider_token=(s["access_token"] for s in (owner_session,viewer_session,outsider_session))
     rows=await lookup_board_sessions(pool,board_id,[owner_token,viewer_token,outsider_token,"invalid"])
