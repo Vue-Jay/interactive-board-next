@@ -23,7 +23,8 @@ const tabletToolsOnly=process.argv.includes("--tablet-tools-only");
 const landscapeOnly=process.argv.includes("--landscape-only")||tabletToolsOnly;
 const interfaceOnly=process.argv.includes("--interface-only");
 const educationOnly=process.argv.includes("--education-only");
-const adminOnly=process.argv.includes("--admin-only");
+const quotaOnly=process.argv.includes("--quota-only");
+const adminOnly=process.argv.includes("--admin-only")||quotaOnly;
 if(homeOnly||keyboardOnly||landscapeOnly||pwaOnly)process.env.VITE_LEKTRUS_LOCAL_TEST="true";
 if(interfaceOnly||educationOnly||adminOnly){
  process.env.VITE_LEKTRUS_BACKEND="selfhost";
@@ -32,6 +33,12 @@ if(interfaceOnly||educationOnly||adminOnly){
 const studioBoard="/board/00000000-0000-4000-8000-00000000a11a?layout-editor=1";
 const studioUser={id:"00000000-0000-4000-8000-000000000001",email:"admin@example.test",user_metadata:{display_name:"Admin"},account_role:"teacher",teacher_status:"approved",is_admin:true};
 let publishedLayout=null;
+const quotaBoard="00000000-0000-4000-8000-000000000004";
+const quotaTitle="Серверная доска при полной квоте";
+const quotaText="Штрих с сервера сохранён";
+const quotaDocument={version:1,title:quotaTitle,view:{x:0,y:0,zoom:1},items:[
+ {id:"quota-server-text",kind:"text",x:100,y:100,width:420,height:90,text:quotaText,color:"#1f2937",fontSize:24},
+]};
 const linkedTeacher="00000000-0000-4000-8000-000000000002";
 const linkedBoard="00000000-0000-4000-8000-000000000003";
 let assignmentFailure=false;
@@ -55,6 +62,8 @@ const server=await createServer({configFile:"./vite.config.ts",
    if(path==="/api/v1/admin/storage")return send({database_bytes:100000,wal_bytes:null,measured_at:"2026-11-25T00:00:00Z",tables:[],users:[],offset:0,has_more:false,guests:{active:0,expired:0,pending:0,historical:0,access_hours:72,cleanup_interval_seconds:3600,grace_minutes:5,batch_size:100}});
    if(path==="/api/v1/admin/maintenance")return send({state:"off",starts_at:null,ends_at:null,notice:"",allowed_accounts:[]});
    if(path==="/api/v1/admin/guests"){const now=Date.now(),iso=n=>new Date(n).toISOString();return send({server_time:iso(now),access_hours:72,offset:0,has_more:false,guests:[{id:"12345678-0000-4000-8000-000000000001",name:"Александр",board_title:"Общая доска",joined_at:iso(now-3600000),expires_at:iso(now+71*3600000),cleanup_eligible_at:iso(now+71*3600000+300000),protected:false},{id:"87654321-0000-4000-8000-000000000002",name:"Александр",board_title:"Общая доска",joined_at:iso(now-73*3600000),expires_at:iso(now-3600000),cleanup_eligible_at:iso(now-3300000),protected:false}]})}
+   if(path==="/api/v1/boards/"+quotaBoard)return send({...board(quotaBoard,quotaTitle,{user_id:studioUser.id,name:"Admin",email:studioUser.email}),role:"owner"});
+   if(path==="/api/v1/boards/"+quotaBoard+"/document"&&req.method==="GET")return send({board_id:quotaBoard,document:quotaDocument,version:12});
    if(path==="/api/v1/admin/users")return send(rows);
    if(path==="/api/v1/admin/users/admin-a/boards"){await delay(750);return send([board("board-a","Доска Алексея",rows[0])])}
    if(path==="/api/v1/admin/users/admin-b/boards")return send([board("board-b","Доска Бориса",rows[1])]);
@@ -196,6 +205,7 @@ try{
   await call("Page.addScriptToEvaluateOnNewDocument",{source:`localStorage.setItem('lektrus.selfhost.session.v1',${JSON.stringify(JSON.stringify(session))})`});
   await call("Page.navigate",{url});
   await wait('!!document.querySelector(\'.lectris-workspace-sidebar button[aria-label="Администрирование"]\')',"Admin navigation did not load",30000);
+  if(!quotaOnly){
   await click('.lectris-workspace-sidebar button[aria-label="Администрирование"]');
   await wait('document.querySelectorAll(".admin-user-card").length===3',"Admin users did not render",30000);
   const toggle=id=>click('[data-admin-user="'+id+'"] .admin-user-boards-toggle');
@@ -287,6 +297,26 @@ try{
   await click(".billing-back");
   await wait('!!document.querySelector(".settings-shell")',"Billing back did not return to settings");
   console.log("✓ Billing: admin tariff, responsive cards at five widths, expandable storage info, refresh and back");
+  }
+  await call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  const quotaSetup=await evaluate(`(()=>{
+   const key=${JSON.stringify("lesson-board.document.v1.board."+quotaBoard+".account."+studioUser.id)};
+   localStorage.setItem(key,"{}");
+   let size=0;
+   for(let step=2**23;step>=32;step/=2){
+    try{localStorage.setItem("quota-test-filler","x".repeat(size+step));size+=step;}
+    catch(error){if(error.name!=="QuotaExceededError")throw error;}
+   }
+   try{localStorage.setItem(key,${JSON.stringify(JSON.stringify(quotaDocument))});return false;}
+   catch(error){if(error.name!=="QuotaExceededError")throw error;return size>0&&localStorage.getItem(key)==="{}";}
+  })()`);
+  assert.equal(quotaSetup,true,"Fixture must exhaust actual Chromium storage and retain the prior record");
+  await call("Page.navigate",{url:new URL("/board/"+quotaBoard,url).href});
+  const boardResult=await wait(`(()=>{const body=document.body?.textContent??"";if(body.includes("Не удалось открыть доску"))return "error";return body.includes(${JSON.stringify(quotaText)})&&document.querySelector("section.board")?"open":null})()`,"Server document did not render with full storage",30000);
+  assert.equal(boardResult,"open","QuotaExceededError must not block opening the remote board");
+  assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify("lesson-board.document.v1.board."+quotaBoard+".account."+studioUser.id)})`),"{}","A full cache must not delete the previous local record");
+  assert.ok(await evaluate('!!localStorage.getItem("quota-test-filler")'),"Other storage data must remain intact");
+  console.log("✓ Board opens server document under a real Chromium localStorage quota failure");
 
  }else if(pwaOnly){
   await call("Emulation.setUserAgentOverride",{userAgent:"Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",platform:"Linux armv8l"});

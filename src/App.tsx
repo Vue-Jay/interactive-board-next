@@ -66,7 +66,7 @@ const FeedbackScreen = lazy(() => import("./FeedbackScreen"));
 
 const loadBoardApp = () => import("./BoardApp");
 const BoardApp = lazy(loadBoardApp);
-type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number};
+type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localBackupAvailable:boolean};
 
 type BoardLoadFailure = {message:string;reauth:boolean};
 function isTransientBoardRead(error:unknown):boolean{
@@ -553,9 +553,18 @@ export default function App() {
               }
             }
             const dirty=documentFingerprint(parsed)!==serverFingerprint;
-            localStorage.setItem(key,dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed));
+            let localBackupAvailable=true;
+            try{
+              localStorage.setItem(key,dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed));
+            }catch(error){
+              if(!(error instanceof DOMException&&error.name==="QuotaExceededError"))throw error;
+              // The authorized server snapshot and any reconciled draft are already
+              // in memory. An atomic setItem failure leaves the old draft intact.
+              // Do not block opening or delete local data to free space.
+              localBackupAvailable=false;
+            }
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
-              startedAt,documentReadyAt:performance.now()};
+              startedAt,documentReadyAt:performance.now(),localBackupAvailable};
           }else{
             try{
               const pending=localStorage.getItem(key+".pending-sync")==="1";
