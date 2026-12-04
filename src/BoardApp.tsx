@@ -2169,7 +2169,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   onLogout: () => void;
   onBoardChanged: (board: BoardSummary) => void;
   initialRemoteVersion?: number | null;
-  initialPrepared?: {document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number};
+  initialPrepared?: {document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number;localBackupAvailable?:boolean};
   demoMode?: boolean;
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
@@ -3190,7 +3190,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const labSimulationOnly = useRef(false);
   const labCheckpointStartedAt = useRef<number|null>(null);
   const lastLocalSerialized = useRef<string | null>(null);
-  const localBackupValid = useRef(true);
+  const localBackupValid = useRef(initialPrepared?.localBackupAvailable??true);
   // Assets already referenced by a remotely loaded document must never be
   // re-downloaded just because the teacher drew another pencil stroke.
   const [initialTrustedAssetIds]=useState(()=>new Set((selfhostMode?initialAcknowledged?.items??[]:initial.data.items)
