@@ -85,7 +85,6 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
-import {createInkFramePublisher,createInkMotionLedger,createInkMotionSender,INK_MOTION_CHECKPOINT_MS} from "./boardInkMotion";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
 import { placeImageCrop } from "./imageCropGeometry";
 import {resolvePdfAction,nextPdfPage} from "./boardPdfActions";
@@ -105,8 +104,9 @@ import ShareDialog from "./ShareDialog";
 import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
+import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft} from "./boardDraftStorage";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalInkLifecycle, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostMarkBoardTraceApplied, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -132,7 +132,7 @@ import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
 import { labSimulationCheckpointDelayMs } from "./lektrusLabPersistence";
 import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem } from "./lektrusBoardThreeWayMerge";
 import {personalBoardEdit,applyPersonalBoardEdit, reattributeRestoredSharedInk,beginTextEdit,updateTextEdit,rebaseTextEdit,type TextEditSession,type PersonalBoardEdit} from "./lektrusPersonalBoardHistory";
-import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits } from "./lektrusBoardObjectAuth";
+import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits, partitionStudentDraftInserts, preserveRejectedStudentInserts } from "./lektrusBoardObjectAuth";
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
 import { boardBackgroundAppearance } from "./boardBackground";
 import { eraseInkAlongPath, type EraserMode } from "./inkEraser";
@@ -2418,7 +2418,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     keyDown:(event:KeyboardEvent)=>void; keyUp:(event:KeyboardEvent)=>void; blur:()=>void;
     pointerUp:()=>void; pointerCancel:()=>void; closeContextMenu:(event:PointerEvent)=>void; pasteFromSystem:(event:ClipboardEvent)=>void;
   } | null>(null);
-  const storageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):boardStorageKey(boardSummary.id);
+  const storageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
   const viewStorageKey = `${storageKey}.view`;
   const [initial] = useState(() => layoutEditing?
     {data:{version:1 as const,title:"Новая доска",view:{x:0,y:0,zoom:1},items:[] as Item[]},error:""}:
@@ -2426,6 +2426,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const [initialAcknowledged]=useState<DocumentData|null>(()=>{
     if(initialRemoteVersion===null)return null;
     try{
+      if(selfhostMode&&!demoMode){
+        const draft=readBoardDraft(localStorage.getItem(storageKey));
+        return draft?draft.base:initial.data;
+      }
       if(localStorage.getItem(storageKey+".pending-sync")==="1"){
         const base=localStorage.getItem(storageKey+".pending-base");
         return base?parseDocument(base):null;
@@ -2950,9 +2954,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const scienceEditorFields=(base:Item,next:Item)=>
     [...new Set([...Object.keys(base),...Object.keys(next)])].filter(key=>key==="text"||key.startsWith("graph")||key.startsWith("science")) as (keyof Item)[];
-  const [inkMotionLedger]=useState(createInkMotionLedger);
-  const [inkMotionRevision,setInkMotionRevision]=useState(0);
-  const inkMotionSender=useRef<ReturnType<typeof createInkMotionSender>|null>(null);
+  // Only ACKed document versions may be advertised to peers. No geometry overlay.
+  const committedInkHint=useRef<((version:number)=>void)|null>(null);
   const [getCurrentItemIndex] = useState(()=>createCurrentItemIndex<Item>());
   const eraserSession = useRef<{id:string;pointer:number;last:Point;weight:number;path:Point[];mode:EraserMode;before:Item[];changed:boolean}|null>(null);
   const eraserCursorElement = useRef<HTMLDivElement>(null);
@@ -3420,8 +3423,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             acknowledgedSharedContent.current=fingerprint;
             acknowledgedBoardData.current=accepted;
             confirmAttachmentDecisions(accepted);
-            if(inkMotionLedger.reconcile(accepted.items,version,authUser.id))setInkMotionRevision(n=>n+1);
-            inkMotionSender.current?.ack(accepted.items,version);
+            if(!adminHidden)committedInkHint.current?.(version);
             lastAttempt.current={version,fingerprint};
             const waiting=queuedRemoteSnapshot.current;
             if(waiting&&inkPipeline.current?.offer(waiting))queuedRemoteSnapshot.current=null;
@@ -3499,17 +3501,26 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       acknowledgedSharedContent.current = fingerprint;
       acknowledgedBoardData.current = data;
       confirmAttachmentDecisions(data);
-      if(inkMotionLedger.reconcile(data.items,result.version,authUser.id))setInkMotionRevision(n=>n+1);
-      inkMotionSender.current?.ack(data.items,result.version);
+      if(inkGesture&&!adminHidden)committedInkHint.current?.(result.version);
       // A newer local edit may already be queued. Never clear its pending flag
       // merely because the previous remote revision finished.
-      if(snapshot.current&&documentFingerprint(snapshot.current)===fingerprint){
-        try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
+      const latestLocal=snapshot.current;
+      const latestIsCommitted=!!latestLocal&&documentFingerprint(latestLocal)===fingerprint;
+      if(selfhostMode&&latestLocal&&gesture.current?.mode!=="draw"&&!eraserSession.current){
+        // Update the local document and base together, including on the
+        // quiet edge of a pipeline. Never advance a standalone pending-base
+        // beyond the cached document. A quota failure retains the old record.
+        try{
+          const serialized=latestIsCommitted?JSON.stringify(latestLocal):
+            serializeBoardDraft(latestLocal,data,result.version);
+          localStorage.setItem(storageKey,serialized);
+          lastLocalSerialized.current=serialized;localBackupValid.current=true;
+        }catch{localBackupValid.current=false;}
+      }
+      if(latestIsCommitted){
+        if(!selfhostMode)try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
         pendingEditorBases.current.clear();
-      }else if(gesture.current?.mode!=="draw"&&!eraserSession.current){
-        // Active ink checkpoints are already durable on the server. The
-        // once-per-second backup records its matching base; do not
-        // synchronously serialize the whole board on every network ACK.
+      }else if(!selfhostMode&&gesture.current?.mode!=="draw"&&!eraserSession.current){
         try{
           localStorage.setItem(storageKey+".pending-base",JSON.stringify(data));
         }catch{try{localStorage.removeItem(storageKey+".pending-base")}catch{}}
@@ -3521,7 +3532,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         clearTimeout(remoteRetryTimer.current);
         remoteRetryTimer.current = null;
       }
-      setSaveStatus("Сохранено на сервере");
+      setSaveStatus(latestIsCommitted?"Сохранено на сервере":"Синхронизация локальных изменений…");
       if(selfhostMode){
         const now=Date.now();
         if(!inkGesture||now-journalLastInkSample.current>=5000){
@@ -3537,6 +3548,25 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       retryAfterFailure=true;
       if(selfhostMode)selfhostLogBoardSync(boardSummary.id,{event:"save_error",version:remoteVersion.current??0,status:error instanceof SelfhostHttpError?error.status:0,elapsed_ms:Date.now()-startedAt});
       const message=error instanceof Error?error.message:String(error);
+      // A stale local draft can contain a foreign/deleted ID that the server
+      // correctly rejects as a new insertion. Quarantine only invalid
+      // inserts, never assign their authorship to the current participant.
+      if(selfhostMode&&isStudent&&!isBoardOwner&&error instanceof SelfhostHttpError&&error.status===403&&
+         acknowledgedBoardData.current&&snapshot.current){
+        const latest=snapshot.current;
+        const partition=partitionStudentDraftInserts(expandDocumentInk(acknowledgedBoardData.current),expandDocumentInk(latest),authUser.id);
+        if(partition.rejected.length&&preserveRejectedStudentInserts(storageKey,authUser.id,partition.rejected)){
+          const rejectedIds=new Set(partition.rejected.map(item=>item.id));
+          const repaired=packDocumentInk({...latest,items:partition.items,ink:undefined});
+          display(itemsRef.current.filter(item=>!rejectedIds.has(item.id)),true);
+          snapshot.current=repaired;
+          queuedRemoteSnapshot.current=null;
+          setNotice("Объекты из конфликтного черновика сохранены в локальной резервной копии. Остальные изменения отправляются повторно.");
+          setSaveStatus("Локальная копия · повторная синхронизация…");
+          window.setTimeout(()=>{if(boardMounted.current)flushSave()},0);
+          return;
+        }
+      }
       saveFailure.current={step:saveStep.current,message:message.slice(0,260)};
       if(error instanceof SelfhostHttpError&&error.code==="plan_limit"){
         setSaveStatus("Лимит тарифа · изменения сохранены локально");
@@ -3554,8 +3584,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       setSaveStatus(error instanceof SelfhostHttpError&&[403,413,422].includes(error.status)
         ? "Не отправлено на сервер · "+message.slice(0,140)
         : remoteSaveFailures.current < 3
-          ? "Сохранено локально · повторная синхронизация…"
-          : "Сохранено локально · восстанавливаем связь с сервером…");
+          ? localBackupValid.current?"Сохранено локально · повторная синхронизация…":"Не сохранено · повторная синхронизация…"
+          : localBackupValid.current?"Сохранено локально · восстанавливаем связь с сервером…":"Не сохранено · восстанавливаем связь с сервером…");
       if (remoteRetryTimer.current) clearTimeout(remoteRetryTimer.current);
       if(boardIdleSleeping.current)return;
       remoteRetryTimer.current = setTimeout(() => {
@@ -3597,13 +3627,16 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const data = snapshot.current;
       // Serialize once per flush. Large boards used to be stringified repeatedly for
       // local save, fingerprint checks and metadata touches, which caused visible stalls.
-      const serialized = JSON.stringify(data);
+      const fingerprint = documentFingerprint(data);
+      const pendingSelfhost=selfhostMode&&documentSyncEnabled&&
+        (remoteSaveInFlight.current||fingerprint!==acknowledgedDocument.current&&fingerprint!==acknowledgedSharedContent.current);
+      const serialized = pendingSelfhost?serializeBoardDraft(data,acknowledgedBoardData.current,remoteVersion.current):JSON.stringify(data);
       if (serialized !== lastLocalSerialized.current) {
         try {
           localStorage.setItem(storageKey,serialized);
           lastLocalSerialized.current=serialized;
           localBackupValid.current=true;
-          if(documentSyncEnabled){
+          if(documentSyncEnabled&&!selfhostMode){
             try{
               localStorage.setItem(storageKey+".pending-sync","1");
               if(acknowledgedBoardData.current)
@@ -3619,13 +3652,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }
       }
       if (!boardMounted.current) return;
-      const fingerprint = documentFingerprint(data);
       if (documentSyncEnabled && (pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current)) return;
       if(documentSyncEnabled && !remoteSaveInFlight.current && (
         fingerprint === acknowledgedDocument.current ||
         fingerprint === acknowledgedSharedContent.current
       )){
-        try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
+        if(!selfhostMode)try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
         setSaveStatus("Сохранено на сервере");
         return;
       }
@@ -3660,7 +3692,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     }
   }, [authUser.id, boardSummary.id, onBoardChanged, storageKey, canEdit, layoutEditing, pushRemoteSnapshot, documentSyncEnabled, selfhostMode, demoMode]);
 
-  // A gesture is saved only when completed; in-progress text is saved too.
+  // Ink and erasing have their own durable checkpoints during the gesture.
+  // This effect handles completed object edits and in-progress text.
   useEffect(() => {
     if (saveBlocked || gesture.current || eraserSession.current) return;
     const data: DocumentData = packDocumentInk({
@@ -4001,9 +4034,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     lastInkCursor.current=cursor?{gesture:gestureId,cursor}:null;
     if(!cursor)cursorChannel.current?.sendCursor(p.x,p.y);
   };
-  const publishInkMotion=(before:Item[],after:Item[],id:string,p:Point)=>{
-    if(!adminHidden)inkMotionSender.current?.publish(before,after,id,p);
-  };
   const paintDurableEraser=()=>{
     const g=eraserSession.current;
     if(!g||!g.path.length||!canEdit)return;
@@ -4033,7 +4063,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const existing=new Set(before.map(item=>item.id));
     const next=changed.map(item=>existing.has(item.id)?item:{...item,createdBy:authUser.id});
     g.changed=true;
-    publishInkMotion(before,next,"erase:"+g.id,g.last);
     display(next,true);
     updateInkSnapshot();
     scheduleInkCheckpoint();
@@ -4058,7 +4087,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // Restoring deleted IDs is an insertion under the server's author policy.
       const present=new Set(itemsRef.current.map(item=>item.id));
       const restored=g.before.map(item=>isStudent&&!isBoardOwner&&isInkItem(item)&&!present.has(item.id)?{...item,createdBy:authUser.id}:item);
-      publishInkMotion(itemsRef.current,restored,"erase:"+g.id,g.last);
       display(restored,true);
       updateInkSnapshot();
       flushSave();
@@ -4310,7 +4338,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     if(saveBlocked)return;
     // The document is already normalized. Avoid repacking all unchanged ink on every paint.
     snapshot.current=snapshot.current?{...snapshot.current,items:itemsRef.current}:currentDocument();
-    inkMotionSender.current?.mark(snapshot.current.items);
   };
   const scheduleInkCheckpoint=()=>{
     if(saveBlocked||demoMode||layoutEditing||!canEdit||inkCheckpointTimer.current!==null)return;
@@ -4326,14 +4353,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(now-inkLastBackup.current>=1000||!documentSyncEnabled){
         inkLastBackup.current=now;flushSave();
       }else void pushRemoteSnapshot(snapshot.current);
-    },Math.max(0,(inkMotionSender.current?.enabled()&&!adminHidden?INK_MOTION_CHECKPOINT_MS:DURABLE_INK_SYNC_MS)-(Date.now()-inkLastCheckpoint.current)));
+    },Math.max(0,DURABLE_INK_SYNC_MS-(Date.now()-inkLastCheckpoint.current)));
   };
   const paintDurableInk=(g:Gesture)=>{
     if(!g.ink||g.inkInterrupted||!canEdit)return;
     const next=writeDurableInk(itemsRef.current,g.ink,g.path,g.view.zoom,authUser.id,g.sticker?.id);
     if(next===itemsRef.current)return;
     captureInkCommitCursor(g.ink.id,g.path[g.path.length-1]);
-    publishInkMotion(itemsRef.current,next,g.ink.id,g.path[g.path.length-1]);
     display(next,true);
     updateInkSnapshot();
     scheduleInkCheckpoint();
@@ -4354,7 +4380,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const before=removeDurableInk(itemsRef.current,identity);
     if(cancel){
       lastInkGesture.current=null;
-      publishInkMotion(itemsRef.current,before,g.ink.id,g.path[g.path.length-1]);
       display(before,true);
       updateInkSnapshot();flushSave();
       return;
@@ -4366,7 +4391,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       history.current[index.current]=removeDurableInk(baseline,identity);
     const next=writeDurableInk(itemsRef.current,g.ink,g.path,g.view.zoom,authUser.id,g.sticker?.id);
     captureInkCommitCursor(g.ink.id,g.path[g.path.length-1]);
-    publishInkMotion(itemsRef.current,next,g.ink.id,g.path[g.path.length-1]);
     flushSync(()=>commit(next,{immediatePaint:true,previousItems:before}));
     updateInkSnapshot();flushSave();
   };
@@ -8207,9 +8231,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     commit(current.filter(candidate=>candidate.id!==id));
   };
   const visibleItems = useMemo(() => items.filter((item) => !item.hidden && item.kind !== "instrument"), [items]);
-  // Same IDs, same z-order runs and same Canvas/DOM renderer. The network
-  // motion journal never enters itemsRef, localStorage or the undo history.
-  const displayInkItems=useMemo(()=>inkMotionLedger.project(visibleItems).filter(item=>!item.hidden),[visibleItems,inkMotionRevision,inkMotionLedger]);
+  // Render the actual board model only. Peers receive committed revisions,
+  // never a speculative stroke with an expiration or handoff timer.
+  const displayInkItems=visibleItems;
   const visibleObjects = visibleItems;
   const objectCount = items.length;
   const drawingCount = useMemo(() => items.filter(isInkItem).length, [items]);
@@ -8573,7 +8597,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       for(const [id,entry] of pendingCommittedCursors.current){
         if(entry.version>(remoteVersion.current??-1))continue;
         const cursor=entry.cursor;
-        if(inkMotionLedger.hasUser(id)){pendingCommittedCursors.current.delete(id);continue;}
         remoteCursorStore.push({userId:id,name:cursor.name,role:cursor.role,x:cursor.x,y:cursor.y,updatedAt:cursor.sent_at},true);
         pendingCommittedCursors.current.delete(id);
       }
@@ -8607,7 +8630,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const decision = dirty || !!pendingRemote.current ? "conflict" : "apply";
     try {
       const data=parseRealtimeDocument(row.document,validatedRemoteItems.current);
-      if(inkMotionLedger.reconcile(expandDocumentInk(data),row.version,row.updated_by))setInkMotionRevision(n=>n+1);
       const drawing=gesture.current;
       if(drawing?.mode==="draw"&&drawing.ink&&!drawing.inkInterrupted&&peerRemovedDurableInk(
         acknowledgedBoardData.current?expandDocumentInk(acknowledgedBoardData.current):[],expandDocumentInk(data),
@@ -8699,7 +8721,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         // If a still-running obsolete CAS is superseded, ensure its finally
         // sends the merged snapshot even if the scheduled flush has not run.
         queuedRemoteSnapshot.current=maySupersede?merged:null;
-        setSaveStatus("Синхронизировано");
+        setSaveStatus(documentFingerprint(merged)===remoteFingerprint?"Синхронизировано":"Синхронизация локальных изменений…");
         // The newest merged document is the ONLY valid save candidate.
         window.setTimeout(()=>{if(boardMounted.current)flushSave()},0);
         return;
@@ -8800,7 +8822,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     journalSnapshot.current();
     const timer=setInterval(()=>{if(!document.hidden)journalSnapshot.current()},15000);
     document.addEventListener("visibilitychange",visibility);
-    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());finish()};
+    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
@@ -8823,56 +8845,34 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
 
   useEffect(()=>{
     if(!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
-    let active=true;
-    const initial=acknowledgedBoardData.current;
-    if(initial)inkMotionLedger.reconcile(expandDocumentInk(initial),remoteVersion.current??0);
-    let inkChanged=false;
-    const peerCursors=new Map<string,Parameters<typeof remoteCursorStore.push>[0]>();
-    const framePublisher=createInkFramePublisher(()=>{
-      if(!active)return;
-      flushSync(()=>{
-        if(inkChanged){inkChanged=false;setInkMotionRevision(n=>n+1);}
-        for(const cursor of peerCursors.values())remoteCursorStore.push(cursor,true);
-        peerCursors.clear();
-      });
-    },requestAnimationFrame,cancelAnimationFrame);
-    const channel=selfhostSubscribeBoard(boardSummary.id,()=>{},status=>{
-      if(!active||status==="online")return;
-      inkMotionSender.current?.reset();
-      // A token renewal or short transport loss is not a deletion.
-    },event=>{
-      if(!active)return;
-      if(event.type==="idle_timeout"){
-        if(document.hidden&&boardIdleExpired(boardBackgroundSince.current)){
-          boardIdleSleeping.current=true;
-          if(remoteRetryTimer.current){clearTimeout(remoteRetryTimer.current);remoteRetryTimer.current=null;}
-          flushSave();
-          boardResumePendingRef.current=false;setBoardResumePending(false);setBoardRealtimeAwake(false);
-        }else if(!document.hidden)selfhostSetBoardBackground(boardSummary.id,null);
-        return;
-      }
-      if((event.type==="ink_motion"||event.type==="ink_motion_ack")&&event.user_id!==authUser.id){
-        // Do not skip intermediate tail/delete/ACK packets. Consume them
-        // synchronously, but render the latest geometry and cursor together
-        // once per frame instead of forcing React to paint each packet.
-        if(inkMotionLedger.receive(event)){inkChanged=true;selfhostMarkBoardTraceApplied(event);}
-        if(event.type==="ink_motion"){
-          const previous=peerCursors.get(event.user_id);
-          if(!previous||previous.updatedAt<=event.sent_at){
-            if(peerCursors.size<64||previous)peerCursors.set(event.user_id,{userId:event.user_id,name:event.name,role:event.role,
-              x:event.x,y:event.y,updatedAt:event.sent_at});
-          }
-        }
-        if(inkChanged||peerCursors.size)framePublisher.schedule();
-      }
+    let active=true,seq=0,pendingVersion=0;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const clientId=createId();
+    const channel=selfhostSubscribeBoard(boardSummary.id,()=>{},()=>{},event=>{
+      if(!active||event.type!=="idle_timeout")return;
+      if(document.hidden&&boardIdleExpired(boardBackgroundSince.current)){
+        boardIdleSleeping.current=true;
+        if(remoteRetryTimer.current){clearTimeout(remoteRetryTimer.current);remoteRetryTimer.current=null;}
+        flushSave();
+        boardResumePendingRef.current=false;setBoardResumePending(false);setBoardRealtimeAwake(false);
+      }else if(!document.hidden)selfhostSetBoardBackground(boardSummary.id,null);
     });
-    const sender=createInkMotionSender(createId(),(packet,actionAt)=>channel.sendEvent(packet,actionAt),
-      ()=>active&&channel.canSendInkMotion(),()=>remoteVersion.current??0,()=>channel.canSendStickerStroke(),()=>channel.canSendStickerErase());
-    inkMotionSender.current=sender;
-    const flushInkDiagnostics=()=>selfhostJournalInkLifecycle(boardSummary.id,inkMotionLedger.takeDiagnostics());
-    const expireTimer=window.setInterval(()=>{if(inkMotionLedger.expire())setInkMotionRevision(n=>n+1);flushInkDiagnostics()},5000);
-    return()=>{active=false;framePublisher.reset();peerCursors.clear();clearInterval(expireTimer);sender.reset();inkMotionSender.current=null;channel();if(inkMotionLedger.reset()||inkChanged)setInkMotionRevision(n=>n+1);flushInkDiagnostics();};
-  },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake,inkMotionLedger,remoteCursorStore]);
+    // The existing ACK wire type is retained solely as a bounded version
+    // hint. It contains no points, shapes, erasures or speculative objects.
+    // The receiver's document watcher verifies the version over the API.
+    const flushHint=()=>{
+      timer=undefined;
+      if(!active||!pendingVersion)return;
+      const version=pendingVersion;pendingVersion=0;
+      channel.sendEvent({type:"ink_motion_ack",client_id:clientId,seq:++seq,version});
+    };
+    committedInkHint.current=version=>{
+      if(!active)return;
+      pendingVersion=Math.max(pendingVersion,version);
+      if(timer===undefined)timer=setTimeout(flushHint,50);
+    };
+    return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
+  },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);
 
   useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
     boardSummary.id,

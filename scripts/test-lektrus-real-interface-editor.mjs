@@ -12,7 +12,7 @@ assert.match(admin,/onOpenLayout/,"admin should open the layout mode on a real b
 assert.match(appShell,/INTERFACE_STUDIO_BOARD_ID/,"the editor uses a dedicated blank board");
 assert.match(appShell,/navigate\(`\/board\/\$\{INTERFACE_STUDIO_BOARD_ID\}\?layout-editor=1`\)/);
 assert.match(app,/items:\[\] as Item\[\]/,"editor content is always empty");
-assert.match(app,/const storageKey = layoutEditing\?boardStorageKey\(INTERFACE_STUDIO_BOARD_ID\):boardStorageKey\(boardSummary\.id\)/,
+assert.match(app,/const storageKey = layoutEditing\?boardStorageKey\(INTERFACE_STUDIO_BOARD_ID\):selfhostMode[^\n]*accountBoardStorageKey\(boardStorageKey\(boardSummary\.id\),authUser\.id\)/,
  "interface editing uses an isolated storage key");
 assert.match(app,/const \[initial\] = useState\(\(\) => layoutEditing\?[\s\S]*?loadInitial\(storageKey,boardSummary.title\)\)/,
  "interface editor starts from an empty board without loading user content");

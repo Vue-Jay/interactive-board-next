@@ -136,3 +136,32 @@ export function blockedStudentObjectEdits(before:readonly Item[],after:readonly 
   return [...new Set([...Object.keys(a),...Object.keys(z)])].some(key=>!allowed.has(key)&&!same(a[key],z[key]));
  });
 }
+
+
+// A restored draft must not resubmit a foreign or protected new object.
+// Existing server IDs retain their identity and remain subject to the full
+// server field/deletion guard. Never restamp a foreign draft as the pupil.
+export function partitionStudentDraftInserts(base:readonly Item[],candidate:readonly Item[],actorId:string):{items:Item[];rejected:Item[]}{
+ const existing=new Set(base.map(item=>item.id));
+ const forbidden=STUDENT_BLOCKED_CREATE_TOOLS as readonly string[];
+ const items:Item[]=[],rejected:Item[]=[];
+ for(const item of candidate){
+  if(!existing.has(item.id)&&(item.createdBy!==actorId||forbidden.includes(item.kind)))rejected.push(item);
+  else items.push(item);
+ }
+ return {items,rejected};
+}
+
+// Keep rejected geometry in an account-scoped recovery copy before removing
+// it from a retry. If storage is unavailable, the caller must keep the draft.
+export function preserveRejectedStudentInserts(storageKey:string,actorId:string,rejected:readonly Item[]):boolean{
+ try{
+  const key=storageKey+".recovery-student-inserts."+actorId;
+  const previous=JSON.parse(localStorage.getItem(key)??"[]") as Item[];
+  if(!Array.isArray(previous))return false;
+  const items=new Map(previous.map(item=>[item.id,item]));
+  for(const item of rejected)items.set(item.id,item);
+  localStorage.setItem(key,JSON.stringify([...items.values()]));
+  return true;
+ }catch{return false;}
+}
