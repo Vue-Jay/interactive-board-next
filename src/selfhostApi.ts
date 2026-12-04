@@ -1432,7 +1432,7 @@ function connectSelfhostBoard(
         if(!active())return;
         try{
           ws.send(JSON.stringify({
-            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,ink_motion:true,sticker_stroke_motion:true,sticker_erase_motion:true,sync_trace:true,socket_diagnostics:true,buffer_diagnostics:true,
+            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,disjoint_ink_rebase:true,client_build:journalBuild,client_platform:Capacitor.getPlatform(),ink_motion:true,sticker_stroke_motion:true,sticker_erase_motion:true,sync_trace:true,socket_diagnostics:true,buffer_diagnostics:true,
             ...(presence?{presence:true,visible:presence.visible}:{}),
             ...(presence?.idle&&activity?{idle_age_ms:Math.floor(boardIdleAge(activity())),background_idle:true,background:activity()!==null}:{}),
           }));
@@ -1603,8 +1603,14 @@ function connectSelfhostBoard(
             const entry=pendingCommits.get(message.request_id);
             if(!entry)return;
             clearTimeout(entry.timer);pendingCommits.delete(message.request_id);
-            if(Number.isSafeInteger(message.version)&&message.version>0)entry.resolve({version:message.version});
-            else{
+            if(Number.isSafeInteger(message.version)&&message.version>0){
+              if(message.rebased===true){
+                // The write committed, but our predicted document omits peer
+                // revisions. Reconcile rather than caching a false ACK base.
+                selfhostLogBoardSync(boardId,{event:"ink_rebased",version:message.version,transport:"socket"});
+                entry.reject(new SelfhostHttpError(409,"Запись сохранена вместе с изменениями другого участника. Сверяем доску.","ink_rebased"));
+              }else entry.resolve({version:message.version});
+            }else{
               const detail=message.detail;
               if(jsonObject(detail)&&detail.code==="plan_limit")notifyPlanLimit({resource:typeof detail.resource==="string"?detail.resource:undefined,message:typeof detail.message==="string"?detail.message:undefined});
               entry.reject(new SelfhostHttpError(Number.isInteger(message.status)?message.status:500,

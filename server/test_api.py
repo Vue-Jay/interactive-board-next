@@ -578,6 +578,45 @@ async def test_native_document_deltas_preserve_concurrent_edits_and_fallback(cli
 
 
 @pytest.mark.asyncio
+async def test_disjoint_ink_commits_keep_permissions_order_and_erasure(client):
+    _, owner = await sign_in(client,"teacher@example.test")
+    _, pupil = await sign_in(client,"student@example.test")
+    board_id = (await client.post("/api/v1/boards",headers=owner,json={"title":"Concurrent permanent ink"})).json()["id"]
+    url = f"/api/v1/boards/{board_id}/document"
+    async with app.state.pool.acquire() as conn:
+        await conn.execute("INSERT INTO board_members(board_id,user_id,role) VALUES($1,$2,'editor')",UUID(board_id),STUDENT)
+    document={"version":1,"title":"Concurrent permanent ink","items":[]}
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":document})).status_code==200
+    assert (await client.patch(url+"?version_only=true",headers=owner,json={"expected_version":1,"delta":{"set":{"preview":"current"}}})).json()=={"version":2}
+    def stroke(key,actor):
+        return {"id":key,"kind":"pen","createdBy":str(actor),"x":0,"y":0,"width":10,"height":10,"points":[{"x":0,"y":0},{"x":1,"y":1}]}
+    a=stroke("teacher-ink",TEACHER)
+    b=stroke("student-ink",STUDENT)
+    async def patch(headers,version,gesture,changes,opt=True):
+        return await client.patch(url+"?version_only=true&ink_gesture="+gesture+("&disjoint_ink_rebase=true" if opt else ""),
+                                  headers=headers,json={"expected_version":version,"delta":changes})
+    assert (await patch(owner,2,a["id"],{"items":{"upsert":[a]}})).json()=={"version":3}
+    delta={"set":{"preview":"old"},"items":{"upsert":[b]}}
+    assert (await patch(pupil,2,b["id"],delta,False)).status_code==409
+    accepted=await patch(pupil,2,b["id"],delta)
+    assert accepted.status_code==200,accepted.text
+    assert accepted.json()=={"version":4,"rebased":True}
+    row=(await client.get(url,headers=owner)).json()
+    assert row["document"]["items"]==[a,b] and row["document"]["preview"]=="current"
+    suffix={"items":{"point_edits":[{"id":a["id"],"count":2,"keep":2,"geometry":{"x":0,"y":0,"width":10,"height":10},"points":[{"x":2,"y":2}]}]}}
+    accepted=await patch(owner,3,a["id"],suffix)
+    assert accepted.status_code==200,accepted.text
+    assert accepted.json()=={"version":5,"rebased":True}
+    assert (await patch(pupil,4,"erase:pupil",{"items":{"remove":[a["id"]]}})).status_code==409
+    assert (await patch(pupil,5,"erase:pupil",{"items":{"remove":[a["id"]]}})).status_code==200
+    assert (await patch(owner,5,a["id"],{"items":{"upsert":[a]}})).status_code==409
+    forged=stroke("foreign",TEACHER)
+    assert (await patch(pupil,5,"foreign",{"items":{"upsert":[forged]}})).status_code==403
+    row=(await client.get(url,headers=owner)).json()
+    assert row["version"]==6 and row["document"]["items"]==[b]
+
+
+@pytest.mark.asyncio
 async def test_large_normalized_board_fast_patch_and_concurrent_editors(client, monkeypatch):
     _, owner = await sign_in(client, "teacher@example.test")
     _, editor = await sign_in(client, "student@example.test")

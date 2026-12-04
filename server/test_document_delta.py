@@ -3,10 +3,32 @@ import unittest
 from document_delta import (
     DeltaHistory, MAX_HISTORY_BYTES, MAX_HISTORY_ENTRIES, apply_delta,
     document_bytes_from_parts, encoded_bytes, student_ink_delta_keys, student_object_delta_keys,
+    independent_ink_keys, rebase_disjoint_ink,
 )
 
 
 class DocumentDeltaTests(unittest.TestCase):
+    def test_disjoint_ink_rebase_requires_complete_unchanged_id_proof(self):
+        a = {"id":"a","kind":"pen","points":[{"x":0,"y":0}]}
+        b = {"id":"b","kind":"marker","points":[{"x":1,"y":1}]}
+        patch = {"set":{"preview":"old"},"items":{"upsert":[a]}}
+        peer = {"items":{"upsert":[b]}}
+        self.assertEqual(independent_ink_keys(patch,"a"),{"a"})
+        self.assertEqual(rebase_disjoint_ink(patch,"a",[peer]),{"items":{"upsert":[a]}})
+        self.assertEqual(apply_delta({"version":1,"preview":"new","items":[b]},rebase_disjoint_ink(patch,"a",[peer])),
+                         {"version":1,"preview":"new","items":[b,a]})
+        for history in (None,[{"items":{"remove":["a"]}}],[{"items":{"upsert":[a]}}],
+                        [{"set":{"title":"changed"}}],[{"set":{"ink":[]}}]):
+            self.assertIsNone(rebase_disjoint_ink(patch,"a",history))
+        self.assertIsNone(rebase_disjoint_ink({"items":{"upsert":[a],"order":["a","b"]}},"a",[peer]))
+        self.assertIsNone(rebase_disjoint_ink(patch,"b",[peer]))
+        erase = {"items":{"remove":["a"]}}
+        self.assertEqual(rebase_disjoint_ink(erase,"erase:1",[peer]),erase)
+        self.assertIsNone(rebase_disjoint_ink(erase,"erase:1",[{"items":{"upsert":[a]}}]))
+        edit = {"items":{"point_edits":[{"id":"a","count":1,"keep":1,"points":[]}]}}
+        self.assertEqual(rebase_disjoint_ink(edit,"a",[peer]),edit)
+        self.assertIsNone(rebase_disjoint_ink(edit,"a",[{"items":{"remove":["a"]}},{"items":{"upsert":[a]}}]))
+
     def test_student_ink_classifier_is_narrow(self):
         ink = {"id": "a", "kind": "pen"}
         self.assertEqual(student_ink_delta_keys({"items": {"upsert": [ink], "remove": ["b"]}}), {"a", "b"})

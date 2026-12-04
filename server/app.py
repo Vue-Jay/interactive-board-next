@@ -28,6 +28,7 @@ from realtime_events import EventRateLimit, InvalidLiveEvent, LiveFrameReader, v
 from document_delta import (
     DeltaHistory, MAX_DELTA_BYTES, apply_delta, item_map, encode as encode_delta,
     encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys, student_object_delta_keys,
+    independent_ink_keys, rebase_disjoint_ink,
 )
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
@@ -1111,7 +1112,8 @@ async def persist_normalized_items(conn, board_id, previous, base, document, del
 async def _persist_document(board_id: UUID, expected_version: int, request: Request | WebSocket,
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
-                           approval_request_id: str | None = None, timings: dict | None = None, diagnostics: dict | None = None):
+                           approval_request_id: str | None = None, timings: dict | None = None, diagnostics: dict | None = None,
+                           allow_disjoint_rebase: bool = False):
     phase_started = time.monotonic()
     def mark(phase):
         nonlocal phase_started
@@ -1122,6 +1124,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
     # Full saves remain supported for older clients and initial/recovery saves.
     serialized = serialize_document(document) if document is not None else None
     wire_delta = None
+    rebased = False
     approval_events = []
     if delta is not None:
         try:
@@ -1170,7 +1173,24 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             if diagnostics is not None:
                 diagnostics["actual_version"] = current_version
             if current_version != expected_version:
-                error(409, f"Версия доски изменилась: {current_version}.")
+                replacement = None
+                # Prove disjointness under the same board lock as persistence.
+                # Old clients, full saves and unknown history retain strict CAS.
+                if (allow_disjoint_rebase and version_only and delta is not None
+                        and previous and previous["normalized"] and previous["item_bytes"] is not None
+                        and not board["is_pilot"] and current_version > expected_version
+                        and independent_ink_keys(delta, ink_gesture)):
+                    chain = request.app.state.document_deltas.chain(board_id, expected_version, current_version)
+                    replacement = rebase_disjoint_ink(delta, ink_gesture, chain)
+                if replacement is None:
+                    error(409, f"Версия доски изменилась: {current_version}.")
+                previous = await conn.fetchrow(
+                    """SELECT NULL::jsonb AS document,document_metadata AS metadata,item_order,
+                              version,item_bytes,TRUE AS normalized FROM board_documents WHERE board_id=$1""", board_id)
+                if previous["metadata"] is None or decode_document(previous["metadata"]).get("ink", []) != []:
+                    error(409, f"Версия доски изменилась: {current_version}.")
+                delta = replacement
+                rebased = True
             await ensure_baseline(conn, board_id, current_version)
             fast = False
             student_ink_fast = False
@@ -1399,7 +1419,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             })
     mark("broadcast_ms")
     if version_only:
-        return {"version": version}
+        return {"version": version, **({"rebased": True} if rebased else {})}
     return {"board_id": str(board_id), "document": document, "version": version,
             "updated_at": revision["updated_at"].isoformat(), "updated_by": str(user["id"])}
 
@@ -1407,7 +1427,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
 async def persist_document(board_id: UUID, expected_version: int, request: Request | WebSocket,
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
-                           approval_request_id: str | None = None):
+                           approval_request_id: str | None = None, allow_disjoint_rebase: bool = False):
     started = time.monotonic()
     occurred_at = round(time.time()*1000)
     transport = "socket" if isinstance(request, WebSocket) else "http"
@@ -1420,7 +1440,7 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
             "timings_ms":timings, "ink":bool(ink_gesture), **diagnostics, **fields})
     try:
         result = await _persist_document(board_id, expected_version, request, user, version_only,
-                                        document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics)
+                                        document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics, allow_disjoint_rebase)
     except HTTPException as exc:
         reason = None
         if exc.status_code == 403:
@@ -1435,6 +1455,8 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
     except Exception:
         log_event("save_error",status=500)
         raise
+    if result.get("rebased"):
+        log_event("ink_rebased",version=result["version"])
     if not ink_gesture or writer.sample_ink(board_id,user["id"]):
         log_event("ink_save_sample" if ink_gesture else "save_ack",version=result["version"])
     return result
@@ -1475,9 +1497,10 @@ async def save_document(board_id: UUID, data: SaveDocumentInput, request: Reques
 
 @app.patch("/api/v1/boards/{board_id}/document")
 async def patch_document(board_id: UUID, data: PatchDocumentInput, request: Request,
-                         version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128), user=Depends(current_user)):
+                         version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128),
+                         disjoint_ink_rebase: bool = False, user=Depends(current_user)):
     return await persist_document(board_id, data.expected_version, request, user, version_only,
-                                  delta=data.delta,ink_gesture=ink_gesture)
+                                  delta=data.delta,ink_gesture=ink_gesture,allow_disjoint_rebase=disjoint_ink_rebase)
 
 class AttachmentDecisionInput(BaseModel):
     approved: bool = Field(strict=True)
@@ -1572,6 +1595,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             await websocket.close(code=4401)
             return
         ink_commit_chain = initial.get("ink_commit_chain", False)
+        disjoint_ink_rebase = initial.get("disjoint_ink_rebase") is True and durable_ink_commits is True
         ink_motion = initial.get("ink_motion", False)
         sticker_stroke_motion = initial.get("sticker_stroke_motion", False)
         if type(sticker_stroke_motion) is not bool:
@@ -1652,6 +1676,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                                    **({"durable_ink_commits": True} if durable_ink_commits else {}),
                                    **({"durable_object_commits": True} if durable_object_commits else {}),
                                    **({"ink_commit_chain": True} if durable_ink_commits and ink_commit_chain else {}),
+                                   **({"disjoint_ink_rebase": True} if disjoint_ink_rebase else {}),
                                    **({"ink_motion": True} if ink_motion and durable_ink_commits else {}),
                                    **({"sticker_stroke_motion": True} if sticker_stroke_motion else {}),
                                    **({"sticker_erase_motion": True} if sticker_erase_motion else {}),
@@ -1666,6 +1691,16 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 await announce_presence(board_id, joins=[user_meta],
                                         pool=websocket.app.state.pool, exclude=websocket)
         transport_closes = getattr(websocket.app.state, "live_transport_closes", None)
+        # Version/role are recorded even when the client journal is absent.
+        client_build = initial.get("client_build")
+        client_platform = initial.get("client_platform")
+        server_sync_journal(websocket.app).submit(board_id,user["id"],{
+            "event":"socket_session_ready","role":user_meta["participant_role"],"version":current_version,
+            "occurred_at_ms":round(time.time()*1000),"transport":"socket",
+            **({"build_id":client_build} if isinstance(client_build,str) and 1<=len(client_build)<=96
+               and client_build.isascii() and all(ch.isalnum() or ch in "_.-" for ch in client_build) else {}),
+            **({"platform":client_platform} if client_platform in ("web","android","ios") else {}),
+        })
         limiter = EventRateLimit()
         last_activity_auth = time.monotonic()
         last_ink_commit = None
@@ -1697,13 +1732,23 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                         error(422, "Некорректное изменение объекта.")
                 elif not isinstance(gesture,str) or not 1 <= len(gesture) <= 128:
                     error(422, "Некорректный идентификатор штриха.")
+                base_version = version
+                target_keys = independent_ink_keys(delta, gesture) if disjoint_ink_rebase else None
                 if "after_request_id" in message:
                     predecessor = message["after_request_id"]
-                    # A peer can fill a missing predicted version after
-                    # a conflict. Never let a successor accidentally
-                    # apply to that unrelated version.
-                    if not ink_commit_chain or not isinstance(predecessor,str) or predecessor == request_id or last_ink_commit != (predecessor, version):
+                    if (not ink_commit_chain or not isinstance(predecessor,str) or predecessor == request_id
+                            or last_ink_commit is None or last_ink_commit[:2] != (predecessor, version)):
                         error(409, "Предыдущая запись штриха не подтверждена.")
+                    if last_ink_commit[2] != version:
+                        # Only the very same single stroke can follow a
+                        # successfully remapped predecessor. New eraser IDs
+                        # require a fresh authoritative baseline.
+                        if (not disjoint_ink_rebase or gesture != last_ink_commit[3]
+                                or not gesture or gesture.startswith("erase:")
+                                or target_keys != {gesture} or last_ink_commit[4] != target_keys):
+                            error(409, "Предыдущая запись штриха не подтверждена.")
+                        base_version = last_ink_commit[2]
+                        delta = rebase_disjoint_ink(delta, gesture, [])
                 cursor = None
                 if "cursor" in message:
                     raw_cursor = message["cursor"]
@@ -1721,8 +1766,9 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 # guest scope, board membership and token revocation.
                 # Reuse its permission fields; no second session query.
                 try:
-                    saved = await persist_document(board_id, version, websocket, refreshed_user, True,
-                        delta=delta, ink_gesture=gesture, ink_cursor=cursor)
+                    saved = await persist_document(board_id, base_version, websocket, refreshed_user, True,
+                        delta=delta, ink_gesture=gesture, ink_cursor=cursor,
+                        allow_disjoint_rebase=disjoint_ink_rebase)
                 except (HTTPException, *DATABASE_UNAVAILABLE_ERRORS):
                     raise
                 except Exception:
@@ -1735,8 +1781,14 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,
                         "status":500,"detail":"Не удалось подтвердить запись. Сверяем версию доски."})
                     return
-                last_ink_commit = (request_id, saved["version"]) if gesture is not None else None
-                await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,"version":saved["version"]})
+                last_ink_commit = (request_id, version+1, saved["version"], gesture, target_keys) if gesture is not None else None
+                rebased_ack = saved["version"] != version+1
+                if rebased_ack and not saved.get("rebased"):
+                    server_sync_journal(websocket.app).submit(board_id,user["id"],{
+                        "event":"ink_rebased","expected_version":version,"actual_version":base_version,
+                        "version":saved["version"],"transport":"socket","occurred_at_ms":round(time.time()*1000)})
+                await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,"version":saved["version"],
+                    **({"rebased":True} if rebased_ack else {})})
             except DATABASE_UNAVAILABLE_ERRORS:
                 last_ink_commit = None
                 await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,

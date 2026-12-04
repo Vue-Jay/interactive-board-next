@@ -64,7 +64,9 @@ const PublicDemoBoard = lazy(() => import("./PublicDemoBoard"));
 
 const FeedbackScreen = lazy(() => import("./FeedbackScreen"));
 
-const BoardApp = lazy(() => import("./BoardApp"));
+const loadBoardApp = () => import("./BoardApp");
+const BoardApp = lazy(loadBoardApp);
+type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number};
 
 type BoardLoadFailure = {message:string;reauth:boolean};
 function isTransientBoardRead(error:unknown):boolean{
@@ -199,6 +201,7 @@ export default function App() {
   const [adminInvisible,setAdminInvisible]=useState(()=>{try{return localStorage.getItem("onlinerepetitor.adminInvisible")==="1"}catch{return false}});
   const changeAdminInvisible=useCallback((value:boolean)=>{setAdminInvisible(value);try{localStorage.setItem("onlinerepetitor.adminInvisible",value?"1":"0")}catch{}},[]);
   const [activeBoard, setActiveBoard] = useState<BoardSummary | null>(null);
+  const [preparedBoard,setPreparedBoard]=useState<PreparedBoard|null>(null);
   // Native authentication is local UI: a failed background health probe must
   // not replace the form or discard credentials while a user is typing.
   const preserveNativeAuth=Capacitor.getPlatform()==="android"&&!authUser;
@@ -461,7 +464,9 @@ export default function App() {
     });
   };
 
-  const openBoard = useCallback(async (board: BoardSummary, isCurrent: () => boolean) => {
+  const openBoard = useCallback(async (board: BoardSummary, isCurrent: () => boolean, startedAt=performance.now()) => {
+    void loadBoardApp().catch(()=>{});
+    let prepared:PreparedBoard|null=null;
     // Interface editing is a read-only view of the REAL board, not a new
     // board session: never initialize templates or upload unsaved snapshots.
     const editingLayout=new URLSearchParams(window.location.search).get("layout-editor")==="1";
@@ -549,6 +554,8 @@ export default function App() {
             }
             const dirty=documentFingerprint(parsed)!==serverFingerprint;
             localStorage.setItem(key,dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed));
+            prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
+              startedAt,documentReadyAt:performance.now()};
           }else{
             try{
               const pending=localStorage.getItem(key+".pending-sync")==="1";
@@ -635,6 +642,7 @@ export default function App() {
         setRemoteVersion(null);
       }
       if (!isCurrent()) return;
+      setPreparedBoard(prepared);
       setActiveBoard(board);
       clearPendingBoardPath();
       setBoardMountKey((value) => value + 1);
@@ -665,6 +673,7 @@ export default function App() {
     setBoardLoading(true);
     void (async () => {
       try {
+        const startedAt=performance.now();
         if (route.kind === "invalid") throw new Error("Ссылка недействительна");
         // An already-open workspace may predate a deployment. Check before
         // entering a new shared board or redeeming an invitation, not on a
@@ -692,10 +701,11 @@ export default function App() {
           setBoardLoading(false);return;
         }
         const boardId=route.boardId;
+        void loadBoardApp().catch(()=>{});
         const board = await readBoardWithRetry(()=>getBoardForUser(authUser,boardId),()=>alive);
         if (!alive) return;
         if (!board) throw new Error("Доска недоступна. Попросите владельца прислать ссылку для доступа.");
-        await openBoard(board, () => alive);
+        await openBoard(board, () => alive,startedAt);
       } catch (error) {
         if (!alive) return;
         setBoardLoading(false);
@@ -842,6 +852,7 @@ export default function App() {
       adminMaintenance={adminInspecting && isAppAdmin && adminEdit}
       adminInvisible={adminInvisible}
       initialRemoteVersion={remoteVersion}
+      initialPrepared={preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?preparedBoard:undefined}
       selfhostMode={isSelfhostBackendEnabled()}
       onBoardChanged={boardChanged}
       onBackToBoards={returnFromBoard}

@@ -110,6 +110,53 @@ def student_object_delta_keys(delta):
     return set(keys)
 
 
+def independent_ink_keys(delta, gesture):
+    """Classify explicit permanent ink changes, not whole documents or ordering."""
+    if not isinstance(gesture, str) or not gesture:
+        return None
+    keys = student_ink_delta_keys(delta)
+    if not keys:
+        return None
+    changes = delta["items"]
+    if "order" in changes:
+        return None
+    if "point_edits" in changes:
+        edit = changes["point_edits"][0]
+        if gesture.startswith("erase:") or "stroke_id" in edit or edit.get("id") != gesture:
+            return None
+    else:
+        if any(item.get("kind") not in ("pen", "marker") for item in changes.get("upsert", [])):
+            return None
+        if not gesture.startswith("erase:") and (keys != {gesture} or changes.get("remove")):
+            return None
+    return keys
+
+
+def rebase_disjoint_ink(delta, gesture, history):
+    """Require a complete committed chain proving every target unchanged.
+
+    Missing history/full saves and changes of a target fail closed. Never
+    resurrect a deleted stroke or overwrite stale metadata/ordering.
+    """
+    keys = independent_ink_keys(delta, gesture)
+    if not keys or history is None:
+        return None
+    for intervening in history:
+        if not isinstance(intervening, dict) or set(intervening) - {"set", "remove", "items"}:
+            return None
+        if set(intervening.get("set", {})) - {"view", "preview"} or intervening.get("remove"):
+            return None
+        changes = intervening.get("items", {})
+        if set(changes) - {"upsert", "remove", "order", "point_edits"}:
+            return None
+        touched = {item["id"] for item in changes.get("upsert", [])}
+        touched.update(changes.get("remove", []))
+        touched.update(edit["id"] for edit in changes.get("point_edits", []))
+        if keys & touched:
+            return None
+    return {"items": delta["items"]}
+
+
 def _number(value):
     try:
         return type(value) in (int, float) and math.isfinite(value)
