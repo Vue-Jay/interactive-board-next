@@ -9,7 +9,9 @@ const app=read("BoardApp.tsx"),preview=read("boardPreview.ts"),sync=read("boardS
 const inkOverlay=read("RemoteInkOverlay.tsx");
 
 assert.doesNotMatch(app,/<RemoteInkOverlay|remoteInkStore|pendingPeerErasures/,"No separate temporary ink overlay in production board");
-assert.match(app,/const displayInkItems=visibleItems;/,"Render only actual document items");
+assert.match(app,/const displayInkItems=visibleItems;/,"Render only local and server-confirmed document items");
+assert.match(app,/projectCommittedBoardItems\(committedProjection,items\)/);
+assert.match(app,/committedDisplayItems\.filter\(/);
 assert.doesNotMatch(app,/inkMotionLedger|createInkMotionSender|publishInkMotion|INK_MOTION_GRACE_MS/,"No speculative ink or expiration in production board");
 assert.match(app,/serializeBoardDraft\(latestLocal,data,result\.version\)/,"ACK must advance the paired local snapshot and baseline atomically");
 assert.match(app,/accountBoardStorageKey\(boardStorageKey\(boardSummary\.id\),authUser\.id\)/,"Drafts are account-scoped");
@@ -42,14 +44,18 @@ const receivedStart=app.indexOf("  receiveRemote.current = row => {");
 const receivedEnd=app.indexOf("  useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?",receivedStart);
 assert.ok(receivedStart>=0 && receivedEnd>receivedStart);
 const receiver=app.slice(receivedStart,receivedEnd);
-assert.ok(receiver.indexOf('if (preliminary === "ignore"){publishCommittedCursors();return;}')>=0);
-// Geometry gestures and in-flight saves both defer incoming revisions before hashing.
+assert.ok(receiver.indexOf('if (preliminary === "ignore")')>=0);
+// Geometry gestures and in-flight saves defer only write-side reconciliation.
 const deferGuard=receiver.indexOf('if (preliminary === "defer"||gestureDefers)');
 assert.ok(deferGuard>=0,"Both save and geometry gesture guards must defer the remote revision");
 const localHash=receiver.indexOf("sharedBoardFingerprint(currentDocument())");
 assert.ok(localHash>deferGuard,"Deferred revisions must not hash the local board");
-assert.match(receiver.slice(deferGuard,localHash),/if \(!deferredRemote\.current \|\| row\.version > deferredRemote\.current\.version\) deferredRemote\.current = row;\s*return;/,
- "Defer only the newest revision and exit before document hashing");
+assert.match(receiver.slice(deferGuard,localHash),/if \(!deferredRemote\.current \|\| row\.version > deferredRemote\.current\.version\) \{/);
+assert.match(receiver.slice(deferGuard,localHash),/prepareCommittedBoardProjection\(row\.version/);
+assert.match(receiver.slice(deferGuard,localHash),/setCommittedProjection\(/,
+ "Present the newest committed revision without waiting for the local writer");
+assert.doesNotMatch(receiver.slice(deferGuard,localHash),/itemsRef\.current\s*=|acknowledgedBoardData\.current\s*=|remoteVersion\.current\s*=/,
+ "Rendering must not overwrite the outstanding write baseline");
 assert.ok(receiver.indexOf('if (preliminary === "ignore")')<
           receiver.indexOf("sharedBoardFingerprint(currentDocument())"),
  "Stale Realtime echoes must be discarded before hashing the local board");

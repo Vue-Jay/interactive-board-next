@@ -130,7 +130,7 @@ import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
 import { labSimulationCheckpointDelayMs } from "./lektrusLabPersistence";
-import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem } from "./lektrusBoardThreeWayMerge";
+import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem, prepareCommittedBoardProjection, projectCommittedBoardItems, type CommittedBoardProjection } from "./lektrusBoardThreeWayMerge";
 import {personalBoardEdit,applyPersonalBoardEdit, reattributeRestoredSharedInk,beginTextEdit,updateTextEdit,rebaseTextEdit,type TextEditSession,type PersonalBoardEdit} from "./lektrusPersonalBoardHistory";
 import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits, partitionStudentDraftInserts, preserveRejectedStudentInserts } from "./lektrusBoardObjectAuth";
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
@@ -2910,6 +2910,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const viewSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastViewSerialized = useRef<string | null>(null);
   const [items, setItems] = useState<Item[]>(() => expandDocumentInk(initial.data));
+  // The committed read side may advance while a local CAS is still outstanding.
+  // Never feed projected peer items back into itemsRef, the save or undo model.
+  const [committedProjection,setCommittedProjection]=useState<CommittedBoardProjection|null>(null);
+  const committedDisplayItems=useMemo(()=>committedProjection?
+    projectCommittedBoardItems(committedProjection,items):items,[committedProjection,items]);
   useEffect(()=>{
     if(imageCropEditorId&&(!canEdit||!canCropBoardImage(items.find(item=>item.id===imageCropEditorId),authUser.id,isStudent,isBoardOwner))){
       setImageCropEditorId(null);
@@ -8285,9 +8290,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     if(!canEdit||!item||item.locked)return;
     commit(current.filter(candidate=>candidate.id!==id));
   };
-  const visibleItems = useMemo(() => items.filter((item) => !item.hidden && item.kind !== "instrument"), [items]);
-  // Render the actual board model only. Peers receive committed revisions,
-  // never a speculative stroke with an expiration or handoff timer.
+  const visibleItems = useMemo(() => committedDisplayItems.filter((item) => !item.hidden && item.kind !== "instrument"), [committedDisplayItems]);
+  // Both the local model and the committed read-side projection use the same
+  // permanent render layers. No speculative peer stroke or expiration timer.
   const displayInkItems=visibleItems;
   const visibleObjects = visibleItems;
   const objectCount = items.length;
@@ -8648,9 +8653,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(!previous||previous.version<=row.version)
         pendingCommittedCursors.current.set(cursor.user_id,{version:row.version,cursor});
     }
-    const publishCommittedCursors=()=>{
+    const publishCommittedCursors=(visibleVersion=remoteVersion.current??-1)=>{
       for(const [id,entry] of pendingCommittedCursors.current){
-        if(entry.version>(remoteVersion.current??-1))continue;
+        if(entry.version>visibleVersion)continue;
         const cursor=entry.cursor;
         remoteCursorStore.push({userId:id,name:cursor.name,role:cursor.role,x:cursor.x,y:cursor.y,updatedAt:cursor.sent_at},true);
         pendingCommittedCursors.current.delete(id);
@@ -8665,7 +8670,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       isForeignSuccessor(remoteVersion.current,row.version,row.updated_by,authUser.id);
     const preliminary = remoteUpdateDecision(remoteVersion.current, row.version, saving&&!maySupersede, false);
     journalSettleRevision();
-    if (preliminary === "ignore"){publishCommittedCursors();return;}
+    if (preliminary === "ignore"){
+      setCommittedProjection(current=>current&&current.version<=(remoteVersion.current??-1)?null:current);
+      publishCommittedCursors();return;
+    }
     // Real ink may reconcile while drawing or erasing; other gesture geometry
     // still depends on its initial snapshot and must wait until release.
     const gestureDefers=gesture.current&&["drag","resize","rotate","connector","connector-end","hand-smart","erase"].includes(gesture.current.mode);
@@ -8679,7 +8687,20 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           selfhostJournalRevisionWaitStarted(boardSummary.id,row.version,reason);
         }
       }
-      if (!deferredRemote.current || row.version > deferredRemote.current.version) deferredRemote.current = row;
+      if (!deferredRemote.current || row.version > deferredRemote.current.version) {
+        try{
+          const data=parseRealtimeDocument(row.document,validatedRemoteItems.current);
+          const base=acknowledgedBoardData.current;
+          const projection=prepareCommittedBoardProjection(row.version,base?expandDocumentInk(base):[],expandDocumentInk(data));
+          deferredRemote.current=row;
+          setCommittedProjection(current=>!current||projection.version>=current.version?projection:current);
+          // A confirmed cursor must not wait for our unrelated writer either.
+          publishCommittedCursors(row.version);
+        }catch{
+          if(selfhostMode)selfhostLogBoardSync(boardSummary.id,{event:"revision_rejected",version:row.version});
+          return false;
+        }
+      }
       return;
     }
     const busy = !!(editing || tableEditorId || checklistEditorId || quizEditorId || flashcardEditorId || formulaEditorId || frameNotesEditorId);
@@ -8798,6 +8819,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }
       if(selfhostMode&&row.version>tracePreviousVersion&&(remoteVersion.current??-1)>=row.version&&row.updated_by!==authUser.id)
         selfhostJournalRevisionApplied(boardSummary.id,row);
+      if((remoteVersion.current??-1)>=row.version)
+        setCommittedProjection(current=>current&&current.version<=(remoteVersion.current??-1)?null:current);
       publishCommittedCursors();journalSettleRevision();
     }
   };
@@ -11102,7 +11125,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
               transform: boardWorldTransform(view),
             }}
           >
-            {!items.length && canEdit && (
+            {!committedDisplayItems.length && canEdit && (
               <div className="welcome-card">
                 <div className="welcome-badge">Пустая доска</div>
                 <h1>С чего начнём?</h1>
@@ -11149,6 +11172,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
               <div
                 data-object={item.id}
                 key={item.id}
+                inert={!!committedProjection&&!locallyHeld&&itemById.get(entry.item.id)!==entry.item}
                 className={`board-object object-${item.kind} ${selectedIds.has(item.id) ? "selected" : ""} ${item.locked ? "locked" : ""} ${item.kind==="image"&&imageCropEditorId===item.id?"image-crop-editing":""}`}
                 data-subject-tone={subjectToneForItem(item)}
                 style={{
