@@ -110,7 +110,7 @@ def student_object_delta_keys(delta):
     return set(keys)
 
 
-def independent_ink_keys(delta, gesture):
+def independent_ink_keys(delta, gesture, *, ordered_erase=False):
     """Classify explicit permanent ink changes, not whole documents or ordering."""
     if not isinstance(gesture, str) or not gesture:
         return None
@@ -118,7 +118,7 @@ def independent_ink_keys(delta, gesture):
     if not keys:
         return None
     changes = delta["items"]
-    if "order" in changes:
+    if "order" in changes and not (ordered_erase and gesture.startswith("erase:")):
         return None
     if "point_edits" in changes:
         edit = changes["point_edits"][0]
@@ -132,15 +132,16 @@ def independent_ink_keys(delta, gesture):
     return keys
 
 
-def rebase_disjoint_ink(delta, gesture, history):
+def rebase_disjoint_ink(delta, gesture, history, current_order=None):
     """Require a complete committed chain proving every target unchanged.
 
     Missing history/full saves and changes of a target fail closed. Never
     resurrect a deleted stroke or overwrite stale metadata/ordering.
     """
-    keys = independent_ink_keys(delta, gesture)
+    keys = independent_ink_keys(delta, gesture, ordered_erase=current_order is not None)
     if not keys or history is None:
         return None
+    peer_touched, peer_removed = set(), set()
     for intervening in history:
         if not isinstance(intervening, dict) or set(intervening) - {"set", "remove", "items"}:
             return None
@@ -154,7 +155,50 @@ def rebase_disjoint_ink(delta, gesture, history):
         touched.update(edit["id"] for edit in changes.get("point_edits", []))
         if keys & touched:
             return None
-    return {"items": delta["items"]}
+        peer_touched.update(touched)
+        peer_removed.update(changes.get("remove", []))
+    changes = delta["items"]
+    if "order" not in changes:
+        return {"items": changes}
+    # Partial erasure inserts fragments in the original stroke's layer.
+    # Preserve both the eraser's insertion slots and ALL surviving server
+    # ordering. Do not treat a stale whole-board order as authoritative.
+    order = changes["order"]
+    if not isinstance(order, list) or any(not isinstance(key, str) for key in order):
+        return None
+    requested = set(order)
+    if len(requested) != len(order):
+        return None
+    current = set(current_order)
+    removed = set(changes.get("remove", []))
+    upserts = {item["id"] for item in changes.get("upsert", [])}
+    if not removed <= current or removed & (requested | upserts) or not upserts <= requested:
+        return None
+    new_ids = upserts - current
+    survivors = [key for key in current_order if key not in removed]
+    survivor_set = set(survivors)
+    # Any difference in untouched membership needs proof from the intervening
+    # revisions. Unknown IDs and deliberate reordering fail closed.
+    if not requested - survivor_set - new_ids <= peer_removed or not survivor_set - requested <= peer_touched:
+        return None
+    shared = survivor_set & requested
+    if [key for key in survivors if key in shared] != [key for key in order if key in shared]:
+        return None
+    # Insert new fragments before their next surviving anchor. Peer-only
+    # insertions retain their relative order; absent peer IDs never return.
+    pending, before = [], {}
+    for key in order:
+        if key in new_ids:
+            pending.append(key)
+        elif key in shared and pending:
+            before[key] = pending
+            pending = []
+    merged_order = []
+    for key in survivors:
+        merged_order.extend(before.get(key, []))
+        merged_order.append(key)
+    merged_order.extend(pending)
+    return {"items": {**changes, "order": merged_order}}
 
 
 def _number(value):

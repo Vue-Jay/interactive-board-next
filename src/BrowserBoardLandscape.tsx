@@ -188,7 +188,10 @@ export function BrowserBoardFrameEntry(){
    if(event.source!==window.parent||event.origin!==location.origin||event.data?.channel!==CHANNEL||event.data.type!=="payload")return;
    const payload=event.data.payload as BrowserBoardPayload|undefined;
    if(payload&&(route.kind!=="board"||route.boardId.toLowerCase()!==payload.boardSummary.id.toLowerCase()))return;
-   setState({payload,demo:route.kind==="demo"&&event.data.demo===true});
+   const prepared=payload?.initialPrepared;
+   const localPayload=payload&&prepared?{...payload,initialPrepared:{...prepared,
+      startedAt:prepared.startedAt-performance.timeOrigin,documentReadyAt:prepared.documentReadyAt-performance.timeOrigin}}:payload;
+   setState({payload:localPayload,demo:route.kind==="demo"&&event.data.demo===true});
   };
   window.addEventListener("message",receive);
   const applyUpdate=()=>emit("apply-update");

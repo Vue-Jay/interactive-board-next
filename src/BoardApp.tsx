@@ -8875,19 +8875,35 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   useEffect(()=>{
     if(!selfhostMode||demoMode||layoutEditing)return;
     const finish=selfhostStartBoardJournal(boardSummary.id,isBoardOwner?"owner":isStudent?"student":canEdit?"co_teacher":"observer");
-    let firstFrame=0,paintFrame=0;
+    let firstFrame=0,paintFrame=0,startupFrame=0;
+    let startupTimer:ReturnType<typeof setTimeout>|undefined;
     if(initialPrepared){
       selfhostLogBoardSync(boardSummary.id,{event:"board_document_ready",elapsed_ms:Math.max(0,Math.round(initialPrepared.documentReadyAt-initialPrepared.startedAt))});
       firstFrame=requestAnimationFrame(()=>{paintFrame=requestAnimationFrame(()=>{
         if(!document.hidden)selfhostLogBoardSync(boardSummary.id,{event:"board_first_frame",elapsed_ms:Math.max(0,Math.round(performance.now()-initialPrepared.startedAt))});
       })});
+      // Measure visible frame gaps for 30 seconds; no state updates or
+      // per-frame serialization. Hidden intervals are not counted as stalls.
+      let previous=0,maxGap=0,slowFrames=0,frames=0;
+      const sample=(now:number)=>{
+        if(document.hidden){previous=0;}
+        else if(previous){const gap=now-previous;maxGap=Math.max(maxGap,gap);if(gap>=50)slowFrames++;frames++;}
+        if(!document.hidden)previous=now;
+        startupFrame=requestAnimationFrame(sample);
+      };
+      startupFrame=requestAnimationFrame(sample);
+      startupTimer=setTimeout(()=>{
+        cancelAnimationFrame(startupFrame);
+        selfhostLogBoardSync(boardSummary.id,{event:"board_startup_performance",window_ms:30000,
+          max_ms:Math.round(maxGap),count:Math.min(frames,10000),slow_frames:Math.min(slowFrames,10000)});
+      },30000);
     }
     journalDeferred.current=null;
     const visibility=()=>selfhostLogBoardSync(boardSummary.id,{event:"visibility_changed",visibility:document.hidden?"hidden":"visible"});
     journalSnapshot.current();
     const timer=setInterval(()=>{if(!document.hidden)journalSnapshot.current()},15000);
     document.addEventListener("visibilitychange",visibility);
-    return()=>{cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
+    return()=>{cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);cancelAnimationFrame(startupFrame);clearTimeout(startupTimer);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit,initialPrepared]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;

@@ -29,6 +29,21 @@ class DocumentDeltaTests(unittest.TestCase):
         self.assertEqual(rebase_disjoint_ink(edit,"a",[peer]),edit)
         self.assertIsNone(rebase_disjoint_ink(edit,"a",[{"items":{"remove":["a"]}},{"items":{"upsert":[a]}}]))
 
+    def test_ordered_erase_rebase_preserves_peer_layers_and_removals(self):
+        fragment = {"id":"fragment","kind":"pen"}
+        patch = {"items":{"remove":["old"],"upsert":[fragment],"order":["a","fragment","b"]}}
+        peer = {"items":{"upsert":[{"id":"peer","kind":"pen"}]}}
+        result = rebase_disjoint_ink(patch,"erase:gesture",[peer],["a","old","b","peer"])
+        self.assertEqual(result["items"]["order"],["a","fragment","b","peer"])
+        result = rebase_disjoint_ink(patch,"erase:gesture",[{"items":{"remove":["b"]}},peer],["a","old","peer"])
+        self.assertEqual(result["items"]["order"],["a","peer","fragment"])
+        self.assertIsNone(rebase_disjoint_ink(patch,"erase:gesture",[{"items":{"remove":["old"]}}],["a","b"]))
+        self.assertIsNone(rebase_disjoint_ink(patch,"erase:gesture",[peer],["b","old","a","peer"]))
+        self.assertIsNone(rebase_disjoint_ink(patch,"erase:gesture",None,["a","old","b"]))
+        self.assertIsNone(rebase_disjoint_ink(patch,"erase:gesture",[],["a","old","b","unknown"]))
+        self.assertIsNone(rebase_disjoint_ink({"items":{**patch["items"],"order":["a","fragment","unknown","b"]}},"erase:gesture",[],["a","old","b"]))
+        self.assertIsNone(rebase_disjoint_ink(patch,"not-an-eraser",[peer],["a","old","b","peer"]))
+
     def test_student_ink_classifier_is_narrow(self):
         ink = {"id": "a", "kind": "pen"}
         self.assertEqual(student_ink_delta_keys({"items": {"upsert": [ink], "remove": ["b"]}}), {"a", "b"})
