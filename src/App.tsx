@@ -15,6 +15,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { completeEmailConfirmation, getCachedCurrentUser, getCurrentUser, logoutUser, type AuthUser } from "./authStore";
 import { boardStorageKey, getBoardForUser, type BoardSummary } from "./boardStore";
+import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft} from "./boardDraftStorage";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError } from "./selfhostApi";
 import { documentFingerprint } from "./boardSync";
@@ -483,7 +484,10 @@ export default function App() {
         if (!isCurrent()) return;
         if(selfhost&&remote?.version===0&&"initial_subject" in remote&&typeof remote.initial_subject==="string")board={...board,initialSubject:remote.initial_subject};
         const mayEditMetadata=canEditBoardMetadata(board.role,board.participantRole,false);
-        const key = boardStorageKey(board.id);
+        const legacyKey=boardStorageKey(board.id);
+        const actorId=authUser?.id;
+        const scoped=selfhost&&!!actorId&&!editingLayout;
+        const key=scoped?accountBoardStorageKey(legacyKey,actorId!):legacyKey;
         // A newly created board can carry a template. Apply it BEFORE the normal
         // remote-cache branch, which would otherwise replace it with an empty doc.
         let appliedTemplate = false;
@@ -517,53 +521,81 @@ export default function App() {
           // Older server placeholders used a hard-coded title even for named boards.
           if(parsed.title==="Новая доска"&&board.title!=="Новая доска"&&parsed.items.length===0&&remote.version<=1)
             parsed={...parsed,title:board.title};
-          // A pending local snapshot must be rebased from the last confirmed
-          // version, never unioned with the server's current object list.
-          try{
-            const pending=localStorage.getItem(key+".pending-sync")==="1";
-            const savedRaw=pending?localStorage.getItem(key):null;
-            if(savedRaw&&board.role!=="viewer"){
-              const local=parseDocument(savedRaw);
-              const serverFingerprint=documentFingerprint(parsed);
-              if(documentFingerprint(local)!==serverFingerprint){
-                const baseRaw=localStorage.getItem(key+".pending-base");
-                if(baseRaw){
-                  const base=parseDocument(baseRaw);
-                  const server=parsed;
-                  parsed=mergeBoardDocumentEdits(base,local,server);
-                  if(selfhost&&!mayEditMetadata){
-                    parsed={...parsed,title:server.title,subject:server.subject};
-                    if(authUser?.id){
-                      const partition=partitionStudentDraftInserts(expandDocumentInk(server),expandDocumentInk(parsed),authUser.id);
-                      if(partition.rejected.length){
-                        if(!preserveRejectedStudentInserts(key,authUser.id,partition.rejected))
-                          throw new Error("Не удалось сохранить резервную копию конфликтного черновика.");
-                        parsed={...parsed,items:partition.items,ink:undefined};
+          // New self-hosted working copies are account-scoped and atomic.
+          // A legacy unscoped pending draft has no reliable owner identity:
+          // keep it intact for recovery, never silently replay it as this user.
+          if(scoped){
+            const server=parsed,serverFingerprint=documentFingerprint(server);
+            const savedRaw=localStorage.getItem(key);
+            const pending=readBoardDraft(savedRaw);
+            if(pending&&documentFingerprint(pending.document)!==serverFingerprint){
+              if(board.role!=="viewer"&&pending.base&&pending.version!==null&&pending.version<=remote.version){
+                parsed=mergeBoardDocumentEdits(pending.base,pending.document,server);
+                if(!mayEditMetadata){
+                  parsed={...parsed,title:server.title,subject:server.subject};
+                  const partition=partitionStudentDraftInserts(expandDocumentInk(server),expandDocumentInk(parsed),actorId!);
+                  if(partition.rejected.length){
+                    if(!preserveRejectedStudentInserts(key,actorId!,partition.rejected))
+                      throw new Error("Не удалось сохранить резервную копию конфликтного черновика.");
+                    parsed={...parsed,items:partition.items,ink:undefined};
+                  }
+                }
+              }else{
+                // No trustworthy base, a rolled-back server, or read-only
+                // access: preserve the entire draft, do not upload guesses.
+                localStorage.setItem(key+".recovery-backup",savedRaw!);
+              }
+            }
+            const dirty=documentFingerprint(parsed)!==serverFingerprint;
+            localStorage.setItem(key,dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed));
+          }else{
+            try{
+              const pending=localStorage.getItem(key+".pending-sync")==="1";
+              const savedRaw=pending?localStorage.getItem(key):null;
+              if(savedRaw&&board.role!=="viewer"){
+                const local=parseDocument(savedRaw);
+                const serverFingerprint=documentFingerprint(parsed);
+                if(documentFingerprint(local)!==serverFingerprint){
+                  const baseRaw=localStorage.getItem(key+".pending-base");
+                  if(baseRaw){
+                    const base=parseDocument(baseRaw);
+                    const server=parsed;
+                    parsed=mergeBoardDocumentEdits(base,local,server);
+                    if(selfhost&&!mayEditMetadata){
+                      parsed={...parsed,title:server.title,subject:server.subject};
+                      if(authUser?.id){
+                        const partition=partitionStudentDraftInserts(expandDocumentInk(server),expandDocumentInk(parsed),authUser.id);
+                        if(partition.rejected.length){
+                          if(!preserveRejectedStudentInserts(key,authUser.id,partition.rejected))
+                            throw new Error("Не удалось сохранить резервную копию конфликтного черновика.");
+                          parsed={...parsed,items:partition.items,ink:undefined};
+                        }
                       }
                     }
+                    localStorage.setItem(key+".pending-base",JSON.stringify(server));
+                  }else{
+                    // Older versions did not save a base. Preserve the local
+                    // recovery copy without guessing which IDs were deleted.
+                    localStorage.setItem(key+".recovery-backup",savedRaw);
+                    localStorage.removeItem(key+".pending-sync");
                   }
-                  localStorage.setItem(key+".pending-base",JSON.stringify(server));
+                  if(documentFingerprint(parsed)===serverFingerprint){
+                    localStorage.removeItem(key+".pending-sync");
+                    localStorage.removeItem(key+".pending-base");
+                  }
                 }else{
-                  // Older versions did not save a base. Preserve the local
-                  // recovery copy without guessing which IDs were deleted.
-                  localStorage.setItem(key+".recovery-backup",savedRaw);
-                  localStorage.removeItem(key+".pending-sync");
-                }
-                if(documentFingerprint(parsed)===serverFingerprint){
                   localStorage.removeItem(key+".pending-sync");
                   localStorage.removeItem(key+".pending-base");
                 }
-              }else{
-                localStorage.removeItem(key+".pending-sync");
-                localStorage.removeItem(key+".pending-base");
               }
+            }catch(error){
+              // Do not overwrite the only local recovery copy if saving a
+              // backup or rebased baseline failed (e.g. storage quota).
+              throw error;
             }
-          }catch(error){
-            // Do not overwrite the only local recovery copy if saving a
-            // backup or rebased baseline failed (e.g. storage quota).
-            throw error;
+  
+            localStorage.setItem(key, JSON.stringify(parsed));
           }
-          localStorage.setItem(key, JSON.stringify(parsed));
           // Backfill a preview of migrated boards on first open, without
           // creating a remote revision or a conflict with other participants.
           if(!editingLayout && !cachedBoardPreview(board.id)){
@@ -573,13 +605,16 @@ export default function App() {
           }
           setRemoteVersion(remote.version);
         } else {
-          const raw = localStorage.getItem(key);
+          // A brand new owner's board can have a local import from an
+          // earlier build. An unscoped *pending* draft is never replayed.
+          const raw = localStorage.getItem(key)??(scoped&&board.role==="owner"&&localStorage.getItem(legacyKey+".pending-sync")!=="1"?localStorage.getItem(legacyKey):null);
           if (!editingLayout && raw && board.role !== "viewer") {
             let localDocument = parseDocument(raw);
             if(selfhost&&!mayEditMetadata){
               localDocument={...localDocument,title:board.title,subject:board.initialSubject??""};
               localStorage.setItem(key,JSON.stringify(localDocument));
             }
+            if(scoped)localStorage.setItem(key,JSON.stringify(localDocument));
             try {
               await ensureBoardAssets(board.id, localDocument);
               const saved = await saveBoardDocument(localDocument, 0);

@@ -2,6 +2,8 @@ import { getDisplayAsset } from "./assetStore";
 import { remoteRequest, isRemoteBackendEnabled } from "./backend";
 import { expandDocumentInk, parseDocument, type DocumentData, type Item } from "./boardModel";
 import { boardStorageKey } from "./boardStore";
+import {accountBoardStorageKey} from "./boardDraftStorage";
+import {getCachedSelfhostSession,isSelfhostBackendEnabled} from "./selfhostApi";
 import { compileGraphExpression } from "./lektrusGraphExpression";
 import { graphCurvePath } from "./lektrusGraphCurve";
 
@@ -51,7 +53,8 @@ export async function backfillCachedBoardPreviews(ids:string[]):Promise<Record<s
   for(const id of ids.slice(0,6)){
     if(cachedBoardPreview(id))continue;
     try{
-      const raw=localStorage.getItem(boardStorageKey(id));
+      const actor=isSelfhostBackendEnabled()?getCachedSelfhostSession()?.user.id:undefined;
+      const raw=localStorage.getItem(actor?accountBoardStorageKey(boardStorageKey(id),actor):boardStorageKey(id));
       if(!raw||raw.length>2_000_000)continue;
       const parsed=parseDocument(raw);
       const image=await renderBoardPreview(parsed,id);

@@ -11,6 +11,8 @@ const inkOverlay=read("RemoteInkOverlay.tsx");
 assert.doesNotMatch(app,/<RemoteInkOverlay|remoteInkStore|pendingPeerErasures/,"No separate temporary ink overlay in production board");
 assert.match(app,/const displayInkItems=visibleItems;/,"Render only actual document items");
 assert.doesNotMatch(app,/inkMotionLedger|createInkMotionSender|publishInkMotion|INK_MOTION_GRACE_MS/,"No speculative ink or expiration in production board");
+assert.match(app,/serializeBoardDraft\(latestLocal,data,result\.version\)/,"ACK must advance the paired local snapshot and baseline atomically");
+assert.match(app,/accountBoardStorageKey\(boardStorageKey\(boardSummary\.id\),authUser\.id\)/,"Drafts are account-scoped");
 assert.match(app,/parseRealtimeDocument\(row\.document,validatedRemoteItems\.current\)/);
 assert.match(app,/scheduleRemoteBackup\(data\)/);
 assert.match(app,/let runKey="ink-root"/,"Erasing first stroke must not remount the entire canvas run");

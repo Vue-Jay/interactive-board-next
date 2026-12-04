@@ -570,26 +570,37 @@ def check_shared_eraser_sync(browser):
                 raise AssertionError(f"{message}: {row}")
             def stored(page, stroke_id, present=True):
                 page.wait_for_function("""({id,ident,present})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     if(!raw)return false;
                     const doc=JSON.parse(raw);
                     return doc.items.some(i=>i.id===id)===present;
                 }""",arg={"id":stroke_id,"ident":ident,"present":present},timeout=20000)
-            # Hold all actual durable writes while the peer receives fast item
-            # updates. Verify real pixels, not just WebSocket packet counts.
+            # Test actual rendered geometry. The author uses SVG for the
+            # active stroke, while the ordinary permanent layer uses Canvas.
             def ink_pixels(page,points):
                 return page.evaluate("""points=>{
                     const world=document.querySelector('.world');
                     const r=world.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(world).transform).a;
                     const canvases=[...document.querySelectorAll('.viewer-ink-canvas')];
-                    return points.map(p=>canvases.some(canvas=>{
-                      const b=canvas.getBoundingClientRect(),x=r.left+p.x*s,y=r.top+p.y*s;
+                    const vectors=[...document.querySelectorAll('.board-object.object-pen svg polyline,.board-object.object-marker svg polyline,.board-object.object-pen svg circle,.board-object.object-marker svg circle')];
+                    return points.map(p=>{
+                      const x=r.left+p.x*s,y=r.top+p.y*s;
+                      if(vectors.some(el=>{
+                        const matrix=el.getScreenCTM(),style=getComputedStyle(el);
+                        if(!matrix||style.visibility==="hidden"||style.display==="none"||Number(style.opacity)===0)return false;
+                        const local=new DOMPoint(x,y).matrixTransform(matrix.inverse());
+                        return (style.stroke!=="none"&&el.isPointInStroke(local))||
+                          (style.fill!=="none"&&el.isPointInFill(local));
+                      }))return true;
+                      return canvases.some(canvas=>{
+                      const b=canvas.getBoundingClientRect();
                       if(x<b.left||x>b.right||y<b.top||y>b.bottom||!canvas.width||!canvas.height)return false;
                       const px=Math.max(0,Math.min(canvas.width-1,Math.round((x-b.left)*canvas.width/b.width)));
                       const py=Math.max(0,Math.min(canvas.height-1,Math.round((y-b.top)*canvas.height/b.height)));
                       const sx=Math.max(0,px-2),sy=Math.max(0,py-2);
                       return canvas.getContext('2d').getImageData(sx,sy,Math.min(5,canvas.width-sx),Math.min(5,canvas.height-sy)).data.some((v,i)=>i%4===3&&v>25);
-                    }));
+                      });
+                    });
                 }""",points)
             held_http=[]
             observed_pixel_ms=[]
@@ -627,7 +638,10 @@ def check_shared_eraser_sync(browser):
                     else:raise AssertionError("No durable write while drawing")
                     assert not control["motion"],"Production emitted speculative geometry"
                     assert {i["id"] for i in inks(read())}==original
-                    assert ink_pixels(writer,[point])==[True]
+                    for _ in range(80):
+                        if ink_pixels(writer,[point])==[True]:break
+                        writer.wait_for_timeout(25)
+                    else:raise AssertionError("Local SVG/Canvas ink absent while durable write is blocked")
                     assert ink_pixels(receiver,[point])==[False],"Uncommitted stroke leaked to peer"
                     release_writes(writer,control)
                     saved=wait_row(writer,lambda r:any(i["id"] not in original and i.get("width",0)>100 for i in inks(r)),"Stroke did not commit while pointer held")
@@ -658,6 +672,67 @@ def check_shared_eraser_sync(browser):
                 client.put(url,json={"expected_version":row["version"],"document":doc}).raise_for_status()
                 for page in (writer,receiver):stored(page,ident_ink,False)
             print("Permanent-only ink: no peer pixels before commit; same ID grows; committed pixels survive a blocked extension.")
+            # Reproduce the reported 403: one foreign insertion must not
+            # poison a valid pupil stroke. The server must reject atomically;
+            # the restored account-scoped draft must preserve valid work.
+            row=read()
+            actor=pupil.evaluate("JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id")
+            owner=teacher.evaluate("JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id")
+            foreign={"id":"qa-foreign-recovery","kind":"pen","x":160,"y":160,"width":100,"height":3,"text":"","color":"#202124","weight":2,"points":[{"x":0,"y":1},{"x":100,"y":1}],"createdBy":owner}
+            own={**foreign,"id":"qa-pupil-recovery","y":200,"createdBy":actor}
+            with httpx.Client(base_url=API,headers=headers("learner")) as learner_api:
+                denied=learner_api.patch(url,json={"expected_version":row["version"],"delta":{"items":{"upsert":[foreign,own]}}})
+                assert denied.status_code==403,denied.text
+            assert read()["version"]==row["version"] and not any(i["id"] in (foreign["id"],own["id"]) for i in inks(read()))
+            pupil.evaluate("""({ident,actor,owner,row,foreign,own})=>{
+                const key='lesson-board.document.v1.board.'+ident+'.account.';
+                const base=row.document;
+                localStorage.setItem(key+owner,JSON.stringify({...base,items:[...base.items,foreign],__lektrusDraft:{base,version:row.version}}));
+                localStorage.setItem(key+actor,JSON.stringify({...base,items:[...base.items,foreign,own],__lektrusDraft:{base,version:row.version}}));
+            }""",{"ident":ident,"actor":actor,"owner":owner,"row":row,"foreign":foreign,"own":own})
+            pupil.reload()
+            expect(pupil.locator("section.board")).to_be_visible(timeout=90000)
+            recovered=wait_row(pupil,lambda r:any(i["id"]==own["id"] for i in inks(r)),"Valid pupil stroke blocked by invalid draft")
+            assert not any(i["id"]==foreign["id"] for i in inks(recovered))
+            stored(teacher,own["id"]);stored(pupil,own["id"])
+            assert pupil.evaluate("""({ident,actor,owner,id})=>{
+                const key='lesson-board.document.v1.board.'+ident+'.account.';
+                const rejected=JSON.parse(localStorage.getItem(key+actor+'.recovery-student-inserts.'+actor)||'[]');
+                const other=JSON.parse(localStorage.getItem(key+owner)||'null');
+                return rejected.some(i=>i.id===id&&i.createdBy===owner)&&other?.__lektrusDraft&&other.items.some(i=>i.id===id);
+            }""",{"ident":ident,"actor":actor,"owner":owner,"id":foreign["id"]})
+            row=read()
+            client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":[own["id"]]}}}).raise_for_status()
+            stored(teacher,own["id"],False);stored(pupil,own["id"],False)
+            print("Real 403 recovery: valid pupil work persists; rejected foreign geometry and another account's draft remain intact.")
+            # Both participants write concurrently, without waiting for each
+            # other's mouse-up or ACK. Independent IDs must converge.
+            original={i["id"] for i in inks(read())}
+            for writer,kind in ((teacher,"pen"),(pupil,"marker")):
+                writer.locator(f'[data-interface-control="{kind}"]:visible').first.click()
+            positions=[]
+            for side,writer in enumerate((teacher,pupil)):
+                box=writer.locator("section.board").bounding_box()
+                x,y=box["x"]+box["width"]*.35,box["y"]+box["height"]*(.32+.18*side)
+                positions.append((x,y))
+                writer.mouse.move(x,y);writer.mouse.down()
+            try:
+                for step in range(1,13):
+                    for writer,(x,y) in zip((teacher,pupil),positions):
+                        writer.mouse.move(x+12*step,y)
+                simultaneous=wait_row(teacher,lambda r:len([i for i in inks(r) if i["id"] not in original and i.get("width",0)>100])==2,"Concurrent strokes did not commit while both pointers held")
+                concurrent=[i for i in inks(simultaneous) if i["id"] not in original]
+                assert len(concurrent)==2 and {i.get("createdBy") for i in concurrent}=={owner,actor}
+            finally:
+                teacher.mouse.up();pupil.mouse.up()
+            for item in concurrent:
+                stored(teacher,item["id"]);stored(pupil,item["id"])
+            row=read()
+            assert {i["id"] for i in inks(row)}==original|{i["id"] for i in concurrent}
+            client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":[i["id"] for i in concurrent]}}}).raise_for_status()
+            for item in concurrent:
+                stored(teacher,item["id"],False);stored(pupil,item["id"],False)
+            print("Concurrent pupil/teacher ink: two permanent IDs, no loss, no duplicate, converged before pointer-up.")
             for writer,eraser,mode,kind in ((pupil,teacher,"stroke","pen"),(teacher,pupil,"partial","marker")):
                 writer.locator(f'[data-interface-control="{kind}"]:visible').first.click()
                 eraser.locator('[data-interface-control="eraser"]:visible').first.click()
@@ -774,7 +849,7 @@ def check_shared_eraser_sync(browser):
             def sheet_ids(row):return {i["id"] for i in sheet_marks(row)}
             def sheet_converged(page,expected):
                 page.wait_for_function("""({ident,id,ids})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     if(!raw)return false;
                     const sheet=JSON.parse(raw).items.find(i=>i.id===id);
                     return sheet&&sheet.stickerInk.length===ids.length&&ids.every(id=>sheet.stickerInk.some(s=>s.id===id));
@@ -850,7 +925,7 @@ def check_shared_eraser_sync(browser):
             client.put(url,json={"expected_version":row["version"],"document":doc}).raise_for_status()
             for page in (teacher,pupil):
                 page.wait_for_function("""ident=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     return !!raw&&JSON.parse(raw).items.length===0;
                 }""",arg=ident,timeout=20000)
             relay_lateness=[]
@@ -920,7 +995,7 @@ def check_shared_eraser_sync(browser):
             assert {i["id"] for i in inks(read())}==expected_ids
             for page in (teacher,pupil):
                 page.wait_for_function("""({ident,ids})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     if(!raw)return false;
                     const doc=JSON.parse(raw),items=doc.items.filter(i=>i.kind==="pen"||i.kind==="marker");
                     return items.length===ids.length&&ids.every(id=>items.some(i=>i.id===id));
@@ -1335,7 +1410,7 @@ def check_undo_reconnect_sync(browser):
                 raise AssertionError(f"{label}; server items={[(i.get('id'),i.get('kind'),i.get('createdBy')) for i in doc['items']]}; page={page.locator('body').inner_text()[-1000:]}")
             def stored(page,stroke_id,present=True):
                 page.wait_for_function("""({ident,id,present})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     return !!raw&&JSON.parse(raw).items.some(i=>i.id===id)===present;
                 }""",arg={"ident":ident,"id":stroke_id,"present":present},timeout=30000)
             def draw(page,kind,fraction):
@@ -1500,7 +1575,7 @@ def check_undo_reconnect_sync(browser):
                 both(obj["id"])
             def geometry_synced(page,expected):
                 page.wait_for_function("""({ident,expected})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     if(!raw)return false;
                     const map=new Map(JSON.parse(raw).items.map(i=>[i.id,i]));
                     return expected.every(i=>{const a=map.get(i.id);return a&&Math.abs(a.x-i.x)<0.01&&Math.abs(a.y-i.y)<0.01&&Math.abs(a.width-i.width)<0.01&&Math.abs(a.height-i.height)<0.01&&(a.rotation||0)===(i.rotation||0)});
@@ -1523,7 +1598,7 @@ def check_undo_reconnect_sync(browser):
             locked={**row["document"],"items":[{**i,"locked":True} for i in row["document"]["items"]]}
             client.put(url,json={"expected_version":row["version"],"document":locked}).raise_for_status()
             pupil.wait_for_function("""ident=>{
-                const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                 return !!raw&&JSON.parse(raw).items.length===6&&JSON.parse(raw).items.every(i=>i.locked);
             }""",arg=ident,timeout=30000)
             pupil.keyboard.press("Control+a")
@@ -1549,7 +1624,7 @@ def check_undo_reconnect_sync(browser):
                 else:raise AssertionError("Fixture replacement did not settle after five version conflicts")
                 for page in (teacher,pupil):
                     page.wait_for_function("""({ident,ids})=>{
-                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                         return !!raw&&JSON.stringify(JSON.parse(raw).items.map(i=>i.id))===JSON.stringify(ids);
                     }""",arg={"ident":ident,"ids":[i["id"] for i in items]},timeout=30000)
             def select_all(page):
@@ -1638,7 +1713,7 @@ def check_undo_reconnect_sync(browser):
                 changed=wait_api(teacher,lambda d:any(i["id"]==obj["id"] and i.get(field,{}).get("grid") is False and i.get(field,{}).get("labels") is False and abs(i["x"]-moved["x"])<0.01 for i in d["items"]),name+" live nested edit lost previous state or geometry")
                 for page in (teacher,pupil):
                     page.wait_for_function("""({ident,id,field})=>{
-                        const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                         const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                         return item?.[field]?.grid===false&&item[field].labels===false;
                     }""",arg={"ident":ident,"id":obj["id"],"field":field},timeout=15000)
@@ -1661,7 +1736,7 @@ def check_undo_reconnect_sync(browser):
             changed=wait_api(teacher,lambda d:any(i["id"]==circuit["id"] and i.get("scienceCircuit",{}).get("showGrid") is False and i["scienceCircuit"].get("snap") is False and abs(i["x"]-moved["x"])<0.01 for i in d["items"]),"Circuit nested settings lost peer geometry")
             for page in (teacher,pupil):
                 page.wait_for_function("""({ident,id})=>{
-                    const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                     return item?.scienceCircuit?.showGrid===false&&item.scienceCircuit.snap===false;
                 }""",arg={"ident":ident,"id":circuit["id"]},timeout=15000)
@@ -1683,7 +1758,7 @@ def check_undo_reconnect_sync(browser):
             changed=wait_api(teacher,lambda d:any(i["id"]==motion_graph["id"] and i.get("graphGrid") is False and any(p["y"]==5 for p in i.get("graphPoints",[])) and abs(i["x"]-moved["x"])<0.01 for i in d["items"]),"Motion graph edit lost peer geometry")
             for page in (teacher,pupil):
                 page.wait_for_function("""({ident,id})=>{
-                    const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                     return item?.graphGrid===false&&item.graphPoints.some(p=>p.y===5);
                 }""",arg={"ident":ident,"id":motion_graph["id"]},timeout=15000)
@@ -1872,7 +1947,7 @@ def check_undo_reconnect_sync(browser):
             contour_saved=wait_api(teacher,lambda d:any(i["id"]==contour["id"] and any(m["id"]=="qa-a" and m["lon"]>20 for m in i.get("schoolDiagram",{}).get("contourMarks",[])) and any(m["id"]=="qa-b" and m["lon"]<40 for m in i.get("schoolDiagram",{}).get("contourMarks",[])) for i in d["items"]),"Independent contour marks not saved")
             for page in (teacher,pupil):
                 page.wait_for_function("""({ident,id})=>{
-                    const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     const marks=raw&&JSON.parse(raw).items.find(i=>i.id===id)?.schoolDiagram?.contourMarks;
                     return marks?.some(m=>m.id==="qa-a"&&m.lon>20)&&marks?.some(m=>m.id==="qa-b"&&m.lon<40);
                 }""",arg={"ident":ident,"id":contour["id"]},timeout=30000)
@@ -1925,7 +2000,7 @@ def check_undo_reconnect_sync(browser):
             client.put(url,json={"expected_version":row["version"],"document":reordered}).raise_for_status()
             for page in (teacher,pupil):
                 page.wait_for_function("""({ident,id})=>{
-                    const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     const entries=raw&&JSON.parse(raw).items.find(i=>i.id===id)?.subjectBoardEntries;
                     return entries?.[0]?.id==="qa-task-b"&&entries?.[1]?.activityResponse?.selected===0;
                 }""",arg={"ident":ident,"id":worksheet["id"]},timeout=30000)
@@ -2040,7 +2115,7 @@ def check_undo_reconnect_sync(browser):
                     actor.locator(selector+" "+control).first.click()
                     wait_api(actor,lambda d:any(i["id"]==obj["id"] and i.get(field)==value for i in d["items"]),kind+" response did not synchronize")
                     receiver.wait_for_function("""({ident,id,field,value})=>{
-                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident);
+                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                         const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                         return !!item&&JSON.stringify(item[field])===JSON.stringify(value);
                     }""",arg={"ident":ident,"id":obj["id"],"field":field,"value":value},timeout=15000)
@@ -2067,7 +2142,7 @@ def check_undo_reconnect_sync(browser):
                     for page in (teacher,pupil):
                         geometry_synced(page,edited["items"])
                         page.wait_for_function("""({ident,id,key,value})=>{
-                            const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                            const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                             const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                             return item?.[key]===value;
                         }""",arg={"ident":ident,"id":obj["id"],"key":key,"value":value},timeout=15000)
@@ -2179,7 +2254,7 @@ def check_undo_reconnect_sync(browser):
                             return Math.abs(Math.hypot(m.a,m.b)-target)<0.02;
                         }""",arg={"body":body,"target":initial_scale*expected_scale/obj["instrumentScale"]},timeout=15000)
                         page.wait_for_function("""({ident,id,scale})=>{
-                            const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                            const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                             return !!raw&&JSON.parse(raw).items.some(i=>i.id===id&&Math.abs(i.instrumentScale-scale)<0.001);
                         }""",arg={"ident":ident,"id":obj["id"],"scale":expected_scale},timeout=15000)
                     # Rotate through the actual instrument-specific control, then reset.
@@ -2286,7 +2361,7 @@ def check_undo_reconnect_sync(browser):
                 missed=draw(teacher,"marker",.37)
                 stored(teacher,missed)
                 assert not pupil.evaluate("""({ident,id})=>{
-                    const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                     return !!raw&&JSON.parse(raw).items.some(i=>i.id===id);
                 }""",{"ident":ident,"id":missed}),"Suspended board unexpectedly received a durable revision"
                 assert len(pupil_sockets)==asleep_sockets,"Suspended board opened a new socket"
@@ -2333,7 +2408,7 @@ def check_undo_reconnect_sync(browser):
                     for _,peer,peer_scope in mobile_pages:
                         peer_scope.locator("section.board").evaluate("""(el,{ident,id})=>new Promise((resolve,reject)=>{
                             const deadline=Date.now()+15000;
-                            const check=()=>{const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                            const check=()=>{const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                                 if(raw&&JSON.parse(raw).items.some(i=>i.id===id)){resolve(true);return}
                                 if(Date.now()>deadline){reject(Error("Touch peer did not receive stroke"));return}
                                 setTimeout(check,100)};check()
@@ -2346,7 +2421,7 @@ def check_undo_reconnect_sync(browser):
                 for _,peer,scope in mobile_pages:
                     scope.locator("section.board").evaluate("""(el,{ident,ids})=>new Promise((resolve,reject)=>{
                         const deadline=Date.now()+15000;const check=()=>{
-                            const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                            const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                             if(raw&&ids.every(id=>JSON.parse(raw).items.some(i=>i.id===id))){resolve(true);return}
                             if(Date.now()>deadline){reject(Error("Cross device revision missing"));return}
                             setTimeout(check,100)};check()
@@ -2386,7 +2461,7 @@ def check_final_subject_gestures(browser,author):
                 client.put(url,json={"expected_version":row["version"],"document":{**row["document"],"items":[obj]}}).raise_for_status()
                 for page in (teacher,pupil):
                     page.wait_for_function("""({ident,id})=>{
-                        const raw=localStorage.getItem("lesson-board.document.v1.board."+ident);
+                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
                         return raw&&JSON.parse(raw).items.length===1&&JSON.parse(raw).items[0].id===id;
                     }""",arg={"ident":ident,"id":obj["id"]},timeout=30000)
                     page.locator('[data-interface-control="select"]:visible').first.click()
@@ -2471,11 +2546,11 @@ def check_final_subject_gestures(browser,author):
                 ta.press("ArrowRight")
                 first_move=wait(lambda items:lon(items)>20,"First contour move missing")
                 first_lon=lon(first_move["document"]["items"])
-                pupil.wait_for_function("""({ident,lon})=>JSON.parse(localStorage.getItem("lesson-board.document.v1.board."+ident)).items[0].schoolDiagram.contourMarks[0].lon===lon""",arg={"ident":ident,"lon":first_lon},timeout=30000)
+                pupil.wait_for_function("""({ident,lon})=>JSON.parse(localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id)).items[0].schoolDiagram.contourMarks[0].lon===lon""",arg={"ident":ident,"lon":first_lon},timeout=30000)
                 pa.press("ArrowRight")
                 second=wait(lambda items:lon(items)>first_lon,"Peer contour move missing")
                 second_lon=lon(second["document"]["items"])
-                teacher.wait_for_function("""({ident,lon})=>JSON.parse(localStorage.getItem("lesson-board.document.v1.board."+ident)).items[0].schoolDiagram.contourMarks[0].lon===lon""",arg={"ident":ident,"lon":second_lon},timeout=30000)
+                teacher.wait_for_function("""({ident,lon})=>JSON.parse(localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id)).items[0].schoolDiagram.contourMarks[0].lon===lon""",arg={"ident":ident,"lon":second_lon},timeout=30000)
                 teacher.locator(editor).get_by_role("button",name="Отменить",exact=True).click()
                 teacher.wait_for_timeout(1200)
                 assert lon(read()["document"]["items"])==second_lon,"Contour Undo overwrote peer's later move"
@@ -2488,7 +2563,7 @@ def check_final_subject_gestures(browser,author):
                     page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+35,y+8,steps=8);page.mouse.up()
                     wait(lambda items:len(items[0]["schoolDiagram"]["contourStrokes"])>count,"Contour ink not persisted")
                 for page in (teacher,pupil):
-                    page.wait_for_function("""ident=>JSON.parse(localStorage.getItem("lesson-board.document.v1.board."+ident)).items[0].schoolDiagram.contourStrokes.length===2""",arg=ident,timeout=30000)
+                    page.wait_for_function("""ident=>JSON.parse(localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id)).items[0].schoolDiagram.contourStrokes.length===2""",arg=ident,timeout=30000)
                     page.locator(editor).get_by_role("button",name="Закрыть общий редактор",exact=True).click()
                 print("Final contour: conflicting Undo preserves peer mark and two real ink gestures converge.")
             except Exception as error:
@@ -2509,7 +2584,7 @@ def check_final_subject_gestures(browser,author):
                 pupil.mouse.move(x,y);pupil.mouse.down();pupil.mouse.move(x+38,y,steps=10);pupil.mouse.up()
                 saved=wait(lambda items:abs(items[0]["scienceLabBench"]["vessels"][0]["x"]-48)>0.5,"Lab vessel drag not persisted")
                 px=saved["document"]["items"][0]["scienceLabBench"]["vessels"][0]["x"]
-                teacher.wait_for_function("""({ident,x})=>JSON.parse(localStorage.getItem("lesson-board.document.v1.board."+ident)).items[0].scienceLabBench.vessels[0].x===x""",arg={"ident":ident,"x":px},timeout=30000)
+                teacher.wait_for_function("""({ident,x})=>JSON.parse(localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id)).items[0].scienceLabBench.vessels[0].x===x""",arg={"ident":ident,"x":px},timeout=30000)
                 print("Final lab: pupil vessel motion persists and converges.")
             except Exception as error:
                 failures.append("lab: "+str(error))

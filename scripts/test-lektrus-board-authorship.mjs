@@ -172,3 +172,18 @@ console.log("Board owner privileges and shared un-lockable pen/marker eraser: OK
   assert.equal(policy.preserveRejectedStudentInserts("board","student-A",[protectedNew]),false);
  }finally{delete globalThis.localStorage;}
 }
+
+{
+ const draftAPI={};
+ new Function("exports","require",compile("src/boardDraftStorage.ts"))(draftAPI,id=>{
+   assert.equal(id,"./boardModel");
+   return {parseDocument:raw=>{const parsed=JSON.parse(raw);delete parsed.__lektrusDraft;return parsed;}};
+ });
+ const doc={version:1,title:"lesson",view:{x:0,y:0,zoom:1},items:[teacher,student]};
+ const base={...doc,items:[teacher]};
+ const raw=draftAPI.serializeBoardDraft(doc,base,12);
+ assert.deepEqual(draftAPI.readBoardDraft(raw),{document:doc,base,version:12});
+ assert.equal(draftAPI.readBoardDraft(JSON.stringify(doc)),null);
+ assert.notEqual(draftAPI.accountBoardStorageKey("board","teacher-A"),draftAPI.accountBoardStorageKey("board","student-A"));
+ assert.throws(()=>draftAPI.readBoardDraft(JSON.stringify({...doc,__lektrusDraft:{base,version:"invalid"}})));
+}

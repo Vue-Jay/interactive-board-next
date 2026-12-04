@@ -3,18 +3,25 @@ import { getAsset, putAsset } from "./assetStore";
 import { createBoard, getUserBoards, boardStorageKey, type BoardSummary } from "./boardStore";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { parseDocument, type DocumentData } from "./boardModel";
+import {accountBoardStorageKey} from "./boardDraftStorage";
+import {isSelfhostBackendEnabled,selfhostReadDocument,selfhostSaveDocument} from "./selfhostApi";
 import { validatePortableBundle, type PortableAsset } from "./backupStore";
 
 export type WorkspaceBoard={title:string;document:DocumentData;assets:PortableAsset[]};
 export type WorkspaceBackup={format:"onlinerepetitor-workspace";version:1;app:"OnlineRepetitor";exportedAt:string;boards:WorkspaceBoard[]};
 const blobToDataUrl=(blob:Blob)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(r.error);r.readAsDataURL(blob)});
 
-async function loadDocument(board:BoardSummary):Promise<DocumentData>{
+async function loadDocument(board:BoardSummary,actorId:string):Promise<DocumentData>{
+ if(isSelfhostBackendEnabled()){
+  const row=await selfhostReadDocument(board.id);
+  if(row.document)return parseDocument(JSON.stringify(row.document));
+ }
  if(isRemoteBackendEnabled()){
   const row=await getRemoteBoardDocument(board.id);
   if(row?.document)return parseDocument(JSON.stringify(row.document));
  }
- const raw=localStorage.getItem(boardStorageKey(board.id));
+ const key=boardStorageKey(board.id);
+ const raw=localStorage.getItem(isSelfhostBackendEnabled()?accountBoardStorageKey(key,actorId):key);
  if(raw)return parseDocument(raw);
  return {version:1,title:board.title,view:{x:0,y:0,zoom:1},items:[]};
 }
@@ -23,7 +30,7 @@ export async function exportWorkspace(user:AuthUser,onProgress?:(s:string)=>void
  const result:WorkspaceBoard[]=[];
  for(let bi=0;bi<owned.length;bi++){
   const board=owned[bi];onProgress?.(`Доска ${bi+1}/${owned.length}: ${board.title}`);
-  const document=await loadDocument(board);const assets:PortableAsset[]=[];const seen=new Set<string>();
+  const document=await loadDocument(board,user.id);const assets:PortableAsset[]=[];const seen=new Set<string>();
   for(const item of document.items){
    if((item.kind!=="image"&&item.kind!=="pdf")||!item.assetId||seen.has(item.assetId))continue;
    seen.add(item.assetId);const blob=await getAsset(item.assetId,board.id);
@@ -57,7 +64,8 @@ export async function importWorkspace(user:AuthUser,workspace:WorkspaceBackup,on
     await putAsset(id,item?.kind==="pdf"?blob.slice(0,blob.size,"application/pdf"):blob,board.id);idMap.set(asset.id,id);
    }
    const data:DocumentData={...source.document,title:source.title,items:source.document.items.map(i=>i.assetId&&idMap.has(i.assetId)?{...i,assetId:idMap.get(i.assetId)!}:i)};
-   if(isRemoteBackendEnabled()){const current=await getRemoteBoardDocument(board.id);const saved=await saveRemoteBoardDocument(board.id,data,current?.version??null);if(!saved.ok)throw new Error("сервер не сохранил документ")}
+   if(isSelfhostBackendEnabled()){const current=await selfhostReadDocument(board.id);await selfhostSaveDocument(board.id,current.version,data as unknown as Record<string,unknown>)}
+   else if(isRemoteBackendEnabled()){const current=await getRemoteBoardDocument(board.id);const saved=await saveRemoteBoardDocument(board.id,data,current?.version??null);if(!saved.ok)throw new Error("сервер не сохранил документ")}
    else localStorage.setItem(boardStorageKey(board.id),JSON.stringify(data));
    created.push(board);
   }catch(e){failed.push(`${source.title}: ${e instanceof Error?e.message:"ошибка"}`)}

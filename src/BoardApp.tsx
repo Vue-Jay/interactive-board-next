@@ -104,6 +104,7 @@ import ShareDialog from "./ShareDialog";
 import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
+import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft} from "./boardDraftStorage";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
 import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
@@ -2417,7 +2418,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     keyDown:(event:KeyboardEvent)=>void; keyUp:(event:KeyboardEvent)=>void; blur:()=>void;
     pointerUp:()=>void; pointerCancel:()=>void; closeContextMenu:(event:PointerEvent)=>void; pasteFromSystem:(event:ClipboardEvent)=>void;
   } | null>(null);
-  const storageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):boardStorageKey(boardSummary.id);
+  const storageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
   const viewStorageKey = `${storageKey}.view`;
   const [initial] = useState(() => layoutEditing?
     {data:{version:1 as const,title:"Новая доска",view:{x:0,y:0,zoom:1},items:[] as Item[]},error:""}:
@@ -2425,6 +2426,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const [initialAcknowledged]=useState<DocumentData|null>(()=>{
     if(initialRemoteVersion===null)return null;
     try{
+      if(selfhostMode&&!demoMode){
+        const draft=readBoardDraft(localStorage.getItem(storageKey));
+        return draft?draft.base:initial.data;
+      }
       if(localStorage.getItem(storageKey+".pending-sync")==="1"){
         const base=localStorage.getItem(storageKey+".pending-base");
         return base?parseDocument(base):null;
@@ -3499,13 +3504,23 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(inkGesture&&!adminHidden)committedInkHint.current?.(result.version);
       // A newer local edit may already be queued. Never clear its pending flag
       // merely because the previous remote revision finished.
-      if(snapshot.current&&documentFingerprint(snapshot.current)===fingerprint){
-        try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
+      const latestLocal=snapshot.current;
+      const latestIsCommitted=!!latestLocal&&documentFingerprint(latestLocal)===fingerprint;
+      if(selfhostMode&&latestLocal&&(latestIsCommitted||gesture.current?.mode!=="draw"&&!eraserSession.current)){
+        // Update the local document and base together, including on the
+        // quiet edge of a pipeline. Never advance a standalone pending-base
+        // beyond the cached document. A quota failure retains the old record.
+        try{
+          const serialized=latestIsCommitted?JSON.stringify(latestLocal):
+            serializeBoardDraft(latestLocal,data,result.version);
+          localStorage.setItem(storageKey,serialized);
+          lastLocalSerialized.current=serialized;localBackupValid.current=true;
+        }catch{localBackupValid.current=false;}
+      }
+      if(latestIsCommitted){
+        if(!selfhostMode)try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
         pendingEditorBases.current.clear();
-      }else if(gesture.current?.mode!=="draw"&&!eraserSession.current){
-        // Active ink checkpoints are already durable on the server. The
-        // once-per-second backup records its matching base; do not
-        // synchronously serialize the whole board on every network ACK.
+      }else if(!selfhostMode&&gesture.current?.mode!=="draw"&&!eraserSession.current){
         try{
           localStorage.setItem(storageKey+".pending-base",JSON.stringify(data));
         }catch{try{localStorage.removeItem(storageKey+".pending-base")}catch{}}
@@ -3569,8 +3584,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       setSaveStatus(error instanceof SelfhostHttpError&&[403,413,422].includes(error.status)
         ? "Не отправлено на сервер · "+message.slice(0,140)
         : remoteSaveFailures.current < 3
-          ? "Сохранено локально · повторная синхронизация…"
-          : "Сохранено локально · восстанавливаем связь с сервером…");
+          ? localBackupValid.current?"Сохранено локально · повторная синхронизация…":"Не сохранено · повторная синхронизация…"
+          : localBackupValid.current?"Сохранено локально · восстанавливаем связь с сервером…":"Не сохранено · восстанавливаем связь с сервером…");
       if (remoteRetryTimer.current) clearTimeout(remoteRetryTimer.current);
       if(boardIdleSleeping.current)return;
       remoteRetryTimer.current = setTimeout(() => {
@@ -3612,13 +3627,16 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const data = snapshot.current;
       // Serialize once per flush. Large boards used to be stringified repeatedly for
       // local save, fingerprint checks and metadata touches, which caused visible stalls.
-      const serialized = JSON.stringify(data);
+      const fingerprint = documentFingerprint(data);
+      const pendingSelfhost=selfhostMode&&documentSyncEnabled&&
+        (remoteSaveInFlight.current||fingerprint!==acknowledgedDocument.current&&fingerprint!==acknowledgedSharedContent.current);
+      const serialized = pendingSelfhost?serializeBoardDraft(data,acknowledgedBoardData.current,remoteVersion.current):JSON.stringify(data);
       if (serialized !== lastLocalSerialized.current) {
         try {
           localStorage.setItem(storageKey,serialized);
           lastLocalSerialized.current=serialized;
           localBackupValid.current=true;
-          if(documentSyncEnabled){
+          if(documentSyncEnabled&&!selfhostMode){
             try{
               localStorage.setItem(storageKey+".pending-sync","1");
               if(acknowledgedBoardData.current)
@@ -3634,13 +3652,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }
       }
       if (!boardMounted.current) return;
-      const fingerprint = documentFingerprint(data);
       if (documentSyncEnabled && (pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current)) return;
       if(documentSyncEnabled && !remoteSaveInFlight.current && (
         fingerprint === acknowledgedDocument.current ||
         fingerprint === acknowledgedSharedContent.current
       )){
-        try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
+        if(!selfhostMode)try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
         setSaveStatus("Сохранено на сервере");
         return;
       }
@@ -3675,7 +3692,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     }
   }, [authUser.id, boardSummary.id, onBoardChanged, storageKey, canEdit, layoutEditing, pushRemoteSnapshot, documentSyncEnabled, selfhostMode, demoMode]);
 
-  // A gesture is saved only when completed; in-progress text is saved too.
+  // Ink and erasing have their own durable checkpoints during the gesture.
+  // This effect handles completed object edits and in-progress text.
   useEffect(() => {
     if (saveBlocked || gesture.current || eraserSession.current) return;
     const data: DocumentData = packDocumentInk({
@@ -8703,7 +8721,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         // If a still-running obsolete CAS is superseded, ensure its finally
         // sends the merged snapshot even if the scheduled flush has not run.
         queuedRemoteSnapshot.current=maySupersede?merged:null;
-        setSaveStatus(documentFingerprint(merged)===remoteFingerprint?"Синхронизировано":"Сохранено локально · синхронизация…");
+        setSaveStatus(documentFingerprint(merged)===remoteFingerprint?"Синхронизировано":"Синхронизация локальных изменений…");
         // The newest merged document is the ONLY valid save candidate.
         window.setTimeout(()=>{if(boardMounted.current)flushSave()},0);
         return;
