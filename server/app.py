@@ -1189,6 +1189,17 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                               version,item_bytes,TRUE AS normalized FROM board_documents WHERE board_id=$1""", board_id)
                 if previous["metadata"] is None or decode_document(previous["metadata"]).get("ink", []) != []:
                     error(409, f"Версия доски изменилась: {current_version}.")
+                # Existing affected objects must really be top-level ink.
+                # A forged erase gesture must not opt ordinary shapes into
+                # this narrower concurrent-write protocol.
+                touched = independent_ink_keys(replacement, ink_gesture)
+                existing = touched.intersection(previous["item_order"])
+                if existing:
+                    rows = await conn.fetch(
+                        "SELECT item_id,item->>'kind' AS kind FROM board_document_items WHERE board_id=$1 AND item_id=ANY($2::text[])",
+                        board_id, list(existing))
+                    if {row["item_id"] for row in rows} != existing or any(row["kind"] not in ("pen","marker") for row in rows):
+                        error(409, f"Версия доски изменилась: {current_version}.")
                 delta = replacement
                 rebased = True
             await ensure_baseline(conn, board_id, current_version)

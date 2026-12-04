@@ -3200,6 +3200,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const lastBoardTouchTitle = useRef(title);
   const remoteVersion = useRef<number | null>(initialRemoteVersion);
   const remoteSaveInFlight = useRef(false);
+  const remoteSaveInkMayRebase=useRef(false);
   // Only an authenticated exact foreign successor may invalidate an in-flight
   // CAS before its ACK. Keep the writer serialized until it actually settles.
   const remoteSaveSuperseded = useRef(false);
@@ -3410,6 +3411,19 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     remoteSaveInFlight.current = true;
     remoteSaveSuperseded.current = false;
     const inkGesture=lastInkGesture.current;
+    remoteSaveInkMayRebase.current=selfhostMode&&!!inkGesture;
+    let rebasedVersion=-1;
+    const acceptRebased=(accepted:DocumentData,version:number)=>{
+      if(!boardMounted.current||version<=rebasedVersion)return;
+      rebasedVersion=version;
+      // This is a confirmed LOCAL operation, not a complete server snapshot.
+      // Its accepted contents must be the baseline when reconciling, so a
+      // peer deletion after the commit cannot be mistaken for our new insert.
+      const hash=documentFingerprint(accepted);
+      acknowledgedBoardData.current=accepted;
+      acknowledgedDocument.current=hash;
+      acknowledgedSharedContent.current=hash;
+    };
     const startedAt=Date.now();
     const inkCursor=lastInkCursor.current?.gesture===inkGesture?lastInkCursor.current?.cursor:undefined;
     let retryAfterFailure=false,streamedInk=false;
@@ -3455,7 +3469,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const stream=inkGesture?selfhostStartInkPipeline(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture,inkCursor,
             version=>acknowledge(initial,version),
-            isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined):null;
+            isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,
+            (accepted,version)=>acceptRebased(accepted as unknown as DocumentData,version)):null;
           streamedInk=!!stream;
           if(stream&&inkGesture){
             inkPipeline.current={gesture:inkGesture,offer:next=>{
@@ -3475,12 +3490,18 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }catch(error){
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
             if(error.code==="ink_rebased"){
-              const latest=await selfhostReadDocument(boardSummary.id);
+              // Non-pipelined socket writes have one accepted candidate.
+              if(rebasedVersion<0&&error.committedVersion!==undefined)acceptRebased(data,error.committedVersion);
+              const held=deferredRemote.current;
+              if(held?.document&&held.version>=rebasedVersion)return;
+              const reconciled=await selfhostReadDocument(boardSummary.id);
               if(!boardMounted.current)return;
-              if(latest.document&&latest.version>(remoteVersion.current??expectedVersion)&&
-                 (!deferredRemote.current||deferredRemote.current.version<latest.version)){
-                deferredRemote.current={board_id:latest.board_id,version:latest.version,document:latest.document,
-                  updated_at:latest.updated_at??"",updated_by:latest.updated_by};
+              if(!reconciled.document||reconciled.version<rebasedVersion)
+                throw new Error("Сервер ещё не вернул подтверждённую ревизию.");
+              if(reconciled.version>(remoteVersion.current??expectedVersion)&&
+                 (!deferredRemote.current||deferredRemote.current.version<reconciled.version)){
+                deferredRemote.current={board_id:reconciled.board_id,version:reconciled.version,document:reconciled.document,
+                  updated_at:reconciled.updated_at??"",updated_by:reconciled.updated_by};
               }
               return;
             }
@@ -3629,6 +3650,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     } finally {
       inkPipeline.current=null;
       remoteSaveInFlight.current = false;
+      remoteSaveInkMayRebase.current=false;
       remoteSaveSuperseded.current = false;
       const deferred = deferredRemote.current;
       deferredRemote.current = null;
@@ -8636,7 +8658,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     };
     // Stale/own echoes cannot occupy the deferred slot during a gesture.
     const saving=remoteSaveInFlight.current;
-    const maySupersede=selfhostMode&&saving&&!!acknowledgedBoardData.current&&
+    // A foreign exact successor no longer proves a pending ink CAS failed:
+    // negotiated independent strokes can still commit after that revision.
+    // Wait for the bounded writer's ACK before changing its merge baseline.
+    const maySupersede=selfhostMode&&saving&&!remoteSaveInkMayRebase.current&&!!acknowledgedBoardData.current&&
       isForeignSuccessor(remoteVersion.current,row.version,row.updated_by,authUser.id);
     const preliminary = remoteUpdateDecision(remoteVersion.current, row.version, saving&&!maySupersede, false);
     journalSettleRevision();

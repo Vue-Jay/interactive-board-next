@@ -624,8 +624,8 @@ async def test_disjoint_ink_commits_keep_permissions_order_and_erasure(client):
     _, pupil = await sign_in(client,"student@example.test")
     board_id = (await client.post("/api/v1/boards",headers=owner,json={"title":"Concurrent permanent ink"})).json()["id"]
     url = f"/api/v1/boards/{board_id}/document"
-    async with app.state.pool.acquire() as conn:
-        await conn.execute("INSERT INTO board_members(board_id,user_id,role) VALUES($1,$2,'editor')",UUID(board_id),STUDENT)
+    assert (await client.post(f"/api/v1/boards/{board_id}/invitations",headers=owner,
+        json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
     document={"version":1,"title":"Concurrent permanent ink","items":[]}
     assert (await client.put(url,headers=owner,json={"expected_version":0,"document":document})).status_code==200
     assert (await client.patch(url+"?version_only=true",headers=owner,json={"expected_version":1,"delta":{"set":{"preview":"current"}}})).json()=={"version":2}
