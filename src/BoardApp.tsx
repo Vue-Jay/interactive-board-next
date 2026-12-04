@@ -104,7 +104,7 @@ import ShareDialog from "./ShareDialog";
 import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
-import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft} from "./boardDraftStorage";
+import {accountBoardStorageKey,readBoardDraft,queueAccountBoardCopy,flushAccountBoardCopy} from "./boardDraftStorage";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
 import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
@@ -2169,7 +2169,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   onLogout: () => void;
   onBoardChanged: (board: BoardSummary) => void;
   initialRemoteVersion?: number | null;
-  initialPrepared?: {document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number};
+  initialPrepared?: {document:DocumentData;acknowledged:DocumentData|null;startedAt:number;documentReadyAt:number};
   demoMode?: boolean;
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
@@ -3185,7 +3185,15 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const labSimulationOnly = useRef(false);
   const labCheckpointStartedAt = useRef<number|null>(null);
   const lastLocalSerialized = useRef<string | null>(null);
-  const localBackupValid = useRef(true);
+  const localBackupValid = useRef(!selfhostMode);
+  const backupGeneration=useRef(0);
+  const scheduleAccountBackup=(data:DocumentData,base:DocumentData|null,version:number|null,pending:boolean)=>{
+    const generation=++backupGeneration.current;
+    localBackupValid.current=false;
+    void queueAccountBoardCopy(storageKey,data,base,version,pending).then(ok=>{
+      if(backupGeneration.current===generation)localBackupValid.current=ok;
+    });
+  };
   // Assets already referenced by a remotely loaded document must never be
   // re-downloaded just because the teacher drew another pencil stroke.
   const [initialTrustedAssetIds]=useState(()=>new Set((selfhostMode?initialAcknowledged?.items??[]:initial.data.items)
@@ -3201,6 +3209,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const remoteVersion = useRef<number | null>(initialRemoteVersion);
   const remoteSaveInFlight = useRef(false);
   const remoteSaveInkMayRebase=useRef(false);
+  const remoteSavePeerAdvanced=useRef(false);
+  const remoteSaveRebasedAck=useRef(false);
   // Only an authenticated exact foreign successor may invalidate an in-flight
   // CAS before its ACK. Keep the writer serialized until it actually settles.
   const remoteSaveSuperseded = useRef(false);
@@ -3388,7 +3398,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     if (remoteSaveInFlight.current) {
       queuedRemoteSnapshot.current = data;
       const stream=inkPipeline.current;
-      if(stream&&stream.gesture===lastInkGesture.current&&stream.offer(data))
+      if(stream&&!remoteSavePeerAdvanced.current&&!remoteSaveRebasedAck.current&&stream.gesture===lastInkGesture.current&&stream.offer(data))
         queuedRemoteSnapshot.current=null;
       return;
     }
@@ -3411,16 +3421,25 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     remoteSaveInFlight.current = true;
     remoteSaveSuperseded.current = false;
     const inkGesture=lastInkGesture.current;
-    remoteSaveInkMayRebase.current=selfhostMode&&!!inkGesture;
+    remoteSaveInkMayRebase.current=false;
+    remoteSavePeerAdvanced.current=false;
+    remoteSaveRebasedAck.current=false;
+    let writerLocalBase=acknowledgedBoardData.current;
     let rebasedVersion=-1;
     const acceptRebased=(accepted:DocumentData,version:number)=>{
       if(!boardMounted.current||version<=rebasedVersion)return;
       rebasedVersion=version;
-      // This is a confirmed LOCAL operation, not a complete server snapshot.
-      // Its accepted contents must be the baseline when reconciling, so a
-      // peer deletion after the commit cannot be mistaken for our new insert.
-      const hash=documentFingerprint(accepted);
-      acknowledgedBoardData.current=accepted;
+      remoteSaveRebasedAck.current=true;
+      // Consecutive authenticated peer revisions may already have painted
+      // while this write was in flight. Add ONLY the accepted local changes
+      // to that baseline; replacing it would turn peer strokes into local
+      // inserts and could resurrect a later erasure.
+      const baseline=remoteSavePeerAdvanced.current&&acknowledgedBoardData.current
+        ?mergeBoardDocumentEdits(writerLocalBase,accepted,acknowledgedBoardData.current)
+        :accepted;
+      writerLocalBase=accepted;
+      const hash=documentFingerprint(baseline);
+      acknowledgedBoardData.current=baseline;
       acknowledgedDocument.current=hash;
       acknowledgedSharedContent.current=hash;
     };
@@ -3450,6 +3469,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       let result:{conflict:boolean;version:number;document?:unknown;updated_at?:string};
       if(selfhostMode){
         try{
+          // No asynchronous preparation remains. A peer revision before
+          // this point supersedes the unsent candidate in the usual way.
+          remoteSaveInkMayRebase.current=!!inkGesture;
+          writerLocalBase=acknowledgedBoardData.current;
           // Keep the normal serial save/recovery path for older servers and
           // ordinary edits. Ink-only changes can fill a small versioned window.
           const acknowledge=(accepted:DocumentData,version:number)=>{
@@ -3459,6 +3482,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             acknowledgedDocument.current=fingerprint;
             acknowledgedSharedContent.current=fingerprint;
             acknowledgedBoardData.current=accepted;
+            writerLocalBase=accepted;
             confirmAttachmentDecisions(accepted);
             if(!adminHidden)committedInkHint.current?.(version);
             lastAttempt.current={version,fingerprint};
@@ -3474,7 +3498,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           streamedInk=!!stream;
           if(stream&&inkGesture){
             inkPipeline.current={gesture:inkGesture,offer:next=>{
-              if(!boardMounted.current||remoteSaveSuperseded.current||lastInkGesture.current!==inkGesture||pendingRemote.current||
+              if(!boardMounted.current||remoteSaveSuperseded.current||remoteSavePeerAdvanced.current||remoteSaveRebasedAck.current||lastInkGesture.current!==inkGesture||pendingRemote.current||
                 (deferredRemote.current&&deferredRemote.current.version>(remoteVersion.current??-1)&&
                   deferredRemote.current.updated_by!==authUser.id))return false;
               const cursor=next===snapshot.current&&lastInkCursor.current?.gesture===inkGesture?lastInkCursor.current.cursor:undefined;
@@ -3516,6 +3540,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             // revision that rejected our write. Rebase it immediately in
             // finally; do not extend save_in_flight by another HTTP round trip.
             const held=deferredRemote.current;
+            if(remoteSavePeerAdvanced.current&&(remoteVersion.current??-1)>expectedVersion&&!held){
+              // A known exact peer revision has already been painted. The
+              // rejected strict write is unsaved; retry the merged snapshot.
+              queuedRemoteSnapshot.current=snapshot.current??data;
+              return;
+            }
             if(held?.document&&held.version>(remoteVersion.current??expectedVersion)){
               selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
                 version:held.version,elapsed_ms:Date.now()-startedAt});
@@ -3564,12 +3594,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         // Update the local document and base together, including on the
         // quiet edge of a pipeline. Never advance a standalone pending-base
         // beyond the cached document. A quota failure retains the old record.
-        try{
-          const serialized=latestIsCommitted?JSON.stringify(latestLocal):
-            serializeBoardDraft(latestLocal,data,result.version);
-          localStorage.setItem(storageKey,serialized);
-          lastLocalSerialized.current=serialized;localBackupValid.current=true;
-        }catch{localBackupValid.current=false;}
+        scheduleAccountBackup(latestLocal,data,result.version,!latestIsCommitted);
       }
       if(latestIsCommitted){
         if(!selfhostMode)try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
@@ -3651,6 +3676,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       inkPipeline.current=null;
       remoteSaveInFlight.current = false;
       remoteSaveInkMayRebase.current=false;
+      remoteSavePeerAdvanced.current=false;
+      remoteSaveRebasedAck.current=false;
       remoteSaveSuperseded.current = false;
       const deferred = deferredRemote.current;
       deferredRemote.current = null;
@@ -3685,7 +3712,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const fingerprint = documentFingerprint(data);
       const pendingSelfhost=selfhostMode&&documentSyncEnabled&&
         (remoteSaveInFlight.current||fingerprint!==acknowledgedDocument.current&&fingerprint!==acknowledgedSharedContent.current);
-      const serialized = pendingSelfhost?serializeBoardDraft(data,acknowledgedBoardData.current,remoteVersion.current):JSON.stringify(data);
+      if(selfhostMode){
+        // Keep only the newest paired snapshot; IndexedDB commits outside
+        // the drawing hot path and does not share localStorage's 5 MB quota.
+        if(!remoteSaveRebasedAck.current)
+          scheduleAccountBackup(data,acknowledgedBoardData.current,remoteVersion.current,pendingSelfhost);
+      }else{
+      const serialized = JSON.stringify(data);
       if (serialized !== lastLocalSerialized.current) {
         try {
           localStorage.setItem(storageKey,serialized);
@@ -3705,6 +3738,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           localBackupValid.current=false;
           saveFailure.current={step:"локальная копия",message:error instanceof Error?error.message:String(error)};
         }
+      }
       }
       if (!boardMounted.current) return;
       if (documentSyncEnabled && (pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current)) return;
@@ -3794,11 +3828,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const hidden = () => {
       if (document.visibilityState === "hidden") flushSave();
     };
-    window.addEventListener("pagehide", flushSave);
+    const saveOnHide=()=>{flushSave();if(selfhostMode)void flushAccountBoardCopy(storageKey)};
+    window.addEventListener("pagehide", saveOnHide);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       flushSave();
-      window.removeEventListener("pagehide", flushSave);
+      window.removeEventListener("pagehide", saveOnHide);
       document.removeEventListener("visibilitychange", hidden);
     };
   }, [flushSave]);
@@ -3934,6 +3969,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const latest=currentDocument();
       snapshot.current=latest;
       flushSave();
+      if(selfhostMode)void flushAccountBoardCopy(storageKey);
       const expected=sharedBoardFingerprint(latest);
       if(canEdit&&documentSyncEnabled&&expected!==acknowledgedSharedContent.current){
         const until=Date.now()+8000;
@@ -3950,6 +3986,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           }
         }
         if(acknowledgedSharedContent.current!==expected){
+          if(selfhostMode)await flushAccountBoardCopy(storageKey);
           const reason=saveFailure.current;
           const detail=reason
             ? "Последняя ошибка ("+reason.step+"): "+reason.message
@@ -8578,6 +8615,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(!latest||!boardMounted.current||remoteSaveInFlight.current||pendingRemote.current||
         gesture.current||eraserSession.current||!snapshot.current||
         documentFingerprint(snapshot.current)!==documentFingerprint(latest))return;
+      if(selfhostMode){scheduleAccountBackup(latest,null,remoteVersion.current,false);return;}
       try{
         const serialized=JSON.stringify(latest);
         if(serialized!==lastLocalSerialized.current){
@@ -8658,12 +8696,15 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     };
     // Stale/own echoes cannot occupy the deferred slot during a gesture.
     const saving=remoteSaveInFlight.current;
-    // A foreign exact successor no longer proves a pending ink CAS failed:
-    // negotiated independent strokes can still commit after that revision.
-    // Wait for the bounded writer's ACK before changing its merge baseline.
-    const maySupersede=selfhostMode&&saving&&!remoteSaveInkMayRebase.current&&!!acknowledgedBoardData.current&&
+    // A consecutive authenticated foreign revision cannot contain an
+    // unobserved own commit. Paint it now even during our own pen write.
+    // A remapped ACK still has to reconcile its accepted local delta.
+    // Gaps/own echoes remain deferred until the pending writer settles.
+    const exactPeer=selfhostMode&&saving&&!!acknowledgedBoardData.current&&
       isForeignSuccessor(remoteVersion.current,row.version,row.updated_by,authUser.id);
-    const preliminary = remoteUpdateDecision(remoteVersion.current, row.version, saving&&!maySupersede, false);
+    const maySupersede=exactPeer&&!remoteSaveInkMayRebase.current;
+    const mayApplyForeignInk=exactPeer&&remoteSaveInkMayRebase.current&&!remoteSaveRebasedAck.current;
+    const preliminary = remoteUpdateDecision(remoteVersion.current, row.version, saving&&!maySupersede&&!mayApplyForeignInk, false);
     journalSettleRevision();
     if (preliminary === "ignore"){publishCommittedCursors();return;}
     // Real ink may reconcile while drawing or erasing; other gesture geometry
@@ -8778,7 +8819,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           subject:typeof merged.subject==="string"?normalizeLektrusSubject(merged.subject):""}));
         // If a still-running obsolete CAS is superseded, ensure its finally
         // sends the merged snapshot even if the scheduled flush has not run.
-        queuedRemoteSnapshot.current=maySupersede?merged:null;
+        queuedRemoteSnapshot.current=maySupersede||mayApplyForeignInk?merged:null;
         setSaveStatus(documentFingerprint(merged)===remoteFingerprint?"Синхронизировано":"Синхронизация локальных изменений…");
         // The newest merged document is the ONLY valid save candidate.
         window.setTimeout(()=>{if(boardMounted.current)flushSave()},0);
@@ -8791,6 +8832,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       return false;
     }
     finally{
+      if(mayApplyForeignInk&&(remoteVersion.current??-1)>=row.version){
+        remoteSavePeerAdvanced.current=true;
+        // Already painted real committed peer geometry; never let a stale
+        // deferred row block the next local writer after the current ACK.
+        if(deferredRemote.current&&deferredRemote.current.version<=row.version)deferredRemote.current=null;
+      }
       if(maySupersede&&(remoteVersion.current??-1)>=row.version){
         remoteSaveSuperseded.current=true;
         // Never allow a later ACK from the losing CAS to replace the rebase.

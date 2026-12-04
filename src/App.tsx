@@ -15,7 +15,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { completeEmailConfirmation, getCachedCurrentUser, getCurrentUser, logoutUser, type AuthUser } from "./authStore";
 import { boardStorageKey, getBoardForUser, type BoardSummary } from "./boardStore";
-import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft} from "./boardDraftStorage";
+import {accountBoardStorageKey,readBoardDraft,readAccountBoardCopy,queueAccountBoardCopy,preserveAccountBoardRaw} from "./boardDraftStorage";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError } from "./selfhostApi";
 import { documentFingerprint } from "./boardSync";
@@ -66,7 +66,7 @@ const FeedbackScreen = lazy(() => import("./FeedbackScreen"));
 
 const loadBoardApp = () => import("./BoardApp");
 const BoardApp = lazy(loadBoardApp);
-type PreparedBoard = {boardId:string;actorId:string;version:number;document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number};
+type PreparedBoard = {boardId:string;actorId:string;version:number|null;document:DocumentData;acknowledged:DocumentData|null;startedAt:number;documentReadyAt:number};
 
 type BoardLoadFailure = {message:string;reauth:boolean};
 function isTransientBoardRead(error:unknown):boolean{
@@ -503,11 +503,15 @@ export default function App() {
             const pending = JSON.parse(pendingRaw) as {boardId?:string;document?:DocumentData};
             if (pending.boardId === board.id && pending.document) {
               const document = parseDocument(JSON.stringify({...pending.document,title:board.title}));
-              localStorage.setItem(key,JSON.stringify(document));
+              if(!scoped)localStorage.setItem(key,JSON.stringify(document));
               const saved = await saveBoardDocument(document,remote?.version ?? 0);
               if (!isCurrent()) return;
               if (!saved.conflict) {
                 setRemoteVersion(saved.version);
+                if(scoped){
+                  prepared={boardId:board.id,actorId:actorId!,version:saved.version,document,acknowledged:document,startedAt,documentReadyAt:performance.now()};
+                  void queueAccountBoardCopy(key,document,null,saved.version,false);
+                }
                 sessionStorage.removeItem("onlinerepetitor.template.apply");
                 appliedTemplate = true;
               }
@@ -532,7 +536,8 @@ export default function App() {
           // keep it intact for recovery, never silently replay it as this user.
           if(scoped){
             const server=parsed,serverFingerprint=documentFingerprint(server);
-            const savedRaw=localStorage.getItem(key);
+            const savedRaw=await readAccountBoardCopy(key);
+            if(!isCurrent())return;
             const pending=readBoardDraft(savedRaw);
             if(pending&&documentFingerprint(pending.document)!==serverFingerprint){
               if(board.role!=="viewer"&&pending.base&&pending.version!==null&&pending.version<=remote.version){
@@ -549,13 +554,16 @@ export default function App() {
               }else{
                 // No trustworthy base, a rolled-back server, or read-only
                 // access: preserve the entire draft, do not upload guesses.
-                localStorage.setItem(key+".recovery-backup",savedRaw!);
+                if(!await preserveAccountBoardRaw(key+".recovery-backup",savedRaw!))
+                  throw new Error("Не удалось сохранить отдельную резервную копию черновика.");
               }
             }
             const dirty=documentFingerprint(parsed)!==serverFingerprint;
-            localStorage.setItem(key,dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed));
+            // The server document is already available in memory. An
+            // optional browser backup must never block mounting the editor.
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
               startedAt,documentReadyAt:performance.now()};
+            void queueAccountBoardCopy(key,parsed,server,remote.version,dirty);
           }else{
             try{
               const pending=localStorage.getItem(key+".pending-sync")==="1";
@@ -615,20 +623,28 @@ export default function App() {
         } else {
           // A brand new owner's board can have a local import from an
           // earlier build. An unscoped *pending* draft is never replayed.
-          const raw = localStorage.getItem(key)??(scoped&&board.role==="owner"&&localStorage.getItem(legacyKey+".pending-sync")!=="1"?localStorage.getItem(legacyKey):null);
+          const raw = (scoped?await readAccountBoardCopy(key):localStorage.getItem(key))??(scoped&&board.role==="owner"&&localStorage.getItem(legacyKey+".pending-sync")!=="1"?localStorage.getItem(legacyKey):null);
+          if(!isCurrent())return;
           if (!editingLayout && raw && board.role !== "viewer") {
             let localDocument = parseDocument(raw);
             if(selfhost&&!mayEditMetadata){
               localDocument={...localDocument,title:board.title,subject:board.initialSubject??""};
-              localStorage.setItem(key,JSON.stringify(localDocument));
+              if(!scoped)localStorage.setItem(key,JSON.stringify(localDocument));
             }
-            if(scoped)localStorage.setItem(key,JSON.stringify(localDocument));
+            if(scoped){
+              prepared={boardId:board.id,actorId:actorId!,version:null,document:localDocument,acknowledged:null,startedAt,documentReadyAt:performance.now()};
+              void queueAccountBoardCopy(key,localDocument,null,null,true);
+            }
             try {
               await ensureBoardAssets(board.id, localDocument);
               const saved = await saveBoardDocument(localDocument, 0);
               if (!isCurrent()) return;
               // Keep local data; the mounted subscription will offer conflict resolution.
               setRemoteVersion(saved.conflict ? null : saved.version);
+              if(scoped&&!saved.conflict&&saved.version!==null){
+                prepared={boardId:board.id,actorId:actorId!,version:saved.version,document:localDocument,acknowledged:localDocument,startedAt,documentReadyAt:performance.now()};
+                void queueAccountBoardCopy(key,localDocument,null,saved.version,false);
+              }
             } catch {
               // A missing v19 attachment or unavailable Storage must not prevent
               // opening the local document. Autosave will retry synchronization.

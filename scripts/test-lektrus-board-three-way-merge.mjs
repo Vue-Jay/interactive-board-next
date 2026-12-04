@@ -144,12 +144,13 @@ assert.ok(code.includes("if (queued && !needsRebase)"),"Stale snapshot not sent 
 assert.ok(code.includes("deferred.version>(remoteVersion.current??-1)"));
 assert.ok(code.includes("saving&&!maySupersede"),"Exact foreign successor bypasses the save wait");
 assert.ok(code.includes("remoteSaveSuperseded.current||version<(remoteVersion.current??-1)"),"Late pipeline ACK cannot overwrite the accepted foreign revision");
-assert.ok(code.includes("queuedRemoteSnapshot.current=maySupersede?merged:null"),"Local merged edits are retained until obsolete writer settles");
+assert.ok(code.includes("queuedRemoteSnapshot.current=maySupersede||mayApplyForeignInk?merged:null"),"Local merged edits are retained until writer settles");
 assert.ok(code.indexOf("if(held?.document&&held.version>(remoteVersion.current??expectedVersion))")<
  code.indexOf("const latest=await selfhostReadDocument(boardSummary.id);"),"Already received conflict revision is reused before HTTP recovery");
 assert.ok(code.includes("held?.document&&held.version>=rebasedVersion"),"Rebased ACK also reuses a complete already-received revision");
-assert.ok(code.includes("!remoteSaveInkMayRebase.current&&!!acknowledgedBoardData.current"),"Foreign successor is not proof of failure during a potentially rebased ink commit");
-assert.ok(code.includes("acknowledgedBoardData.current=accepted;"),"Confirmed rebased local operation becomes a merge baseline before authoritative reconciliation");
+assert.ok(code.includes("const maySupersede=exactPeer&&!remoteSaveInkMayRebase.current;"),"Foreign successor is not proof of failure during a potentially rebased ink commit");
+assert.ok(code.includes("const mayApplyForeignInk=exactPeer&&remoteSaveInkMayRebase.current&&!remoteSaveRebasedAck.current;"),"An exact authenticated foreign revision can paint while ink is being saved");
+assert.ok(code.includes("mergeBoardDocumentEdits(writerLocalBase,accepted,acknowledgedBoardData.current)"),"Remapped ACK adds only confirmed local changes to the already painted peer baseline");
 assert.ok(code.includes("items: editing\n        ? itemsRef.current"),"Autosave uses synchronous model during RAF");
 assert.ok(code.includes("const canTransformBoardObject="));
 assert.ok(code.includes("boardLiveContent(entry.item,locallyHeld?undefined:live)"),"Realtime content must preserve durable geometry independently of sequenced poses");
