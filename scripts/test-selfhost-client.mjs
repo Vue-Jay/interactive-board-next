@@ -798,19 +798,27 @@ try{
  assert.equal(hintedVersion,13,"Same-account peer ACK must recover before the ordinary watchdog");
  const probes=()=>records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&x.query.includes("version_only=true")).length;
  assert.equal(probes(),1,"Same-account peer hints coalesce into one authoritative probe");
- for(let i=201;i<=400;i++)hint(Number.MAX_SAFE_INTEGER,i);
+ // Drop a second authoritative notice immediately after the first probe:
+ // legitimate neighbouring revisions must not inherit the 2s forged-hint
+ // cooldown. Simulate a burst while the previous read has just completed.
+ env.changeDocument(14);
+ for(let i=201;i<=400;i++)hint(14,i);
+ for(let i=0;i<16&&hintedVersion!==14;i++)await new Promise(resolve=>setTimeout(resolve,50));
+ assert.equal(hintedVersion,14,"A second nearby lost revision recovers within 800ms");
+ assert.equal(probes(),2,"Nearby hints still coalesce into one bounded probe");
+ for(let i=401;i<=600;i++)hint(Number.MAX_SAFE_INTEGER,i);
  await new Promise(resolve=>setTimeout(resolve,150));
- assert.equal(probes(),1,"Repeated hints cannot bypass the minimum probe interval");
+ assert.equal(probes(),2,"Distant hints cannot bypass the minimum probe interval");
  env.doc.hidden=true;
  await new Promise(resolve=>setTimeout(resolve,2150));
- assert.equal(probes(),1,"An expedited probe queued while visible must not fire once hidden");
+ assert.equal(probes(),2,"An expedited probe queued while visible must not fire once hidden");
  env.doc.hidden=false;
- for(let i=401;i<=600;i++)hint(Number.MAX_SAFE_INTEGER,i);
- for(let i=0;i<60&&probes()<2;i++)await new Promise(resolve=>setTimeout(resolve,50));
- assert.equal(probes(),2,"Unverified future version triggers only one bounded probe");
+ for(let i=601;i<=800;i++)hint(Number.MAX_SAFE_INTEGER,i);
+ for(let i=0;i<60&&probes()<3;i++)await new Promise(resolve=>setTimeout(resolve,50));
+ assert.equal(probes(),3,"Unverified future version triggers only one bounded probe");
  await new Promise(resolve=>setTimeout(resolve,150));
- assert.equal(hintedVersion,13,"A peer cannot advance authoritative revision with a forged ACK");
- assert.equal(records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&!x.query.includes("version_only=true")).length,1,"False ACK does not start repeated full reads");
+ assert.equal(hintedVersion,14,"A peer cannot advance authoritative revision with a forged ACK");
+ assert.equal(records.slice(start).filter(x=>x.path==="/api/v1/boards/board-1/document"&&!x.query.includes("version_only=true")).length,2,"False ACK does not start repeated full reads");
 }finally{env.doc.hidden=false;hinted();await Promise.resolve();}
 env.changeDocument(8);
 

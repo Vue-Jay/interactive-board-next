@@ -3506,7 +3506,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // merely because the previous remote revision finished.
       const latestLocal=snapshot.current;
       const latestIsCommitted=!!latestLocal&&documentFingerprint(latestLocal)===fingerprint;
-      if(selfhostMode&&latestLocal&&(latestIsCommitted||gesture.current?.mode!=="draw"&&!eraserSession.current)){
+      if(selfhostMode&&latestLocal&&gesture.current?.mode!=="draw"&&!eraserSession.current){
         // Update the local document and base together, including on the
         // quiet edge of a pipeline. Never advance a standalone pending-base
         // beyond the cached document. A quota failure retains the old record.
@@ -3532,7 +3532,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         clearTimeout(remoteRetryTimer.current);
         remoteRetryTimer.current = null;
       }
-      setSaveStatus("Сохранено на сервере");
+      setSaveStatus(latestIsCommitted?"Сохранено на сервере":"Синхронизация локальных изменений…");
       if(selfhostMode){
         const now=Date.now();
         if(!inkGesture||now-journalLastInkSample.current>=5000){
@@ -8869,7 +8869,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     committedInkHint.current=version=>{
       if(!active)return;
       pendingVersion=Math.max(pendingVersion,version);
-      if(timer===undefined)timer=setTimeout(flushHint,100);
+      if(timer===undefined)timer=setTimeout(flushHint,50);
     };
     return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);

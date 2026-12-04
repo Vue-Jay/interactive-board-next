@@ -2255,6 +2255,7 @@ export function selfhostWatchDocument(
   let pollTimer:ReturnType<typeof setTimeout>|undefined;
   let polling=false;
   let pollHintVersion:number|undefined,lastPollAt=-Infinity;
+  let queuedPollHint:number|undefined;
   let accessDenied=false;
   let forceFullRead=false;
   const committedCursors=new Map<string,{version:number;cursor:SelfhostCommittedCursor}>();
@@ -2306,23 +2307,44 @@ export function selfhostWatchDocument(
     }finally{
       reading=false;
       schedule();
+      drainPollHint();
     }
   };
   // A healthy socket can still miss a revision notice. A fixed lightweight
   // watchdog cannot be postponed indefinitely by a stream of notifications.
   // Keep at most one probe in flight, even while a full read is running.
   const knownVersion=()=>Math.max(currentVersion(),delivered,target,heldVersion());
-  const canExpeditePoll=()=>!accessDenied&&!reading&&
-    (typeof document==="undefined"||!document.hidden);
+  const visibleForPoll=()=>!accessDenied&&(typeof document==="undefined"||!document.hidden);
+  const canExpeditePoll=()=>visibleForPoll()&&!reading;
+  // A small gap is normal under packet loss. A distant peer claim is
+  // untrusted: retain the slower abuse-resistant budget for those hints.
+  const nearHint=(version:number)=>version>knownVersion()&&version-knownVersion()<=8;
+  const drainPollHint=()=>{
+    if(polling||reading)return;
+    const hint=queuedPollHint;queuedPollHint=undefined;
+    if(hint!==undefined)schedulePoll(hint);
+  };
   const schedulePoll=(hintVersion?:number)=>{
-    if(controller.signal.aborted||polling)return;
+    if(controller.signal.aborted)return;
     const expedite=hintVersion!==undefined;
-    if(hintVersion!==undefined&&(!canExpeditePoll()||hintVersion<=knownVersion()))return;
+    if(hintVersion!==undefined&&(!visibleForPoll()||hintVersion<=knownVersion()))return;
+    if(polling||reading&&expedite){
+      // A newer legitimate hint arriving during a GET must not vanish.
+      // Ignore distant claims here so they cannot sustain a probe loop.
+      if(hintVersion!==undefined&&nearHint(hintVersion))
+        queuedPollHint=Math.max(queuedPollHint??-1,hintVersion);
+      return;
+    }
     if(pollTimer!==undefined){
       if(hintVersion===undefined)return;
       if(pollHintVersion!==undefined){
-        pollHintVersion=Math.max(pollHintVersion,hintVersion);
-        return;
+        const incomingNear=nearHint(hintVersion),pendingNear=nearHint(pollHintVersion);
+        // Keep the earlier deadline for equivalent hints; a forged far
+        // watermark cannot delay a real nearby committed revision.
+        if(pendingNear||!incomingNear){
+          if(pendingNear===incomingNear)pollHintVersion=Math.max(pollHintVersion,hintVersion);
+          return;
+        }
       }
       clearTimeout(pollTimer);
     }
@@ -2364,8 +2386,8 @@ export function selfhostWatchDocument(
         if(error instanceof SelfhostHttpError&&[401,403,404].includes(error.status)){
           forceFullRead=true;accessDenied=true;onStatus("offline");
         }
-      }finally{polling=false;schedulePoll()}
-    },expedite?Math.max(50,2000-(journalClock()-lastPollAt)):
+      }finally{polling=false;drainPollHint();schedulePoll()}
+    },expedite?Math.max(35,(nearHint(hintVersion!)?250:2000)-(journalClock()-lastPollAt)):
       typeof document!=="undefined"&&document.hidden?15000:accessDenied?5000:status==="online"?5000:2500);
   };
   const socket=selfhostSubscribeBoard(boardId,(version,patch)=>{

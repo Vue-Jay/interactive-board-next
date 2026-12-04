@@ -727,9 +727,20 @@ def check_shared_eraser_sync(browser):
                 teacher.mouse.up();pupil.mouse.up()
             for item in concurrent:
                 stored(teacher,item["id"]);stored(pupil,item["id"])
-            row=read()
-            assert {i["id"] for i in inks(row)}==original|{i["id"] for i in concurrent}
-            client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":[i["id"] for i in concurrent]}}}).raise_for_status()
+            # Pointer-up may enqueue the last checkpoint after both visible
+            # IDs already exist. Verify the final full width, then clean only
+            # these test IDs with a version-bound retry (never reset a board).
+            concurrent_ids={i["id"] for i in concurrent}
+            wait_row(teacher,lambda r:all(any(i["id"]==key and i.get("width",0)>=140 for i in inks(r)) for key in concurrent_ids),"Final concurrent checkpoint did not persist")
+            for _ in range(40):
+                row=read()
+                assert {i["id"] for i in inks(row)}==original|concurrent_ids
+                response=client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":list(concurrent_ids)}}})
+                if response.status_code!=409:
+                    response.raise_for_status()
+                    break
+                teacher.wait_for_timeout(50)
+            else:raise AssertionError("Cleanup could not obtain a current revision")
             for item in concurrent:
                 stored(teacher,item["id"],False);stored(pupil,item["id"],False)
             print("Concurrent pupil/teacher ink: two permanent IDs, no loss, no duplicate, converged before pointer-up.")
