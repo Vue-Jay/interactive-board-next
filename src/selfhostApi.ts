@@ -1958,7 +1958,7 @@ export function selfhostLogBoardSync(boardId:string,event:SyncJournalEvent){
   // A contiguous burst of identical revision outcomes is one bounded range.
   // Preserve both endpoints and sequence numbers, not a fabricated event time.
   if(previous&&previous.session_id===session.id&&previous.event===event.event&&
-     (event.event==="revision_applied"||event.event==="revision_deferred")&&
+     (event.event==="revision_applied"||event.event==="revision_deferred"||event.event==="revision_presented")&&
      previous.transport===event.transport&&typeof event.version==="number"&&
      previous.version===event.version-1&&now-previous.occurred_at_ms<=5000&&
      (previous.sequence_end??previous.sequence)===sequence-1){
@@ -2268,6 +2268,15 @@ export function selfhostWatchDocument(
   const controller=new AbortController();
   let target=-1;
   let delivered=-1;
+  // Retain the last accepted receive-side snapshot. Outgoing ACKs, another
+  // board read or conflict recovery may replace the writer's global cache.
+  // They must not prevent this socket from applying its next exact patch.
+  let receiveBase= documentBase?.boardId===boardId&&documentBase.userId===loadSession()?.user.id?documentBase:null;
+  const rememberReceived=(row:SelfhostDocument)=>{
+    const userId=loadSession()?.user.id;
+    if(userId&&row.document&&(!receiveBase||receiveBase.userId!==userId||row.version>=receiveBase.version))
+      receiveBase={boardId,userId,version:row.version,document:row.document};
+  };
   let timer:ReturnType<typeof setTimeout>|undefined;
   let reading=false;
   let failures=0;
@@ -2306,6 +2315,7 @@ export function selfhostWatchDocument(
           throw new Error("Board revision was not applied");
         }
       }
+      rememberReceived(row);
       if(row.version>delivered)selfhostLogBoardSync(boardId,{event:currentVersion()>=row.version?"revision_applied":"revision_deferred",version:row.version,transport:"http"});
       acknowledgeCursors(row.version);
       forceFullRead=false;
@@ -2416,7 +2426,8 @@ export function selfhostWatchDocument(
     if(patch?.ink_cursor&&version>Math.max(currentVersion(),delivered))committedCursors.set(patch.ink_cursor.user_id,{version,cursor:patch.ink_cursor});
     if(!controller.signal.aborted&&!accessDenied&&!forceFullRead&&patch&&version>Math.max(currentVersion(),delivered)){
       const userId=loadSession()?.user.id;
-      const base=documentBase;
+      const base=receiveBase?.boardId===boardId&&receiveBase.userId===userId&&receiveBase.version===patch.base_version
+        ?receiveBase:documentBase;
       if(base&&base.boardId===boardId&&base.userId===userId&&base.version===patch.base_version){
         try{
           const next=applySelfhostDocumentDelta(base.document,patch.delta);
@@ -2427,6 +2438,7 @@ export function selfhostWatchDocument(
             selfhostLogBoardSync(boardId,{event:"revision_rejected",version,transport:"socket"});
             forceFullRead=true;
           }else{
+            rememberReceived(row);
             selfhostLogBoardSync(boardId,{event:currentVersion()>=version?"revision_applied":"revision_deferred",version,transport:"socket"});
             acknowledgeCursors(version);
             delivered=version;

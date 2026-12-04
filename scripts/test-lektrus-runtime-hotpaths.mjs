@@ -11,6 +11,13 @@ const inkOverlay=read("RemoteInkOverlay.tsx");
 assert.doesNotMatch(app,/<RemoteInkOverlay|remoteInkStore|pendingPeerErasures/,"No separate temporary ink overlay in production board");
 assert.match(app,/const displayInkItems=visibleItems;/,"Render only local and server-confirmed document items");
 assert.match(app,/projectCommittedBoardItems\(committedProjection,items\)/);
+assert.match(app,/event:"revision_presented",version:committedProjection\.version/);
+assert.match(app,/return flushSync\(\(\)=>receiveRemote\.current\(row\)\)/,
+ "Incoming committed geometry has urgent priority even without a cursor");
+assert.doesNotMatch(app,/flushSync\(\(\)=>paintDurableInk\(g\)\)/,
+ "Continuous local pointer frames must not monopolize synchronous React commits");
+assert.match(app,/parseRealtimeDocument\(currentDocument\(\),validatedLocalItems\.current\)/,
+ "Reconciliation must reuse validation of unchanged local items");
 assert.match(app,/committedDisplayItems\.filter\(/);
 assert.doesNotMatch(app,/inkMotionLedger|createInkMotionSender|publishInkMotion|INK_MOTION_GRACE_MS/,"No speculative ink or expiration in production board");
 assert.match(app,/serializeBoardDraft\(latestLocal,data,result\.version\)/,"ACK must advance the paired local snapshot and baseline atomically");
