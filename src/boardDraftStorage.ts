@@ -114,7 +114,20 @@ export async function readAccountBoardCopy(key:string):Promise<string|null>{
     request.onerror=()=>resolve(undefined);
    }catch{resolve(undefined)}
   });
-  if(copy)return rawCopy(copy);
+  if(copy){
+   const legacy=getLegacy(key);
+   if(legacy!==null&&!("raw" in copy)&&!copy.pending){
+    // A previous-version tab can still write a pending legacy draft after
+    // migration. A clean indexed snapshot must not hide that unsaved work.
+    try{
+     if(readBoardDraft(legacy)){
+      observedLegacy.set(key,legacy);
+      return legacy;
+     }
+    }catch{/* Leave the unrecognized legacy record untouched. */}
+   }
+   return rawCopy(copy);
+  }
  }
  const legacy=getLegacy(key);
  if(legacy!==null)observedLegacy.set(key,legacy);

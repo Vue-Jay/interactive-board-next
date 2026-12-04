@@ -95,6 +95,19 @@ const doc=(items,title="Lesson",background="#fff")=>({
  version:1,title,subject:"Химия",background,backgroundShared:true,
  view:{x:0,y:0,zoom:1},items,ink:[],
 });
+// Real ACK remap after a peer revision has already been painted: the
+// accepted local candidate must never overwrite that peer baseline.
+const sent=doc([...base,item("local-ack",1,1,"pen")]);
+const presented=doc([...base,item("peer-live",2,2,"pen")]);
+const visible=sync.mergeBoardDocumentEdits(doc(base),sent,presented);
+const confirmed=sync.mergeBoardDocumentEdits(doc(base),sent,presented);
+assert.ok(confirmed.items.some(x=>x.id==="peer-live")&&confirmed.items.some(x=>x.id==="local-ack"));
+for(const erased of ["local-ack","peer-live"]){
+ const canonical=doc(confirmed.items.filter(x=>x.id!==erased));
+ const reconciled=sync.mergeBoardDocumentEdits(confirmed,visible,canonical);
+ assert.ok(!reconciled.items.some(x=>x.id===erased),"Remapped ACK must not resurrect "+erased);
+ assert.equal(reconciled.items.length,confirmed.items.length-1);
+}
 const merged=sync.mergeBoardDocumentEdits(doc(base),
  doc(local,"Locally renamed"),doc(remote,"Lesson","#abc"));
 assert.ok(merged.items.some(v=>v.id==="newStroke"));
