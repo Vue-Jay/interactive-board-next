@@ -561,17 +561,20 @@ export const russianAnnexationRoutes=[
    "Russian Empire"
   ],
   "hashes": [
-   "f3078e41eae4d587ebdf3913df8feb8274e5b4358f6ab507e37afd8a874b6361",
+   "89f1f528e5b980fa47bdf53312d1e1b7b512061ac30531167dbfb2e70256c178",
    "1d3c243198836a451be1b719ea6712dda682596c8ee4c6f5d30f3aa516b20b90",
    "a59184e7c41750bf889f1901c721c631eec2ba1d07f1244e9be09a9c6625b975"
   ],
+  "maxWitnessEdgeArea": 0.009,
+  "maxWitnessEdgeFraction": 0.0008,
   "before": 10822,
   "beforeHash": "201750711d350d8e4b308fd1782e57a4caf20d3429b0cd5c1a1b5a2c3d4cfb2f",
   "sources": [
-   "https://www.napoleon.org/en/history-of-the-two-empires/timelines/napoleons-russian-campaign-the-retreat/",
-   "https://openhistorybook.org/napoleonic-wars/en/vilna/"
+   "https://www.prlib.ru/history/618922",
+   "https://docs.historyrussia.org/ru/indexes/values/1829794?view=grid"
   ],
-  "reasonRu": "После ухода французских войск в конце 1812 г. переносится лишь компонент, целиком находящийся в российских контурах до и после войны.",
+  "reasonRu": "Французская оккупация западных российских губерний завершилась в 1812 г. В карте 1813 г. восстанавливается ранее российский компонент, содержащий Смоленск, Минск и Вильно. Небольшое расхождение оцифрованных контуров допускается только в пределах школьной точности.",
+  "witnessAnchors": [[32.045,54.782],[27.5615,53.9045],[25.2797,54.6872]],
   "requiredAnchor": [
    32.045,
    54.782
@@ -709,8 +712,21 @@ export function deriveRussianAnnexationTransfers(features,existingExclusions=[],
    const polygon={type:'Polygon',coordinates:p};
    if(r.requiredAnchor&&!capitalInsideCountry(r.requiredAnchor,polygon)||r.box&&!withinBox(p,r.box)||r.blockedAnchors?.some(a=>capitalInsideCountry(a,polygon)))continue;
    try{
-    if(area(polygonClipping.difference(p,...witness.filter(q=>intersects(b,box(q)))))>eps)continue;
-    if(earlier&&area(polygonClipping.difference(p,...rawParts(earlier).filter(q=>intersects(b,box(q)))))>eps)continue;
+    const afterParts=witness.filter(q=>intersects(b,box(q)));
+    const beforeParts=earlier?rawParts(earlier).filter(q=>intersects(b,box(q))):null;
+    // Near-coincident edges are allowed only for a documented restitution
+    // with BOTH time witnesses and an explicit, source-specific pair of caps.
+    const cap=beforeParts&&r.maxWitnessEdgeArea>0&&r.maxWitnessEdgeFraction>0
+     ?Math.min(r.maxWitnessEdgeArea,area([p])*r.maxWitnessEdgeFraction):eps;
+    if(!afterParts.length||beforeParts?.length===0)continue;
+    if(beforeParts&&cap>eps){
+     const shared=polygonClipping.intersection(p,polygonClipping.union(...afterParts),polygonClipping.union(...beforeParts));
+     if(!shared.length||area(polygonClipping.difference(p,shared))>cap)continue;
+     if(!r.witnessAnchors?.length||!r.witnessAnchors.every(anchor=>capitalInsideCountry(anchor,{type:'MultiPolygon',coordinates:shared})))continue;
+    }else{
+     if(area(polygonClipping.difference(p,...afterParts))>eps)continue;
+     if(beforeParts&&area(polygonClipping.difference(p,...beforeParts))>eps)continue;
+    }
     // Do not move an already-excluded part or create an overlap with a third
     // sovereign footprint. Compare all years in the route.
     let safe=true,alreadyCovered=true,partiallyCovered=false;
