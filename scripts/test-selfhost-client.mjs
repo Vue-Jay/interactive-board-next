@@ -702,6 +702,10 @@ assert.equal((await commitPromise).version,9);
 const rejected=commitChannel.commitInk({expected_version:8,ink_gesture:"durable-ink",delta:{items:{remove:["durable-ink"]}}});
 reconnectedSocket.emit({type:"ink_commit_ack",request_id:reconnectedSocket.sent.at(-1).request_id,status:409,detail:"version conflict"});
 await assert.rejects(rejected,error=>error.status===409);
+const rebasedCommit=commitChannel.commitInk({expected_version:8,ink_gesture:"other-stroke",delta:{items:{upsert:[{id:"other-stroke",kind:"pen"}]}}});
+reconnectedSocket.emit({type:"ink_commit_ack",request_id:rebasedCommit.requestId,version:11,rebased:true});
+await assert.rejects(rebasedCommit,error=>error.status===409&&error.code==="ink_rebased",
+  "A committed stale-base write must not become a false local ACK");
 assert.equal(commitChannel.canPipelineInk(),true);
 const chainRequest={expected_version:9,ink_gesture:"chain",delta:{items:{upsert:[{id:"chain",kind:"pen",points:[{x:0,y:0}]}]}}};
 const firstFrame=commitChannel.commitInk(chainRequest);

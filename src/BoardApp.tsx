@@ -2156,7 +2156,7 @@ const itemIconName = (item: Item): IconName => {
   return "marker";
 };
 
-export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, demoMode = false, demoInitialDocument, selfhostMode = false }: {
+export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false }: {
   authUser: AuthUser;
   boardSummary: BoardSummary;
   accountRole: AccountRole;
@@ -2169,6 +2169,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   onLogout: () => void;
   onBoardChanged: (board: BoardSummary) => void;
   initialRemoteVersion?: number | null;
+  initialPrepared?: {document:DocumentData;acknowledged:DocumentData;startedAt:number;documentReadyAt:number};
   demoMode?: boolean;
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
@@ -2422,9 +2423,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const viewStorageKey = `${storageKey}.view`;
   const [initial] = useState(() => layoutEditing?
     {data:{version:1 as const,title:"Новая доска",view:{x:0,y:0,zoom:1},items:[] as Item[]},error:""}:
-    demoInitialDocument?{data:demoInitialDocument,error:""}:loadInitial(storageKey,boardSummary.title));
+    demoInitialDocument?{data:demoInitialDocument,error:""}:
+    initialPrepared?{data:initialPrepared.document,error:""}:loadInitial(storageKey,boardSummary.title));
   const [initialAcknowledged]=useState<DocumentData|null>(()=>{
     if(initialRemoteVersion===null)return null;
+    if(initialPrepared&&!layoutEditing)return initialPrepared.acknowledged;
     try{
       if(selfhostMode&&!demoMode){
         const draft=readBoardDraft(localStorage.getItem(storageKey));
@@ -3158,7 +3161,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const applyUpdate=()=>{if(!updateReady?.waiting)return;window.dispatchEvent(new Event("lektrus:apply-update"));updateReady.waiting.postMessage({type:"SKIP_WAITING"})};
   const installApp=()=>pwaInstall.requestInstall();
   const clipboard = useRef<Item[]>([]);
-  const history = useRef<Item[][]>([expandDocumentInk(initial.data)]);
+  // Initial ink is already expanded in items state.
+  const history = useRef<Item[][]>([items]);
   const index = useRef(0);
   // The pupil's own operations survive incoming collaborator snapshots.
   // Every participant on a shared board needs a local action history that
@@ -3184,20 +3188,19 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const localBackupValid = useRef(true);
   // Assets already referenced by a remotely loaded document must never be
   // re-downloaded just because the teacher drew another pencil stroke.
-  const trustedAssetIds = useRef(new Set(initial.data.items
+  const [initialTrustedAssetIds]=useState(()=>new Set((selfhostMode?initialAcknowledged?.items??[]:initial.data.items)
     .filter(item => item.kind === "image" || item.kind === "pdf")
     .map(item => item.assetId).filter((id): id is string => Boolean(id))));
-  useEffect(()=>{
-    // A document imported from Supabase may reference files that have not yet
-    // been copied to the self-hosted private volume. Verify each one there once.
-    if(selfhostMode)trustedAssetIds.current.clear();
-  },[boardSummary.id,selfhostMode]);
+  const trustedAssetIds=useRef(initialTrustedAssetIds);
+  // Only new/draft attachments block a write. Migrate old references
+  // separately during a quiet interval, never on the first pen stroke.
   const saveFailure = useRef<{step:string;message:string}|null>(null);
   const saveStep = useRef("ожидание");
   const lastBoardTouchAt = useRef(0);
   const lastBoardTouchTitle = useRef(title);
   const remoteVersion = useRef<number | null>(initialRemoteVersion);
   const remoteSaveInFlight = useRef(false);
+  const remoteSaveInkMayRebase=useRef(false);
   // Only an authenticated exact foreign successor may invalidate an in-flight
   // CAS before its ACK. Keep the writer serialized until it actually settles.
   const remoteSaveSuperseded = useRef(false);
@@ -3205,10 +3208,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const queuedRemoteSnapshot = useRef<DocumentData | null>(null);
   const remoteSaveFailures = useRef(0);
   const remoteRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const acknowledgedDocument = useRef<string | null>(
-    initialAcknowledged===null?null:documentFingerprint(initialAcknowledged));
-  const acknowledgedSharedContent = useRef<string | null>(
-    initialAcknowledged===null?null:sharedBoardFingerprint(initialAcknowledged));
+  const [initialFingerprint]=useState(()=>initialAcknowledged===null?null:documentFingerprint(initialAcknowledged));
+  const acknowledgedDocument = useRef<string | null>(initialFingerprint);
+  const acknowledgedSharedContent = useRef<string | null>(initialFingerprint);
   // Base for ALL unacknowledged local edits, including ink and ordinary
   // object transforms. Editor-specific bases alone cannot preserve them.
   const acknowledgedBoardData=useRef<DocumentData|null>(
@@ -3224,6 +3226,28 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const journalLastInkSample=useRef(0);
   const pendingRemote = useRef<RemoteBoardDocument | null>(null);
+  useEffect(()=>{
+    if(!selfhostMode||demoMode||layoutEditing||!isBoardOwner||!initialAcknowledged)return;
+    const assets=[...new Map(initialAcknowledged.items.filter(item=>(item.kind==="image"||item.kind==="pdf")&&item.assetId)
+      .map(item=>[item.assetId!,item])).values()];
+    if(!assets.length)return;
+    let cancelled=false,cursor=0,lastInput=performance.now(),timer:ReturnType<typeof setTimeout>;
+    const activity=()=>{lastInput=performance.now()};
+    const schedule=(delay:number)=>{timer=setTimeout(run,delay)};
+    const run=()=>{
+      if(cancelled||cursor>=assets.length)return;
+      if(document.hidden||remoteSaveInFlight.current||performance.now()-lastInput<3000){schedule(2000);return;}
+      const item=assets[cursor++];
+      void ensureBoardAssets(boardSummary.id,{...initialAcknowledged,items:[item]}).catch(()=>{})
+        .finally(()=>{if(!cancelled&&cursor<assets.length)schedule(2000)});
+    };
+    document.addEventListener("pointerdown",activity,true);
+    document.addEventListener("pointermove",activity,true);
+    document.addEventListener("keydown",activity,true);
+    schedule(15000);
+    return()=>{cancelled=true;clearTimeout(timer);document.removeEventListener("pointerdown",activity,true);
+      document.removeEventListener("pointermove",activity,true);document.removeEventListener("keydown",activity,true);};
+  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,isBoardOwner,initialAcknowledged]);
   const lastAttempt = useRef<{ version: number; fingerprint: string } | null>(null);
   const [, setRemoteConflict] = useState<RemoteBoardDocument | null>(null);
   const [, setConflictLocalBackup] = useState<DocumentData | null>(null);
@@ -3387,6 +3411,19 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     remoteSaveInFlight.current = true;
     remoteSaveSuperseded.current = false;
     const inkGesture=lastInkGesture.current;
+    remoteSaveInkMayRebase.current=selfhostMode&&!!inkGesture;
+    let rebasedVersion=-1;
+    const acceptRebased=(accepted:DocumentData,version:number)=>{
+      if(!boardMounted.current||version<=rebasedVersion)return;
+      rebasedVersion=version;
+      // This is a confirmed LOCAL operation, not a complete server snapshot.
+      // Its accepted contents must be the baseline when reconciling, so a
+      // peer deletion after the commit cannot be mistaken for our new insert.
+      const hash=documentFingerprint(accepted);
+      acknowledgedBoardData.current=accepted;
+      acknowledgedDocument.current=hash;
+      acknowledgedSharedContent.current=hash;
+    };
     const startedAt=Date.now();
     const inkCursor=lastInkCursor.current?.gesture===inkGesture?lastInkCursor.current?.cursor:undefined;
     let retryAfterFailure=false,streamedInk=false;
@@ -3432,7 +3469,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const stream=inkGesture?selfhostStartInkPipeline(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture,inkCursor,
             version=>acknowledge(initial,version),
-            isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined):null;
+            isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,
+            (accepted,version)=>acceptRebased(accepted as unknown as DocumentData,version)):null;
           streamedInk=!!stream;
           if(stream&&inkGesture){
             inkPipeline.current={gesture:inkGesture,offer:next=>{
@@ -3451,6 +3489,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           result={conflict:false,version:saved.version};
         }catch(error){
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
+            if(error.code==="ink_rebased"){
+              // Non-pipelined socket writes have one accepted candidate.
+              if(rebasedVersion<0&&error.committedVersion!==undefined)acceptRebased(data,error.committedVersion);
+              const held=deferredRemote.current;
+              if(held?.document&&held.version>=rebasedVersion)return;
+              const reconciled=await selfhostReadDocument(boardSummary.id);
+              if(!boardMounted.current)return;
+              if(!reconciled.document||reconciled.version<rebasedVersion)
+                throw new Error("Сервер ещё не вернул подтверждённую ревизию.");
+              if(reconciled.version>(remoteVersion.current??expectedVersion)&&
+                 (!deferredRemote.current||deferredRemote.current.version<reconciled.version)){
+                deferredRemote.current={board_id:reconciled.board_id,version:reconciled.version,document:reconciled.document,
+                  updated_at:reconciled.updated_at??"",updated_by:reconciled.updated_by};
+              }
+              return;
+            }
             if(remoteSaveSuperseded.current){
               // Already rebased the foreign successor on receipt. Another
               // read would hold newer local work behind an obsolete write.
@@ -3596,6 +3650,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     } finally {
       inkPipeline.current=null;
       remoteSaveInFlight.current = false;
+      remoteSaveInkMayRebase.current=false;
       remoteSaveSuperseded.current = false;
       const deferred = deferredRemote.current;
       deferredRemote.current = null;
@@ -8603,7 +8658,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     };
     // Stale/own echoes cannot occupy the deferred slot during a gesture.
     const saving=remoteSaveInFlight.current;
-    const maySupersede=selfhostMode&&saving&&!!acknowledgedBoardData.current&&
+    // A foreign exact successor no longer proves a pending ink CAS failed:
+    // negotiated independent strokes can still commit after that revision.
+    // Wait for the bounded writer's ACK before changing its merge baseline.
+    const maySupersede=selfhostMode&&saving&&!remoteSaveInkMayRebase.current&&!!acknowledgedBoardData.current&&
       isForeignSuccessor(remoteVersion.current,row.version,row.updated_by,authUser.id);
     const preliminary = remoteUpdateDecision(remoteVersion.current, row.version, saving&&!maySupersede, false);
     journalSettleRevision();
@@ -8817,13 +8875,20 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   useEffect(()=>{
     if(!selfhostMode||demoMode||layoutEditing)return;
     const finish=selfhostStartBoardJournal(boardSummary.id,isBoardOwner?"owner":isStudent?"student":canEdit?"co_teacher":"observer");
+    let firstFrame=0,paintFrame=0;
+    if(initialPrepared){
+      selfhostLogBoardSync(boardSummary.id,{event:"board_document_ready",elapsed_ms:Math.max(0,Math.round(initialPrepared.documentReadyAt-initialPrepared.startedAt))});
+      firstFrame=requestAnimationFrame(()=>{paintFrame=requestAnimationFrame(()=>{
+        if(!document.hidden)selfhostLogBoardSync(boardSummary.id,{event:"board_first_frame",elapsed_ms:Math.max(0,Math.round(performance.now()-initialPrepared.startedAt))});
+      })});
+    }
     journalDeferred.current=null;
     const visibility=()=>selfhostLogBoardSync(boardSummary.id,{event:"visibility_changed",visibility:document.hidden?"hidden":"visible"});
     journalSnapshot.current();
     const timer=setInterval(()=>{if(!document.hidden)journalSnapshot.current()},15000);
     document.addEventListener("visibilitychange",visibility);
-    return()=>{clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
-  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
+    return()=>{cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
+  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit,initialPrepared]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
     if(selfhostMode){

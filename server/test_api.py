@@ -140,6 +140,47 @@ def test_db_refusal_in_live_authorization_and_worker(monkeypatch):
             ws.receive_json()
         assert error.value.code == 1013
 
+def test_negotiated_ink_chain_uses_real_predecessor_after_disjoint_rebase(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    board_id=UUID("00000000-0000-4000-8000-000000000091")
+    owner_id=UUID("00000000-0000-4000-8000-000000000092")
+    user={"role":"owner","version":8,"id":owner_id,"owner_id":owner_id,
+          "unlimited":True,"is_pilot":False,"display_name":"Test","participant_role":"owner"}
+    monkeypatch.setattr(app.state,"pool",object(),raising=False)
+    monkeypatch.setattr(api,"jwt_claims",lambda _token:{"exp":4_000_000_000})
+    async def lookup(*args,**kwargs):
+        return user
+    monkeypatch.setattr(api,"lookup_board_session",lookup)
+    committed=[]
+    async def persist(board,base,request,actor,version_only,**kwargs):
+        committed.append((base,kwargs))
+        if base==8:
+            return {"version":10,"rebased":True}
+        return {"version":base+1}
+    monkeypatch.setattr(api,"persist_document",persist)
+    client=TestClient(app)
+    auth={"type":"auth","token":"test","ink_motion":True,"durable_ink_commits":True,
+          "ink_commit_chain":True,"disjoint_ink_rebase":True}
+    with client.websocket_connect(f"/api/v1/boards/{board_id}/events",headers={"Origin":"https://localhost"}) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["disjoint_ink_rebase"] is True
+        def send(key,version,gesture,previous=None):
+            message={"type":"ink_commit","request_id":key,"expected_version":version,
+                     "ink_gesture":gesture,"delta":{"items":{"upsert":[{"id":gesture,"kind":"pen"}]}}}
+            if previous:
+                message["after_request_id"]=previous
+            ws.send_json(message)
+            return ws.receive_json()
+        assert send("first",8,"a")=={"type":"ink_commit_ack","request_id":"first","version":10,"rebased":True}
+        assert send("next",9,"a","first")=={"type":"ink_commit_ack","request_id":"next","version":11,"rebased":True}
+        assert committed[0][0]==8 and committed[1][0]==10
+        assert all(kwargs["allow_disjoint_rebase"] for _,kwargs in committed)
+        assert send("wrong-target",10,"b","next")["status"]==409
+        assert send("broken-chain",11,"a","wrong-target")["status"]==409
+        assert len(committed)==2
+
+
 def test_stalled_live_authorization_closes_retryably_without_using_stale_permissions(monkeypatch):
     import app as api
     from starlette.testclient import TestClient
@@ -575,6 +616,45 @@ async def test_native_document_deltas_preserve_concurrent_edits_and_fallback(cli
     async with app.state.pool.acquire() as conn:
         assert await conn.fetchval("SELECT count(*) FROM board_document_items") == 0
         assert await conn.fetchval("SELECT item_bytes FROM board_documents WHERE board_id=$1", UUID(board_id)) is None
+
+
+@pytest.mark.asyncio
+async def test_disjoint_ink_commits_keep_permissions_order_and_erasure(client):
+    _, owner = await sign_in(client,"teacher@example.test")
+    _, pupil = await sign_in(client,"student@example.test")
+    board_id = (await client.post("/api/v1/boards",headers=owner,json={"title":"Concurrent permanent ink"})).json()["id"]
+    url = f"/api/v1/boards/{board_id}/document"
+    assert (await client.post(f"/api/v1/boards/{board_id}/invitations",headers=owner,
+        json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    document={"version":1,"title":"Concurrent permanent ink","items":[]}
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":document})).status_code==200
+    assert (await client.patch(url+"?version_only=true",headers=owner,json={"expected_version":1,"delta":{"set":{"preview":"current"}}})).json()=={"version":2}
+    def stroke(key,actor):
+        return {"id":key,"kind":"pen","createdBy":str(actor),"x":0,"y":0,"width":10,"height":10,"points":[{"x":0,"y":0},{"x":1,"y":1}]}
+    a=stroke("teacher-ink",TEACHER)
+    b=stroke("student-ink",STUDENT)
+    async def patch(headers,version,gesture,changes,opt=True):
+        return await client.patch(url+"?version_only=true&ink_gesture="+gesture+("&disjoint_ink_rebase=true" if opt else ""),
+                                  headers=headers,json={"expected_version":version,"delta":changes})
+    assert (await patch(owner,2,a["id"],{"items":{"upsert":[a]}})).json()=={"version":3}
+    delta={"set":{"preview":"old"},"items":{"upsert":[b]}}
+    assert (await patch(pupil,2,b["id"],delta,False)).status_code==409
+    accepted=await patch(pupil,2,b["id"],delta)
+    assert accepted.status_code==200,accepted.text
+    assert accepted.json()=={"version":4,"rebased":True}
+    row=(await client.get(url,headers=owner)).json()
+    assert row["document"]["items"]==[a,b] and row["document"]["preview"]=="current"
+    suffix={"items":{"point_edits":[{"id":a["id"],"count":2,"keep":2,"geometry":{"x":0,"y":0,"width":10,"height":10},"points":[{"x":2,"y":2}]}]}}
+    accepted=await patch(owner,3,a["id"],suffix)
+    assert accepted.status_code==200,accepted.text
+    assert accepted.json()=={"version":5,"rebased":True}
+    assert (await patch(pupil,4,"erase:pupil",{"items":{"remove":[a["id"]]}})).status_code==409
+    assert (await patch(pupil,5,"erase:pupil",{"items":{"remove":[a["id"]]}})).status_code==200
+    assert (await patch(owner,5,a["id"],{"items":{"upsert":[a]}})).status_code==409
+    forged=stroke("foreign",TEACHER)
+    assert (await patch(pupil,5,"foreign",{"items":{"upsert":[forged]}})).status_code==403
+    row=(await client.get(url,headers=owner)).json()
+    assert row["version"]==6 and row["document"]["items"]==[b]
 
 
 @pytest.mark.asyncio
