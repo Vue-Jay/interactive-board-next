@@ -1,5 +1,7 @@
 """Version-bound document deltas for native boards; the database stays authoritative."""
+import asyncio
 from collections import OrderedDict
+from weakref import WeakValueDictionary
 import json
 import math
 from typing import Any
@@ -331,6 +333,16 @@ class DeltaHistory:
     def __init__(self):
         self.entries = OrderedDict()
         self.size = 0
+        self.save_locks = WeakValueDictionary()
+
+    def save_lock(self, board_id):
+        # Single-worker optimization: wait outside the DB pool and publish
+        # committed deltas before another local writer can inspect history.
+        # Weak references avoid retaining locks for inactive boards.
+        lock = self.save_locks.get(board_id)
+        if lock is None:
+            lock = self.save_locks[board_id] = asyncio.Lock()
+        return lock
 
     def remember(self, board_id, version: int, delta: dict, wire_delta: dict | None = None):
         encoded = encode(delta).encode("utf-8")

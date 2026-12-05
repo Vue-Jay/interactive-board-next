@@ -13,7 +13,7 @@ import os
 import secrets
 import time
 from collections import defaultdict, deque
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -1156,7 +1156,11 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
         except (ValueError, OverflowError):
             error(422, "Недопустимые данные изменений.")
     mark("validate_ms")
-    async with request.app.state.pool.acquire() as conn:
+    history = request.app.state.document_deltas
+    async with AsyncExitStack() as stack:
+        await stack.enter_async_context(history.save_lock(board_id))
+        mark("save_lock_ms")
+        conn = await stack.enter_async_context(request.app.state.pool.acquire())
         mark("pool_ms")
         async with conn.transaction():
             board, role = await board_access(conn, board_id, user["id"], lock=True)
@@ -1435,10 +1439,12 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             mark("write_ms")
             await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast,wire_delta=wire_delta)
             mark("history_ms")
-    mark("commit_ms")
-    version = revision["version"]
-    if delta is not None:
-        request.app.state.document_deltas.remember(board_id, version, delta, wire_delta)
+        # Only publish after successful transaction commit, but before pool
+        # release (which awaits connection reset) and before the next writer.
+        mark("commit_ms")
+        version = revision["version"]
+        if delta is not None:
+            history.remember(board_id, version, delta, wire_delta)
     # A bounded, already committed patch can travel with the revision notice.
     # Older clients and clients missing its base still use the normal GET.
     event = {"type": "document_changed", "version": version}

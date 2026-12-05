@@ -701,6 +701,48 @@ async def test_disjoint_ink_commits_keep_permissions_order_and_erasure(client):
     assert row["version"]==6 and row["document"]["items"]==[b]
 
 
+
+@pytest.mark.asyncio
+async def test_committed_ink_cache_visible_before_pool_release(client, monkeypatch):
+    _, owner = await sign_in(client, "teacher@example.test")
+    _, pupil = await sign_in(client, "student@example.test")
+    root = "/api/v1/boards/" + (await client.post("/api/v1/boards", headers=owner,
+        json={"title": "Commit cache ordering"})).json()["id"]
+    board_id = UUID(root.rsplit("/", 1)[1])
+    url = root + "/document?version_only=true"
+    assert (await client.post(root+"/invitations", headers=owner, json={
+        "email":"student@example.test","role":"editor","participant_role":"student"})).status_code == 200
+    assert (await client.put(url,headers=owner,json={"expected_version":0,
+        "document":{"version":1,"items":[]}})).status_code == 200
+    assert (await client.patch(url,headers=owner,json={"expected_version":1,
+        "delta":{"set":{"preview":""}}})).status_code == 200
+    original_release = asyncpg.Pool.release
+    observed = []
+    async def probe_release(pool, connection, *args, **kwargs):
+        if pool is app.state.pool and not connection.is_in_transaction():
+            version = await connection.fetchval("SELECT version FROM board_documents WHERE board_id=$1",board_id)
+            if version == 3:
+                observed.append(app.state.document_deltas.chain(board_id,2,3,True))
+        return await original_release(pool,connection,*args,**kwargs)
+    def stroke(key, actor):
+        return {"id":key,"kind":"pen","createdBy":str(actor),"x":0,"y":0,
+                "width":10,"height":10,"points":[{"x":0,"y":0},{"x":1,"y":1}]}
+    first=stroke("owner-stroke",TEACHER)
+    delta={"items":{"upsert":[first]}}
+    with monkeypatch.context() as scoped:
+        scoped.setattr(asyncpg.Pool,"release",probe_release)
+        result=await client.patch(url+"&ink_gesture=owner-stroke&disjoint_ink_rebase=true",
+            headers=owner,json={"expected_version":2,"delta":delta})
+        assert result.json()=={"version":3}
+    assert observed and all(chain == [delta] for chain in observed), observed
+    # A peer using the immediately preceding base must not hit a cache gap.
+    second=stroke("pupil-stroke",STUDENT)
+    result=await client.patch(url+"&ink_gesture=pupil-stroke&disjoint_ink_rebase=true",
+        headers=pupil,json={"expected_version":2,"delta":{"items":{"upsert":[second]}}})
+    assert result.json()=={"version":4,"rebased":True}
+    assert (await client.get(root+"/document",headers=owner)).json()["document"]["items"]==[first,second]
+
+
 @pytest.mark.asyncio
 async def test_ordered_partial_erase_rebases_without_reordering_peer(client):
     _, owner=await sign_in(client,"teacher@example.test")
