@@ -125,7 +125,7 @@ import { connectBoardViewControl, type BoardViewControlChannel } from "./boardVi
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
 import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay } from "./boardSync";
+import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, createVisibleFrameSampler } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -484,10 +484,13 @@ const inside = (p: Point, polygon: Point[]) => {
 
 const boundsOf = (list: Item[]): Bounds | null => {
   if (!list.length) return null;
-  const x = Math.min(...list.map((i) => i.x));
-  const y = Math.min(...list.map((i) => i.y));
-  const right = Math.max(...list.map((i) => i.x + i.width));
-  const bottom = Math.max(...list.map((i) => i.y + i.height));
+  let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity;
+  // Avoid four temporary arrays and spreading thousands of arguments each
+  // time a dense ink layer or a multi-object selection changes.
+  for(const item of list){
+    x=Math.min(x,item.x);y=Math.min(y,item.y);
+    right=Math.max(right,item.x+item.width);bottom=Math.max(bottom,item.y+item.height);
+  }
   return { x, y, width: right - x, height: bottom - y };
 };
 const visualBoundsOf=(list:Item[])=>minimapContentBounds(list.map(item=>
@@ -8946,6 +8949,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const finish=selfhostStartBoardJournal(boardSummary.id,isBoardOwner?"owner":isStudent?"student":canEdit?"co_teacher":"observer");
     let firstFrame=0,paintFrame=0,startupFrame=0;
     let startupTimer:ReturnType<typeof setTimeout>|undefined;
+    const frameSampler=createVisibleFrameSampler();
     if(initialPrepared){
       selfhostLogBoardSync(boardSummary.id,{event:"board_document_ready",elapsed_ms:Math.max(0,Math.round(initialPrepared.documentReadyAt-initialPrepared.startedAt))});
       firstFrame=requestAnimationFrame(()=>{paintFrame=requestAnimationFrame(()=>{
@@ -8953,22 +8957,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       })});
       // Measure visible frame gaps for 30 seconds; no state updates or
       // per-frame serialization. Hidden intervals are not counted as stalls.
-      let previous=0,maxGap=0,slowFrames=0,frames=0;
       const sample=(now:number)=>{
-        if(document.hidden){previous=0;}
-        else if(previous){const gap=now-previous;maxGap=Math.max(maxGap,gap);if(gap>=50)slowFrames++;frames++;}
-        if(!document.hidden)previous=now;
+        frameSampler.sample(now,document.hidden);
         startupFrame=requestAnimationFrame(sample);
       };
       startupFrame=requestAnimationFrame(sample);
       startupTimer=setTimeout(()=>{
         cancelAnimationFrame(startupFrame);
         selfhostLogBoardSync(boardSummary.id,{event:"board_startup_performance",window_ms:30000,
-          max_ms:Math.round(maxGap),count:Math.min(frames,10000),slow_frames:Math.min(slowFrames,10000)});
+          ...frameSampler.summary()});
       },30000);
     }
     journalDeferred.current=null;
-    const visibility=()=>selfhostLogBoardSync(boardSummary.id,{event:"visibility_changed",visibility:document.hidden?"hidden":"visible"});
+    const visibility=()=>{
+      frameSampler.reset();
+      selfhostLogBoardSync(boardSummary.id,{event:"visibility_changed",visibility:document.hidden?"hidden":"visible"});
+    };
     journalSnapshot.current();
     const timer=setInterval(()=>{if(!document.hidden)journalSnapshot.current()},15000);
     document.addEventListener("visibilitychange",visibility);

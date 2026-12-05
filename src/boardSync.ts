@@ -104,3 +104,25 @@ export function isOwnRemoteRevision(row: RemoteBoardDocument, userId: string,
 export function remoteSaveRetryDelay(failures:number,denied:boolean):number{
   return denied?30000:Math.min(8000,1000*2**Math.max(0,Math.min(failures-1,3)));
 }
+
+
+/** Frame opportunities within one continuously visible interval. Browsers
+ * suspend rAF in the background, so visibilitychange must explicitly reset
+ * the baseline even when no hidden frame was ever delivered. */
+export function createVisibleFrameSampler(){
+  let previous:number|null=null,maxGap=0,slowFrames=0,frames=0;
+  return {
+    reset(){previous=null;},
+    sample(now:number,hidden:boolean){
+      if(hidden){previous=null;return;}
+      if(previous!==null){
+        const gap=Math.max(0,now-previous);
+        maxGap=Math.max(maxGap,gap);
+        if(gap>=50)slowFrames++;
+        frames++;
+      }
+      previous=now;
+    },
+    summary(){return {max_ms:Math.round(maxGap),count:Math.min(frames,10000),slow_frames:Math.min(slowFrames,10000)};}
+  };
+}
