@@ -422,6 +422,13 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(restored.base.items[17].x,17);
  assert.equal(restored.version,42);
  assert.equal(storage.readBoardDraft(serializer.document(changed)),null);
+ // Also exercise the actual production memory budget on this larger board.
+ const production=storage.createBoardDraftSerializer();
+ pointReads=0;production.draft(base,base,1);
+ const firstReads=pointReads;
+ pointReads=0;production.draft(base,base,2);
+ assert.ok(pointReads<firstReads,"Default cache still reduces traversal on a board larger than its budget");
+ assert.ok(production.cachedChars()<=1024*1024);
  const limited=storage.createBoardDraftSerializer(1024);
  assert.deepEqual(JSON.parse(limited.draft(changed,base,43)),JSON.parse(storage.serializeBoardDraft(changed,base,43)));
  assert.ok(limited.cachedChars()<=1024,"Memory budget cannot be exceeded");
