@@ -86,6 +86,7 @@ import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, pr
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
 import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
+import {allocateInkLayerBudgets} from "./inkCanvasBudget";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
 import { placeImageCrop } from "./imageCropGeometry";
 import {resolvePdfAction,nextPdfPage} from "./boardPdfActions";
@@ -8409,6 +8410,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         bounds.y + bounds.height >= top && bounds.y <= bottom;
     });
   }, [inkLayers, boardViewportSize.width, boardViewportSize.height, view.x, view.y, view.zoom, selectedIds, editing, remotePoseIds]);
+  const rasterBudgets=useMemo(()=>{
+    const runs=renderEntries.filter(entry=>entry.kind==="ink");
+    const caps=allocateInkLayerBudgets(runs.map(run=>run.bounds),boardViewportSize,view.zoom,window.devicePixelRatio||1);
+    return new Map(runs.map((run,i)=>[run.key,caps[i]] as const));
+  },[renderEntries,boardViewportSize.width,boardViewportSize.height,view.zoom]);
   const miniViewport = minimapViewport(view, boardViewportSize);
   const miniBounds = minimapDragExtent.current ?? minimapExtent(miniContentBounds, miniViewport);
   function paintMinimap(next: View) {
@@ -11232,7 +11238,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             {renderEntries.map((entry) => {
               if (entry.kind === "ink") return (
                 <ViewerInkLayer key={entry.key} strokes={entry.strokes} bounds={entry.bounds}
-                  view={view} viewport={boardViewportSize} />
+                  view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} />
               );
               // Collaborative editor previews may contain OLD geometry. Never let a
               // delayed preview put a dragged/resized object back on screen.
