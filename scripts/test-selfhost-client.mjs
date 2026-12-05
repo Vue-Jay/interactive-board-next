@@ -43,6 +43,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   }};
   const nativeBoardId="00000000-0000-4000-8000-000000000004";
   let nativeDoc=null,nativeVersion=0,nativeDelta=null,brokenChain=false;let pointCapability=false;
+  let mockHttpRebase=false;
   const nativeComment={id:"comment-root",board_id:nativeBoardId,
     author_id:"00000000-0000-4000-8000-000000000001",author_name:"Учитель",
     parent_id:null,body:"Проверьте решение",resolved:false,
@@ -119,10 +120,11 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     }
     if(u.pathname===`/api/v1/boards/${nativeBoardId}/document`&&options.method==="PATCH"){
       const body=JSON.parse(options.body);
-      assert.equal(body.expected_version,nativeVersion);
+      const rebased=mockHttpRebase&&body.expected_version===nativeVersion-1&&u.searchParams.get("disjoint_ink_rebase")==="true";
+      if(!rebased)assert.equal(body.expected_version,nativeVersion);
       nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,body.delta)));
       nativeDelta=body.delta;nativeVersion++;
-      return ok({version:nativeVersion});
+      return ok({version:nativeVersion,...(rebased?{rebased:true}:{})});
     }
     if(u.pathname===`/api/v1/boards/${nativeBoardId}/document`&&u.searchParams.get("since_version")===String(nativeVersion))
       return ok({board_id:nativeBoardId,version:nativeVersion,base_version:nativeVersion,document:null,patches:[],updated_by:user.id,updated_at:"2026-11-14T10:00:00Z"});
@@ -315,7 +317,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     forkApi:(withLocks=true)=>{const tab=makeContext(withLocks);vm.runInContext(compiled,tab);return tab.exports},
     holdRefresh:()=>{let release;refreshGate=new Promise(resolve=>{release=resolve});return ()=>{refreshGate=null;release();}},
     setRefreshStatus:v=>{refreshStatus=v},setTransientRefresh401:()=>{transientRefresh401=true},rejectOldAccess:()=>{rejectOldAccess=true},
-    enablePointCapability:()=>{pointCapability=true},remoteNativeEdit:(delta,broken=false)=>{nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,delta)));nativeVersion++;nativeDelta=delta;brokenChain=broken}};
+    enablePointCapability:()=>{pointCapability=true},enableHttpRebase:()=>{mockHttpRebase=true},remoteNativeEdit:(delta,broken=false)=>{nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,delta)));nativeVersion++;nativeDelta=delta;brokenChain=broken}};
 }
 
 const disabled=await loadSelfhost(false);
@@ -1684,4 +1686,36 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
   assert.ok(env.sockets.every(ws=>ws.readyState===3));
  }finally{release?.();stop();await settle();}
  console.log("Forced-auth reconnect: 400 lifecycle hints, single refresh, correct bearer and no late socket after unmount.");
+}
+
+
+// HTTP fallback must opt into the same server-side proof as websocket ink.
+// A remapped successful ACK is not a local full-document acknowledgement.
+{
+ const source=readFileSync(new URL("../src/selfhostApi.ts",import.meta.url),"utf8");
+ assert.match(source,/path\+\(inkGesture\?"&disjoint_ink_rebase=true":""\)/);
+ assert.match(source,/if\(result\?\.rebased===true&&inkGesture&&Number\.isSafeInteger\(result\.version\)&&result\.version>expectedVersion\+1\)/);
+ assert.match(source,/throw new SelfhostHttpError\(409,[^\n]*"ink_rebased",result\.version\)/);
+}
+
+
+{
+ const env=await loadSelfhost(true);
+ await env.api.selfhostLogin("teacher@example.test","test-password");
+ const id="00000000-0000-4000-8000-000000000004";
+ const initial={version:1,title:"Concurrent HTTP",view:{x:0,y:0,zoom:1},items:[]};
+ await env.api.selfhostSaveDocument(id,0,initial);
+ env.enablePointCapability();
+ await env.api.selfhostReadDocument(id,undefined,false);
+ env.enableHttpRebase();
+ const peer={id:"peer",kind:"pen",text:"",x:0,y:0,width:1,height:1,points:[{x:0,y:0}]};
+ const own={...peer,id:"own",x:10};
+ env.remoteNativeEdit({items:{upsert:[peer]}});
+ await assert.rejects(env.api.selfhostSaveDocument(id,1,{...initial,items:[own]},"own"),
+   error=>error.code==="ink_rebased"&&error.committedVersion===3);
+ const request=env.records.findLast(r=>r.path.endsWith("/document")&&r.method==="PATCH");
+ assert.ok(request.query.includes("disjoint_ink_rebase=true"));
+ const recovered=await env.api.selfhostReadDocument(id);
+ assert.deepEqual([...recovered.document.items].map(i=>i.id).sort(),["own","peer"]);
+ console.log("HTTP fallback: remapped durable ACK and authoritative reconciliation verified.");
 }

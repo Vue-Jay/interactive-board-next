@@ -414,6 +414,7 @@ export const remoteAssetExists = async (path: string): Promise<boolean> => {
 };
 
 export type RemoteBoardDocument = {
+  committed_at_ms?:number;
   ink_cursors?:import("./selfhostApi").SelfhostCommittedCursor[];
   board_id: string;
   document: unknown;

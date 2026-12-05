@@ -436,7 +436,7 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(recovered.base.items[17].x,17);
  assert.throws(()=>storage.readBoardDraft("{broken",cleanRaw));
  assert.throws(()=>storage.readBoardDraft(JSON.stringify({...base,__lektrusDraft:{version:-1,base:null}}),cleanRaw));
- assert.match(coldApp,/try\{savedRaw=localStorage\.getItem\(key\);\}catch\{preserveLocalDraft=true;\}/);
+ assert.match(coldApp,/try\{savedRaw=await readScopedBoardCache\(key\);\}catch\{preserveLocalDraft=true;\}/);
  assert.match(coldApp,/readBoardDraft\(savedRaw,serverSerialized\?\?undefined\)/);
  assert.match(coldApp,/parsed===server\?serverSerialized:JSON\.stringify\(parsed\)/);
  console.log("Cold open: exact 4551-stroke cache requires zero JSON parses; different, malformed and pending copies retain recovery semantics.");
@@ -705,4 +705,16 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.match(page,/renderGeneration\.current!==generation/);
  assert.match(page,/target\.width=0;target\.height=0/);
  console.log("PDF lifecycle: 600 page leases, 30 document loads and destroys, abort before fetch and canvas release guards.");
+}
+
+
+{
+ const source=read("boardDraftStorage.ts");
+ assert.match(source,/tx\.oncomplete=\(\)=>resolve\(\)/,"Only committed IndexedDB transactions confirm a backup");
+ assert.match(source,/slot\.queued\?\.resolve\(false\);slot\.queued=\{raw,resolve\}/,"Coalesce queued copies");
+ assert.match(app,/localBackupGeneration\.current!==generation/,"A superseded backup cannot report success");
+ assert.match(app,/localBackupPending\.current=pending/);
+ assert.match(app,/journalCanonicalEligibleAt\.current=performance\.now\(\)\+60_000/);
+ assert.match(app,/measureBoardWork\("revision_receive"/);
+ console.log("Working-copy and phase telemetry wiring verified.");
 }

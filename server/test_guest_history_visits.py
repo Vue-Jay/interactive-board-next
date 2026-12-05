@@ -158,6 +158,13 @@ async def test_compact_ink_history_restores_exact_geometry(client, monkeypatch):
         assert json.loads(stored)==patch
     assert (await client.get(root+"/history/3",headers=owner)).json()==(await client.get(root+"/document",headers=owner)).json()["document"]
     import board_history
+    # Hold the autonomous worker for deterministic pre/post compaction
+    # assertions. The real worker is exercised through its actual function.
+    compact=board_history.compact_history_checkpoint
+    async def hold_compaction(*args,**kwargs):
+        return False
+    monkeypatch.setattr(board_history,"compact_history_checkpoint",hold_compaction)
+    monkeypatch.setattr(board_history,"DEFER_CHECKPOINT_INTERVAL",10)
     async def no_replay(*args, **kwargs):
         raise AssertionError("Saving a normalized checkpoint must not replay old history")
     snapshots={}
@@ -173,11 +180,20 @@ async def test_compact_ink_history_restores_exact_geometry(client, monkeypatch):
             if version+1 in (9,10,11):
                 snapshots[version+1]=(await client.get(root+"/document",headers=owner)).json()["document"]
     async with app.state.pool.acquire() as conn:
-        checkpoint=await conn.fetchval(
-            "SELECT checkpoint FROM board_history WHERE board_id=$1 AND version=10",UUID(target))
-        assert json.loads(checkpoint)==snapshots[10]
-        # Verify the forward-delta chain itself, including the old side of
-        # the checkpoint, not only the grouped public history list.
+        row=await conn.fetchrow(
+            "SELECT checkpoint,delta,checkpoint_pending FROM board_history WHERE board_id=$1 AND version=10",UUID(target))
+        assert row["checkpoint"] is None and row["delta"] is not None and row["checkpoint_pending"]
+        # A process restart or delayed worker cannot make a committed
+        # history revision unavailable, even across a nominal checkpoint.
+        for version,expected in snapshots.items():
+            assert await board_history.load_history_document(conn,UUID(target),version)==expected
+    assert await compact(app.state.pool,UUID(target),10)
+    assert not await compact(app.state.pool,UUID(target),10)
+    async with app.state.pool.acquire() as conn:
+        row=await conn.fetchrow(
+            "SELECT checkpoint,delta,checkpoint_pending FROM board_history WHERE board_id=$1 AND version=10",UUID(target))
+        assert json.loads(row["checkpoint"])==snapshots[10] and row["delta"] is None and not row["checkpoint_pending"]
+        # Later saves must not leak into the earlier checkpoint.
         for version,expected in snapshots.items():
             assert await board_history.load_history_document(conn,UUID(target),version)==expected
     for version,expected in snapshots.items():
@@ -237,3 +253,29 @@ async def test_durable_ink_checkpoints_keep_one_history_action_and_erase_wins(cl
     async with app.state.pool.acquire() as conn:
         count=await conn.fetchval("SELECT count(*) FROM board_history WHERE board_id=$1",UUID(target))
         assert count<=13,count
+
+
+@pytest.mark.asyncio
+async def test_deferred_history_worker_outage_has_bounded_restore_chain(client,monkeypatch):
+    import board_history
+    async def hold(*args,**kwargs):
+        return False
+    monkeypatch.setattr(board_history,"compact_history_checkpoint",hold)
+    monkeypatch.setattr(board_history,"DEFER_CHECKPOINT_ITEMS",1)
+    _,owner=await sign_in(client,"teacher@example.test")
+    target=await board(client,owner)
+    url=f"/api/v1/boards/{target}/document?version_only=true"
+    initial={"version":1,"title":"Bounded recovery","items":[{"id":"a","kind":"pen","x":0}]}
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":initial})).status_code==200
+    for version in range(1,81):
+        reply=await client.patch(url,headers=owner,json={"expected_version":version,
+            "delta":{"items":{"upsert":[{"id":"a","kind":"pen","x":version}]}}})
+        assert reply.status_code==200,reply.text
+        if version==78:
+            async with app.state.pool.acquire() as conn:
+                rows=await board_history.read_history_chain(conn,UUID(target),79)
+                assert len(rows)<=board_history.MAX_HISTORY_REPLAY
+                assert (await board_history.load_history_document(conn,UUID(target),79))["items"][0]["x"]==78
+    async with app.state.pool.acquire() as conn:
+        assert await conn.fetchval("SELECT checkpoint IS NOT NULL FROM board_history WHERE board_id=$1 AND version=80",UUID(target))
+        assert (await board_history.load_history_document(conn,UUID(target),81))["items"][0]["x"]==80

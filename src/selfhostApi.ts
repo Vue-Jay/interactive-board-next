@@ -30,6 +30,7 @@ export type SelfhostBoard = {
 export type SelfhostDocument = {
   board_id:string;document:Record<string,unknown>|null;version:number;
   updated_by:string|null;updated_at:string|null;
+  committed_at_ms?:number;
   ink_cursors?:SelfhostCommittedCursor[];
   initial_subject?:string;
   board?:SelfhostBoard;
@@ -516,7 +517,7 @@ type JsonObject=Record<string,unknown>;
 type PointEdit={id:string;stroke_id?:string;count:number;keep:number;points:JsonObject[];geometry?:JsonObject};
 type DocumentDelta={set?:JsonObject;remove?:string[];items?:{upsert?:JsonObject[];remove?:string[];order?:string[];point_edits?:PointEdit[]}};
 type DeltaResponse=SelfhostDocument&{base_version?:number;patches?:DocumentDelta[];ink_point_deltas?:boolean};
-type RevisionPatch={base_version:number;delta:DocumentDelta;updated_at:string;updated_by:string;ink_cursor?:SelfhostCommittedCursor};
+type RevisionPatch={base_version:number;delta:DocumentDelta;updated_at:string;updated_by:string;committed_at_ms?:number;ink_cursor?:SelfhostCommittedCursor};
 const MAX_DELTA_BYTES=1024*1024;
 // The raw acknowledged document, not the normalized editor snapshot. Keep only
 // the currently used board to avoid retaining every board opened in a session.
@@ -975,7 +976,7 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
   // before any network await; unchanged values come from the ACKed snapshot.
   const next=prepared?.next??JSON.parse(fullBody!).document as JsonObject;
   const path=documentPath(boardId)+"?version_only=true"+(inkGesture?"&ink_gesture="+encodeURIComponent(inkGesture):"");
-  let result:{version:number}|undefined;
+  let result:{version:number;rebased?:boolean}|undefined;
   let sentOverSocket=false;
   if(base&&deltaSupported&&expectedVersion>0){
     const fullDelta=prepared?null:diffSelfhostDocument(base.document,next);
@@ -991,7 +992,8 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
             ...JSON.parse(body),...(inkGesture?{ink_gesture:inkGesture}:{}),...(inkCursor?{cursor:inkCursor}:{})
           });
           sentOverSocket=!!ws;
-          result=ws?await ws:await selfhostRequest<{version:number}>(path,{method:"PATCH",body});
+          result=ws?await ws:await selfhostRequest<{version:number;rebased?:boolean}>(
+            path+(inkGesture?"&disjoint_ink_rebase=true":""),{method:"PATCH",body});
         }
         catch(error){
           // Older servers still support the version-checked full PUT. Do not
@@ -1003,6 +1005,14 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
     }
   }
   result??=await selfhostRequest<{version:number}>(path,{method:"PUT",body:fullBody??JSON.stringify({expected_version:expectedVersion,document:next})});
+  // HTTP fallback negotiates the same disjoint-ink proof as the socket.
+  // A remapped ACK confirms local work, not the complete peer-inclusive
+  // snapshot. Use the existing BoardApp reconciliation path, never cache
+  // the locally predicted document as the remapped authoritative version.
+  if(result?.rebased===true&&inkGesture&&Number.isSafeInteger(result.version)&&result.version>expectedVersion+1){
+    journalRevisionAck(boardId,result.version,started,userId,true);
+    throw new SelfhostHttpError(409,"Запись сохранена вместе с изменениями другого участника. Сверяем доску.","ink_rebased",result.version);
+  }
   // A successful write advances exactly one revision. Never associate a local
   // snapshot with an impossible ACK or replay a write whose outcome is unknown.
   if(!result||!Number.isSafeInteger(result.version)||result.version!==expectedVersion+1)
@@ -1667,6 +1677,7 @@ function connectSelfhostBoard(
                 jsonObject(message.delta)&&typeof message.updated_at==="string"&&typeof message.updated_by==="string"
                 ?{base_version:message.base_version,delta:message.delta as DocumentDelta,
                   updated_at:message.updated_at,updated_by:message.updated_by,
+                  ...(journalUtcValue(message.committed_at_ms)?{committed_at_ms:message.committed_at_ms}:{}),
                   ...(jsonObject(message.ink_cursor)&&message.ink_cursor.type==="cursor"&&typeof message.ink_cursor.user_id==="string"&&
                     Number.isFinite(message.ink_cursor.x)&&Number.isFinite(message.ink_cursor.y)?{ink_cursor:message.ink_cursor as SelfhostCommittedCursor}:{})}:undefined;
               onRevision(version,patch);
@@ -1876,7 +1887,7 @@ export function selfhostSubscribeBoard(
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
 type SocketDiagnosticReason="token_rotation"|"server_close"|"heartbeat_timeout"|"commit_ack_timeout"|"send_failed"|"pong_delayed"|"send_backpressure";
-type SyncJournalEvent={event:string;socket_reason?:SocketDiagnosticReason;close_code?:number;buffered_bytes?:number;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;ack_canonical_fingerprint?:string;local_canonical_fingerprint?:string;canonical_failed?:boolean;canonical_ms?:number;raster_pixels?:number;raster_layers?:number;local_backup_valid?:boolean;local_backup_chars?:number;local_backup_write_ms?:number;local_backup_failed?:boolean;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;slow_frames?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
+type SyncJournalEvent={event:string;socket_reason?:SocketDiagnosticReason;close_code?:number;buffered_bytes?:number;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;ack_canonical_fingerprint?:string;local_canonical_fingerprint?:string;canonical_failed?:boolean;canonical_ms?:number;raster_pixels?:number;raster_layers?:number;local_backup_valid?:boolean;local_backup_chars?:number;local_backup_write_ms?:number;local_backup_failed?:boolean;local_backup_pending?:boolean;work_phase?:"fingerprint"|"draft_serialize"|"revision_receive"|"long_task";pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;slow_frames?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
 type JournalWindow={started:number;count:number;max:number;last:number;firstVersion:number;version:number};
 type JournalWaitReason="save_in_flight"|"gesture";
 type JournalSession={inkAckSample?:JournalWindow;waitSamples:Map<JournalWaitReason,JournalWindow>;waitLoggedAt:Map<JournalWaitReason,number>;traceUrgent?:boolean;id:string;userId:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
@@ -2055,7 +2066,7 @@ type JournalClockEstimate={at:number;serverMs:number;uncertainty:number};
 const journalBoardClocks=new Map<string,JournalClockEstimate>();
 type TraceEnvelope={trace_id:string;action_at_ms:number;sent_at_ms:number;sender_clock:"server"|"device";sender_uncertainty_ms?:number;motion_seq?:number;motion_client_id?:string};
 type SyncTraceRow=TraceEnvelope&{kind:string;phase:"sent"|"received"|"frame";sender_id?:string;server_received_at_ms?:number;server_relay_at_ms?:number;received_at_ms?:number;frame_at_ms?:number;receiver_clock?:"server"|"device";receiver_uncertainty_ms?:number;frame_status?:"model_applied"|"after_dispatch"|"hidden"|"unobserved";frame_clock?:"server"|"device";frame_uncertainty_ms?:number};
-type RevisionTraceRow={kind:"document_revision";trace_id:string;version:number;phase:"received"|"applied"|"frame"|"ack";sender_id?:string;server_committed_at_ms?:number;time_ms:number;request_started_at_ms?:number;clock:"server"|"device";uncertainty_ms?:number;frame_status?:"model_applied"|"hidden"|"unobserved"};
+type RevisionTraceRow={kind:"document_revision";trace_id:string;version:number;phase:"received"|"applied"|"frame"|"ack";sender_id?:string;server_committed_at_ms?:number;server_revision_at_ms?:number;time_ms:number;request_started_at_ms?:number;clock:"server"|"device";uncertainty_ms?:number;frame_status?:"model_applied"|"hidden"|"unobserved"};
 type JournalTraceRow=SyncTraceRow|RevisionTraceRow;
 const tracedKinds=new Set(["cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation"]);
 const TRACE_ACTION_INTERVAL_MS=250,TRACE_CURSOR_INTERVAL_MS=1000,TRACE_RECEIVE_LIMIT=16,TRACE_BUFFER_LIMIT=128;
@@ -2199,13 +2210,15 @@ function rememberRevision(set:Set<number>,version:number){
   if(set.size>4096)set.delete(set.values().next().value!);
   return true;
 }
-type RevisionTraceDocument={version:number;updated_by?:string|null;updated_at?:string|null};
+type RevisionTraceDocument={version:number;updated_by?:string|null;updated_at?:string|null;committed_at_ms?:number};
 function revisionTraceRow(boardId:string,row:RevisionTraceDocument,phase:RevisionTraceRow["phase"],requestStart?:number):RevisionTraceRow{
   const clock=journalBoardClocks.get(boardId)??null,now=journalClock(),stamp=traceUtc(now,clock);
-  const committed=row.updated_at?Date.parse(row.updated_at):NaN;
+  const committed=journalUtcValue(row.committed_at_ms)?row.committed_at_ms:undefined;
+  const revisionStarted=row.updated_at?Date.parse(row.updated_at):NaN;
   return {kind:"document_revision",trace_id:"revision:"+row.version,version:row.version,phase,
     ...(row.updated_by?{sender_id:row.updated_by}:{}),
-    ...(Number.isFinite(committed)?{server_committed_at_ms:committed}:{}),
+    ...(committed!==undefined?{server_committed_at_ms:committed}:{}),
+    ...(journalUtcValue(revisionStarted)?{server_revision_at_ms:revisionStarted}:{}),
     time_ms:stamp.ms,clock:stamp.source,uncertainty_ms:stamp.uncertainty,
     ...(requestStart!==undefined?{request_started_at_ms:traceUtc(requestStart,clock).ms}:{})};
 }
@@ -2460,7 +2473,7 @@ export function selfhostWatchDocument(
       typeof document!=="undefined"&&document.hidden?15000:accessDenied?5000:status==="online"?5000:2500);
   };
   const socket=selfhostSubscribeBoard(boardId,(version,patch)=>{
-    if(patch&&version>Math.max(currentVersion(),delivered))selfhostJournalRevisionReceived(boardId,{version,updated_at:patch.updated_at,updated_by:patch.updated_by});
+    if(patch&&version>Math.max(currentVersion(),delivered))selfhostJournalRevisionReceived(boardId,{version,updated_at:patch.updated_at,updated_by:patch.updated_by,committed_at_ms:patch.committed_at_ms});
     target=Math.max(target,version);
     if(patch?.ink_cursor&&version>Math.max(currentVersion(),delivered))committedCursors.set(patch.ink_cursor.user_id,{version,cursor:patch.ink_cursor});
     if(!controller.signal.aborted&&!accessDenied&&!forceFullRead&&patch&&version>Math.max(currentVersion(),delivered)){
@@ -2471,7 +2484,7 @@ export function selfhostWatchDocument(
         try{
           const next=applySelfhostDocumentDelta(base.document,patch.delta);
           const row:SelfhostDocument={board_id:boardId,version,document:next,
-            updated_at:patch.updated_at,updated_by:patch.updated_by};
+            updated_at:patch.updated_at,updated_by:patch.updated_by,committed_at_ms:patch.committed_at_ms};
           rememberDocument(boardId,userId,version,next);
           if(onDocument(attachCursors(row))===false){
             selfhostLogBoardSync(boardId,{event:"revision_rejected",version,transport:"socket"});
