@@ -734,10 +734,19 @@ def check_shared_eraser_sync(browser):
                 final=wait_row(writer,lambda r:any(i["id"]==ident_ink and i.get("width",0)>180 for i in inks(r)),"Final extension did not persist")
                 assert {i["id"] for i in inks(final)}==original|{ident_ink}
                 stored(receiver,ident_ink)
-                # Restore a clean board between runs and verify both clients.
-                row=read()
-                doc={**row["document"],"items":[i for i in row["document"]["items"] if i["id"]!=ident_ink]}
-                client.put(url,json={"expected_version":row["version"],"document":doc}).raise_for_status()
+                # The final pointer-up checkpoint may advance the version
+                # after the width predicate is already true. Test cleanup
+                # is a targeted CAS removal, never a full overwrite of a
+                # possibly newer peer revision.
+                for _ in range(40):
+                    row=read()
+                    response=client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":[ident_ink]}}})
+                    if response.status_code!=409:
+                        response.raise_for_status()
+                        break
+                    writer.wait_for_timeout(50)
+                else:
+                    raise AssertionError("Final ink cleanup could not obtain a current revision")
                 for page in (writer,receiver):stored(page,ident_ink,False)
             print("Permanent-only ink: no peer pixels before commit; same ID grows; committed pixels survive a blocked extension.")
             # Reproduce the reported 403: one foreign insertion must not
