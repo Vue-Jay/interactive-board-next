@@ -548,6 +548,10 @@ function plainWireObject(value:object):boolean{
   return (prototype===null||Object.getPrototypeOf(prototype)===null)&&Object.prototype.toString.call(value)==="[object Object]";
 }
 function equalWireJson(raw:unknown,saved:unknown):boolean{
+  // saved is the detached, JSON-normalized ACK snapshot. The student
+  // projection intentionally reuses its unchanged wire objects; walking
+  // their geometry again on every checkpoint cannot reveal any difference.
+  if(raw===saved)return true;
   if(raw===null||typeof raw!=="object")return raw===saved||
     (typeof raw==="number"&&!Number.isFinite(raw)&&saved===null);
   if("toJSON" in raw)return false;
@@ -578,9 +582,10 @@ function normalizedField(key:string,value:unknown):unknown{
 // locally acknowledged canonical model. Legacy packed ink is expanded once.
 export function projectStudentDocument(raw:JsonObject,baseline:JsonObject,next:JsonObject):JsonObject|null{
   if(raw.version!==1||baseline.version!==1||next.version!==1)return null;
-  const original=Array.isArray(raw.items)?[...raw.items]:null;
-  if(!original)return null;
+  if(!Array.isArray(raw.items))return null;
+  let original=raw.items;
   if(Array.isArray(raw.ink)&&raw.ink.length){
+    original=[...original];
     let offset=0;
     for(const entry of raw.ink){
       if(!jsonObject(entry)||!Number.isInteger(entry.after)||!jsonObject(entry.stroke))return null;
