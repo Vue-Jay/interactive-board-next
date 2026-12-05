@@ -33,7 +33,7 @@ from document_delta import (
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group
 from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS
 import attachment_approvals as approvals
@@ -701,17 +701,27 @@ async def trash_board(board_id: UUID, request: Request,
     return {"ok": True}
 
 
-def document_view(row, board_id: UUID):
+def document_view(row, board_id: UUID, extra=None):
     if row is None:
         return {"board_id": str(board_id), "document": None,
-                "version": 0, "updated_at": None, "updated_by": None}
-    return {
+                "version": 0, "updated_at": None, "updated_by": None, **(extra or {})}
+    envelope = {
         "board_id": str(board_id),
-        "document": json.loads(row["document"]) if isinstance(row["document"], str) else row["document"],
         "version": row["version"],
         "updated_at": row["updated_at"].isoformat(),
         "updated_by": str(row["updated_by"]) if row["updated_by"] is not None else None,
+        **(extra or {}),
     }
+    value = row["document"]
+    if isinstance(value, str):
+        # asyncpg returns PostgreSQL JSONB as already-validated JSON text.
+        # Avoid parsing millions of point coordinates into Python objects,
+        # walking them again in FastAPI's encoder, and re-encoding them on
+        # the event loop. Only the small trusted envelope needs encoding.
+        return Response(content='{"document":'+value+','+encode_delta(envelope)[1:],
+                        media_type="application/json")
+    # Keep compatibility with decoded JSON codecs/test drivers.
+    return {"document": value, **envelope}
 
 @app.get("/api/v1/boards/{board_id}/document")
 async def get_document(board_id: UUID, request: Request, version_only: bool = False,
@@ -754,7 +764,8 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
             subject = await conn.fetchval("SELECT subject FROM board_organization WHERE board_id=$1",board_id)
             if subject is not None:
                 initial_subject["initial_subject"] = subject
-        return {**document_view(row, board_id), **initial_subject, **summary, **({"ink_point_deltas": True} if ink_point_deltas else {})}
+        return document_view(row, board_id, {**initial_subject, **summary,
+            **({"ink_point_deltas": True} if ink_point_deltas else {})})
 
 _subscribers: dict[UUID, dict[WebSocket, str]] = defaultdict(dict)
 from board_presence_policy import TEACHER_COLOR, participant_color, valid_idle_age, idle_deadline, background_deadline
