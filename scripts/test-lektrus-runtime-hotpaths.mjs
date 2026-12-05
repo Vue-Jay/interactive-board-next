@@ -459,3 +459,87 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(JSON.parse(serializer.document(mixed)).items[0].text,"new");
  console.log("Draft storage: 4551 immutable strokes, 40 backups, zero repeated cached geometry reads, exact legacy envelope, recovery and bounded cache");
 }
+
+
+// Execute the actual save-finally branch, not a second implementation of it.
+{
+ const start=app.indexOf("      inkPipeline.current=null;\n      remoteSaveInFlight.current = false;");
+ const end=app.indexOf("\n    }\n  }, [boardSummary.id",start);
+ assert.ok(start>=0&&end>start,"Locate writer finalization");
+ const finalize=new Function("state","retryAfterFailure",`
+  const {inkPipeline,remoteSaveInFlight,remoteSaveInkMayRebase,remoteSaveSuperseded,
+   deferredRemote,remoteVersion,queuedRemoteSnapshot,snapshot,boardMounted,
+   receiveRemote,saveTimer,flushSave,pushRemoteSnapshot,setTimeout}=state;
+  ${app.slice(start,end)}
+ `);
+ const ref=current=>({current});
+ const run=({revision=null,accept=true,retry=false,mounted=true,timer=null}={})=>{
+  const queued={id:"before-rebase"},merged={id:"merged"};
+  const calls=[],timers=[];
+  const state={inkPipeline:ref({}),remoteSaveInFlight:ref(true),remoteSaveInkMayRebase:ref(true),
+   remoteSaveSuperseded:ref(true),deferredRemote:ref(revision),remoteVersion:ref(10),
+   queuedRemoteSnapshot:ref(queued),snapshot:ref(queued),boardMounted:ref(mounted),saveTimer:ref(timer),
+   receiveRemote:ref(row=>{
+    if(row.version<=state.remoteVersion.current)return;
+    if(accept){state.remoteVersion.current=row.version;state.snapshot.current=merged;}
+    else state.deferredRemote.current=row;
+   }),
+   flushSave:()=>calls.push(["flush",state.snapshot.current.id]),
+   pushRemoteSnapshot:data=>calls.push(["send",data.id]),
+   setTimeout:callback=>{timers.push(callback);return timers.length}
+  };
+  finalize(state,retry);
+  timers.forEach(callback=>callback());
+  return {state,calls,timers};
+ };
+ assert.deepEqual(run().calls,[["send","before-rebase"]]);
+ assert.deepEqual(run({revision:{version:10}}).calls,[["send","before-rebase"]]);
+ const accepted=run({revision:{version:11}});
+ assert.deepEqual(accepted.calls,[["flush","merged"]],"Rebased quiet ACK must drain latest model");
+ const deferred=run({revision:{version:11},accept:false});
+ assert.equal(deferred.calls.length,0);
+ assert.equal(deferred.state.queuedRemoteSnapshot.current.id,"before-rebase");
+ assert.equal(deferred.state.deferredRemote.current.version,11);
+ assert.equal(run({revision:{version:11},retry:true}).calls.length,0);
+ assert.equal(run({revision:{version:11},mounted:false}).calls.length,0);
+ assert.equal(run({revision:{version:11},timer:42}).timers.length,0);
+ // Replay the actual receiver tail on a postponed gesture ACK.
+ const tailStart=app.indexOf("      if((remoteVersion.current??-1)>=row.version&&!remoteSaveInFlight.current&&");
+ const tailEnd=app.indexOf("      publishCommittedCursors();journalSettleRevision();",tailStart);
+ assert.ok(tailStart>=0&&tailEnd>tailStart);
+ const settle=new Function("state","row",`
+  const {remoteVersion,remoteSaveInFlight,deferredRemote,queuedRemoteSnapshot,saveTimer,
+   setTimeout,boardMounted,flushSave}=state;
+  ${app.slice(tailStart,tailEnd)}
+ `);
+ deferred.state.remoteVersion.current=11;
+ deferred.state.deferredRemote.current=null;
+ settle(deferred.state,{version:11});
+ assert.equal(deferred.state.queuedRemoteSnapshot.current,null);
+ assert.equal(deferred.timers.length,1);
+ deferred.timers[0]();
+ assert.deepEqual(deferred.calls,[["flush","before-rebase"]]);
+ console.log("Save queue: stale echo, accepted quiet rebase, postponed gesture, retry, unmount and timer deduplication verified.");
+}
+
+// The actual exit predicate follows the latest merged document and still
+// waits for an inverse edit whose fingerprint equals the previous ACK.
+{
+ const start=app.indexOf("      let checked=latest,expected=sharedBoardFingerprint(latest);");
+ const end=app.indexOf("      if(canEdit&&documentSyncEnabled&&hasUnconfirmedSave())",start);
+ assert.ok(start>=0&&end>start);
+ const build=new Function("latest","snapshot","remoteSaveInFlight","queuedRemoteSnapshot","acknowledgedSharedContent","sharedBoardFingerprint",
+   app.slice(start,end)+"return hasUnconfirmedSave;");
+ const latest={hash:"local"},snapshot={current:latest},writer={current:false},queue={current:null},ack={current:"old"};
+ let reads=0;
+ const pending=build(latest,snapshot,writer,queue,ack,doc=>{reads++;return doc.hash});
+ assert.equal(pending(),true);
+ ack.current="local";assert.equal(pending(),false);
+ writer.current=true;assert.equal(pending(),true);
+ writer.current=false;queue.current=latest;assert.equal(pending(),true);
+ queue.current=null;snapshot.current={hash:"merged"};ack.current="merged";
+ assert.equal(pending(),false,"No false eight-second timeout after accepted peer rebase");
+ for(let i=0;i<100;i++)assert.equal(pending(),false);
+ assert.equal(reads,2,"Exit wait only hashes a changed snapshot");
+ console.log("Board exit: accepted merge, pending inverse edit and cached polling verified.");
+}

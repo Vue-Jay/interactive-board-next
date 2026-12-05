@@ -3714,8 +3714,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // save. Sending a previously queued, unrebased document overwrites ink.
       // An own/stale notification can be deferred during a save too. It is
       // ignored by receiveRemote, so it must not swallow the next queued edit.
-      if (queued && !needsRebase) {
-        if(!retryAfterFailure)void pushRemoteSnapshot(snapshot.current??queued);
+      if (queued && !retryAfterFailure && boardMounted.current) {
+        if(!needsRebase)void pushRemoteSnapshot(snapshot.current??queued);
+        else if(deferred&&(remoteVersion.current??-1)>=deferred.version){
+          // A successful own-ACK/unchanged-content revision may return without
+          // scheduling the conflict-path flush. Preserve the newest model,
+          // never replay the captured pre-rebase document.
+          if(saveTimer.current===null)saveTimer.current=setTimeout(()=>{if(boardMounted.current)flushSave()},0);
+        }
       }
     }
   }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner]);
@@ -3984,11 +3990,20 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const latest=currentDocument();
       snapshot.current=latest;
       flushSave();
-      const expected=sharedBoardFingerprint(latest);
-      if(canEdit&&documentSyncEnabled&&expected!==acknowledgedSharedContent.current){
+      // A peer may commit while the exit dialog is waiting. The accepted
+      // merged snapshot can have a different hash than the original local
+      // candidate. Conversely, an inverse edit can equal the old ACK while
+      // an outstanding writer is about to advance it.
+      let checked=latest,expected=sharedBoardFingerprint(latest);
+      const hasUnconfirmedSave=()=>{
+        const current=snapshot.current??latest;
+        if(current!==checked){checked=current;expected=sharedBoardFingerprint(current);}
+        return remoteSaveInFlight.current||!!queuedRemoteSnapshot.current||
+          acknowledgedSharedContent.current!==expected;
+      };
+      if(canEdit&&documentSyncEnabled&&hasUnconfirmedSave()){
         const until=Date.now()+8000;
-        while(boardMounted.current&&Date.now()<until&&
-              acknowledgedSharedContent.current!==expected){
+        while(boardMounted.current&&Date.now()<until&&hasUnconfirmedSave()){
           const running=remoteSavePromise.current;
           if(running){
             await Promise.race([
@@ -3999,7 +4014,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             await new Promise<void>(resolve=>window.setTimeout(resolve,140));
           }
         }
-        if(acknowledgedSharedContent.current!==expected){
+        if(hasUnconfirmedSave()){
           const reason=saveFailure.current;
           const detail=reason
             ? "Последняя ошибка ("+reason.step+"): "+reason.message
@@ -8894,6 +8909,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const remaining=new Set(expandDocumentInk(acknowledgedBoardData.current).map(item=>item.id));
           for(const id of localInkDeletes.current)if(!remaining.has(id))localInkDeletes.current.delete(id);
         }
+      }
+      // A geometry gesture may have retained a queued write when the
+      // previous save completed. Once its postponed revision is accepted,
+      // make the quiet exit paths (including unchanged/own ACKs) drain it.
+      if((remoteVersion.current??-1)>=row.version&&!remoteSaveInFlight.current&&
+         !deferredRemote.current&&queuedRemoteSnapshot.current){
+        queuedRemoteSnapshot.current=null;
+        if(saveTimer.current===null)saveTimer.current=setTimeout(()=>{if(boardMounted.current)flushSave()},0);
       }
       publishCommittedCursors();journalSettleRevision();
     }
