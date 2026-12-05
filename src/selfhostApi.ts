@@ -32,6 +32,7 @@ export type SelfhostDocument = {
   updated_by:string|null;updated_at:string|null;
   ink_cursors?:SelfhostCommittedCursor[];
   initial_subject?:string;
+  board?:SelfhostBoard;
 };
 export type SelfhostAccess = {
   members:Array<{user_id:string;name:string;email:string;role:"editor"|"viewer";participant_role?:InvitedParticipantRole;added_at:string}>;
@@ -797,11 +798,20 @@ function rememberDocument(boardId:string,userId:string|undefined,version:number,
   if(documentBase?.boardId===boardId&&documentBase.userId===userId&&documentBase.version>version)return;
   documentBase={boardId,userId,version,document};
 }
-export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,incremental=true):Promise<SelfhostDocument>{
+function validBoardEntrySummary(board:unknown,boardId:string):board is SelfhostBoard{
+  return jsonObject(board)&&board.id===boardId&&typeof board.title==="string"&&
+    typeof board.owner_id==="string"&&typeof board.created_at==="string"&&typeof board.updated_at==="string"&&
+    (board.role==="owner"||board.role==="editor"||board.role==="viewer")&&
+    (board.participant_role===undefined||board.participant_role==="owner"||board.participant_role==="co_teacher"||
+      board.participant_role==="student"||board.participant_role==="observer")&&
+    (board.plan_read_only===undefined||typeof board.plan_read_only==="boolean");
+}
+export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,incremental=true,includeBoard=false):Promise<SelfhostDocument>{
   const userId=loadSession()?.user.id;
   const base=incremental&&documentBase?.boardId===boardId&&documentBase.userId===userId?documentBase:null;
   const path=documentPath(boardId);
-  let row=await selfhostRequest<DeltaResponse>(path+"?ink_point_deltas=true"+(base?"&since_version="+base.version:""),{signal});
+  const query="?ink_point_deltas=true"+(includeBoard?"&include_board=true":"");
+  let row=await selfhostRequest<DeltaResponse>(path+query+(base?"&since_version="+base.version:""),{signal});
   if(!jsonObject(row))throw new Error("Invalid board response");
   if(row.patches!==undefined){
     try{
@@ -809,7 +819,7 @@ export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,in
       row={...row,document:row.patches.reduce(applySelfhostDocumentDelta,base.document)};
     }catch{
       // A missing/malformed chain must never replace an acknowledged snapshot.
-      row=await selfhostRequest<DeltaResponse>(path+"?ink_point_deltas=true",{signal});
+      row=await selfhostRequest<DeltaResponse>(path+query,{signal});
     }
   }
   // Do not poison the delta cache with an unrelated board, an invalid
@@ -818,9 +828,24 @@ export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,in
      !(jsonObject(row.document)||row.version===0&&row.document===null)||
      (userId!==undefined&&loadSession()?.user.id!==userId)||signal?.aborted)
     throw new Error("Invalid board snapshot");
+  if(includeBoard&&row.board!==undefined&&!validBoardEntrySummary(row.board,boardId))
+    throw new Error("Invalid board entry");
   pointDeltasSupported=row.ink_point_deltas===true;
   rememberDocument(boardId,userId,row.version,row.document);
   return row;
+}
+/** New servers authorize and return the entry summary with the document.
+ * A pre-upgrade server ignores the query flag; retain a safe metadata GET
+ * only when that field is absent, never when a response is malformed. */
+export async function selfhostReadBoardEntry(boardId:string,signal?:AbortSignal):Promise<{board:SelfhostBoard;document:SelfhostDocument}>{
+  const actor=loadSession()?.user.id;
+  const document=await selfhostReadDocument(boardId,signal,true,true);
+  if(loadSession()?.user.id!==actor||signal?.aborted)throw new Error("Invalid board entry");
+  const board=document.board===undefined?
+    await selfhostRequest<SelfhostBoard>("/api/v1/boards/"+encodeURIComponent(boardId),{signal}):document.board;
+  if(!validBoardEntrySummary(board,boardId)||loadSession()?.user.id!==actor||signal?.aborted)
+    throw new Error("Invalid board entry");
+  return {board,document};
 }
 export const selfhostReadDocumentVersion=(boardId:string,signal?:AbortSignal)=>selfhostRequest<{version:number}>(
   "/api/v1/boards/"+encodeURIComponent(boardId)+"/document?version_only=true",{signal}

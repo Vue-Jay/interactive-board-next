@@ -33,7 +33,7 @@ from document_delta import (
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group
 from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS
 import attachment_approvals as approvals
@@ -701,28 +701,47 @@ async def trash_board(board_id: UUID, request: Request,
     return {"ok": True}
 
 
-def document_view(row, board_id: UUID):
+def document_view(row, board_id: UUID, extra=None):
     if row is None:
         return {"board_id": str(board_id), "document": None,
-                "version": 0, "updated_at": None, "updated_by": None}
-    return {
+                "version": 0, "updated_at": None, "updated_by": None, **(extra or {})}
+    envelope = {
         "board_id": str(board_id),
-        "document": json.loads(row["document"]) if isinstance(row["document"], str) else row["document"],
         "version": row["version"],
         "updated_at": row["updated_at"].isoformat(),
         "updated_by": str(row["updated_by"]) if row["updated_by"] is not None else None,
+        **(extra or {}),
     }
+    value = row["document"]
+    if isinstance(value, str):
+        # asyncpg returns PostgreSQL JSONB as already-validated JSON text.
+        # Avoid parsing millions of point coordinates into Python objects,
+        # walking them again in FastAPI's encoder, and re-encoding them on
+        # the event loop. Only the small trusted envelope needs encoding.
+        return Response(content='{"document":'+value+','+encode_delta(envelope)[1:],
+                        media_type="application/json")
+    # Keep compatibility with decoded JSON codecs/test drivers.
+    return {"document": value, **envelope}
 
 @app.get("/api/v1/boards/{board_id}/document")
 async def get_document(board_id: UUID, request: Request, version_only: bool = False,
                        since_version: int | None = None, ink_point_deltas: bool = False,
-                       user=Depends(current_user)):
+                       include_board: bool = False, user=Depends(current_user)):
     async with request.app.state.pool.acquire() as conn:
-        await board_access(conn, board_id, user["id"])
+        board, role = await board_access(conn, board_id, user["id"])
         if version_only:
             return {"version": await conn.fetchval(
                 "SELECT version FROM board_documents WHERE board_id=$1", board_id
             ) or 0}
+        # An authorized entry request can return exactly the same summary
+        # as GET /boards/{id}, without repeating auth/board-access and a
+        # second sequential network round trip. Old document clients retain
+        # the existing response shape and query cost.
+        summary = {}
+        if include_board:
+            participant = await board_participant(conn, board_id, user, role)
+            summary["board"] = board_view(board, role, participant,
+                not user["is_admin"] and await conn.fetchval("SELECT billing_readonly($1)", board_id))
         if since_version is not None and since_version >= 1:
             revision = await conn.fetchrow(
                 "SELECT version,updated_at,updated_by FROM board_documents WHERE board_id=$1", board_id,
@@ -734,7 +753,7 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
                             "version": revision["version"], "base_version": since_version,
                             "updated_at": revision["updated_at"].isoformat(),
                             "updated_by": str(revision["updated_by"]) if revision["updated_by"] is not None else None,
-                            "patches": patches, **({"ink_point_deltas": True} if ink_point_deltas else {})}
+                            "patches": patches, **summary, **({"ink_point_deltas": True} if ink_point_deltas else {})}
         row = await conn.fetchrow(
             "SELECT lektrus_board_document(d) AS document,version,updated_at,updated_by FROM board_documents d WHERE board_id=$1",
             board_id,
@@ -745,7 +764,8 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
             subject = await conn.fetchval("SELECT subject FROM board_organization WHERE board_id=$1",board_id)
             if subject is not None:
                 initial_subject["initial_subject"] = subject
-        return {**document_view(row, board_id), **initial_subject, **({"ink_point_deltas": True} if ink_point_deltas else {})}
+        return document_view(row, board_id, {**initial_subject, **summary,
+            **({"ink_point_deltas": True} if ink_point_deltas else {})})
 
 _subscribers: dict[UUID, dict[WebSocket, str]] = defaultdict(dict)
 from board_presence_policy import TEACHER_COLOR, participant_color, valid_idle_age, idle_deadline, background_deadline
@@ -1437,7 +1457,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 await conn.execute("""INSERT INTO board_organization(board_id,subject) VALUES($1,$2)
                     ON CONFLICT(board_id) DO UPDATE SET subject=excluded.subject,updated_at=now()""",board_id,new_subject)
             mark("write_ms")
-            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast,wire_delta=wire_delta)
+            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast,wire_delta=wire_delta,timings=timings)
             mark("history_ms")
         # Only publish after successful transaction commit, but before pool
         # release (which awaits connection reset) and before the next writer.

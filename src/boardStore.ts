@@ -2,7 +2,7 @@ import { STORAGE_KEY } from "./boardModel";
 import { LEKTRUS_LOCAL_TEST_MODE } from "./lektrusLocalTestMode";
 import { getUserByEmail, getUserById, retrySelfhostInvitations, type AuthUser, type BoardRole, type BoardParticipantRole, type InvitedParticipantRole } from "./authStore";
 import { claimRemoteInvitations, deleteRemoteStorageObjects, isRemoteBackendEnabled, listRemoteStorageObjects, remoteRequest } from "./backend";
-import { isSelfhostBackendEnabled, selfhostRequest, SelfhostHttpError, type SelfhostBoard, selfhostBoards, selfhostCreateBoard, selfhostRenameBoard, selfhostDeleteBoard, selfhostAccess, selfhostInvite, selfhostChangeMemberRole, selfhostRemoveMember, selfhostRevokeInvitation, selfhostAdminBoards, selfhostAdminUserWorkspace } from "./selfhostApi";
+import { isSelfhostBackendEnabled, selfhostRequest, SelfhostHttpError, type SelfhostBoard, selfhostReadBoardEntry, selfhostBoards, selfhostCreateBoard, selfhostRenameBoard, selfhostDeleteBoard, selfhostAccess, selfhostInvite, selfhostChangeMemberRole, selfhostRemoveMember, selfhostRevokeInvitation, selfhostAdminBoards, selfhostAdminUserWorkspace } from "./selfhostApi";
 
 export type BoardSummary={id:string;title:string;initialSubject?:string;ownerId:string;role:BoardRole;participantRole?:BoardParticipantRole;planReadOnly?:boolean;createdAt:string;updatedAt:string;deletedAt?:string|null;purgeAfter?:string|null;purgeQueued?:boolean;purgeAssetCount?:number};
 export type BoardMember={boardId:string;userId:string;role:Exclude<BoardRole,"owner">;participantRole?:InvitedParticipantRole;addedAt:string};
@@ -96,6 +96,15 @@ export const listAdminUserWorkspace=async(userId:string):Promise<AdminBoardSumma
     ...rowToBoard(row,"viewer"),ownerName:String(row.owner_name||"Пользователь"),
     ownerEmail:String(row.owner_email||""),memberCount:Number(row.member_count||0),
   }));
+};
+
+// Use the combined authorized read only on the primary self-hosted path.
+export const getSelfhostBoardEntry=async(user:AuthUser,id:string,signal?:AbortSignal)=>{
+ if(user.guestBoardId&&user.guestBoardId!==id)return null;
+ try{
+  const entry=await selfhostReadBoardEntry(id,signal);
+  return {board:rowToBoard(entry.board,entry.board.role),document:entry.document};
+ }catch(error){if(error instanceof SelfhostHttpError&&error.status===404)return null;throw error;}
 };
 
 // Resolve deep links through RLS, never fall back to a cached inaccessible board.

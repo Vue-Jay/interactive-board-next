@@ -35,7 +35,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   const record=[];
   let expires=900,refreshes=0,documentVersion=3,documentFailures=0,healthStatus=200,healthBody={ok:true,service:'lektrus-selfhost'};
   let refreshStatus=200,rotations=0,activeRefresh="refresh-first",rejectOldAccess=false,transientRefresh401=false;
-  let boardAccess=200,boardResponseOverride=null,writeAckOverride=null,journalStatus=200;
+  let boardAccess=200,boardResponseOverride=null,writeAckOverride=null,journalStatus=200,combinedEntry=true;
   let lockTail=Promise.resolve();
   const locks={request(_name,callback){
     const result=lockTail.then(callback);lockTail=result.catch(()=>{});return result;
@@ -207,6 +207,9 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
       if(rejectOldAccess&&headers.get("Authorization")==="Bearer token-first")return ok({detail:"Expired"},401);
       return ok([{id:"board-1",title:"Тест",role:"owner"}]);
     }
+    const entryBoard={id:"board-1",owner_id:user.id,title:"Тест",role:"owner",participant_role:"owner",plan_read_only:false,
+      created_at:"2026-11-14T10:00:00Z",updated_at:"2026-11-14T10:00:00Z"};
+    if(u.pathname==="/api/v1/boards/board-1")return ok(entryBoard);
     if(u.pathname==="/api/v1/boards/board-2/document")
       return ok({board_id:"board-2",version:3,document:{pilot_schema:1,items:[],ink:[]}});
     if(u.pathname==="/api/v1/boards/board-1/document"&&options.method==="PUT"){
@@ -223,7 +226,8 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
         documentFailures--;
         return ok({detail:"Temporary error"},503);
       }
-      return ok({board_id:"board-1",version:documentVersion,document:{pilot_schema:1,items:[],ink:[],note:"hi"}});
+      return ok({board_id:"board-1",version:documentVersion,document:{pilot_schema:1,items:[],ink:[],note:"hi"},
+        ...(combinedEntry&&u.searchParams.get("include_board")==="true"?{board:entryBoard}:{})});
     }
     if(u.pathname==="/api/v1/boards/board-1/pilot/ink"&&options.method==="POST"){
       assert.equal(options.body!==undefined,true);
@@ -305,7 +309,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   const broadcastContext=vm.createContext({exports:{},require:name=>name==="./selfhostApi"?api:{isRemoteBackendEnabled:()=>false},setTimeout,clearTimeout,Date,Math,Map,crypto:globalThis.crypto});
   vm.runInContext(ts.transpileModule(broadcastSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,broadcastContext);
   return {api,broadcast:broadcastContext.exports,records:record,storage:data,refreshCount:()=>refreshes,sockets,listeners,nav:context.navigator,doc:context.document,sessionStorage,nativeRequests,setHealth:(status,body)=>{healthStatus=status;healthBody=body;},setNativeFailure:value=>{nativeFailure=value;},setClaimFailure:value=>{claimFailure=value;},setLoginFailure:value=>{loginFailure=value;},changeExpires:v=>{expires=v},changeDocument:(v,failures=0)=>{documentVersion=v;documentFailures=failures},
-    setJournalStatus:v=>{journalStatus=v},setBoardAccess:v=>{boardAccess=v},setBoardResponse:v=>{boardResponseOverride=v},setWriteAck:v=>{writeAckOverride=v},
+    setJournalStatus:v=>{journalStatus=v},setBoardAccess:v=>{boardAccess=v},setBoardResponse:v=>{boardResponseOverride=v},setWriteAck:v=>{writeAckOverride=v},setCombinedEntry:v=>{combinedEntry=v},
     forkApi:(withLocks=true)=>{const tab=makeContext(withLocks);vm.runInContext(compiled,tab);return tab.exports},
     setRefreshStatus:v=>{refreshStatus=v},setTransientRefresh401:()=>{transientRefresh401=true},rejectOldAccess:()=>{rejectOldAccess=true},
     enablePointCapability:()=>{pointCapability=true},remoteNativeEdit:(delta,broken=false)=>{nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,delta)));nativeVersion++;nativeDelta=delta;brokenChain=broken}};
@@ -387,6 +391,24 @@ await assert.rejects(android.api.selfhostBoards(),/вовремя/);
 console.log("Android JSON transport: 401, session, invitation recovery, bearer, binary isolation, DNS/TLS/timeout and no replay OK.");
 assert.equal((await api.selfhostCreateBoard("Тест",true)).id,"board-1");
 assert.equal((await api.selfhostReadDocument("board-1")).version,3);
+{
+ const from=records.length;
+ const entry=await api.selfhostReadBoardEntry("board-1");
+ assert.equal(entry.board.role,"owner");
+ assert.equal(entry.document.version,3);
+ assert.deepEqual(records.slice(from).map(r=>r.path),["/api/v1/boards/board-1/document"]);
+ assert.ok(records[from].query.includes("include_board=true"));
+ env.setCombinedEntry(false);
+ const legacyStart=records.length;
+ assert.equal((await api.selfhostReadBoardEntry("board-1")).board.id,"board-1");
+ assert.deepEqual(records.slice(legacyStart).map(r=>r.path),["/api/v1/boards/board-1/document","/api/v1/boards/board-1"]);
+ env.setCombinedEntry(true);
+ env.setBoardResponse({board_id:"board-1",version:3,document:{items:[]},board:{id:"other",role:"owner"}});
+ const malformedStart=records.length;
+ await assert.rejects(api.selfhostReadBoardEntry("board-1"),/Invalid board entry/);
+ assert.equal(records.length,malformedStart+1,"Malformed combined summary cannot fall back to different board");
+ env.setBoardResponse(null);
+}
 const nativeBoard=await api.selfhostCreateBoard("Нативная доска",false);
 const expectedComment={id:"comment-root",board_id:nativeBoard.id,
   author_id:session.user.id,author_name:"Учитель",parent_id:null,

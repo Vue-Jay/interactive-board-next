@@ -777,8 +777,13 @@ async def test_thirty_socket_sustained_classroom_load(monkeypatch):
     class CountingPool:
         def __init__(self, pool):
             self.pool, self.calls = pool, 0
+            self.by_caller = Counter()
         def acquire(self, *args, **kwargs):
             self.calls += 1
+            # Classify real acquisitions, including background diagnostics.
+            # The live authorization budget must not depend on when the
+            # asynchronous journal writer finishes its socket-ready rows.
+            self.by_caller[sys._getframe(1).f_code.co_name] += 1
             return self.pool.acquire(*args, **kwargs)
         def __getattr__(self, name):
             return getattr(self.pool, name)
@@ -863,12 +868,14 @@ async def test_thirty_socket_sustained_classroom_load(monkeypatch):
                         assert actual == expected
                         return size
 
-                    before, started = pool.calls, perf_counter()
+                    before, started = pool.by_caller.copy(), perf_counter()
                     _, sizes = await asyncio.gather(
                         asyncio.gather(*(send(i) for i in range(count))),
                         asyncio.gather(*(receive(i) for i in range(count))),
                     )
-                    assert pool.calls - before == expected_queries
+                    acquisitions = pool.by_caller - before
+                    assert acquisitions["fetch_live_authorization_rows"] == expected_queries, acquisitions
+                    assert not (set(acquisitions) - {"fetch_live_authorization_rows", "write_sync_events"}), acquisitions
                     return perf_counter()-started, sum(map(lambda s: len(s.encode("utf-8")), messages+ink)), sum(sizes)
 
                 # A/B the exact same traffic pattern without any test-only change to SQL.
@@ -922,6 +929,7 @@ async def test_thirty_socket_sustained_classroom_load(monkeypatch):
                     "delivered_messages": rounds*count*(count+active-1)+rounds//10*count,
                     "inbound_text_bytes": inbound, "outbound_text_bytes": outbound,
                     "database_checks_before_per_round": 2*(count+active), "database_checks_after_per_round": count+active,
+                    "journal_pool_acquisitions": pool.by_caller["write_sync_events"],
                     "baseline_round_ms_median": round(sorted(r[0] for r in baseline)[2]*1000, 2),
                     "optimized_round_ms_median": round(sorted(r[0] for r in optimized)[2]*1000, 2),
                     "steady_round_ms_p95": round(sorted(times)[int(.95*len(times))-1]*1000, 2),

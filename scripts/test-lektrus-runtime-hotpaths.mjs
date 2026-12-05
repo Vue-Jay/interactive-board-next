@@ -364,7 +364,11 @@ console.log("Ink motion: one item identity, early rendering, ordered ACK, erase 
 // Cold-open work must not run again on every React render or first stroke.
 const coldBoard=readFileSync("src/BoardApp.tsx","utf8");
 const coldApp=readFileSync("src/App.tsx","utf8");
-assert.match(coldApp,/void loadBoardApp\(\)\.catch\(\(\)=>\{\}\);\s*const board = await readBoardWithRetry/);
+assert.match(coldApp,/void loadBoardApp\(\)\.catch\(\(\)=>\{\}\);\s*const selfhost=isSelfhostBackendEnabled\(\);\s*const entry=selfhost\?await readBoardWithRetry\(\(\)=>getSelfhostBoardEntry\(authUser,boardId,entryAbort\.signal\)/,
+ "Start loading the lazy board module before the authorized entry request");
+assert.match(coldApp,/await openBoard\(board, \(\) => alive,startedAt,entry\?\.document\)/);
+assert.match(coldApp,/const remote = selfhost \? prefetched\?\?await readBoardWithRetry/,"An authorized prefetched document must not be fetched twice");
+assert.match(coldApp,/alive = false; entryAbort\.abort\(\);/);
 assert.match(coldApp,/initialPrepared=\{preparedBoard\?\.boardId===activeBoard\.id&&preparedBoard\.actorId===authUser\.id/);
 assert.match(coldBoard,/initialPrepared\?\{data:initialPrepared\.document,error:""\}/);
 assert.match(coldBoard,/const \[initialFingerprint\]=useState\(\(\)=>initialAcknowledged===null\?null:documentFingerprint\(initialAcknowledged\)\)/);

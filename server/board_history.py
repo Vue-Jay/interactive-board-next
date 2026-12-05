@@ -1,5 +1,6 @@
 """Durable revision history: full checkpoints every ten revisions, deltas between."""
 import json
+import time
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -154,9 +155,17 @@ async def retained_history_versions(conn,board_id,limit):
     ) recent""",board_id,limit)
 
 
-async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False, wire_delta=None):
+async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False, wire_delta=None, timings=None):
+    phase_started = time.monotonic()
+    def mark(phase):
+        nonlocal phase_started
+        now = time.monotonic()
+        if timings is not None:
+            timings[phase] = round((now-phase_started)*1000)
+        phase_started = now
     version = revision["version"]
     added, changed, removed = counts(base, document, delta)
+    mark("history_counts_ms")
     checkpoint = delta is None or version % CHECKPOINT_INTERVAL == 0
     # The full path already has a validated complete candidate. The normalized
     # path has placeholders, but persistence has just written the authoritative
@@ -180,12 +189,14 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
         None if checkpoint else encode(wire_delta if wire_delta is not None else delta), revision["updated_at"], user["id"], user["display_name"],
         str(document.get("title") or "Доска")[:160], len(document["items"]), len(document.get("ink", [])),
         added, changed, removed, ink_gesture, read_current)
+    mark("history_insert_ms")
     # Keep the restore chain for each displayed version; intermediate ink
     # checkpoints are not independent user actions and must not consume quota.
     # Compact at every full checkpoint, and after an ordinary operation.
     if version > FREE_HISTORY_LIMIT and (ink_gesture is None or version % CHECKPOINT_INTERVAL == 0):
         limit = await conn.fetchval("SELECT CASE WHEN billing_unlimited(owner_id) THEN $2::int ELSE $3::int END FROM boards WHERE id=$1",board_id,HISTORY_LIMIT,FREE_HISTORY_LIMIT)
         if version <= limit:
+            mark("history_prune_ms")
             return
         await conn.execute("""WITH retained AS (
             SELECT max(version) AS target FROM board_history WHERE board_id=$1
@@ -202,6 +213,7 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
         DELETE FROM board_history h USING coverage c WHERE h.board_id=$1
           AND NOT (c.versions @> h.version)
         """,board_id,limit)
+    mark("history_prune_ms")
 
 
 async def load_history_document(conn, board_id, version):

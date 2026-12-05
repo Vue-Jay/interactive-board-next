@@ -6,6 +6,8 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 from typing import Literal
+from pathlib import Path
+from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
 
 MAX_EVENTS = 12000
@@ -156,10 +158,24 @@ async def read_sync_events(conn,board_id):
              **(json.loads(row["event"]) if isinstance(row["event"],str) else row["event"])} for row in reversed(rows)]
 
 
+def deployed_web_build(path=Path("/srv/web/web-build.json")):
+    # Both the API and this generated web manifest are baked into the same
+    # Amvera image. Tag server rows with the artifact that served them, not
+    # the current export's build or an unverified Git commit.
+    try:
+        value=json.loads(path.read_text(encoding="utf-8"))["build"]
+        if isinstance(value,str):
+            return str(UUID(value))
+    except (OSError,ValueError,TypeError,KeyError):
+        pass
+    return None
+
+
 class ServerSyncJournal:
     """One bounded writer per app. Saves never wait for diagnostic storage."""
     def __init__(self, pool):
         self.pool = pool
+        self.build_id = deployed_web_build()
         self.queue = deque()
         self.task = None
         self.dropped = 0
@@ -171,6 +187,8 @@ class ServerSyncJournal:
         if len(self.queue) >= 512:
             self.dropped += 1
             return
+        if self.build_id:
+            event = {**event,"server_build_id":self.build_id}
         self.queue.append((board_id, actor_id, event))
         if self.task is None or self.task.done():
             self.task = asyncio.create_task(self._run())
@@ -240,7 +258,8 @@ class ServerSyncJournal:
             await asyncio.gather(self.task, return_exceptions=True)
 
     def metadata(self):
-        return {"server_trace_dropped_since_start": self.trace_dropped,
+        return {**({"server_build_id":self.build_id} if self.build_id else {}),
+                "server_trace_dropped_since_start": self.trace_dropped,
                 "server_trace_buffered": sum(len(entry[1]) for entry in self.trace_buffers.values()),
                 "server_writer_dropped_since_start": self.dropped,
                 "server_writer_pending": len(self.queue) + int(self.task is not None and not self.task.done())}
