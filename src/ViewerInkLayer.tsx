@@ -1,7 +1,7 @@
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import type { Item, View } from "./boardModel";
 import {inkCanvasBudget,reuseInkCanvasBacking} from "./inkCanvasBudget";
-import {indexInkStrokes,queryInkStrokes} from "./inkSpatialIndex";
+import {indexInkStrokes,updateInkSpatialIndex,queryInkStrokes,type InkSpatialIndex} from "./inkSpatialIndex";
 import {changedInkBounds} from "./inkDirtyBounds";
 
 type ViewportSize = { width: number; height: number };
@@ -9,7 +9,7 @@ type InkBounds = { x: number; y: number; width: number; height: number };
 type RasterCache = {
   left: number; top: number; right: number; bottom: number;
   zoom: number; width: number; height: number; strokes: Item[];
-  pixelWidth:number;pixelHeight:number;
+  pixelWidth:number;pixelHeight:number;index:InkSpatialIndex;
 };
 
 /**
@@ -25,8 +25,8 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cacheRef = useRef<RasterCache | null>(null);
-  // Construct the spatial index once per immutable stroke run, not per pan.
-  const spatialIndex=useMemo(()=>indexInkStrokes(strokes),[strokes]);
+  // Reuse the last actually committed raster index inside the paint effect.
+  // An abandoned React render must not advance the spatial cache.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || viewport.width <= 0 || viewport.height <= 0 || view.zoom <= 0) return;
@@ -105,8 +105,9 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
         dirtyBottom=Math.min(bottom,top+Math.ceil((y2-top)*pixels.scaleY)/pixels.scaleY);
       }
     }
+    const spatialIndex=cached?updateInkSpatialIndex(cached.index,cached.strokes,strokes):indexInkStrokes(strokes);
     cacheRef.current={left,top,right,bottom,zoom,width:viewport.width,height:viewport.height,
-      strokes,pixelWidth:pixels.width,pixelHeight:pixels.height};
+      strokes,pixelWidth:pixels.width,pixelHeight:pixels.height,index:spatialIndex};
     if(dirtyRight<=dirtyLeft||dirtyBottom<=dirtyTop)return;
     ctx.setTransform(pixels.scaleX,0,0,pixels.scaleY,-left*pixels.scaleX,-top*pixels.scaleY);
     ctx.save();
@@ -145,7 +146,7 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
       ctx.restore();
     }
     ctx.restore();
-  }, [strokes, spatialIndex, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height]);
+  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height]);
 
   return <canvas ref={canvasRef} className="viewer-ink-canvas" aria-hidden="true"
     style={{ position: "absolute", pointerEvents: "none", maxWidth: "none", maxHeight: "none" }} />;

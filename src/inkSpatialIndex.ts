@@ -15,27 +15,68 @@ export type InkSpatialIndex={
   longSpans:InkSpan[];
 };
 
-export function indexInkStrokes(strokes:readonly Item[]):InkSpatialIndex{
-  const spans:InkSpan[]=[];
-  const longSpans:InkSpan[]=[];
-  strokes.forEach((item,order)=>{
-    if(item.hidden||!item.points?.length)return;
-    const pad=(item.weight??3)/2;
-    const span={item,order,left:item.x-pad,right:item.x+item.width+pad,
-      top:item.y-pad,bottom:item.y+item.height+pad};
-    // A single kilometer-wide stroke can keep prefix maxima high and force
-    // a full scan of ALL earlier x intervals on every pan. Test rare long
-    // strokes independently; regular handwriting retains logarithmic lookup.
-    if(span.right-span.left>2048)longSpans.push(span);
-    else spans.push(span);
-  });
-  spans.sort((a,b)=>a.left-b.left||a.order-b.order);
+const spanOrder=(a:InkSpan,b:InkSpan)=>a.left-b.left||a.order-b.order;
+function inkSpan(item:Item,order:number):InkSpan|null{
+  if(item.hidden||!item.points?.length)return null;
+  const pad=(item.weight??3)/2;
+  return {item,order,left:item.x-pad,right:item.x+item.width+pad,
+    top:item.y-pad,bottom:item.y+item.height+pad};
+}
+const isLong=(span:InkSpan)=>span.right-span.left>2048;
+function finishIndex(spans:InkSpan[],longSpans:InkSpan[]):InkSpatialIndex{
   let furthest=-Infinity;
-  const maxRightPrefix=spans.map(span=>{
-    furthest=Math.max(furthest,span.right);
-    return furthest;
-  });
+  const maxRightPrefix=spans.map(span=>furthest=Math.max(furthest,span.right));
   return {spans,maxRightPrefix,longSpans};
+}
+export function indexInkStrokes(strokes:readonly Item[]):InkSpatialIndex{
+  const spans:InkSpan[]=[],longSpans:InkSpan[]=[];
+  strokes.forEach((item,order)=>{
+    const span=inkSpan(item,order);
+    if(span)(isLong(span)?longSpans:spans).push(span);
+  });
+  // Very long intervals stay separate so they cannot pin the prefix maximum.
+  spans.sort(spanOrder);
+  return finishIndex(spans,longSpans);
+}
+
+/** Successive committed ink runs usually replace one growing stroke or append
+ * a handful of strokes. Reuse unchanged spans at their exact z-order slot,
+ * sort only the changed spans and linearly merge the two sorted sequences.
+ * Large reorder/erase/import changes take the established full-build path.
+ * Never mutate the previous committed index, including during React effects.
+ */
+export function updateInkSpatialIndex(previous:InkSpatialIndex,before:readonly Item[],after:readonly Item[]):InkSpatialIndex{
+  if(before===after)return previous;
+  const maxChanges=64;
+  if(Math.abs(before.length-after.length)>maxChanges)return indexInkStrokes(after);
+  const changed:number[]=[];
+  for(let i=0;i<after.length;i++){
+    if(before[i]===after[i])continue;
+    changed.push(i);
+    if(changed.length>maxChanges)return indexInkStrokes(after);
+  }
+  if(!changed.length&&before.length===after.length)return previous;
+  const added:InkSpan[]=[],longSpans:InkSpan[]=[];
+  for(const order of changed){
+    const span=inkSpan(after[order],order);
+    if(span)(isLong(span)?longSpans:added).push(span);
+  }
+  // Old positions beyond after.length and replaced/moved identities are gone.
+  const survives=(span:InkSpan)=>after[span.order]===span.item;
+  for(const span of previous.longSpans)if(survives(span))longSpans.push(span);
+  // Long spans are queried independently; draw order is always restored by
+  // queryInkStrokes. Keep the same canonical ordering as a full index.
+  longSpans.sort((a,b)=>a.order-b.order);
+  added.sort(spanOrder);
+  const spans:InkSpan[]=[];
+  let cursor=0;
+  for(const span of previous.spans){
+    if(!survives(span))continue;
+    while(cursor<added.length&&spanOrder(added[cursor],span)<0)spans.push(added[cursor++]);
+    spans.push(span);
+  }
+  while(cursor<added.length)spans.push(added[cursor++]);
+  return finishIndex(spans,longSpans);
 }
 
 /** Same inclusion semantics as the previous Canvas bounding-box checks.
