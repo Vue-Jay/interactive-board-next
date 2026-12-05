@@ -14,10 +14,10 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { completeEmailConfirmation, getCachedCurrentUser, getCurrentUser, logoutUser, type AuthUser } from "./authStore";
-import { boardStorageKey, getBoardForUser, type BoardSummary } from "./boardStore";
+import { boardStorageKey, getBoardForUser, getSelfhostBoardEntry, type BoardSummary } from "./boardStore";
 import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft,tryWriteBoardCache} from "./boardDraftStorage";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
-import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError } from "./selfhostApi";
+import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError, type SelfhostDocument } from "./selfhostApi";
 import { documentFingerprint } from "./boardSync";
 import { mergeBoardDocumentEdits } from "./lektrusBoardThreeWayMerge";
 import { expandDocumentInk, parseDocument, type DocumentData } from "./boardModel";
@@ -464,7 +464,7 @@ export default function App() {
     });
   };
 
-  const openBoard = useCallback(async (board: BoardSummary, isCurrent: () => boolean, startedAt=performance.now()) => {
+  const openBoard = useCallback(async (board: BoardSummary, isCurrent: () => boolean, startedAt=performance.now(),prefetched?:SelfhostDocument) => {
     void loadBoardApp().catch(()=>{});
     let prepared:PreparedBoard|null=null;
     // Interface editing is a read-only view of the REAL board, not a new
@@ -475,7 +475,7 @@ export default function App() {
     try {
       if (isRemoteBackendEnabled() || isSelfhostBackendEnabled()) {
         const selfhost=isSelfhostBackendEnabled();
-        const remote = selfhost ? await readBoardWithRetry(()=>selfhostReadDocument(board.id),isCurrent) : await readBoardWithRetry(()=>getRemoteBoardDocument(board.id),isCurrent);
+        const remote = selfhost ? prefetched??await readBoardWithRetry(()=>selfhostReadDocument(board.id),isCurrent) : await readBoardWithRetry(()=>getRemoteBoardDocument(board.id),isCurrent);
         const saveBoardDocument=async(document:DocumentData,expectedVersion:number|null)=>{
           if(!selfhost)return saveRemoteBoardDocument(board.id,document,expectedVersion);
           try{
@@ -680,6 +680,7 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !authUser) return;
     let alive = true;
+    const entryAbort=new AbortController();
     setActiveBoard(null);
     setPreparedBoard(null);
     setBoardLoadError(null);
@@ -723,10 +724,12 @@ export default function App() {
         }
         const boardId=route.boardId;
         void loadBoardApp().catch(()=>{});
-        const board = await readBoardWithRetry(()=>getBoardForUser(authUser,boardId),()=>alive);
+        const selfhost=isSelfhostBackendEnabled();
+        const entry=selfhost?await readBoardWithRetry(()=>getSelfhostBoardEntry(authUser,boardId,entryAbort.signal),()=>alive):null;
+        const board=selfhost?entry?.board??null:await readBoardWithRetry(()=>getBoardForUser(authUser,boardId),()=>alive);
         if (!alive) return;
         if (!board) throw new Error("Доска недоступна. Попросите владельца прислать ссылку для доступа.");
-        await openBoard(board, () => alive,startedAt);
+        await openBoard(board, () => alive,startedAt,entry?.document);
       } catch (error) {
         if (!alive) return;
         setBoardLoading(false);
@@ -740,7 +743,7 @@ export default function App() {
         }
       }
     })();
-    return () => { alive = false; };
+    return () => { alive = false; entryAbort.abort(); };
   }, [route, authReady, authUser?.id, authUser?.email, authUser?.guestBoardId, authUser?.accountRole,
       authUser?.teacherStatus, authUser?.isAdmin, studioAdminAccess, navigate, openBoard, submittedSharePassword, mobileJoinUrl]);
 
