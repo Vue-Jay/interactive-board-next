@@ -70,7 +70,7 @@ class SyncJournalEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","revision_presented","socket_online","socket_offline","socket_reconnecting",
-                   "session_start","session_end","visibility_changed","state_checkpoint","ink_rebased","board_document_ready","board_first_frame","board_startup_performance",
+                   "session_start","session_end","visibility_changed","state_checkpoint","ink_rebased","board_document_ready","board_first_frame","board_startup_performance","board_active_performance",
                    "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle","socket_diagnostic"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
@@ -94,6 +94,12 @@ class SyncJournalEvent(BaseModel):
     local_canonical_fingerprint: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
     canonical_failed: bool | None = None
     canonical_ms: int | None = Field(None, ge=0, le=86400000)
+    raster_pixels: int | None = Field(None, ge=0, le=41943040000)
+    raster_layers: int | None = Field(None, ge=0, le=10000)
+    local_backup_valid: bool | None = None
+    local_backup_chars: int | None = Field(None, ge=0, le=100000000)
+    local_backup_write_ms: int | None = Field(None, ge=0, le=86400000)
+    local_backup_failed: bool | None = None
     pending: bool | None = None
     deferred_version: int | None = Field(None, ge=0, le=2**63-1)
     reason: Literal["save_in_flight","gesture"] | None = None
