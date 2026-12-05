@@ -116,17 +116,18 @@ export default function App() {
   const [authReady, setAuthReady] = useState(() =>
     !new URLSearchParams(window.location.search).has("password-reset") && Boolean(getCachedCurrentUser())
   );
-  const [profileAvatar,setProfileAvatar]=useState<{userId:string;src:string|null}|null>(null);
+  const [profileAvatar,setProfileAvatar]=useState<{userId:string;src:string|null;ready:boolean}|null>(null);
   const avatarUserId=authUser&&!authUser.isGuest?authUser.id:null;
   const avatarWorkspace=authReady&&route.kind==="home"&&avatarUserId!==null;
   useEffect(()=>{
     if(!avatarWorkspace||!avatarUserId)return;
     const controller=new AbortController();
     let alive=true;
+    setProfileAvatar(current=>({userId:avatarUserId,src:current?.userId===avatarUserId?current.src:null,ready:false}));
     void getProfileAvatar(avatarUserId,controller.signal).then(src=>{
-      if(alive)setProfileAvatar({userId:avatarUserId,src});
+      if(alive)setProfileAvatar({userId:avatarUserId,src,ready:true});
     }).catch(()=>{
-      if(alive)setProfileAvatar(current=>current?.userId===avatarUserId?current:{userId:avatarUserId,src:null});
+      if(alive)setProfileAvatar(current=>({userId:avatarUserId,src:current?.userId===avatarUserId?current.src:null,ready:true}));
     });
     return()=>{alive=false;controller.abort();};
   },[avatarWorkspace,avatarUserId]);
@@ -856,8 +857,8 @@ export default function App() {
           : section==="feedback"
           ? <FeedbackScreen />
           : section==="profile"
-          ? <ProfileScreen key={authUser.id} user={authUser} avatar={accountAvatar} avatarReady={profileAvatar?.userId===authUser.id} onAvatarChange={src=>{
-            if(getCachedCurrentUser()?.id===authUser.id)setProfileAvatar({userId:authUser.id,src});
+          ? <ProfileScreen key={authUser.id} user={authUser} avatar={accountAvatar} avatarReady={profileAvatar?.userId===authUser.id&&profileAvatar.ready} onAvatarChange={src=>{
+            if(getCachedCurrentUser()?.id===authUser.id)setProfileAvatar({userId:authUser.id,src,ready:true});
           }} accountRole={effectiveAccountRole} isAppAdmin={isAppAdmin&&appRolePreview==="actual"} previewMode={appRolePreview!=="actual"} onLogout={()=>appRolePreview==="actual"?logout():changeAppRolePreview("actual")} onBack={()=>navigate("/app?section=boards")} />
           : section==="settings"
           ? <SettingsScreen user={authUser} onWorkspaceMode={modeEnabled?chooseWorkspaceMode:undefined} previewRole={appRolePreview==="actual"?null:effectiveAccountRole} onPreviewRoleChange={changeAppRolePreview} onBack={()=>navigate("/app?section=boards")} onLogout={()=>appRolePreview==="actual"?logout():changeAppRolePreview("actual")} onBilling={()=>{window.history.pushState({}, "", "/app?section=billing");window.dispatchEvent(new PopStateEvent("popstate"))}} />
