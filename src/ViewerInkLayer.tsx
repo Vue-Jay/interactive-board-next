@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef } from "react";
 import type { Item, View } from "./boardModel";
 import {inkCanvasBudget,reuseInkCanvasBacking} from "./inkCanvasBudget";
 import {indexInkStrokes,updateInkSpatialIndex,queryInkStrokes,type InkSpatialIndex} from "./inkSpatialIndex";
-import {changedInkBounds} from "./inkDirtyBounds";
+import {inkRunDirtyBounds} from "./inkDirtyBounds";
 
 type ViewportSize = { width: number; height: number };
 type InkBounds = { x: number; y: number; width: number; height: number };
@@ -84,25 +84,14 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
       // A cut or append changes only a small region. Repaint all intersecting
       // strokes in z-order, including translucent marker overlaps, but never
       // clear and rebuild the full screen on every eraser sample.
-      const before=new Map(cached!.strokes.map(item=>[item.id,item]));
-      const after=new Map(strokes.map(item=>[item.id,item]));
-      const commonBefore=cached!.strokes.filter(item=>after.has(item.id)).map(item=>item.id);
-      const commonAfter=strokes.filter(item=>before.has(item.id)).map(item=>item.id);
-      const reordered=commonBefore.some((id,i)=>id!==commonAfter[i]);
-      if(!reordered&&!cached!.strokes.some(item=>item.rotation)&&!strokes.some(item=>item.rotation)){
-        let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
-        const include=(previous:Item|undefined,next:Item|undefined)=>{
-          const dirty=changedInkBounds(previous,next,zoom);
-          if(!dirty)return;
-          x1=Math.min(x1,dirty.left);y1=Math.min(y1,dirty.top);
-          x2=Math.max(x2,dirty.right);y2=Math.max(y2,dirty.bottom);
-        };
-        for(const item of cached!.strokes)include(item,after.get(item.id));
-        for(const item of strokes)if(!before.has(item.id))include(undefined,item);
-        dirtyLeft=Math.max(left,left+Math.floor((x1-left)*pixels.scaleX)/pixels.scaleX);
-        dirtyTop=Math.max(top,top+Math.floor((y1-top)*pixels.scaleY)/pixels.scaleY);
-        dirtyRight=Math.min(right,left+Math.ceil((x2-left)*pixels.scaleX)/pixels.scaleX);
-        dirtyBottom=Math.min(bottom,top+Math.ceil((y2-top)*pixels.scaleY)/pixels.scaleY);
+      const dirty=inkRunDirtyBounds(cached!.strokes,strokes,zoom);
+      if(dirty===null){
+        dirtyRight=dirtyLeft;dirtyBottom=dirtyTop;
+      }else if(dirty!=="full"){
+        dirtyLeft=Math.max(left,left+Math.floor((dirty.left-left)*pixels.scaleX)/pixels.scaleX);
+        dirtyTop=Math.max(top,top+Math.floor((dirty.top-top)*pixels.scaleY)/pixels.scaleY);
+        dirtyRight=Math.min(right,left+Math.ceil((dirty.right-left)*pixels.scaleX)/pixels.scaleX);
+        dirtyBottom=Math.min(bottom,top+Math.ceil((dirty.bottom-top)*pixels.scaleY)/pixels.scaleY);
       }
     }
     const spatialIndex=cached?updateInkSpatialIndex(cached.index,cached.strokes,strokes):indexInkStrokes(strokes);
@@ -117,9 +106,9 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     ctx.clearRect(dirtyLeft,dirtyTop,dirtyRight-dirtyLeft,dirtyBottom-dirtyTop);
     for (const item of queryInkStrokes(spatialIndex,dirtyLeft,dirtyTop,dirtyRight,dirtyBottom)) {
       if (item.hidden || !item.points?.length) continue;
-      const weight = item.weight ?? 3, pad = weight / 2;
-      if (item.x + item.width + pad < left || item.x - pad > right ||
-          item.y + item.height + pad < top || item.y - pad > bottom) continue;
+      // The spatial query already checks the rotated world extent. Repeating
+      // the old unrotated rectangle check here clipped visible rotated ink.
+      const weight = item.weight ?? 3;
       ctx.save();
       if (item.rotation) {
         const cx = item.x + item.width / 2, cy = item.y + item.height / 2;
