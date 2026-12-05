@@ -799,12 +799,19 @@ async def test_partial_journal_batch_preserves_pupil_rows(client):
     assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
     result=await client.post(root+"/sync-journal",headers=pupil,json={"events":[
         {"event":"session_start","role":"student"},{"event":"unrecognized","arbitrary":"DO NOT STORE"},
-        {"event":"board_startup_performance","count":120,"slow_frames":0,"max_ms":16,"window_ms":30000}]})
+        {"event":"board_startup_performance","count":120,"slow_frames":0,"max_ms":16,"window_ms":30000},
+        {"event":"state_checkpoint","version":5,"fingerprint":"1111111111111111",
+         "local_fingerprint":"2222222222222222","ack_canonical_fingerprint":"3333333333333333",
+         "local_canonical_fingerprint":"3333333333333333","canonical_ms":4,"pending":False}]})
     assert result.status_code==200,result.text
     assert result.json()=={"ok":True,"rejected":1}
     async with app.state.pool.acquire() as conn:
         rows=await conn.fetch("SELECT event FROM board_sync_journal WHERE board_id=$1 AND source='client'",UUID(root.rsplit("/",1)[1]))
-    assert {json.loads(row["event"])["event"] for row in rows}=={"session_start","board_startup_performance"}
+    events=[json.loads(row["event"]) for row in rows]
+    assert {event["event"] for event in events}=={"session_start","board_startup_performance","state_checkpoint"}
+    checkpoint=next(event for event in events if event["event"]=="state_checkpoint")
+    assert checkpoint["ack_canonical_fingerprint"]==checkpoint["local_canonical_fingerprint"]=="3333333333333333"
+    assert checkpoint["canonical_ms"]==4
     assert all("DO NOT STORE" not in row["event"] for row in rows)
 
 
