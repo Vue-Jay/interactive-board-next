@@ -802,16 +802,24 @@ async def test_partial_journal_batch_preserves_pupil_rows(client):
         {"event":"board_startup_performance","count":120,"slow_frames":0,"max_ms":16,"window_ms":30000},
         {"event":"state_checkpoint","version":5,"fingerprint":"1111111111111111",
          "local_fingerprint":"2222222222222222","ack_canonical_fingerprint":"3333333333333333",
-         "local_canonical_fingerprint":"3333333333333333","canonical_ms":4,"pending":False}]})
+         "local_canonical_fingerprint":"3333333333333333","canonical_ms":4,"pending":False,
+         "raster_pixels":16770000,"raster_layers":12,"local_backup_valid":False,
+         "local_backup_chars":6000000,"local_backup_write_ms":12,"local_backup_failed":True},
+        {"event":"board_active_performance","version":5,"count":210,"slow_frames":3,"max_ms":81,"window_ms":4000}]})
     assert result.status_code==200,result.text
     assert result.json()=={"ok":True,"rejected":1}
     async with app.state.pool.acquire() as conn:
         rows=await conn.fetch("SELECT event FROM board_sync_journal WHERE board_id=$1 AND source='client'",UUID(root.rsplit("/",1)[1]))
     events=[json.loads(row["event"]) for row in rows]
-    assert {event["event"] for event in events}=={"session_start","board_startup_performance","state_checkpoint"}
+    assert {event["event"] for event in events}=={"session_start","board_startup_performance","state_checkpoint","board_active_performance"}
     checkpoint=next(event for event in events if event["event"]=="state_checkpoint")
     assert checkpoint["ack_canonical_fingerprint"]==checkpoint["local_canonical_fingerprint"]=="3333333333333333"
     assert checkpoint["canonical_ms"]==4
+    assert checkpoint["raster_pixels"]==16770000 and checkpoint["raster_layers"]==12
+    assert checkpoint["local_backup_chars"]==6000000 and checkpoint["local_backup_failed"] is True
+    assert checkpoint["local_backup_valid"] is False
+    active=next(event for event in events if event["event"]=="board_active_performance")
+    assert active["window_ms"]==4000 and active["count"]==210 and active["slow_frames"]==3
     assert all("DO NOT STORE" not in row["event"] for row in rows)
 
 
@@ -1426,3 +1434,36 @@ async def test_attachment_approval_is_durable_and_atomic_across_teachers(client,
             await conn.fetchval("SELECT id FROM boards WHERE id=$1 FOR UPDATE",UUID(board_id))
             replay=await register_request(conn,UUID(board_id),STUDENT,first)
             assert replay==rejected["result"]
+
+
+@pytest.mark.asyncio
+async def test_profile_avatar_is_account_scoped_and_survives_settings(client):
+    import base64
+    _, teacher = await sign_in(client, "teacher@example.test")
+    _, student = await sign_in(client, "student@example.test")
+    path = "/api/v1/account/profile/avatar"
+    assert (await client.get(path)).status_code == 401
+    assert (await client.get(path, headers=teacher)).json()["avatar"] is None
+    # Small JPEG segment fixture exercises the bounded header validation.
+    def jpeg(width=256, height=256, tail=b"\x00"):
+        sof = b"\xff\xc0\x00\x0b\x08" + height.to_bytes(2, "big") + width.to_bytes(2, "big") + b"\x01\x01\x11\x00"
+        scan = b"\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00"
+        return "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8" + sof + scan + tail + b"\xff\xd9").decode("ascii")
+    first = jpeg()
+    second = jpeg(tail=b"\x01")
+    assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": first})).status_code == 204
+    assert (await client.get(path, headers=teacher)).json()["avatar"] == first
+    assert (await client.get(path, headers=student)).json()["avatar"] is None
+    assert (await client.get(path, headers=teacher)).json()["account_id"] == str(TEACHER)
+    assert (await client.put(path, headers=student, json={"account_id": str(TEACHER), "avatar": second})).status_code == 409
+    assert (await client.put(path, headers=student, json={"account_id": str(STUDENT), "avatar": second, "user_id": str(TEACHER)})).status_code == 422
+    for invalid in ("https://example.test/avatar.jpg", "data:image/svg+xml;base64,PHN2Zz4=", "data:image/jpeg;base64,!!!!", jpeg(width=257)):
+        assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": invalid})).status_code == 422
+    assert (await client.get(path, headers=teacher)).json()["avatar"] == first
+    assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": second})).status_code == 204
+    settings = {"display_name":"Avatar owner","theme":"light","compact_ui":False,"default_board_zoom":100}
+    assert (await client.put("/api/v1/account/profile/settings", headers=teacher, json=settings)).status_code == 204
+    assert (await client.get(path, headers=teacher)).json()["avatar"] == second
+    assert "avatar_jpeg" not in (await client.get("/api/v1/account/profile", headers=teacher)).json()
+    assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": None})).status_code == 204
+    assert (await client.get(path, headers=teacher)).json()["avatar"] is None

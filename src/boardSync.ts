@@ -110,7 +110,8 @@ export function remoteSaveRetryDelay(failures:number,denied:boolean):number{
  * suspend rAF in the background, so visibilitychange must explicitly reset
  * the baseline even when no hidden frame was ever delivered. */
 export function createVisibleFrameSampler(){
-  let previous:number|null=null,maxGap=0,slowFrames=0,frames=0;
+  let previous:number|null=null,maxGap=0,slowFrames=0,frames=0,totalGap=0;
+  const summary=()=>({max_ms:Math.round(maxGap),count:Math.min(frames,10000),slow_frames:Math.min(slowFrames,10000)});
   return {
     reset(){previous=null;},
     sample(now:number,hidden:boolean){
@@ -118,12 +119,18 @@ export function createVisibleFrameSampler(){
       if(previous!==null){
         const gap=Math.max(0,now-previous);
         maxGap=Math.max(maxGap,gap);
+        totalGap+=gap;
         if(gap>=50)slowFrames++;
         frames++;
       }
       previous=now;
     },
-    summary(){return {max_ms:Math.round(maxGap),count:Math.min(frames,10000),slow_frames:Math.min(slowFrames,10000)};}
+    summary,
+    drain(){
+      const result={...summary(),window_ms:Math.min(86400000,Math.round(totalGap))};
+      previous=null;maxGap=0;slowFrames=0;frames=0;totalGap=0;
+      return result;
+    }
   };
 }
 

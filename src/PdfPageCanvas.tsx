@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import { beginPdfPageRender, openPdfDocument } from "./pdfPagination";
+import { beginPdfPageRender, retainPdfSource } from "./pdfPagination";
 import "./lektrusPdfPreview.css";
 
 type Props = { src: string; page?: number; title?: string; maxPixels?: number; onPageCount?: (count: number) => void };
@@ -8,30 +8,24 @@ type Props = { src: string; page?: number; title?: string; maxPixels?: number; o
 /** Render the actual PDF page on platforms that cannot display PDF iframes. */
 export default function PdfPageCanvas({ src, page = 1, title = "PDF", maxPixels = 1_500_000, onPageCount }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [loaded,setLoaded]=useState<{src:string;document:PDFDocumentProxy}|null>(null);
+  const pdf=loaded?.src===src?loaded.document:null;
+  const renderGeneration=useRef(0);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   useEffect(() => {
     let current = true;
-    const abort = new AbortController();
-    let task: ReturnType<typeof openPdfDocument> | undefined;
-    setPdf(null); setStatus("loading");
-    void (async () => {
-      try {
-        const response = await fetch(src, { signal: abort.signal });
-        if (!response.ok) throw new Error("PDF недоступен");
-        const data = new Uint8Array(await response.arrayBuffer());
-        if (!current) return;
-        task = openPdfDocument(data);
-        const document = await task.promise;
-        if (current) setPdf(document);
-      } catch { if (current) setStatus("error"); }
-    })();
-    return () => { current = false; abort.abort(); void task?.destroy().catch(() => {}); };
+    const lease=retainPdfSource(src);
+    setLoaded(null);setStatus("loading");
+    void lease.promise.then(document=>{
+      if(current)setLoaded({src,document});
+    },()=>{if(current)setStatus("error");});
+    return ()=>{current=false;lease.release();};
   }, [src]);
   useEffect(() => { if (pdf) onPageCount?.(pdf.numPages); }, [pdf, onPageCount]);
   useEffect(() => {
     if (!pdf || !canvas.current) return;
     const target = canvas.current;
+    const generation=++renderGeneration.current;
     let current = true;
     let render: RenderTask | undefined;
     setStatus("loading");
@@ -44,10 +38,22 @@ export default function PdfPageCanvas({ src, page = 1, title = "PDF", maxPixels 
         if (current) setStatus("ready");
       } catch { if (current) setStatus("error"); }
     })();
-    return () => { current = false; render?.cancel(); };
+    return () => {
+      current=false;
+      const releaseCanvas=()=>{
+        // StrictMode or a new effect can reuse this DOM canvas. Do not
+        // clear a newer render when an older cancelled promise settles.
+        if(canvas.current===target&&renderGeneration.current!==generation)return;
+        target.width=0;target.height=0;
+      };
+      if(render){
+        render.cancel();
+        void render.promise.then(releaseCanvas,releaseCanvas);
+      }else releaseCanvas();
+    };
   }, [pdf, page, maxPixels]);
   return <div className="lektrus-pdf-canvas-stage" data-pdf-status={status}>
-    <canvas key={`${src}:${page}`} ref={canvas} className="lektrus-pdf-canvas" role="img" aria-label={`${title}, страница ${page}`} hidden={status!=="ready"}/>
+    <canvas key={`${src}:${page}:${maxPixels}`} ref={canvas} className="lektrus-pdf-canvas" role="img" aria-label={`${title}, страница ${page}`} hidden={status!=="ready"}/>
     {status!=="ready"&&<span role="status">{status==="loading"?"Загрузка страницы PDF…":"Не удалось открыть страницу PDF"}</span>}
   </div>;
 }

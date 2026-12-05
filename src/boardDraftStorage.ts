@@ -13,8 +13,11 @@ export type PendingBoardDraft={document:DocumentData;base:DocumentData|null;vers
 export function serializeBoardDraft(document:DocumentData,base:DocumentData|null,version:number|null):string{
  return JSON.stringify({...document,__lektrusDraft:{base,version}});
 }
-export function readBoardDraft(raw:string|null):PendingBoardDraft|null{
- if(raw===null)return null;
+export function readBoardDraft(raw:string|null,knownCleanRaw?:string):PendingBoardDraft|null{
+ // The caller may supply the exact serialization of an already validated
+ // server document. An identical cache cannot contain a pending envelope.
+ // Do not parse megabytes of identical JSON merely to discover that fact.
+ if(raw===null||raw===knownCleanRaw)return null;
  const stored=JSON.parse(raw);
  if(!stored||typeof stored!=="object"||!Object.hasOwn(stored,"__lektrusDraft"))return null;
  const draft=stored.__lektrusDraft;

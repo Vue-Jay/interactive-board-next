@@ -85,6 +85,8 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
+import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
+import {allocateInkLayerBudgets} from "./inkCanvasBudget";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
 import { placeImageCrop } from "./imageCropGeometry";
 import {resolvePdfAction,nextPdfPage} from "./boardPdfActions";
@@ -136,11 +138,11 @@ import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals,
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
 import { boardBackgroundAppearance } from "./boardBackground";
 import { eraseInkAlongPath, type EraserMode } from "./inkEraser";
-import { eraseStickerInk, resizeStickerInk, stickerAt, stickerInkPixels, stickerVisualBounds } from "./stickerInk";
+import { eraseStickerInk, eraserSweepBounds, resizeStickerInk, stickerAt, stickerInkPixels, cachedStickerVisualBounds } from "./stickerInk";
 import {coordinatePlaneViewport,graphPointSnapEnabled,isCoordinatePlane,isCoordinatePointGraph,planeAxisLabelFont,planeAxisLayout,planeLabelHalfWidth,isPlaneMajorTick,planePointFromClient,resizeCoordinatePlane,zoomCoordinatePlane} from "./coordinatePlane";
 import { inkIdsInLasso } from "./inkLasso";
 import { hitTestInk } from "./inkHitTest";
-import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset } from "./assetStore";
+import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset, retainAssetObjectUrl } from "./assetStore";
 import { readInkPreferences, writeInkPreferences, withInkSetting } from "./inkPreferences";
 import { readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
 import { cachedBoardPreview, scheduleBackgroundBoardPreview } from "./boardPreview";
@@ -493,8 +495,8 @@ const boundsOf = (list: Item[]): Bounds | null => {
   }
   return { x, y, width: right - x, height: bottom - y };
 };
-const visualBoundsOf=(list:Item[])=>minimapContentBounds(list.map(item=>
-  item.kind==="sticky"&&item.stickerInk?.length?stickerVisualBounds(item):item));
+const visualBoundsOf=(list:Item[])=>minimapContentBounds(list,item=>
+  item.kind==="sticky"&&item.stickerInk?.length?cachedStickerVisualBounds(item):item);
 
 const containedByFrame = (frame: Item, source: Item[]): Item[] => source.filter((item) => {
   if (item.id === frame.id || item.hidden || item.kind === "frame") return false;
@@ -773,7 +775,9 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
   const hostRef = useRef<HTMLDivElement>(null);
   const measuredSource = useRef("");
   const [nearViewport, setNearViewport] = useState(false);
-  const [src, setSrc] = useState("");
+  const [loadedSource,setLoadedSource]=useState<{key:string;url:string}|null>(null);
+  const sourceKey=JSON.stringify([boardId,item.assetId,item.kind]);
+  const src=nearViewport&&loadedSource?.key===sourceKey?loadedSource.url:"";
 
   useEffect(() => {
     const node = hostRef.current;
@@ -793,19 +797,20 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
   }, [item.kind]);
 
   useEffect(() => {
-    let url = "";
+    let lease:ReturnType<typeof retainAssetObjectUrl>|undefined;
     let alive = true;
+    setLoadedSource(null);
     if (!nearViewport || !item.assetId) return;
     void (item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
       if (!blob || !alive) return;
-      url = URL.createObjectURL(blob);
-      setSrc(url);
+      lease=retainAssetObjectUrl(blob);
+      setLoadedSource({key:sourceKey,url:lease.url});
     }).catch(() => {});
     return () => {
       alive = false;
-      if (url) URL.revokeObjectURL(url);
+      lease?.release();
     };
-  }, [nearViewport, item.assetId, boardId]);
+  }, [nearViewport, item.assetId, item.kind, boardId, sourceKey]);
 
   // Existing boards can contain images that predate proportional insertion.
   // Correct their source aspect or substantial intrinsic white margins the
@@ -1161,6 +1166,10 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
   const freeTap=useRef<{id:number;x:number;y:number;cancelled:boolean}|null>(null);
   const freeContacts=useRef(new Set<number>());
   const freePointGesture=useRef<{cancel:()=>void}|null>(null);
+  // A virtualized/deleted graph can disappear before pointerup. Release
+  // window listeners without committing a stale edit from its old closure.
+  const graphPointerCleanup=useRef<(()=>void)|null>(null);
+  useEffect(()=>()=>{graphPointerCleanup.current?.();},[]);
   const selectionTap=useRef<{id:number;x:number;y:number;index:number|null;cancelled:boolean}|null>(null);
   const editBlankTap=useRef<{id:number;x:number;y:number;cancelled:boolean}|null>(null);
   const selectionContacts=useRef(new Set<number>());
@@ -1271,33 +1280,45 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
 
   };
   const beginOrbit=(e:PE<SVGGElement>)=>{
-    if(!onRotate)return;
+    if(!onRotate||e.button!==0||!e.isPrimary||graphPointerCleanup.current)return;
     e.preventDefault();e.stopPropagation();
+    const pointer=e.pointerId;
     const start={x:e.clientX,y:e.clientY,rx:orbitX,ry:orbitY};
     let value:[number,number]=[orbitX,orbitY];
     const move=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointer)return;
       value=[Math.max(-85,Math.min(85,start.rx-(ev.clientY-start.y)*.6)),
         ((start.ry+(ev.clientX-start.x)*.65+540)%360)-180];
       setLiveSpin(value);
     };
-    const done=()=>{
+    const cleanup=()=>{
       window.removeEventListener("pointermove",move);
       window.removeEventListener("pointerup",done);
-      window.removeEventListener("pointercancel",done);
-      setLiveSpin(null);
-      onRotate(value[0],value[1]);
+      window.removeEventListener("pointercancel",cancel);
+      window.removeEventListener("blur",blur);
+      if(graphPointerCleanup.current===cleanup)graphPointerCleanup.current=null;
     };
+    const done=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointer)return;
+      cleanup();setLiveSpin(null);onRotate(value[0],value[1]);
+    };
+    const blur=()=>{cleanup();setLiveSpin(null);};
+    const cancel=(ev:PointerEvent)=>{if(ev.pointerId===pointer)blur();};
+    graphPointerCleanup.current=cleanup;
     window.addEventListener("pointermove",move);
-    window.addEventListener("pointerup",done,{once:true});
-    window.addEventListener("pointercancel",done,{once:true});
+    window.addEventListener("pointerup",done);
+    window.addEventListener("pointercancel",cancel);
+    window.addEventListener("blur",blur);
   };
   const beginRayDrag=(e:PE<SVGLineElement>)=>{
-    if(!onRayChange||!gp[0])return;
+    if(!onRayChange||!gp[0]||e.button!==0||!e.isPrimary||graphPointerCleanup.current)return;
     e.preventDefault();e.stopPropagation();
+    const pointer=e.pointerId;
     const svg=e.currentTarget.ownerSVGElement;
     if(!svg)return;
     let aim:{x:number;y:number}|null=null;
     const move=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointer)return;
       const p=coord(ev.clientX,ev.clientY,svg);
       const origin=gp[0];
       const diffX=p.x-origin.x,diffY=p.y-origin.y;
@@ -1306,16 +1327,24 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
       aim={x:origin.x+diffX/distance*5,y:origin.y+diffY/distance*5};
       setLiveRay(aim);
     };
-    const done=()=>{
+    const cleanup=()=>{
       window.removeEventListener("pointermove",move);
       window.removeEventListener("pointerup",done);
-      window.removeEventListener("pointercancel",done);
-      setLiveRay(null);
-      if(aim)onRayChange(aim.x,aim.y);
+      window.removeEventListener("pointercancel",cancel);
+      window.removeEventListener("blur",blur);
+      if(graphPointerCleanup.current===cleanup)graphPointerCleanup.current=null;
     };
+    const done=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointer)return;
+      cleanup();setLiveRay(null);if(aim)onRayChange(aim.x,aim.y);
+    };
+    const blur=()=>{cleanup();setLiveRay(null);};
+    const cancel=(ev:PointerEvent)=>{if(ev.pointerId===pointer)blur();};
+    graphPointerCleanup.current=cleanup;
     window.addEventListener("pointermove",move);
-    window.addEventListener("pointerup",done,{once:true});
-    window.addEventListener("pointercancel",done,{once:true});
+    window.addEventListener("pointerup",done);
+    window.addEventListener("pointercancel",cancel);
+    window.addEventListener("blur",blur);
   };
   if(item.scienceAtomModel||item.graphFigureId==="chem-atom"){
     return <div className="graph-view lektrus-atom-board-view">
@@ -1822,7 +1851,7 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
         return <g data-board-interactive={movable&&item.graphFigureId?.startsWith("physics-")||onRemovePoint&&isCoordinatePointGraph(item)?"true":undefined} className={`graph-point ${movable?"draggable":""} ${onRemovePoint?"removable":""} ${closesHere?"lektrus-free-close-target":""} ${selectable?"lektrus-link-pickable":""} ${picked?"lektrus-link-picked":""}`} key={i}
         onDoubleClick={onRemovePoint&&(purpose==="geometry"||isCoordinatePointGraph(item))?(e)=>{e.preventDefault();e.stopPropagation();if(Date.now()>ignoreNativeDoubleClickUntil.current)onRemovePoint(i);ignoreNativeDoubleClickUntil.current=0}:undefined}
         onPointerDown={movable||closesHere||selectable||!!onRemovePoint?(e)=>{
-          if(e.button!==0||!e.isPrimary||
+          if(e.button!==0||!e.isPrimary||graphPointerCleanup.current||
             (item.graphFigureId==="free"||selectable||onPointMoveEnd)&&freeContacts.current.size>1)return;
           e.preventDefault();e.stopPropagation();
           const svg=e.currentTarget.ownerSVGElement;
@@ -1846,6 +1875,8 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
             window.removeEventListener("pointerup",up,true);
             window.removeEventListener("pointercancel",cancel,true);
             window.removeEventListener("pointerdown",secondaryPointer,true);
+            window.removeEventListener("blur",blur);
+            if(graphPointerCleanup.current===cleanup)graphPointerCleanup.current=null;
             if(freePointGesture.current===gesture)freePointGesture.current=null;
             freeContacts.current.delete(id);
           };
@@ -1870,16 +1901,19 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
               onCloseFreePolygon?.();
             }
           };
-          const cancel=(ev:PointerEvent)=>{if(ev.pointerId===id){cleanup();if(onPointMoveEnd)setLiveVertex(null)}};
+          const blur=()=>{cleanup();if(onPointMoveEnd)setLiveVertex(null);};
+          const cancel=(ev:PointerEvent)=>{if(ev.pointerId===id)blur();};
           const secondaryPointer=(ev:PointerEvent)=>{
             if(ev.pointerId!==id&&ev.pointerType==="touch"){cancelled=true;setLiveVertex(null);}
           };
           // Capture-phase window listeners run before board pinch handlers.
           // They cannot become stranded if the canvas consumes bubble events.
+          graphPointerCleanup.current=cleanup;
           window.addEventListener("pointermove",move,true);
           window.addEventListener("pointerup",up,true);
           window.addEventListener("pointercancel",cancel,true);
           window.addEventListener("pointerdown",secondaryPointer,true);
+          window.addEventListener("blur",blur);
         }:undefined}>
         {closesHere&&<circle className="lektrus-free-close-ring" cx={sx(p.x)} cy={sy(p.y)} r="14" pointerEvents="none"/>}
         {picked&&<circle className="lektrus-link-picked-ring" cx={sx(p.x)} cy={sy(p.y)} r="16" pointerEvents="none"/>}
@@ -2944,7 +2978,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // from its starting position to its final position after pointer release.
   type RemotePose=BoardObjectPose&{clientId:string;seq:number;updatedAt:number;finished:boolean};
   const [remoteObjectPoses,setRemoteObjectPoses]=useState<Record<string,RemotePose>>({});
-  const remoteLiveBases=useRef(new Map<string,string>());
+  const remoteLiveBases=useRef(new Map<string,{item:Item;serialized:string}>());
   const pendingEditorBases=useRef(new Map<string,Item>());
   const modalEditorBase=useRef<Item|null>(null);
   const mergeModalPatch=(latest:Item,patch:Partial<Item>)=>{
@@ -3208,11 +3242,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const lastLocalSerialized = useRef<string | null>(null);
   const [localDraftSerializer]=useState(()=>createBoardDraftSerializer());
   const localBackupValid = useRef(!initialPrepared?.localCacheFailed);
+  const localBackupSample=useRef<{local_backup_chars:number;local_backup_write_ms:number;local_backup_failed:boolean}|null>(null);
+  const journalActivity=useRef<()=>void>(()=>{});
   // Never overwrite the sole unarchived recovery draft.
   const preserveLocalDraft=!!initialPrepared?.preserveLocalDraft;
   const writeLocalWorkingCopy=(serialized:string)=>{
-    if(preserveLocalDraft)throw new Error("Старая локальная копия защищена от перезаписи.");
-    localStorage.setItem(storageKey,serialized);
+    const started=performance.now();
+    let failed=true;
+    try{
+      if(preserveLocalDraft)throw new Error("Старая локальная копия защищена от перезаписи.");
+      localStorage.setItem(storageKey,serialized);
+      failed=false;
+    }finally{
+      if(selfhostMode)localBackupSample.current={
+        local_backup_chars:Math.min(100_000_000,serialized.length),
+        local_backup_write_ms:Math.max(0,Math.round(performance.now()-started)),local_backup_failed:failed};
+    }
   };
   // Assets already referenced by a remotely loaded document must never be
   // re-downloaded just because the teacher drew another pencil stroke.
@@ -3701,8 +3746,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // save. Sending a previously queued, unrebased document overwrites ink.
       // An own/stale notification can be deferred during a save too. It is
       // ignored by receiveRemote, so it must not swallow the next queued edit.
-      if (queued && !needsRebase) {
-        if(!retryAfterFailure)void pushRemoteSnapshot(snapshot.current??queued);
+      if (queued && !retryAfterFailure && boardMounted.current) {
+        if(!needsRebase)void pushRemoteSnapshot(snapshot.current??queued);
+        else if(deferred&&(remoteVersion.current??-1)>=deferred.version){
+          // A successful own-ACK/unchanged-content revision may return without
+          // scheduling the conflict-path flush. Preserve the newest model,
+          // never replay the captured pre-rebase document.
+          if(saveTimer.current===null)saveTimer.current=setTimeout(()=>{if(boardMounted.current)flushSave()},0);
+        }
       }
     }
   }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner]);
@@ -3971,11 +4022,20 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const latest=currentDocument();
       snapshot.current=latest;
       flushSave();
-      const expected=sharedBoardFingerprint(latest);
-      if(canEdit&&documentSyncEnabled&&expected!==acknowledgedSharedContent.current){
+      // A peer may commit while the exit dialog is waiting. The accepted
+      // merged snapshot can have a different hash than the original local
+      // candidate. Conversely, an inverse edit can equal the old ACK while
+      // an outstanding writer is about to advance it.
+      let checked=latest,expected=sharedBoardFingerprint(latest);
+      const hasUnconfirmedSave=()=>{
+        const current=snapshot.current??latest;
+        if(current!==checked){checked=current;expected=sharedBoardFingerprint(current);}
+        return remoteSaveInFlight.current||!!queuedRemoteSnapshot.current||
+          acknowledgedSharedContent.current!==expected;
+      };
+      if(canEdit&&documentSyncEnabled&&hasUnconfirmedSave()){
         const until=Date.now()+8000;
-        while(boardMounted.current&&Date.now()<until&&
-              acknowledgedSharedContent.current!==expected){
+        while(boardMounted.current&&Date.now()<until&&hasUnconfirmedSave()){
           const running=remoteSavePromise.current;
           if(running){
             await Promise.race([
@@ -3986,7 +4046,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             await new Promise<void>(resolve=>window.setTimeout(resolve,140));
           }
         }
-        if(acknowledgedSharedContent.current!==expected){
+        if(hasUnconfirmedSave()){
           const reason=saveFailure.current;
           const detail=reason
             ? "Последняя ошибка ("+reason.step+"): "+reason.message
@@ -4083,6 +4143,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
 
   const display = (next: Item[],immediate=false) => {
+    journalActivity.current();
     const synced = syncBoundConnectors(next);
     const active=gesture.current;
     if(active&&canEdit&&active.ids.length&&
@@ -4137,9 +4198,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const erased=eraseInkAlongPath(before,path,g.weight/2,
       item=>canRemoveBoardItem(item,authUser.id,isStudent,isBoardOwner),g.mode);
     let stickerChanged=false;
+    const sweep=eraserSweepBounds(path);
     const withStickers=erased.map(item=>{
       if(item.kind!=="sticky"||item.hidden||item.locked||!canTransformBoardObject(item))return item;
-      const next=eraseStickerInk(item,path,g.weight/2,g.mode);
+      const next=eraseStickerInk(item,path,g.weight/2,g.mode,sweep);
       if(next!==item)stickerChanged=true;
       return next;
     });
@@ -8372,7 +8434,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     let runKey="ink-root";
     const flush = () => {
       if (!run.length) return;
-      const bounds = boundsOf(run);
+      const bounds = inkRunBounds(run);
       if (bounds) layers.push({ kind: "ink", key: runKey, strokes: run, bounds });
       run = [];
     };
@@ -8399,11 +8461,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     return inkLayers.filter(layer => {
       if (layer.kind === "item" && (selectedIds.has(layer.item.id) ||
           layer.item.id === editing || remotePoseIds.has(layer.item.id))) return true;
-      const bounds = layer.kind === "ink" ? layer.bounds : layer.item;
+      if(layer.kind==="item"&&isInkItem(layer.item)){
+        const bounds=inkRasterBounds(layer.item);
+        return bounds.right>=left&&bounds.left<=right&&bounds.bottom>=top&&bounds.top<=bottom;
+      }
+      const bounds = layer.kind === "ink" ? layer.bounds :
+        layer.item.kind==="sticky"&&layer.item.stickerInk?.length?cachedStickerVisualBounds(layer.item):layer.item;
       return bounds.x + bounds.width >= left && bounds.x <= right &&
         bounds.y + bounds.height >= top && bounds.y <= bottom;
     });
   }, [inkLayers, boardViewportSize.width, boardViewportSize.height, view.x, view.y, view.zoom, selectedIds, editing, remotePoseIds]);
+  const rasterDpr=window.devicePixelRatio||1;
+  const rasterBudgets=useMemo(()=>{
+    const runs=renderEntries.filter(entry=>entry.kind==="ink");
+    const caps=allocateInkLayerBudgets(runs.map(run=>run.bounds),boardViewportSize,view.zoom,rasterDpr);
+    return new Map(runs.map((run,i)=>[run.key,caps[i]] as const));
+  },[renderEntries,boardViewportSize.width,boardViewportSize.height,view.zoom,rasterDpr]);
   const miniViewport = minimapViewport(view, boardViewportSize);
   const miniBounds = minimapDragExtent.current ?? minimapExtent(miniContentBounds, miniViewport);
   function paintMinimap(next: View) {
@@ -8869,6 +8942,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           for(const id of localInkDeletes.current)if(!remaining.has(id))localInkDeletes.current.delete(id);
         }
       }
+      // A geometry gesture may have retained a queued write when the
+      // previous save completed. Once its postponed revision is accepted,
+      // make the quiet exit paths (including unchanged/own ACKs) drain it.
+      if((remoteVersion.current??-1)>=row.version&&!remoteSaveInFlight.current&&
+         !deferredRemote.current&&queuedRemoteSnapshot.current){
+        queuedRemoteSnapshot.current=null;
+        if(saveTimer.current===null)saveTimer.current=setTimeout(()=>{if(boardMounted.current)flushSave()},0);
+      }
       publishCommittedCursors();journalSettleRevision();
     }
   };
@@ -8961,9 +9042,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         canonical={...canonical,canonical_ms:Math.max(0,Math.round(performance.now()-started))};
       }
     }
+    let rasterPixels=0,rasterLayers=0;
+    for(const canvas of board.current?.querySelectorAll<HTMLCanvasElement>("canvas.viewer-ink-canvas")??[]){
+      if(canvas.width>0&&canvas.height>0){rasterPixels+=canvas.width*canvas.height;rasterLayers++;}
+    }
     selfhostLogBoardSync(boardSummary.id,{event:"state_checkpoint",version,
       fingerprint:ack??undefined,local_fingerprint:local,count:data.items.length+(data.ink?.length??0),
-      ...canonical,pending,
+      raster_pixels:rasterPixels,raster_layers:rasterLayers,local_backup_valid:localBackupValid.current,
+      ...localBackupSample.current,...canonical,pending,
       dirty:local!==ack,
       deferred_version:deferredRemote.current?.version,visibility:document.hidden?"hidden":"visible"});
   };
@@ -8991,21 +9077,49 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           ...frameSampler.summary()});
       },30000);
     }
+    // Measure real lesson activity after startup without a permanent idle
+    // animation loop. Each local edit or incoming committed revision opens
+    // a short sampling window; hidden/idle time never becomes a slow frame.
+    const activeSampler=createVisibleFrameSampler();
+    let activeFrame:number|null=null,activeUntil=0;
+    const sampleActive=(now:number)=>{
+      activeFrame=null;
+      if(document.hidden){activeSampler.reset();return;}
+      activeSampler.sample(now,false);
+      if(now<activeUntil)activeFrame=requestAnimationFrame(sampleActive);
+      else activeSampler.reset();
+    };
+    journalActivity.current=()=>{
+      if(document.hidden)return;
+      activeUntil=performance.now()+1000;
+      if(activeFrame===null)activeFrame=requestAnimationFrame(sampleActive);
+    };
+    const stopActive=()=>{
+      if(activeFrame!==null)cancelAnimationFrame(activeFrame);
+      activeFrame=null;activeUntil=0;activeSampler.reset();
+    };
+    const reportActive=()=>{
+      const sample=activeSampler.drain();
+      if(sample.count)selfhostLogBoardSync(boardSummary.id,{event:"board_active_performance",
+        version:remoteVersion.current??undefined,...sample});
+    };
     journalDeferred.current=null;
     const visibility=()=>{
       frameSampler.reset();
+      if(document.hidden){stopActive();reportActive();}
       selfhostLogBoardSync(boardSummary.id,{event:"visibility_changed",visibility:document.hidden?"hidden":"visible"});
     };
     journalSnapshot.current();
-    const timer=setInterval(()=>{if(!document.hidden)journalSnapshot.current()},15000);
+    const timer=setInterval(()=>{if(!document.hidden){reportActive();journalSnapshot.current()}},15000);
     document.addEventListener("visibilitychange",visibility);
-    return()=>{cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);cancelAnimationFrame(startupFrame);clearTimeout(startupTimer);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
+    return()=>{journalActivity.current=()=>{};stopActive();reportActive();cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);cancelAnimationFrame(startupFrame);clearTimeout(startupTimer);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
     if(selfhostMode){
       return selfhostWatchDocument(boardSummary.id,()=>remoteVersion.current??-1,latest=>{
         if(!latest.document)return;
+        if(latest.version>(remoteVersion.current??-1))journalActivity.current();
         const row={board_id:latest.board_id,version:latest.version,document:latest.document,
           updated_at:latest.updated_at??"",updated_by:latest.updated_by,ink_cursors:latest.ink_cursors};
         // A cursor is optional (hidden administrators, HTTP catch-up).
@@ -9118,7 +9232,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const stale:string[]=[];
     for(const [id,baseline] of remoteLiveBases.current){
       const stored=itemById.get(id);
-      if(!stored||JSON.stringify(stored)!==baseline)stale.push(id);
+      if(!stored){stale.push(id);continue;}
+      // Immutable unchanged objects keep identity across ink checkpoints.
+      // Compare serialized content only for a newly allocated snapshot.
+      if(stored===baseline.item)continue;
+      if(JSON.stringify(stored)!==baseline.serialized)stale.push(id);
+      else baseline.item=stored;
     }
     if(!stale.length)return;
     for(const id of stale){
@@ -9158,7 +9277,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         if(mutation.ops.some(op=>!op.path.length||!allowed(op.path[0])||
           !["set","remove","append","upsert-id","remove-id"].includes(op.kind)))return;
         if(!remoteLiveBases.current.has(mutation.itemId))
-          remoteLiveBases.current.set(mutation.itemId,JSON.stringify(stored));
+          remoteLiveBases.current.set(mutation.itemId,{item:stored,serialized:JSON.stringify(stored)});
         setRemoteLiveItems(current=>{
           const base=current[mutation.itemId]??stored;
           const labMutation=liveLab&&mutation.ops.every(op=>op.path[0]==="scienceLabBench");
@@ -11227,7 +11346,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             {renderEntries.map((entry) => {
               if (entry.kind === "ink") return (
                 <ViewerInkLayer key={entry.key} strokes={entry.strokes} bounds={entry.bounds}
-                  view={view} viewport={boardViewportSize} />
+                  view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} pixelRatio={rasterDpr} />
               );
               // Collaborative editor previews may contain OLD geometry. Never let a
               // delayed preview put a dragged/resized object back on screen.

@@ -387,9 +387,11 @@ assert.match(coldBoard,/event:"board_first_frame"/);
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
  }).outputText,{exports:model});
  const storage={};
+ let storageParses=0;
+ const trackedJson={parse(...args){storageParses++;return JSON.parse(...args)},stringify:JSON.stringify};
  vm.runInNewContext(ts.transpileModule(read("boardDraftStorage.ts"),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
- }).outputText,{exports:storage,require:()=>model});
+ }).outputText,{exports:storage,require:()=>model,JSON:trackedJson});
  let pointReads=0;
  const strokes=Array.from({length:4551},(_,i)=>({
   id:"backup-"+i,kind:"pen",text:"",x:i,y:0,width:24,height:3,color:"#123456",weight:2,
@@ -422,6 +424,22 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(restored.base.items[17].x,17);
  assert.equal(restored.version,42);
  assert.equal(storage.readBoardDraft(serializer.document(changed)),null);
+ const cleanRaw=JSON.stringify(base);
+ storageParses=0;
+ assert.equal(storage.readBoardDraft(cleanRaw,cleanRaw),null);
+ assert.equal(storageParses,0,"Exact clean 4551-stroke cache must not be decoded on open");
+ assert.equal(storage.readBoardDraft(cleanRaw+" ",cleanRaw),null);
+ assert.equal(storageParses,1,"Nonidentical cache still uses normal parsing");
+ const recovered=storage.readBoardDraft(raw,cleanRaw);
+ assert.equal(recovered.version,42);
+ assert.equal(recovered.document.items[17].x,1000);
+ assert.equal(recovered.base.items[17].x,17);
+ assert.throws(()=>storage.readBoardDraft("{broken",cleanRaw));
+ assert.throws(()=>storage.readBoardDraft(JSON.stringify({...base,__lektrusDraft:{version:-1,base:null}}),cleanRaw));
+ assert.match(coldApp,/try\{savedRaw=localStorage\.getItem\(key\);\}catch\{preserveLocalDraft=true;\}/);
+ assert.match(coldApp,/readBoardDraft\(savedRaw,serverSerialized\?\?undefined\)/);
+ assert.match(coldApp,/parsed===server\?serverSerialized:JSON\.stringify\(parsed\)/);
+ console.log("Cold open: exact 4551-stroke cache requires zero JSON parses; different, malformed and pending copies retain recovery semantics.");
  // Also exercise the actual production memory budget on this larger board.
  const production=storage.createBoardDraftSerializer();
  pointReads=0;production.draft(base,base,1);
@@ -440,4 +458,251 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  serializer.document(mixed);other.text="new";
  assert.equal(JSON.parse(serializer.document(mixed)).items[0].text,"new");
  console.log("Draft storage: 4551 immutable strokes, 40 backups, zero repeated cached geometry reads, exact legacy envelope, recovery and bounded cache");
+}
+
+
+// Execute the actual save-finally branch, not a second implementation of it.
+{
+ const start=app.indexOf("      inkPipeline.current=null;\n      remoteSaveInFlight.current = false;");
+ const end=app.indexOf("\n    }\n  }, [boardSummary.id",start);
+ assert.ok(start>=0&&end>start,"Locate writer finalization");
+ const finalize=new Function("state","retryAfterFailure",`
+  const {inkPipeline,remoteSaveInFlight,remoteSaveInkMayRebase,remoteSaveSuperseded,
+   deferredRemote,remoteVersion,queuedRemoteSnapshot,snapshot,boardMounted,
+   receiveRemote,saveTimer,flushSave,pushRemoteSnapshot,setTimeout}=state;
+  ${app.slice(start,end)}
+ `);
+ const ref=current=>({current});
+ const run=({revision=null,accept=true,retry=false,mounted=true,timer=null}={})=>{
+  const queued={id:"before-rebase"},merged={id:"merged"};
+  const calls=[],timers=[];
+  const state={inkPipeline:ref({}),remoteSaveInFlight:ref(true),remoteSaveInkMayRebase:ref(true),
+   remoteSaveSuperseded:ref(true),deferredRemote:ref(revision),remoteVersion:ref(10),
+   queuedRemoteSnapshot:ref(queued),snapshot:ref(queued),boardMounted:ref(mounted),saveTimer:ref(timer),
+   receiveRemote:ref(row=>{
+    if(row.version<=state.remoteVersion.current)return;
+    if(accept){state.remoteVersion.current=row.version;state.snapshot.current=merged;}
+    else state.deferredRemote.current=row;
+   }),
+   flushSave:()=>calls.push(["flush",state.snapshot.current.id]),
+   pushRemoteSnapshot:data=>calls.push(["send",data.id]),
+   setTimeout:callback=>{timers.push(callback);return timers.length}
+  };
+  finalize(state,retry);
+  timers.forEach(callback=>callback());
+  return {state,calls,timers};
+ };
+ assert.deepEqual(run().calls,[["send","before-rebase"]]);
+ assert.deepEqual(run({revision:{version:10}}).calls,[["send","before-rebase"]]);
+ const accepted=run({revision:{version:11}});
+ assert.deepEqual(accepted.calls,[["flush","merged"]],"Rebased quiet ACK must drain latest model");
+ const deferred=run({revision:{version:11},accept:false});
+ assert.equal(deferred.calls.length,0);
+ assert.equal(deferred.state.queuedRemoteSnapshot.current.id,"before-rebase");
+ assert.equal(deferred.state.deferredRemote.current.version,11);
+ assert.equal(run({revision:{version:11},retry:true}).calls.length,0);
+ assert.equal(run({revision:{version:11},mounted:false}).calls.length,0);
+ assert.equal(run({revision:{version:11},timer:42}).timers.length,0);
+ // Replay the actual receiver tail on a postponed gesture ACK.
+ const tailStart=app.indexOf("      if((remoteVersion.current??-1)>=row.version&&!remoteSaveInFlight.current&&");
+ const tailEnd=app.indexOf("      publishCommittedCursors();journalSettleRevision();",tailStart);
+ assert.ok(tailStart>=0&&tailEnd>tailStart);
+ const settle=new Function("state","row",`
+  const {remoteVersion,remoteSaveInFlight,deferredRemote,queuedRemoteSnapshot,saveTimer,
+   setTimeout,boardMounted,flushSave}=state;
+  ${app.slice(tailStart,tailEnd)}
+ `);
+ deferred.state.remoteVersion.current=11;
+ deferred.state.deferredRemote.current=null;
+ settle(deferred.state,{version:11});
+ assert.equal(deferred.state.queuedRemoteSnapshot.current,null);
+ assert.equal(deferred.timers.length,1);
+ deferred.timers[0]();
+ assert.deepEqual(deferred.calls,[["flush","before-rebase"]]);
+ console.log("Save queue: stale echo, accepted quiet rebase, postponed gesture, retry, unmount and timer deduplication verified.");
+}
+
+// The actual exit predicate follows the latest merged document and still
+// waits for an inverse edit whose fingerprint equals the previous ACK.
+{
+ const start=app.indexOf("      let checked=latest,expected=sharedBoardFingerprint(latest);");
+ const end=app.indexOf("      if(canEdit&&documentSyncEnabled&&hasUnconfirmedSave())",start);
+ assert.ok(start>=0&&end>start);
+ const build=new Function("latest","snapshot","remoteSaveInFlight","queuedRemoteSnapshot","acknowledgedSharedContent","sharedBoardFingerprint",
+   app.slice(start,end)+"return hasUnconfirmedSave;");
+ const latest={hash:"local"},snapshot={current:latest},writer={current:false},queue={current:null},ack={current:"old"};
+ let reads=0;
+ const pending=build(latest,snapshot,writer,queue,ack,doc=>{reads++;return doc.hash});
+ assert.equal(pending(),true);
+ ack.current="local";assert.equal(pending(),false);
+ writer.current=true;assert.equal(pending(),true);
+ writer.current=false;queue.current=latest;assert.equal(pending(),true);
+ queue.current=null;snapshot.current={hash:"merged"};ack.current="merged";
+ assert.equal(pending(),false,"No false eight-second timeout after accepted peer rebase");
+ for(let i=0;i<100;i++)assert.equal(pending(),false);
+ assert.equal(reads,2,"Exit wait only hashes a changed snapshot");
+ console.log("Board exit: accepted merge, pending inverse edit and cached polling verified.");
+}
+
+
+// A remote subject preview should not repeatedly serialize unchanged
+// geometry while unrelated ink checkpoints replace the board array.
+{
+ const start=app.indexOf("    for(const [id,baseline] of remoteLiveBases.current){");
+ const end=app.indexOf("    if(!stale.length)return;",start);
+ assert.ok(start>=0&&end>start);
+ let encodes=0;
+ const scan=new Function("remoteLiveBases","itemById","JSON",
+   "const stale=[];"+app.slice(start,end)+"return stale;");
+ const value={id:"lab",points:Array.from({length:20000},(_,i)=>({x:i,y:0}))};
+ const baseline={item:value,serialized:JSON.stringify(value)};
+ const bases={current:new Map([["lab",baseline]])};
+ const json={stringify(v){encodes++;return JSON.stringify(v);}};
+ const run=item=>scan(bases,new Map(item?[["lab",item]]:[]),json);
+ for(let i=0;i<1000;i++)assert.deepEqual(run(value),[]);
+ assert.equal(encodes,0);
+ const clone={...value};
+ assert.deepEqual(run(clone),[]);assert.equal(encodes,1);
+ for(let i=0;i<1000;i++)assert.deepEqual(run(clone),[]);
+ assert.equal(encodes,1,"Structurally identical snapshot becomes the next identity baseline");
+ assert.deepEqual(run({...clone,text:"peer edit"}),["lab"]);
+ assert.deepEqual(run(null),["lab"]);
+ console.log("Live subject previews: 2000 unrelated revisions, no redundant geometry serialization.");
+}
+
+// Check cleanup on graph virtualization/unmount and every gesture exit.
+{
+ const graph=app.slice(app.indexOf("function GraphView("),app.indexOf("export default function BoardApp("));
+ assert.match(graph,/useEffect\(\(\)=>\(\)=>\{graphPointerCleanup\.current\?\.\(\);\},\[\]\)/);
+ assert.equal((graph.match(/graphPointerCleanup\.current=cleanup;/g)||[]).length,3);
+ assert.equal((graph.match(/window\.addEventListener\("blur",blur\);/g)||[]).length,3);
+ assert.equal((graph.match(/window\.removeEventListener\("blur",blur\);/g)||[]).length,3);
+ // Run the two actual handler bodies against a small instrumented event
+ // target, stripping only TypeScript annotations with the compiler.
+ const begin=graph.indexOf("  const beginOrbit=");
+ const finish=graph.indexOf("  if(item.scienceAtomModel",begin);
+ assert.ok(begin>=0&&finish>begin);
+ const source=ts.transpileModule(graph.slice(begin,finish),{
+  compilerOptions:{target:ts.ScriptTarget.ES2022}
+ }).outputText;
+ const listeners=new Map(),commits=[];
+ const window={addEventListener(name,fn){listeners.set(name,fn);},removeEventListener(name,fn){if(listeners.get(name)===fn)listeners.delete(name);}};
+ const cleanup={current:null};
+ const make=new Function("window","graphPointerCleanup","orbitX","orbitY","onRotate","onRayChange","gp","coord","setLiveSpin","setLiveRay",source+"return {beginOrbit,beginRayDrag};");
+ const handlers=make(window,cleanup,25,-35,(...v)=>commits.push(v),(...v)=>commits.push(v),[{x:0,y:0}],(x,y)=>({x,y}),()=>{},()=>{});
+ const evt={button:0,isPrimary:true,pointerId:1,clientX:0,clientY:0,preventDefault(){},stopPropagation(){},currentTarget:{ownerSVGElement:{}}};
+ for(const start of Object.values(handlers)){
+  for(let i=0;i<100;i++){
+   start(evt);assert.equal(listeners.size,4);
+   listeners.get("pointermove")({...evt,clientX:10,clientY:10});
+   listeners.get("pointerup")({...evt,pointerId:2});assert.equal(listeners.size,4);
+   cleanup.current();assert.equal(listeners.size,0);assert.equal(cleanup.current,null);
+  }
+  start(evt);listeners.get("blur")();assert.equal(listeners.size,0);
+  start(evt);listeners.get("pointercancel")(evt);assert.equal(listeners.size,0);
+ }
+ assert.equal(commits.length,0,"Unmount, blur and cancellation must not commit an obsolete graph edit");
+ for(const start of Object.values(handlers)){
+  start(evt);listeners.get("pointermove")({...evt,clientX:10,clientY:10});listeners.get("pointerup")(evt);
+  assert.equal(listeners.size,0);
+ }
+ assert.equal(commits.length,2,"Normal release still commits each graph gesture");
+ console.log("Graph pointer lifecycle: 200 interrupted gestures, foreign pointer release, blur, cancellation and normal commit.");
+}
+
+
+// Execute the actual display cache with mocked IO and decoder. Rapid
+// viewport changes must never duplicate in-flight work or decode all images
+// at once, even when more than twelve assets are visible.
+{
+ const source=read("assetStore.ts");
+ const start=source.indexOf("const pendingDisplayPreviews =");
+ assert.ok(start>=0);
+ const compiled=ts.transpileModule(source.slice(start),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText;
+ const exports={},calls=new Map(),gates=[];
+ let active=0,peak=0,closed=0;
+ const getAsset=async id=>{calls.set(id,(calls.get(id)||0)+1);return {id,type:"image/jpeg",size:1000};};
+ const createImageBitmap=blob=>new Promise(resolve=>{
+  active++;peak=Math.max(peak,active);
+  gates.push(()=>resolve({width:2000,height:1000,close(){active--;closed++;}}));
+ });
+ class Canvas {
+  getContext(){return {drawImage(){}}}
+  async convertToBlob(){return {size:123,type:"image/webp"}}
+ }
+ vm.runInNewContext(compiled,{exports,getAsset,createImageBitmap,OffscreenCanvas:Canvas,isDemoBoard:()=>false});
+ const jobs=Array.from({length:20},(_,i)=>exports.getDisplayAsset("image-"+i,"board"));
+ const again=exports.getDisplayAsset("image-0","board");
+ assert.equal(again,jobs[0],"Pending thumbnail must remain joinable beyond LRU capacity");
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ await tick();assert.equal(gates.length,2);
+ while(closed<20){
+  assert.ok(gates.length>0,"Decoder queue stalled");
+  gates.splice(0).forEach(release=>release());
+  await tick();
+ }
+ await Promise.all(jobs);
+ assert.equal(peak,2);assert.equal(closed,20);
+ assert.equal(calls.size,20);
+ assert.ok([...calls.values()].every(n=>n===1));
+ assert.equal((await exports.getDisplayAsset("image-19","board")).size,123);
+ assert.equal(calls.get("image-19"),1);
+ const evicted=exports.getDisplayAsset("image-0","board");
+ await tick();gates.splice(0).forEach(release=>release());await evicted;
+ assert.equal(calls.get("image-0"),2,"Completed LRU remains bounded");
+ assert.match(source,/const existing=downloads\.get\(key\);\s*if\(existing\)return existing;[\s\S]*?const cached = await getLocalAsset\(path\)/);
+ console.log("Attachment preview: 20 simultaneous assets, one job per key, maximum two decodes, bounded completed cache.");
+}
+
+
+// A multi-page PDF shares its Blob URL and parser while pages are mounted.
+{
+ const source=read("assetStore.ts");
+ const start=source.indexOf("const assetObjectUrls=");
+ const end=source.indexOf("const MEMORY_CACHE_LIMIT",start);
+ const exports={};let created=0;const revoked=[];
+ vm.runInNewContext(ts.transpileModule(source.slice(start,end),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText,{exports,URL:{createObjectURL:()=> "blob:"+ ++created,revokeObjectURL:url=>revoked.push(url)}});
+ const blob={};
+ const leases=Array.from({length:20},()=>exports.retainAssetObjectUrl(blob));
+ assert.equal(created,1);
+ for(const lease of leases.slice(0,-1)){lease.release();lease.release();}
+ assert.equal(revoked.length,0);
+ leases.at(-1).release();assert.deepEqual(revoked,["blob:1"]);
+ const next=exports.retainAssetObjectUrl(blob);assert.equal(next.url,"blob:2");next.release();
+}
+{
+ const source=read("pdfPagination.ts");
+ const start=source.indexOf("type PdfSourceEntry=");
+ const end=source.indexOf("export function beginPdfPageRender",start);
+ const exports={};let fetches=0,opens=0,destroys=0;
+ const signals=[];
+ const fetch=async(src,{signal})=>{fetches++;signals.push(signal);return {ok:true,arrayBuffer:async()=>new ArrayBuffer(16)}};
+ const openPdfDocument=()=>{opens++;return {promise:Promise.resolve({numPages:20}),destroy:async()=>{destroys++}}};
+ vm.runInNewContext(ts.transpileModule(source.slice(start,end),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText,{exports,fetch,openPdfDocument,AbortController,Uint8Array});
+ for(let cycle=0;cycle<30;cycle++){
+  const leases=Array.from({length:20},()=>exports.retainPdfSource("blob:pdf"));
+  assert.ok(leases.every(lease=>lease.promise===leases[0].promise));
+  assert.equal((await leases[0].promise).numPages,20);
+  leases.slice(0,-1).forEach(lease=>lease.release());
+  assert.equal(destroys,cycle);
+  assert.equal(signals.at(-1).aborted,false);
+  leases.at(-1).release();leases.at(-1).release();
+  assert.equal(destroys,cycle+1);
+  assert.equal(signals.at(-1).aborted,true);
+ }
+ assert.equal(fetches,30);assert.equal(opens,30);
+ const cancelled=exports.retainPdfSource("blob:cancel");
+ cancelled.release();await assert.rejects(cancelled.promise);
+ assert.equal(fetches,30,"Unmount before download must not open another PDF");
+ const page=read("PdfPageCanvas.tsx");
+ assert.match(page,/render\.cancel\(\);\s*void render\.promise\.then\(releaseCanvas,releaseCanvas\)/);
+ assert.match(page,/renderGeneration\.current!==generation/);
+ assert.match(page,/target\.width=0;target\.height=0/);
+ console.log("PDF lifecycle: 600 page leases, 30 document loads and destroys, abort before fetch and canvas release guards.");
 }

@@ -7,7 +7,7 @@ const budgetApi={};
 new Function("exports",ts.transpileModule(read("inkCanvasBudget.ts"),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText)(budgetApi);
-const {inkCanvasBudget,MAX_INK_CANVAS_PIXELS,MAX_INK_CANVAS_AXIS}=budgetApi;
+const {inkCanvasBudget,MAX_INK_CANVAS_PIXELS,MAX_INK_CANVAS_AXIS,MAX_BOARD_INK_PIXELS,allocateInkLayerBudgets}=budgetApi;
 
 const {reuseInkCanvasBacking}=budgetApi;
 let canvasDimensionWrites=0;
@@ -61,7 +61,9 @@ const standard=inkCanvasBudget(800,600,1,1);
 assert.equal(standard.width,800,"Normal low-DPI board stays pixel-perfect");
 assert.equal(standard.height,600);
 const source=read("ViewerInkLayer.tsx");
-assert.match(source,/const pixels = inkCanvasBudget\(cssWidth,cssHeight,zoom,window\.devicePixelRatio\|\|1\)/);
+assert.match(source,/const pixels = inkCanvasBudget\(cssWidth,cssHeight,zoom,dpr,maxPixels\)/);
+assert.match(source,/cached\.maxPixels===maxPixels/);
+assert.match(source,/a\.maxPixels===b\.maxPixels/);
 assert.match(source,/canvas\.width = 0; canvas\.height = 0;/,
  "Offscreen raster layers must release their backing memory");
 assert.match(source,/cacheRef\.current = null;/);
@@ -116,10 +118,14 @@ assert.equal(oldRegroups,50);
 assert.equal(newRegroups,0);
 console.log("Canvas grouping: 50 plain-object selection changes, 50->0 forced raster regroupings; selection of actual ink unchanged.");
 
-const dirtyApi={};
-new Function("exports",ts.transpileModule(read("inkDirtyBounds.ts"),{
+const spatialApi={};
+new Function("exports",ts.transpileModule(read("inkSpatialIndex.ts"),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
-}).outputText)(dirtyApi);
+}).outputText)(spatialApi);
+const dirtyApi={};
+new Function("exports","require",ts.transpileModule(read("inkDirtyBounds.ts"),{
+ compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+}).outputText)(dirtyApi,name=>{assert.equal(name,"./inkSpatialIndex");return spatialApi;});
 const {changedInkBounds}=dirtyApi;
 for(const kind of ["pen","marker"]){
  const points=Array.from({length:1001},(_,x)=>({x,y:0}));
@@ -431,4 +437,106 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  }
  assert.match(source,/updateInkSpatialIndex\(cached.index,cached.strokes,strokes\)/);
  console.log("Ink index: 4551 unchanged spans reused across 60 peer revisions, 300 mixed mutations and 1200 viewport comparisons match full build and direct oracle");
+}
+
+
+// A 1000px horizontal stroke rotated through 90° reaches a region far
+// outside its stored horizontal rectangle. All three culling boundaries
+// and deletion invalidation must use the visible world geometry.
+{
+ const {inkRasterBounds,inkRunBounds,indexInkStrokes,queryInkStrokes,updateInkSpatialIndex}=spatialApi;
+ const {inkRunDirtyBounds}=dirtyApi;
+ const pen={id:"rotated",kind:"pen",text:"",x:0,y:0,width:1000,height:10,
+  weight:4,color:"#123456",points:[{x:0,y:5},{x:1000,y:5}],rotation:90};
+ const extent=inkRasterBounds(pen);
+ assert.ok(extent.left<500&&extent.right>500&&extent.top< -490&&extent.bottom>500);
+ assert.deepEqual(queryInkStrokes(indexInkStrokes([pen]),480,-490,520,-400),[pen]);
+ const run=inkRunBounds([pen]);assert.ok(run.y< -490&&run.y+run.height>500);
+ assert.ok(inkRunDirtyBounds([pen],[],1).top< -490);
+ const horizontal={...pen,rotation:0};
+ assert.deepEqual(queryInkStrokes(updateInkSpatialIndex(indexInkStrokes([horizontal]),[horizontal],[pen]),480,-490,520,-400),[pen]);
+ const turn=inkRunDirtyBounds([horizontal],[pen],1);
+ assert.ok(turn.left<0&&turn.right>1000&&turn.top< -490&&turn.bottom>500);
+ // Exact rotated corners are inside the conservative bounds at arbitrary angles.
+ for(const rotation of [-179,-135,-90,-23,0,45,91,180,359]){
+  const item={...pen,rotation},bounds=inkRasterBounds(item);
+  const a=rotation*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+  for(const x of [0,item.width])for(const y of [0,item.height]){
+   const dx=x-item.width/2,dy=y-item.height/2;
+   const wx=item.x+item.width/2+dx*c-dy*s,wy=item.y+item.height/2+dx*s+dy*c;
+   assert.ok(wx>=bounds.left&&wx<=bounds.right&&wy>=bounds.top&&wy<=bounds.bottom);
+  }
+ }
+ const stroke=i=>({id:"unchanged-"+i,kind:"marker",x:i*3,y:100,width:30,height:10,weight:3,points:[{x:0,y:0},{x:30,y:10}]});
+ let idReads=0;
+ const dense=Array.from({length:4551},(_,i)=>new Proxy(stroke(i),{
+  get(target,key,receiver){if(key==="id")idReads++;return Reflect.get(target,key,receiver);}
+ }));
+ const newer={...pen,id:"new"};
+ assert.equal(inkRunDirtyBounds(dense,[...dense],1),null);
+ assert.deepEqual(inkRunDirtyBounds(dense,[...dense,newer],1),changedInkBounds(undefined,newer,1));
+ assert.equal(idReads,0,"Normal append/repaint must not build ID maps for unchanged strokes");
+ const pair=[stroke(1),stroke(2),pen];
+ assert.equal(inkRunDirtyBounds(pair,[pair[1],pair[0],pen],1),"full");
+ assert.deepEqual(inkRunDirtyBounds(pair,[pair[0],pen],1),changedInkBounds(pair[1],undefined,1));
+ assert.deepEqual(inkRunDirtyBounds(pair,[pair[0],newer,pair[1],pen],1),changedInkBounds(undefined,newer,1));
+ assert.match(layers,/inkRunBounds\(run\)/);
+ assert.match(app,/inkRasterBounds\(layer.item\)/);
+ assert.doesNotMatch(source,/item.x \+ item.width \+ pad < left/);
+ console.log("Rotated raster: run and viewport extents, incremental updates, erase/rotation invalidation, layer order, zero unchanged ID reads verified");
+}
+
+
+// The board-wide quota applies to actual integer allocations, not just
+// the number of canvases. Low-pressure boards keep the original quality.
+{
+ const extent={width:4000,height:3000},viewport={width:1920,height:1080};
+ assert.deepEqual(allocateInkLayerBudgets([extent],viewport,1,1.25),[MAX_INK_CANVAS_PIXELS]);
+ assert.deepEqual(allocateInkLayerBudgets(Array(4).fill(extent),viewport,1,1.25),Array(4).fill(MAX_INK_CANVAS_PIXELS));
+ const full=Array(20).fill(extent),caps=allocateInkLayerBudgets(full,viewport,1,1.25);
+ const total=caps.reduce((sum,cap)=>sum+cap,0);
+ assert.ok(total<=MAX_BOARD_INK_PIXELS);
+ assert.ok(caps.every(cap=>cap>0&&cap<=MAX_INK_CANVAS_PIXELS));
+ const actual=caps.reduce((sum,cap)=>{
+  const tile=inkCanvasBudget(2560,1720,1,1.25,cap);
+  assert.ok(tile.width*tile.height<=cap);
+  return sum+tile.width*tile.height;
+ },0);
+ assert.ok(actual<=MAX_BOARD_INK_PIXELS);
+ const sparse=Array.from({length:200},()=>({width:8,height:8}));
+ const mixed=allocateInkLayerBudgets([extent,...sparse],viewport,1,1.25);
+ assert.ok(mixed[0]>mixed[1]*10,"Tiny runs must not take the same quota as full-screen layers");
+ assert.ok(mixed.reduce((a,b)=>a+b,0)<=MAX_BOARD_INK_PIXELS);
+ for(const cap of [1,2,7,30,4096,10000,MAX_INK_CANVAS_PIXELS]){
+  for(const [w,h] of [[1e7,.01],[.01,1e7],[4000,4000],[800,600]]){
+   const tile=inkCanvasBudget(w,h,1,1.25,cap);
+   assert.ok(tile.width*tile.height<=cap,"Integer minimum dimensions must honor even a tiny cap");
+  }
+ }
+ let peak=0;
+ const transition={_w:1,_h:4096,get width(){return this._w},get height(){return this._h},
+  set width(w){this._w=w;peak=Math.max(peak,this._w*this._h)},
+  set height(h){this._h=h;peak=Math.max(peak,this._w*this._h)}};
+ reuseInkCanvasBacking(transition,4096,1);
+ assert.ok(peak<=4096,"Resize must not allocate a huge intermediate tile");
+ assert.match(app,/maxPixels=\{rasterBudgets\.get\(entry\.key\)\}/);
+ console.log(JSON.stringify({inkLayers:20,oldNominalBytes:20*MAX_INK_CANVAS_PIXELS*4,newNominalBytes:actual*4,quotaBytes:MAX_BOARD_INK_PIXELS*4}));
+}
+
+
+// Minimap bounds keep the previous rotated-rectangle result while avoiding
+// an intermediate array for projected sticker bounds and trig for zero angle.
+{
+ const api={};
+ new Function("exports",ts.transpileModule(read("boardMinimap.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(api);
+ const plain={x:10,y:20,width:30,height:40},rotated={x:0,y:0,width:100,height:20,rotation:90};
+ const projection=item=>item===plain?{x:-200,y:-100,width:240,height:160,rotation:0}:item;
+ const items=[plain,rotated];
+ assert.deepEqual(api.minimapContentBounds(items,projection),api.minimapContentBounds(items.map(projection)));
+ assert.deepEqual(api.minimapContentBounds([plain]),plain);
+ const box=api.minimapContentBounds([rotated]);
+ assert.ok(Math.abs(box.x-40)<1e-8&&Math.abs(box.y+40)<1e-8);
+ assert.equal(api.minimapContentBounds([]),null);
 }

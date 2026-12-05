@@ -3,13 +3,21 @@ export type MinimapRect = { x: number; y: number; width: number; height: number 
 type View = { x: number; y: number; zoom: number };
 type Size = { width: number; height: number };
 
-export function minimapContentBounds(items: readonly (MinimapRect & { rotation?: number })[]): MinimapRect | null {
+type MinimapItem=MinimapRect & {rotation?:number};
+export function minimapContentBounds<T extends MinimapItem>(items: readonly T[],project?:(item:T)=>MinimapItem): MinimapRect | null {
   if (!items.length) return null;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const item of items) {
-    const angle = (item.rotation || 0) * Math.PI / 180;
-    const w = Math.abs(item.width * Math.cos(angle)) + Math.abs(item.height * Math.sin(angle));
-    const h = Math.abs(item.width * Math.sin(angle)) + Math.abs(item.height * Math.cos(angle));
+  for (const raw of items) {
+    const item=project?project(raw):raw;
+    if(!item.rotation){
+      left=Math.min(left,item.x);top=Math.min(top,item.y);
+      right=Math.max(right,item.x+item.width);bottom=Math.max(bottom,item.y+item.height);
+      continue;
+    }
+    const angle = item.rotation * Math.PI / 180;
+    const c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle));
+    const w = item.width*c+item.height*s;
+    const h = item.width*s+item.height*c;
     const cx = item.x + item.width / 2, cy = item.y + item.height / 2;
     left = Math.min(left, cx - w / 2); top = Math.min(top, cy - h / 2);
     right = Math.max(right, cx + w / 2); bottom = Math.max(bottom, cy + h / 2);

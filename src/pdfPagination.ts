@@ -12,6 +12,44 @@ export function openPdfDocument(data: Uint8Array) {
   return getDocument({data, isEvalSupported:false});
 }
 
+// Mounted canvases of one source share a document and its worker. No
+// completed-document cache: releasing the last lease aborts any download and
+// destroys the loading task. A later mount starts a fresh, independent job.
+type PdfSourceEntry={
+  users:number;abort:AbortController;
+  task?:ReturnType<typeof openPdfDocument>;
+  promise:ReturnType<typeof openPdfDocument>["promise"];
+};
+const pdfSources=new Map<string,PdfSourceEntry>();
+export function retainPdfSource(src:string){
+  let entry=pdfSources.get(src);
+  if(!entry){
+    const abort=new AbortController();
+    const fresh:PdfSourceEntry={users:0,abort,promise:Promise.resolve().then(async()=>{
+      if(abort.signal.aborted)throw new Error("PDF закрыт");
+      const response=await fetch(src,{signal:abort.signal});
+      if(!response.ok)throw new Error("PDF недоступен");
+      const data=new Uint8Array(await response.arrayBuffer());
+      if(abort.signal.aborted)throw new Error("PDF закрыт");
+      fresh.task=openPdfDocument(data);
+      return fresh.task.promise;
+    })};
+    pdfSources.set(src,fresh);
+    entry=fresh;
+  }
+  entry.users++;
+  const held=entry;
+  let released=false;
+  return {promise:held.promise,release(){
+    if(released)return;
+    released=true;
+    if(--held.users!==0)return;
+    if(pdfSources.get(src)===held)pdfSources.delete(src);
+    held.abort.abort();
+    void held.task?.destroy().catch(()=>{});
+  }};
+}
+
 export function beginPdfPageRender(page:PDFPageProxy,canvas:HTMLCanvasElement,maxPixels:number) {
   const natural=page.getViewport({scale:1});
   const scale=Math.min(3,Math.sqrt(maxPixels/(natural.width*natural.height)),2400/Math.max(natural.width,natural.height));

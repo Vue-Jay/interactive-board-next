@@ -32,6 +32,7 @@ if(interfaceOnly||educationOnly||adminOnly){
 const studioBoard="/board/00000000-0000-4000-8000-00000000a11a?layout-editor=1";
 const studioUser={id:"00000000-0000-4000-8000-000000000001",email:"admin@example.test",user_metadata:{display_name:"Admin"},account_role:"teacher",teacher_status:"approved",is_admin:true};
 let publishedLayout=null;
+let fixtureAvatar=null,avatarWrites=0;
 const linkedTeacher="00000000-0000-4000-8000-000000000002";
 const linkedBoard="00000000-0000-4000-8000-000000000003";
 let assignmentFailure=false;
@@ -59,6 +60,16 @@ const server=await createServer({configFile:"./vite.config.ts",
    if(path==="/api/v1/admin/users/admin-a/boards"){await delay(750);return send([board("board-a","Доска Алексея",rows[0])])}
    if(path==="/api/v1/admin/users/admin-b/boards")return send([board("board-b","Доска Бориса",rows[1])]);
    if(path==="/api/v1/admin/users/admin-c/boards")return ++failures===1?send({detail:"Тестовый сбой"},503):send([]);
+   if(path==="/api/v1/account/profile/avatar"){
+    if(req.method==="PUT"){
+     let raw="";for await(const chunk of req)raw+=chunk;
+     const payload=JSON.parse(raw);
+     if(payload.account_id!==studioUser.id)return send({detail:"Wrong account"},409);
+     fixtureAvatar=payload.avatar;avatarWrites++;
+     res.statusCode=204;res.end();return;
+    }
+    return send({account_id:studioUser.id,avatar:fixtureAvatar});
+   }
    if(path==="/api/v1/account/profile")return send({display_name:"Admin",theme:"light",compact_ui:true,default_board_zoom:100});
    if(path==="/api/v1/organization")return send({categories:[],boards:[]});
    if(path==="/api/v1/interface-layout")return send({layout:null});
@@ -287,6 +298,39 @@ try{
   await click(".billing-back");
   await wait('!!document.querySelector(".settings-shell")',"Billing back did not return to settings");
   console.log("✓ Billing: admin tariff, responsive cards at five widths, expandable storage info, refresh and back");
+
+  // Real file-input change, browser JPEG conversion, acknowledged server
+  // save, header update and persisted retrieval after a fresh navigation.
+  await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:false});
+  await call("Page.navigate",{url:url+"?section=profile"});
+  // Poll a primitive, never serialize a live React-owned DOM element through CDP.
+  await wait('!!document.querySelector(".profile-avatar-actions button:not(:disabled)")',"Avatar controls not available",30000);
+  const selectAvatar=async color=>evaluate(`(async()=>{
+    const canvas=document.createElement("canvas");canvas.width=640;canvas.height=320;
+    const ctx=canvas.getContext("2d");ctx.fillStyle=${JSON.stringify(color)};ctx.fillRect(0,0,640,320);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+    const files=new DataTransfer();files.items.add(new File([blob],"avatar.png",{type:"image/png"}));
+    const input=document.querySelector('.profile-avatar-actions input[type=file]');
+    input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  const loadedPhoto='document.querySelector(".profile-big-avatar img")?.naturalWidth===256&&document.querySelector(".profile-big-avatar img")?.naturalHeight===256&&document.querySelector(".lectris-avatar img")?.naturalWidth===256&&document.querySelector(".lectris-avatar img")?.src===document.querySelector(".profile-big-avatar img")?.src&&!!document.querySelector(".profile-avatar-actions button:not(:disabled)")';
+  await selectAvatar("#c83142");
+  await wait(loadedPhoto,"Selected photo did not reach profile and header");
+  assert.equal(avatarWrites,1);
+  const firstAvatar=fixtureAvatar;
+  assert.ok(firstAvatar.startsWith("data:image/jpeg;base64,")&&firstAvatar.length<88000);
+  await selectAvatar("#4265ad");
+  await wait(loadedPhoto+'&&document.querySelector(".profile-big-avatar img")?.src!=='+JSON.stringify(firstAvatar),"Replacing photo did not update both views");
+  assert.equal(avatarWrites,2);
+  assert.notEqual(fixtureAvatar,firstAvatar);
+  await call("Page.navigate",{url:url+"?section=profile"});
+  await wait(loadedPhoto+'&&document.querySelector(".profile-big-avatar img")?.src==='+JSON.stringify(fixtureAvatar),"Server avatar did not survive reload",30000);
+  await evaluate('[...document.querySelectorAll(".profile-avatar-actions button")].find(b=>b.textContent==="Удалить фото").click()');
+  await wait('!!document.querySelector(".profile-big-avatar svg")&&!!document.querySelector(".lectris-avatar svg")&&!document.querySelector(".profile-big-avatar img")',"Deleting photo did not restore both fallback icons");
+  assert.equal(avatarWrites,3);assert.equal(fixtureAvatar,null);
+  await call("Page.navigate",{url:url+"?section=profile"});
+  await wait('!!document.querySelector(".profile-big-avatar svg")&&!!document.querySelector(".profile-avatar-actions button:not(:disabled)")',"Deleted avatar unexpectedly returned",30000);
+  console.log("✓ Profile avatar: real PNG upload, 256px JPEG, replace, persisted reload, remove and header update");
 
  }else if(pwaOnly){
   await call("Emulation.setUserAgentOverride",{userAgent:"Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",platform:"Linux armv8l"});

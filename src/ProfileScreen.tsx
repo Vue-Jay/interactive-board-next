@@ -1,15 +1,15 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import UserAvatar from "./UserAvatar";
 import type {AuthUser} from "./authStore";
-import {applyProfileAppearance,getProfileSettings,saveProfileSettings,type ProfileSettings} from "./profileStore";
+import {applyProfileAppearance,getProfileSettings,saveProfileSettings,prepareProfileAvatar,saveProfileAvatar,type ProfileSettings} from "./profileStore";
 import {emptyProfileDetails,getProfileDetails,saveProfileDetails,type ProfileDetails,validateProfileDetails} from "./profileDetailsStore";
 import type {AccountRole} from "./accountRoleStore";
 
-type Props={user:AuthUser;accountRole:AccountRole;isAppAdmin:boolean;previewMode?:boolean;onBack:()=>void;onLogout:()=>void};
+type Props={user:AuthUser;accountRole:AccountRole;isAppAdmin:boolean;previewMode?:boolean;avatar?:string|null;avatarReady?:boolean;onAvatarChange?:(avatar:string|null)=>void;onBack:()=>void;onLogout:()=>void};
 const personalFields:["firstName"|"lastName"|"middleName",string,string][]=[
  ["firstName","Имя","Например, Анна"],["lastName","Фамилия","Ваша фамилия"],["middleName","Отчество","Необязательно"],
 ];
-export default function ProfileScreen({user,isAppAdmin,previewMode=false,onBack,onLogout}:Props){
+export default function ProfileScreen({user,isAppAdmin,previewMode=false,avatar=null,avatarReady=true,onAvatarChange,onBack,onLogout}:Props){
  const [profile,setProfile]=useState<ProfileSettings>({displayName:user.name,theme:"system",compactUi:false,defaultBoardZoom:100});
  const [details,setDetails]=useState<ProfileDetails>(emptyProfileDetails);
  const [loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[saved,setSaved]=useState(""),[error,setError]=useState("");
@@ -20,6 +20,19 @@ export default function ProfileScreen({user,isAppAdmin,previewMode=false,onBack,
   }).catch(()=>{if(alive){setLoaded(true);setError("Не удалось загрузить профиль. Попробуйте обновить страницу.")}});
   return()=>{alive=false};
  },[user.id]);
+ const avatarInput=useRef<HTMLInputElement>(null);
+ const [avatarBusy,setAvatarBusy]=useState(false);
+ const avatarAction=useRef(false);
+ const changeAvatar=async(file:File|null)=>{
+  if(previewMode||user.isGuest||avatarAction.current||!avatarReady)return;
+  avatarAction.current=true;setAvatarBusy(true);setError("");setSaved("");
+  try{
+   const next=file?await prepareProfileAvatar(file):null;
+   await saveProfileAvatar(user.id,next);
+   onAvatarChange?.(next);setSaved(file?"Фото профиля обновлено":"Фото профиля удалено");
+  }catch(value){setError(value instanceof Error?value.message:"Не удалось сохранить фото профиля.")}
+  finally{avatarAction.current=false;setAvatarBusy(false);}
+ };
  const setField=(key:keyof ProfileDetails,value:string)=>setDetails(current=>({...current,[key]:value}));
  const save=async()=>{
   if(busy)return;
@@ -41,8 +54,15 @@ export default function ProfileScreen({user,isAppAdmin,previewMode=false,onBack,
   <header className="students-header"><div><button className="boards-secondary" onClick={onBack}>← Доски</button><div><strong>Профиль</strong><span>Личные данные и информация аккаунта</span></div></div></header>
   <div className="profile-redesign-wrap">
    <section className="profile-identity-card profile-identity-wide">
-    <div className="profile-big-avatar"><UserAvatar/></div>
-    <div className="profile-identity-copy"><p className="profile-eyebrow">МОЙ ПРОФИЛЬ</p><h1>{profile.displayName||user.name}</h1><p>{user.email}</p>{isAppAdmin&&<div className="profile-role-pills"><span>Администратор</span></div>}</div>
+    <div className="profile-big-avatar"><UserAvatar src={avatar}/></div>
+    <div className="profile-identity-copy"><p className="profile-eyebrow">МОЙ ПРОФИЛЬ</p><h1>{profile.displayName||user.name}</h1><p>{user.email}</p>{isAppAdmin&&<div className="profile-role-pills"><span>Администратор</span></div>}
+    {!previewMode&&!user.isGuest&&<div className="profile-avatar-actions">
+      <input ref={avatarInput} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="Фото профиля" onChange={event=>{
+        const file=event.target.files?.[0];event.target.value="";if(file)void changeAvatar(file);
+      }}/>
+      <button className="boards-secondary" type="button" disabled={!avatarReady||avatarBusy} onClick={()=>avatarInput.current?.click()}>{avatarBusy?"Сохраняем фото…":avatar?"Изменить фото":"Установить фото"}</button>
+      {avatar&&<button className="boards-secondary" type="button" disabled={!avatarReady||avatarBusy} onClick={()=>void changeAvatar(null)}>Удалить фото</button>}
+    </div>}</div>
     {joined&&<div className="profile-member-since"><span>В Lektrus с</span><strong>{joined}</strong></div>}
    </section>
    {error&&<div className="profile-redesign-alert" role="alert">{error}</div>}

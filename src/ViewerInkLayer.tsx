@@ -1,15 +1,15 @@
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { Item, View } from "./boardModel";
-import {inkCanvasBudget,reuseInkCanvasBacking} from "./inkCanvasBudget";
+import {inkCanvasBudget,reuseInkCanvasBacking,MAX_INK_CANVAS_PIXELS} from "./inkCanvasBudget";
 import {indexInkStrokes,updateInkSpatialIndex,queryInkStrokes,type InkSpatialIndex} from "./inkSpatialIndex";
-import {changedInkBounds} from "./inkDirtyBounds";
+import {inkRunDirtyBounds} from "./inkDirtyBounds";
 
 type ViewportSize = { width: number; height: number };
 type InkBounds = { x: number; y: number; width: number; height: number };
 type RasterCache = {
   left: number; top: number; right: number; bottom: number;
   zoom: number; width: number; height: number; strokes: Item[];
-  pixelWidth:number;pixelHeight:number;index:InkSpatialIndex;
+  pixelWidth:number;pixelHeight:number;index:InkSpatialIndex;maxPixels:number;dpr:number;
 };
 
 /**
@@ -19,17 +19,40 @@ type RasterCache = {
  * No board data or ink geometry is changed.
  */
 const ViewerInkLayer = memo(function ViewerInkLayer({
-  strokes, bounds, view, viewport,
+  strokes, bounds, view, viewport,maxPixels=MAX_INK_CANVAS_PIXELS,pixelRatio=window.devicePixelRatio||1,
 }: {
-  strokes: Item[]; bounds: InkBounds; view: View; viewport: ViewportSize;
+  strokes: Item[]; bounds: InkBounds; view: View; viewport: ViewportSize;maxPixels?:number;pixelRatio?:number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cacheRef = useRef<RasterCache | null>(null);
+  const dpr=pixelRatio;
+  const [contextEpoch,setContextEpoch]=useState(0);
+  useLayoutEffect(()=>{
+    const canvas=canvasRef.current;
+    if(!canvas)return;
+    const lost=()=>{cacheRef.current=null;};
+    // Do not prevent the browser's normal restoration. A restored 2D
+    // context has no previous pixels even if props and dimensions match.
+    const restored=()=>{cacheRef.current=null;setContextEpoch(value=>value+1);};
+    canvas.addEventListener("contextlost",lost);
+    canvas.addEventListener("contextrestored",restored);
+    return ()=>{
+      canvas.removeEventListener("contextlost",lost);
+      canvas.removeEventListener("contextrestored",restored);
+      canvas.width=0;canvas.height=0;
+      cacheRef.current=null;
+    };
+  },[]);
   // Reuse the last actually committed raster index inside the paint effect.
   // An abandoned React render must not advance the spatial cache.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || viewport.width <= 0 || viewport.height <= 0 || view.zoom <= 0) return;
+    if (!canvas) return;
+    if (viewport.width <= 0 || viewport.height <= 0 || view.zoom <= 0) {
+      if (canvas.width || canvas.height) { canvas.width = 0; canvas.height = 0; }
+      cacheRef.current = null;
+      return;
+    }
     const zoom = view.zoom;
     const worldLeft = -view.x / zoom, worldTop = -view.y / zoom;
     const worldRight = worldLeft + viewport.width / zoom;
@@ -44,11 +67,23 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     const boundBottom = bounds.y + bounds.height + padding;
     // A cached tile can be reused if it contains the visible portion of
     // this batch, even when the viewport itself extends beyond its bounds.
+    // Test the actual buffered intersection before the cache-containment
+    // shortcut: an inverted (empty) required rectangle otherwise appears
+    // to be contained by every old tile, keeping offscreen backing alive.
+    if (Math.min(worldRight + tileBuffer, boundRight + 64 / zoom) <=
+        Math.max(worldLeft - tileBuffer, boundLeft - 64 / zoom) ||
+        Math.min(worldBottom + tileBuffer, boundBottom + 64 / zoom) <=
+        Math.max(worldTop - tileBuffer, boundTop - 64 / zoom)) {
+      if (canvas.width || canvas.height) { canvas.width = 0; canvas.height = 0; }
+      cacheRef.current = null;
+      return;
+    }
     const requiredLeft = Math.max(worldLeft - minBuffer, boundLeft);
     const requiredTop = Math.max(worldTop - minBuffer, boundTop);
     const requiredRight = Math.min(worldRight + minBuffer, boundRight);
     const requiredBottom = Math.min(worldBottom + minBuffer, boundBottom);
     if (cached && cached.strokes === strokes && cached.zoom === zoom &&
+        cached.maxPixels===maxPixels&&cached.dpr===dpr&&
         cached.width === viewport.width && cached.height === viewport.height &&
         cached.left <= requiredLeft && cached.top <= requiredTop &&
         cached.right >= requiredRight && cached.bottom >= requiredBottom) return;
@@ -71,43 +106,32 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     }
     const cssWidth = right - left;
     const cssHeight = bottom - top;
-    const pixels = inkCanvasBudget(cssWidth,cssHeight,zoom,window.devicePixelRatio||1);
+    const pixels = inkCanvasBudget(cssWidth,cssHeight,zoom,dpr,maxPixels);
     const reusedBacking=reuseInkCanvasBacking(canvas,pixels.width,pixels.height);
     canvas.style.left = `${left}px`;
     canvas.style.top = `${top}px`;
     canvas.style.width = `${cssWidth}px`;
     canvas.style.height = `${cssHeight}px`;
     const ctx = canvas.getContext("2d", { alpha: true });
-    if (!ctx) return;
+    if (!ctx||ctx.isContextLost?.()){cacheRef.current=null;return;}
     let dirtyLeft=left,dirtyTop=top,dirtyRight=right,dirtyBottom=bottom;
     if(keepTile&&reusedBacking&&cached!.pixelWidth===pixels.width&&cached!.pixelHeight===pixels.height){
       // A cut or append changes only a small region. Repaint all intersecting
       // strokes in z-order, including translucent marker overlaps, but never
       // clear and rebuild the full screen on every eraser sample.
-      const before=new Map(cached!.strokes.map(item=>[item.id,item]));
-      const after=new Map(strokes.map(item=>[item.id,item]));
-      const commonBefore=cached!.strokes.filter(item=>after.has(item.id)).map(item=>item.id);
-      const commonAfter=strokes.filter(item=>before.has(item.id)).map(item=>item.id);
-      const reordered=commonBefore.some((id,i)=>id!==commonAfter[i]);
-      if(!reordered&&!cached!.strokes.some(item=>item.rotation)&&!strokes.some(item=>item.rotation)){
-        let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
-        const include=(previous:Item|undefined,next:Item|undefined)=>{
-          const dirty=changedInkBounds(previous,next,zoom);
-          if(!dirty)return;
-          x1=Math.min(x1,dirty.left);y1=Math.min(y1,dirty.top);
-          x2=Math.max(x2,dirty.right);y2=Math.max(y2,dirty.bottom);
-        };
-        for(const item of cached!.strokes)include(item,after.get(item.id));
-        for(const item of strokes)if(!before.has(item.id))include(undefined,item);
-        dirtyLeft=Math.max(left,left+Math.floor((x1-left)*pixels.scaleX)/pixels.scaleX);
-        dirtyTop=Math.max(top,top+Math.floor((y1-top)*pixels.scaleY)/pixels.scaleY);
-        dirtyRight=Math.min(right,left+Math.ceil((x2-left)*pixels.scaleX)/pixels.scaleX);
-        dirtyBottom=Math.min(bottom,top+Math.ceil((y2-top)*pixels.scaleY)/pixels.scaleY);
+      const dirty=inkRunDirtyBounds(cached!.strokes,strokes,zoom);
+      if(dirty===null){
+        dirtyRight=dirtyLeft;dirtyBottom=dirtyTop;
+      }else if(dirty!=="full"){
+        dirtyLeft=Math.max(left,left+Math.floor((dirty.left-left)*pixels.scaleX)/pixels.scaleX);
+        dirtyTop=Math.max(top,top+Math.floor((dirty.top-top)*pixels.scaleY)/pixels.scaleY);
+        dirtyRight=Math.min(right,left+Math.ceil((dirty.right-left)*pixels.scaleX)/pixels.scaleX);
+        dirtyBottom=Math.min(bottom,top+Math.ceil((dirty.bottom-top)*pixels.scaleY)/pixels.scaleY);
       }
     }
     const spatialIndex=cached?updateInkSpatialIndex(cached.index,cached.strokes,strokes):indexInkStrokes(strokes);
     cacheRef.current={left,top,right,bottom,zoom,width:viewport.width,height:viewport.height,
-      strokes,pixelWidth:pixels.width,pixelHeight:pixels.height,index:spatialIndex};
+      strokes,pixelWidth:pixels.width,pixelHeight:pixels.height,index:spatialIndex,maxPixels,dpr};
     if(dirtyRight<=dirtyLeft||dirtyBottom<=dirtyTop)return;
     ctx.setTransform(pixels.scaleX,0,0,pixels.scaleY,-left*pixels.scaleX,-top*pixels.scaleY);
     ctx.save();
@@ -117,9 +141,9 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     ctx.clearRect(dirtyLeft,dirtyTop,dirtyRight-dirtyLeft,dirtyBottom-dirtyTop);
     for (const item of queryInkStrokes(spatialIndex,dirtyLeft,dirtyTop,dirtyRight,dirtyBottom)) {
       if (item.hidden || !item.points?.length) continue;
-      const weight = item.weight ?? 3, pad = weight / 2;
-      if (item.x + item.width + pad < left || item.x - pad > right ||
-          item.y + item.height + pad < top || item.y - pad > bottom) continue;
+      // The spatial query already checks the rotated world extent. Repeating
+      // the old unrotated rectangle check here clipped visible rotated ink.
+      const weight = item.weight ?? 3;
       ctx.save();
       if (item.rotation) {
         const cx = item.x + item.width / 2, cy = item.y + item.height / 2;
@@ -146,12 +170,12 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
       ctx.restore();
     }
     ctx.restore();
-  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height]);
+  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height,maxPixels,dpr,contextEpoch]);
 
-  return <canvas ref={canvasRef} className="viewer-ink-canvas" aria-hidden="true"
+  return <canvas ref={canvasRef} width={0} height={0} className="viewer-ink-canvas" aria-hidden="true"
     style={{ position: "absolute", pointerEvents: "none", maxWidth: "none", maxHeight: "none" }} />;
 },(a,b)=>a.view.x===b.view.x&&a.view.y===b.view.y&&a.view.zoom===b.view.zoom&&
- a.viewport.width===b.viewport.width&&a.viewport.height===b.viewport.height&&
+ a.viewport.width===b.viewport.width&&a.viewport.height===b.viewport.height&&a.maxPixels===b.maxPixels&&a.pixelRatio===b.pixelRatio&&
  a.bounds.x===b.bounds.x&&a.bounds.y===b.bounds.y&&a.bounds.width===b.bounds.width&&a.bounds.height===b.bounds.height&&
  a.strokes.length===b.strokes.length&&a.strokes.every((item,i)=>item===b.strokes[i]));
 export default ViewerInkLayer;

@@ -1,3 +1,9 @@
 .user-avatar-icon{display:block;width:1.2em;height:1.2em;flex:0 0 auto;fill:none;stroke:currentColor}
 .profile-big-avatar .user-avatar-icon{width:36px;height:36px}
 .profile-account-icon .user-avatar-icon{width:20px;height:20px}
+
+.user-avatar-photo{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:cover;border-radius:inherit;pointer-events:none}
+.profile-big-avatar,.lectris-avatar{overflow:hidden}
+.profile-avatar-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.profile-avatar-actions button{font-size:12px;min-height:34px}
+.profile-avatar-actions input[hidden]{display:none}

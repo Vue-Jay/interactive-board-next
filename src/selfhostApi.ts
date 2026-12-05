@@ -1690,9 +1690,17 @@ function connectSelfhostBoard(
           generation++;closeSocket();clearTimers();
           onStatus("reconnecting");
           const refreshGeneration=generation;
-          // Rotate a rejected bearer once, respecting cross-tab refresh locks.
-          void refreshAfterUnauthorized(session).then(next=>{
+          // Treat forced refresh as part of the handshake. Browser lifecycle
+          // hints must not reopen the socket with the rejected bearer while
+          // a refresh (possibly waiting for another tab) is still in flight.
+          responseDeadline=setTimeout(()=>{
+            if(!stopped&&generation===refreshGeneration)reconnect();
+          },12000);
+          // The promise boundary also catches a synchronous account-switch
+          // rejection from refreshAfterUnauthorized.
+          void Promise.resolve().then(()=>refreshAfterUnauthorized(session)).then(next=>{
             if(stopped||generation!==refreshGeneration)return;
+            clearTimeout(responseDeadline);responseDeadline=undefined;
             if(next&&next.access_token!==session.access_token){
               attempt=0;void connect();
             }else if(!next)onStatus("offline");
@@ -1712,7 +1720,7 @@ function connectSelfhostBoard(
   };
   const networkOffline=()=>{
     // Do not break a working socket because the OS misreported connectivity.
-    if(!stopped&&!ready&&retry===undefined&&socket===null)reconnect();
+    if(!stopped&&!ready&&retry===undefined&&responseDeadline===undefined&&socket===null)reconnect();
   };
   const resumeHint=()=>{
     // Focus/pageshow/visibility can arrive in a burst for one WebView.
@@ -1868,7 +1876,7 @@ export function selfhostSubscribeBoard(
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
 type SocketDiagnosticReason="token_rotation"|"server_close"|"heartbeat_timeout"|"commit_ack_timeout"|"send_failed"|"pong_delayed"|"send_backpressure";
-type SyncJournalEvent={event:string;socket_reason?:SocketDiagnosticReason;close_code?:number;buffered_bytes?:number;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;ack_canonical_fingerprint?:string;local_canonical_fingerprint?:string;canonical_failed?:boolean;canonical_ms?:number;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;slow_frames?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
+type SyncJournalEvent={event:string;socket_reason?:SocketDiagnosticReason;close_code?:number;buffered_bytes?:number;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;ack_canonical_fingerprint?:string;local_canonical_fingerprint?:string;canonical_failed?:boolean;canonical_ms?:number;raster_pixels?:number;raster_layers?:number;local_backup_valid?:boolean;local_backup_chars?:number;local_backup_write_ms?:number;local_backup_failed?:boolean;pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;slow_frames?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
 type JournalWindow={started:number;count:number;max:number;last:number;firstVersion:number;version:number};
 type JournalWaitReason="save_in_flight"|"gesture";
 type JournalSession={inkAckSample?:JournalWindow;waitSamples:Map<JournalWaitReason,JournalWindow>;waitLoggedAt:Map<JournalWaitReason,number>;traceUrgent?:boolean;id:string;userId:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
@@ -2443,6 +2451,7 @@ export function selfhostWatchDocument(
           schedule();
         }
       }catch(error){
+        if(controller.signal.aborted)return;
         if(error instanceof SelfhostHttpError&&[401,403,404].includes(error.status)){
           forceFullRead=true;accessDenied=true;onStatus("offline");
         }

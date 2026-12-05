@@ -5,6 +5,7 @@ import AuthScreen from "./AuthScreen";
 import { loadGlobalInterfaceLayout, saveInterfaceLayout } from "./lektrusInterfaceLayout";
 import BoardsScreen from "./BoardsScreen";
 import LectrisWorkspaceShell from "./LectrisWorkspaceShell";
+import {getProfileAvatar} from "./profileStore";
 import { clearNotificationCache } from "./notificationsStore";
 import { clearAiBoardTransfer } from "./aiLocalStore";
 import { clearAccountAccessCache, enableTeacherRole, getAccountAccess, getCachedAccountAccess, type AccountRole } from "./accountRoleStore";
@@ -115,6 +116,23 @@ export default function App() {
   const [authReady, setAuthReady] = useState(() =>
     !new URLSearchParams(window.location.search).has("password-reset") && Boolean(getCachedCurrentUser())
   );
+  const [profileAvatar,setProfileAvatar]=useState<{userId:string;src:string|null;ready:boolean}|null>(null);
+  const avatarUserId=authUser&&!authUser.isGuest?authUser.id:null;
+  const avatarWorkspace=authReady&&route.kind==="home"&&avatarUserId!==null;
+  useEffect(()=>{
+    if(!avatarWorkspace||!avatarUserId)return;
+    const controller=new AbortController();
+    let alive=true;
+    setProfileAvatar(current=>({userId:avatarUserId,src:current?.userId===avatarUserId?current.src:null,ready:false}));
+    void getProfileAvatar(avatarUserId,controller.signal).then(src=>{
+      if(alive)setProfileAvatar({userId:avatarUserId,src,ready:true});
+    }).catch(()=>{
+      if(alive)setProfileAvatar(current=>({userId:avatarUserId,src:current?.userId===avatarUserId?current.src:null,ready:true}));
+    });
+    return()=>{alive=false;controller.abort();};
+  },[avatarWorkspace,avatarUserId]);
+  useEffect(()=>{setProfileAvatar(current=>current?.userId===avatarUserId?current:null);},[avatarUserId]);
+  const accountAvatar=profileAvatar?.userId===avatarUserId?profileAvatar.src:null;
   const authenticatedBoardRoute = authReady && !!authUser && route.kind === "board";
   // Android system back should behave like Lektrus navigation, not dismiss the app.
   useEffect(() => {
@@ -540,10 +558,14 @@ export default function App() {
             let serverFingerprint:string|undefined;
             const sameAsServer=(candidate:DocumentData)=>candidate===server||
               documentFingerprint(candidate,openingFingerprintCache)===(serverFingerprint??=documentFingerprint(server,openingFingerprintCache));
-            const savedRaw=localStorage.getItem(key);
+            let savedRaw:string|null=null;
             let pending:ReturnType<typeof readBoardDraft>=null;
             let preserveLocalDraft=false;
-            try{pending=readBoardDraft(savedRaw);}catch{
+            // A disabled storage API must not block an authorized server
+            // document or allow an unread recovery draft to be overwritten.
+            try{savedRaw=localStorage.getItem(key);}catch{preserveLocalDraft=true;}
+            const serverSerialized=preserveLocalDraft?null:JSON.stringify(server);
+            try{pending=readBoardDraft(savedRaw,serverSerialized??undefined);}catch{
               // Never overwrite a damaged local draft if archiving it fails.
               preserveLocalDraft=savedRaw!==null&&!tryWriteBoardCache(key+".recovery-backup",savedRaw);
             }
@@ -571,7 +593,8 @@ export default function App() {
             // Preserve a protected draft, and avoid a synchronous storage
             // write when the exact working copy is already on disk.
             const serialized=preserveLocalDraft?null:
-              dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed);
+              dirty?serializeBoardDraft(parsed,server,remote.version):
+              parsed===server?serverSerialized:JSON.stringify(parsed);
             const localCacheFailed=preserveLocalDraft||
               (serialized!==null&&serialized!==savedRaw&&!tryWriteBoardCache(key,serialized));
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
@@ -818,7 +841,7 @@ export default function App() {
   if (!activeBoard) {
     return (
       <>
-        {route.kind === "home" && <LectrisWorkspaceShell section={new URLSearchParams(window.location.search).get("section")||""} role={workspaceRole} isAdmin={isAppAdmin} name={authUser.name} rolePreview={appRolePreview} workspaceMode={modeEnabled?workspaceMode:undefined} onWorkspaceMode={chooseWorkspaceMode} modeBusy={workspaceModeBusy} modeNotice={workspaceModeNotice}><Suspense fallback={<div className="lectris-section-loading" role="status"><strong>Открываем раздел…</strong><span>Загружаем только нужный модуль.</span></div>}>{(()=>{const section=new URLSearchParams(window.location.search).get("section");return section==="registration-preview"&&isAppAdmin&&appRolePreview==="actual"
+        {route.kind === "home" && <LectrisWorkspaceShell section={new URLSearchParams(window.location.search).get("section")||""} role={workspaceRole} isAdmin={isAppAdmin} name={authUser.name} avatar={accountAvatar} rolePreview={appRolePreview} workspaceMode={modeEnabled?workspaceMode:undefined} onWorkspaceMode={chooseWorkspaceMode} modeBusy={workspaceModeBusy} modeNotice={workspaceModeNotice}><Suspense fallback={<div className="lectris-section-loading" role="status"><strong>Открываем раздел…</strong><span>Загружаем только нужный модуль.</span></div>}>{(()=>{const section=new URLSearchParams(window.location.search).get("section");return section==="registration-preview"&&isAppAdmin&&appRolePreview==="actual"
           ? <AuthScreen onAuthenticated={()=>{}} previewMode onPreviewClose={()=>{window.history.pushState({}, "", "/app?section=boards");window.dispatchEvent(new PopStateEvent("popstate"))}} />
           : section==="admin" && isAppAdmin && appRolePreview==="actual"
           ? <AdminScreen user={authUser} invisible={adminInvisible} onInvisibleChange={changeAdminInvisible} adminEdit={adminEdit} onAdminEditChange={changeAdminEdit} rolePreview={appRolePreview} onRolePreviewChange={changeAppRolePreview} onCheckRegistration={()=>navigate("/?section=registration-preview")} onOpenBoard={(board)=>{setAdminInspecting(true);void openBoard(board,()=>true)}} onOpenLayout={async()=>{navigate(`/board/${INTERFACE_STUDIO_BOARD_ID}?layout-editor=1`)}} onBack={()=>navigate("/app?section=boards")} />
@@ -839,7 +862,9 @@ export default function App() {
           : section==="feedback"
           ? <FeedbackScreen />
           : section==="profile"
-          ? <ProfileScreen user={authUser} accountRole={effectiveAccountRole} isAppAdmin={isAppAdmin&&appRolePreview==="actual"} previewMode={appRolePreview!=="actual"} onLogout={()=>appRolePreview==="actual"?logout():changeAppRolePreview("actual")} onBack={()=>navigate("/app?section=boards")} />
+          ? <ProfileScreen key={authUser.id} user={authUser} avatar={accountAvatar} avatarReady={profileAvatar?.userId===authUser.id&&profileAvatar.ready} onAvatarChange={src=>{
+            if(getCachedCurrentUser()?.id===authUser.id)setProfileAvatar({userId:authUser.id,src,ready:true});
+          }} accountRole={effectiveAccountRole} isAppAdmin={isAppAdmin&&appRolePreview==="actual"} previewMode={appRolePreview!=="actual"} onLogout={()=>appRolePreview==="actual"?logout():changeAppRolePreview("actual")} onBack={()=>navigate("/app?section=boards")} />
           : section==="settings"
           ? <SettingsScreen user={authUser} onWorkspaceMode={modeEnabled?chooseWorkspaceMode:undefined} previewRole={appRolePreview==="actual"?null:effectiveAccountRole} onPreviewRoleChange={changeAppRolePreview} onBack={()=>navigate("/app?section=boards")} onLogout={()=>appRolePreview==="actual"?logout():changeAppRolePreview("actual")} onBilling={()=>{window.history.pushState({}, "", "/app?section=billing");window.dispatchEvent(new PopStateEvent("popstate"))}} />
           : section==="billing"

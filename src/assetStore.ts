@@ -71,6 +71,21 @@ const usesSelfhostAssets = (boardId:string) => selfhostBoards.has(boardId);
 const assetSyncKey=(boardId:string,id:string)=>
   (usesSelfhostAssets(boardId)?"selfhost:":"supabase:")+assetPath(boardId,id);
 
+// Share an immutable Blob URL between mounted consumers only.
+const assetObjectUrls=new WeakMap<Blob,{url:string;users:number}>();
+export function retainAssetObjectUrl(blob:Blob){
+  let entry=assetObjectUrls.get(blob);
+  if(!entry){entry={url:URL.createObjectURL(blob),users:0};assetObjectUrls.set(blob,entry);}
+  entry.users++;
+  const held=entry;
+  let released=false;
+  return {url:held.url,release(){
+    if(released)return;
+    released=true;
+    if(--held.users===0){assetObjectUrls.delete(blob);URL.revokeObjectURL(held.url);}
+  }};
+}
+
 const MEMORY_CACHE_LIMIT = 64 * 1024 * 1024;
 const MEMORY_ITEM_LIMIT = 16 * 1024 * 1024;
 const memoryAssets = new Map<string, Blob>();
@@ -177,16 +192,21 @@ export async function getAsset(id: string, boardId: string): Promise<Blob | null
     const local = (await getLocalAsset(path)) ?? await getLocalAsset(id);
     return local ? rememberAsset(path, local) : null;
   }
-  const cached = await getLocalAsset(path).catch(() => null);
-  if (cached) return rememberAsset(path, cached);
-  if (downloads.has(path)) return downloads.get(path)!;
+  // Share the entire cache-read/download operation, not just the network
+  // request. Multiple PDF pages often mount in the same viewport frame.
+  const key=assetSyncKey(boardId,id);
+  const existing=downloads.get(key);
+  if(existing)return existing;
+  const selfhost=usesSelfhostAssets(boardId);
   const pending = (async () => {
+    const cached = await getLocalAsset(path).catch(() => null);
+    if (cached) return rememberAsset(path, cached);
     try {
-      const blob = usesSelfhostAssets(boardId)
+      const blob = selfhost
         ? await selfhostDownloadAsset(boardId,id)
         : await remoteAssetRequest(path);
       if (blob) {
-        synchronized.add(assetSyncKey(boardId,id));
+        synchronized.add(key);
         rememberAsset(path, blob);
         await putLocalAsset(path, blob).catch(() => {});
       }
@@ -197,8 +217,8 @@ export async function getAsset(id: string, boardId: string): Promise<Blob | null
       return legacy ? rememberAsset(path, legacy) : null;
     }
   })();
-  downloads.set(path, pending);
-  try { return await pending; } finally { downloads.delete(path); }
+  downloads.set(key, pending);
+  try { return await pending; } finally { if(downloads.get(key)===pending)downloads.delete(key); }
 }
 
 // Upload legacy local attachments before publishing a document referencing them.
@@ -243,15 +263,35 @@ export async function ensureBoardAssets(boardId: string, document: DocumentData)
   }));
 }
 
-const displayPreviews = new Map<string, Promise<Blob | null>>();
+// Pending jobs must not be evicted by the completed thumbnail LRU. A
+// second viewport entry should join the original load/decode, not duplicate it.
+const pendingDisplayPreviews = new Map<string, Promise<Blob | null>>();
+const displayPreviews = new Map<string, Blob>();
 const DISPLAY_PREVIEW_LIMIT = 12;
+const DISPLAY_DECODE_LIMIT=2;
+let activeDisplayDecodes=0;
+const displayDecodeWaiters:(()=>void)[]=[];
+async function withDisplayDecodeSlot<T>(run:()=>Promise<T>):Promise<T>{
+  if(activeDisplayDecodes<DISPLAY_DECODE_LIMIT)activeDisplayDecodes++;
+  else await new Promise<void>(resolve=>displayDecodeWaiters.push(resolve));
+  try{return await run();}
+  finally{
+    const next=displayDecodeWaiters.shift();
+    if(next)next();else activeDisplayDecodes--;
+  }
+}
 const DISPLAY_PREVIEW_ITEM_BYTES = 2 * 1024 * 1024;
 export function getDisplayAsset(id: string, boardId: string): Promise<Blob | null> {
   if(isDemoBoard(boardId))return getAsset(id,boardId);
   const key = boardId + "/" + id;
   const existing = displayPreviews.get(key);
-  if (existing) return existing;
-  const pending = (async () => {
+  if (existing) {
+    displayPreviews.delete(key);displayPreviews.set(key,existing);
+    return Promise.resolve(existing);
+  }
+  const inFlight=pendingDisplayPreviews.get(key);
+  if(inFlight)return inFlight;
+  const pending = withDisplayDecodeSlot(async () => {
     const blob = await getAsset(id, boardId);
     if (!blob || !["image/jpeg", "image/png", "image/webp"].includes(blob.type) ||
         typeof createImageBitmap !== "function") return blob;
@@ -288,22 +328,21 @@ export function getDisplayAsset(id: string, boardId: string): Promise<Blob | nul
     } finally {
       bitmap?.close();
     }
-  })();
-  displayPreviews.set(key, pending);
-  while (displayPreviews.size > DISPLAY_PREVIEW_LIMIT) {
-    const oldest = displayPreviews.keys().next().value;
-    if (oldest === undefined) break;
-    displayPreviews.delete(oldest);
-  }
+  });
+  pendingDisplayPreviews.set(key,pending);
   void pending.then(blob => {
-    // A completed Promise retains its resolved Blob. Twelve original 50-MB
-    // PDFs/undecodable images could otherwise pin ~600 MB independently of
-    // the bounded memoryAssets LRU. Keep small thumbnails, not huge originals.
-    // Also allow a missing asset to be retried after it is uploaded.
-    if ((!blob || blob.size > DISPLAY_PREVIEW_ITEM_BYTES) &&
-        displayPreviews.get(key) === pending) displayPreviews.delete(key);
+    if(pendingDisplayPreviews.get(key)!==pending)return;
+    pendingDisplayPreviews.delete(key);
+    // Keep only small, successful thumbnails in the completed LRU.
+    if(!blob||blob.size>DISPLAY_PREVIEW_ITEM_BYTES)return;
+    displayPreviews.set(key,blob);
+    while(displayPreviews.size>DISPLAY_PREVIEW_LIMIT){
+      const oldest=displayPreviews.keys().next().value;
+      if(oldest===undefined)break;
+      displayPreviews.delete(oldest);
+    }
   }, () => {
-    if (displayPreviews.get(key) === pending) displayPreviews.delete(key);
+    if(pendingDisplayPreviews.get(key)===pending)pendingDisplayPreviews.delete(key);
   });
   return pending;
 }

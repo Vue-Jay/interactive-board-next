@@ -52,8 +52,8 @@ function WorkspaceModeGlyph({mode}:{mode:"teaching"|"learning"}) {
   return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{mode==="teaching"?<><rect x="3" y="3" width="18" height="13" rx="2.2"/><path d="M8 7.5h8M8 11h5M12 16v5M8 21l4-5 4 5"/></>:<><path d="m2 9 10-5 10 5-10 5-10-5Z"/><path d="M6 11v5.5c3.5 3 8.5 3 12 0V11M22 9v7"/><path d="M21 19h2l-1-3"/></>}</svg>;
 }
 type RolePreview="actual"|AccountRole;
-type Props={children:ReactNode;section:string;role:AccountRole;isAdmin:boolean;name:string;rolePreview?:RolePreview;workspaceMode?:"teaching"|"learning";onWorkspaceMode?:(mode:"teaching"|"learning")=>void;modeBusy?:boolean;modeNotice?:string};
-export default function LectrisWorkspaceShell({children,section,role,isAdmin,name,rolePreview="actual",workspaceMode,onWorkspaceMode,modeBusy=false,modeNotice=""}:Props) {
+type Props={children:ReactNode;section:string;role:AccountRole;isAdmin:boolean;name:string;avatar?:string|null;rolePreview?:RolePreview;workspaceMode?:"teaching"|"learning";onWorkspaceMode?:(mode:"teaching"|"learning")=>void;modeBusy?:boolean;modeNotice?:string};
+export default function LectrisWorkspaceShell({children,section,role,isAdmin,name,avatar,rolePreview="actual",workspaceMode,onWorkspaceMode,modeBusy=false,modeNotice=""}:Props) {
   const [collapsed,setCollapsed]=useState(()=>{try{return localStorage.getItem("lectris.shell.collapsed")==="1"}catch{return false}});
   const [morePage,setMorePage]=useState(false);
   const stageRef=useRef<HTMLDivElement>(null);
@@ -99,7 +99,7 @@ export default function LectrisWorkspaceShell({children,section,role,isAdmin,nam
       <button className="lectris-brand" type="button" onClick={()=>move("")} aria-label="Lektrus, главная"><span className="lectris-brand-mark" aria-hidden="true" style={{background:"transparent",boxShadow:"none",padding:0,overflow:"visible"}}><img src="/lektrus-icon-192.png" alt="" width="30" height="30" style={{display:"block",width:"100%",height:"100%",objectFit:"contain"}} /></span><span className="lektrus-brand-lockup"><strong className="lektrus-brand-wordmark">Lektrus</strong><small className="lektrus-brand-tagline">Пространство для обучения</small></span></button>
       <div className="lectris-header-actions">
         <button type="button" className="lectris-header-icon" title="Уведомления" aria-label="Уведомления" onClick={()=>move("notifications")}><NavGlyph name="notification"/>{unreadCount>0&&<span className="lectris-unread-dot" aria-label={"Непрочитанных уведомлений: "+unreadCount}/>}</button>
-        <button type="button" className="lectris-header-account" onClick={()=>move("profile")} title="Открыть профиль"><span className="lectris-avatar"><UserAvatar/></span><span className="lectris-account-name">{name}</span></button>
+        <button type="button" className="lectris-header-account" onClick={()=>move("profile")} title="Открыть профиль"><span className="lectris-avatar"><UserAvatar src={avatar}/></span><span className="lectris-account-name">{name}</span></button>
       </div>
     </header>
     <div className="lectris-workspace-body">

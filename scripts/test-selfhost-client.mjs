@@ -35,6 +35,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   const record=[];
   let expires=900,refreshes=0,documentVersion=3,documentFailures=0,healthStatus=200,healthBody={ok:true,service:'lektrus-selfhost'};
   let refreshStatus=200,rotations=0,activeRefresh="refresh-first",rejectOldAccess=false,transientRefresh401=false;
+  let refreshGate=null;
   let boardAccess=200,boardResponseOverride=null,writeAckOverride=null,journalStatus=200,combinedEntry=true;
   let lockTail=Promise.resolve();
   const locks={request(_name,callback){
@@ -78,6 +79,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     }
     if(u.pathname==="/api/v1/auth/refresh"){
       refreshes++;
+      if(refreshGate)await refreshGate;
       if(transientRefresh401){transientRefresh401=false;return ok({detail:"Update in progress"},401);}
       if(refreshStatus!==200)return ok({detail:"Session service unavailable"},refreshStatus);
       if(JSON.parse(options.body).refresh_token!==activeRefresh)return ok({detail:"Already rotated"},401);
@@ -311,6 +313,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   return {api,broadcast:broadcastContext.exports,records:record,storage:data,refreshCount:()=>refreshes,sockets,listeners,nav:context.navigator,doc:context.document,sessionStorage,nativeRequests,setHealth:(status,body)=>{healthStatus=status;healthBody=body;},setNativeFailure:value=>{nativeFailure=value;},setClaimFailure:value=>{claimFailure=value;},setLoginFailure:value=>{loginFailure=value;},changeExpires:v=>{expires=v},changeDocument:(v,failures=0)=>{documentVersion=v;documentFailures=failures},
     setJournalStatus:v=>{journalStatus=v},setBoardAccess:v=>{boardAccess=v},setBoardResponse:v=>{boardResponseOverride=v},setWriteAck:v=>{writeAckOverride=v},setCombinedEntry:v=>{combinedEntry=v},
     forkApi:(withLocks=true)=>{const tab=makeContext(withLocks);vm.runInContext(compiled,tab);return tab.exports},
+    holdRefresh:()=>{let release;refreshGate=new Promise(resolve=>{release=resolve});return ()=>{refreshGate=null;release();}},
     setRefreshStatus:v=>{refreshStatus=v},setTransientRefresh401:()=>{transientRefresh401=true},rejectOldAccess:()=>{rejectOldAccess=true},
     enablePointCapability:()=>{pointCapability=true},remoteNativeEdit:(delta,broken=false)=>{nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,delta)));nativeVersion++;nativeDelta=delta;brokenChain=broken}};
 }
@@ -1635,4 +1638,50 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
    }
  }finally{stop();await Promise.resolve();}
  console.log("Reconnect storm regression: bounded jitter, rapid ready/close, premature idle close and duplicate lifecycle events passed.");
+}
+
+
+// A rejected socket is between transports while its bearer refresh waits.
+// Lifecycle bursts must not create another stale socket or cancel that
+// handshake. Releasing the last listener must invalidate a late refresh.
+{
+ const env=await loadSelfhost(true);
+ await env.api.selfhostLogin("teacher@example.test","test-password");
+ const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+ const states=[];
+ const stop=env.api.selfhostSubscribeBoard("refresh-race",()=>{},s=>states.push(s),()=>{}, {visible:true,idle:true});
+ let release;
+ try{
+  await settle();
+  const first=env.sockets[0];
+  first.open();first.emit({type:"ready",version:1,idle_lease:true});
+  first.emit({type:"presence_state",users:[]});
+  release=env.holdRefresh();
+  first.reject(4401);await settle();
+  assert.equal(env.refreshCount(),1);
+  for(let i=0;i<100;i++){
+   env.listeners.get("online")?.();
+   env.listeners.get("offline")?.();
+   env.listeners.get("focus")?.();
+   env.listeners.get("pageshow")?.();
+  }
+  await settle();
+  assert.equal(env.sockets.length,1,"Forced auth refresh must block lifecycle reconnects");
+  release();release=undefined;await settle();
+  assert.equal(env.sockets.length,2);
+  const second=env.sockets[1];second.open();
+  assert.equal(second.sent[0].token,"token-refreshed");
+  second.emit({type:"ready",version:2,idle_lease:true});
+  second.emit({type:"presence_state",users:[]});
+  assert.equal(states.at(-1),"online");
+  release=env.holdRefresh();
+  second.reject(4401);await settle();
+  assert.equal(env.refreshCount(),2);
+  stop();await settle();
+  assert.equal(env.listeners.size,0);
+  release();release=undefined;await settle();
+  assert.equal(env.sockets.length,2,"Unmount must suppress a late auth refresh reconnect");
+  assert.ok(env.sockets.every(ws=>ws.readyState===3));
+ }finally{release?.();stop();await settle();}
+ console.log("Forced-auth reconnect: 400 lifecycle hints, single refresh, correct bearer and no late socket after unmount.");
 }

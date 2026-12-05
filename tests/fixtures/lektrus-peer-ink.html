@@ -14,6 +14,14 @@ import {fitLanguageFlashcardItem} from '/src/languageFlashcardSize.ts';
 import '/src/lektrusThemes.css';
 import {BOARD_SELECTION_ARROW_PATH} from '/src/lektrusSelectionCursor.ts';
 import {TEACHER_COLOR,participantColors} from '/src/boardParticipantColors.ts';
+import ViewerInkLayer from '/src/ViewerInkLayer.tsx';
+import {inkRunBounds} from '/src/inkSpatialIndex.ts';
+import {allocateInkLayerBudgets,MAX_BOARD_INK_PIXELS} from '/src/inkCanvasBudget.ts';
+import {prepareCommittedBoardProjection,projectCommittedBoardItems,mergeBoardDocumentEdits} from '/src/lektrusBoardThreeWayMerge.ts';
+import {eraseInkAlongPath} from '/src/inkEraser.ts';
+import {personalBoardEdit,applyPersonalBoardEdit} from '/src/lektrusPersonalBoardHistory.ts';
+import {createBoardDraftSerializer,readBoardDraft} from '/src/boardDraftStorage.ts';
+import {packDocumentInk} from '/src/boardModel.ts';
 
 const store=createRemoteInkStore();
 const cursorStore=createRemoteCursorStore();
@@ -132,7 +140,174 @@ try{
   assert(cursors().length===1&&document.querySelector('#cursor-count').textContent==='1','Offline cursor not retired');
   cursorStore.reset();await nextFrame();assert(cursors().length===0,'Cursor remains after board reset');
   root.unmount();
-  window.result={packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,
+  // Exercise the actual permanent Canvas path, not only the old SVG preview.
+  // The visible viewport is hundreds of pixels above the saved horizontal
+  // rectangle; a 90-degree rotation is the only reason the ink is visible.
+  const rasterRoot=createRoot(document.getElementById('root'));
+  const anchor=(id,x,y)=>({id,kind:'pen',text:'',x,y,width:4,height:4,weight:2,color:'#222222',points:[{x:2,y:2}]});
+  const anchors=[anchor('first-anchor',350,-650),anchor('last-anchor',650,150)];
+  const rotated={id:'rotated-raster',kind:'marker',text:'',x:0,y:0,width:1000,height:10,
+    weight:10,color:'#0055aa',rotation:90,points:[{x:0,y:5},{x:1000,y:5}]};
+  const added={id:'new-raster',kind:'pen',text:'',x:470,y:-425,width:60,height:10,
+    weight:6,color:'#dd2233',points:[{x:0,y:5},{x:60,y:5}]};
+  const drawRaster=(strokes,view={x:-400,y:490,zoom:1},viewport={width:200,height:200})=>flushSync(()=>rasterRoot.render(React.createElement(ViewerInkLayer,{
+    strokes,bounds:inkRunBounds(strokes),view,viewport
+  })));
+  const rasterPixel=(x,y)=>{
+    const canvas=document.querySelector('.viewer-ink-canvas');
+    assert(canvas&&canvas.width>0&&canvas.height>0,'Missing permanent ink canvas');
+    const left=parseFloat(canvas.style.left),top=parseFloat(canvas.style.top);
+    const px=Math.floor((x-left)*canvas.width/parseFloat(canvas.style.width));
+    const py=Math.floor((y-top)*canvas.height/parseFloat(canvas.style.height));
+    assert(px>=0&&px<canvas.width&&py>=0&&py<canvas.height,'Sample lies outside backing tile');
+    return [...canvas.getContext('2d').getImageData(px,py,1,1).data];
+  };
+  drawRaster([...anchors,rotated]);
+  const markerPixel=rasterPixel(500,-450);
+  assert(markerPixel[3]>=75&&markerPixel[3]<=90,'Rotated marker outside old AABB missing or opacity wrong: '+markerPixel);
+  drawRaster([...anchors,rotated,added]);
+  assert(JSON.stringify(rasterPixel(500,-450))===JSON.stringify(markerPixel),'Appending ink changed untouched marker pixels');
+  assert(rasterPixel(480,-420)[3]===255,'Appended durable stroke did not paint');
+  const lostCanvas=document.querySelector('.viewer-ink-canvas'),lostCtx=lostCanvas.getContext('2d');
+  // Simulate the restoration event and lost backing pixels, without needing
+  // a nondeterministic GPU reset from the shared CI machine.
+  lostCanvas.dispatchEvent(new Event('contextlost'));
+  lostCtx.save();lostCtx.resetTransform();lostCtx.clearRect(0,0,lostCanvas.width,lostCanvas.height);lostCtx.restore();
+  assert(rasterPixel(500,-450)[3]===0,'Simulated loss did not clear backing');
+  flushSync(()=>lostCanvas.dispatchEvent(new Event('contextrestored')));
+  assert(JSON.stringify(rasterPixel(500,-450))===JSON.stringify(markerPixel),'Restoration did not repaint committed marker');
+  assert(rasterPixel(480,-420)[3]===255,'Restoration lost appended permanent stroke');
+  drawRaster([...anchors,added]);
+  assert(rasterPixel(500,-450)[3]===0,'Erased rotated marker left stale pixels');
+  assert(rasterPixel(480,-420)[3]===255,'Erasing rotated marker removed unrelated ink');
+  // Keep the exact same stroke references while panning out of range.
+   // An empty required rectangle must not satisfy the cached-tile shortcut.
+   const retainedStrokes=[...anchors,added];
+   drawRaster(retainedStrokes);
+   const retainedCanvas=document.querySelector('.viewer-ink-canvas');
+   for(const farView of [{x:10000,y:490,zoom:1},{x:-10000,y:490,zoom:1},{x:-400,y:10000,zoom:1},{x:-400,y:-10000,zoom:1}]){
+     drawRaster(retainedStrokes,farView);
+     assert(retainedCanvas.width===0&&retainedCanvas.height===0,'Offscreen tile retained backing after pan');
+     drawRaster(retainedStrokes);
+     assert(rasterPixel(480,-420)[3]===255,'Returning to tile did not restore permanent ink');
+   }
+   drawRaster(retainedStrokes,{x:-400,y:490,zoom:1},{width:0,height:200});
+   assert(retainedCanvas.width===0&&retainedCanvas.height===0,'Collapsed viewport retained backing');
+   drawRaster(retainedStrokes);
+   assert(rasterPixel(480,-420)[3]===255,'Expanded viewport did not restore ink');
+   // Real Canvas allocation across multiple visible interleaved ink runs.
+  // Reduce the run count again to test cap changes without remounting run 0.
+  const multiView={x:0,y:0,zoom:1},multiViewport={width:1600,height:1000};
+  const multi=Array.from({length:8},(_,i)=>[{id:'budget-'+i,kind:'pen',text:'',
+    x:-320,y:-320,width:3000,height:2500,weight:8,color:'#222222',
+    points:[{x:0,y:0},{x:3000,y:2500}]}]);
+  const drawRuns=count=>{
+    const runs=multi.slice(0,count),bounds=runs.map(inkRunBounds);
+    const caps=allocateInkLayerBudgets(bounds,multiViewport,1,window.devicePixelRatio||1);
+    flushSync(()=>rasterRoot.render(React.createElement(React.Fragment,null,
+      runs.map((strokes,i)=>React.createElement(ViewerInkLayer,{key:'budget-'+i,
+        strokes,bounds:bounds[i],view:multiView,viewport:multiViewport,maxPixels:caps[i]})))));
+    const canvases=[...document.querySelectorAll('.viewer-ink-canvas')];
+    assert(canvases.length===count,'Missing visible raster runs');
+    const pixels=canvases.reduce((sum,canvas,i)=>{
+      assert(canvas.width>0&&canvas.height>0&&canvas.width*canvas.height<=caps[i],'Layer exceeds allocated cap');
+      return sum+canvas.width*canvas.height;
+    },0);
+    assert(pixels<=MAX_BOARD_INK_PIXELS,'Combined raster backing exceeds board quota');
+    return {canvases,pixels,firstPixels:canvases[0].width*canvases[0].height};
+  };
+  const crowded=drawRuns(8),single=drawRuns(1);
+  assert(crowded.canvases[0]===single.canvases[0],'Budget change remounted retained layer');
+  assert(single.pixels>crowded.firstPixels,'Single run restores normal resolution');
+  assert(crowded.canvases.slice(1).every(canvas=>canvas.width===0&&canvas.height===0),'Unmounted layers retain backing');
+  // Integrated durable-content stress: use the same production merge,
+  // projection, eraser, personal history, draft and Canvas implementations
+  // together. No synthetic temporary geometry and no timing threshold
+  // dependent on the shared CI machine. A full real lesson remains separate.
+  const denseResults=[];
+  const rounds=12;
+  const line=(id,x,y,kind='pen',author='teacher')=>({
+    id,kind,text:'',x,y,width:60,height:4,weight:6,color:'#224466',
+    createdBy:author,points:[{x:0,y:2},{x:60,y:2}]
+  });
+  const doc=items=>packDocumentInk({version:1,title:'Dense board',view:{x:0,y:0,zoom:1},items});
+  const denseView={x:0,y:0,zoom:1},denseViewport={width:800,height:700};
+  for(const size of [1000,5000,10000]){
+    const started=performance.now();
+    const background=Array.from({length:size-rounds*2-2},(_,i)=>
+      line('background-'+i,5000+(i%100)*80,5000+Math.floor(i/100)*12));
+    const targets=Array.from({length:rounds},(_,i)=>line('erase-'+i,20,30+i*48));
+    const shape={id:'moving-shape',kind:'shape',shapeType:'rectangle',text:'',x:400,y:30,width:40,height:30,color:'#224466',createdBy:'teacher'};
+    const label={id:'peer-label',kind:'text',text:'0',x:500,y:30,width:80,height:30,color:'#224466',createdBy:'student'};
+    let acknowledged=doc([...background,...targets,shape,label]);
+    const equality=new WeakMap(),serializer=createBoardDraftSerializer();
+    let peakPixels=0;
+    for(let i=0;i<rounds;i++){
+      const y=30+i*48;
+      const baseItems=acknowledged.items;
+      const localInk=line('local-'+i,140,y,'pen','teacher');
+      const peerInk=line('peer-'+i,260,y,'marker','student');
+      const erased=eraseInkAlongPath(baseItems,[{x:50,y:y+2}],8,item=>item.id==='erase-'+i,'stroke');
+      assert(erased.length===baseItems.length-1,'Dense eraser did not remove the intended stroke');
+      const local=doc([...erased.map(item=>item.id===shape.id?{...item,x:item.x+5}:item),localInk]);
+      const remote=doc([...baseItems.map(item=>item.id===label.id?{...item,text:String(i+1)}:item),peerInk]);
+      const deletes=new Set(['erase-'+i]);
+      const projection=prepareCommittedBoardProjection(i+1,baseItems,remote.items,equality);
+      const projected=projectCommittedBoardItems(projection,local.items,deletes);
+      const checkModel=items=>{
+        const byId=new Map(items.map(item=>[item.id,item]));
+        assert(byId.size===items.length,'Dense merge duplicated an ID');
+        assert(!byId.has('erase-'+i)&&byId.has(localInk.id)&&byId.has(peerInk.id),'Concurrent ink or erase lost');
+        assert(byId.get(shape.id).x===400+(i+1)*5,'Local object movement lost');
+        assert(byId.get(label.id).text===String(i+1),'Peer text edit lost');
+        assert(background.every(item=>byId.get(item.id)===item),'Unchanged dense ink lost its identity');
+      };
+      checkModel(projected);
+      const paint=items=>{
+        drawRaster(items.filter(item=>item.kind==='pen'||item.kind==='marker'),denseView,denseViewport);
+        const canvas=document.querySelector('.viewer-ink-canvas');
+        peakPixels=Math.max(peakPixels,canvas.width*canvas.height);
+        assert(canvas.width*canvas.height<=MAX_BOARD_INK_PIXELS,'Dense raster exceeded board pixel budget');
+        assert(rasterPixel(50,y+2)[3]===0,'Erased ink remained visible');
+        assert(rasterPixel(170,y+2)[3]===255,'Local ink not visible during deferred revision');
+        const alpha=rasterPixel(290,y+2)[3];
+        assert(alpha>=75&&alpha<=90,'Peer marker opacity incorrect during local save: '+alpha);
+      };
+      paint(projected);
+      const merged=mergeBoardDocumentEdits(acknowledged,local,remote,deletes);
+      checkModel(merged.items);paint(merged.items);
+      const own=personalBoardEdit(baseItems,local.items);
+      assert(own,'Missing local undo entry');
+      const undo=applyPersonalBoardEdit(merged.items,own,'undo');
+      assert(undo.changed&&!undo.conflicts,'Independent peer edit blocked personal undo');
+      assert(undo.items.some(item=>item.id===peerInk.id)&&!undo.items.some(item=>item.id===localInk.id),'Undo touched foreign ink');
+      assert(undo.items.find(item=>item.id===label.id).text===String(i+1),'Undo rolled back peer text');
+      assert(undo.items.find(item=>item.id===shape.id).x===400+i*5,'Undo lost original object position');
+      const redo=applyPersonalBoardEdit(undo.items,own,'redo');
+      assert(redo.changed&&!redo.conflicts,'Personal redo failed');
+      checkModel(redo.items);
+      acknowledged=merged;
+      if(i%4===3)await nextFrame();
+    }
+    const clean=serializer.document(acknowledged);
+    assert(readBoardDraft(clean,clean)===null,'Clean board misidentified as pending');
+    const pending=readBoardDraft(serializer.draft(acknowledged,acknowledged,rounds));
+    assert(pending?.version===rounds&&pending.document.items.length===size,'Dense recovery lost revision or objects');
+    assert(pending.document.items.some(item=>item.id==='peer-11')&&!pending.document.items.some(item=>item.id==='erase-11'),'Recovery lost final concurrent changes');
+    assert(serializer.cachedChars()<=1024*1024,'Dense backup cache exceeded budget');
+    const strokes=acknowledged.items.filter(item=>item.kind==='pen'||item.kind==='marker');
+    drawRaster(strokes,denseView,denseViewport);
+    const canvas=document.querySelector('.viewer-ink-canvas');
+    drawRaster(strokes,{x:20000,y:20000,zoom:1},denseViewport);
+    assert(canvas.width===0&&canvas.height===0,'Dense offscreen backing retained');
+    drawRaster(strokes,denseView,denseViewport);
+    assert(rasterPixel(170,32)[3]===255,'Dense board failed to restore earliest ink');
+    denseResults.push({size,rounds,peakPixels,elapsedMs:Math.round(performance.now()-started)});
+  }
+  const lastDenseCanvas=document.querySelector('.viewer-ink-canvas');
+  rasterRoot.unmount();
+  assert(lastDenseCanvas.width===0&&lastDenseCanvas.height===0,'Dense unmount retained backing');
+  window.result={denseResults,packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,rotatedRasterPixels:true,
     cursorPackets,cursorFramePublications:20,parentRendersDuringCursors:0};
 }catch(error){window.result={error:String(error.stack||error)}}
 </script></html>
