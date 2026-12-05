@@ -3,6 +3,7 @@ import base64
 import binascii
 import json
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +40,7 @@ MAX_AVATAR_CHARS = len(AVATAR_PREFIX) + ((MAX_AVATAR_BYTES + 2) // 3) * 4
 
 class ProfileAvatar(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    account_id: UUID
     avatar: str | None = Field(max_length=MAX_AVATAR_CHARS)
 
 
@@ -118,12 +120,16 @@ def make_profile_router(current_user) -> APIRouter:
         async with request.app.state.pool.acquire() as conn:
             avatar = await conn.fetchval(
                 "SELECT profile_details->>'avatar_jpeg' FROM account_users WHERE id=$1", user["id"])
-        return {"avatar": avatar}
+        return {"account_id": str(user["id"]), "avatar": avatar}
 
     @router.put("/avatar", status_code=204)
     async def save_avatar(data: ProfileAvatar, request: Request, user=Depends(current_user)):
-        if user.get("guest_board_id"):
+        if user["guest_board_id"] is not None:
             raise HTTPException(403, "Аватар доступен зарегистрированным пользователям.")
+        # account_id is a same-account precondition, not a write target.
+        # A session refresh/account switch cannot save A's image to B.
+        if data.account_id != user["id"]:
+            raise HTTPException(409, "Аккаунт изменился. Откройте профиль заново.")
         avatar = validated_avatar(data.avatar)
         async with request.app.state.pool.acquire() as conn:
             if avatar is None:
