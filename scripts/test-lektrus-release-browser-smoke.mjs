@@ -303,7 +303,8 @@ try{
   // save, header update and persisted retrieval after a fresh navigation.
   await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await call("Page.navigate",{url:url+"?section=profile"});
-  await wait('document.querySelector(".profile-avatar-actions button:not(:disabled)")',"Avatar controls not available",30000);
+  // Poll a primitive, never serialize a live React-owned DOM element through CDP.
+  await wait('!!document.querySelector(".profile-avatar-actions button:not(:disabled)")',"Avatar controls not available",30000);
   const selectAvatar=async color=>evaluate(`(async()=>{
     const canvas=document.createElement("canvas");canvas.width=640;canvas.height=320;
     const ctx=canvas.getContext("2d");ctx.fillStyle=${JSON.stringify(color)};ctx.fillRect(0,0,640,320);
@@ -312,7 +313,7 @@ try{
     const input=document.querySelector('.profile-avatar-actions input[type=file]');
     input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
-  const loadedPhoto='document.querySelector(".profile-big-avatar img")?.naturalWidth===256&&document.querySelector(".profile-big-avatar img")?.naturalHeight===256&&document.querySelector(".lectris-avatar img")?.src===document.querySelector(".profile-big-avatar img")?.src';
+  const loadedPhoto='document.querySelector(".profile-big-avatar img")?.naturalWidth===256&&document.querySelector(".profile-big-avatar img")?.naturalHeight===256&&document.querySelector(".lectris-avatar img")?.naturalWidth===256&&document.querySelector(".lectris-avatar img")?.src===document.querySelector(".profile-big-avatar img")?.src&&!!document.querySelector(".profile-avatar-actions button:not(:disabled)")';
   await selectAvatar("#c83142");
   await wait(loadedPhoto,"Selected photo did not reach profile and header");
   assert.equal(avatarWrites,1);
