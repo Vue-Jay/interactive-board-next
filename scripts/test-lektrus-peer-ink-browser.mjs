@@ -81,6 +81,9 @@ try{
   assert.equal(result.cursorPackets,2400);
   assert.equal(result.cursorFramePublications,20);
   assert.equal(result.parentRendersDuringCursors,0);
+  assert.deepEqual(result.denseResults?.map(({size,rounds})=>({size,rounds})),
+    [1000,5000,10000].map(size=>({size,rounds:12})));
+  assert.ok(result.denseResults.every(row=>row.peakPixels>0&&row.peakPixels<=16777216));
   console.log('Peer ink Chromium:',JSON.stringify(result));
 }finally{
   ws?.close();
