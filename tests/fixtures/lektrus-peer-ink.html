@@ -185,11 +185,11 @@ try{
       return sum+canvas.width*canvas.height;
     },0);
     assert(pixels<=MAX_BOARD_INK_PIXELS,'Combined raster backing exceeds board quota');
-    return {canvases,pixels};
+    return {canvases,pixels,firstPixels:canvases[0].width*canvases[0].height};
   };
   const crowded=drawRuns(8),single=drawRuns(1);
   assert(crowded.canvases[0]===single.canvases[0],'Budget change remounted retained layer');
-  assert(single.pixels>crowded.canvases[1].width*crowded.canvases[1].height,'Single run restores normal resolution');
+  assert(single.pixels>crowded.firstPixels,'Single run restores normal resolution');
   assert(crowded.canvases.slice(1).every(canvas=>canvas.width===0&&canvas.height===0),'Unmounted layers retain backing');
   rasterRoot.unmount();
   window.result={packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,rotatedRasterPixels:true,
