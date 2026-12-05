@@ -30,9 +30,17 @@ export function inkRunBounds(strokes:readonly Item[]){
   if(!strokes.length)return null;
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   for(const item of strokes){
-    const bounds=inkRasterBounds(item);
-    left=Math.min(left,bounds.left);top=Math.min(top,bounds.top);
-    right=Math.max(right,bounds.right);bottom=Math.max(bottom,bounds.bottom);
+    // Avoid allocating a separate extent for every ordinary stroke on
+    // every pointer frame; only a rotated stroke needs the transform.
+    if(!item.rotation){
+      const pad=(item.weight??3)/2;
+      left=Math.min(left,item.x-pad);top=Math.min(top,item.y-pad);
+      right=Math.max(right,item.x+item.width+pad);bottom=Math.max(bottom,item.y+item.height+pad);
+    }else{
+      const bounds=inkRasterBounds(item);
+      left=Math.min(left,bounds.left);top=Math.min(top,bounds.top);
+      right=Math.max(right,bounds.right);bottom=Math.max(bottom,bounds.bottom);
+    }
   }
   return {x:left,y:top,width:right-left,height:bottom-top};
 }
