@@ -125,7 +125,7 @@ import { connectBoardViewControl, type BoardViewControlChannel } from "./boardVi
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
 import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, createVisibleFrameSampler } from "./boardSync";
+import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -8926,14 +8926,35 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // Sample the local model and acknowledged content only off active gestures.
   // No polling, additional document reads, or raw lesson content.
   const journalSnapshot=useRef<()=>void>(()=>{});
+  // Reuse canonicalized immutable items across quiet checkpoints. Never
+  // canonicalize inside a pointer frame or change the write/merge baseline.
+  const journalCanonicalItems=useRef<RealtimeItemCache>(new WeakMap());
+  const journalCanonicalLast=useRef<{ack:string;local:string;fields:ReturnType<typeof canonicalCheckpointFingerprints>}|null>(null);
   journalSnapshot.current=()=>{
     const version=remoteVersion.current;
     if(!snapshot.current||version===null||gesture.current||eraserSession.current||labSimulationOnly.current)return;
     const data=currentDocument();
     const local=documentFingerprint(data),ack=acknowledgedSharedContent.current;
+    const pending=remoteSaveInFlight.current||!!queuedRemoteSnapshot.current||!!saveTimer.current||!!pendingRemote.current||!!deferredRemote.current;
+    let canonical:Partial<ReturnType<typeof canonicalCheckpointFingerprints>>&{canonical_failed?:boolean;canonical_ms?:number}={};
+    const baseline=acknowledgedBoardData.current;
+    if(!pending&&!document.hidden&&baseline&&ack){
+      const previous=journalCanonicalLast.current;
+      if(previous?.ack===ack&&previous.local===local)canonical=previous.fields;
+      else{
+        const started=performance.now();
+        try{
+          const fields=canonicalCheckpointFingerprints(data,baseline,
+            doc=>parseRealtimeDocument(doc,journalCanonicalItems.current),documentFingerprint);
+          journalCanonicalLast.current={ack,local,fields};
+          canonical=fields;
+        }catch{canonical={canonical_failed:true};}
+        canonical={...canonical,canonical_ms:Math.max(0,Math.round(performance.now()-started))};
+      }
+    }
     selfhostLogBoardSync(boardSummary.id,{event:"state_checkpoint",version,
       fingerprint:ack??undefined,local_fingerprint:local,count:data.items.length+(data.ink?.length??0),
-      pending:remoteSaveInFlight.current||!!queuedRemoteSnapshot.current||!!saveTimer.current||!!pendingRemote.current||!!deferredRemote.current,
+      ...canonical,pending,
       dirty:local!==ack,
       deferred_version:deferredRemote.current?.version,visibility:document.hidden?"hidden":"visible"});
   };
