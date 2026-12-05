@@ -72,15 +72,26 @@ def check_board_read_recovery(page, ident):
         first.append(route.request.url)
         if len(first)==1: route.abort("failed")
         else: route.continue_()
-    page.route(metadata, transient)
+    page.route(document, transient)
     page.goto(board_path)
     expect(page.locator("section.board")).to_be_visible(timeout=90000)
-    assert len(first)>=2, first
-    page.unroute(metadata, transient)
+    assert len(first)>=2 and "include_board=true" in first[0], first
+    page.unroute(document, transient)
 
-    # Both stages can fail before the lazy board bundle loads. The error card
-    # must be styled, localized and retry without losing the exact deep link.
+    # Exercise both the combined endpoint and the real older-server fallback.
+    # An old server ignores include_board; emulate only that response shape,
+    # leaving actual authorization, document reads and retry behavior intact.
+    def legacy_document(route):
+        if route.request.method=="GET" and "include_board=true" in route.request.url:
+            response=route.fetch()
+            if response.ok:
+                data=response.json()
+                data.pop("board",None)
+                route.fulfill(response=response,json=data)
+            else:route.fulfill(response=response)
+        else:route.continue_()
     for phase, pattern in [("metadata",metadata),("document",document)]:
+        if phase=="metadata":page.route(document,legacy_document)
         attempts = []
         def blocked(route):
             if route.request.method == "GET":
@@ -109,6 +120,7 @@ def check_board_read_recovery(page, ident):
         card.get_by_role("button",name="Повторить").click()
         expect(page.locator("section.board")).to_be_visible(timeout=90000)
         assert page.url==board_path, page.url
+        if phase=="metadata":page.unroute(document,legacy_document)
 
     # A revoked/expired session is different from a network error. A user can
     # authenticate again without the board link disappearing from the address bar.
@@ -116,11 +128,11 @@ def check_board_read_recovery(page, ident):
         if route.request.method=="GET":
             route.fulfill(status=401,headers={"Access-Control-Allow-Origin":BASE,"Content-Type":"application/json"},body='{"detail":"expired session"}')
         else: route.continue_()
-    page.route(metadata,unauthorized)
+    page.route(document,unauthorized)
     page.goto(board_path)
     card=page.get_by_role("alertdialog",name="Не удалось открыть доску")
     expect(card).to_contain_text("Сессия завершена",timeout=45000)
-    page.unroute(metadata,unauthorized)
+    page.unroute(document,unauthorized)
     card.get_by_role("button",name="Войти заново").click()
     page.get_by_label("Email",exact=True).fill("owner@roles.example")
     page.get_by_label("Пароль",exact=True).fill(PASSWORD)
@@ -128,7 +140,7 @@ def check_board_read_recovery(page, ident):
     expect(page.locator("section.board")).to_be_visible(timeout=90000)
     assert page.url==board_path, page.url
 
-    print("Board network recovery: automatic GET retry, metadata/document failure with styled card, manual retry and reauthentication passed")
+    print("Board network recovery: automatic combined GET retry, legacy metadata/combined document failure, styled card, manual retry and reauthentication passed")
 
 def assert_compact_workspace(page, name, width, height):
     page.set_viewport_size({"width":width,"height":height})
