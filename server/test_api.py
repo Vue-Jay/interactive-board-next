@@ -766,6 +766,32 @@ async def test_ordered_partial_erase_rebases_without_reordering_peer(client):
 
 
 @pytest.mark.asyncio
+async def test_server_journal_tags_deployed_artifact_without_changing_client_rows(tmp_path,monkeypatch):
+    import board_sync_journal as journal
+    manifest=tmp_path/"web-build.json"
+    assert journal.deployed_web_build(manifest) is None
+    manifest.write_text('{"build":"invalid"}')
+    assert journal.deployed_web_build(manifest) is None
+    build="00000000-0000-4000-8000-000000000091"
+    manifest.write_text(json.dumps({"build":build}))
+    assert journal.deployed_web_build(manifest)==build
+    monkeypatch.setattr(journal,"deployed_web_build",lambda:build)
+    stored=[]
+    async def write(_pool,board,actor,source,events):
+        stored.extend(events)
+        assert source=="server"
+        return True
+    monkeypatch.setattr(journal,"write_sync_events",write)
+    writer=journal.ServerSyncJournal(object())
+    event={"event":"save_ack","version":1}
+    writer.submit(UUID(build),TEACHER,event)
+    await writer.drain()
+    assert stored==[{**event,"server_build_id":build}]
+    assert "server_build_id" not in event
+    assert writer.metadata()["server_build_id"]==build
+
+
+@pytest.mark.asyncio
 async def test_partial_journal_batch_preserves_pupil_rows(client):
     _, owner=await sign_in(client,"teacher@example.test")
     _, pupil=await sign_in(client,"student@example.test")
