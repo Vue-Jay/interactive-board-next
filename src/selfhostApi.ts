@@ -1690,9 +1690,17 @@ function connectSelfhostBoard(
           generation++;closeSocket();clearTimers();
           onStatus("reconnecting");
           const refreshGeneration=generation;
-          // Rotate a rejected bearer once, respecting cross-tab refresh locks.
-          void refreshAfterUnauthorized(session).then(next=>{
+          // Treat forced refresh as part of the handshake. Browser lifecycle
+          // hints must not reopen the socket with the rejected bearer while
+          // a refresh (possibly waiting for another tab) is still in flight.
+          responseDeadline=setTimeout(()=>{
+            if(!stopped&&generation===refreshGeneration)reconnect();
+          },12000);
+          // The promise boundary also catches a synchronous account-switch
+          // rejection from refreshAfterUnauthorized.
+          void Promise.resolve().then(()=>refreshAfterUnauthorized(session)).then(next=>{
             if(stopped||generation!==refreshGeneration)return;
+            clearTimeout(responseDeadline);responseDeadline=undefined;
             if(next&&next.access_token!==session.access_token){
               attempt=0;void connect();
             }else if(!next)onStatus("offline");
@@ -1712,7 +1720,7 @@ function connectSelfhostBoard(
   };
   const networkOffline=()=>{
     // Do not break a working socket because the OS misreported connectivity.
-    if(!stopped&&!ready&&retry===undefined&&socket===null)reconnect();
+    if(!stopped&&!ready&&retry===undefined&&responseDeadline===undefined&&socket===null)reconnect();
   };
   const resumeHint=()=>{
     // Focus/pageshow/visibility can arrive in a burst for one WebView.
@@ -2443,6 +2451,7 @@ export function selfhostWatchDocument(
           schedule();
         }
       }catch(error){
+        if(controller.signal.aborted)return;
         if(error instanceof SelfhostHttpError&&[401,403,404].includes(error.status)){
           forceFullRead=true;accessDenied=true;onStatus("offline");
         }
