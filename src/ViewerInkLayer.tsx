@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import type { Item, View } from "./boardModel";
-import {inkCanvasBudget,reuseInkCanvasBacking} from "./inkCanvasBudget";
+import {inkCanvasBudget,reuseInkCanvasBacking,MAX_INK_CANVAS_PIXELS} from "./inkCanvasBudget";
 import {indexInkStrokes,updateInkSpatialIndex,queryInkStrokes,type InkSpatialIndex} from "./inkSpatialIndex";
 import {inkRunDirtyBounds} from "./inkDirtyBounds";
 
@@ -9,7 +9,7 @@ type InkBounds = { x: number; y: number; width: number; height: number };
 type RasterCache = {
   left: number; top: number; right: number; bottom: number;
   zoom: number; width: number; height: number; strokes: Item[];
-  pixelWidth:number;pixelHeight:number;index:InkSpatialIndex;
+  pixelWidth:number;pixelHeight:number;index:InkSpatialIndex;maxPixels:number;dpr:number;
 };
 
 /**
@@ -19,12 +19,20 @@ type RasterCache = {
  * No board data or ink geometry is changed.
  */
 const ViewerInkLayer = memo(function ViewerInkLayer({
-  strokes, bounds, view, viewport,
+  strokes, bounds, view, viewport,maxPixels=MAX_INK_CANVAS_PIXELS,
 }: {
-  strokes: Item[]; bounds: InkBounds; view: View; viewport: ViewportSize;
+  strokes: Item[]; bounds: InkBounds; view: View; viewport: ViewportSize;maxPixels?:number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cacheRef = useRef<RasterCache | null>(null);
+  const dpr=window.devicePixelRatio||1;
+  useLayoutEffect(()=>{
+    const canvas=canvasRef.current;
+    return ()=>{
+      if(canvas){canvas.width=0;canvas.height=0;}
+      cacheRef.current=null;
+    };
+  },[]);
   // Reuse the last actually committed raster index inside the paint effect.
   // An abandoned React render must not advance the spatial cache.
   useLayoutEffect(() => {
@@ -49,6 +57,7 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     const requiredRight = Math.min(worldRight + minBuffer, boundRight);
     const requiredBottom = Math.min(worldBottom + minBuffer, boundBottom);
     if (cached && cached.strokes === strokes && cached.zoom === zoom &&
+        cached.maxPixels===maxPixels&&cached.dpr===dpr&&
         cached.width === viewport.width && cached.height === viewport.height &&
         cached.left <= requiredLeft && cached.top <= requiredTop &&
         cached.right >= requiredRight && cached.bottom >= requiredBottom) return;
@@ -71,7 +80,7 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     }
     const cssWidth = right - left;
     const cssHeight = bottom - top;
-    const pixels = inkCanvasBudget(cssWidth,cssHeight,zoom,window.devicePixelRatio||1);
+    const pixels = inkCanvasBudget(cssWidth,cssHeight,zoom,dpr,maxPixels);
     const reusedBacking=reuseInkCanvasBacking(canvas,pixels.width,pixels.height);
     canvas.style.left = `${left}px`;
     canvas.style.top = `${top}px`;
@@ -96,7 +105,7 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     }
     const spatialIndex=cached?updateInkSpatialIndex(cached.index,cached.strokes,strokes):indexInkStrokes(strokes);
     cacheRef.current={left,top,right,bottom,zoom,width:viewport.width,height:viewport.height,
-      strokes,pixelWidth:pixels.width,pixelHeight:pixels.height,index:spatialIndex};
+      strokes,pixelWidth:pixels.width,pixelHeight:pixels.height,index:spatialIndex,maxPixels,dpr};
     if(dirtyRight<=dirtyLeft||dirtyBottom<=dirtyTop)return;
     ctx.setTransform(pixels.scaleX,0,0,pixels.scaleY,-left*pixels.scaleX,-top*pixels.scaleY);
     ctx.save();
@@ -135,12 +144,12 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
       ctx.restore();
     }
     ctx.restore();
-  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height]);
+  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height,maxPixels,dpr]);
 
-  return <canvas ref={canvasRef} className="viewer-ink-canvas" aria-hidden="true"
+  return <canvas ref={canvasRef} width={0} height={0} className="viewer-ink-canvas" aria-hidden="true"
     style={{ position: "absolute", pointerEvents: "none", maxWidth: "none", maxHeight: "none" }} />;
 },(a,b)=>a.view.x===b.view.x&&a.view.y===b.view.y&&a.view.zoom===b.view.zoom&&
- a.viewport.width===b.viewport.width&&a.viewport.height===b.viewport.height&&
+ a.viewport.width===b.viewport.width&&a.viewport.height===b.viewport.height&&a.maxPixels===b.maxPixels&&
  a.bounds.x===b.bounds.x&&a.bounds.y===b.bounds.y&&a.bounds.width===b.bounds.width&&a.bounds.height===b.bounds.height&&
  a.strokes.length===b.strokes.length&&a.strokes.every((item,i)=>item===b.strokes[i]));
 export default ViewerInkLayer;
