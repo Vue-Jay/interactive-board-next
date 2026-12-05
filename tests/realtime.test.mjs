@@ -366,3 +366,23 @@ test('full WAL document bypasses extra lightweight revision checks',async()=>{
  assert.equal(documentFingerprint(changed,cache),documentFingerprint(changed));
  assert.notEqual(documentFingerprint({...doc,items:[second,first]},cache),original);
 }
+
+
+test('startup frame sampling excludes a background interval with no delivered hidden frames', () => {
+  const {createVisibleFrameSampler}=load('boardSync');
+  const sampler=createVisibleFrameSampler();
+  sampler.sample(0,false);
+  sampler.sample(16,false);
+  sampler.reset(); // hide before the browser suspends rAF
+  sampler.reset(); // show after 11 seconds, without a hidden callback
+  sampler.sample(11086,false);
+  sampler.sample(11102,false);
+  sampler.sample(11182,false); // actual visible stall
+  sampler.sample(11200,true);
+  sampler.sample(13000,false);
+  sampler.sample(13016,false);
+  const result=sampler.summary();
+  assert.equal(result.max_ms,80);
+  assert.equal(result.slow_frames,1);
+  assert.equal(result.count,4);
+});
