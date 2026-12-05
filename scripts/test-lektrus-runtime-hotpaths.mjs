@@ -655,3 +655,54 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.match(source,/const existing=downloads\.get\(key\);\s*if\(existing\)return existing;[\s\S]*?const cached = await getLocalAsset\(path\)/);
  console.log("Attachment preview: 20 simultaneous assets, one job per key, maximum two decodes, bounded completed cache.");
 }
+
+
+// A multi-page PDF shares its Blob URL and parser while pages are mounted.
+{
+ const source=read("assetStore.ts");
+ const start=source.indexOf("const assetObjectUrls=");
+ const end=source.indexOf("const MEMORY_CACHE_LIMIT",start);
+ const exports={};let created=0;const revoked=[];
+ vm.runInNewContext(ts.transpileModule(source.slice(start,end),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText,{exports,URL:{createObjectURL:()=> "blob:"+ ++created,revokeObjectURL:url=>revoked.push(url)}});
+ const blob={};
+ const leases=Array.from({length:20},()=>exports.retainAssetObjectUrl(blob));
+ assert.equal(created,1);
+ for(const lease of leases.slice(0,-1)){lease.release();lease.release();}
+ assert.equal(revoked.length,0);
+ leases.at(-1).release();assert.deepEqual(revoked,["blob:1"]);
+ const next=exports.retainAssetObjectUrl(blob);assert.equal(next.url,"blob:2");next.release();
+}
+{
+ const source=read("pdfPagination.ts");
+ const start=source.indexOf("type PdfSourceEntry=");
+ const end=source.indexOf("export function beginPdfPageRender",start);
+ const exports={};let fetches=0,opens=0,destroys=0;
+ const signals=[];
+ const fetch=async(src,{signal})=>{fetches++;signals.push(signal);return {ok:true,arrayBuffer:async()=>new ArrayBuffer(16)}};
+ const openPdfDocument=()=>{opens++;return {promise:Promise.resolve({numPages:20}),destroy:async()=>{destroys++}}};
+ vm.runInNewContext(ts.transpileModule(source.slice(start,end),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText,{exports,fetch,openPdfDocument,AbortController,Uint8Array});
+ for(let cycle=0;cycle<30;cycle++){
+  const leases=Array.from({length:20},()=>exports.retainPdfSource("blob:pdf"));
+  assert.ok(leases.every(lease=>lease.promise===leases[0].promise));
+  assert.equal((await leases[0].promise).numPages,20);
+  leases.slice(0,-1).forEach(lease=>lease.release());
+  assert.equal(destroys,cycle);
+  assert.equal(signals.at(-1).aborted,false);
+  leases.at(-1).release();leases.at(-1).release();
+  assert.equal(destroys,cycle+1);
+  assert.equal(signals.at(-1).aborted,true);
+ }
+ assert.equal(fetches,30);assert.equal(opens,30);
+ const cancelled=exports.retainPdfSource("blob:cancel");
+ cancelled.release();await assert.rejects(cancelled.promise);
+ assert.equal(fetches,30,"Unmount before download must not open another PDF");
+ const page=read("PdfPageCanvas.tsx");
+ assert.match(page,/render\.cancel\(\);\s*void render\.promise\.then\(releaseCanvas,releaseCanvas\)/);
+ assert.match(page,/renderGeneration\.current!==generation/);
+ assert.match(page,/target\.width=0;target\.height=0/);
+ console.log("PDF lifecycle: 600 page leases, 30 document loads and destroys, abort before fetch and canvas release guards.");
+}

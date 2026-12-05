@@ -142,7 +142,7 @@ import { eraseStickerInk, eraserSweepBounds, resizeStickerInk, stickerAt, sticke
 import {coordinatePlaneViewport,graphPointSnapEnabled,isCoordinatePlane,isCoordinatePointGraph,planeAxisLabelFont,planeAxisLayout,planeLabelHalfWidth,isPlaneMajorTick,planePointFromClient,resizeCoordinatePlane,zoomCoordinatePlane} from "./coordinatePlane";
 import { inkIdsInLasso } from "./inkLasso";
 import { hitTestInk } from "./inkHitTest";
-import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset } from "./assetStore";
+import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset, retainAssetObjectUrl } from "./assetStore";
 import { readInkPreferences, writeInkPreferences, withInkSetting } from "./inkPreferences";
 import { readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
 import { cachedBoardPreview, scheduleBackgroundBoardPreview } from "./boardPreview";
@@ -775,7 +775,9 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
   const hostRef = useRef<HTMLDivElement>(null);
   const measuredSource = useRef("");
   const [nearViewport, setNearViewport] = useState(false);
-  const [src, setSrc] = useState("");
+  const [loadedSource,setLoadedSource]=useState<{key:string;url:string}|null>(null);
+  const sourceKey=JSON.stringify([boardId,item.assetId,item.kind]);
+  const src=nearViewport&&loadedSource?.key===sourceKey?loadedSource.url:"";
 
   useEffect(() => {
     const node = hostRef.current;
@@ -795,19 +797,20 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
   }, [item.kind]);
 
   useEffect(() => {
-    let url = "";
+    let lease:ReturnType<typeof retainAssetObjectUrl>|undefined;
     let alive = true;
+    setLoadedSource(null);
     if (!nearViewport || !item.assetId) return;
     void (item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
       if (!blob || !alive) return;
-      url = URL.createObjectURL(blob);
-      setSrc(url);
+      lease=retainAssetObjectUrl(blob);
+      setLoadedSource({key:sourceKey,url:lease.url});
     }).catch(() => {});
     return () => {
       alive = false;
-      if (url) URL.revokeObjectURL(url);
+      lease?.release();
     };
-  }, [nearViewport, item.assetId, boardId]);
+  }, [nearViewport, item.assetId, item.kind, boardId, sourceKey]);
 
   // Existing boards can contain images that predate proportional insertion.
   // Correct their source aspect or substantial intrinsic white margins the

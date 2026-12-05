@@ -71,6 +71,21 @@ const usesSelfhostAssets = (boardId:string) => selfhostBoards.has(boardId);
 const assetSyncKey=(boardId:string,id:string)=>
   (usesSelfhostAssets(boardId)?"selfhost:":"supabase:")+assetPath(boardId,id);
 
+// Share an immutable Blob URL between mounted consumers only.
+const assetObjectUrls=new WeakMap<Blob,{url:string;users:number}>();
+export function retainAssetObjectUrl(blob:Blob){
+  let entry=assetObjectUrls.get(blob);
+  if(!entry){entry={url:URL.createObjectURL(blob),users:0};assetObjectUrls.set(blob,entry);}
+  entry.users++;
+  const held=entry;
+  let released=false;
+  return {url:held.url,release(){
+    if(released)return;
+    released=true;
+    if(--held.users===0){assetObjectUrls.delete(blob);URL.revokeObjectURL(held.url);}
+  }};
+}
+
 const MEMORY_CACHE_LIMIT = 64 * 1024 * 1024;
 const MEMORY_ITEM_LIMIT = 16 * 1024 * 1024;
 const memoryAssets = new Map<string, Blob>();
