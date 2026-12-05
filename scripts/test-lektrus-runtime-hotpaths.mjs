@@ -23,7 +23,9 @@ assert.match(app,/parseRealtimeDocument\(currentDocument\(\),validatedLocalItems
  "Reconciliation must reuse validation of unchanged local items");
 assert.match(app,/committedDisplayItems\.filter\(/);
 assert.doesNotMatch(app,/inkMotionLedger|createInkMotionSender|publishInkMotion|INK_MOTION_GRACE_MS/,"No speculative ink or expiration in production board");
-assert.match(app,/serializeBoardDraft\(latestLocal,data,result\.version\)/,"ACK must advance the paired local snapshot and baseline atomically");
+assert.match(app,/localDraftSerializer\.draft\(latestLocal,data,result\.version\)/,"ACK must advance the paired local snapshot and baseline atomically");
+assert.match(app,/localDraftSerializer\.draft\(data,acknowledgedBoardData\.current,remoteVersion\.current\)/);
+assert.match(app,/if\(serialized!==lastLocalSerialized\.current\)\{\s*writeLocalWorkingCopy\(serialized\);/);
 assert.match(app,/accountBoardStorageKey\(boardStorageKey\(boardSummary\.id\),authUser\.id\)/,"Drafts are account-scoped");
 assert.match(app,/parseRealtimeDocument\(row\.document,validatedRemoteItems\.current\)/);
 assert.match(app,/scheduleRemoteBackup\(data\)/);
@@ -375,3 +377,60 @@ assert.match(coldBoard,/const \[initialFingerprint\]=useState\(\(\)=>initialAckn
 assert.doesNotMatch(coldBoard,/trustedAssetIds\.current\.clear\(\)/);
 assert.match(coldBoard,/event:"board_document_ready"/);
 assert.match(coldBoard,/event:"board_first_frame"/);
+
+
+// Compare the actual on-disk recovery envelope with the established format.
+// Instrument reads, not elapsed time, for deterministic dense-board coverage.
+{
+ const model={};
+ vm.runInNewContext(ts.transpileModule(read("boardModel.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText,{exports:model});
+ const storage={};
+ vm.runInNewContext(ts.transpileModule(read("boardDraftStorage.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText,{exports:storage,require:()=>model});
+ let pointReads=0;
+ const strokes=Array.from({length:4551},(_,i)=>({
+  id:"backup-"+i,kind:"pen",text:"",x:i,y:0,width:24,height:3,color:"#123456",weight:2,
+  points:new Proxy(Array.from({length:24},(_,j)=>({x:j,y:j%2})),{
+   get(target,key,receiver){pointReads++;return Reflect.get(target,key,receiver);}
+  })
+ }));
+ const base={version:1,title:"Урок",view:{x:0,y:0,zoom:1},items:strokes};
+ const serializer=storage.createBoardDraftSerializer(8*1024*1024);
+ const original=storage.serializeBoardDraft(base,base,1);
+ const first=serializer.draft(base,base,1);
+ assert.deepEqual(JSON.parse(first),JSON.parse(original));
+ pointReads=0;
+ for(let revision=2;revision<=41;revision++){
+  const fresh={...strokes[0],id:"new-"+revision,points:[{x:1,y:1}]};
+  const next={...base,items:[...strokes,fresh]};
+  const raw=serializer.draft(next,base,revision);
+  const parsed=JSON.parse(raw);
+  assert.equal(parsed.__lektrusDraft.version,revision);
+  assert.equal(parsed.items.length,4552);
+  assert.equal(parsed.items.at(-1).id,fresh.id);
+  assert.equal(parsed.__lektrusDraft.base.items.length,4551);
+ }
+ assert.equal(pointReads,0,"Repeated draft serialization must not reread cached immutable stroke geometry");
+ const changed={...base,items:strokes.map((item,i)=>i===17?{...item,x:1000,points:[{x:3,y:4}]}:item)};
+ const raw=serializer.draft(changed,base,42);
+ assert.deepEqual(JSON.parse(raw),JSON.parse(storage.serializeBoardDraft(changed,base,42)));
+ const restored=storage.readBoardDraft(raw);
+ assert.equal(restored.document.items[17].x,1000);
+ assert.equal(restored.base.items[17].x,17);
+ assert.equal(restored.version,42);
+ assert.equal(storage.readBoardDraft(serializer.document(changed)),null);
+ const limited=storage.createBoardDraftSerializer(1024);
+ assert.deepEqual(JSON.parse(limited.draft(changed,base,43)),JSON.parse(storage.serializeBoardDraft(changed,base,43)));
+ assert.ok(limited.cachedChars()<=1024,"Memory budget cannot be exceeded");
+ const unusual={...base,items:[{...strokes[0],toJSON(key){return {id:key}}}]};
+ assert.equal(serializer.document(unusual),JSON.stringify(unusual));
+ assert.equal(serializer.draft(unusual,base,1),storage.serializeBoardDraft(unusual,base,1));
+ const other={id:"mutable-table",kind:"table",text:"old"};
+ const mixed={...base,items:[other]};
+ serializer.document(mixed);other.text="new";
+ assert.equal(JSON.parse(serializer.document(mixed)).items[0].text,"new");
+ console.log("Draft storage: 4551 immutable strokes, 40 backups, zero repeated cached geometry reads, exact legacy envelope, recovery and bounded cache");
+}
