@@ -387,9 +387,11 @@ assert.match(coldBoard,/event:"board_first_frame"/);
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
  }).outputText,{exports:model});
  const storage={};
+ let storageParses=0;
+ const trackedJson={parse(...args){storageParses++;return JSON.parse(...args)},stringify:JSON.stringify};
  vm.runInNewContext(ts.transpileModule(read("boardDraftStorage.ts"),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
- }).outputText,{exports:storage,require:()=>model});
+ }).outputText,{exports:storage,require:()=>model,JSON:trackedJson});
  let pointReads=0;
  const strokes=Array.from({length:4551},(_,i)=>({
   id:"backup-"+i,kind:"pen",text:"",x:i,y:0,width:24,height:3,color:"#123456",weight:2,
@@ -422,6 +424,22 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(restored.base.items[17].x,17);
  assert.equal(restored.version,42);
  assert.equal(storage.readBoardDraft(serializer.document(changed)),null);
+ const cleanRaw=JSON.stringify(base);
+ storageParses=0;
+ assert.equal(storage.readBoardDraft(cleanRaw,cleanRaw),null);
+ assert.equal(storageParses,0,"Exact clean 4551-stroke cache must not be decoded on open");
+ assert.equal(storage.readBoardDraft(cleanRaw+" ",cleanRaw),null);
+ assert.equal(storageParses,1,"Nonidentical cache still uses normal parsing");
+ const recovered=storage.readBoardDraft(raw,cleanRaw);
+ assert.equal(recovered.version,42);
+ assert.equal(recovered.document.items[17].x,1000);
+ assert.equal(recovered.base.items[17].x,17);
+ assert.throws(()=>storage.readBoardDraft("{broken",cleanRaw));
+ assert.throws(()=>storage.readBoardDraft(JSON.stringify({...base,__lektrusDraft:{version:-1,base:null}}),cleanRaw));
+ assert.match(coldApp,/try\{savedRaw=localStorage\.getItem\(key\);\}catch\{preserveLocalDraft=true;\}/);
+ assert.match(coldApp,/readBoardDraft\(savedRaw,serverSerialized\?\?undefined\)/);
+ assert.match(coldApp,/parsed===server\?serverSerialized:JSON\.stringify\(parsed\)/);
+ console.log("Cold open: exact 4551-stroke cache requires zero JSON parses; different, malformed and pending copies retain recovery semantics.");
  // Also exercise the actual production memory budget on this larger board.
  const production=storage.createBoardDraftSerializer();
  pointReads=0;production.draft(base,base,1);

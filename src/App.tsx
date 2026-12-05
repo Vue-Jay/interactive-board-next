@@ -558,10 +558,14 @@ export default function App() {
             let serverFingerprint:string|undefined;
             const sameAsServer=(candidate:DocumentData)=>candidate===server||
               documentFingerprint(candidate,openingFingerprintCache)===(serverFingerprint??=documentFingerprint(server,openingFingerprintCache));
-            const savedRaw=localStorage.getItem(key);
+            let savedRaw:string|null=null;
             let pending:ReturnType<typeof readBoardDraft>=null;
             let preserveLocalDraft=false;
-            try{pending=readBoardDraft(savedRaw);}catch{
+            // A disabled storage API must not block an authorized server
+            // document or allow an unread recovery draft to be overwritten.
+            try{savedRaw=localStorage.getItem(key);}catch{preserveLocalDraft=true;}
+            const serverSerialized=preserveLocalDraft?null:JSON.stringify(server);
+            try{pending=readBoardDraft(savedRaw,serverSerialized??undefined);}catch{
               // Never overwrite a damaged local draft if archiving it fails.
               preserveLocalDraft=savedRaw!==null&&!tryWriteBoardCache(key+".recovery-backup",savedRaw);
             }
@@ -589,7 +593,8 @@ export default function App() {
             // Preserve a protected draft, and avoid a synchronous storage
             // write when the exact working copy is already on disk.
             const serialized=preserveLocalDraft?null:
-              dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed);
+              dirty?serializeBoardDraft(parsed,server,remote.version):
+              parsed===server?serverSerialized:JSON.stringify(parsed);
             const localCacheFailed=preserveLocalDraft||
               (serialized!==null&&serialized!==savedRaw&&!tryWriteBoardCache(key,serialized));
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
