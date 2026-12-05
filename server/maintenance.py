@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-PUBLIC_READS = {"/api/v1/health", "/api/v1/maintenance", "/api/v1/news",
+# Infrastructure readiness remains observable during planned maintenance.
+PUBLIC_READS = {"/api/v1/health", "/api/v1/ready", "/api/v1/maintenance", "/api/v1/news",
                 "/api/v1/mobile/android-update", "/api/v1/interface-layout"}
 AUTH_ROUTES = {"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
                "/api/v1/auth/password-reset/request", "/api/v1/auth/password-reset/complete",
