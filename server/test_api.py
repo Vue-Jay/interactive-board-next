@@ -1425,6 +1425,28 @@ async def test_attachment_approval_is_durable_and_atomic_across_teachers(client,
     assert after["version"]==latest["version"]+1
     assert [i["id"] for i in after["document"]["items"]]==["approved-media-approved-first"]
 
+    # Match the browser's exact operation: the teacher temporarily replaces
+    # the board, restores the previously approved photo, then the pupil
+    # changes only x. Approval provenance and protected fields must survive.
+    photo=after["document"]["items"][0]
+    empty={**after["document"],"items":[]}
+    removed=await client.put(prefix+"/document?version_only=true",headers=owner,
+        json={"expected_version":after["version"],"document":empty})
+    assert removed.status_code==200,removed.text
+    restored=await client.put(prefix+"/document?version_only=true",headers=owner,
+        json={"expected_version":removed.json()["version"],"document":{**empty,"items":[photo]}})
+    assert restored.status_code==200,restored.text
+    moved={**photo,"x":photo["x"]+10}
+    move=await client.patch(prefix+"/document?version_only=true",headers=pupil,
+        json={"expected_version":restored.json()["version"],"delta":{"items":{"upsert":[moved]}}})
+    assert move.status_code==200,move.text
+    current=(await client.get(prefix+"/document",headers=owner)).json()
+    assert current["document"]["items"]==[moved]
+    forbidden=await client.patch(prefix+"/document?version_only=true",headers=pupil,
+        json={"expected_version":current["version"],"delta":{"items":{"upsert":[{**moved,"imageCrop":{"x":0.1,"y":0.1,"width":0.8,"height":0.8}}]}}})
+    assert forbidden.status_code==403,forbidden.text
+    assert (await client.get(prefix+"/document",headers=owner)).json()["document"]["items"]==[moved]
+
     # Mixed simultaneous decisions also converge on the winning transaction.
     await register("simultaneous")
     one,two=await asyncio.gather(decide("simultaneous",owner,True),decide("simultaneous",co_teacher,False))

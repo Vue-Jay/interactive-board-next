@@ -10,7 +10,7 @@ import traceback
 import zlib
 import re
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 import asyncpg
 import bcrypt
 import httpx
@@ -1685,6 +1685,27 @@ def check_undo_reconnect_sync(browser):
     teacher,pupil=[ctx.new_page() for ctx in contexts]
     pupil_sockets=[]
     pupil_lifecycle=[]
+    move_wire=[]
+    move_errors=[]
+    move_http=[]
+    def record_move_wire(entry):
+        move_wire.append(entry)
+        if len(move_wire)>40:del move_wire[:-40]
+    def summarize_move_payload(body):
+        delta=body.get("delta") or {}
+        items=delta.get("items") or {}
+        changes=items.get("upsert") or (body.get("document") or {}).get("items") or []
+        return {"expected_version":body.get("expected_version"),"request_id":body.get("request_id"),
+                "items":[{k:i.get(k) for k in ("id","kind","x","y","width","height","rotation")} for i in changes[:12]],
+                "remove":(items.get("remove") or [])[:12]}
+    def move_response(response):
+        if response.request.method in ("PATCH","PUT") and "/document" in response.url:
+            try:body=json.loads(response.request.post_data or "{}")
+            except (TypeError,ValueError):body={}
+            move_http.append((response,summarize_move_payload(body)))
+            if len(move_http)>30:del move_http[:-30]
+    pupil.on("response",move_response)
+    pupil.on("pageerror",lambda error:move_errors.append(str(error)[:300]) if len(move_errors)<20 else None)
     drop_results={"enabled":False,"count":0}
     def pupil_socket(route):
         upstream=route.connect_to_server()
@@ -1694,10 +1715,16 @@ def check_undo_reconnect_sync(browser):
             event=json.loads(message)
             if event.get("type") in ("auth","activity"):
                 pupil_lifecycle.append((index,event["type"],event.get("background"),event.get("idle_age_ms")))
+            if event.get("type")=="ink_commit":
+                record_move_wire({"direction":"out",**summarize_move_payload(event)})
             upstream.send(message)
         route.on_message(outgoing)
         def incoming(message):
             event=json.loads(message)
+            if event.get("type")=="ink_commit_ack":
+                record_move_wire({"direction":"ack",**{k:event.get(k) for k in ("request_id","version","status","code","detail")}})
+            if event.get("type")=="document_changed":
+                record_move_wire({"direction":"revision","version":event.get("version")})
             if drop_results["enabled"] and event.get("type")=="attachment_result":
                 drop_results["count"]+=1
                 return
@@ -1961,9 +1988,61 @@ def check_undo_reconnect_sync(browser):
                 select_all(pupil)
                 selector=f'.board-object[data-object="{obj["id"]}"]'
                 expect(pupil.locator(selector)).to_have_class(re.compile(r"\bselected\b"),timeout=10000)
-                pupil.keyboard.press("Shift+ArrowRight")
-                changed=wait_api(pupil,lambda d:any(i["id"]==obj["id"] and abs(i["x"]-obj["x"]-10)<0.01 for i in d["items"]),
-                    f"Peer transform did not save: {obj['kind']} {obj['id']} x={obj['x']} expected={obj['x']+10}")
+                # Record the same actual keyboard operation. Do not retry
+                # or perform a direct API write to make the assertion pass.
+                pupil.evaluate("""id=>{
+                    const selected=()=>Array.from(document.querySelectorAll('.board-object.selected')).map(e=>e.dataset.object);
+                    const snapshot=()=>{const e=document.querySelector('.board-object[data-object="'+CSS.escape(id)+'"]');
+                      return {left:e?.style.left,top:e?.style.top,cls:e?.className,inert:e?.inert,
+                        active:document.activeElement?.tagName,activeRole:document.activeElement?.getAttribute('role'),
+                        activeLabel:document.activeElement?.getAttribute('aria-label'),selected:selected()}};
+                    const trace={before:snapshot(),keys:[],frames:[]};window.__qaMoveTrace=trace;
+                    const capture=e=>{if(e.code!=='ArrowRight')return;
+                        const row={code:e.code,shift:e.shiftKey,prevented:e.defaultPrevented,target:e.target?.tagName};
+                        trace.keys.push(row);queueMicrotask(()=>{row.after=e.defaultPrevented});
+                        requestAnimationFrame(()=>{trace.frames.push(snapshot());requestAnimationFrame(()=>trace.frames.push(snapshot()))});
+                    };
+                    window.addEventListener('keydown',capture,{capture:true});
+                    window.__qaStopMoveTrace=()=>window.removeEventListener('keydown',capture,true);
+                }""",obj["id"])
+                move_wire.clear();move_http.clear();move_errors.clear()
+                try:
+                    pupil.keyboard.press("Shift+ArrowRight")
+                    changed=wait_api(pupil,lambda d:any(i["id"]==obj["id"] and abs(i["x"]-obj["x"]-10)<0.01 for i in d["items"]),
+                        f"Peer transform did not save: {obj['kind']} {obj['id']} x={obj['x']} expected={obj['x']+10}")
+                except Exception:
+                    async def diagnostic_rows():
+                        conn=await asyncpg.connect(os.environ["DATABASE_URL"])
+                        try:
+                            rows=await conn.fetch("""SELECT source,actor_id,event FROM board_sync_journal
+                                WHERE board_id=$1 ORDER BY id DESC LIMIT 100""",UUID(ident))
+                            keys=("event","version","expected_version","status","reason","guard_code","save_path","changed","count","pending","dirty","local_backup_valid")
+                            return [{"source":r["source"],"actor":str(r["actor_id"]),**{k:e.get(k) for k in keys if k in e}}
+                                    for r in reversed(rows) for e in [json.loads(r["event"]) if isinstance(r["event"],str) else r["event"]]]
+                        finally:await conn.close()
+                    try:
+                        local=pupil.evaluate(working_copy_probe("""async ({ident,id})=>{
+                          const raw=await readWorkingCopy(ident);if(!raw)return null;const d=JSON.parse(raw);
+                          const pick=i=>i?{id:i.id,x:i.x,y:i.y,kind:i.kind}:null;
+                          return {local:pick(d.items.find(i=>i.id===id)),base:pick(d.__lektrusDraft?.base?.items.find(i=>i.id===id)),version:d.__lektrusDraft?.version};
+                        }"""),{"ident":ident,"id":obj["id"]})
+                        http=[]
+                        for response,summary in move_http:
+                            detail=None
+                            if response.status>=400:
+                                try:detail=str(response.json().get("detail"))[:300]
+                                except Exception:pass
+                            http.append({"status":response.status,"detail":detail,**summary})
+                        evidence={"keyboard":pupil.evaluate("window.__qaMoveTrace"),"local":local,
+                                  "socket":move_wire,"http":http,"page_errors":move_errors,
+                                  "journal":asyncio.run(diagnostic_rows())}
+                        print("KEYBOARD_MOVE_DIAGNOSTIC "+json.dumps(evidence,ensure_ascii=False),flush=True)
+                        (OUT/"keyboard-move-diagnostic.json").write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding="utf-8")
+                    except Exception as diagnostic_error:
+                        print("Keyboard move diagnostic failed: "+str(diagnostic_error),flush=True)
+                    raise
+                finally:
+                    pupil.evaluate("window.__qaStopMoveTrace?.()")
                 for page in (teacher,pupil):geometry_synced(page,changed["items"])
                 return next(i for i in changed["items"] if i["id"]==obj["id"])
             def peer_resize_rotate(obj):
