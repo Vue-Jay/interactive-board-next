@@ -85,6 +85,7 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
+import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
 import { placeImageCrop } from "./imageCropGeometry";
 import {resolvePdfAction,nextPdfPage} from "./boardPdfActions";
@@ -8372,7 +8373,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     let runKey="ink-root";
     const flush = () => {
       if (!run.length) return;
-      const bounds = boundsOf(run);
+      const bounds = inkRunBounds(run);
       if (bounds) layers.push({ kind: "ink", key: runKey, strokes: run, bounds });
       run = [];
     };
@@ -8399,6 +8400,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     return inkLayers.filter(layer => {
       if (layer.kind === "item" && (selectedIds.has(layer.item.id) ||
           layer.item.id === editing || remotePoseIds.has(layer.item.id))) return true;
+      if(layer.kind==="item"&&isInkItem(layer.item)){
+        const bounds=inkRasterBounds(layer.item);
+        return bounds.right>=left&&bounds.left<=right&&bounds.bottom>=top&&bounds.top<=bottom;
+      }
       const bounds = layer.kind === "ink" ? layer.bounds : layer.item;
       return bounds.x + bounds.width >= left && bounds.x <= right &&
         bounds.y + bounds.height >= top && bounds.y <= bottom;
