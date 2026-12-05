@@ -3210,11 +3210,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const lastLocalSerialized = useRef<string | null>(null);
   const [localDraftSerializer]=useState(()=>createBoardDraftSerializer());
   const localBackupValid = useRef(!initialPrepared?.localCacheFailed);
+  const localBackupSample=useRef<{local_backup_chars:number;local_backup_write_ms:number;local_backup_failed:boolean}|null>(null);
+  const journalActivity=useRef<()=>void>(()=>{});
   // Never overwrite the sole unarchived recovery draft.
   const preserveLocalDraft=!!initialPrepared?.preserveLocalDraft;
   const writeLocalWorkingCopy=(serialized:string)=>{
-    if(preserveLocalDraft)throw new Error("Старая локальная копия защищена от перезаписи.");
-    localStorage.setItem(storageKey,serialized);
+    const started=performance.now();
+    let failed=true;
+    try{
+      if(preserveLocalDraft)throw new Error("Старая локальная копия защищена от перезаписи.");
+      localStorage.setItem(storageKey,serialized);
+      failed=false;
+    }finally{
+      if(selfhostMode)localBackupSample.current={
+        local_backup_chars:Math.min(100_000_000,serialized.length),
+        local_backup_write_ms:Math.max(0,Math.round(performance.now()-started)),local_backup_failed:failed};
+    }
   };
   // Assets already referenced by a remotely loaded document must never be
   // re-downloaded just because the teacher drew another pencil stroke.
@@ -4085,6 +4096,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
 
   const display = (next: Item[],immediate=false) => {
+    journalActivity.current();
     const synced = syncBoundConnectors(next);
     const active=gesture.current;
     if(active&&canEdit&&active.ids.length&&
@@ -8975,9 +8987,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         canonical={...canonical,canonical_ms:Math.max(0,Math.round(performance.now()-started))};
       }
     }
+    let rasterPixels=0,rasterLayers=0;
+    for(const canvas of board.current?.querySelectorAll<HTMLCanvasElement>("canvas.viewer-ink-canvas")??[]){
+      if(canvas.width>0&&canvas.height>0){rasterPixels+=canvas.width*canvas.height;rasterLayers++;}
+    }
     selfhostLogBoardSync(boardSummary.id,{event:"state_checkpoint",version,
       fingerprint:ack??undefined,local_fingerprint:local,count:data.items.length+(data.ink?.length??0),
-      ...canonical,pending,
+      raster_pixels:rasterPixels,raster_layers:rasterLayers,local_backup_valid:localBackupValid.current,
+      ...localBackupSample.current,...canonical,pending,
       dirty:local!==ack,
       deferred_version:deferredRemote.current?.version,visibility:document.hidden?"hidden":"visible"});
   };
@@ -9005,21 +9022,49 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           ...frameSampler.summary()});
       },30000);
     }
+    // Measure real lesson activity after startup without a permanent idle
+    // animation loop. Each local edit or incoming committed revision opens
+    // a short sampling window; hidden/idle time never becomes a slow frame.
+    const activeSampler=createVisibleFrameSampler();
+    let activeFrame:number|null=null,activeUntil=0;
+    const sampleActive=(now:number)=>{
+      activeFrame=null;
+      if(document.hidden){activeSampler.reset();return;}
+      activeSampler.sample(now,false);
+      if(now<activeUntil)activeFrame=requestAnimationFrame(sampleActive);
+      else activeSampler.reset();
+    };
+    journalActivity.current=()=>{
+      if(document.hidden)return;
+      activeUntil=performance.now()+1000;
+      if(activeFrame===null)activeFrame=requestAnimationFrame(sampleActive);
+    };
+    const stopActive=()=>{
+      if(activeFrame!==null)cancelAnimationFrame(activeFrame);
+      activeFrame=null;activeUntil=0;activeSampler.reset();
+    };
+    const reportActive=()=>{
+      const sample=activeSampler.drain();
+      if(sample.count)selfhostLogBoardSync(boardSummary.id,{event:"board_active_performance",
+        version:remoteVersion.current??undefined,...sample});
+    };
     journalDeferred.current=null;
     const visibility=()=>{
       frameSampler.reset();
+      if(document.hidden){stopActive();reportActive();}
       selfhostLogBoardSync(boardSummary.id,{event:"visibility_changed",visibility:document.hidden?"hidden":"visible"});
     };
     journalSnapshot.current();
-    const timer=setInterval(()=>{if(!document.hidden)journalSnapshot.current()},15000);
+    const timer=setInterval(()=>{if(!document.hidden){reportActive();journalSnapshot.current()}},15000);
     document.addEventListener("visibilitychange",visibility);
-    return()=>{cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);cancelAnimationFrame(startupFrame);clearTimeout(startupTimer);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
+    return()=>{journalActivity.current=()=>{};stopActive();reportActive();cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);cancelAnimationFrame(startupFrame);clearTimeout(startupTimer);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
     if(selfhostMode){
       return selfhostWatchDocument(boardSummary.id,()=>remoteVersion.current??-1,latest=>{
         if(!latest.document)return;
+        if(latest.version>(remoteVersion.current??-1))journalActivity.current();
         const row={board_id:latest.board_id,version:latest.version,document:latest.document,
           updated_at:latest.updated_at??"",updated_by:latest.updated_by,ink_cursors:latest.ink_cursors};
         // A cursor is optional (hidden administrators, HTTP catch-up).
