@@ -15,12 +15,31 @@ export type InkSpatialIndex={
   longSpans:InkSpan[];
 };
 
+/** World-space raster extent, including round caps after rotation about
+ * the same center as Canvas and the DOM renderer. Ordinary ink stays on
+ * the cheap axis-aligned path. */
+export function inkRasterBounds(item:Item){
+  const pad=(item.weight??3)/2;
+  if(!item.rotation)return {left:item.x-pad,right:item.x+item.width+pad,top:item.y-pad,bottom:item.y+item.height+pad};
+  const angle=item.rotation*Math.PI/180,c=Math.abs(Math.cos(angle)),s=Math.abs(Math.sin(angle));
+  const cx=item.x+item.width/2,cy=item.y+item.height/2;
+  const rx=(item.width*c+item.height*s)/2+pad,ry=(item.width*s+item.height*c)/2+pad;
+  return {left:cx-rx,right:cx+rx,top:cy-ry,bottom:cy+ry};
+}
+export function inkRunBounds(strokes:readonly Item[]){
+  if(!strokes.length)return null;
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const item of strokes){
+    const bounds=inkRasterBounds(item);
+    left=Math.min(left,bounds.left);top=Math.min(top,bounds.top);
+    right=Math.max(right,bounds.right);bottom=Math.max(bottom,bounds.bottom);
+  }
+  return {x:left,y:top,width:right-left,height:bottom-top};
+}
 const spanOrder=(a:InkSpan,b:InkSpan)=>a.left-b.left||a.order-b.order;
 function inkSpan(item:Item,order:number):InkSpan|null{
   if(item.hidden||!item.points?.length)return null;
-  const pad=(item.weight??3)/2;
-  return {item,order,left:item.x-pad,right:item.x+item.width+pad,
-    top:item.y-pad,bottom:item.y+item.height+pad};
+  return {item,order,...inkRasterBounds(item)};
 }
 const isLong=(span:InkSpan)=>span.right-span.left>2048;
 function finishIndex(spans:InkSpan[],longSpans:InkSpan[]):InkSpatialIndex{
