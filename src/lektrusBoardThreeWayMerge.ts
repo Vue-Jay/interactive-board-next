@@ -12,10 +12,21 @@ import {mergeLabBench} from "./lektrusChemistryBenchModel";
  */
 const same=(a:unknown,b:unknown)=>a===b||JSON.stringify(a)===JSON.stringify(b);
 
+type MergeIndex={originals:Map<string,Item>;received:ReadonlySet<string>};
+function indexMerge(base:readonly Item[],remote:readonly Item[]):MergeIndex{
+ const originals=new Map<string,Item>(),received=new Set<string>();
+ for(const item of base)originals.set(item.id,item);
+ for(const item of remote)received.add(item.id);
+ return {originals,received};
+}
 export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remote:readonly Item[]):Item[]{
- const originals=new Map(base.map(item=>[item.id,item]));
- const changed=new Map(local.map(item=>[item.id,item]));
- const received=new Map(remote.map(item=>[item.id,item]));
+ return mergeIndexedBoardItems(base,local,remote,indexMerge(base,remote),false);
+}
+function mergeIndexedBoardItems(base:readonly Item[],local:readonly Item[],remote:readonly Item[],
+ index:MergeIndex,normalizedRemote:boolean):Item[]{
+ const {originals,received}=index;
+ const changed=new Map<string,Item>();
+ for(const item of local)changed.set(item.id,item);
  const result:Item[]=[];
  for(const serverItem of remote){
   const original=originals.get(serverItem.id);
@@ -26,7 +37,7 @@ export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remot
   if(!localItem){result.push(serverItem);continue;}
   if(!original){
    result.push(same(localItem,serverItem)?serverItem:localItem);
-  }else if(same(original,serverItem)){
+  }else if(normalizedRemote?original===serverItem:same(original,serverItem)){
    result.push(localItem);
   }else if(same(original,localItem)){
    result.push(serverItem);
@@ -56,14 +67,23 @@ export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remot
  }
  // Preserve a local layer reordering when rebasing over an independent edit.
  // Reorder shared surviving objects only; peer additions retain their slots.
- const surviving=new Set(result.map(item=>item.id));
- const shared=new Set(base.filter(item=>surviving.has(item.id)&&changed.has(item.id)&&received.has(item.id)).map(item=>item.id));
- const oldOrder=base.filter(item=>shared.has(item.id)).map(item=>item.id);
- const localOrder=local.filter(item=>shared.has(item.id)).map(item=>item.id);
- if(!same(oldOrder,localOrder)){
-  const byId=new Map(result.map(item=>[item.id,item]));
+ // A common ID necessarily survives: it exists in base, local AND remote.
+ // Compare their order directly, without allocating/filtering four more
+ // collections or stringifying two lists during every pointer frame.
+ const shared=(id:string)=>originals.has(id)&&changed.has(id)&&received.has(id);
+ let cursor=0,reordered=false;
+ for(const item of local){
+  if(!shared(item.id))continue;
+  while(cursor<base.length&&!shared(base[cursor].id))cursor++;
+  if(base[cursor]?.id!==item.id){reordered=true;break;}
+  cursor++;
+ }
+ if(reordered){
+  const localOrder=local.filter(item=>shared(item.id)).map(item=>item.id);
+  const byId=new Map<string,Item>();
+  for(const item of result)byId.set(item.id,item);
   let index=0;
-  return result.map(item=>shared.has(item.id)?byId.get(localOrder[index++])!:item);
+  return result.map(item=>shared(item.id)?byId.get(localOrder[index++])!:item);
  }
  return result;
 }
@@ -74,12 +94,28 @@ export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remot
  * Normalize unchanged remote items once per incoming revision, so subsequent
  * pointer frames do not serialize every unchanged stroke to compare it.
  */
-export type CommittedBoardProjection={version:number;base:readonly Item[];remote:readonly Item[]};
-export function prepareCommittedBoardProjection(version:number,base:readonly Item[],remote:readonly Item[]):CommittedBoardProjection{
- const byId=new Map(base.map(item=>[item.id,item]));
- return {version,base,remote:remote.map(item=>{
-  const original=byId.get(item.id);
-  return original&&same(original,item)?original:item;
+export type CommittedBoardProjection={version:number;base:readonly Item[];remote:readonly Item[];index:MergeIndex};
+// Only immutable validated/acknowledged snapshots may use this cache, as in
+// the existing realtime validation and fingerprint caches. Keep exact
+// equality results, not serialized stroke bodies or probabilistic hashes.
+export type CommittedProjectionEqualityCache=WeakMap<Item,WeakMap<Item,boolean>>;
+function sameProjectedItem(original:Item,item:Item,cache?:CommittedProjectionEqualityCache):boolean{
+ if(original===item)return true;
+ if(!cache)return same(original,item);
+ let comparisons=cache.get(original);
+ if(!comparisons){comparisons=new WeakMap();cache.set(original,comparisons);}
+ const cached=comparisons.get(item);
+ if(cached!==undefined)return cached;
+ const equal=same(original,item);
+ comparisons.set(item,equal);
+ return equal;
+}
+export function prepareCommittedBoardProjection(version:number,base:readonly Item[],remote:readonly Item[],
+ cache?:CommittedProjectionEqualityCache):CommittedBoardProjection{
+ const index=indexMerge(base,remote);
+ return {version,base,index,remote:remote.map(item=>{
+  const original=index.originals.get(item.id);
+  return original&&sameProjectedItem(original,item,cache)?original:item;
  })};
 }
 // A partially erased fragment can have been inserted and removed while its
@@ -91,7 +127,7 @@ export function retainLocalInkDeletes(items:Item[],local:readonly Item[],erased?
  return items.filter(item=>!erased.has(item.id)||live.has(item.id));
 }
 export function projectCommittedBoardItems(projection:CommittedBoardProjection,local:readonly Item[],erased?:ReadonlySet<string>):Item[]{
- return retainLocalInkDeletes(mergeBoardItems(projection.base,local,projection.remote),local,erased);
+ return retainLocalInkDeletes(mergeIndexedBoardItems(projection.base,local,projection.remote,projection.index,true),local,erased);
 }
 
 export function mergeBoardDocumentEdits(
