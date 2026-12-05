@@ -22,6 +22,14 @@ class DocumentDeltaTests(unittest.TestCase):
             self.assertIsNone(rebase_disjoint_ink(patch,"a",history))
         self.assertIsNone(rebase_disjoint_ink({"items":{"upsert":[a],"order":["a","b"]}},"a",[peer]))
         self.assertIsNone(rebase_disjoint_ink(patch,"b",[peer]))
+        c = {"id":"c","kind":"pen","points":[{"x":2,"y":2}]}
+        burst = {"items":{"upsert":[a,c]}}
+        self.assertEqual(independent_ink_keys(burst,"c"),{"a","c"})
+        self.assertEqual(rebase_disjoint_ink(burst,"c",[peer]),burst)
+        self.assertIsNone(rebase_disjoint_ink(burst,"c",[{"items":{"remove":["a"]}}]))
+        self.assertIsNone(rebase_disjoint_ink({"items":{"upsert":[a,c],"remove":["b"]}},"c",[peer]))
+        ordered = {"items":{"upsert":[a,c],"order":["a","c"]}}
+        self.assertEqual(rebase_disjoint_ink(ordered,"c",[peer],["b"])["items"]["order"],["b","a","c"])
         erase = {"items":{"remove":["a"]}}
         self.assertEqual(rebase_disjoint_ink(erase,"erase:1",[peer]),erase)
         self.assertIsNone(rebase_disjoint_ink(erase,"erase:1",[{"items":{"upsert":[a]}}]))

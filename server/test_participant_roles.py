@@ -74,6 +74,12 @@ async def test_guest_can_never_redeem_co_teacher_link(client):
     assert result.status_code==200,result.text
     guest={"Authorization":"Bearer "+result.json()["access_token"]}
     assert (await client.get(root,headers=guest)).json()["participant_role"]=="student"
+    diagnostic={"events":[{"event":"revision_presented","version":1,"session_id":"a"*32,"sequence":1}]}
+    assert (await client.post(root+"/sync-journal",headers=guest,json=diagnostic)).status_code==200
+    assert (await client.get(root+"/sync-journal",headers=guest)).status_code==403
+    other_id=(await client.post("/api/v1/boards",headers=owner,json={"title":"Other lesson"})).json()["id"]
+    assert (await client.post("/api/v1/boards/"+other_id+"/sync-journal",headers=guest,json=diagnostic)).status_code==404
+    assert (await client.post(root+"/sync-journal",headers=guest,json={"events":[{"event":"revision_presented","text":"private content"}]})).status_code==422
     assert (await client.post("/api/v1/account/role/teacher",headers=guest)).status_code==403
     assert (await client.post(root+"/share-links",headers=owner,json={"role":"viewer","participant_role":"co_teacher"})).status_code==422
 

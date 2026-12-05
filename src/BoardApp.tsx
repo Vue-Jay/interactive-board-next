@@ -2915,8 +2915,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // The committed read side may advance while a local CAS is still outstanding.
   // Never feed projected peer items back into itemsRef, the save or undo model.
   const [committedProjection,setCommittedProjection]=useState<CommittedBoardProjection|null>(null);
+  // Track actual locally removed permanent IDs independently of the write
+  // baseline, including short-lived intermediate eraser fragments.
+  const localInkDeletes=useRef(new Set<string>());
   const committedDisplayItems=useMemo(()=>committedProjection?
-    projectCommittedBoardItems(committedProjection,items):items,[committedProjection,items]);
+    projectCommittedBoardItems(committedProjection,items,localInkDeletes.current):items,[committedProjection,items]);
   // This is a DOM commit, not a received packet or a write acknowledgement.
   // Distinguish the three in the journal when diagnosing a busy participant.
   useLayoutEffect(()=>{
@@ -3592,6 +3595,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }catch{localBackupValid.current=false;}
       }
       if(latestIsCommitted){
+        // No older projected revision may resurrect a fragment whose
+        // removal is confirmed by the server.
+        setCommittedProjection(current=>current&&current.version<=result.version?null:current);
+        if(!eraserSession.current&&!deferredRemote.current)localInkDeletes.current.clear();
         if(!selfhostMode)try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
         pendingEditorBases.current.clear();
       }else if(!selfhostMode&&gesture.current?.mode!=="draw"&&!eraserSession.current){
@@ -4085,6 +4092,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     // Keep model state synchronous for pointer math, but paint at most once per frame.
     // This prevents 100+ React renders/sec on fast mouse/touch drags.
     itemsRef.current = synced;
+    // Explicit undo/cancel restores an ID. Do not retain its deletion intent.
+    if(localInkDeletes.current.size)for(const item of synced)localInkDeletes.current.delete(item.id);
     if(immediate){
       if(displayFrame.current!==null)cancelAnimationFrame(displayFrame.current);
       displayFrame.current=null;
@@ -4136,6 +4145,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     // A cut creates new IDs. Authorize those fragments exactly as commit()
     // does, before any intermediate checkpoint reaches the server.
     const existing=new Set(before.map(item=>item.id));
+    const surviving=new Set(changed.map(item=>item.id));
+    for(const item of before)if(isInkItem(item)&&!surviving.has(item.id))localInkDeletes.current.add(item.id);
     const next=changed.map(item=>existing.has(item.id)?item:{...item,createdBy:authUser.id});
     g.changed=true;
     display(next,true);
@@ -8779,7 +8790,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const locked=expandDocumentInk(remote).find(item=>item.id===editing&&item.locked);
           if(locked)local.items=local.items.map(item=>item.id===editing?{...item,text:locked.text}:item);
         }
-        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote);
+        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current);
         const mergedItems=expandDocumentInk(merged);
         for(const item of expandDocumentInk(remote))
           if(pendingEditorBases.current.has(item.id))pendingEditorBases.current.set(item.id,item);
@@ -8840,8 +8851,15 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }
       if(selfhostMode&&row.version>tracePreviousVersion&&(remoteVersion.current??-1)>=row.version&&row.updated_by!==authUser.id)
         selfhostJournalRevisionApplied(boardSummary.id,row);
-      if((remoteVersion.current??-1)>=row.version)
+      if((remoteVersion.current??-1)>=row.version){
         setCommittedProjection(current=>current&&current.version<=(remoteVersion.current??-1)?null:current);
+        // Keep only unconfirmed deletion intents. During a live erase the
+        // next partial fragment may already be in the local draft.
+        if(!eraserSession.current&&localInkDeletes.current.size&&acknowledgedBoardData.current){
+          const remaining=new Set(expandDocumentInk(acknowledgedBoardData.current).map(item=>item.id));
+          for(const id of localInkDeletes.current)if(!remaining.has(id))localInkDeletes.current.delete(id);
+        }
+      }
       publishCommittedCursors();journalSettleRevision();
     }
   };
