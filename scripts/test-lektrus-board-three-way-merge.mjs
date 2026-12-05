@@ -167,7 +167,8 @@ assert.ok(code.includes("acknowledgedBoardData.current = data;"));
 assert.ok(code.includes("acknowledgedBoardData.current = remote;"));
 assert.ok(!code.includes("applyDocument(merged, true)"),"No destructive UI reset during remote conflict");
 assert.ok(!code.includes("applyDocument(data, true)"),"No destructive UI reset on clean revisions");
-assert.ok(code.includes("if (queued && !needsRebase)"),"Stale snapshot not sent while rebasing, own ACK cannot suppress queued work");
+assert.match(code,/if \(queued && !retryAfterFailure && boardMounted\.current\) \{\s*if\(!needsRebase\)void pushRemoteSnapshot\(snapshot\.current\?\?queued\);\s*else if\(deferred&&\(remoteVersion\.current\?\?-1\)>=deferred\.version\)/,
+ "Stale snapshots cannot bypass a rebase; quiet accepted revisions must drain the newest queued work");
 assert.ok(code.includes("deferred.version>(remoteVersion.current??-1)"));
 assert.ok(code.includes("saving&&!maySupersede"),"Exact foreign successor bypasses the save wait");
 assert.ok(code.includes("remoteSaveSuperseded.current||version<(remoteVersion.current??-1)"),"Late pipeline ACK cannot overwrite the accepted foreign revision");

@@ -159,5 +159,65 @@ class DocumentDeltaTests(unittest.TestCase):
         self.assertIsNone(history.chain("board", 1, 4))
 
 
+class InkHistoryLoadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dense_eraser_history_matches_styles_in_linear_work(self):
+        from board_history import ink_history_group
+        from uuid import UUID
+        actor = UUID("00000000-0000-4000-8000-000000000001")
+        gesture = "erase:00000000-0000-4000-8000-000000000002"
+        reads = 0
+
+        class CountedStroke(dict):
+            def get(self, key, default=None):
+                nonlocal reads
+                if key in ("kind", "color", "weight"):
+                    reads += 1
+                return super().get(key, default)
+
+        size = 1000
+        sources = [CountedStroke(id=f"source-{i}", kind="pen", color=f"#{i:06x}", weight=2) for i in range(size)]
+        fragments = [dict(id=f"fragment-{i}", kind="pen", color=f"#{i:06x}", weight=2, createdBy=str(actor)) for i in reversed(range(size))]
+        untouched = {"id":"shape","kind":"shape"}
+        base = {"version":1,"items":[untouched,*sources]}
+        def candidate_and_patch(items):
+            return ({"version":1,"items":[untouched,*items]},
+                    {"items":{"remove":[s["id"] for s in sources],"upsert":items}})
+        candidate, patch = candidate_and_patch(fragments)
+        # Full in-memory originals require no database lookup.
+        self.assertEqual(await ink_history_group(None,"board",{"id":actor},base,candidate,patch,gesture),
+                         str(actor)+":"+gesture)
+        self.assertLess(reads, size*8, "Style matching must not perform a source × fragment scan")
+        for change in ({"color":"#ffffff"},{"weight":3},{"createdBy":"other"},{"id":"source-0"}):
+            bad = [*fragments[:-1],{**fragments[-1],**change}]
+            candidate, patch = candidate_and_patch(bad)
+            self.assertIsNone(await ink_history_group(None,"board",{"id":actor},base,candidate,patch,gesture))
+        # Unhashable legacy JSON must retain exact old comparison semantics.
+        sources[0]["color"] = ["legacy"]
+        fragments[-1]["color"] = ["legacy"]
+        candidate, patch = candidate_and_patch(fragments)
+        self.assertEqual(await ink_history_group(None,"board",{"id":actor},base,candidate,patch,gesture),
+                         str(actor)+":"+gesture)
+
+    def test_long_lesson_revision_cache_stays_bounded(self):
+        # Equivalent event volume to a 90-minute lesson at six checkpoints
+        # per second. Deterministic stress, not a wall-clock duration claim.
+        history = DeltaHistory()
+        for version in range(1,32401):
+            board = "teacher" if version % 2 else "student"
+            # Board-local versions remain consecutive across interleaved writes.
+            revision = (version+1)//2
+            delta = {"items":{"upsert":[{"id":f"{board}-{revision}","kind":"pen","points":[{"x":revision,"y":0}]}]}}
+            history.remember(board,revision,delta)
+            if version % 1000 == 0:
+                self.assertLessEqual(history.size,MAX_HISTORY_BYTES)
+                self.assertLessEqual(len(history.entries),MAX_HISTORY_ENTRIES)
+        for board in ("teacher","student"):
+            chain = history.chain(board,16192,16200)
+            self.assertEqual(len(chain),8)
+            self.assertEqual(chain[-1]["items"]["upsert"][0]["id"],f"{board}-16200")
+            self.assertIsNone(history.chain(board,1,2))
+        self.assertEqual(history.size,sum(entry[2] for entry in history.entries.values()))
+
+
 if __name__ == "__main__":
     unittest.main()

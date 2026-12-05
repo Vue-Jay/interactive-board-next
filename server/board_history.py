@@ -92,12 +92,30 @@ async def ink_history_group(conn, board_id, user, base, document, delta, gesture
                 if not previous or previous.get("kind") not in ("pen","marker"):
                     return None
                 sources.append(previous)
+            # Large sweeps may split hundreds of strokes. Index their visual
+            # signatures once instead of rescanning every removed stroke for
+            # every fragment while holding the board's transaction lock.
+            def style(item):
+                return tuple(item.get(k) for k in ("kind","color","weight"))
+            try:
+                source_styles = {style(source) for source in sources}
+            except TypeError:
+                # Keep the existing equality semantics for unusual legacy
+                # JSON values (e.g. arrays instead of a scalar color).
+                source_styles = None
+            def matches_source(item):
+                if source_styles is not None:
+                    try:
+                        return style(item) in source_styles
+                    except TypeError:
+                        pass
+                return any(all(item.get(k)==source.get(k) for k in ("kind","color","weight")) for source in sources)
             for item in upserts:
                 previous = prior(item["id"])
                 if item.get("kind") in ("pen","marker"):
                     # New fragment IDs belong to the erasing actor; visual
                     # properties must agree with the removed shared ink.
-                    if previous is not None or item.get("createdBy")!=str(user["id"]) or not any(all(item.get(k)==source.get(k) for k in ("kind","color","weight")) for source in sources):
+                    if previous is not None or item.get("createdBy")!=str(user["id"]) or not matches_source(item):
                         return None
                 elif item.get("kind")=="sticky" and previous is not None:
                     if {k:v for k,v in previous.items() if k!="stickerInk"} != {k:v for k,v in item.items() if k!="stickerInk"}:
