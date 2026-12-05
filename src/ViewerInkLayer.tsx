@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { Item, View } from "./boardModel";
 import {inkCanvasBudget,reuseInkCanvasBacking,MAX_INK_CANVAS_PIXELS} from "./inkCanvasBudget";
 import {indexInkStrokes,updateInkSpatialIndex,queryInkStrokes,type InkSpatialIndex} from "./inkSpatialIndex";
@@ -26,10 +26,20 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cacheRef = useRef<RasterCache | null>(null);
   const dpr=pixelRatio;
+  const [contextEpoch,setContextEpoch]=useState(0);
   useLayoutEffect(()=>{
     const canvas=canvasRef.current;
+    if(!canvas)return;
+    const lost=()=>{cacheRef.current=null;};
+    // Do not prevent the browser's normal restoration. A restored 2D
+    // context has no previous pixels even if props and dimensions match.
+    const restored=()=>{cacheRef.current=null;setContextEpoch(value=>value+1);};
+    canvas.addEventListener("contextlost",lost);
+    canvas.addEventListener("contextrestored",restored);
     return ()=>{
-      if(canvas){canvas.width=0;canvas.height=0;}
+      canvas.removeEventListener("contextlost",lost);
+      canvas.removeEventListener("contextrestored",restored);
+      canvas.width=0;canvas.height=0;
       cacheRef.current=null;
     };
   },[]);
@@ -87,7 +97,7 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     canvas.style.width = `${cssWidth}px`;
     canvas.style.height = `${cssHeight}px`;
     const ctx = canvas.getContext("2d", { alpha: true });
-    if (!ctx) return;
+    if (!ctx||ctx.isContextLost?.()){cacheRef.current=null;return;}
     let dirtyLeft=left,dirtyTop=top,dirtyRight=right,dirtyBottom=bottom;
     if(keepTile&&reusedBacking&&cached!.pixelWidth===pixels.width&&cached!.pixelHeight===pixels.height){
       // A cut or append changes only a small region. Repaint all intersecting
@@ -144,7 +154,7 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
       ctx.restore();
     }
     ctx.restore();
-  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height,maxPixels,dpr]);
+  }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height,maxPixels,dpr,contextEpoch]);
 
   return <canvas ref={canvasRef} width={0} height={0} className="viewer-ink-canvas" aria-hidden="true"
     style={{ position: "absolute", pointerEvents: "none", maxWidth: "none", maxHeight: "none" }} />;
