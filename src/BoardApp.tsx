@@ -127,7 +127,7 @@ import { connectBoardViewControl, type BoardViewControlChannel } from "./boardVi
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
 import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
+import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -3320,6 +3320,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const queuedRemoteSnapshot = useRef<DocumentData | null>(null);
   const remoteSaveFailures = useRef(0);
   const remoteRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remoteDeniedRetryVersion=useRef<number|null>(null);
   const [initialFingerprint]=useState(()=>initialAcknowledged===null?null:documentFingerprint(initialAcknowledged));
   const acknowledgedDocument = useRef<string | null>(initialFingerprint);
   const acknowledgedSharedContent = useRef<string | null>(initialFingerprint);
@@ -3698,6 +3699,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }catch{try{localStorage.removeItem(storageKey+".pending-base")}catch{}}
       }
       remoteSaveFailures.current = 0;
+      remoteDeniedRetryVersion.current=null;
       saveFailure.current = null;
       saveStep.current = "сохранено";
       if (remoteRetryTimer.current) {
@@ -3753,6 +3755,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // snapshot while waiting for a real document/permission change.
       const denied=error instanceof SelfhostHttpError&&[403,413,422].includes(error.status);
       const delay = remoteSaveRetryDelay(remoteSaveFailures.current,denied);
+      remoteDeniedRetryVersion.current=denied?(remoteVersion.current??-1):null;
       setSaveStatus(error instanceof SelfhostHttpError&&[403,413,422].includes(error.status)
         ? "Не отправлено на сервер · "+message.slice(0,140)
         : remoteSaveFailures.current < 3
@@ -3762,6 +3765,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(boardIdleSleeping.current)return;
       remoteRetryTimer.current = setTimeout(() => {
         remoteRetryTimer.current = null;
+        remoteDeniedRetryVersion.current=null;
         if (!boardMounted.current || !snapshot.current || pendingRemote.current) return;
         void pushRemoteSnapshot(snapshot.current);
       }, delay);
@@ -8763,6 +8767,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     pendingRemote.current = null;
     queuedRemoteSnapshot.current = null;
     remoteSaveFailures.current = 0;
+    remoteDeniedRetryVersion.current=null;
     if (remoteRetryTimer.current) { clearTimeout(remoteRetryTimer.current); remoteRetryTimer.current = null; }
     setRemoteConflict(null);
     if(onlyBackgroundChanged){
@@ -8913,11 +8918,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const locked=expandDocumentInk(remote).find(item=>item.id===editing&&item.locked);
           if(locked)local.items=local.items.map(item=>item.id===editing?{...item,text:locked.text}:item);
         }
-        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current);
+        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current,isStudent&&!isBoardOwner);
         const mergedItems=expandDocumentInk(merged);
         for(const item of expandDocumentInk(remote))
           if(pendingEditorBases.current.has(item.id))pendingEditorBases.current.set(item.id,item);
 
+        // A denied candidate may have been replaced by this authoritative
+        // rebase (e.g. the teacher removed the previously locked assignment).
+        // Do not leave an unrelated legal edit behind the obsolete 30s gate.
+        // Network retry admission and duplicate/same-content revisions are unchanged.
+        if(remoteRetryTimer.current!==null&&canReleaseDeniedSaveRetry(
+          remoteDeniedRetryVersion.current,row.version,acknowledgedSharedContent.current,remoteFingerprint)){
+          clearTimeout(remoteRetryTimer.current);
+          remoteRetryTimer.current=null;
+          remoteDeniedRetryVersion.current=null;
+          remoteSaveFailures.current=0;
+        }
         remoteVersion.current = row.version;
         acknowledgedDocument.current = remoteFingerprint;
         acknowledgedSharedContent.current = remoteFingerprint;

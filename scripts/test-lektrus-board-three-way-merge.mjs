@@ -128,6 +128,29 @@ assert.ok(merged.items.some(v=>v.id==="newStroke"));
 assert.equal(merged.title,"Locally renamed");
 assert.equal(merged.background,"#abc");
 assert.equal(merged.items.find(v=>v.id==="box").x,300);
+// A pupil move races a teacher lock. Roll back only locked geometry;
+// permitted answers, independent ink and a later approved image survive.
+const assignment={...item("locked-assignment",100,120,"checklist"),createdBy:"teacher",checklistDone:[false]};
+const approved={...item("approved",660,384,"image"),createdBy:"teacher"};
+const ownStroke=item("independent-stroke",5,6,"pen");
+const pupilMove={...assignment,x:110,y:130,width:150,rotation:90,checklistDone:[true]};
+const teacherLock={...assignment,locked:true};
+const lockedRebase=sync.mergeBoardDocumentEdits(doc([assignment]),
+ doc([pupilMove,ownStroke]),doc([teacherLock,approved]),undefined,true);
+const lockedResult=lockedRebase.items.find(i=>i.id===assignment.id);
+assert.equal(lockedResult.x,100);
+assert.equal(lockedResult.y,120);
+assert.equal(lockedResult.width,100);
+assert.equal(lockedResult.rotation,undefined);
+assert.equal(lockedResult.locked,true);
+assert.deepEqual(lockedResult.checklistDone,[true]);
+assert.ok(lockedRebase.items.some(i=>i.id===ownStroke.id));
+assert.ok(lockedRebase.items.some(i=>i.id===approved.id));
+const pupilImageMove=sync.mergeBoardDocumentEdits(doc([teacherLock,approved]),doc([teacherLock,{...approved,x:670}]),doc([approved]),undefined,true);
+assert.equal(pupilImageMove.items.find(i=>i.id===approved.id).x,670);
+assert.ok(!pupilImageMove.items.some(i=>i.id===assignment.id));
+const teacherRebase=sync.mergeBoardDocumentEdits(doc([assignment]),doc([pupilMove]),doc([teacherLock]));
+assert.equal(teacherRebase.items[0].x,110,"Do not change unrestricted teacher merge semantics");
 // Closing and reopening with pending work uses the last confirmed document
 // as base. Neither side's deletion is lost and new offline items survive.
 const photo=item("photo",0,0,"image"),stroke=item("ink",0,0,"pen");
@@ -162,7 +185,7 @@ for(const caps of [student,guest]){
  assert.equal(roleModule.canUseBoardCreationTool("quiz",caps),false,
   "Students cannot author new graded assignments");
 }
-assert.ok(code.includes("mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current)"));
+assert.ok(code.includes("mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current,isStudent&&!isBoardOwner)"));
 assert.ok(code.includes("acknowledgedBoardData.current = data;"));
 assert.ok(code.includes("acknowledgedBoardData.current = remote;"));
 assert.ok(!code.includes("applyDocument(merged, true)"),"No destructive UI reset during remote conflict");

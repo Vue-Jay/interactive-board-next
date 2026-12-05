@@ -109,6 +109,12 @@ for(let i=0;i<200;i++)assert.equal(canSave(),undefined,"Fresh edits must not byp
 retry.current=null;assert.equal(canSave(),true,"Retry timer may send the newest snapshot");
 assert.deepEqual([1,2,3,4,5,50].map(n=>syncAPI.remoteSaveRetryDelay(n,false)),[1000,2000,4000,8000,8000,8000]);
 assert.equal(syncAPI.remoteSaveRetryDelay(1,true),30000);
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(null,140,"a","b"),false,"Network backoff is not a permission denial");
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(139,139,"a","b"),false,"Same revision cannot release denial");
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(139,138,"a","b"),false,"Stale revision cannot release denial");
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(139,140,"a","a"),false,"Unchanged shared content cannot release denial");
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(139,140,"a","b"),true,"New authoritative content releases obsolete denial");
+assert.match(receiver,/canReleaseDeniedSaveRetry\(\s*remoteDeniedRetryVersion\.current,row\.version,acknowledgedSharedContent\.current,remoteFingerprint\)\)\{\s*clearTimeout\(remoteRetryTimer\.current\);\s*remoteRetryTimer\.current=null;/);
 // Evaluate the actual apply path's fingerprint and background classification
 // with deterministic inputs. Unchanged connectors keep the receiver's hash.
 const classifySource=apply.slice(0,apply.indexOf("    remoteVersion.current = row.version;"))+

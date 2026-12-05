@@ -105,6 +105,15 @@ export function remoteSaveRetryDelay(failures:number,denied:boolean):number{
   return denied?30000:Math.min(8000,1000*2**Math.max(0,Math.min(failures-1,3)));
 }
 
+// A permission denial belongs to the rejected authoritative revision. An
+// actual newer shared document can change permissions or remove the rejected
+// object. Pointer samples, duplicate revisions and viewport-only updates
+// must not bypass either kind of backoff.
+export function canReleaseDeniedSaveRetry(deniedVersion:number|null,incomingVersion:number,
+ previousFingerprint:string|null,incomingFingerprint:string):boolean{
+ return deniedVersion!==null&&incomingVersion>deniedVersion&&previousFingerprint!==incomingFingerprint;
+}
+
 
 /** Frame opportunities within one continuously visible interval. Browsers
  * suspend rAF in the background, so visibilitychange must explicitly reset
