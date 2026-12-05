@@ -522,3 +522,21 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  assert.match(app,/maxPixels=\{rasterBudgets\.get\(entry\.key\)\}/);
  console.log(JSON.stringify({inkLayers:20,oldNominalBytes:20*MAX_INK_CANVAS_PIXELS*4,newNominalBytes:actual*4,quotaBytes:MAX_BOARD_INK_PIXELS*4}));
 }
+
+
+// Minimap bounds keep the previous rotated-rectangle result while avoiding
+// an intermediate array for projected sticker bounds and trig for zero angle.
+{
+ const api={};
+ new Function("exports",ts.transpileModule(read("boardMinimap.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(api);
+ const plain={x:10,y:20,width:30,height:40},rotated={x:0,y:0,width:100,height:20,rotation:90};
+ const projection=item=>item===plain?{x:-200,y:-100,width:240,height:160,rotation:0}:item;
+ const items=[plain,rotated];
+ assert.deepEqual(api.minimapContentBounds(items,projection),api.minimapContentBounds(items.map(projection)));
+ assert.deepEqual(api.minimapContentBounds([plain]),plain);
+ const box=api.minimapContentBounds([rotated]);
+ assert.ok(Math.abs(box.x-40)<1e-8&&Math.abs(box.y+40)<1e-8);
+ assert.equal(api.minimapContentBounds([]),null);
+}
