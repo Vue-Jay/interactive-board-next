@@ -1133,6 +1133,12 @@ async def test_board_access_and_conflict_free_save(client):
     assert (await client.get(url, headers=outsider)).status_code == 404
     assert (await client.get(url+"/document", headers=outsider)).status_code == 404
     assert (await client.get(url+"/document", headers=teacher)).json()["version"] == 0
+    entry=url+"/document?include_board=true&ink_point_deltas=true"
+    assert (await client.get(entry,headers=outsider)).status_code==404
+    empty=(await client.get(entry,headers=teacher)).json()
+    assert empty["version"]==0 and empty["document"] is None
+    assert empty["board"]==(await client.get(url,headers=teacher)).json()
+    assert (await client.get(url+"/document?include_board=true&version_only=true",headers=teacher)).json()=={"version":0}
 
     async with app.state.pool.acquire() as conn:
         await conn.execute(
@@ -1160,6 +1166,14 @@ async def test_board_access_and_conflict_free_save(client):
     assert saved.json()["version"] == 1
     assert saved.json()["document"] == doc
     assert (await client.get(url+"/document", headers=student)).json()["document"] == doc
+    viewer_entry=(await client.get(entry,headers=student)).json()
+    assert viewer_entry["document"]==doc and viewer_entry["version"]==1
+    assert viewer_entry["board"]==(await client.get(url,headers=student)).json()
+    assert viewer_entry["board"]["participant_role"]=="observer"
+    cached=(await client.get(entry+"&since_version=1",headers=student)).json()
+    assert cached["board"]==viewer_entry["board"] and cached["patches"]==[]
+    assert cached["document"] is None and cached["base_version"]==1
+    assert "board" not in (await client.get(url+"/document",headers=student)).json()
 
     conflict = await client.put(
         url+"/document", headers=teacher,
@@ -1223,6 +1237,7 @@ async def test_board_access_and_conflict_free_save(client):
     trashed = await client.delete(url,headers=teacher)
     assert trashed.status_code == 200 and trashed.json()["ok"] is True
     assert (await client.get(url,headers=teacher)).status_code == 404
+    assert (await client.get(entry,headers=teacher)).status_code==404
     assert (await client.get("/api/v1/boards",headers=teacher)).json() == []
     trash_url = "/api/v1/boards/trash"
     assert [row["id"] for row in (await client.get(trash_url, headers=teacher)).json()] == [board_id]
