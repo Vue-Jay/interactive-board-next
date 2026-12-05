@@ -70,9 +70,33 @@ export function stickerVisualBounds(item: Item) {
   return {x:left,y:top,width:right-left,height:bottom-top,rotation:0};
 }
 
+// Board item snapshots are immutable. Reuse the full visual extent
+// across render, minimap and eraser frames; moving/resizing/inking a card
+// creates a new item identity, and weak keys do not retain deleted cards.
+const stickerBoundsCache=new WeakMap<Item,ReturnType<typeof stickerVisualBounds>>();
+export function cachedStickerVisualBounds(item:Item){
+  let bounds=stickerBoundsCache.get(item);
+  if(!bounds){bounds=stickerVisualBounds(item);stickerBoundsCache.set(item,bounds);}
+  return bounds;
+}
+export type EraserSweepBounds={left:number;top:number;right:number;bottom:number};
+export function eraserSweepBounds(path:readonly Point[]):EraserSweepBounds{
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const p of path){
+    left=Math.min(left,p.x);top=Math.min(top,p.y);right=Math.max(right,p.x);bottom=Math.max(bottom,p.y);
+  }
+  return {left,top,right,bottom};
+}
 /** Apply the ordinary partial-stroke eraser in the sticker's own geometry. */
-export function eraseStickerInk(item: Item, path: Point[], radius: number, mode:EraserMode="partial"): Item {
-  if(!item.stickerInk?.length)return item;
+export function eraseStickerInk(item: Item, path: Point[], radius: number, mode:EraserMode="partial",
+  sweep?:EraserSweepBounds): Item {
+  if(!item.stickerInk?.length||!path.length||radius<=0)return item;
+  // Include all ink beyond the paper, and the complete swept segment even
+  // if neither endpoint is on the card. The tiny extra margin covers the
+  // existing stroke conversion's hundredth-pixel coordinate rounding.
+  const extent=cachedStickerVisualBounds(item),box=sweep??eraserSweepBounds(path),pad=radius+.05;
+  if(extent.x>box.right+pad||extent.x+extent.width<box.left-pad||
+     extent.y>box.bottom+pad||extent.y+extent.height<box.top-pad)return item;
   const localPath=path.map(p=>stickerLocalPoint(item,p));
   const strokes=item.stickerInk.map(ink=>{
     const pixels=stickerInkPixels(item,ink);
