@@ -48,7 +48,7 @@ assert.match(down,/if\(eraserSession\.current\|\|pinchState\.current\|\|touchPoi
 assert.ok(down.includes('setSelected([])'));
 assert.match(app,/const erased=eraseInkAlongPath\(before,path,g\.weight\/2,\s*item=>canRemoveBoardItem\(item,authUser\.id,isStudent,isBoardOwner\),g\.mode\)/,
  "Touch eraser persists one gesture and allows erasing every participant's stroke");
-assert.match(app,/eraseStickerInk\(item,path,g\.weight\/2,g\.mode\)/,"Both eraser modes must also apply to attached sticker ink");
+assert.match(app,/eraseStickerInk\(item,path,g\.weight\/2,g\.mode,sweep\)/,"Both eraser modes must also apply to attached sticker ink using the same swept bounds");
 assert.ok(eraser.includes('item.kind!=="pen"&&item.kind!=="marker"'),
  "Brush must only erase ink strokes and marker strokes");
 assert.ok(interaction.includes('.board.board-tool-eraser [data-object] *'));
