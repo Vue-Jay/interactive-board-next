@@ -1117,6 +1117,30 @@ async def test_health_and_login_session_rotation(client):
     assert (await client.post("/api/v1/auth/logout", headers=newer)).status_code == 200
     assert (await client.get("/api/v1/auth/me", headers=newer)).status_code == 401
 
+def test_postgres_jsonb_read_does_not_decode_large_document(monkeypatch):
+    from datetime import datetime, timezone
+    import app as api
+    # Raw document text is always from the PostgreSQL JSONB column, not
+    # from a caller's HTTP body. Quotes, braces, Cyrillic and nested values
+    # must round-trip without interpreting any string as envelope syntax.
+    board_id=UUID("00000000-0000-4000-8000-000000000091")
+    document={"version":1,"title":"Класс","items":[{"id":"note","text":'"},"board":null,"x":"\\\\"'}],
+              "nested":{"points":[{"x":1.25,"y":-2.5}],"flag":True}}
+    row={"document":json.dumps(document,ensure_ascii=False),"version":10,
+         "updated_at":datetime(2026,12,5,tzinfo=timezone.utc),"updated_by":TEACHER}
+    with monkeypatch.context() as scoped:
+        def forbidden(*_args,**_kwargs):
+            raise AssertionError("Full JSONB snapshot was decoded on the API event loop")
+        scoped.setattr(api.json,"loads",forbidden)
+        response=api.document_view(row,board_id,{"ink_point_deltas":True,"board":{"id":str(board_id)}})
+    assert response.media_type=="application/json"
+    decoded=json.loads(response.body)
+    assert decoded=={"document":document,"board_id":str(board_id),"version":10,
+        "updated_at":row["updated_at"].isoformat(),"updated_by":str(TEACHER),
+        "ink_point_deltas":True,"board":{"id":str(board_id)}}
+    assert api.document_view({**row,"document":document},board_id)["document"]==document
+
+
 @pytest.mark.asyncio
 async def test_board_access_and_conflict_free_save(client):
     _, teacher = await sign_in(client, "teacher@example.test")
