@@ -16,6 +16,7 @@ import {BOARD_SELECTION_ARROW_PATH} from '/src/lektrusSelectionCursor.ts';
 import {TEACHER_COLOR,participantColors} from '/src/boardParticipantColors.ts';
 import ViewerInkLayer from '/src/ViewerInkLayer.tsx';
 import {inkRunBounds} from '/src/inkSpatialIndex.ts';
+import {allocateInkLayerBudgets,MAX_BOARD_INK_PIXELS} from '/src/inkCanvasBudget.ts';
 
 const store=createRemoteInkStore();
 const cursorStore=createRemoteCursorStore();
@@ -165,6 +166,31 @@ try{
   drawRaster([...anchors,added]);
   assert(rasterPixel(500,-450)[3]===0,'Erased rotated marker left stale pixels');
   assert(rasterPixel(480,-420)[3]===255,'Erasing rotated marker removed unrelated ink');
+  // Real Canvas allocation across multiple visible interleaved ink runs.
+  // Reduce the run count again to test cap changes without remounting run 0.
+  const multiView={x:0,y:0,zoom:1},multiViewport={width:1600,height:1000};
+  const multi=Array.from({length:8},(_,i)=>[{id:'budget-'+i,kind:'pen',text:'',
+    x:-320,y:-320,width:3000,height:2500,weight:8,color:'#222222',
+    points:[{x:0,y:0},{x:3000,y:2500}]}]);
+  const drawRuns=count=>{
+    const runs=multi.slice(0,count),bounds=runs.map(inkRunBounds);
+    const caps=allocateInkLayerBudgets(bounds,multiViewport,1,window.devicePixelRatio||1);
+    flushSync(()=>rasterRoot.render(React.createElement(React.Fragment,null,
+      runs.map((strokes,i)=>React.createElement(ViewerInkLayer,{key:'budget-'+i,
+        strokes,bounds:bounds[i],view:multiView,viewport:multiViewport,maxPixels:caps[i]})))));
+    const canvases=[...document.querySelectorAll('.viewer-ink-canvas')];
+    assert(canvases.length===count,'Missing visible raster runs');
+    const pixels=canvases.reduce((sum,canvas,i)=>{
+      assert(canvas.width>0&&canvas.height>0&&canvas.width*canvas.height<=caps[i],'Layer exceeds allocated cap');
+      return sum+canvas.width*canvas.height;
+    },0);
+    assert(pixels<=MAX_BOARD_INK_PIXELS,'Combined raster backing exceeds board quota');
+    return {canvases,pixels};
+  };
+  const crowded=drawRuns(8),single=drawRuns(1);
+  assert(crowded.canvases[0]===single.canvases[0],'Budget change remounted retained layer');
+  assert(single.pixels>crowded.canvases[1].width*crowded.canvases[1].height,'Single run restores normal resolution');
+  assert(crowded.canvases.slice(1).every(canvas=>canvas.width===0&&canvas.height===0),'Unmounted layers retain backing');
   rasterRoot.unmount();
   window.result={packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,rotatedRasterPixels:true,
     cursorPackets,cursorFramePublications:20,parentRendersDuringCursors:0};
