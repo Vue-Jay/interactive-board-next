@@ -14,6 +14,8 @@ import {fitLanguageFlashcardItem} from '/src/languageFlashcardSize.ts';
 import '/src/lektrusThemes.css';
 import {BOARD_SELECTION_ARROW_PATH} from '/src/lektrusSelectionCursor.ts';
 import {TEACHER_COLOR,participantColors} from '/src/boardParticipantColors.ts';
+import ViewerInkLayer from '/src/ViewerInkLayer.tsx';
+import {inkRunBounds} from '/src/inkSpatialIndex.ts';
 
 const store=createRemoteInkStore();
 const cursorStore=createRemoteCursorStore();
@@ -132,7 +134,39 @@ try{
   assert(cursors().length===1&&document.querySelector('#cursor-count').textContent==='1','Offline cursor not retired');
   cursorStore.reset();await nextFrame();assert(cursors().length===0,'Cursor remains after board reset');
   root.unmount();
-  window.result={packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,
+  // Exercise the actual permanent Canvas path, not only the old SVG preview.
+  // The visible viewport is hundreds of pixels above the saved horizontal
+  // rectangle; a 90-degree rotation is the only reason the ink is visible.
+  const rasterRoot=createRoot(document.getElementById('root'));
+  const anchor=(id,x,y)=>({id,kind:'pen',text:'',x,y,width:4,height:4,weight:2,color:'#222222',points:[{x:2,y:2}]});
+  const anchors=[anchor('first-anchor',350,-650),anchor('last-anchor',650,150)];
+  const rotated={id:'rotated-raster',kind:'marker',text:'',x:0,y:0,width:1000,height:10,
+    weight:10,color:'#0055aa',rotation:90,points:[{x:0,y:5},{x:1000,y:5}]};
+  const added={id:'new-raster',kind:'pen',text:'',x:470,y:-425,width:60,height:10,
+    weight:6,color:'#dd2233',points:[{x:0,y:5},{x:60,y:5}]};
+  const drawRaster=strokes=>flushSync(()=>rasterRoot.render(React.createElement(ViewerInkLayer,{
+    strokes,bounds:inkRunBounds(strokes),view:{x:-400,y:490,zoom:1},viewport:{width:200,height:200}
+  })));
+  const rasterPixel=(x,y)=>{
+    const canvas=document.querySelector('.viewer-ink-canvas');
+    assert(canvas&&canvas.width>0&&canvas.height>0,'Missing permanent ink canvas');
+    const left=parseFloat(canvas.style.left),top=parseFloat(canvas.style.top);
+    const px=Math.floor((x-left)*canvas.width/parseFloat(canvas.style.width));
+    const py=Math.floor((y-top)*canvas.height/parseFloat(canvas.style.height));
+    assert(px>=0&&px<canvas.width&&py>=0&&py<canvas.height,'Sample lies outside backing tile');
+    return [...canvas.getContext('2d').getImageData(px,py,1,1).data];
+  };
+  drawRaster([...anchors,rotated]);
+  const markerPixel=rasterPixel(500,-450);
+  assert(markerPixel[3]>=75&&markerPixel[3]<=90,'Rotated marker outside old AABB missing or opacity wrong: '+markerPixel);
+  drawRaster([...anchors,rotated,added]);
+  assert(JSON.stringify(rasterPixel(500,-450))===JSON.stringify(markerPixel),'Appending ink changed untouched marker pixels');
+  assert(rasterPixel(480,-420)[3]===255,'Appended durable stroke did not paint');
+  drawRaster([...anchors,added]);
+  assert(rasterPixel(500,-450)[3]===0,'Erased rotated marker left stale pixels');
+  assert(rasterPixel(480,-420)[3]===255,'Erasing rotated marker removed unrelated ink');
+  rasterRoot.unmount();
+  window.result={packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,rotatedRasterPixels:true,
     cursorPackets,cursorFramePublications:20,parentRendersDuringCursors:0};
 }catch(error){window.result={error:String(error.stack||error)}}
 </script></html>
