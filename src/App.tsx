@@ -533,7 +533,13 @@ export default function App() {
           // A legacy unscoped pending draft has no reliable owner identity:
           // keep it intact for recovery, never silently replay it as this user.
           if(scoped){
-            const server=parsed,serverFingerprint=documentFingerprint(server);
+            const server=parsed;
+            // Most openings have no pending edits. Do not walk every point
+            // twice to compare the same immutable document with itself.
+            const openingFingerprintCache=new WeakMap<object,string>();
+            let serverFingerprint:string|undefined;
+            const sameAsServer=(candidate:DocumentData)=>candidate===server||
+              documentFingerprint(candidate,openingFingerprintCache)===(serverFingerprint??=documentFingerprint(server,openingFingerprintCache));
             const savedRaw=localStorage.getItem(key);
             let pending:ReturnType<typeof readBoardDraft>=null;
             let preserveLocalDraft=false;
@@ -541,7 +547,7 @@ export default function App() {
               // Never overwrite a damaged local draft if archiving it fails.
               preserveLocalDraft=savedRaw!==null&&!tryWriteBoardCache(key+".recovery-backup",savedRaw);
             }
-            if(pending&&documentFingerprint(pending.document)!==serverFingerprint){
+            if(pending&&!sameAsServer(pending.document)){
               if(board.role!=="viewer"&&pending.base&&pending.version!==null&&pending.version<=remote.version){
                 parsed=mergeBoardDocumentEdits(pending.base,pending.document,server);
                 if(!mayEditMetadata){
@@ -561,10 +567,13 @@ export default function App() {
                 preserveLocalDraft=!tryWriteBoardCache(key+".recovery-backup",savedRaw!);
               }
             }
-            const dirty=documentFingerprint(parsed)!==serverFingerprint;
-            // Open from the validated in-memory document even when quota is exhausted.
-            const localCacheFailed=preserveLocalDraft||!tryWriteBoardCache(key,
-              dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed));
+            const dirty=!sameAsServer(parsed);
+            // Preserve a protected draft, and avoid a synchronous storage
+            // write when the exact working copy is already on disk.
+            const serialized=preserveLocalDraft?null:
+              dirty?serializeBoardDraft(parsed,server,remote.version):JSON.stringify(parsed);
+            const localCacheFailed=preserveLocalDraft||
+              (serialized!==null&&serialized!==savedRaw&&!tryWriteBoardCache(key,serialized));
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
               startedAt,documentReadyAt:performance.now(),localCacheFailed,preserveLocalDraft};
           }else{
