@@ -202,3 +202,58 @@ for(const [field,oldValue,newValue] of [
  assert.deepEqual(sync.mergeDetachedBoardItem(base,edit,undefined,true,[field]),edit,field+" explicit creation");
  assert.equal(sync.mergeDetachedBoardItem(base,edit,{...peer,locked:true},false,[field]),null,field+" respects peer lock");
 }
+
+ // A 4551-object board matching the production journal. Raw version patches
+ // keep untouched remote item identities, but local/remote snapshots may
+ // have distinct object identities. Count actual full item serializations.
+let encodedItems=0;
+const dense=Array.from({length:4551},(_,i)=>({...item("dense-"+i,i,0,"pen"),
+ points:Array.from({length:24},(_,j)=>({x:j,y:j+i})),
+ toJSON(){encodedItems++;const {toJSON,...value}=this;return value;}}));
+const remoteDense=dense.map(value=>({...value}));
+const cache=new WeakMap();
+const firstProjection=sync.prepareCommittedBoardProjection(100,dense,remoteDense,cache);
+assert.equal(encodedItems,9102,"First exact comparison must examine both item bodies");
+const heldDense=[...dense,item("local-extra",3,4,"pen")];
+for(let step=0;step<40;step++){
+ const peer=item("peer-"+step,50,50,"pen");
+ const projected=sync.prepareCommittedBoardProjection(101+step,dense,[...remoteDense,peer],cache);
+ const displayed=sync.projectCommittedBoardItems(projected,heldDense);
+ assert.equal(displayed.length,4553);
+ assert.equal(displayed[0],dense[0]);
+ assert.equal(displayed[4551],peer);
+ assert.equal(displayed[4552],heldDense[4551]);
+}
+assert.equal(encodedItems,9102,"Repeated committed revisions must not serialize unchanged dense ink again");
+const changedDense=[...remoteDense];
+changedDense[25]={...changedDense[25],x:777};
+const changedProjection=sync.prepareCommittedBoardProjection(150,dense,changedDense,cache);
+assert.equal(sync.projectCommittedBoardItems(changedProjection,heldDense)[25].x,777);
+assert.equal(firstProjection.remote[25],dense[25],"Projection snapshots stay immutable");
+ // Check the optimized common-layer-order scan against the previous order
+ // algorithm, with deterministic independent removals, additions and reorders.
+function oldLayerOrder(base,local,remote){
+ const oldIds=new Set(base.map(item=>item.id)),localIds=new Set(local.map(item=>item.id)),peerIds=new Set(remote.map(item=>item.id));
+ const result=[...remote.filter(item=>!oldIds.has(item.id)||localIds.has(item.id)),
+  ...local.filter(item=>!oldIds.has(item.id)&&!peerIds.has(item.id))];
+ const surviving=new Set(result.map(item=>item.id));
+ const shared=new Set(base.filter(item=>surviving.has(item.id)&&localIds.has(item.id)&&peerIds.has(item.id)).map(item=>item.id));
+ const originalOrder=base.filter(item=>shared.has(item.id)).map(item=>item.id);
+ const localOrder=local.filter(item=>shared.has(item.id)).map(item=>item.id);
+ if(JSON.stringify(originalOrder)===JSON.stringify(localOrder))return result.map(item=>item.id);
+ let cursor=0;return result.map(item=>shared.has(item.id)?localOrder[cursor++]:item.id);
+}
+let rng=0x5eed;
+const rand=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/2**32;};
+for(let round=0;round<300;round++){
+ const baseline=Array.from({length:30},(_,i)=>item("baseline-"+i));
+ const local=baseline.filter(()=>rand()>.2),remote=baseline.filter(()=>rand()>.2);
+ for(let i=local.length-1;i>0;i--)if(rand()<.4){const j=Math.floor(rand()*(i+1));[local[i],local[j]]=[local[j],local[i]];}
+ for(let i=remote.length-1;i>0;i--)if(rand()<.4){const j=Math.floor(rand()*(i+1));[remote[i],remote[j]]=[remote[j],remote[i]];}
+ local.splice(Math.floor(rand()*(local.length+1)),0,item("local-new"));
+ remote.splice(Math.floor(rand()*(remote.length+1)),0,item("peer-new"));
+ const expected=oldLayerOrder(baseline,local,remote);
+ assert.deepEqual(sync.mergeBoardItems(baseline,local,remote).map(item=>item.id),expected);
+ assert.deepEqual(sync.projectCommittedBoardItems(sync.prepareCommittedBoardProjection(round,baseline,remote),local).map(item=>item.id),expected);
+}
+console.log("Dense committed projection: 4551 objects, 40 revisions, no repeated full item encoding; 300 order/delete/add cases: OK");
