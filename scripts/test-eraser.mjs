@@ -215,3 +215,36 @@ assert.equal(JSON.stringify(nextParsed),JSON.stringify(modelExports.parseDocumen
 assert.throws(()=>modelExports.parseRealtimeDocument({...wire,items:[card,card]},parsedCache));
 assert.throws(()=>modelExports.parseRealtimeDocument({...wire,items:[{...wire.items[1],points:[]}]},parsedCache));
 console.log("Incremental permanent ink, single-pass swept eraser and cached remote validation verified.");
+
+
+// A dense annotated board must not convert every sticker's points on
+// every eraser frame when the actual swept capsule is far away.
+{
+ const {cachedStickerVisualBounds,eraserSweepBounds}=stickerExports;
+ let reads=0;
+ const marks=Array.from({length:200},(_,i)=>({id:"mark-"+i,kind:"pen",color:"#123456",weight:.02,
+   points:new Proxy(Array.from({length:120},(_,j)=>({x:j/120,y:i/200})),{
+    get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}
+   })}));
+ const annotated={...card,stickerInk:marks};
+ const first=cachedStickerVisualBounds(annotated);
+ assert.equal(first,cachedStickerVisualBounds(annotated));
+ reads=0;
+ for(let frame=0;frame<60;frame++){
+  const path=[{x:1000+frame,y:2000},{x:1200+frame,y:2000}];
+  const sweep=eraserSweepBounds(path);
+  assert.equal(eraseStickerInk(annotated,path,7,"partial",sweep),annotated);
+  assert.equal(eraseStickerInk(annotated,path,7,"stroke",sweep),annotated);
+ }
+ assert.equal(reads,0,"Unchanged annotated card on the far side of the board must not traverse its points");
+ const moved={...annotated,x:900,y:1950};
+ assert.notEqual(cachedStickerVisualBounds(moved),first);
+ assert.ok(cachedStickerVisualBounds(moved).x>first.x);
+ const crossing=[{x:50,y:150},{x:450,y:150}];
+ assert.equal(eraseStickerInk(overhanging,crossing,5,"stroke",eraserSweepBounds(crossing)).stickerInk.length,0);
+ const rotatedCard={...overhanging,rotation:90};
+ const rotatedOutside=[{x:200,y:315}];
+ assert.equal(eraseStickerInk(rotatedCard,rotatedOutside,5,"stroke").stickerInk.length,0,
+  "Ink outside rotated paper must remain erasable");
+ console.log("Sticker eraser: 24000 unchanged points, 120 far sweeps, zero repeated reads; overhang, rotation and crossing preserved");
+}
