@@ -8929,16 +8929,19 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // Reuse canonicalized immutable items across quiet checkpoints. Never
   // canonicalize inside a pointer frame or change the write/merge baseline.
   const journalCanonicalItems=useRef<RealtimeItemCache>(new WeakMap());
+  // Do not add a cold canonicalization pass to the startup/first-paint budget.
+  const journalCanonicalEligibleAt=useRef(performance.now()+30_000);
   const journalCanonicalLast=useRef<{ack:string;local:string;fields:ReturnType<typeof canonicalCheckpointFingerprints>}|null>(null);
   journalSnapshot.current=()=>{
     const version=remoteVersion.current;
     if(!snapshot.current||version===null||gesture.current||eraserSession.current||labSimulationOnly.current)return;
     const data=currentDocument();
     const local=documentFingerprint(data),ack=acknowledgedSharedContent.current;
-    const pending=remoteSaveInFlight.current||!!queuedRemoteSnapshot.current||!!saveTimer.current||!!pendingRemote.current||!!deferredRemote.current;
+    const pending=remoteSaveInFlight.current||!!queuedRemoteSnapshot.current||!!saveTimer.current||!!pendingRemote.current||!!deferredRemote.current||
+      remoteRetryTimer.current!==null||boardResumePendingRef.current||boardIdleSleeping.current;
     let canonical:Partial<ReturnType<typeof canonicalCheckpointFingerprints>>&{canonical_failed?:boolean;canonical_ms?:number}={};
     const baseline=acknowledgedBoardData.current;
-    if(!pending&&!document.hidden&&baseline&&ack){
+    if(!pending&&!document.hidden&&performance.now()>=journalCanonicalEligibleAt.current&&baseline&&ack){
       const previous=journalCanonicalLast.current;
       if(previous?.ack===ack&&previous.local===local)canonical=previous.fields;
       else{
