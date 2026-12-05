@@ -327,3 +327,68 @@ assert.match(board,/\(isStudent&&!isBoardOwner&&blockedStudentObjectEdits\(items
  const erased={...after,contourMarks:[]};
  assert.deepEqual(undo(after,before,erased),erased,"Undo must not resurrect a deleted mark");
 }
+
+
+// A dense shared lesson must not retain an unused full snapshot for every
+// local stroke. Personal Undo keeps the same 80 action budget; offline
+// snapshot Undo and redo truncation keep their existing behavior.
+{
+ const {appendBoardSnapshotHistory}=exports;
+ const dense=Array.from({length:4551},(_,i)=>object("dense-"+i));
+ let entries=[dense],cursor=0,current=dense;
+ const actions=[];
+ for(let i=0;i<80;i++){
+  const next=[...current,object("new-"+i,"pupil")];
+  const op=personalBoardEdit(current,next);
+  assert.equal(op.before.length,0);
+  assert.deepEqual(op.after,[next.at(-1)]);
+  assert.ok(!op.beforeOrder&&!op.afterOrder);
+  actions.push(op);
+  ({entries,cursor}=appendBoardSnapshotHistory(entries,cursor,next,true,false));
+  assert.equal(entries.length,1);
+  assert.equal(entries[0],next);
+  assert.equal(cursor,0);
+  current=next;
+ }
+ const unrelated=object("peer-after-history","another");
+ let live=[...current,unrelated];
+ for(let i=actions.length-1;i>=0;i--)live=applyPersonalBoardEdit(live,actions[i],"undo").items;
+ assert.deepEqual(live,[...dense,unrelated]);
+ for(const op of actions)live=applyPersonalBoardEdit(live,op,"redo").items;
+ assert.equal(live.length,current.length+1);
+ assert.ok(live.includes(unrelated));
+ let offline={entries:[dense],cursor:0};
+ for(let i=0;i<35;i++)offline=appendBoardSnapshotHistory(offline.entries,offline.cursor,[...dense,object("offline-"+i)],false,false);
+ assert.equal(offline.entries.length,30);
+ const at=offline.entries[10],newState=[...at,object("branch")];
+ const branch=appendBoardSnapshotHistory(offline.entries,10,newState,false,false);
+ assert.equal(branch.entries.length,12);
+ assert.equal(branch.entries[11],newState);
+ const tick=appendBoardSnapshotHistory(branch.entries,branch.cursor,newState,false,true);
+ assert.equal(tick.entries.length,12);
+ assert.equal(tick.cursor,11);
+ assert.match(board,/appendBoardSnapshotHistory\(history\.current,index\.current,normalized,usePersonalUndo,isLabSimulation\)/);
+ console.log("Dense shared lesson: 80 reversible personal operations, one compatibility snapshot, offline history preserved");
+}
+// Reference comparison with the old algorithm across deterministic mixtures
+// of addition, erasure, editing and layer reorder.
+{
+ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const reference=(before,after)=>{
+  const a=new Map(before.map(x=>[x.id,x])),b=new Map(after.map(x=>[x.id,x]));
+  const touched=new Set([...a.keys(),...b.keys()].filter(id=>!equal(a.get(id),b.get(id))));
+  const beforeOrder=before.filter(x=>b.has(x.id)).map(x=>x.id);
+  const afterOrder=after.filter(x=>a.has(x.id)).map(x=>x.id);
+  const reordered=!equal(beforeOrder,afterOrder);
+  return !touched.size&&!reordered?null:{before:before.filter(x=>touched.has(x.id)),after:after.filter(x=>touched.has(x.id)),...(reordered?{beforeOrder,afterOrder}:{})};
+ };
+ let rng=129;
+ const rand=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/2**32;};
+ for(let i=0;i<300;i++){
+  const before=Array.from({length:20},(_,j)=>object("id-"+j));
+  const after=before.filter(()=>rand()>.2).map(x=>rand()<.25?{...x,x:42}:x);
+  for(let j=after.length-1;j>0;j--)if(rand()<.3){const k=Math.floor(rand()*(j+1));[after[k],after[j]]=[after[j],after[k]];}
+  after.splice(Math.floor(rand()*(after.length+1)),0,object("new"));
+  assert.deepEqual(personalBoardEdit(before,after),reference(before,after));
+ }
+}
