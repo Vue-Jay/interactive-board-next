@@ -19,13 +19,13 @@ type RasterCache = {
  * No board data or ink geometry is changed.
  */
 const ViewerInkLayer = memo(function ViewerInkLayer({
-  strokes, bounds, view, viewport,maxPixels=MAX_INK_CANVAS_PIXELS,
+  strokes, bounds, view, viewport,maxPixels=MAX_INK_CANVAS_PIXELS,pixelRatio=window.devicePixelRatio||1,
 }: {
-  strokes: Item[]; bounds: InkBounds; view: View; viewport: ViewportSize;maxPixels?:number;
+  strokes: Item[]; bounds: InkBounds; view: View; viewport: ViewportSize;maxPixels?:number;pixelRatio?:number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cacheRef = useRef<RasterCache | null>(null);
-  const dpr=window.devicePixelRatio||1;
+  const dpr=pixelRatio;
   useLayoutEffect(()=>{
     const canvas=canvasRef.current;
     return ()=>{
@@ -149,7 +149,7 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
   return <canvas ref={canvasRef} width={0} height={0} className="viewer-ink-canvas" aria-hidden="true"
     style={{ position: "absolute", pointerEvents: "none", maxWidth: "none", maxHeight: "none" }} />;
 },(a,b)=>a.view.x===b.view.x&&a.view.y===b.view.y&&a.view.zoom===b.view.zoom&&
- a.viewport.width===b.viewport.width&&a.viewport.height===b.viewport.height&&a.maxPixels===b.maxPixels&&
+ a.viewport.width===b.viewport.width&&a.viewport.height===b.viewport.height&&a.maxPixels===b.maxPixels&&a.pixelRatio===b.pixelRatio&&
  a.bounds.x===b.bounds.x&&a.bounds.y===b.bounds.y&&a.bounds.width===b.bounds.width&&a.bounds.height===b.bounds.height&&
  a.strokes.length===b.strokes.length&&a.strokes.every((item,i)=>item===b.strokes[i]));
 export default ViewerInkLayer;
