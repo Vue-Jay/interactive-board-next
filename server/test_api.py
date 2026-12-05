@@ -802,16 +802,24 @@ async def test_partial_journal_batch_preserves_pupil_rows(client):
         {"event":"board_startup_performance","count":120,"slow_frames":0,"max_ms":16,"window_ms":30000},
         {"event":"state_checkpoint","version":5,"fingerprint":"1111111111111111",
          "local_fingerprint":"2222222222222222","ack_canonical_fingerprint":"3333333333333333",
-         "local_canonical_fingerprint":"3333333333333333","canonical_ms":4,"pending":False}]})
+         "local_canonical_fingerprint":"3333333333333333","canonical_ms":4,"pending":False,
+         "raster_pixels":16770000,"raster_layers":12,"local_backup_valid":False,
+         "local_backup_chars":6000000,"local_backup_write_ms":12,"local_backup_failed":True},
+        {"event":"board_active_performance","version":5,"count":210,"slow_frames":3,"max_ms":81,"window_ms":4000}]})
     assert result.status_code==200,result.text
     assert result.json()=={"ok":True,"rejected":1}
     async with app.state.pool.acquire() as conn:
         rows=await conn.fetch("SELECT event FROM board_sync_journal WHERE board_id=$1 AND source='client'",UUID(root.rsplit("/",1)[1]))
     events=[json.loads(row["event"]) for row in rows]
-    assert {event["event"] for event in events}=={"session_start","board_startup_performance","state_checkpoint"}
+    assert {event["event"] for event in events}=={"session_start","board_startup_performance","state_checkpoint","board_active_performance"}
     checkpoint=next(event for event in events if event["event"]=="state_checkpoint")
     assert checkpoint["ack_canonical_fingerprint"]==checkpoint["local_canonical_fingerprint"]=="3333333333333333"
     assert checkpoint["canonical_ms"]==4
+    assert checkpoint["raster_pixels"]==16770000 and checkpoint["raster_layers"]==12
+    assert checkpoint["local_backup_chars"]==6000000 and checkpoint["local_backup_failed"] is True
+    assert checkpoint["local_backup_valid"] is False
+    active=next(event for event in events if event["event"]=="board_active_performance")
+    assert active["window_ms"]==4000 and active["count"]==210 and active["slow_frames"]==3
     assert all("DO NOT STORE" not in row["event"] for row in rows)
 
 
