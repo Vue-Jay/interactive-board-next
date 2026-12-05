@@ -1443,7 +1443,7 @@ async def test_profile_avatar_is_account_scoped_and_survives_settings(client):
     _, student = await sign_in(client, "student@example.test")
     path = "/api/v1/account/profile/avatar"
     assert (await client.get(path)).status_code == 401
-    assert (await client.get(path, headers=teacher)).json() == {"avatar": None}
+    assert (await client.get(path, headers=teacher)).json()["avatar"] is None
     # Small JPEG segment fixture exercises the bounded header validation.
     def jpeg(width=256, height=256, tail=b"\x00"):
         sof = b"\xff\xc0\x00\x0b\x08" + height.to_bytes(2, "big") + width.to_bytes(2, "big") + b"\x01\x01\x11\x00"
@@ -1451,17 +1451,19 @@ async def test_profile_avatar_is_account_scoped_and_survives_settings(client):
         return "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8" + sof + scan + tail + b"\xff\xd9").decode("ascii")
     first = jpeg()
     second = jpeg(tail=b"\x01")
-    assert (await client.put(path, headers=teacher, json={"avatar": first})).status_code == 204
-    assert (await client.get(path, headers=teacher)).json() == {"avatar": first}
-    assert (await client.get(path, headers=student)).json() == {"avatar": None}
-    assert (await client.put(path, headers=student, json={"avatar": second, "user_id": str(TEACHER)})).status_code == 422
+    assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": first})).status_code == 204
+    assert (await client.get(path, headers=teacher)).json()["avatar"] == first
+    assert (await client.get(path, headers=student)).json()["avatar"] is None
+    assert (await client.get(path, headers=teacher)).json()["account_id"] == str(TEACHER)
+    assert (await client.put(path, headers=student, json={"account_id": str(TEACHER), "avatar": second})).status_code == 409
+    assert (await client.put(path, headers=student, json={"account_id": str(STUDENT), "avatar": second, "user_id": str(TEACHER)})).status_code == 422
     for invalid in ("https://example.test/avatar.jpg", "data:image/svg+xml;base64,PHN2Zz4=", "data:image/jpeg;base64,!!!!", jpeg(width=257)):
-        assert (await client.put(path, headers=teacher, json={"avatar": invalid})).status_code == 422
-    assert (await client.get(path, headers=teacher)).json() == {"avatar": first}
-    assert (await client.put(path, headers=teacher, json={"avatar": second})).status_code == 204
+        assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": invalid})).status_code == 422
+    assert (await client.get(path, headers=teacher)).json()["avatar"] == first
+    assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": second})).status_code == 204
     settings = {"display_name":"Avatar owner","theme":"light","compact_ui":False,"default_board_zoom":100}
     assert (await client.put("/api/v1/account/profile/settings", headers=teacher, json=settings)).status_code == 204
-    assert (await client.get(path, headers=teacher)).json() == {"avatar": second}
+    assert (await client.get(path, headers=teacher)).json()["avatar"] == second
     assert "avatar_jpeg" not in (await client.get("/api/v1/account/profile", headers=teacher)).json()
-    assert (await client.put(path, headers=teacher, json={"avatar": None})).status_code == 204
-    assert (await client.get(path, headers=teacher)).json() == {"avatar": None}
+    assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": None})).status_code == 204
+    assert (await client.get(path, headers=teacher)).json()["avatar"] is None
