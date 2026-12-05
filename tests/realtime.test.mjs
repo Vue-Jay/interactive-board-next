@@ -424,8 +424,8 @@ test('active frame sampler excludes idle and hidden gaps across drained journal 
  sampler.sample(30000,false);sampler.sample(30016,false);
  sampler.sample(30020,true);sampler.reset();
  sampler.sample(60000,false);sampler.sample(60017,false);
- assert.deepEqual(sampler.drain(),{max_ms:80,count:4,slow_frames:1,window_ms:129});
- assert.deepEqual(sampler.drain(),{max_ms:0,count:0,slow_frames:0,window_ms:0});
+ assert.deepEqual({...sampler.drain()},{max_ms:80,count:4,slow_frames:1,window_ms:129});
+ assert.deepEqual({...sampler.drain()},{max_ms:0,count:0,slow_frames:0,window_ms:0});
  sampler.sample(80000,false);sampler.sample(80016,false);
- assert.deepEqual(sampler.drain(),{max_ms:16,count:1,slow_frames:0,window_ms:16});
+ assert.deepEqual({...sampler.drain()},{max_ms:16,count:1,slow_frames:0,window_ms:16});
 });

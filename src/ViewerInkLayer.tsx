@@ -47,7 +47,12 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
   // An abandoned React render must not advance the spatial cache.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || viewport.width <= 0 || viewport.height <= 0 || view.zoom <= 0) return;
+    if (!canvas) return;
+    if (viewport.width <= 0 || viewport.height <= 0 || view.zoom <= 0) {
+      if (canvas.width || canvas.height) { canvas.width = 0; canvas.height = 0; }
+      cacheRef.current = null;
+      return;
+    }
     const zoom = view.zoom;
     const worldLeft = -view.x / zoom, worldTop = -view.y / zoom;
     const worldRight = worldLeft + viewport.width / zoom;
@@ -62,6 +67,17 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
     const boundBottom = bounds.y + bounds.height + padding;
     // A cached tile can be reused if it contains the visible portion of
     // this batch, even when the viewport itself extends beyond its bounds.
+    // Test the actual buffered intersection before the cache-containment
+    // shortcut: an inverted (empty) required rectangle otherwise appears
+    // to be contained by every old tile, keeping offscreen backing alive.
+    if (Math.min(worldRight + tileBuffer, boundRight + 64 / zoom) <=
+        Math.max(worldLeft - tileBuffer, boundLeft - 64 / zoom) ||
+        Math.min(worldBottom + tileBuffer, boundBottom + 64 / zoom) <=
+        Math.max(worldTop - tileBuffer, boundTop - 64 / zoom)) {
+      if (canvas.width || canvas.height) { canvas.width = 0; canvas.height = 0; }
+      cacheRef.current = null;
+      return;
+    }
     const requiredLeft = Math.max(worldLeft - minBuffer, boundLeft);
     const requiredTop = Math.max(worldTop - minBuffer, boundTop);
     const requiredRight = Math.min(worldRight + minBuffer, boundRight);

@@ -145,8 +145,8 @@ try{
     weight:10,color:'#0055aa',rotation:90,points:[{x:0,y:5},{x:1000,y:5}]};
   const added={id:'new-raster',kind:'pen',text:'',x:470,y:-425,width:60,height:10,
     weight:6,color:'#dd2233',points:[{x:0,y:5},{x:60,y:5}]};
-  const drawRaster=strokes=>flushSync(()=>rasterRoot.render(React.createElement(ViewerInkLayer,{
-    strokes,bounds:inkRunBounds(strokes),view:{x:-400,y:490,zoom:1},viewport:{width:200,height:200}
+  const drawRaster=(strokes,view={x:-400,y:490,zoom:1},viewport={width:200,height:200})=>flushSync(()=>rasterRoot.render(React.createElement(ViewerInkLayer,{
+    strokes,bounds:inkRunBounds(strokes),view,viewport
   })));
   const rasterPixel=(x,y)=>{
     const canvas=document.querySelector('.viewer-ink-canvas');
@@ -175,7 +175,22 @@ try{
   drawRaster([...anchors,added]);
   assert(rasterPixel(500,-450)[3]===0,'Erased rotated marker left stale pixels');
   assert(rasterPixel(480,-420)[3]===255,'Erasing rotated marker removed unrelated ink');
-  // Real Canvas allocation across multiple visible interleaved ink runs.
+  // Keep the exact same stroke references while panning out of range.
+   // An empty required rectangle must not satisfy the cached-tile shortcut.
+   const retainedStrokes=[...anchors,added];
+   drawRaster(retainedStrokes);
+   const retainedCanvas=document.querySelector('.viewer-ink-canvas');
+   for(const farView of [{x:10000,y:490,zoom:1},{x:-10000,y:490,zoom:1},{x:-400,y:10000,zoom:1},{x:-400,y:-10000,zoom:1}]){
+     drawRaster(retainedStrokes,farView);
+     assert(retainedCanvas.width===0&&retainedCanvas.height===0,'Offscreen tile retained backing after pan');
+     drawRaster(retainedStrokes);
+     assert(rasterPixel(480,-420)[3]===255,'Returning to tile did not restore permanent ink');
+   }
+   drawRaster(retainedStrokes,{x:-400,y:490,zoom:1},{width:0,height:200});
+   assert(retainedCanvas.width===0&&retainedCanvas.height===0,'Collapsed viewport retained backing');
+   drawRaster(retainedStrokes);
+   assert(rasterPixel(480,-420)[3]===255,'Expanded viewport did not restore ink');
+   // Real Canvas allocation across multiple visible interleaved ink runs.
   // Reduce the run count again to test cap changes without remounting run 0.
   const multiView={x:0,y:0,zoom:1},multiViewport={width:1600,height:1000};
   const multi=Array.from({length:8},(_,i)=>[{id:'budget-'+i,kind:'pen',text:'',
