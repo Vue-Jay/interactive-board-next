@@ -126,3 +126,16 @@ export function createVisibleFrameSampler(){
     summary(){return {max_ms:Math.round(maxGap),count:Math.min(frames,10000),slow_frames:Math.min(slowFrames,10000)};}
   };
 }
+
+
+/** Compare the editor's ACK and visible model through the same parser.
+ * This is diagnostic only: a raw equality shortcut here must never become
+ * a reason to ignore a real revision or to bypass validation of a write.
+ * Independent caches and the raw hashes remain available for investigation. */
+export function canonicalCheckpointFingerprints(local:DocumentData,ack:DocumentData,
+ normalize:(doc:DocumentData)=>DocumentData,hash:(doc:DocumentData)=>string){
+ const canonicalAck=normalize(ack);
+ const ackHash=hash(canonicalAck);
+ const localHash=local===ack?ackHash:hash(normalize(local));
+ return {ack_canonical_fingerprint:ackHash,local_canonical_fingerprint:localHash};
+}
