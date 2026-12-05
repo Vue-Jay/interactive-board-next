@@ -1,5 +1,7 @@
-"""Durable revision history: full checkpoints every ten revisions, deltas between."""
+"""Durable deltas with periodic checkpoints; large checkpoint assembly is off the save path."""
+import asyncio
 import json
+import logging
 import time
 from uuid import UUID
 
@@ -10,6 +12,13 @@ from document_delta import apply_delta, encode, item_map
 HISTORY_LIMIT = 100
 FREE_HISTORY_LIMIT = 25
 CHECKPOINT_INTERVAL = 10
+# Bound restore work even if the compactor is down. Small boards keep the
+# existing synchronous checkpoints; large normalized boards normally need
+# only their validated delta in the save transaction.
+MAX_HISTORY_REPLAY = 80
+DEFER_CHECKPOINT_ITEMS = 1000
+DEFER_CHECKPOINT_BYTES = 512 * 1024
+DEFER_CHECKPOINT_INTERVAL = 30
 
 
 def decode(value):
@@ -173,7 +182,7 @@ async def retained_history_versions(conn,board_id,limit):
     ) recent""",board_id,limit)
 
 
-async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False, wire_delta=None, timings=None):
+async def record_revision(conn, board_id, revision, user, base, document, delta, ink_gesture=None, *, complete_document=False, wire_delta=None, timings=None, item_bytes=0):
     phase_started = time.monotonic()
     def mark(phase):
         nonlocal phase_started
@@ -185,6 +194,18 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
     added, changed, removed = counts(base, document, delta)
     mark("history_counts_ms")
     checkpoint = delta is None or version % CHECKPOINT_INTERVAL == 0
+    pending = False
+    if checkpoint and delta is not None and not complete_document and (
+            len(document["items"]) >= DEFER_CHECKPOINT_ITEMS or (item_bytes or 0) >= DEFER_CHECKPOINT_BYTES):
+        last = await conn.fetchval(
+            "SELECT max(version) FROM board_history WHERE board_id=$1 AND checkpoint IS NOT NULL", board_id)
+        # A durable backlog survives restart. In the exceptional case where
+        # the worker cannot keep up, synchronously checkpoint before the
+        # replay chain becomes unbounded. Never sacrifice restorable history.
+        if last is not None and version - last < MAX_HISTORY_REPLAY - CHECKPOINT_INTERVAL:
+            checkpoint = False
+            pending = version % DEFER_CHECKPOINT_INTERVAL == 0
+    mark("history_checkpoint_plan_ms")
     # The full path already has a validated complete candidate. The normalized
     # path has placeholders, but persistence has just written the authoritative
     # revision under the same board lock and in this transaction. Materialize
@@ -195,18 +216,18 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
     read_current = checkpoint and delta is not None and not complete_document
     value = document if checkpoint and not read_current else None
     await conn.execute("""INSERT INTO board_history(board_id,version,checkpoint,delta,saved_at,saved_by,
-        saved_by_name,title,item_count,ink_count,added_count,changed_count,removed_count,ink_gesture)
+        saved_by_name,title,item_count,ink_count,added_count,changed_count,removed_count,ink_gesture,checkpoint_pending)
         VALUES($1,$2,CASE WHEN $15::boolean THEN (
             SELECT lektrus_board_document(d) FROM board_documents d
             WHERE d.board_id=$1 AND d.version=$2
-        ) ELSE $3::jsonb END,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)""",
+        ) ELSE $3::jsonb END,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$16)""",
         board_id, version, encode(value) if value is not None else None,
         # Validated compact suffixes replay losslessly with apply_delta;
         # store them between checkpoints rather than rewriting the entire
         # growing stroke for every sample.
         None if checkpoint else encode(wire_delta if wire_delta is not None else delta), revision["updated_at"], user["id"], user["display_name"],
         str(document.get("title") or "Доска")[:160], len(document["items"]), len(document.get("ink", [])),
-        added, changed, removed, ink_gesture, read_current)
+        added, changed, removed, ink_gesture, read_current, pending)
     mark("history_insert_ms")
     # Keep the restore chain for each displayed version; intermediate ink
     # checkpoints are not independent user actions and must not consume quota.
@@ -228,17 +249,26 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
             SELECT COALESCE(range_agg(int8range(start,target,'[]')) FILTER (WHERE start IS NOT NULL),'{}'::int8multirange) AS versions
             FROM spans
         )
-        DELETE FROM board_history h USING coverage c WHERE h.board_id=$1
-          AND NOT (c.versions @> h.version)
+        , victims AS (
+            SELECT h.board_id,h.version FROM board_history h CROSS JOIN coverage c
+            WHERE h.board_id=$1 AND NOT (c.versions @> h.version)
+            FOR UPDATE OF h SKIP LOCKED
+        )
+        DELETE FROM board_history h USING victims v
+        WHERE h.board_id=v.board_id AND h.version=v.version
         """,board_id,limit)
     mark("history_prune_ms")
 
 
-async def load_history_document(conn, board_id, version):
-    rows = await conn.fetch("""SELECT version,checkpoint,delta FROM board_history
+async def read_history_chain(conn, board_id, version):
+    # One statement sees an atomic chain even while a worker compacts it.
+    return await conn.fetch("""SELECT version,checkpoint,delta FROM board_history
         WHERE board_id=$1 AND version BETWEEN (SELECT max(version) FROM board_history
              WHERE board_id=$1 AND version<=$2 AND checkpoint IS NOT NULL) AND $2 ORDER BY version""", board_id, version)
-    if not rows or rows[-1]["version"] != version or rows[0]["checkpoint"] is None or len(rows)>CHECKPOINT_INTERVAL:
+
+
+def replay_history_chain(rows, version):
+    if not rows or rows[-1]["version"] != version or rows[0]["checkpoint"] is None or len(rows)>MAX_HISTORY_REPLAY:
         raise HTTPException(404, "Версия не найдена.")
     document = decode(rows[0]["checkpoint"])
     for index, row in enumerate(rows[1:],1):
@@ -246,6 +276,65 @@ async def load_history_document(conn, board_id, version):
             raise HTTPException(404, "Версия не найдена.")
         document = apply_delta(document, decode(row["delta"]))
     return document
+
+
+async def load_history_document(conn, board_id, version):
+    rows = await read_history_chain(conn, board_id, version)
+    return await asyncio.to_thread(replay_history_chain, rows, version)
+
+
+def encode_history_checkpoint(rows, version):
+    return encode(replay_history_chain(rows, version))
+
+
+async def compact_history_checkpoint(pool, board_id, version):
+    # Reconstruct only from already committed history, never from a newer
+    # live board. Do not retain a pool connection during CPU work, acquire
+    # the board writer lock, or change the current document/version.
+    async with pool.acquire(timeout=1) as conn:
+        rows = await read_history_chain(conn, board_id, version)
+    if not rows or rows[-1]["version"] != version or rows[-1]["checkpoint"] is not None:
+        return False
+    try:
+        checkpoint = await asyncio.to_thread(encode_history_checkpoint, rows, version)
+    except HTTPException as exc:
+        # A pruning transaction can remove a now-unneeded target between
+        # selection and reading. Never invent a missing checkpoint.
+        if exc.status_code == 404:
+            return False
+        raise
+    async with pool.acquire(timeout=1) as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '250ms'")
+        result = await conn.execute("""UPDATE board_history
+            SET checkpoint=$3::jsonb,delta=NULL,checkpoint_pending=FALSE
+            WHERE board_id=$1 AND version=$2 AND checkpoint_pending AND checkpoint IS NULL""",
+            board_id,version,checkpoint)
+    return result == "UPDATE 1"
+
+
+async def run_history_compactor(pool):
+    # One low-concurrency worker per API instance. Selection is durable;
+    # after a restart the same pending rows are visible. Conditional UPDATE
+    # makes overlapping workers harmless, and pruning skips locked victims.
+    while True:
+        try:
+            async with pool.acquire(timeout=1) as conn:
+                pending = await conn.fetch("""SELECT board_id,version FROM board_history
+                    WHERE checkpoint_pending ORDER BY saved_at,board_id,version LIMIT 4""")
+            for row in pending:
+                try:
+                    await compact_history_checkpoint(pool,row["board_id"],row["version"])
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logging.getLogger("lektrus.history").warning("Deferred checkpoint retry",exc_info=True)
+                await asyncio.sleep(.25)
+            await asyncio.sleep(.5 if pending else 2)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.getLogger("lektrus.history").warning("History worker retry",exc_info=True)
+            await asyncio.sleep(5)
 
 
 def make_history_router(current_user, board_access):

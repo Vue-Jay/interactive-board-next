@@ -16,7 +16,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { completeEmailConfirmation, getCachedCurrentUser, getCurrentUser, logoutUser, type AuthUser } from "./authStore";
 import { boardStorageKey, getBoardForUser, getSelfhostBoardEntry, type BoardSummary } from "./boardStore";
-import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft,tryWriteBoardCache} from "./boardDraftStorage";
+import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft,tryWriteBoardCache,readScopedBoardCache,writeScopedBoardCache} from "./boardDraftStorage";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError, type SelfhostDocument } from "./selfhostApi";
 import { documentFingerprint } from "./boardSync";
@@ -521,7 +521,7 @@ export default function App() {
             const pending = JSON.parse(pendingRaw) as {boardId?:string;document?:DocumentData};
             if (pending.boardId === board.id && pending.document) {
               const document = parseDocument(JSON.stringify({...pending.document,title:board.title}));
-              const localCacheFailed=!tryWriteBoardCache(key,JSON.stringify(document));
+              const localCacheFailed=!(scoped?await writeScopedBoardCache(key,JSON.stringify(document)):tryWriteBoardCache(key,JSON.stringify(document)));
               const saved = await saveBoardDocument(document,remote?.version ?? 0);
               if (!isCurrent()) return;
               if (!saved.conflict) {
@@ -563,11 +563,12 @@ export default function App() {
             let preserveLocalDraft=false;
             // A disabled storage API must not block an authorized server
             // document or allow an unread recovery draft to be overwritten.
-            try{savedRaw=localStorage.getItem(key);}catch{preserveLocalDraft=true;}
+            try{savedRaw=await readScopedBoardCache(key);}catch{preserveLocalDraft=true;}
+            if(!isCurrent())return;
             const serverSerialized=preserveLocalDraft?null:JSON.stringify(server);
             try{pending=readBoardDraft(savedRaw,serverSerialized??undefined);}catch{
               // Never overwrite a damaged local draft if archiving it fails.
-              preserveLocalDraft=savedRaw!==null&&!tryWriteBoardCache(key+".recovery-backup",savedRaw);
+              preserveLocalDraft=savedRaw!==null&&!await writeScopedBoardCache(key+".recovery-backup",savedRaw);
             }
             if(pending&&!sameAsServer(pending.document)){
               if(board.role!=="viewer"&&pending.base&&pending.version!==null&&pending.version<=remote.version){
@@ -586,7 +587,7 @@ export default function App() {
               }else{
                 // No trustworthy base, a rolled-back server, or read-only
                 // access: preserve the entire draft, do not upload guesses.
-                preserveLocalDraft=!tryWriteBoardCache(key+".recovery-backup",savedRaw!);
+                preserveLocalDraft=!await writeScopedBoardCache(key+".recovery-backup",savedRaw!);
               }
             }
             const dirty=!sameAsServer(parsed);
@@ -596,7 +597,7 @@ export default function App() {
               dirty?serializeBoardDraft(parsed,server,remote.version):
               parsed===server?serverSerialized:JSON.stringify(parsed);
             const localCacheFailed=preserveLocalDraft||
-              (serialized!==null&&serialized!==savedRaw&&!tryWriteBoardCache(key,serialized));
+              (serialized!==null&&serialized!==savedRaw&&!await writeScopedBoardCache(key,serialized));
             prepared={boardId:board.id,actorId:actorId!,version:remote.version,document:parsed,acknowledged:server,
               startedAt,documentReadyAt:performance.now(),localCacheFailed,preserveLocalDraft};
           }else{
@@ -658,24 +659,58 @@ export default function App() {
         } else {
           // A brand new owner's board can have a local import from an
           // earlier build. An unscoped *pending* draft is never replayed.
-          const raw = localStorage.getItem(key)??(scoped&&board.role==="owner"&&localStorage.getItem(legacyKey+".pending-sync")!=="1"?localStorage.getItem(legacyKey):null);
-          if (!editingLayout && raw && board.role !== "viewer") {
+          let raw = (scoped?await readScopedBoardCache(key):localStorage.getItem(key))??(scoped&&board.role==="owner"&&localStorage.getItem(legacyKey+".pending-sync")!=="1"?localStorage.getItem(legacyKey):null);
+          // A missing/rolled-back server document is not a new import when
+          // this account has an earlier confirmed revision in its draft.
+          let protectedRecovery=false;
+          if(scoped&&raw){
+            let prior:ReturnType<typeof readBoardDraft>=null;
+            try{prior=readBoardDraft(raw);}catch{
+              if(!await writeScopedBoardCache(key+".recovery-backup",raw))throw new Error("Не удалось защитить локальный черновик.");
+              raw=null;protectedRecovery=true;
+            }
+            if(prior?.version&&prior.version>0&&raw){
+              if(!await writeScopedBoardCache(key+".recovery-backup",raw))throw new Error("Не удалось защитить локальный черновик.");
+              raw=null;protectedRecovery=true;
+            }
+          }
+          if(!isCurrent())return;
+          if(protectedRecovery&&actorId){
+            // Do not let the synchronous legacy mount reload a quarantined
+            // draft or overwrite its only recovery copy.
+            const empty=parseDocument(JSON.stringify({version:1,title:board.title,subject:board.initialSubject??"",view:{x:0,y:0,zoom:1},items:[]}));
+            setRemoteVersion(0);
+            prepared={boardId:board.id,actorId,version:0,document:empty,acknowledged:empty,
+              startedAt,documentReadyAt:performance.now(),localCacheFailed:true,preserveLocalDraft:true};
+          }else if (!editingLayout && raw && board.role !== "viewer") {
             let localDocument = parseDocument(raw);
             if(selfhost&&!mayEditMetadata){
               localDocument={...localDocument,title:board.title,subject:board.initialSubject??""};
-              localStorage.setItem(key,JSON.stringify(localDocument));
+              if(!scoped)localStorage.setItem(key,JSON.stringify(localDocument));
             }
-            if(scoped)localStorage.setItem(key,JSON.stringify(localDocument));
+            if(scoped&&actorId){
+              const empty=parseDocument(JSON.stringify({version:1,title:board.title,subject:board.initialSubject??"",view:{x:0,y:0,zoom:1},items:[]}));
+              const localCacheFailed=!await writeScopedBoardCache(key,serializeBoardDraft(localDocument,null,0));
+              if(!isCurrent())return;
+              prepared={boardId:board.id,actorId,version:0,document:localDocument,acknowledged:empty,
+                startedAt,documentReadyAt:performance.now(),localCacheFailed};
+            }
             try {
               await ensureBoardAssets(board.id, localDocument);
               const saved = await saveBoardDocument(localDocument, 0);
               if (!isCurrent()) return;
               // Keep local data; the mounted subscription will offer conflict resolution.
-              setRemoteVersion(saved.conflict ? null : saved.version);
+              setRemoteVersion(saved.conflict ? (scoped?0:null) : saved.version);
+              if(scoped&&!saved.conflict&&saved.version!==null){
+                const localCacheFailed=!await writeScopedBoardCache(key,JSON.stringify(localDocument));
+                if(!isCurrent())return;
+                prepared={boardId:board.id,actorId:actorId!,version:saved.version,document:localDocument,acknowledged:localDocument,
+                  startedAt,documentReadyAt:performance.now(),localCacheFailed};
+              }
             } catch {
               // A missing v19 attachment or unavailable Storage must not prevent
               // opening the local document. Autosave will retry synchronization.
-              if (isCurrent()) setRemoteVersion(null);
+              if (isCurrent()) setRemoteVersion(scoped?0:null);
             }
           } else {
             setRemoteVersion(null);

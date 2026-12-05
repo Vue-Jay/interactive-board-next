@@ -106,7 +106,7 @@ import ShareDialog from "./ShareDialog";
 import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
-import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer} from "./boardDraftStorage";
+import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeScopedBoardCache} from "./boardDraftStorage";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
 import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
@@ -127,7 +127,7 @@ import { connectBoardViewControl, type BoardViewControlChannel } from "./boardVi
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
 import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
+import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -3228,7 +3228,20 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const personalRedoAvailable=()=>personalHistory.current.cursor<personalHistory.current.entries.length;
 
   const [fingerprintCache]=useState(()=>new WeakMap<object,string>());
-  const documentFingerprint=(data:DocumentData)=>fingerprintDocument(data,fingerprintCache);
+  type WorkPhase="fingerprint"|"draft_serialize"|"revision_receive"|"long_task";
+  const workSamples=useRef(new Map<WorkPhase,{count:number;max:number;total:number}>());
+  const recordBoardWork=(phase:WorkPhase,elapsed:number)=>{
+    if(!selfhostMode||document.hidden||elapsed<8)return;
+    const previous=workSamples.current.get(phase)??{count:0,max:0,total:0};
+    previous.count++;previous.max=Math.max(previous.max,elapsed);previous.total+=elapsed;
+    workSamples.current.set(phase,previous);
+  };
+  const measureBoardWork=<T,>(phase:WorkPhase,run:()=>T):T=>{
+    if(!selfhostMode)return run();
+    const started=performance.now();
+    try{return run();}finally{recordBoardWork(phase,performance.now()-started);}
+  };
+  const documentFingerprint=(data:DocumentData)=>measureBoardWork("fingerprint",()=>fingerprintDocument(data,fingerprintCache));
   const sharedBoardFingerprint=documentFingerprint;
   const snapshot = useRef<DocumentData | null>(null);
   const cleanRemoteSnapshot=useRef<DocumentData|null>(null);
@@ -3243,21 +3256,40 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const [localDraftSerializer]=useState(()=>createBoardDraftSerializer());
   const localBackupValid = useRef(!initialPrepared?.localCacheFailed);
   const localBackupSample=useRef<{local_backup_chars:number;local_backup_write_ms:number;local_backup_failed:boolean}|null>(null);
+  const localBackupGeneration=useRef(0);
+  const localBackupPending=useRef<Promise<boolean>|null>(null);
   const journalActivity=useRef<()=>void>(()=>{});
   // Never overwrite the sole unarchived recovery draft.
   const preserveLocalDraft=!!initialPrepared?.preserveLocalDraft;
   const writeLocalWorkingCopy=(serialized:string)=>{
     const started=performance.now();
-    let failed=true;
-    try{
-      if(preserveLocalDraft)throw new Error("Старая локальная копия защищена от перезаписи.");
-      localStorage.setItem(storageKey,serialized);
-      failed=false;
-    }finally{
+    const report=(failed:boolean)=>{
       if(selfhostMode)localBackupSample.current={
         local_backup_chars:Math.min(100_000_000,serialized.length),
         local_backup_write_ms:Math.max(0,Math.round(performance.now()-started)),local_backup_failed:failed};
+    };
+    if(preserveLocalDraft){
+      localBackupValid.current=false;report(true);
+      throw new Error("Старая локальная копия защищена от перезаписи.");
     }
+    if(selfhostMode&&!layoutEditing&&!demoMode){
+      const generation=++localBackupGeneration.current;
+      localBackupValid.current=false;
+      const pending=writeScopedBoardCache(storageKey,serialized);
+      localBackupPending.current=pending;
+      void pending.then(ok=>{
+        if(localBackupGeneration.current!==generation)return;
+        localBackupPending.current=null;localBackupValid.current=ok;report(!ok);
+        // Retry the latest failed backup on a later save, not an obsolete
+        // superseded write. Never delay the network writer for IndexedDB.
+        if(!ok)lastLocalSerialized.current=null;
+      });
+      return;
+    }
+    try{
+      localStorage.setItem(storageKey,serialized);
+      localBackupValid.current=true;report(false);
+    }catch(error){localBackupValid.current=false;report(true);throw error;}
   };
   // Assets already referenced by a remotely loaded document must never be
   // re-downloaded just because the teacher drew another pencil stroke.
@@ -3265,6 +3297,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     .filter(item => item.kind === "image" || item.kind === "pdf")
     .map(item => item.assetId).filter((id): id is string => Boolean(id))));
   const trustedAssetIds=useRef(initialTrustedAssetIds);
+  const rememberCommittedAssets=(data:DocumentData)=>{
+    if(!selfhostMode)return;
+    for(const item of data.items){
+      if((item.kind==="image"||item.kind==="pdf")&&item.assetId)
+        trustedAssetIds.current.add(item.assetId);
+    }
+  };
   // Only new/draft attachments block a write. Migrate old references
   // separately during a quiet interval, never on the first pen stroke.
   const saveFailure = useRef<{step:string;message:string}|null>(null);
@@ -3281,6 +3320,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const queuedRemoteSnapshot = useRef<DocumentData | null>(null);
   const remoteSaveFailures = useRef(0);
   const remoteRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remoteDeniedRetryVersion=useRef<number|null>(null);
   const [initialFingerprint]=useState(()=>initialAcknowledged===null?null:documentFingerprint(initialAcknowledged));
   const acknowledgedDocument = useRef<string | null>(initialFingerprint);
   const acknowledgedSharedContent = useRef<string | null>(initialFingerprint);
@@ -3638,13 +3678,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         // quiet edge of a pipeline. Never advance a standalone pending-base
         // beyond the cached document. A quota failure retains the old record.
         try{
-          const serialized=latestIsCommitted?localDraftSerializer.document(latestLocal):
-            localDraftSerializer.draft(latestLocal,data,result.version);
+          const serialized=measureBoardWork("draft_serialize",()=>latestIsCommitted?localDraftSerializer.document(latestLocal):
+            localDraftSerializer.draft(latestLocal,data,result.version));
           if(serialized!==lastLocalSerialized.current){
             writeLocalWorkingCopy(serialized);
             lastLocalSerialized.current=serialized;
           }
-          localBackupValid.current=true;
         }catch{localBackupValid.current=false;}
       }
       if(latestIsCommitted){
@@ -3660,6 +3699,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }catch{try{localStorage.removeItem(storageKey+".pending-base")}catch{}}
       }
       remoteSaveFailures.current = 0;
+      remoteDeniedRetryVersion.current=null;
       saveFailure.current = null;
       saveStep.current = "сохранено";
       if (remoteRetryTimer.current) {
@@ -3715,6 +3755,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       // snapshot while waiting for a real document/permission change.
       const denied=error instanceof SelfhostHttpError&&[403,413,422].includes(error.status);
       const delay = remoteSaveRetryDelay(remoteSaveFailures.current,denied);
+      remoteDeniedRetryVersion.current=denied?(remoteVersion.current??-1):null;
       setSaveStatus(error instanceof SelfhostHttpError&&[403,413,422].includes(error.status)
         ? "Не отправлено на сервер · "+message.slice(0,140)
         : remoteSaveFailures.current < 3
@@ -3724,6 +3765,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(boardIdleSleeping.current)return;
       remoteRetryTimer.current = setTimeout(() => {
         remoteRetryTimer.current = null;
+        remoteDeniedRetryVersion.current=null;
         if (!boardMounted.current || !snapshot.current || pendingRemote.current) return;
         void pushRemoteSnapshot(snapshot.current);
       }, delay);
@@ -3771,14 +3813,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const fingerprint = documentFingerprint(data);
       const pendingSelfhost=selfhostMode&&documentSyncEnabled&&
         (remoteSaveInFlight.current||fingerprint!==acknowledgedDocument.current&&fingerprint!==acknowledgedSharedContent.current);
-      const serialized = selfhostMode?
+      const serialized = measureBoardWork("draft_serialize",()=>selfhostMode?
         pendingSelfhost?localDraftSerializer.draft(data,acknowledgedBoardData.current,remoteVersion.current):localDraftSerializer.document(data)
-        :JSON.stringify(data);
+        :JSON.stringify(data));
       if (serialized !== lastLocalSerialized.current) {
         try {
           writeLocalWorkingCopy(serialized);
           lastLocalSerialized.current=serialized;
-          localBackupValid.current=true;
           if(documentSyncEnabled&&!selfhostMode){
             try{
               localStorage.setItem(storageKey+".pending-sync","1");
@@ -4047,6 +4088,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           }
         }
         if(hasUnconfirmedSave()){
+          if(localBackupPending.current)await Promise.race([localBackupPending.current,new Promise<void>(resolve=>window.setTimeout(resolve,1000))]);
           const reason=saveFailure.current;
           const detail=reason
             ? "Последняя ошибка ("+reason.step+"): "+reason.message
@@ -4062,6 +4104,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           if(!confirmed)return;
         }
       }
+      if(localBackupPending.current)await Promise.race([localBackupPending.current,new Promise<void>(resolve=>window.setTimeout(resolve,1000))]);
       if(logout)onLogout();else onBackToBoards();
     }finally{
       if(boardMounted.current)setLeavingBoard(false);
@@ -6386,7 +6429,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     });
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const keyDown = (e: KeyboardEvent) => {
       const target = e.target instanceof Element ? e.target : null;
       if (
@@ -8695,10 +8738,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         gesture.current||eraserSession.current||!snapshot.current||
         documentFingerprint(snapshot.current)!==documentFingerprint(latest))return;
       try{
-        const serialized=selfhostMode?localDraftSerializer.document(latest):JSON.stringify(latest);
+        const serialized=measureBoardWork("draft_serialize",()=>selfhostMode?localDraftSerializer.document(latest):JSON.stringify(latest));
         if(serialized!==lastLocalSerialized.current){
           writeLocalWorkingCopy(serialized);lastLocalSerialized.current=serialized;
-          localBackupValid.current=true;
         }
       }catch{/* server remains authoritative */}
     },500);
@@ -8725,6 +8767,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     pendingRemote.current = null;
     queuedRemoteSnapshot.current = null;
     remoteSaveFailures.current = 0;
+    remoteDeniedRetryVersion.current=null;
     if (remoteRetryTimer.current) { clearTimeout(remoteRetryTimer.current); remoteRetryTimer.current = null; }
     setRemoteConflict(null);
     if(onlyBackgroundChanged){
@@ -8755,6 +8798,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     setSaveStatus("Получена серверная версия");
   };
   receiveRemote.current = row => {
+    return measureBoardWork("revision_receive",()=>{
     if (!boardMounted.current || row.board_id !== boardSummary.id) return;
     const tracePreviousVersion=remoteVersion.current??-1;
     if(selfhostMode&&row.version>tracePreviousVersion)selfhostJournalRevisionReceived(boardSummary.id,row);
@@ -8801,6 +8845,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if (!deferredRemote.current || row.version > deferredRemote.current.version) {
         try{
           const data=parseRealtimeDocument(row.document,validatedRemoteItems.current);
+          rememberCommittedAssets(data);
           const base=acknowledgedBoardData.current;
           const projection=prepareCommittedBoardProjection(row.version,base?expandDocumentInk(base):[],expandDocumentInk(data),committedProjectionEquality);
           deferredRemote.current=row;
@@ -8820,6 +8865,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const decision = dirty || !!pendingRemote.current ? "conflict" : "apply";
     try {
       const data=parseRealtimeDocument(row.document,validatedRemoteItems.current);
+      rememberCommittedAssets(data);
       const drawing=gesture.current;
       if(drawing?.mode==="draw"&&drawing.ink&&!drawing.inkInterrupted&&peerRemovedDurableInk(
         acknowledgedBoardData.current?expandDocumentInk(acknowledgedBoardData.current):[],expandDocumentInk(data),
@@ -8872,11 +8918,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const locked=expandDocumentInk(remote).find(item=>item.id===editing&&item.locked);
           if(locked)local.items=local.items.map(item=>item.id===editing?{...item,text:locked.text}:item);
         }
-        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current);
+        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current,isStudent&&!isBoardOwner);
         const mergedItems=expandDocumentInk(merged);
         for(const item of expandDocumentInk(remote))
           if(pendingEditorBases.current.has(item.id))pendingEditorBases.current.set(item.id,item);
 
+        // A denied candidate may have been replaced by this authoritative
+        // rebase (e.g. the teacher removed the previously locked assignment).
+        // Do not leave an unrelated legal edit behind the obsolete 30s gate.
+        // Network retry admission and duplicate/same-content revisions are unchanged.
+        if(remoteRetryTimer.current!==null&&canReleaseDeniedSaveRetry(
+          remoteDeniedRetryVersion.current,row.version,acknowledgedSharedContent.current,remoteFingerprint)){
+          clearTimeout(remoteRetryTimer.current);
+          remoteRetryTimer.current=null;
+          remoteDeniedRetryVersion.current=null;
+          remoteSaveFailures.current=0;
+        }
         remoteVersion.current = row.version;
         acknowledgedDocument.current = remoteFingerprint;
         acknowledgedSharedContent.current = remoteFingerprint;
@@ -8952,6 +9009,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }
       publishCommittedCursors();journalSettleRevision();
     }
+    });
   };
   useEffect(()=>{
     if(!boardRealtimeAwake||!boardResumePending||demoMode||layoutEditing)return;
@@ -9040,6 +9098,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           canonical=fields;
         }catch{canonical={canonical_failed:true};}
         canonical={...canonical,canonical_ms:Math.max(0,Math.round(performance.now()-started))};
+        // A full canonical check took 97-121ms in the lesson journal.
+        // Keep ordinary fingerprints every sample but do not repeat this
+        // independent deep verification every 15 seconds of a busy lesson.
+        journalCanonicalEligibleAt.current=performance.now()+60_000;
       }
     }
     let rasterPixels=0,rasterLayers=0;
@@ -9048,7 +9110,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     }
     selfhostLogBoardSync(boardSummary.id,{event:"state_checkpoint",version,
       fingerprint:ack??undefined,local_fingerprint:local,count:data.items.length+(data.ink?.length??0),
-      raster_pixels:rasterPixels,raster_layers:rasterLayers,local_backup_valid:localBackupValid.current,
+      raster_pixels:rasterPixels,raster_layers:rasterLayers,local_backup_valid:localBackupValid.current,local_backup_pending:!!localBackupPending.current,
       ...localBackupSample.current,...canonical,pending,
       dirty:local!==ack,
       deferred_version:deferredRemote.current?.version,visibility:document.hidden?"hidden":"visible"});
@@ -9098,7 +9160,20 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(activeFrame!==null)cancelAnimationFrame(activeFrame);
       activeFrame=null;activeUntil=0;activeSampler.reset();
     };
+    let longTasks:PerformanceObserver|undefined;
+    if(typeof PerformanceObserver!=="undefined"&&PerformanceObserver.supportedEntryTypes?.includes("longtask")){
+      try{
+        longTasks=new PerformanceObserver(list=>{for(const entry of list.getEntries())recordBoardWork("long_task",entry.duration);});
+        longTasks.observe({entryTypes:["longtask"]});
+      }catch{longTasks?.disconnect();longTasks=undefined;}
+    }
     const reportActive=()=>{
+      for(const [phase,work] of workSamples.current){
+        selfhostLogBoardSync(boardSummary.id,{event:"board_work_sample",work_phase:phase,
+          count:Math.min(10000,work.count),elapsed_ms:Math.min(86400000,Math.round(work.total)),max_ms:Math.min(86400000,Math.round(work.max)),
+          version:remoteVersion.current??undefined});
+      }
+      workSamples.current.clear();
       const sample=activeSampler.drain();
       if(sample.count)selfhostLogBoardSync(boardSummary.id,{event:"board_active_performance",
         version:remoteVersion.current??undefined,...sample});
@@ -9112,7 +9187,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     journalSnapshot.current();
     const timer=setInterval(()=>{if(!document.hidden){reportActive();journalSnapshot.current()}},15000);
     document.addEventListener("visibilitychange",visibility);
-    return()=>{journalActivity.current=()=>{};stopActive();reportActive();cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);cancelAnimationFrame(startupFrame);clearTimeout(startupTimer);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
+    return()=>{longTasks?.disconnect();journalActivity.current=()=>{};stopActive();reportActive();cancelAnimationFrame(firstFrame);cancelAnimationFrame(paintFrame);cancelAnimationFrame(startupFrame);clearTimeout(startupTimer);clearInterval(timer);document.removeEventListener("visibilitychange",visibility);journalSnapshot.current();finish()};
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
@@ -9121,7 +9196,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         if(!latest.document)return;
         if(latest.version>(remoteVersion.current??-1))journalActivity.current();
         const row={board_id:latest.board_id,version:latest.version,document:latest.document,
-          updated_at:latest.updated_at??"",updated_by:latest.updated_by,ink_cursors:latest.ink_cursors};
+          updated_at:latest.updated_at??"",updated_by:latest.updated_by,committed_at_ms:latest.committed_at_ms,ink_cursors:latest.ink_cursors};
         // A cursor is optional (hidden administrators, HTTP catch-up).
         // Give peer geometry urgent priority during pointer input, but do
         // not force a synchronous commit for an unrelated own text ACK.

@@ -804,20 +804,27 @@ async def test_partial_journal_batch_preserves_pupil_rows(client):
          "local_fingerprint":"2222222222222222","ack_canonical_fingerprint":"3333333333333333",
          "local_canonical_fingerprint":"3333333333333333","canonical_ms":4,"pending":False,
          "raster_pixels":16770000,"raster_layers":12,"local_backup_valid":False,
-         "local_backup_chars":6000000,"local_backup_write_ms":12,"local_backup_failed":True},
+         "local_backup_chars":6000000,"local_backup_write_ms":12,"local_backup_failed":True,"local_backup_pending":False},
+        {"event":"board_work_sample","version":5,"work_phase":"revision_receive","count":3,"max_ms":121,"elapsed_ms":200},
+        {"event":"action_trace_batch","traces":[{"kind":"document_revision","trace_id":"revision:5","version":5,
+         "phase":"received","server_revision_at_ms":1000,"server_committed_at_ms":1200,"time_ms":1300,"clock":"server"}]},
         {"event":"board_active_performance","version":5,"count":210,"slow_frames":3,"max_ms":81,"window_ms":4000}]})
     assert result.status_code==200,result.text
     assert result.json()=={"ok":True,"rejected":1}
     async with app.state.pool.acquire() as conn:
         rows=await conn.fetch("SELECT event FROM board_sync_journal WHERE board_id=$1 AND source='client'",UUID(root.rsplit("/",1)[1]))
     events=[json.loads(row["event"]) for row in rows]
-    assert {event["event"] for event in events}=={"session_start","board_startup_performance","state_checkpoint","board_active_performance"}
+    assert {event["event"] for event in events}=={"session_start","board_startup_performance","state_checkpoint","board_active_performance","board_work_sample","action_trace_batch"}
     checkpoint=next(event for event in events if event["event"]=="state_checkpoint")
     assert checkpoint["ack_canonical_fingerprint"]==checkpoint["local_canonical_fingerprint"]=="3333333333333333"
     assert checkpoint["canonical_ms"]==4
     assert checkpoint["raster_pixels"]==16770000 and checkpoint["raster_layers"]==12
     assert checkpoint["local_backup_chars"]==6000000 and checkpoint["local_backup_failed"] is True
-    assert checkpoint["local_backup_valid"] is False
+    assert checkpoint["local_backup_valid"] is False and checkpoint["local_backup_pending"] is False
+    work=next(event for event in events if event["event"]=="board_work_sample")
+    assert work["work_phase"]=="revision_receive" and work["max_ms"]==121
+    trace=next(event for event in events if event["event"]=="action_trace_batch")["traces"][0]
+    assert trace["server_committed_at_ms"]-trace["server_revision_at_ms"]==200
     active=next(event for event in events if event["event"]=="board_active_performance")
     assert active["window_ms"]==4000 and active["count"]==210 and active["slow_frames"]==3
     assert all("DO NOT STORE" not in row["event"] for row in rows)
@@ -1417,6 +1424,28 @@ async def test_attachment_approval_is_durable_and_atomic_across_teachers(client,
     after=(await client.get(prefix+"/document",headers=owner)).json()
     assert after["version"]==latest["version"]+1
     assert [i["id"] for i in after["document"]["items"]]==["approved-media-approved-first"]
+
+    # Match the browser's exact operation: the teacher temporarily replaces
+    # the board, restores the previously approved photo, then the pupil
+    # changes only x. Approval provenance and protected fields must survive.
+    photo=after["document"]["items"][0]
+    empty={**after["document"],"items":[]}
+    removed=await client.put(prefix+"/document?version_only=true",headers=owner,
+        json={"expected_version":after["version"],"document":empty})
+    assert removed.status_code==200,removed.text
+    restored=await client.put(prefix+"/document?version_only=true",headers=owner,
+        json={"expected_version":removed.json()["version"],"document":{**empty,"items":[photo]}})
+    assert restored.status_code==200,restored.text
+    moved={**photo,"x":photo["x"]+10}
+    move=await client.patch(prefix+"/document?version_only=true",headers=pupil,
+        json={"expected_version":restored.json()["version"],"delta":{"items":{"upsert":[moved]}}})
+    assert move.status_code==200,move.text
+    current=(await client.get(prefix+"/document",headers=owner)).json()
+    assert current["document"]["items"]==[moved]
+    forbidden=await client.patch(prefix+"/document?version_only=true",headers=pupil,
+        json={"expected_version":current["version"],"delta":{"items":{"upsert":[{**moved,"imageCrop":{"x":0.1,"y":0.1,"width":0.8,"height":0.8}}]}}})
+    assert forbidden.status_code==403,forbidden.text
+    assert (await client.get(prefix+"/document",headers=owner)).json()["document"]["items"]==[moved]
 
     # Mixed simultaneous decisions also converge on the winning transaction.
     await register("simultaneous")

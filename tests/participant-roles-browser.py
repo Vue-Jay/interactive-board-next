@@ -10,7 +10,7 @@ import traceback
 import zlib
 import re
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 import asyncpg
 import bcrypt
 import httpx
@@ -20,6 +20,47 @@ BASE=os.getenv("LEKTRUS_QA_BASE","http://127.0.0.1:5173")
 API=os.getenv("LEKTRUS_QA_API","http://127.0.0.1:8000")
 PASSWORD="Roles-test-password-123"
 OUT=Path("artifacts/participant-roles"); OUT.mkdir(parents=True,exist_ok=True)
+
+def working_copy_probe(source):
+    # Independently inspect committed IndexedDB values, not the live React
+    # state or the production write queue. The fallback covers unmigrated
+    # legacy records only. Close each test connection after its transaction.
+    return """async (...args)=>{
+      const open=()=>new Promise((resolve,reject)=>{
+        const req=indexedDB.open('lektrus.board-working-copies.v1',1);
+        req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('copies'))req.result.createObjectStore('copies')};
+        req.onsuccess=()=>resolve(req.result);
+        req.onerror=()=>reject(req.error);
+      });
+      const readWorkingCopyKey=async key=>{
+        const db=await open();
+        try{
+          const value=await new Promise((resolve,reject)=>{
+            const tx=db.transaction('copies','readonly');
+            const req=tx.objectStore('copies').get(key);
+            tx.oncomplete=()=>resolve(req.result);
+            tx.onabort=()=>reject(tx.error);
+            tx.onerror=()=>reject(tx.error);
+          });
+          return typeof value==='string'?value:localStorage.getItem(key);
+        }finally{db.close()}
+      };
+      const readWorkingCopy=ident=>readWorkingCopyKey('lesson-board.document.v1.board.'+ident+'.account.'+
+        JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+      const writeWorkingCopy=async(key,raw)=>{
+        const db=await open();
+        try{
+          await new Promise((resolve,reject)=>{
+            const tx=db.transaction('copies','readwrite');
+            tx.oncomplete=()=>resolve();
+            tx.onabort=()=>reject(tx.error);
+            tx.onerror=()=>reject(tx.error);
+            tx.objectStore('copies').put(raw,key);
+          });
+        }finally{db.close()}
+      };
+      return await (""" + source + """)(...args);
+    }"""
 
 async def seed():
     conn=await asyncpg.connect(os.environ["DATABASE_URL"])
@@ -674,12 +715,12 @@ def check_shared_eraser_sync(browser):
                     page.wait_for_timeout(100)
                 raise AssertionError(f"{message}: {row}")
             def stored(page, stroke_id, present=True):
-                page.wait_for_function("""({id,ident,present})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({id,ident,present})=>{
+                    const raw=await readWorkingCopy(ident);
                     if(!raw)return false;
                     const doc=JSON.parse(raw);
                     return doc.items.some(i=>i.id===id)===present;
-                }""",arg={"id":stroke_id,"ident":ident,"present":present},timeout=20000)
+                }"""),arg={"id":stroke_id,"ident":ident,"present":present},polling=100,timeout=20000)
             # Test actual rendered geometry. The author uses SVG for the
             # active stroke, while the ordinary permanent layer uses Canvas.
             held_http=[]
@@ -773,23 +814,23 @@ def check_shared_eraser_sync(browser):
                 denied=learner_api.patch(url,json={"expected_version":row["version"],"delta":{"items":{"upsert":[foreign,own]}}})
                 assert denied.status_code==403,denied.text
             assert read()["version"]==row["version"] and not any(i["id"] in (foreign["id"],own["id"]) for i in inks(read()))
-            pupil.evaluate("""({ident,actor,owner,row,foreign,own})=>{
+            pupil.evaluate(working_copy_probe("""async ({ident,actor,owner,row,foreign,own})=>{
                 const key='lesson-board.document.v1.board.'+ident+'.account.';
                 const base=row.document;
-                localStorage.setItem(key+owner,JSON.stringify({...base,items:[...base.items,foreign],__lektrusDraft:{base,version:row.version}}));
-                localStorage.setItem(key+actor,JSON.stringify({...base,items:[...base.items,foreign,own],__lektrusDraft:{base,version:row.version}}));
-            }""",{"ident":ident,"actor":actor,"owner":owner,"row":row,"foreign":foreign,"own":own})
+                await writeWorkingCopy(key+owner,JSON.stringify({...base,items:[...base.items,foreign],__lektrusDraft:{base,version:row.version}}));
+                await writeWorkingCopy(key+actor,JSON.stringify({...base,items:[...base.items,foreign,own],__lektrusDraft:{base,version:row.version}}));
+            }"""),{"ident":ident,"actor":actor,"owner":owner,"row":row,"foreign":foreign,"own":own})
             pupil.reload()
             expect(pupil.locator("section.board")).to_be_visible(timeout=90000)
             recovered=wait_row(pupil,lambda r:any(i["id"]==own["id"] for i in inks(r)),"Valid pupil stroke blocked by invalid draft")
             assert not any(i["id"]==foreign["id"] for i in inks(recovered))
             stored(teacher,own["id"]);stored(pupil,own["id"])
-            assert pupil.evaluate("""({ident,actor,owner,id})=>{
+            assert pupil.evaluate(working_copy_probe("""async ({ident,actor,owner,id})=>{
                 const key='lesson-board.document.v1.board.'+ident+'.account.';
                 const rejected=JSON.parse(localStorage.getItem(key+actor+'.recovery-student-inserts.'+actor)||'[]');
-                const other=JSON.parse(localStorage.getItem(key+owner)||'null');
+                const other=JSON.parse((await readWorkingCopyKey(key+owner))||'null');
                 return rejected.some(i=>i.id===id&&i.createdBy===owner)&&other?.__lektrusDraft&&other.items.some(i=>i.id===id);
-            }""",{"ident":ident,"actor":actor,"owner":owner,"id":foreign["id"]})
+            }"""),{"ident":ident,"actor":actor,"owner":owner,"id":foreign["id"]})
             row=read()
             client.patch(url,json={"expected_version":row["version"],"delta":{"items":{"remove":[own["id"]]}}}).raise_for_status()
             stored(teacher,own["id"],False);stored(pupil,own["id"],False)
@@ -1023,12 +1064,12 @@ def check_shared_eraser_sync(browser):
                 return next(i.get("stickerInk",[]) for i in row["document"]["items"] if i["id"]==sheet["id"])
             def sheet_ids(row):return {i["id"] for i in sheet_marks(row)}
             def sheet_converged(page,expected):
-                page.wait_for_function("""({ident,id,ids})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({ident,id,ids})=>{
+                    const raw=await readWorkingCopy(ident);
                     if(!raw)return false;
                     const sheet=JSON.parse(raw).items.find(i=>i.id===id);
                     return sheet&&sheet.stickerInk.length===ids.length&&ids.every(id=>sheet.stickerInk.some(s=>s.id===id));
-                }""",arg={"ident":ident,"id":sheet["id"],"ids":sorted(expected)},timeout=30000)
+                }"""),arg={"ident":ident,"id":sheet["id"],"ids":sorted(expected)},polling=100,timeout=30000)
                 expect(page.locator(sheet_selector+" [data-sticker-ink]")).to_have_count(len(expected),timeout=10000)
             known={i["id"] for i in marks}
             for page in (teacher,pupil):sheet_converged(page,known)
@@ -1099,10 +1140,10 @@ def check_shared_eraser_sync(browser):
             doc={**row["document"],"items":[],"ink":[]}
             client.put(url,json={"expected_version":row["version"],"document":doc}).raise_for_status()
             for page in (teacher,pupil):
-                page.wait_for_function("""ident=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ident=>{
+                    const raw=await readWorkingCopy(ident);
                     return !!raw&&JSON.parse(raw).items.length===0;
-                }""",arg=ident,timeout=20000)
+                }"""),arg=ident,polling=100,timeout=20000)
             relay_lateness=[]
             def pump_impairment(force=False):
                 now=time.monotonic()
@@ -1169,12 +1210,12 @@ def check_shared_eraser_sync(browser):
             assert time.monotonic()-started>=300
             assert {i["id"] for i in inks(read())}==expected_ids
             for page in (teacher,pupil):
-                page.wait_for_function("""({ident,ids})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({ident,ids})=>{
+                    const raw=await readWorkingCopy(ident);
                     if(!raw)return false;
                     const doc=JSON.parse(raw),items=doc.items.filter(i=>i.kind==="pen"||i.kind==="marker");
                     return items.length===ids.length&&ids.every(id=>items.some(i=>i.id===id));
-                }""",arg={"ident":ident,"ids":list(expected_ids)},timeout=30000)
+                }"""),arg={"ident":ident,"ids":list(expected_ids)},polling=100,timeout=30000)
             drops=sum(s["dropped"] for s in controls.values())
             assert drops>0,"Impairment was never exercised"
             ordered=sorted(samples)
@@ -1644,6 +1685,27 @@ def check_undo_reconnect_sync(browser):
     teacher,pupil=[ctx.new_page() for ctx in contexts]
     pupil_sockets=[]
     pupil_lifecycle=[]
+    move_wire=[]
+    move_errors=[]
+    move_http=[]
+    def record_move_wire(entry):
+        move_wire.append(entry)
+        if len(move_wire)>40:del move_wire[:-40]
+    def summarize_move_payload(body):
+        delta=body.get("delta") or {}
+        items=delta.get("items") or {}
+        changes=items.get("upsert") or (body.get("document") or {}).get("items") or []
+        return {"expected_version":body.get("expected_version"),"request_id":body.get("request_id"),
+                "items":[{k:i.get(k) for k in ("id","kind","x","y","width","height","rotation")} for i in changes[:12]],
+                "remove":(items.get("remove") or [])[:12]}
+    def move_response(response):
+        if response.request.method in ("PATCH","PUT") and "/document" in response.url:
+            try:body=json.loads(response.request.post_data or "{}")
+            except (TypeError,ValueError):body={}
+            move_http.append((response,summarize_move_payload(body)))
+            if len(move_http)>30:del move_http[:-30]
+    pupil.on("response",move_response)
+    pupil.on("pageerror",lambda error:move_errors.append(str(error)[:300]) if len(move_errors)<20 else None)
     drop_results={"enabled":False,"count":0}
     def pupil_socket(route):
         upstream=route.connect_to_server()
@@ -1653,10 +1715,16 @@ def check_undo_reconnect_sync(browser):
             event=json.loads(message)
             if event.get("type") in ("auth","activity"):
                 pupil_lifecycle.append((index,event["type"],event.get("background"),event.get("idle_age_ms")))
+            if event.get("type")=="ink_commit":
+                record_move_wire({"direction":"out",**summarize_move_payload(event)})
             upstream.send(message)
         route.on_message(outgoing)
         def incoming(message):
             event=json.loads(message)
+            if event.get("type")=="ink_commit_ack":
+                record_move_wire({"direction":"ack",**{k:event.get(k) for k in ("request_id","version","status","code","detail")}})
+            if event.get("type")=="document_changed":
+                record_move_wire({"direction":"revision","version":event.get("version")})
             if drop_results["enabled"] and event.get("type")=="attachment_result":
                 drop_results["count"]+=1
                 return
@@ -1679,12 +1747,12 @@ def check_undo_reconnect_sync(browser):
                     doc=read()
                     if predicate(doc):return doc
                     page.wait_for_timeout(100)
-                raise AssertionError(f"{label}; server items={[(i.get('id'),i.get('kind'),i.get('createdBy')) for i in doc['items']]}; page={page.locator('body').inner_text()[-1000:]}")
+                raise AssertionError(f"{label}; server items={[(i.get('id'),i.get('kind'),i.get('createdBy'),i.get('x'),i.get('y'),i.get('width'),i.get('height')) for i in doc['items']]}; page={page.locator('body').inner_text()[-1600:]}")
             def stored(page,stroke_id,present=True):
-                page.wait_for_function("""({ident,id,present})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({ident,id,present})=>{
+                    const raw=await readWorkingCopy(ident);
                     return !!raw&&JSON.parse(raw).items.some(i=>i.id===id)===present;
-                }""",arg={"ident":ident,"id":stroke_id,"present":present},timeout=30000)
+                }"""),arg={"ident":ident,"id":stroke_id,"present":present},polling=100,timeout=30000)
             def draw(page,kind,fraction):
                 before=ids(read())
                 page.locator(f'[data-interface-control="{kind}"]:visible').first.click()
@@ -1856,12 +1924,12 @@ def check_undo_reconnect_sync(browser):
             for obj in lesson_items:
                 both(obj["id"])
             def geometry_synced(page,expected):
-                page.wait_for_function("""({ident,expected})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({ident,expected})=>{
+                    const raw=await readWorkingCopy(ident);
                     if(!raw)return false;
                     const map=new Map(JSON.parse(raw).items.map(i=>[i.id,i]));
                     return expected.every(i=>{const a=map.get(i.id);return a&&Math.abs(a.x-i.x)<0.01&&Math.abs(a.y-i.y)<0.01&&Math.abs(a.width-i.width)<0.01&&Math.abs(a.height-i.height)<0.01&&(a.rotation||0)===(i.rotation||0)});
-                }""",arg={"ident":ident,"expected":expected},timeout=30000)
+                }"""),arg={"ident":ident,"expected":expected},polling=100,timeout=30000)
             pupil.locator('[data-interface-control="select"]:visible').first.click()
             pupil.keyboard.press("Control+a")
             pupil.keyboard.press("Shift+ArrowRight")
@@ -1879,10 +1947,10 @@ def check_undo_reconnect_sync(browser):
             row=client.get(url).json()
             locked={**row["document"],"items":[{**i,"locked":True} for i in row["document"]["items"]]}
             client.put(url,json={"expected_version":row["version"],"document":locked}).raise_for_status()
-            pupil.wait_for_function("""ident=>{
-                const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+            pupil.wait_for_function(working_copy_probe("""async ident=>{
+                const raw=await readWorkingCopy(ident);
                 return !!raw&&JSON.parse(raw).items.length===6&&JSON.parse(raw).items.every(i=>i.locked);
-            }""",arg=ident,timeout=30000)
+            }"""),arg=ident,polling=100,timeout=30000)
             pupil.keyboard.press("Control+a")
             pupil.keyboard.press("Shift+ArrowRight")
             pupil.keyboard.press("Alt+ArrowRight")
@@ -1905,17 +1973,98 @@ def check_undo_reconnect_sync(browser):
                     teacher.wait_for_timeout(100*(attempt+1))
                 else:raise AssertionError("Fixture replacement did not settle after five version conflicts")
                 for page in (teacher,pupil):
-                    page.wait_for_function("""({ident,ids})=>{
-                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                    page.wait_for_function(working_copy_probe("""async ({ident,ids})=>{
+                        const raw=await readWorkingCopy(ident);
                         return !!raw&&JSON.stringify(JSON.parse(raw).items.map(i=>i.id))===JSON.stringify(ids);
-                    }""",arg={"ident":ident,"ids":[i["id"] for i in items]},timeout=30000)
+                    }"""),arg={"ident":ident,"ids":[i["id"] for i in items]},polling=100,timeout=30000)
+                    geometry_synced(page,items)
+                    for obj in items:
+                        expect(page.locator(f'.board-object[data-object="{obj["id"]}"]')).to_be_visible(timeout=15000)
             def select_all(page):
                 page.locator('[data-interface-control="select"]:visible').first.click()
                 page.keyboard.press("Control+a")
             def peer_move(obj):
+                geometry_synced(pupil,[obj])
                 select_all(pupil)
-                pupil.keyboard.press("Shift+ArrowRight")
-                changed=wait_api(pupil,lambda d:any(i["id"]==obj["id"] and abs(i["x"]-obj["x"]-10)<0.01 for i in d["items"]),"Peer transform did not save")
+                selector=f'.board-object[data-object="{obj["id"]}"]'
+                expect(pupil.locator(selector)).to_have_class(re.compile(r"\bselected\b"),timeout=10000)
+                # Record the same actual keyboard operation. Do not retry
+                # or perform a direct API write to make the assertion pass.
+                pupil.evaluate("""id=>{
+                    const selected=()=>Array.from(document.querySelectorAll('.board-object.selected')).map(e=>e.dataset.object);
+                    const snapshot=()=>{const e=document.querySelector('.board-object[data-object="'+CSS.escape(id)+'"]');
+                      return {left:e?.style.left,top:e?.style.top,cls:e?.className,inert:e?.inert,
+                        active:document.activeElement?.tagName,activeRole:document.activeElement?.getAttribute('role'),
+                        activeLabel:document.activeElement?.getAttribute('aria-label'),selected:selected()}};
+                    const trace={before:snapshot(),keys:[],frames:[],bubble:[]};window.__qaMoveTrace=trace;
+                    const capture=e=>{if(e.code!=='ArrowRight')return;
+                        const row={code:e.code,shift:e.shiftKey,prevented:e.defaultPrevented,target:e.target?.tagName,
+                            active:document.activeElement?.tagName,visibility:document.visibilityState};
+                        trace.keys.push(row);
+                        // A microtask can run between native event listeners.
+                        // Observe final cancellation in the next task as well.
+                        setTimeout(()=>{row.after=e.defaultPrevented;row.afterTask=snapshot()},0);
+                        requestAnimationFrame(()=>{trace.frames.push(snapshot());requestAnimationFrame(()=>trace.frames.push(snapshot()))});
+                    };
+                    const bubble=e=>{if(e.code==='ArrowRight')trace.bubble.push({prevented:e.defaultPrevented,snapshot:snapshot()})};
+                    window.addEventListener('keydown',capture,{capture:true});
+                    window.addEventListener('keydown',bubble);
+                    window.__qaStopMoveTrace=()=>{
+                        window.removeEventListener('keydown',capture,true);
+                        window.removeEventListener('keydown',bubble);
+                    };
+                }""",obj["id"])
+                move_wire.clear();move_http.clear();move_errors.clear()
+                try:
+                    pupil.keyboard.press("Shift+ArrowRight")
+                    changed=wait_api(pupil,lambda d:any(i["id"]==obj["id"] and abs(i["x"]-obj["x"]-10)<0.01 for i in d["items"]),
+                        f"Peer transform did not save: {obj['kind']} {obj['id']} x={obj['x']} expected={obj['x']+10}")
+                except Exception:
+                    async def diagnostic_rows():
+                        conn=await asyncpg.connect(os.environ["DATABASE_URL"])
+                        try:
+                            rows=await conn.fetch("""SELECT source,actor_id,event FROM board_sync_journal
+                                WHERE board_id=$1 ORDER BY id DESC LIMIT 100""",UUID(ident))
+                            keys=("event","version","expected_version","status","reason","guard_code","save_path","changed","count","pending","dirty","local_backup_valid")
+                            return [{"source":r["source"],"actor":str(r["actor_id"]),**{k:e.get(k) for k in keys if k in e}}
+                                    for r in reversed(rows) for e in [json.loads(r["event"]) if isinstance(r["event"],str) else r["event"]]]
+                        finally:await conn.close()
+                    try:
+                        local=pupil.evaluate(working_copy_probe("""async ({ident,id})=>{
+                          const raw=await readWorkingCopy(ident);if(!raw)return null;const d=JSON.parse(raw);
+                          const pick=i=>i?{id:i.id,x:i.x,y:i.y,kind:i.kind}:null;
+                          return {local:pick(d.items.find(i=>i.id===id)),base:pick(d.__lektrusDraft?.base?.items.find(i=>i.id===id)),version:d.__lektrusDraft?.version};
+                        }"""),{"ident":ident,"id":obj["id"]})
+                        http=[]
+                        for response,summary in move_http:
+                            detail=None
+                            if response.status>=400:
+                                try:detail=str(response.json().get("detail"))[:300]
+                                except Exception:pass
+                            http.append({"status":response.status,"detail":detail,**summary})
+                        evidence={"keyboard":pupil.evaluate("window.__qaMoveTrace"),"local":local,
+                                  "socket":list(move_wire),"http":http,"page_errors":list(move_errors)}
+                        # Preserve independent evidence before querying the DB.
+                        # Playwright's sync API already runs an event loop in
+                        # this thread; asyncpg needs its own loop in a worker.
+                        artifact=OUT/"keyboard-move-diagnostic.json"
+                        artifact.write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding="utf-8")
+                        print("KEYBOARD_MOVE_DIAGNOSTIC "+json.dumps(evidence,ensure_ascii=False),flush=True)
+                        try:
+                            from concurrent.futures import ThreadPoolExecutor
+                            async def bounded_rows():
+                                return await asyncio.wait_for(diagnostic_rows(),timeout=8)
+                            with ThreadPoolExecutor(max_workers=1) as executor:
+                                evidence["journal"]=executor.submit(lambda:asyncio.run(bounded_rows())).result(timeout=12)
+                        except Exception as journal_error:
+                            evidence["journal_error"]=str(journal_error)
+                        artifact.write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding="utf-8")
+                        print("KEYBOARD_MOVE_JOURNAL "+json.dumps({k:v for k,v in evidence.items() if k in ("journal","journal_error")},ensure_ascii=False),flush=True)
+                    except Exception as diagnostic_error:
+                        print("Keyboard move diagnostic failed: "+str(diagnostic_error),flush=True)
+                    raise
+                finally:
+                    pupil.evaluate("window.__qaStopMoveTrace?.()")
                 for page in (teacher,pupil):geometry_synced(page,changed["items"])
                 return next(i for i in changed["items"] if i["id"]==obj["id"])
             def peer_resize_rotate(obj):
@@ -1936,6 +2085,11 @@ def check_undo_reconnect_sync(browser):
                 return next(i for i in rotated["items"] if i["id"]==obj["id"])
             # Uploaded image is the real asset from the approval scenario.
             replace_items([item])
+            for page in (teacher,pupil):
+                page.wait_for_function("""id=>{
+                    const image=document.querySelector('.board-object[data-object="'+CSS.escape(id)+'"] img.media-image');
+                    return !!image&&image.complete&&image.naturalWidth>0;
+                }""",arg=item["id"],timeout=20000)
             moved_image=peer_move(item)
             peer_resize_rotate(moved_image)
             select_all(teacher);teacher.keyboard.press("Delete")
@@ -1994,11 +2148,11 @@ def check_undo_reconnect_sync(browser):
                 editor.get_by_label(label,exact=True).uncheck()
                 changed=wait_api(teacher,lambda d:any(i["id"]==obj["id"] and i.get(field,{}).get("grid") is False and i.get(field,{}).get("labels") is False and abs(i["x"]-moved["x"])<0.01 for i in d["items"]),name+" live nested edit lost previous state or geometry")
                 for page in (teacher,pupil):
-                    page.wait_for_function("""({ident,id,field})=>{
-                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                    page.wait_for_function(working_copy_probe("""async ({ident,id,field})=>{
+                        const raw=await readWorkingCopy(ident);
                         const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                         return item?.[field]?.grid===false&&item[field].labels===false;
-                    }""",arg={"ident":ident,"id":obj["id"],"field":field},timeout=15000)
+                    }"""),arg={"ident":ident,"id":obj["id"],"field":field},polling=100,timeout=15000)
                 teacher.get_by_role("button",name="Закрыть редактор",exact=True).click()
                 expect(editor).to_have_count(0,timeout=15000)
                 for page in (teacher,pupil):geometry_synced(page,changed["items"])
@@ -2017,11 +2171,11 @@ def check_undo_reconnect_sync(browser):
             editor.get_by_label("Привязка",exact=True).uncheck()
             changed=wait_api(teacher,lambda d:any(i["id"]==circuit["id"] and i.get("scienceCircuit",{}).get("showGrid") is False and i["scienceCircuit"].get("snap") is False and abs(i["x"]-moved["x"])<0.01 for i in d["items"]),"Circuit nested settings lost peer geometry")
             for page in (teacher,pupil):
-                page.wait_for_function("""({ident,id})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({ident,id})=>{
+                    const raw=await readWorkingCopy(ident);
                     const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                     return item?.scienceCircuit?.showGrid===false&&item.scienceCircuit.snap===false;
-                }""",arg={"ident":ident,"id":circuit["id"]},timeout=15000)
+                }"""),arg={"ident":ident,"id":circuit["id"]},polling=100,timeout=15000)
             editor.get_by_role("button",name="Закрыть редактор",exact=True).click()
             expect(editor).to_have_count(0,timeout=15000)
             for page in (teacher,pupil):geometry_synced(page,changed["items"])
@@ -2039,11 +2193,11 @@ def check_undo_reconnect_sync(browser):
             editor.get_by_label("Значение точки 1",exact=True).fill("5")
             changed=wait_api(teacher,lambda d:any(i["id"]==motion_graph["id"] and i.get("graphGrid") is False and any(p["y"]==5 for p in i.get("graphPoints",[])) and abs(i["x"]-moved["x"])<0.01 for i in d["items"]),"Motion graph edit lost peer geometry")
             for page in (teacher,pupil):
-                page.wait_for_function("""({ident,id})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({ident,id})=>{
+                    const raw=await readWorkingCopy(ident);
                     const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                     return item?.graphGrid===false&&item.graphPoints.some(p=>p.y===5);
-                }""",arg={"ident":ident,"id":motion_graph["id"]},timeout=15000)
+                }"""),arg={"ident":ident,"id":motion_graph["id"]},polling=100,timeout=15000)
             editor.get_by_role("button",name="Закрыть редактор",exact=True).click()
             expect(editor).to_have_count(0,timeout=15000)
             for page in (teacher,pupil):geometry_synced(page,changed["items"])
@@ -2228,11 +2382,11 @@ def check_undo_reconnect_sync(browser):
             pb.press("ArrowLeft")
             contour_saved=wait_api(teacher,lambda d:any(i["id"]==contour["id"] and any(m["id"]=="qa-a" and m["lon"]>20 for m in i.get("schoolDiagram",{}).get("contourMarks",[])) and any(m["id"]=="qa-b" and m["lon"]<40 for m in i.get("schoolDiagram",{}).get("contourMarks",[])) for i in d["items"]),"Independent contour marks not saved")
             for page in (teacher,pupil):
-                page.wait_for_function("""({ident,id})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({ident,id})=>{
+                    const raw=await readWorkingCopy(ident);
                     const marks=raw&&JSON.parse(raw).items.find(i=>i.id===id)?.schoolDiagram?.contourMarks;
                     return marks?.some(m=>m.id==="qa-a"&&m.lon>20)&&marks?.some(m=>m.id==="qa-b"&&m.lon<40);
-                }""",arg={"ident":ident,"id":contour["id"]},timeout=30000)
+                }"""),arg={"ident":ident,"id":contour["id"]},polling=100,timeout=30000)
             row=client.get(url).json()
             forged=json.loads(json.dumps(row["document"]))
             forged["items"][0]["schoolDiagram"]["contourTask"]="Подмена задания"
@@ -2281,11 +2435,11 @@ def check_undo_reconnect_sync(browser):
             reordered["items"][0]["subjectBoardEntries"].reverse()
             client.put(url,json={"expected_version":row["version"],"document":reordered}).raise_for_status()
             for page in (teacher,pupil):
-                page.wait_for_function("""({ident,id})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                page.wait_for_function(working_copy_probe("""async ({ident,id})=>{
+                    const raw=await readWorkingCopy(ident);
                     const entries=raw&&JSON.parse(raw).items.find(i=>i.id===id)?.subjectBoardEntries;
                     return entries?.[0]?.id==="qa-task-b"&&entries?.[1]?.activityResponse?.selected===0;
-                }""",arg={"ident":ident,"id":worksheet["id"]},timeout=30000)
+                }"""),arg={"ident":ident,"id":worksheet["id"]},polling=100,timeout=30000)
             pupil.get_by_role("button",name="Б QA four",exact=True).click()
             wait_api(pupil,lambda d:any(i["id"]==worksheet["id"] and i["subjectBoardEntries"][0].get("activityResponse",{}).get("selected")==1 and i["subjectBoardEntries"][1].get("activityResponse",{}).get("selected")==0 for i in d["items"]),"Reordered worksheet answers did not stay on their entries")
             expect(teacher.get_by_role("button",name="Б QA four",exact=True)).to_have_attribute("aria-pressed","true",timeout=15000)
@@ -2396,11 +2550,11 @@ def check_undo_reconnect_sync(browser):
                     actor,receiver=(teacher,pupil) if kind=="cover" else (pupil,teacher)
                     actor.locator(selector+" "+control).first.click()
                     wait_api(actor,lambda d:any(i["id"]==obj["id"] and i.get(field)==value for i in d["items"]),kind+" response did not synchronize")
-                    receiver.wait_for_function("""({ident,id,field,value})=>{
-                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                    receiver.wait_for_function(working_copy_probe("""async ({ident,id,field,value})=>{
+                        const raw=await readWorkingCopy(ident);
                         const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                         return !!item&&JSON.stringify(item[field])===JSON.stringify(value);
-                    }""",arg={"ident":ident,"id":obj["id"],"field":field,"value":value},timeout=15000)
+                    }"""),arg={"ident":ident,"id":obj["id"],"field":field,"value":value},polling=100,timeout=15000)
                 # Reopen existing structural editors, not just initial creation.
                 # Hold a draft while the pupil moves the same object.
                 edit_cases={
@@ -2423,11 +2577,11 @@ def check_undo_reconnect_sync(browser):
                     edited=wait_api(teacher,lambda d:any(i["id"]==obj["id"] and i.get(key)==value and abs(i["x"]-moved["x"])<.01 for i in d["items"]),kind+" existing draft lost content or peer geometry")
                     for page in (teacher,pupil):
                         geometry_synced(page,edited["items"])
-                        page.wait_for_function("""({ident,id,key,value})=>{
-                            const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                        page.wait_for_function(working_copy_probe("""async ({ident,id,key,value})=>{
+                            const raw=await readWorkingCopy(ident);
                             const item=raw&&JSON.parse(raw).items.find(i=>i.id===id);
                             return item?.[key]===value;
-                        }""",arg={"ident":ident,"id":obj["id"],"key":key,"value":value},timeout=15000)
+                        }"""),arg={"ident":ident,"id":obj["id"],"key":key,"value":value},polling=100,timeout=15000)
                     obj=next(i for i in edited["items"] if i["id"]==obj["id"])
                     print(kind+" existing editor save preserved peer geometry.")
                 # Exercise allowed positioning, resize and rotation in the opposite role.
@@ -2535,10 +2689,10 @@ def check_undo_reconnect_sync(browser):
                             const m=new DOMMatrix(getComputedStyle(e).transform);
                             return Math.abs(Math.hypot(m.a,m.b)-target)<0.02;
                         }""",arg={"body":body,"target":initial_scale*expected_scale/obj["instrumentScale"]},timeout=15000)
-                        page.wait_for_function("""({ident,id,scale})=>{
-                            const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                        page.wait_for_function(working_copy_probe("""async ({ident,id,scale})=>{
+                            const raw=await readWorkingCopy(ident);
                             return !!raw&&JSON.parse(raw).items.some(i=>i.id===id&&Math.abs(i.instrumentScale-scale)<0.001);
-                        }""",arg={"ident":ident,"id":obj["id"],"scale":expected_scale},timeout=15000)
+                        }"""),arg={"ident":ident,"id":obj["id"],"scale":expected_scale},polling=100,timeout=15000)
                     # Rotate through the actual instrument-specific control, then reset.
                     rotation=actor.locator(selector+' button[aria-label="Повернуть инструмент"]')
                     rect=rotation.bounding_box();x=rect["x"]+rect["width"]/2;y=rect["y"]+rect["height"]/2
@@ -2642,10 +2796,10 @@ def check_undo_reconnect_sync(browser):
                 asleep_sockets=len(pupil_sockets)
                 missed=draw(teacher,"marker",.37)
                 stored(teacher,missed)
-                assert not pupil.evaluate("""({ident,id})=>{
-                    const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                assert not pupil.evaluate(working_copy_probe("""async ({ident,id})=>{
+                    const raw=await readWorkingCopy(ident);
                     return !!raw&&JSON.parse(raw).items.some(i=>i.id===id);
-                }""",{"ident":ident,"id":missed}),"Suspended board unexpectedly received a durable revision"
+                }"""),{"ident":ident,"id":missed}),"Suspended board unexpectedly received a durable revision"
                 assert len(pupil_sockets)==asleep_sockets,"Suspended board opened a new socket"
                 visibility(False)
                 # No click or reload: foreground alone must recover the missed revision.
@@ -2688,26 +2842,26 @@ def check_undo_reconnect_sync(browser):
                     finally:
                         event("touchEnd",[]);cdp.detach()
                     for _,peer,peer_scope in mobile_pages:
-                        peer_scope.locator("section.board").evaluate("""(el,{ident,id})=>new Promise((resolve,reject)=>{
+                        peer_scope.locator("section.board").evaluate(working_copy_probe("""(el,{ident,id})=>new Promise((resolve,reject)=>{
                             const deadline=Date.now()+15000;
-                            const check=()=>{const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                            const check=async()=>{const raw=await readWorkingCopy(ident);
                                 if(raw&&JSON.parse(raw).items.some(i=>i.id===id)){resolve(true);return}
                                 if(Date.now()>deadline){reject(Error("Touch peer did not receive stroke"));return}
-                                setTimeout(check,100)};check()
-                        })""",{"ident":ident,"id":stroke["id"]})
+                                setTimeout(()=>void check().catch(reject),100)};void check().catch(reject)
+                        })"""),{"ident":ident,"id":stroke["id"]})
                     both(stroke["id"])
                     return stroke["id"]
                 a=touch_draw(mobile_pages[0],"pen",.43)
                 b=touch_draw(mobile_pages[1],"marker",.63)
                 desktop_id=draw(teacher,"pen",.79)
                 for _,peer,scope in mobile_pages:
-                    scope.locator("section.board").evaluate("""(el,{ident,ids})=>new Promise((resolve,reject)=>{
-                        const deadline=Date.now()+15000;const check=()=>{
-                            const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                    scope.locator("section.board").evaluate(working_copy_probe("""(el,{ident,ids})=>new Promise((resolve,reject)=>{
+                        const deadline=Date.now()+15000;const check=async()=>{
+                            const raw=await readWorkingCopy(ident);
                             if(raw&&ids.every(id=>JSON.parse(raw).items.some(i=>i.id===id))){resolve(true);return}
                             if(Date.now()>deadline){reject(Error("Cross device revision missing"));return}
-                            setTimeout(check,100)};check()
-                    })""",{"ident":ident,"ids":[a,b,desktop_id]})
+                            setTimeout(()=>void check().catch(reject),100)};void check().catch(reject)
+                    })"""),{"ident":ident,"ids":[a,b,desktop_id]})
                 both(desktop_id)
                 assert {a,b,desktop_id}<=ids(read())
                 print("Phone and tablet emulated touch ink before release, desktop and both mobile copies converged.")
@@ -2742,10 +2896,10 @@ def check_final_subject_gestures(browser,author):
                 row=read()
                 client.put(url,json={"expected_version":row["version"],"document":{**row["document"],"items":[obj]}}).raise_for_status()
                 for page in (teacher,pupil):
-                    page.wait_for_function("""({ident,id})=>{
-                        const raw=localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id);
+                    page.wait_for_function(working_copy_probe("""async ({ident,id})=>{
+                        const raw=await readWorkingCopy(ident);
                         return raw&&JSON.parse(raw).items.length===1&&JSON.parse(raw).items[0].id===id;
-                    }""",arg={"ident":ident,"id":obj["id"]},timeout=30000)
+                    }"""),arg={"ident":ident,"id":obj["id"]},polling=100,timeout=30000)
                     page.locator('[data-interface-control="select"]:visible').first.click()
             base={"kind":"graph","graphPurpose":"geometry","graphAxisMode":"none","x":120,"y":100,"width":820,"height":500,"createdBy":author}
             failures=[]
@@ -2828,11 +2982,11 @@ def check_final_subject_gestures(browser,author):
                 ta.press("ArrowRight")
                 first_move=wait(lambda items:lon(items)>20,"First contour move missing")
                 first_lon=lon(first_move["document"]["items"])
-                pupil.wait_for_function("""({ident,lon})=>JSON.parse(localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id)).items[0].schoolDiagram.contourMarks[0].lon===lon""",arg={"ident":ident,"lon":first_lon},timeout=30000)
+                pupil.wait_for_function(working_copy_probe("""async ({ident,lon})=>JSON.parse((await readWorkingCopy(ident))||'{"items":[]}').items[0]?.schoolDiagram?.contourMarks[0].lon===lon"""),arg={"ident":ident,"lon":first_lon},polling=100,timeout=30000)
                 pa.press("ArrowRight")
                 second=wait(lambda items:lon(items)>first_lon,"Peer contour move missing")
                 second_lon=lon(second["document"]["items"])
-                teacher.wait_for_function("""({ident,lon})=>JSON.parse(localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id)).items[0].schoolDiagram.contourMarks[0].lon===lon""",arg={"ident":ident,"lon":second_lon},timeout=30000)
+                teacher.wait_for_function(working_copy_probe("""async ({ident,lon})=>JSON.parse((await readWorkingCopy(ident))||'{"items":[]}').items[0]?.schoolDiagram?.contourMarks[0].lon===lon"""),arg={"ident":ident,"lon":second_lon},polling=100,timeout=30000)
                 teacher.locator(editor).get_by_role("button",name="Отменить",exact=True).click()
                 teacher.wait_for_timeout(1200)
                 assert lon(read()["document"]["items"])==second_lon,"Contour Undo overwrote peer's later move"
@@ -2845,7 +2999,7 @@ def check_final_subject_gestures(browser,author):
                     page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+35,y+8,steps=8);page.mouse.up()
                     wait(lambda items:len(items[0]["schoolDiagram"]["contourStrokes"])>count,"Contour ink not persisted")
                 for page in (teacher,pupil):
-                    page.wait_for_function("""ident=>JSON.parse(localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id)).items[0].schoolDiagram.contourStrokes.length===2""",arg=ident,timeout=30000)
+                    page.wait_for_function(working_copy_probe("""async ident=>JSON.parse((await readWorkingCopy(ident))||'{"items":[]}').items[0]?.schoolDiagram?.contourStrokes.length===2"""),arg=ident,polling=100,timeout=30000)
                     page.locator(editor).get_by_role("button",name="Закрыть общий редактор",exact=True).click()
                 print("Final contour: conflicting Undo preserves peer mark and two real ink gestures converge.")
             except Exception as error:
@@ -2866,7 +3020,7 @@ def check_final_subject_gestures(browser,author):
                 pupil.mouse.move(x,y);pupil.mouse.down();pupil.mouse.move(x+38,y,steps=10);pupil.mouse.up()
                 saved=wait(lambda items:abs(items[0]["scienceLabBench"]["vessels"][0]["x"]-48)>0.5,"Lab vessel drag not persisted")
                 px=saved["document"]["items"][0]["scienceLabBench"]["vessels"][0]["x"]
-                teacher.wait_for_function("""({ident,x})=>JSON.parse(localStorage.getItem('lesson-board.document.v1.board.'+ident+'.account.'+JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1')).user.id)).items[0].scienceLabBench.vessels[0].x===x""",arg={"ident":ident,"x":px},timeout=30000)
+                teacher.wait_for_function(working_copy_probe("""async ({ident,x})=>JSON.parse((await readWorkingCopy(ident))||'{"items":[]}').items[0]?.scienceLabBench?.vessels[0].x===x"""),arg={"ident":ident,"x":px},polling=100,timeout=30000)
                 print("Final lab: pupil vessel motion persists and converges.")
             except Exception as error:
                 failures.append("lab: "+str(error))

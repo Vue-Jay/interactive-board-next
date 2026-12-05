@@ -34,7 +34,7 @@ from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
 from fastapi.responses import JSONResponse, Response
-from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group
+from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group, run_history_compactor
 from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS
 import attachment_approvals as approvals
 from board_visits import make_visit_router
@@ -134,6 +134,7 @@ async def lifespan(app: FastAPI):
     telegram_task = None
     android_mirror_task = None
     guest_cleanup_task = None
+    history_compactor_task = None
     try:
         async with app.state.pool.acquire() as conn:
             if os.getenv("LEKTRUS_APPLY_SCHEMA") == "true":
@@ -150,8 +151,12 @@ async def lifespan(app: FastAPI):
             android_mirror_task = asyncio.create_task(run_android_release_mirror())
         from share_links import run_guest_cleanup
         guest_cleanup_task = asyncio.create_task(run_guest_cleanup(app.state.pool))
+        history_compactor_task = asyncio.create_task(run_history_compactor(app.state.pool))
         yield
     finally:
+        if history_compactor_task:
+            history_compactor_task.cancel()
+            await asyncio.gather(history_compactor_task, return_exceptions=True)
         if guest_cleanup_task:
             guest_cleanup_task.cancel()
             await asyncio.gather(guest_cleanup_task, return_exceptions=True)
@@ -1457,11 +1462,12 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 await conn.execute("""INSERT INTO board_organization(board_id,subject) VALUES($1,$2)
                     ON CONFLICT(board_id) DO UPDATE SET subject=excluded.subject,updated_at=now()""",board_id,new_subject)
             mark("write_ms")
-            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast,wire_delta=wire_delta,timings=timings)
+            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast,wire_delta=wire_delta,timings=timings,item_bytes=previous["item_bytes"] if fast else 0)
             mark("history_ms")
         # Only publish after successful transaction commit, but before pool
         # release (which awaits connection reset) and before the next writer.
         mark("commit_ms")
+        committed_at_ms = round(time.time()*1000)
         version = revision["version"]
         if delta is not None:
             history.remember(board_id, version, delta, wire_delta)
@@ -1470,7 +1476,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
     event = {"type": "document_changed", "version": version}
     if delta is not None:
         patch = {"base_version": version-1, "delta": wire_delta if wire_delta is not None else delta,
-                 "updated_at": revision["updated_at"].isoformat(), "updated_by": str(user["id"])}
+                 "updated_at": revision["updated_at"].isoformat(), "updated_by": str(user["id"]),
+                 "committed_at_ms": committed_at_ms}
         if len(json.dumps(patch, ensure_ascii=False).encode("utf-8")) <= 64 * 1024:
             event.update(patch)
             if wire_delta is not None:

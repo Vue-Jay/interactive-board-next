@@ -131,12 +131,31 @@ export function projectCommittedBoardItems(projection:CommittedBoardProjection,l
 }
 
 export function mergeBoardDocumentEdits(
- base:DocumentData|null,local:DocumentData,remote:DocumentData,erased?:ReadonlySet<string>
+ base:DocumentData|null,local:DocumentData,remote:DocumentData,erased?:ReadonlySet<string>,
+ respectRemoteLocks=false
 ):DocumentData{
  const localItems=expandDocumentInk(local);
- const mergedItems=retainLocalInkDeletes(mergeBoardItems(
+ const remoteItems=expandDocumentInk(remote);
+ let mergedItems=retainLocalInkDeletes(mergeBoardItems(
   base?expandDocumentInk(base):[],
-  localItems,expandDocumentInk(remote)),localItems,erased);
+  localItems,remoteItems),localItems,erased);
+ // A pupil's move may race a teacher locking the object. The authoritative
+ // lock wins over unconfirmed geometry, but not unrelated ink or answers.
+ // The server still validates all other protected fields.
+ if(respectRemoteLocks){
+  const locked=new Map(remoteItems.filter(item=>item.locked).map(item=>[item.id,item]));
+  mergedItems=mergedItems.map(item=>{
+   const server=locked.get(item.id);
+   if(!server)return item;
+   const geometry={x:server.x,y:server.y,width:server.width,height:server.height,rotation:server.rotation,
+    ...(server.kind==="connector"?{
+     connectorStart:server.connectorStart,connectorEnd:server.connectorEnd,
+     connectorStartBinding:server.connectorStartBinding,connectorEndBinding:server.connectorEndBinding
+    }:{})};
+   const restored={...item,...geometry};
+   return same(item,restored)?item:restored;
+  });
+ }
  return packDocumentInk({
   ...remote,
   title:base?mergeEditedValue(base.title,local.title,remote.title):remote.title,

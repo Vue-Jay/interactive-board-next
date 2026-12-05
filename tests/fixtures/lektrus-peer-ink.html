@@ -20,7 +20,7 @@ import {allocateInkLayerBudgets,MAX_BOARD_INK_PIXELS} from '/src/inkCanvasBudget
 import {prepareCommittedBoardProjection,projectCommittedBoardItems,mergeBoardDocumentEdits} from '/src/lektrusBoardThreeWayMerge.ts';
 import {eraseInkAlongPath} from '/src/inkEraser.ts';
 import {personalBoardEdit,applyPersonalBoardEdit} from '/src/lektrusPersonalBoardHistory.ts';
-import {createBoardDraftSerializer,readBoardDraft} from '/src/boardDraftStorage.ts';
+import {createBoardDraftSerializer,readBoardDraft,readScopedBoardCache,writeScopedBoardCache} from '/src/boardDraftStorage.ts';
 import {packDocumentInk} from '/src/boardModel.ts';
 
 const store=createRemoteInkStore();
@@ -307,7 +307,38 @@ try{
   const lastDenseCanvas=document.querySelector('.viewer-ink-canvas');
   rasterRoot.unmount();
   assert(lastDenseCanvas.width===0&&lastDenseCanvas.height===0,'Dense unmount retained backing');
-  window.result={denseResults,packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,rotatedRasterPixels:true,
+  // Real browser IndexedDB, larger than the typical localStorage quota.
+  // Protect legacy copies and verify the final queued record, not request
+  // success before transaction commit. Separate accounts share no key.
+  const key='qa.board.account.teacher',other='qa.board.account.student';
+  localStorage.setItem(key,'legacy-draft');
+  assert(await readScopedBoardCache(key)==='legacy-draft','Legacy copy not recovered');
+  const big='x'.repeat(6*1024*1024);
+  assert(await writeScopedBoardCache(key,big),'Large IndexedDB backup failed');
+  assert((await readScopedBoardCache(key))===big,'Large backup truncated');
+  assert(localStorage.getItem(key)===null,'Migrated localStorage quota not released');
+  const queued=[writeScopedBoardCache(key,'one'),writeScopedBoardCache(key,'two'),writeScopedBoardCache(key,'three')];
+  const outcomes=await Promise.all(queued);
+  assert(outcomes[0]===true&&outcomes[1]===false&&outcomes[2]===true,'Backup queue did not coalesce correctly');
+  assert(await readScopedBoardCache(key)==='three','Newest committed draft lost');
+  assert(await readScopedBoardCache(other)===null,'Account-scoped backup leaked');
+  assert(await writeScopedBoardCache(other,'student-copy'),'Second account backup failed');
+  assert(await readScopedBoardCache(key)==='three','Second account overwrote first');
+  // Force a real IndexedDB transaction abort. The last confirmed record
+  // must survive and the failed write must never claim success.
+  const nativePut=IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put=function(value,recordKey){
+    const req=nativePut.call(this,value,recordKey);
+    if(recordKey===key)this.transaction.abort();
+    return req;
+  };
+  try{
+    assert(!await writeScopedBoardCache(key,'uncommitted'),'Aborted transaction reported success');
+  }finally{IDBObjectStore.prototype.put=nativePut;}
+  assert(await readScopedBoardCache(key)==='three','Failed write destroyed previous confirmed copy');
+  assert(await writeScopedBoardCache(key,'after-abort'),'Queue did not recover after an aborted transaction');
+  assert(await readScopedBoardCache(key)==='after-abort','Recovered transaction did not persist');
+  window.result={workingCopyBytes:big.length,denseResults,packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,rotatedRasterPixels:true,
     cursorPackets,cursorFramePublications:20,parentRendersDuringCursors:0};
 }catch(error){window.result={error:String(error.stack||error)}}
 </script></html>

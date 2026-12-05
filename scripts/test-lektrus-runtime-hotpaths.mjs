@@ -109,6 +109,12 @@ for(let i=0;i<200;i++)assert.equal(canSave(),undefined,"Fresh edits must not byp
 retry.current=null;assert.equal(canSave(),true,"Retry timer may send the newest snapshot");
 assert.deepEqual([1,2,3,4,5,50].map(n=>syncAPI.remoteSaveRetryDelay(n,false)),[1000,2000,4000,8000,8000,8000]);
 assert.equal(syncAPI.remoteSaveRetryDelay(1,true),30000);
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(null,140,"a","b"),false,"Network backoff is not a permission denial");
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(139,139,"a","b"),false,"Same revision cannot release denial");
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(139,138,"a","b"),false,"Stale revision cannot release denial");
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(139,140,"a","a"),false,"Unchanged shared content cannot release denial");
+assert.equal(syncAPI.canReleaseDeniedSaveRetry(139,140,"a","b"),true,"New authoritative content releases obsolete denial");
+assert.match(receiver,/canReleaseDeniedSaveRetry\(\s*remoteDeniedRetryVersion\.current,row\.version,acknowledgedSharedContent\.current,remoteFingerprint\)\)\{\s*clearTimeout\(remoteRetryTimer\.current\);\s*remoteRetryTimer\.current=null;/);
 // Evaluate the actual apply path's fingerprint and background classification
 // with deterministic inputs. Unchanged connectors keep the receiver's hash.
 const classifySource=apply.slice(0,apply.indexOf("    remoteVersion.current = row.version;"))+
@@ -434,9 +440,19 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(recovered.version,42);
  assert.equal(recovered.document.items[17].x,1000);
  assert.equal(recovered.base.items[17].x,17);
+ // A pending envelope may exceed 24 MiB even when each document is valid.
+ // Validate the two halves independently; the envelope itself is not a board.
+ const large={version:1,title:"Large recovery",view:{x:0,y:0,zoom:1},items:
+   Array.from({length:3000},(_,i)=>({id:"large-"+i,kind:"text",text:"x".repeat(4500),x:i,y:0,width:20,height:20}))};
+ const largeRaw=storage.serializeBoardDraft(large,large,7);
+ assert.ok(largeRaw.length>24*1024*1024);
+ const largeRestored=storage.readBoardDraft(largeRaw);
+ assert.equal(largeRestored.document.items.length,3000);
+ assert.equal(largeRestored.base.items.length,3000);
+ assert.equal(largeRestored.version,7);
  assert.throws(()=>storage.readBoardDraft("{broken",cleanRaw));
  assert.throws(()=>storage.readBoardDraft(JSON.stringify({...base,__lektrusDraft:{version:-1,base:null}}),cleanRaw));
- assert.match(coldApp,/try\{savedRaw=localStorage\.getItem\(key\);\}catch\{preserveLocalDraft=true;\}/);
+ assert.match(coldApp,/try\{savedRaw=await readScopedBoardCache\(key\);\}catch\{preserveLocalDraft=true;\}/);
  assert.match(coldApp,/readBoardDraft\(savedRaw,serverSerialized\?\?undefined\)/);
  assert.match(coldApp,/parsed===server\?serverSerialized:JSON\.stringify\(parsed\)/);
  console.log("Cold open: exact 4551-stroke cache requires zero JSON parses; different, malformed and pending copies retain recovery semantics.");
@@ -705,4 +721,31 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.match(page,/renderGeneration\.current!==generation/);
  assert.match(page,/target\.width=0;target\.height=0/);
  console.log("PDF lifecycle: 600 page leases, 30 document loads and destroys, abort before fetch and canvas release guards.");
+}
+
+
+{
+ const source=read("boardDraftStorage.ts");
+ assert.match(source,/tx\.oncomplete=\(\)=>resolve\(\)/,"Only committed IndexedDB transactions confirm a backup");
+ assert.match(source,/slot\.queued\?\.resolve\(false\);slot\.queued=\{raw,resolve\}/,"Coalesce queued copies");
+ assert.match(app,/localBackupGeneration\.current!==generation/,"A superseded backup cannot report success");
+ assert.match(app,/localBackupPending\.current=pending/);
+ assert.match(app,/journalCanonicalEligibleAt\.current=performance\.now\(\)\+60_000/);
+ assert.match(app,/measureBoardWork\("revision_receive"/);
+ console.log("Working-copy and phase telemetry wiring verified.");
+}
+
+{
+ const start=app.indexOf("  const rememberCommittedAssets=");
+ const end=app.indexOf("  // Only new/draft attachments",start);
+ assert.ok(start>=0&&end>start);
+ const source=app.slice(start,end);
+ const exports={},trustedAssetIds={current:new Set(["initial"])};
+ vm.runInNewContext(ts.transpileModule(source+"\nexports.remember=rememberCommittedAssets;",{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText,{exports,trustedAssetIds,selfhostMode:true});
+ exports.remember({items:[{kind:"image",assetId:"peer-photo"},{kind:"pdf",assetId:"peer-pdf"},{kind:"text",assetId:"not-an-attachment"}]});
+ assert.deepEqual([...trustedAssetIds.current],["initial","peer-photo","peer-pdf"]);
+ assert.equal((app.match(/rememberCommittedAssets\(data\);/g)||[]).length,2);
+ assert.match(app,/useLayoutEffect\(\(\) => \{\s*const keyDown = \(e: KeyboardEvent\)/);
 }

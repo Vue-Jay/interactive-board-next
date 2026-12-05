@@ -46,6 +46,7 @@ class RevisionTraceRow(BaseModel):
     phase: Literal["received","applied","frame","ack"]
     sender_id: str | None = Field(None,pattern=r"^[0-9a-f-]{36}$")
     server_committed_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
+    server_revision_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
     time_ms: int = Field(ge=0,le=UTC_MAX_MS)
     request_started_at_ms: int | None = Field(None,ge=0,le=UTC_MAX_MS)
     clock: Literal["server","device"]
@@ -70,7 +71,7 @@ class SyncJournalEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
                    "revision_rejected","revision_presented","socket_online","socket_offline","socket_reconnecting",
-                   "session_start","session_end","visibility_changed","state_checkpoint","ink_rebased","board_document_ready","board_first_frame","board_startup_performance","board_active_performance",
+                   "session_start","session_end","visibility_changed","state_checkpoint","ink_rebased","board_document_ready","board_first_frame","board_startup_performance","board_active_performance","board_work_sample",
                    "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle","socket_diagnostic"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
@@ -100,6 +101,8 @@ class SyncJournalEvent(BaseModel):
     local_backup_chars: int | None = Field(None, ge=0, le=100000000)
     local_backup_write_ms: int | None = Field(None, ge=0, le=86400000)
     local_backup_failed: bool | None = None
+    local_backup_pending: bool | None = None
+    work_phase: Literal["fingerprint","draft_serialize","revision_receive","long_task"] | None = None
     pending: bool | None = None
     deferred_version: int | None = Field(None, ge=0, le=2**63-1)
     reason: Literal["save_in_flight","gesture"] | None = None

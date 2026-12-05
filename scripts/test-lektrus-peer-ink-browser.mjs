@@ -84,6 +84,7 @@ try{
   assert.deepEqual(result.denseResults?.map(({size,rounds})=>({size,rounds})),
     [1000,5000,10000].map(size=>({size,rounds:12})));
   assert.ok(result.denseResults.every(row=>row.peakPixels>0&&row.peakPixels<=16777216));
+  assert.equal(result.workingCopyBytes,6*1024*1024);
   console.log('Peer ink Chromium:',JSON.stringify(result));
 }finally{
   ws?.close();
