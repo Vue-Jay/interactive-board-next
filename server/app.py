@@ -382,6 +382,27 @@ async def health(request: Request):
         error(503, "База данных недоступна.")
     return {"ok": True, "service": "lektrus-selfhost"}
 
+# Distinct from the existing connectivity endpoint: an external router
+# must not send writes to a reachable but read-only PostgreSQL standby.
+# No credentials, storage paths or database error details leave this route.
+@app.get("/api/v1/ready")
+async def readiness(request: Request):
+    ready = False
+    try:
+        async with asyncio.timeout(3):
+            async with request.app.state.pool.acquire(timeout=2) as conn:
+                writable = await conn.fetchval(
+                    "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only') = 'off'"
+                )
+            root = os.getenv("LEKTRUS_ASSETS_DIR", "").strip()
+            ready = bool(writable and os.path.isabs(root) and os.path.isdir(root)
+                         and os.access(root, os.R_OK | os.W_OK | os.X_OK))
+    except (TimeoutError, OSError, asyncpg.PostgresError, DatabaseUnavailable, AttributeError):
+        pass
+    return JSONResponse({"ok": ready, "service": "lektrus-selfhost"},
+                        status_code=200 if ready else 503,
+                        headers={"Cache-Control": "no-store"})
+
 @app.post("/api/v1/auth/login")
 async def login(data: LoginInput, request: Request):
     email = data.email.strip().lower()

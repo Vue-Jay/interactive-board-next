@@ -22,6 +22,50 @@ from schema import apply_schema
 
 
 @pytest.mark.asyncio
+async def test_regional_readiness_fails_closed(monkeypatch, tmp_path):
+    class Pool:
+        writable = True
+        broken = False
+
+        def acquire(self, *, timeout):
+            assert timeout == 2
+            return self
+
+        async def __aenter__(self):
+            if self.broken:
+                raise asyncpg.CannotConnectNowError("private diagnostic")
+            return self
+
+        async def __aexit__(self, *_args):
+            pass
+
+        async def fetchval(self, sql):
+            assert "pg_is_in_recovery()" in sql and "transaction_read_only" in sql
+            return self.writable
+
+    pool = Pool()
+    monkeypatch.setattr(app.state, "pool", pool, raising=False)
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR", str(tmp_path))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        async def check(status):
+            reply = await client.get("/api/v1/ready")
+            assert reply.status_code == status
+            assert reply.json() == {"ok": status == 200, "service": "lektrus-selfhost"}
+            assert reply.headers["Cache-Control"] == "no-store"
+        await check(200)
+        pool.writable = False
+        await check(503)
+        pool.writable = True
+        pool.broken = True
+        await check(503)
+        pool.broken = False
+        monkeypatch.setenv("LEKTRUS_ASSETS_DIR", str(tmp_path / "missing"))
+        await check(503)
+        monkeypatch.setenv("LEKTRUS_ASSETS_DIR", str(tmp_path))
+        await check(200)
+
+
+@pytest.mark.asyncio
 async def test_db_refusal_is_retryable_and_does_not_bypass_maintenance(monkeypatch):
     from app import connect_database
 
