@@ -138,7 +138,7 @@ import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals,
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
 import { boardBackgroundAppearance } from "./boardBackground";
 import { eraseInkAlongPath, type EraserMode } from "./inkEraser";
-import { eraseStickerInk, resizeStickerInk, stickerAt, stickerInkPixels, stickerVisualBounds } from "./stickerInk";
+import { eraseStickerInk, eraserSweepBounds, resizeStickerInk, stickerAt, stickerInkPixels, cachedStickerVisualBounds } from "./stickerInk";
 import {coordinatePlaneViewport,graphPointSnapEnabled,isCoordinatePlane,isCoordinatePointGraph,planeAxisLabelFont,planeAxisLayout,planeLabelHalfWidth,isPlaneMajorTick,planePointFromClient,resizeCoordinatePlane,zoomCoordinatePlane} from "./coordinatePlane";
 import { inkIdsInLasso } from "./inkLasso";
 import { hitTestInk } from "./inkHitTest";
@@ -495,8 +495,8 @@ const boundsOf = (list: Item[]): Bounds | null => {
   }
   return { x, y, width: right - x, height: bottom - y };
 };
-const visualBoundsOf=(list:Item[])=>minimapContentBounds(list.map(item=>
-  item.kind==="sticky"&&item.stickerInk?.length?stickerVisualBounds(item):item));
+const visualBoundsOf=(list:Item[])=>minimapContentBounds(list,item=>
+  item.kind==="sticky"&&item.stickerInk?.length?cachedStickerVisualBounds(item):item);
 
 const containedByFrame = (frame: Item, source: Item[]): Item[] => source.filter((item) => {
   if (item.id === frame.id || item.hidden || item.kind === "frame") return false;
@@ -4139,9 +4139,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const erased=eraseInkAlongPath(before,path,g.weight/2,
       item=>canRemoveBoardItem(item,authUser.id,isStudent,isBoardOwner),g.mode);
     let stickerChanged=false;
+    const sweep=eraserSweepBounds(path);
     const withStickers=erased.map(item=>{
       if(item.kind!=="sticky"||item.hidden||item.locked||!canTransformBoardObject(item))return item;
-      const next=eraseStickerInk(item,path,g.weight/2,g.mode);
+      const next=eraseStickerInk(item,path,g.weight/2,g.mode,sweep);
       if(next!==item)stickerChanged=true;
       return next;
     });
@@ -8405,16 +8406,18 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         const bounds=inkRasterBounds(layer.item);
         return bounds.right>=left&&bounds.left<=right&&bounds.bottom>=top&&bounds.top<=bottom;
       }
-      const bounds = layer.kind === "ink" ? layer.bounds : layer.item;
+      const bounds = layer.kind === "ink" ? layer.bounds :
+        layer.item.kind==="sticky"&&layer.item.stickerInk?.length?cachedStickerVisualBounds(layer.item):layer.item;
       return bounds.x + bounds.width >= left && bounds.x <= right &&
         bounds.y + bounds.height >= top && bounds.y <= bottom;
     });
   }, [inkLayers, boardViewportSize.width, boardViewportSize.height, view.x, view.y, view.zoom, selectedIds, editing, remotePoseIds]);
+  const rasterDpr=window.devicePixelRatio||1;
   const rasterBudgets=useMemo(()=>{
     const runs=renderEntries.filter(entry=>entry.kind==="ink");
-    const caps=allocateInkLayerBudgets(runs.map(run=>run.bounds),boardViewportSize,view.zoom,window.devicePixelRatio||1);
+    const caps=allocateInkLayerBudgets(runs.map(run=>run.bounds),boardViewportSize,view.zoom,rasterDpr);
     return new Map(runs.map((run,i)=>[run.key,caps[i]] as const));
-  },[renderEntries,boardViewportSize.width,boardViewportSize.height,view.zoom]);
+  },[renderEntries,boardViewportSize.width,boardViewportSize.height,view.zoom,rasterDpr]);
   const miniViewport = minimapViewport(view, boardViewportSize);
   const miniBounds = minimapDragExtent.current ?? minimapExtent(miniContentBounds, miniViewport);
   function paintMinimap(next: View) {
@@ -11238,7 +11241,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             {renderEntries.map((entry) => {
               if (entry.kind === "ink") return (
                 <ViewerInkLayer key={entry.key} strokes={entry.strokes} bounds={entry.bounds}
-                  view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} />
+                  view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} pixelRatio={rasterDpr} />
               );
               // Collaborative editor previews may contain OLD geometry. Never let a
               // delayed preview put a dragged/resized object back on screen.
