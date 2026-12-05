@@ -131,7 +131,7 @@ import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjec
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
 import { labSimulationCheckpointDelayMs } from "./lektrusLabPersistence";
 import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem, prepareCommittedBoardProjection, projectCommittedBoardItems, type CommittedBoardProjection, type CommittedProjectionEqualityCache } from "./lektrusBoardThreeWayMerge";
-import {personalBoardEdit,applyPersonalBoardEdit, reattributeRestoredSharedInk,beginTextEdit,updateTextEdit,rebaseTextEdit,type TextEditSession,type PersonalBoardEdit} from "./lektrusPersonalBoardHistory";
+import {personalBoardEdit,applyPersonalBoardEdit, reattributeRestoredSharedInk,beginTextEdit,updateTextEdit,rebaseTextEdit,type TextEditSession,type PersonalBoardEdit,appendBoardSnapshotHistory} from "./lektrusPersonalBoardHistory";
 import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits, partitionStudentDraftInserts, preserveRejectedStudentInserts } from "./lektrusBoardObjectAuth";
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
 import { boardBackgroundAppearance } from "./boardBackground";
@@ -4368,19 +4368,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     }
     labSimulationOnly.current=isLabSimulation;
     if(!isLabSimulation)labCheckpointStartedAt.current=null;
-    history.current = history.current.slice(0, index.current + 1);
-    if(isLabSimulation){
-      // Passive heating/evaporation is a continuation of the current state,
-      // not a new teacher action for undo/redo on every physical tick.
-      history.current[index.current]=normalized;
-    }else{
-      history.current.push(normalized);
-      // Preserve user undo history even during a long continuously running experiment.
-      const inkPoints = normalized.reduce((sum, item) => sum + (item.points?.length ?? 0) + (item.stickerInk??[]).reduce((count,ink)=>count+ink.points.length,0), 0);
-      const historyLimit = normalized.length > 1200 || inkPoints > 120_000 ? 30 : normalized.length > 500 || inkPoints > 50_000 ? 50 : 80;
-      while (history.current.length > historyLimit) history.current.shift();
-      index.current = history.current.length - 1;
-    }
+    const nextHistory=appendBoardSnapshotHistory(history.current,index.current,normalized,usePersonalUndo,isLabSimulation);
+    history.current=nextHistory.entries;
+    index.current=nextHistory.cursor;
     // Every committed non-ink object edit takes the same low-latency path,
     // not just the few subject editors that already emit specialized deltas.
     // Durable document saves remain authoritative and retain permissions/undo.
@@ -4796,15 +4786,17 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           try{respond(summarizeBoardActivity(await listBoardActivity(boardSummary.id,40)))}
           catch{respond("Не удалось получить серверную историю изменений. Проверьте соединение или откройте историю доски вручную.")}
         }else{
-          const localSteps=Math.max(0,history.current.length-1);
-          const previous=history.current[Math.max(0,index.current-1)]??[];
-          const current=history.current[index.current]??itemsRef.current;
+          const stack=personalHistory.current;
+          const last=usePersonalUndo?stack.entries[stack.cursor-1]:undefined;
+          const localSteps=usePersonalUndo?stack.cursor:Math.max(0,history.current.length-1);
+          const previous=usePersonalUndo?last?.before??[]:history.current[Math.max(0,index.current-1)]??[];
+          const current=usePersonalUndo?last?.after??[]:history.current[index.current]??itemsRef.current;
           const previousById=new Map(previous.map(item=>[item.id,item]));
           const currentById=new Map(current.map(item=>[item.id,item]));
           const added=[...currentById.keys()].filter(id=>!previousById.has(id)).length;
           const removed=[...previousById.keys()].filter(id=>!currentById.has(id)).length;
           const changed=[...currentById].filter(([id,item])=>previousById.has(id)&&JSON.stringify(previousById.get(id))!==JSON.stringify(item)).length;
-          respond(`Серверная история недоступна офлайн. В локальной истории отмены ${localSteps} шагов. Последний шаг: добавлено ${added}, изменено ${changed}, удалено ${removed}; сейчас на доске ${current.length} элементов.`);
+          respond(`Серверная история недоступна офлайн. В локальной истории отмены ${localSteps} шагов. Последний шаг: добавлено ${added}, изменено ${changed}, удалено ${removed}; сейчас на доске ${itemsRef.current.length} элементов.`);
         }
       }else if(command.kind==="undo"||command.kind==="redo"){
         const before=usePersonalUndo?personalHistory.current.cursor:index.current;
