@@ -158,19 +158,28 @@ async def record_revision(conn, board_id, revision, user, base, document, delta,
     version = revision["version"]
     added, changed, removed = counts(base, document, delta)
     checkpoint = delta is None or version % CHECKPOINT_INTERVAL == 0
-    # The full path already has a validated complete candidate.
-    # A normalized fast path has placeholders and still needs history replay.
-    value = (document if delta is None or complete_document else apply_delta(await load_history_document(conn,board_id,version-1),delta)) if checkpoint else None
+    # The full path already has a validated complete candidate. The normalized
+    # path has placeholders, but persistence has just written the authoritative
+    # revision under the same board lock and in this transaction. Materialize
+    # it in PostgreSQL at the exact revision instead of transferring an old
+    # checkpoint, replaying up to nine deltas in Python, and encoding it again.
+    # The checkpoint/delta XOR constraint makes a missing current row fail the
+    # entire save, rather than silently storing an incomplete snapshot.
+    read_current = checkpoint and delta is not None and not complete_document
+    value = document if checkpoint and not read_current else None
     await conn.execute("""INSERT INTO board_history(board_id,version,checkpoint,delta,saved_at,saved_by,
         saved_by_name,title,item_count,ink_count,added_count,changed_count,removed_count,ink_gesture)
-        VALUES($1,$2,$3::jsonb,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)""",
+        VALUES($1,$2,CASE WHEN $15::boolean THEN (
+            SELECT lektrus_board_document(d) FROM board_documents d
+            WHERE d.board_id=$1 AND d.version=$2
+        ) ELSE $3::jsonb END,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)""",
         board_id, version, encode(value) if value is not None else None,
         # Validated compact suffixes replay losslessly with apply_delta;
         # store them between checkpoints rather than rewriting the entire
         # growing stroke for every sample.
         None if checkpoint else encode(wire_delta if wire_delta is not None else delta), revision["updated_at"], user["id"], user["display_name"],
         str(document.get("title") or "Доска")[:160], len(document["items"]), len(document.get("ink", [])),
-        added, changed, removed, ink_gesture)
+        added, changed, removed, ink_gesture, read_current)
     # Keep the restore chain for each displayed version; intermediate ink
     # checkpoints are not independent user actions and must not consume quota.
     # Compact at every full checkpoint, and after an ordinary operation.
