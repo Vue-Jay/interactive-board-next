@@ -58,14 +58,17 @@ const AVATAR_PREFIX="data:image/jpeg;base64,";
 const MAX_AVATAR_CHARS=AVATAR_PREFIX.length+Math.ceil(65536/3)*4;
 const avatarKey=(userId:string)=>"lektrus.profile-avatar.v1."+userId;
 export function safeProfileAvatar(value:unknown):string|null{
-  return typeof value==="string"&&value.length<=MAX_AVATAR_CHARS&&
-    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:null;
+  if(typeof value!=="string"||value.length>MAX_AVATAR_CHARS||
+    !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value))return null;
+  const length=value.length-AVATAR_PREFIX.length;
+  const padding=value.endsWith("==")?2:value.endsWith("=")?1:0;
+  return length%4===0&&length/4*3-padding<=65536?value:null;
 }
 export async function getProfileAvatar(userId:string,signal?:AbortSignal):Promise<string|null>{
   if(isSelfhostBackendEnabled()){
     if(getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
-    const row=await selfhostRequest<{avatar:string|null}>("/api/v1/account/profile/avatar",{signal});
-    if(getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
+    const row=await selfhostRequest<{account_id:string;avatar:string|null}>("/api/v1/account/profile/avatar",{signal});
+    if(row.account_id!==userId||getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
     return safeProfileAvatar(row.avatar);
   }
   try{return safeProfileAvatar(localStorage.getItem(avatarKey(userId)))}catch{return null;}
@@ -74,7 +77,7 @@ export async function saveProfileAvatar(userId:string,avatar:string|null):Promis
   if(avatar!==null&&safeProfileAvatar(avatar)!==avatar)throw new Error("Некорректный аватар.");
   if(isSelfhostBackendEnabled()){
     if(getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
-    await selfhostRequest("/api/v1/account/profile/avatar",{method:"PUT",body:JSON.stringify({avatar})});
+    await selfhostRequest("/api/v1/account/profile/avatar",{method:"PUT",body:JSON.stringify({account_id:userId,avatar})});
     if(getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
     return;
   }
@@ -92,6 +95,7 @@ export async function prepareProfileAvatar(file:File):Promise<string>{
     image.src=url;
     await image.decode();
     if(!image.naturalWidth||!image.naturalHeight)throw new Error("Не удалось открыть изображение.");
+    if(image.naturalWidth*image.naturalHeight>40_000_000)throw new Error("Слишком большое разрешение фотографии. Выберите изображение до 40 Мп.");
     const size=Math.min(image.naturalWidth,image.naturalHeight),canvas=document.createElement("canvas");
     canvas.width=canvas.height=256;
     const context=canvas.getContext("2d");
