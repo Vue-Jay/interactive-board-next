@@ -716,13 +716,22 @@ def document_view(row, board_id: UUID):
 @app.get("/api/v1/boards/{board_id}/document")
 async def get_document(board_id: UUID, request: Request, version_only: bool = False,
                        since_version: int | None = None, ink_point_deltas: bool = False,
-                       user=Depends(current_user)):
+                       include_board: bool = False, user=Depends(current_user)):
     async with request.app.state.pool.acquire() as conn:
-        await board_access(conn, board_id, user["id"])
+        board, role = await board_access(conn, board_id, user["id"])
         if version_only:
             return {"version": await conn.fetchval(
                 "SELECT version FROM board_documents WHERE board_id=$1", board_id
             ) or 0}
+        # An authorized entry request can return exactly the same summary
+        # as GET /boards/{id}, without repeating auth/board-access and a
+        # second sequential network round trip. Old document clients retain
+        # the existing response shape and query cost.
+        summary = {}
+        if include_board:
+            participant = await board_participant(conn, board_id, user, role)
+            summary["board"] = board_view(board, role, participant,
+                not user["is_admin"] and await conn.fetchval("SELECT billing_readonly($1)", board_id))
         if since_version is not None and since_version >= 1:
             revision = await conn.fetchrow(
                 "SELECT version,updated_at,updated_by FROM board_documents WHERE board_id=$1", board_id,
@@ -734,7 +743,7 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
                             "version": revision["version"], "base_version": since_version,
                             "updated_at": revision["updated_at"].isoformat(),
                             "updated_by": str(revision["updated_by"]) if revision["updated_by"] is not None else None,
-                            "patches": patches, **({"ink_point_deltas": True} if ink_point_deltas else {})}
+                            "patches": patches, **summary, **({"ink_point_deltas": True} if ink_point_deltas else {})}
         row = await conn.fetchrow(
             "SELECT lektrus_board_document(d) AS document,version,updated_at,updated_by FROM board_documents d WHERE board_id=$1",
             board_id,
@@ -745,7 +754,7 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
             subject = await conn.fetchval("SELECT subject FROM board_organization WHERE board_id=$1",board_id)
             if subject is not None:
                 initial_subject["initial_subject"] = subject
-        return {**document_view(row, board_id), **initial_subject, **({"ink_point_deltas": True} if ink_point_deltas else {})}
+        return {**document_view(row, board_id), **initial_subject, **summary, **({"ink_point_deltas": True} if ink_point_deltas else {})}
 
 _subscribers: dict[UUID, dict[WebSocket, str]] = defaultdict(dict)
 from board_presence_policy import TEACHER_COLOR, participant_color, valid_idle_age, idle_deadline, background_deadline
