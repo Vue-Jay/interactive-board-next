@@ -440,6 +440,53 @@ def check_shared_eraser_sync(browser):
         teacher.reload()
         expect(teacher.locator("section.board")).to_be_visible(timeout=90000)
         print("Full localStorage: board opens and ink/undo/redo persist to server despite QuotaExceededError.")
+        # More than 24 selected ink objects remain rasterized. Clicking a
+        # rasterized member must drag the WHOLE selection, not clear it.
+        with httpx.Client(base_url=API,headers=headers("owner")) as api:
+            base=api.get(url).json()
+            group=[{"id":f"group-qa-ink-{i}","kind":"pen","x":180+(i%7)*32,
+                    "y":160+(i//7)*32,"width":20,"height":3,
+                    "points":[{"x":0,"y":0},{"x":20,"y":3}],"weight":4,"color":"#202124","text":""}
+                   for i in range(26)]
+            group.append({"id":"group-qa-shape","kind":"shape","shapeType":"rectangle",
+                          "x":460,"y":180,"width":140,"height":100,"text":"","color":"#5355c9"})
+            doc={**base["document"],"items":group,"ink":[]}
+            api.put(url,json={"expected_version":base["version"],"document":doc}).raise_for_status()
+            for page in (teacher,pupil):
+                expect(page.locator('[data-object="group-qa-shape"]')).to_be_visible(timeout=20000)
+            teacher.locator('[data-interface-control="select"]:visible').first.click()
+            teacher.keyboard.press("Control+a")
+            expect(teacher.locator(".group-count-badge")).to_have_text("27")
+            expect(teacher.locator('[data-object="group-qa-ink-0"]')).to_have_count(0)
+            point=teacher.evaluate("""() => {
+                const w=document.querySelector('.world'),r=w.getBoundingClientRect();
+                const z=new DOMMatrix(getComputedStyle(w).transform).a;
+                return {x:r.left+190*z,y:r.top+161.5*z};
+            }""")
+            teacher.mouse.move(point["x"],point["y"]);teacher.mouse.down()
+            try:
+                teacher.mouse.move(point["x"]+58,point["y"]+34,steps=10)
+                expect(teacher.locator(".group-count-badge")).to_have_text("27")
+            finally:
+                teacher.mouse.up()
+            originals={i["id"]:i for i in group}
+            for _ in range(100):
+                row=api.get(url).json()
+                doc=row["document"]
+                moved={i["id"]:i for i in doc["items"]+[entry["stroke"] for entry in doc.get("ink",[])]}
+                if all(key in moved and abs(moved[key]["x"]-value["x"])>10 for key,value in originals.items()):
+                    break
+                teacher.wait_for_timeout(100)
+            else:
+                raise AssertionError("Dragging raster ink did not move every selected member")
+            dx=moved[group[0]["id"]]["x"]-group[0]["x"]
+            dy=moved[group[0]["id"]]["y"]-group[0]["y"]
+            assert all(abs(moved[key]["x"]-value["x"]-dx)<.1 and
+                       abs(moved[key]["y"]-value["y"]-dy)<.1 for key,value in originals.items())
+            expect(teacher.locator(".group-count-badge")).to_have_text("27")
+            print("Dragging a rasterized ink member preserves and moves the full mixed selection.")
+            api.put(url,json={"expected_version":row["version"],"document":{**doc,"items":[],"ink":[]}}).raise_for_status()
+            expect(teacher.locator('[data-object="group-qa-shape"]')).to_have_count(0,timeout=20000)
         # Real peer geometry is checked while the pointer is still down.
         # Use the existing sessions rather than a mock WebSocket or source regex.
         with httpx.Client(base_url=API,headers=headers("owner")) as api:
