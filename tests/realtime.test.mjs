@@ -414,3 +414,18 @@ test('identical stored geometry with parser-added defaults has equal canonical c
  assert.notEqual(canonicalCheckpointFingerprints({...editor,items:[...editor.items].reverse()},observed,normalize,hash).local_canonical_fingerprint,canonical.ack_canonical_fingerprint);
  assert.throws(()=>canonicalCheckpointFingerprints({...editor,items:[{...editor.items[0],width:0}]},observed,normalize,hash));
 });
+
+
+test('active frame sampler excludes idle and hidden gaps across drained journal windows',()=>{
+ const {createVisibleFrameSampler}=load('boardSync');
+ const sampler=createVisibleFrameSampler();
+ sampler.sample(0,false);sampler.sample(16,false);sampler.sample(96,false);
+ sampler.reset(); // idle between gestures
+ sampler.sample(30000,false);sampler.sample(30016,false);
+ sampler.sample(30020,true);sampler.reset();
+ sampler.sample(60000,false);sampler.sample(60017,false);
+ assert.deepEqual(sampler.drain(),{max_ms:80,count:4,slow_frames:1,window_ms:129});
+ assert.deepEqual(sampler.drain(),{max_ms:0,count:0,slow_frames:0,window_ms:0});
+ sampler.sample(80000,false);sampler.sample(80016,false);
+ assert.deepEqual(sampler.drain(),{max_ms:16,count:1,slow_frames:0,window_ms:16});
+});
