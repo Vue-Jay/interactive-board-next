@@ -163,6 +163,15 @@ try{
   drawRaster([...anchors,rotated,added]);
   assert(JSON.stringify(rasterPixel(500,-450))===JSON.stringify(markerPixel),'Appending ink changed untouched marker pixels');
   assert(rasterPixel(480,-420)[3]===255,'Appended durable stroke did not paint');
+  const lostCanvas=document.querySelector('.viewer-ink-canvas'),lostCtx=lostCanvas.getContext('2d');
+  // Simulate the restoration event and lost backing pixels, without needing
+  // a nondeterministic GPU reset from the shared CI machine.
+  lostCanvas.dispatchEvent(new Event('contextlost'));
+  lostCtx.save();lostCtx.resetTransform();lostCtx.clearRect(0,0,lostCanvas.width,lostCanvas.height);lostCtx.restore();
+  assert(rasterPixel(500,-450)[3]===0,'Simulated loss did not clear backing');
+  flushSync(()=>lostCanvas.dispatchEvent(new Event('contextrestored')));
+  assert(JSON.stringify(rasterPixel(500,-450))===JSON.stringify(markerPixel),'Restoration did not repaint committed marker');
+  assert(rasterPixel(480,-420)[3]===255,'Restoration lost appended permanent stroke');
   drawRaster([...anchors,added]);
   assert(rasterPixel(500,-450)[3]===0,'Erased rotated marker left stale pixels');
   assert(rasterPixel(480,-420)[3]===255,'Erasing rotated marker removed unrelated ink');
