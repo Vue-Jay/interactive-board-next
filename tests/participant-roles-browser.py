@@ -1996,14 +1996,23 @@ def check_undo_reconnect_sync(browser):
                       return {left:e?.style.left,top:e?.style.top,cls:e?.className,inert:e?.inert,
                         active:document.activeElement?.tagName,activeRole:document.activeElement?.getAttribute('role'),
                         activeLabel:document.activeElement?.getAttribute('aria-label'),selected:selected()}};
-                    const trace={before:snapshot(),keys:[],frames:[]};window.__qaMoveTrace=trace;
+                    const trace={before:snapshot(),keys:[],frames:[],bubble:[]};window.__qaMoveTrace=trace;
                     const capture=e=>{if(e.code!=='ArrowRight')return;
-                        const row={code:e.code,shift:e.shiftKey,prevented:e.defaultPrevented,target:e.target?.tagName};
-                        trace.keys.push(row);queueMicrotask(()=>{row.after=e.defaultPrevented});
+                        const row={code:e.code,shift:e.shiftKey,prevented:e.defaultPrevented,target:e.target?.tagName,
+                            active:document.activeElement?.tagName,visibility:document.visibilityState};
+                        trace.keys.push(row);
+                        // A microtask can run between native event listeners.
+                        // Observe final cancellation in the next task as well.
+                        setTimeout(()=>{row.after=e.defaultPrevented;row.afterTask=snapshot()},0);
                         requestAnimationFrame(()=>{trace.frames.push(snapshot());requestAnimationFrame(()=>trace.frames.push(snapshot()))});
                     };
+                    const bubble=e=>{if(e.code==='ArrowRight')trace.bubble.push({prevented:e.defaultPrevented,snapshot:snapshot()})};
                     window.addEventListener('keydown',capture,{capture:true});
-                    window.__qaStopMoveTrace=()=>window.removeEventListener('keydown',capture,true);
+                    window.addEventListener('keydown',bubble);
+                    window.__qaStopMoveTrace=()=>{
+                        window.removeEventListener('keydown',capture,true);
+                        window.removeEventListener('keydown',bubble);
+                    };
                 }""",obj["id"])
                 move_wire.clear();move_http.clear();move_errors.clear()
                 try:
@@ -2034,10 +2043,23 @@ def check_undo_reconnect_sync(browser):
                                 except Exception:pass
                             http.append({"status":response.status,"detail":detail,**summary})
                         evidence={"keyboard":pupil.evaluate("window.__qaMoveTrace"),"local":local,
-                                  "socket":move_wire,"http":http,"page_errors":move_errors,
-                                  "journal":asyncio.run(diagnostic_rows())}
+                                  "socket":list(move_wire),"http":http,"page_errors":list(move_errors)}
+                        # Preserve independent evidence before querying the DB.
+                        # Playwright's sync API already runs an event loop in
+                        # this thread; asyncpg needs its own loop in a worker.
+                        artifact=OUT/"keyboard-move-diagnostic.json"
+                        artifact.write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding="utf-8")
                         print("KEYBOARD_MOVE_DIAGNOSTIC "+json.dumps(evidence,ensure_ascii=False),flush=True)
-                        (OUT/"keyboard-move-diagnostic.json").write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding="utf-8")
+                        try:
+                            from concurrent.futures import ThreadPoolExecutor
+                            async def bounded_rows():
+                                return await asyncio.wait_for(diagnostic_rows(),timeout=8)
+                            with ThreadPoolExecutor(max_workers=1) as executor:
+                                evidence["journal"]=executor.submit(lambda:asyncio.run(bounded_rows())).result(timeout=12)
+                        except Exception as journal_error:
+                            evidence["journal_error"]=str(journal_error)
+                        artifact.write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding="utf-8")
+                        print("KEYBOARD_MOVE_JOURNAL "+json.dumps({k:v for k,v in evidence.items() if k in ("journal","journal_error")},ensure_ascii=False),flush=True)
                     except Exception as diagnostic_error:
                         print("Keyboard move diagnostic failed: "+str(diagnostic_error),flush=True)
                     raise
