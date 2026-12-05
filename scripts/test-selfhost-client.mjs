@@ -414,6 +414,45 @@ assert.deepEqual(JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(normal
 assert.equal(api.prepareSmallDocumentDelta(normalizedBase,{...nextDoc,items:nextDoc.items.slice(0,2)},1),null);
 assert.equal(api.prepareSmallDocumentDelta(normalizedBase,{...nextDoc,toJSON(){return nextDoc}},1),null);
 assert.equal(api.prepareSmallDocumentDelta(normalizedBase,{...nextDoc,title:"x".repeat(20_000)},1),null);
+// A student checkpoint reuses the actual detached wire objects, including
+// immutable stroke geometry. Instrument point traversal rather than rely
+// on a flaky wall-clock threshold on shared CI runners.
+{
+ let pointReads=0;
+ const wireItems=Array.from({length:4551},(_,i)=>({
+   id:"dense-wire-"+i,kind:"pen",x:i,y:0,width:24,height:2,
+   createdBy:"teacher",
+   points:new Proxy(Array.from({length:24},(_,j)=>({x:j,y:j%2})),{
+     get(target,key,receiver){pointReads++;return Reflect.get(target,key,receiver);}
+   })
+ }));
+ const raw={version:1,title:"Dense wire lesson",items:wireItems};
+ const canonical={...raw,items:wireItems.map(item=>({...item,points:Array.from(item.points,p=>({...p}))}))};
+ let baseline=canonical,stored=raw;
+ pointReads=0;
+ for(let revision=1;revision<=40;revision++){
+   const added={id:"pupil-wire-"+revision,kind:"pen",x:0,y:0,width:4,height:2,
+     createdBy:"student",points:[{x:0,y:0},{x:4,y:2}]};
+   const next={...baseline,items:[...baseline.items,added]};
+   const projected=api.projectStudentDocument(stored,baseline,next);
+   const patch=api.prepareSmallDocumentDelta(stored,projected,revision,added.id);
+   assert.ok(patch);
+   assert.equal(patch.next.items[0],wireItems[0]);
+   assert.deepEqual(JSON.parse(patch.body),{expected_version:revision,delta:{items:{upsert:[added]}}});
+   baseline=next;stored=patch.next;
+ }
+ assert.equal(pointReads,0,"Unchanged wire ink must not be traversed during 40 checkpoints");
+ const edited={...baseline.items[25],points:[{x:1,y:0},{x:9,y:2}]};
+ const changed={...baseline,items:baseline.items.map((item,i)=>i===25?edited:item)};
+ const projected=api.projectStudentDocument(stored,baseline,changed);
+ const patch=api.prepareSmallDocumentDelta(stored,projected,41);
+ assert.ok(patch);
+ assert.deepEqual(JSON.parse(JSON.stringify(patch.next.items[25].points)),edited.points);
+ assert.equal(patch.next.items[0],wireItems[0]);
+ assert.deepEqual(JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(stored,JSON.parse(patch.body).delta))),
+   JSON.parse(JSON.stringify(patch.next)));
+ console.log("Dense student wire checkpoints: 4551 peer strokes, 40 writes, zero unchanged point traversals; actual point change preserved");
+}
 const sampleTimings=fn=>{
   const values=[];
   for(let i=0;i<25;i++){const start=performance.now();fn();values.push(performance.now()-start);}
