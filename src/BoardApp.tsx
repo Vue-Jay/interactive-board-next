@@ -5511,6 +5511,22 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     }else setSelected([]);
     setContextMenu({x:screen.x,y:screen.y});
   };
+  // Capture and bubble must pick the same visible object, including raster
+  // ink. Treating a canvas stroke as empty space clears a large selection.
+  const boardPointerHit = (target:HTMLElement, p:Point, pointerType:string):Item|undefined => {
+    let id=target.closest<HTMLElement>("[data-object]")?.dataset.object;
+    if ((tool==="select"||tool==="hand"||tool==="lasso") && !space &&
+        !target.closest("[data-transform-handle],[data-group-transform-handle],[data-connector-endpoint]")) {
+      const domIndex=id?itemsRef.current.findIndex(item=>item.id===id):-1;
+      const picked=hitTestInk(itemsRef.current,p,(pointerType==="touch"?18:10)/Math.max(0.1,view.zoom),domIndex);
+      if(picked)id=picked.id;
+    }
+    return itemsRef.current.find(item=>item.id===(target.closest("[data-transform-handle]")&&selected.length===1?selected[0]:id)&&!item.hidden);
+  };
+  const selectionForHit=(hit:Item):string[]=>{
+    const family=familyIdsFor(hit);
+    return selected.includes(hit.id)?[...new Set([...selected,...family])]:family;
+  };
   const down = (e: PE<HTMLElement>) => {
     if (gesture.current || eraserSession.current || (e.target as HTMLElement).closest("textarea"))
       return;
@@ -5554,7 +5570,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     if((tool==="select"||tool==="hand"||tool==="lasso")&&groupGrip&&canEdit&&selected.length>1){
       const movable=itemsRef.current.filter(item=>selected.includes(item.id)&&
         !item.locked&&canTransformBoardObject(item)).map(item=>item.id);
-      if(movable.length){
+      if(movable.length===selected.length){
         e.preventDefault();e.stopPropagation();
         gesture.current={pointer:e.pointerId,mode:"drag",start,view,
           before:itemsRef.current,ids:movable,path:[p],additive:false,dragging:true};
@@ -5587,30 +5603,20 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         return;
       }
     }
-    let id=target.closest<HTMLElement>("[data-object]")?.dataset.object;
-    if ((tool==="select"||tool==="hand"||tool==="lasso") && !space &&
-        !target.closest("[data-transform-handle],[data-group-transform-handle],[data-connector-endpoint]")) {
-      // The Canvas layer is not a DOM object. Resolve a pen stroke only when
-      // clicked, in its original stacking order above a hit DOM object.
-      const domIndex=id?itemsRef.current.findIndex(item=>item.id===id):-1;
-      const picked=hitTestInk(itemsRef.current,p,(e.pointerType==="touch"?18:10)/Math.max(0.1,view.zoom),domIndex);
-      if(picked)id=picked.id;
-    }
-    // Transform handles float above the objects, so they have no data-object ancestor.
-    // Resolve their target from the selected item on both touch and desktop.
-    const hit=itemsRef.current.find(item=>item.id===(target.closest("[data-transform-handle]") && selected.length===1 ? selected[0] : id));
+    const hit=boardPointerHit(target,p,e.pointerType);
+    const id=hit?.id;
     // Formula touch manipulation has its own direct drag path. Text spans and
     // nested fraction glyphs must not defer to browser text-selection gestures.
     if (hit?.kind === "formula" && (e.pointerType === "touch" || e.pointerType === "pen") &&
         (tool === "select" || tool === "hand") && !space && canEdit &&
         !hit.locked && canTransformBoardObject(hit) &&
-        !target.closest("[data-transform-handle]")) {
-      const family = familyIdsFor(hit);
+        !e.shiftKey && !target.closest("[data-transform-handle]")) {
+      const family = selectionForHit(hit);
       const movableIds = family.filter((member) => {
         const candidate = itemsRef.current.find((item) => item.id === member);
         return !!candidate && !candidate.locked && canTransformBoardObject(candidate);
       });
-      if (movableIds.length) {
+      if (movableIds.length && movableIds.length===family.length) {
         e.preventDefault();
         e.stopPropagation();
         setSelected(family);
@@ -5680,18 +5686,19 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     let ids = selected;
     if (tool === "hand" && !space && e.button === 0) {
       const family = hit ? familyIdsFor(hit) : [];
-      const hitIsSelected = !!hit && family.every((member) => selected.includes(member));
-      const movableIds = canEdit?(hitIsSelected ? selected : family).filter((member) => {
+      const hitIsSelected = !!hit && selected.includes(hit.id);
+      const dragSelection = hit ? selectionForHit(hit) : [];
+      const movableIds = canEdit?dragSelection.filter((member) => {
         const candidate=itemsRef.current.find((item) => item.id === member);
         return !!candidate && !candidate.locked && canTransformBoardObject(candidate);
       }):[];
-      if (e.pointerType === "touch" && hit && !hitIsSelected) setSelected(family);
+      if (e.pointerType === "touch" && hit) setSelected(dragSelection);
 
       /* Touch needs capture immediately. Waiting for the movement threshold on
          Android can produce pointercancel/retargeting, which made selected
          attachments jump a few pixels and then snap back. For an already
          selected object use the proven normal drag path from pointerdown. */
-      if (e.pointerType === "touch" && hit && movableIds.length) {
+      if (e.pointerType === "touch" && hit && movableIds.length && movableIds.length===dragSelection.length) {
         e.preventDefault();
         e.stopPropagation();
         gesture.current = {
@@ -5718,8 +5725,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         ids:movableIds,
         path:[p],
         additive:false,
-        handHitIds:family,
-        handMoveSelection:hitIsSelected && movableIds.length>0,
+        handHitIds:hitIsSelected?dragSelection:family,
+        handMoveSelection:hitIsSelected && movableIds.length>0 && movableIds.length===dragSelection.length,
       };
       /* Capture a single touch as well: board has touch-action:none, so this
          does not break panning, while keeping the same pointer stream alive. */
@@ -5830,11 +5837,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           ? selected.filter((member) => !family.includes(member))
           : [...new Set([...selected, ...family])];
       } else {
-        ids = family.every((member) => selected.includes(member)) ? selected : family;
+        ids = selectionForHit(hit);
       }
       setSelected(ids);
       if (!canTransformBoardObject(hit)) return;
-      if (!ids.includes(id) || ids.some((member) => itemsRef.current.find((item) => item.id === member)?.locked)) return;
+      if (!ids.includes(id) || ids.some((member) => !canTransformBoardObject(itemsRef.current.find((item) => item.id === member)))) return;
     } else if(tool==="select" && !space && e.button===0){
       // Dragging from empty canvas selects all objects intersecting a rectangle.
       // It is a viewport-only gesture and never creates a board document revision.
@@ -10740,8 +10747,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             if(canEdit&&(tool==="select"||tool==="hand"&&e.pointerType!=="touch")&&
               !space&&e.button===0&&!presentation&&!objectEditorOpen){
               if(!target.closest("[data-transform-handle],[data-group-transform-handle],[data-group-selection-drag],[data-board-selection-grip],[data-connector-endpoint]")){
-                const id=target.closest<HTMLElement>("[data-object]")?.dataset.object;
-                const hit=id?itemsRef.current.find(item=>item.id===id&&!item.hidden):null;
+                const hit=boardPointerHit(target,world(local(e.clientX,e.clientY)),e.pointerType);
                 if(hit&&!selected.includes(hit.id)){
                   const family=familyIdsFor(hit);
                   setSelected(e.shiftKey?[...new Set([...selected,...family])]:family);
@@ -10854,7 +10860,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                e.button===0&&!pinchState.current&&!gesture.current&&canEdit){
               const dragSurface=boardObjectAtInertPointerTarget(target);
               const objectId=dragSurface?.dataset.object;
-              const dragItem=objectId?itemsRef.current.find(item=>item.id===objectId):null;
+              const dragItem=objectId?itemsRef.current.find(item=>item.id===objectId):
+                 !target.closest("[data-object]")?boardPointerHit(target,world(local(e.clientX,e.clientY)),e.pointerType):null;
               if(dragItem&&!dragItem.hidden&&canTransformBoardObject(dragItem)&&(tool==="select"||selected.includes(dragItem.id))){
                 down(e);
                 // down() updates the gesture ref imperatively. TypeScript
