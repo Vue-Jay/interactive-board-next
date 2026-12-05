@@ -90,6 +90,10 @@ class SyncJournalEvent(BaseModel):
     dropped_count: int | None = Field(None, ge=0, le=2**53-1)
     fingerprint: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
     local_fingerprint: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
+    ack_canonical_fingerprint: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
+    local_canonical_fingerprint: str | None = Field(None, pattern=r"^[0-9a-f]{16}$")
+    canonical_failed: bool | None = None
+    canonical_ms: int | None = Field(None, ge=0, le=86400000)
     pending: bool | None = None
     deferred_version: int | None = Field(None, ge=0, le=2**63-1)
     reason: Literal["save_in_flight","gesture"] | None = None
