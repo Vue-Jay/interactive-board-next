@@ -111,7 +111,7 @@ assert.match(app,/if\(g\.mode!=="pan"&&g\.mode!=="marquee"&&g\.mode!=="lasso"\)d
 assert.match(receive,/peerRemovedDurableInk\(/,"Peer erasure must interrupt an active durable stroke");
 assert.match(receive,/if\(erasing\)erasing\.before=mergeBoardItems\(/,
  "Live erasing rebases its undo snapshot against remote changes");
-assert.match(receive,/mergeBoardDocumentEdits\(acknowledgedBoardData\.current,local,remote,localInkDeletes\.current\)/,
+assert.match(receive,/mergeBoardDocumentEdits\(acknowledgedBoardData\.current,local,remote,localInkDeletes\.current,isStudent&&!isBoardOwner\)/,
  "Concurrent durable ink must merge with the acknowledged base");
 assert.match(app,/if \(decision === "conflict"\)/,
  "Independent remote drawing must merge, not replace local strokes");
