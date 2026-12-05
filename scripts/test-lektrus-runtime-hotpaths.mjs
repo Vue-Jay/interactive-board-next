@@ -434,6 +434,16 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(recovered.version,42);
  assert.equal(recovered.document.items[17].x,1000);
  assert.equal(recovered.base.items[17].x,17);
+ // A pending envelope may exceed 24 MiB even when each document is valid.
+ // Validate the two halves independently; the envelope itself is not a board.
+ const large={version:1,title:"Large recovery",view:{x:0,y:0,zoom:1},items:
+   Array.from({length:3000},(_,i)=>({id:"large-"+i,kind:"text",text:"x".repeat(4500),x:i,y:0,width:20,height:20}))};
+ const largeRaw=storage.serializeBoardDraft(large,large,7);
+ assert.ok(largeRaw.length>24*1024*1024);
+ const largeRestored=storage.readBoardDraft(largeRaw);
+ assert.equal(largeRestored.document.items.length,3000);
+ assert.equal(largeRestored.base.items.length,3000);
+ assert.equal(largeRestored.version,7);
  assert.throws(()=>storage.readBoardDraft("{broken",cleanRaw));
  assert.throws(()=>storage.readBoardDraft(JSON.stringify({...base,__lektrusDraft:{version:-1,base:null}}),cleanRaw));
  assert.match(coldApp,/try\{savedRaw=await readScopedBoardCache\(key\);\}catch\{preserveLocalDraft=true;\}/);

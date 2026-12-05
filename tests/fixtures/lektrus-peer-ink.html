@@ -324,6 +324,20 @@ try{
   assert(await readScopedBoardCache(other)===null,'Account-scoped backup leaked');
   assert(await writeScopedBoardCache(other,'student-copy'),'Second account backup failed');
   assert(await readScopedBoardCache(key)==='three','Second account overwrote first');
+  // Force a real IndexedDB transaction abort. The last confirmed record
+  // must survive and the failed write must never claim success.
+  const nativePut=IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put=function(value,recordKey){
+    const req=nativePut.call(this,value,recordKey);
+    if(recordKey===key)this.transaction.abort();
+    return req;
+  };
+  try{
+    assert(!await writeScopedBoardCache(key,'uncommitted'),'Aborted transaction reported success');
+  }finally{IDBObjectStore.prototype.put=nativePut;}
+  assert(await readScopedBoardCache(key)==='three','Failed write destroyed previous confirmed copy');
+  assert(await writeScopedBoardCache(key,'after-abort'),'Queue did not recover after an aborted transaction');
+  assert(await readScopedBoardCache(key)==='after-abort','Recovered transaction did not persist');
   window.result={workingCopyBytes:big.length,denseResults,packets,publicationsBeforeChecks:20,parentRendersDuringInk:0,elapsedMs:Math.round(elapsedMs),pointsPerPeer:400,rotatedRasterPixels:true,
     cursorPackets,cursorFramePublications:20,parentRendersDuringCursors:0};
 }catch(error){window.result={error:String(error.stack||error)}}

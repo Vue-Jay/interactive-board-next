@@ -24,7 +24,11 @@ export function readBoardDraft(raw:string|null,knownCleanRaw?:string):PendingBoa
  if(!draft||typeof draft!=="object"||!Object.hasOwn(draft,"base")||
     !(draft.version===null||Number.isSafeInteger(draft.version)&&draft.version>=0))
   throw new Error("Повреждена базовая версия локального черновика.");
- return {document:parseDocument(raw),base:draft.base===null?null:parseDocument(JSON.stringify(draft.base)),version:draft.version};
+ // The recovery envelope can contain two documents, each within the
+ // individual board limit. Strip the envelope before validating the local
+ // half, otherwise a legitimate large draft becomes unreadable.
+ const {__lektrusDraft:_,...document}=stored;
+ return {document:parseDocument(JSON.stringify(document)),base:draft.base===null?null:parseDocument(JSON.stringify(draft.base)),version:draft.version};
 }
 
 /** A server-backed cache is optional. Failed setItem is atomic: leave the
