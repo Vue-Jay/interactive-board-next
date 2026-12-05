@@ -41,12 +41,14 @@ export function createBoardDraftSerializer(maxCachedChars=1024*1024){
  const ink=new WeakMap<Item,string>();
  let cachedChars=0;
  const plain=(value:unknown):value is object=>!!value&&typeof value==="object"&&!Array.isArray(value);
- const supported=(data:DocumentData)=>plain(data)&&!("toJSON" in data)&&Array.isArray(data.items)&&
-  !("toJSON" in data.items)&&!Object.hasOwn(data,"__lektrusDraft")&&
+ const supported=(data:DocumentData)=>{
+  if(!plain(data)||"toJSON" in data||!Array.isArray(data.items)||
+     "toJSON" in data.items||Object.hasOwn(data,"__lektrusDraft"))return false;
   // Sparse or unusual arrays must retain native JSON.stringify semantics.
-  Array.from(data.items).every(item=>plain(item)&&!("toJSON" in item));
- const document=(data:DocumentData):string=>{
-  if(!supported(data))return JSON.stringify(data);
+  for(const item of data.items)if(!plain(item)||"toJSON" in item)return false;
+  return true;
+ };
+ const encodeSupported=(data:DocumentData):string=>{
   const fields=JSON.stringify({...data,items:undefined});
   const bodies:string[]=[];
   for(const item of data.items){
@@ -66,10 +68,11 @@ export function createBoardDraftSerializer(maxCachedChars=1024*1024){
   }
   return fields.slice(0,-1)+(fields.length>2?",":"")+'"items":['+bodies.join(",")+']}';
  };
+ const document=(data:DocumentData):string=>supported(data)?encodeSupported(data):JSON.stringify(data);
  const draft=(data:DocumentData,base:DocumentData|null,version:number|null):string=>{
   if(!supported(data)||(base!==null&&!supported(base)))return serializeBoardDraft(data,base,version);
-  const body=document(data);
-  return body.slice(0,-1)+',"__lektrusDraft":{"base":'+(base===null?"null":document(base))+',"version":'+JSON.stringify(version)+'}}';
+  const body=encodeSupported(data);
+  return body.slice(0,-1)+',"__lektrusDraft":{"base":'+(base===null?"null":encodeSupported(base))+',"version":'+JSON.stringify(version)+'}}';
  };
  return {document,draft,cachedChars:()=>cachedChars};
 }
