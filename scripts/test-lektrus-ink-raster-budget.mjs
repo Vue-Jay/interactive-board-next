@@ -7,7 +7,7 @@ const budgetApi={};
 new Function("exports",ts.transpileModule(read("inkCanvasBudget.ts"),{
  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText)(budgetApi);
-const {inkCanvasBudget,MAX_INK_CANVAS_PIXELS,MAX_INK_CANVAS_AXIS}=budgetApi;
+const {inkCanvasBudget,MAX_INK_CANVAS_PIXELS,MAX_INK_CANVAS_AXIS,MAX_BOARD_INK_PIXELS,allocateInkLayerBudgets}=budgetApi;
 
 const {reuseInkCanvasBacking}=budgetApi;
 let canvasDimensionWrites=0;
@@ -61,7 +61,9 @@ const standard=inkCanvasBudget(800,600,1,1);
 assert.equal(standard.width,800,"Normal low-DPI board stays pixel-perfect");
 assert.equal(standard.height,600);
 const source=read("ViewerInkLayer.tsx");
-assert.match(source,/const pixels = inkCanvasBudget\(cssWidth,cssHeight,zoom,window\.devicePixelRatio\|\|1\)/);
+assert.match(source,/const pixels = inkCanvasBudget\(cssWidth,cssHeight,zoom,dpr,maxPixels\)/);
+assert.match(source,/cached\.maxPixels===maxPixels/);
+assert.match(source,/a\.maxPixels===b\.maxPixels/);
 assert.match(source,/canvas\.width = 0; canvas\.height = 0;/,
  "Offscreen raster layers must release their backing memory");
 assert.match(source,/cacheRef\.current = null;/);
@@ -482,4 +484,41 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  assert.match(app,/inkRasterBounds\(layer.item\)/);
  assert.doesNotMatch(source,/item.x \+ item.width \+ pad < left/);
  console.log("Rotated raster: run and viewport extents, incremental updates, erase/rotation invalidation, layer order, zero unchanged ID reads verified");
+}
+
+
+// The board-wide quota applies to actual integer allocations, not just
+// the number of canvases. Low-pressure boards keep the original quality.
+{
+ const extent={width:4000,height:3000},viewport={width:1920,height:1080};
+ assert.deepEqual(allocateInkLayerBudgets([extent],viewport,1,1.25),[MAX_INK_CANVAS_PIXELS]);
+ assert.deepEqual(allocateInkLayerBudgets(Array(4).fill(extent),viewport,1,1.25),Array(4).fill(MAX_INK_CANVAS_PIXELS));
+ const full=Array(20).fill(extent),caps=allocateInkLayerBudgets(full,viewport,1,1.25);
+ const total=caps.reduce((sum,cap)=>sum+cap,0);
+ assert.ok(total<=MAX_BOARD_INK_PIXELS);
+ assert.ok(caps.every(cap=>cap>0&&cap<=MAX_INK_CANVAS_PIXELS));
+ const actual=caps.reduce((sum,cap)=>{
+  const tile=inkCanvasBudget(2560,1720,1,1.25,cap);
+  assert.ok(tile.width*tile.height<=cap);
+  return sum+tile.width*tile.height;
+ },0);
+ assert.ok(actual<=MAX_BOARD_INK_PIXELS);
+ const sparse=Array.from({length:200},()=>({width:8,height:8}));
+ const mixed=allocateInkLayerBudgets([extent,...sparse],viewport,1,1.25);
+ assert.ok(mixed[0]>mixed[1]*10,"Tiny runs must not take the same quota as full-screen layers");
+ assert.ok(mixed.reduce((a,b)=>a+b,0)<=MAX_BOARD_INK_PIXELS);
+ for(const cap of [1,2,7,30,4096,10000,MAX_INK_CANVAS_PIXELS]){
+  for(const [w,h] of [[1e7,.01],[.01,1e7],[4000,4000],[800,600]]){
+   const tile=inkCanvasBudget(w,h,1,1.25,cap);
+   assert.ok(tile.width*tile.height<=cap,"Integer minimum dimensions must honor even a tiny cap");
+  }
+ }
+ let peak=0;
+ const transition={_w:1,_h:4096,get width(){return this._w},get height(){return this._h},
+  set width(w){this._w=w;peak=Math.max(peak,this._w*this._h)},
+  set height(h){this._h=h;peak=Math.max(peak,this._w*this._h)}};
+ reuseInkCanvasBacking(transition,4096,1);
+ assert.ok(peak<=4096,"Resize must not allocate a huge intermediate tile");
+ assert.match(app,/maxPixels=\{rasterBudgets\.get\(entry\.key\)\}/);
+ console.log(JSON.stringify({inkLayers:20,oldNominalBytes:20*MAX_INK_CANVAS_PIXELS*4,newNominalBytes:actual*4,quotaBytes:MAX_BOARD_INK_PIXELS*4}));
 }
