@@ -1,5 +1,5 @@
 import { isRemoteBackendEnabled,remoteRequest } from "./backend";
-import { isSelfhostBackendEnabled,selfhostRequest } from "./selfhostApi";
+import { isSelfhostBackendEnabled,selfhostRequest,getCachedSelfhostSession } from "./selfhostApi";
 export type ProfileSettings={displayName:string;theme:"system"|"light"|"dark";compactUi:boolean;defaultBoardZoom:number};
 const KEY="onlinerepetitor.profile-settings.v51";
 type StoredProfileSettings={
@@ -51,4 +51,57 @@ export function initProfileAppearance(){
 export function applyProfileAppearance(s:ProfileSettings){
   paintProfileAppearance(s.theme);
   try{localStorage.setItem(KEY,JSON.stringify(s))}catch{/* Visual choice still applies without storage. */}
+}
+
+
+const AVATAR_PREFIX="data:image/jpeg;base64,";
+const MAX_AVATAR_CHARS=AVATAR_PREFIX.length+Math.ceil(65536/3)*4;
+const avatarKey=(userId:string)=>"lektrus.profile-avatar.v1."+userId;
+export function safeProfileAvatar(value:unknown):string|null{
+  return typeof value==="string"&&value.length<=MAX_AVATAR_CHARS&&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)?value:null;
+}
+export async function getProfileAvatar(userId:string,signal?:AbortSignal):Promise<string|null>{
+  if(isSelfhostBackendEnabled()){
+    if(getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
+    const row=await selfhostRequest<{avatar:string|null}>("/api/v1/account/profile/avatar",{signal});
+    if(getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
+    return safeProfileAvatar(row.avatar);
+  }
+  try{return safeProfileAvatar(localStorage.getItem(avatarKey(userId)))}catch{return null;}
+}
+export async function saveProfileAvatar(userId:string,avatar:string|null):Promise<void>{
+  if(avatar!==null&&safeProfileAvatar(avatar)!==avatar)throw new Error("Некорректный аватар.");
+  if(isSelfhostBackendEnabled()){
+    if(getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
+    await selfhostRequest("/api/v1/account/profile/avatar",{method:"PUT",body:JSON.stringify({avatar})});
+    if(getCachedSelfhostSession()?.user.id!==userId)throw new Error("Сессия изменилась.");
+    return;
+  }
+  if(avatar===null)localStorage.removeItem(avatarKey(userId));
+  else localStorage.setItem(avatarKey(userId),avatar);
+}
+/** Decode a local photo and store only a small centered square JPEG.
+ * Re-encoding removes EXIF metadata and original file contents. */
+export async function prepareProfileAvatar(file:File):Promise<string>{
+  if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size<=0||file.size>10*1024*1024)
+    throw new Error("Выберите JPG, PNG или WebP размером до 10 МБ.");
+  const url=URL.createObjectURL(file);
+  try{
+    const image=new Image();
+    image.src=url;
+    await image.decode();
+    if(!image.naturalWidth||!image.naturalHeight)throw new Error("Не удалось открыть изображение.");
+    const size=Math.min(image.naturalWidth,image.naturalHeight),canvas=document.createElement("canvas");
+    canvas.width=canvas.height=256;
+    const context=canvas.getContext("2d");
+    if(!context)throw new Error("Не удалось обработать изображение.");
+    context.fillStyle="#fff";context.fillRect(0,0,256,256);
+    context.drawImage(image,(image.naturalWidth-size)/2,(image.naturalHeight-size)/2,size,size,0,0,256,256);
+    for(const quality of [.86,.72,.55,.4,.25]){
+      const avatar=canvas.toDataURL("image/jpeg",quality);
+      if(safeProfileAvatar(avatar))return avatar;
+    }
+    throw new Error("Не удалось уменьшить изображение.");
+  }finally{URL.revokeObjectURL(url);}
 }
