@@ -793,6 +793,14 @@ function rememberDocument(boardId:string,userId:string|undefined,version:number,
   if(documentBase?.boardId===boardId&&documentBase.userId===userId&&documentBase.version>version)return;
   documentBase={boardId,userId,version,document};
 }
+function validBoardEntrySummary(board:unknown,boardId:string):board is SelfhostBoard{
+  return jsonObject(board)&&board.id===boardId&&typeof board.title==="string"&&
+    typeof board.owner_id==="string"&&typeof board.created_at==="string"&&typeof board.updated_at==="string"&&
+    (board.role==="owner"||board.role==="editor"||board.role==="viewer")&&
+    (board.participant_role===undefined||board.participant_role==="owner"||board.participant_role==="co_teacher"||
+      board.participant_role==="student"||board.participant_role==="observer")&&
+    (board.plan_read_only===undefined||typeof board.plan_read_only==="boolean");
+}
 export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,incremental=true,includeBoard=false):Promise<SelfhostDocument>{
   const userId=loadSession()?.user.id;
   const base=incremental&&documentBase?.boardId===boardId&&documentBase.userId===userId?documentBase:null;
@@ -815,6 +823,8 @@ export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,in
      !(jsonObject(row.document)||row.version===0&&row.document===null)||
      (userId!==undefined&&loadSession()?.user.id!==userId)||signal?.aborted)
     throw new Error("Invalid board snapshot");
+  if(includeBoard&&row.board!==undefined&&!validBoardEntrySummary(row.board,boardId))
+    throw new Error("Invalid board entry");
   pointDeltasSupported=row.ink_point_deltas===true;
   rememberDocument(boardId,userId,row.version,row.document);
   return row;
@@ -825,14 +835,11 @@ export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,in
 export async function selfhostReadBoardEntry(boardId:string,signal?:AbortSignal):Promise<{board:SelfhostBoard;document:SelfhostDocument}>{
   const actor=loadSession()?.user.id;
   const document=await selfhostReadDocument(boardId,signal,true,true);
+  if(loadSession()?.user.id!==actor||signal?.aborted)throw new Error("Invalid board entry");
   const board=document.board===undefined?
     await selfhostRequest<SelfhostBoard>("/api/v1/boards/"+encodeURIComponent(boardId),{signal}):document.board;
-  if(!jsonObject(board)||board.id!==boardId||typeof board.title!=="string"||
-     typeof board.owner_id!=="string"||typeof board.created_at!=="string"||typeof board.updated_at!=="string"||
-     !["owner","editor","viewer"].includes(board.role)||
-     (board.participant_role!==undefined&&!["owner","co_teacher","student","observer"].includes(board.participant_role))||
-     (board.plan_read_only!==undefined&&typeof board.plan_read_only!=="boolean")||
-     loadSession()?.user.id!==actor||signal?.aborted)throw new Error("Invalid board entry");
+  if(!validBoardEntrySummary(board,boardId)||loadSession()?.user.id!==actor||signal?.aborted)
+    throw new Error("Invalid board entry");
   return {board,document};
 }
 export const selfhostReadDocumentVersion=(boardId:string,signal?:AbortSignal)=>selfhostRequest<{version:number}>(
