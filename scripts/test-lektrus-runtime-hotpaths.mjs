@@ -543,3 +543,69 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(reads,2,"Exit wait only hashes a changed snapshot");
  console.log("Board exit: accepted merge, pending inverse edit and cached polling verified.");
 }
+
+
+// A remote subject preview should not repeatedly serialize unchanged
+// geometry while unrelated ink checkpoints replace the board array.
+{
+ const start=app.indexOf("    for(const [id,baseline] of remoteLiveBases.current){");
+ const end=app.indexOf("    if(!stale.length)return;",start);
+ assert.ok(start>=0&&end>start);
+ let encodes=0;
+ const scan=new Function("remoteLiveBases","itemById","JSON",
+   "const stale=[];"+app.slice(start,end)+"return stale;");
+ const value={id:"lab",points:Array.from({length:20000},(_,i)=>({x:i,y:0}))};
+ const baseline={item:value,serialized:JSON.stringify(value)};
+ const bases={current:new Map([["lab",baseline]])};
+ const json={stringify(v){encodes++;return JSON.stringify(v);}};
+ const run=item=>scan(bases,new Map(item?[["lab",item]]:[]),json);
+ for(let i=0;i<1000;i++)assert.deepEqual(run(value),[]);
+ assert.equal(encodes,0);
+ const clone={...value};
+ assert.deepEqual(run(clone),[]);assert.equal(encodes,1);
+ for(let i=0;i<1000;i++)assert.deepEqual(run(clone),[]);
+ assert.equal(encodes,1,"Structurally identical snapshot becomes the next identity baseline");
+ assert.deepEqual(run({...clone,text:"peer edit"}),["lab"]);
+ assert.deepEqual(run(null),["lab"]);
+ console.log("Live subject previews: 2000 unrelated revisions, no redundant geometry serialization.");
+}
+
+// Check cleanup on graph virtualization/unmount and every gesture exit.
+{
+ const graph=app.slice(app.indexOf("function GraphView("),app.indexOf("export default function BoardApp("));
+ assert.match(graph,/useEffect\(\(\)=>\(\)=>\{graphPointerCleanup\.current\?\.\(\);\},\[\]\)/);
+ assert.equal((graph.match(/graphPointerCleanup\.current=cleanup;/g)||[]).length,3);
+ assert.equal((graph.match(/window\.addEventListener\("blur",blur\);/g)||[]).length,3);
+ assert.equal((graph.match(/window\.removeEventListener\("blur",blur\);/g)||[]).length,3);
+ // Run the two actual handler bodies against a small instrumented event
+ // target, stripping only TypeScript annotations with the compiler.
+ const begin=graph.indexOf("  const beginOrbit=");
+ const finish=graph.indexOf("  if(item.scienceAtomModel",begin);
+ assert.ok(begin>=0&&finish>begin);
+ const source=ts.transpileModule(graph.slice(begin,finish),{
+  compilerOptions:{target:ts.ScriptTarget.ES2022}
+ }).outputText;
+ const listeners=new Map(),commits=[];
+ const window={addEventListener(name,fn){listeners.set(name,fn);},removeEventListener(name,fn){if(listeners.get(name)===fn)listeners.delete(name);}};
+ const cleanup={current:null};
+ const make=new Function("window","graphPointerCleanup","orbitX","orbitY","onRotate","onRayChange","gp","coord","setLiveSpin","setLiveRay",source+"return {beginOrbit,beginRayDrag};");
+ const handlers=make(window,cleanup,25,-35,(...v)=>commits.push(v),(...v)=>commits.push(v),[{x:0,y:0}],(x,y)=>({x,y}),()=>{},()=>{});
+ const evt={button:0,isPrimary:true,pointerId:1,clientX:0,clientY:0,preventDefault(){},stopPropagation(){},currentTarget:{ownerSVGElement:{}}};
+ for(const start of Object.values(handlers)){
+  for(let i=0;i<100;i++){
+   start(evt);assert.equal(listeners.size,4);
+   listeners.get("pointermove")({...evt,clientX:10,clientY:10});
+   listeners.get("pointerup")({...evt,pointerId:2});assert.equal(listeners.size,4);
+   cleanup.current();assert.equal(listeners.size,0);assert.equal(cleanup.current,null);
+  }
+  start(evt);listeners.get("blur")();assert.equal(listeners.size,0);
+  start(evt);listeners.get("pointercancel")(evt);assert.equal(listeners.size,0);
+ }
+ assert.equal(commits.length,0,"Unmount, blur and cancellation must not commit an obsolete graph edit");
+ for(const start of Object.values(handlers)){
+  start(evt);listeners.get("pointermove")({...evt,clientX:10,clientY:10});listeners.get("pointerup")(evt);
+  assert.equal(listeners.size,0);
+ }
+ assert.equal(commits.length,2,"Normal release still commits each graph gesture");
+ console.log("Graph pointer lifecycle: 200 interrupted gestures, foreign pointer release, blur, cancellation and normal commit.");
+}

@@ -1163,6 +1163,10 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
   const freeTap=useRef<{id:number;x:number;y:number;cancelled:boolean}|null>(null);
   const freeContacts=useRef(new Set<number>());
   const freePointGesture=useRef<{cancel:()=>void}|null>(null);
+  // A virtualized/deleted graph can disappear before pointerup. Release
+  // window listeners without committing a stale edit from its old closure.
+  const graphPointerCleanup=useRef<(()=>void)|null>(null);
+  useEffect(()=>()=>{graphPointerCleanup.current?.();},[]);
   const selectionTap=useRef<{id:number;x:number;y:number;index:number|null;cancelled:boolean}|null>(null);
   const editBlankTap=useRef<{id:number;x:number;y:number;cancelled:boolean}|null>(null);
   const selectionContacts=useRef(new Set<number>());
@@ -1273,33 +1277,45 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
 
   };
   const beginOrbit=(e:PE<SVGGElement>)=>{
-    if(!onRotate)return;
+    if(!onRotate||e.button!==0||!e.isPrimary||graphPointerCleanup.current)return;
     e.preventDefault();e.stopPropagation();
+    const pointer=e.pointerId;
     const start={x:e.clientX,y:e.clientY,rx:orbitX,ry:orbitY};
     let value:[number,number]=[orbitX,orbitY];
     const move=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointer)return;
       value=[Math.max(-85,Math.min(85,start.rx-(ev.clientY-start.y)*.6)),
         ((start.ry+(ev.clientX-start.x)*.65+540)%360)-180];
       setLiveSpin(value);
     };
-    const done=()=>{
+    const cleanup=()=>{
       window.removeEventListener("pointermove",move);
       window.removeEventListener("pointerup",done);
-      window.removeEventListener("pointercancel",done);
-      setLiveSpin(null);
-      onRotate(value[0],value[1]);
+      window.removeEventListener("pointercancel",cancel);
+      window.removeEventListener("blur",blur);
+      if(graphPointerCleanup.current===cleanup)graphPointerCleanup.current=null;
     };
+    const done=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointer)return;
+      cleanup();setLiveSpin(null);onRotate(value[0],value[1]);
+    };
+    const blur=()=>{cleanup();setLiveSpin(null);};
+    const cancel=(ev:PointerEvent)=>{if(ev.pointerId===pointer)blur();};
+    graphPointerCleanup.current=cleanup;
     window.addEventListener("pointermove",move);
-    window.addEventListener("pointerup",done,{once:true});
-    window.addEventListener("pointercancel",done,{once:true});
+    window.addEventListener("pointerup",done);
+    window.addEventListener("pointercancel",cancel);
+    window.addEventListener("blur",blur);
   };
   const beginRayDrag=(e:PE<SVGLineElement>)=>{
-    if(!onRayChange||!gp[0])return;
+    if(!onRayChange||!gp[0]||e.button!==0||!e.isPrimary||graphPointerCleanup.current)return;
     e.preventDefault();e.stopPropagation();
+    const pointer=e.pointerId;
     const svg=e.currentTarget.ownerSVGElement;
     if(!svg)return;
     let aim:{x:number;y:number}|null=null;
     const move=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointer)return;
       const p=coord(ev.clientX,ev.clientY,svg);
       const origin=gp[0];
       const diffX=p.x-origin.x,diffY=p.y-origin.y;
@@ -1308,16 +1324,24 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
       aim={x:origin.x+diffX/distance*5,y:origin.y+diffY/distance*5};
       setLiveRay(aim);
     };
-    const done=()=>{
+    const cleanup=()=>{
       window.removeEventListener("pointermove",move);
       window.removeEventListener("pointerup",done);
-      window.removeEventListener("pointercancel",done);
-      setLiveRay(null);
-      if(aim)onRayChange(aim.x,aim.y);
+      window.removeEventListener("pointercancel",cancel);
+      window.removeEventListener("blur",blur);
+      if(graphPointerCleanup.current===cleanup)graphPointerCleanup.current=null;
     };
+    const done=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointer)return;
+      cleanup();setLiveRay(null);if(aim)onRayChange(aim.x,aim.y);
+    };
+    const blur=()=>{cleanup();setLiveRay(null);};
+    const cancel=(ev:PointerEvent)=>{if(ev.pointerId===pointer)blur();};
+    graphPointerCleanup.current=cleanup;
     window.addEventListener("pointermove",move);
-    window.addEventListener("pointerup",done,{once:true});
-    window.addEventListener("pointercancel",done,{once:true});
+    window.addEventListener("pointerup",done);
+    window.addEventListener("pointercancel",cancel);
+    window.addEventListener("blur",blur);
   };
   if(item.scienceAtomModel||item.graphFigureId==="chem-atom"){
     return <div className="graph-view lektrus-atom-board-view">
@@ -1824,7 +1848,7 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
         return <g data-board-interactive={movable&&item.graphFigureId?.startsWith("physics-")||onRemovePoint&&isCoordinatePointGraph(item)?"true":undefined} className={`graph-point ${movable?"draggable":""} ${onRemovePoint?"removable":""} ${closesHere?"lektrus-free-close-target":""} ${selectable?"lektrus-link-pickable":""} ${picked?"lektrus-link-picked":""}`} key={i}
         onDoubleClick={onRemovePoint&&(purpose==="geometry"||isCoordinatePointGraph(item))?(e)=>{e.preventDefault();e.stopPropagation();if(Date.now()>ignoreNativeDoubleClickUntil.current)onRemovePoint(i);ignoreNativeDoubleClickUntil.current=0}:undefined}
         onPointerDown={movable||closesHere||selectable||!!onRemovePoint?(e)=>{
-          if(e.button!==0||!e.isPrimary||
+          if(e.button!==0||!e.isPrimary||graphPointerCleanup.current||
             (item.graphFigureId==="free"||selectable||onPointMoveEnd)&&freeContacts.current.size>1)return;
           e.preventDefault();e.stopPropagation();
           const svg=e.currentTarget.ownerSVGElement;
@@ -1848,6 +1872,8 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
             window.removeEventListener("pointerup",up,true);
             window.removeEventListener("pointercancel",cancel,true);
             window.removeEventListener("pointerdown",secondaryPointer,true);
+            window.removeEventListener("blur",blur);
+            if(graphPointerCleanup.current===cleanup)graphPointerCleanup.current=null;
             if(freePointGesture.current===gesture)freePointGesture.current=null;
             freeContacts.current.delete(id);
           };
@@ -1872,16 +1898,19 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
               onCloseFreePolygon?.();
             }
           };
-          const cancel=(ev:PointerEvent)=>{if(ev.pointerId===id){cleanup();if(onPointMoveEnd)setLiveVertex(null)}};
+          const blur=()=>{cleanup();if(onPointMoveEnd)setLiveVertex(null);};
+          const cancel=(ev:PointerEvent)=>{if(ev.pointerId===id)blur();};
           const secondaryPointer=(ev:PointerEvent)=>{
             if(ev.pointerId!==id&&ev.pointerType==="touch"){cancelled=true;setLiveVertex(null);}
           };
           // Capture-phase window listeners run before board pinch handlers.
           // They cannot become stranded if the canvas consumes bubble events.
+          graphPointerCleanup.current=cleanup;
           window.addEventListener("pointermove",move,true);
           window.addEventListener("pointerup",up,true);
           window.addEventListener("pointercancel",cancel,true);
           window.addEventListener("pointerdown",secondaryPointer,true);
+          window.addEventListener("blur",blur);
         }:undefined}>
         {closesHere&&<circle className="lektrus-free-close-ring" cx={sx(p.x)} cy={sy(p.y)} r="14" pointerEvents="none"/>}
         {picked&&<circle className="lektrus-link-picked-ring" cx={sx(p.x)} cy={sy(p.y)} r="16" pointerEvents="none"/>}
@@ -2946,7 +2975,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // from its starting position to its final position after pointer release.
   type RemotePose=BoardObjectPose&{clientId:string;seq:number;updatedAt:number;finished:boolean};
   const [remoteObjectPoses,setRemoteObjectPoses]=useState<Record<string,RemotePose>>({});
-  const remoteLiveBases=useRef(new Map<string,string>());
+  const remoteLiveBases=useRef(new Map<string,{item:Item;serialized:string}>());
   const pendingEditorBases=useRef(new Map<string,Item>());
   const modalEditorBase=useRef<Item|null>(null);
   const mergeModalPatch=(latest:Item,patch:Partial<Item>)=>{
@@ -9200,7 +9229,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const stale:string[]=[];
     for(const [id,baseline] of remoteLiveBases.current){
       const stored=itemById.get(id);
-      if(!stored||JSON.stringify(stored)!==baseline)stale.push(id);
+      if(!stored){stale.push(id);continue;}
+      // Immutable unchanged objects keep identity across ink checkpoints.
+      // Compare serialized content only for a newly allocated snapshot.
+      if(stored===baseline.item)continue;
+      if(JSON.stringify(stored)!==baseline.serialized)stale.push(id);
+      else baseline.item=stored;
     }
     if(!stale.length)return;
     for(const id of stale){
@@ -9240,7 +9274,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         if(mutation.ops.some(op=>!op.path.length||!allowed(op.path[0])||
           !["set","remove","append","upsert-id","remove-id"].includes(op.kind)))return;
         if(!remoteLiveBases.current.has(mutation.itemId))
-          remoteLiveBases.current.set(mutation.itemId,JSON.stringify(stored));
+          remoteLiveBases.current.set(mutation.itemId,{item:stored,serialized:JSON.stringify(stored)});
         setRemoteLiveItems(current=>{
           const base=current[mutation.itemId]??stored;
           const labMutation=liveLab&&mutation.ops.every(op=>op.path[0]==="scienceLabBench");
