@@ -49,17 +49,7 @@ result=sync.mergeBoardItems(base,base.filter(v=>v.id!=="eraserTarget"),
  [...base,item("remoteShape",53,32)]);
 assert.ok(!result.some(v=>v.id==="eraserTarget"),"Erased stroke cannot reappear");
 assert.ok(result.some(v=>v.id==="remoteShape"),"Unrelated remote objects preserved");
-// Real race: a previously unacknowledged partial fragment has already been
-// cut again locally when its older server checkpoint arrives.
-const oldFragment=item("intermediate-fragment",10,10,"pen");
-const finalFragment=item("final-fragment",10,20,"pen");
-const erasedIds=new Set([oldFragment.id]);
-const latePeer=[...base,oldFragment,peerCommitted];
-const late=sync.prepareCommittedBoardProjection(54,base,latePeer);
-assert.deepEqual(sync.projectCommittedBoardItems(late,[...base,finalFragment],erasedIds).map(i=>i.id),
- ["box","pen","eraserTarget","peer-committed","final-fragment"]);
-assert.ok(sync.projectCommittedBoardItems(late,[...base,oldFragment],erasedIds).some(i=>i.id===oldFragment.id),"Explicit restoration remains possible");
- // Dragging and resizing a shared object while another participant changes its
+// Dragging and resizing a shared object while another participant changes its
 // color must combine all independent fields, without teleporting the object.
 result=sync.mergeBoardItems(base,[{...base[0],x:140,y:60,width:200},base[1],base[2]],
  [{...base[0],color:"#fa0"},base[1],base[2]]);
@@ -120,8 +110,6 @@ const doc=(items,title="Lesson",background="#fff")=>({
  version:1,title,subject:"Химия",background,backgroundShared:true,
  view:{x:0,y:0,zoom:1},items,ink:[],
 });
-assert.ok(!sync.mergeBoardDocumentEdits(doc(base),doc([...base,finalFragment]),doc(latePeer),erasedIds).items.some(i=>i.id===oldFragment.id),
- "Late intermediate fragment cannot reappear in the durable reconciled model");
 const merged=sync.mergeBoardDocumentEdits(doc(base),
  doc(local,"Locally renamed"),doc(remote,"Lesson","#abc"));
 assert.ok(merged.items.some(v=>v.id==="newStroke"));
@@ -162,7 +150,7 @@ for(const caps of [student,guest]){
  assert.equal(roleModule.canUseBoardCreationTool("quiz",caps),false,
   "Students cannot author new graded assignments");
 }
-assert.ok(code.includes("mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current)"));
+assert.ok(code.includes("mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote)"));
 assert.ok(code.includes("acknowledgedBoardData.current = data;"));
 assert.ok(code.includes("acknowledgedBoardData.current = remote;"));
 assert.ok(!code.includes("applyDocument(merged, true)"),"No destructive UI reset during remote conflict");

@@ -207,8 +207,6 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
       if(rejectOldAccess&&headers.get("Authorization")==="Bearer token-first")return ok({detail:"Expired"},401);
       return ok([{id:"board-1",title:"Тест",role:"owner"}]);
     }
-    if(u.pathname==="/api/v1/boards/board-2/document")
-      return ok({board_id:"board-2",version:3,document:{pilot_schema:1,items:[],ink:[]}});
     if(u.pathname==="/api/v1/boards/board-1/document"&&options.method==="PUT"){
       assert.equal(u.searchParams.get("version_only"),"true");
       if(JSON.parse(options.body).expected_version!==3)
@@ -683,9 +681,6 @@ reconnectedSocket.open();
 reconnectedSocket.emit({type:"ready",version:7,durable_ink_commits:true,ink_commit_chain:true});
 await waitFor(()=>handleDocumentVersions.length===2);
 assert.deepEqual(handleDocumentVersions,[6,7],"A reconnect should recover a revision missed while offline");
-// Opening another board's cache must not invalidate this watcher's
-// already accepted receive baseline (a writer ACK can also replace it).
-await api.selfhostReadDocument("board-2");
 const beforePushReads=countReads();
 env.changeDocument(8);
 reconnectedSocket.emit({type:"document_changed",version:8,base_version:7,

@@ -2915,17 +2915,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // The committed read side may advance while a local CAS is still outstanding.
   // Never feed projected peer items back into itemsRef, the save or undo model.
   const [committedProjection,setCommittedProjection]=useState<CommittedBoardProjection|null>(null);
-  // Track actual locally removed permanent IDs independently of the write
-  // baseline, including short-lived intermediate eraser fragments.
-  const localInkDeletes=useRef(new Set<string>());
   const committedDisplayItems=useMemo(()=>committedProjection?
-    projectCommittedBoardItems(committedProjection,items,localInkDeletes.current):items,[committedProjection,items]);
-  // This is a DOM commit, not a received packet or a write acknowledgement.
-  // Distinguish the three in the journal when diagnosing a busy participant.
-  useLayoutEffect(()=>{
-    if(selfhostMode&&committedProjection)
-      selfhostLogBoardSync(boardSummary.id,{event:"revision_presented",version:committedProjection.version});
-  },[committedProjection,selfhostMode,boardSummary.id]);
+    projectCommittedBoardItems(committedProjection,items):items,[committedProjection,items]);
   useEffect(()=>{
     if(imageCropEditorId&&(!canEdit||!canCropBoardImage(items.find(item=>item.id===imageCropEditorId),authUser.id,isStudent,isBoardOwner))){
       setImageCropEditorId(null);
@@ -2987,7 +2978,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const lastInkCursor=useRef<{gesture:string;cursor:InkCommitCursor}|null>(null);
   const pendingCommittedCursors=useRef(new Map<string,{version:number;cursor:SelfhostCommittedCursor}>());
   const validatedRemoteItems=useRef<RealtimeItemCache>(new WeakMap());
-  const validatedLocalItems=useRef<RealtimeItemCache>(new WeakMap());
   const setLiveEraserCursor=(x:number,y:number,pointerType:string,pressed=false)=>{
     const el=eraserCursorElement.current;
     if(!el)return;
@@ -3595,10 +3585,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }catch{localBackupValid.current=false;}
       }
       if(latestIsCommitted){
-        // No older projected revision may resurrect a fragment whose
-        // removal is confirmed by the server.
-        setCommittedProjection(current=>current&&current.version<=result.version?null:current);
-        if(!eraserSession.current&&!deferredRemote.current)localInkDeletes.current.clear();
         if(!selfhostMode)try{localStorage.removeItem(storageKey+".pending-sync");localStorage.removeItem(storageKey+".pending-base")}catch{}
         pendingEditorBases.current.clear();
       }else if(!selfhostMode&&gesture.current?.mode!=="draw"&&!eraserSession.current){
@@ -4092,8 +4078,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     // Keep model state synchronous for pointer math, but paint at most once per frame.
     // This prevents 100+ React renders/sec on fast mouse/touch drags.
     itemsRef.current = synced;
-    // Explicit undo/cancel restores an ID. Do not retain its deletion intent.
-    if(localInkDeletes.current.size)for(const item of synced)localInkDeletes.current.delete(item.id);
     if(immediate){
       if(displayFrame.current!==null)cancelAnimationFrame(displayFrame.current);
       displayFrame.current=null;
@@ -4145,8 +4129,6 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     // A cut creates new IDs. Authorize those fragments exactly as commit()
     // does, before any intermediate checkpoint reaches the server.
     const existing=new Set(before.map(item=>item.id));
-    const surviving=new Set(changed.map(item=>item.id));
-    for(const item of before)if(isInkItem(item)&&!surviving.has(item.id))localInkDeletes.current.add(item.id);
     const next=changed.map(item=>existing.has(item.id)?item:{...item,createdBy:authUser.id});
     g.changed=true;
     display(next,true);
@@ -4455,10 +4437,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     inkPaintFrame.current=requestAnimationFrame(()=>{
       inkPaintFrame.current=null;
       const g=gesture.current;
-      // Update the synchronous draft immediately, but do not force a full
-      // synchronous React commit on every input frame. Incoming committed
-      // changes have their own urgent render path, even without a cursor.
-      if(g?.mode==="draw")paintDurableInk(g);
+      if(g?.mode==="draw")flushSync(()=>paintDurableInk(g));
     });
   };
   const finishDurableInk=(g:Gesture,cancel:boolean)=>{
@@ -8775,10 +8754,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if (decision === "conflict") {
         // Collaborative boards should converge automatically instead of asking the user
         // to choose between "my" and "server" versions.
-        // The local model uses immutable item snapshots. Validate the same
-        // fields as before without serializing every unchanged item again
-        // during each incoming ink checkpoint.
-        const local = parseRealtimeDocument(currentDocument(),validatedLocalItems.current);
+        const local = parseDocument(JSON.stringify(currentDocument()));
         const remote = data;
         // Rebase every unsaved local change on the last ACKNOWLEDGED version,
         // not just the special editors. This preserves fresh ink, eraser
@@ -8790,7 +8766,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const locked=expandDocumentInk(remote).find(item=>item.id===editing&&item.locked);
           if(locked)local.items=local.items.map(item=>item.id===editing?{...item,text:locked.text}:item);
         }
-        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote,localInkDeletes.current);
+        const merged=mergeBoardDocumentEdits(acknowledgedBoardData.current,local,remote);
         const mergedItems=expandDocumentInk(merged);
         for(const item of expandDocumentInk(remote))
           if(pendingEditorBases.current.has(item.id))pendingEditorBases.current.set(item.id,item);
@@ -8851,15 +8827,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }
       if(selfhostMode&&row.version>tracePreviousVersion&&(remoteVersion.current??-1)>=row.version&&row.updated_by!==authUser.id)
         selfhostJournalRevisionApplied(boardSummary.id,row);
-      if((remoteVersion.current??-1)>=row.version){
+      if((remoteVersion.current??-1)>=row.version)
         setCommittedProjection(current=>current&&current.version<=(remoteVersion.current??-1)?null:current);
-        // Keep only unconfirmed deletion intents. During a live erase the
-        // next partial fragment may already be in the local draft.
-        if(!eraserSession.current&&localInkDeletes.current.size&&acknowledgedBoardData.current){
-          const remaining=new Set(expandDocumentInk(acknowledgedBoardData.current).map(item=>item.id));
-          for(const id of localInkDeletes.current)if(!remaining.has(id))localInkDeletes.current.delete(id);
-        }
-      }
       publishCommittedCursors();journalSettleRevision();
     }
   };
@@ -8974,11 +8943,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         if(!latest.document)return;
         const row={board_id:latest.board_id,version:latest.version,document:latest.document,
           updated_at:latest.updated_at??"",updated_by:latest.updated_by,ink_cursors:latest.ink_cursors};
-        // A cursor is optional (hidden administrators, HTTP catch-up).
-        // Give peer geometry urgent priority during pointer input, but do
-        // not force a synchronous commit for an unrelated own text ACK.
-        const urgent=!!gesture.current||!!eraserSession.current||!!latest.ink_cursors?.length;
-        return urgent?flushSync(()=>receiveRemote.current(row)):receiveRemote.current(row);
+        return latest.ink_cursors?.length
+          ?flushSync(()=>receiveRemote.current(row))
+          :receiveRemote.current(row);
       },setRealtimeStatus,()=>deferredRemote.current?.version??-1);
     }
     return subscribeBoardDocument(
@@ -11213,7 +11180,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
               <div
                 data-object={item.id}
                 key={item.id}
-                inert={!!committedProjection&&!locallyHeld&&editing!==entry.item.id&&itemById.get(entry.item.id)!==entry.item}
+                inert={!!committedProjection&&!locallyHeld&&itemById.get(entry.item.id)!==entry.item}
                 className={`board-object object-${item.kind} ${selectedIds.has(item.id) ? "selected" : ""} ${item.locked ? "locked" : ""} ${item.kind==="image"&&imageCropEditorId===item.id?"image-crop-editing":""}`}
                 data-subject-tone={subjectToneForItem(item)}
                 style={{
