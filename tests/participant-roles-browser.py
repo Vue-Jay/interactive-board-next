@@ -1720,7 +1720,7 @@ def check_undo_reconnect_sync(browser):
                     doc=read()
                     if predicate(doc):return doc
                     page.wait_for_timeout(100)
-                raise AssertionError(f"{label}; server items={[(i.get('id'),i.get('kind'),i.get('createdBy')) for i in doc['items']]}; page={page.locator('body').inner_text()[-1000:]}")
+                raise AssertionError(f"{label}; server items={[(i.get('id'),i.get('kind'),i.get('createdBy'),i.get('x'),i.get('y'),i.get('width'),i.get('height')) for i in doc['items']]}; page={page.locator('body').inner_text()[-1600:]}")
             def stored(page,stroke_id,present=True):
                 page.wait_for_function(working_copy_probe("""async ({ident,id,present})=>{
                     const raw=await readWorkingCopy(ident);
@@ -1950,13 +1950,20 @@ def check_undo_reconnect_sync(browser):
                         const raw=await readWorkingCopy(ident);
                         return !!raw&&JSON.stringify(JSON.parse(raw).items.map(i=>i.id))===JSON.stringify(ids);
                     }"""),arg={"ident":ident,"ids":[i["id"] for i in items]},polling=100,timeout=30000)
+                    geometry_synced(page,items)
+                    for obj in items:
+                        expect(page.locator(f'.board-object[data-object="{obj["id"]}"]')).to_be_visible(timeout=15000)
             def select_all(page):
                 page.locator('[data-interface-control="select"]:visible').first.click()
                 page.keyboard.press("Control+a")
             def peer_move(obj):
+                geometry_synced(pupil,[obj])
                 select_all(pupil)
+                selector=f'.board-object[data-object="{obj["id"]}"]'
+                expect(pupil.locator(selector)).to_have_class(re.compile(r"\bselected\b"),timeout=10000)
                 pupil.keyboard.press("Shift+ArrowRight")
-                changed=wait_api(pupil,lambda d:any(i["id"]==obj["id"] and abs(i["x"]-obj["x"]-10)<0.01 for i in d["items"]),"Peer transform did not save")
+                changed=wait_api(pupil,lambda d:any(i["id"]==obj["id"] and abs(i["x"]-obj["x"]-10)<0.01 for i in d["items"]),
+                    f"Peer transform did not save: {obj['kind']} {obj['id']} x={obj['x']} expected={obj['x']+10}")
                 for page in (teacher,pupil):geometry_synced(page,changed["items"])
                 return next(i for i in changed["items"] if i["id"]==obj["id"])
             def peer_resize_rotate(obj):
@@ -1977,6 +1984,11 @@ def check_undo_reconnect_sync(browser):
                 return next(i for i in rotated["items"] if i["id"]==obj["id"])
             # Uploaded image is the real asset from the approval scenario.
             replace_items([item])
+            for page in (teacher,pupil):
+                page.wait_for_function("""id=>{
+                    const image=document.querySelector('.board-object[data-object="'+CSS.escape(id)+'"] img.media-image');
+                    return !!image&&image.complete&&image.naturalWidth>0;
+                }""",arg=item["id"],timeout=20000)
             moved_image=peer_move(item)
             peer_resize_rotate(moved_image)
             select_all(teacher);teacher.keyboard.press("Delete")

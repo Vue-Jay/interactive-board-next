@@ -728,3 +728,18 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.match(app,/measureBoardWork\("revision_receive"/);
  console.log("Working-copy and phase telemetry wiring verified.");
 }
+
+{
+ const start=app.indexOf("  const rememberCommittedAssets=");
+ const end=app.indexOf("  // Only new/draft attachments",start);
+ assert.ok(start>=0&&end>start);
+ const source=app.slice(start,end);
+ const exports={},trustedAssetIds={current:new Set(["initial"])};
+ vm.runInNewContext(ts.transpileModule(source+"\nexports.remember=rememberCommittedAssets;",{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText,{exports,trustedAssetIds,selfhostMode:true});
+ exports.remember({items:[{kind:"image",assetId:"peer-photo"},{kind:"pdf",assetId:"peer-pdf"},{kind:"text",assetId:"not-an-attachment"}]});
+ assert.deepEqual([...trustedAssetIds.current],["initial","peer-photo","peer-pdf"]);
+ assert.equal((app.match(/rememberCommittedAssets\(data\);/g)||[]).length,2);
+ assert.match(app,/useLayoutEffect\(\(\) => \{\s*const keyDown = \(e: KeyboardEvent\)/);
+}

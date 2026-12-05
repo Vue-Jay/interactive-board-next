@@ -3297,6 +3297,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     .filter(item => item.kind === "image" || item.kind === "pdf")
     .map(item => item.assetId).filter((id): id is string => Boolean(id))));
   const trustedAssetIds=useRef(initialTrustedAssetIds);
+  const rememberCommittedAssets=(data:DocumentData)=>{
+    if(!selfhostMode)return;
+    for(const item of data.items){
+      if((item.kind==="image"||item.kind==="pdf")&&item.assetId)
+        trustedAssetIds.current.add(item.assetId);
+    }
+  };
   // Only new/draft attachments block a write. Migrate old references
   // separately during a quiet interval, never on the first pen stroke.
   const saveFailure = useRef<{step:string;message:string}|null>(null);
@@ -6418,7 +6425,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     });
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const keyDown = (e: KeyboardEvent) => {
       const target = e.target instanceof Element ? e.target : null;
       if (
@@ -8833,6 +8840,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if (!deferredRemote.current || row.version > deferredRemote.current.version) {
         try{
           const data=parseRealtimeDocument(row.document,validatedRemoteItems.current);
+          rememberCommittedAssets(data);
           const base=acknowledgedBoardData.current;
           const projection=prepareCommittedBoardProjection(row.version,base?expandDocumentInk(base):[],expandDocumentInk(data),committedProjectionEquality);
           deferredRemote.current=row;
@@ -8852,6 +8860,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const decision = dirty || !!pendingRemote.current ? "conflict" : "apply";
     try {
       const data=parseRealtimeDocument(row.document,validatedRemoteItems.current);
+      rememberCommittedAssets(data);
       const drawing=gesture.current;
       if(drawing?.mode==="draw"&&drawing.ink&&!drawing.inkInterrupted&&peerRemovedDurableInk(
         acknowledgedBoardData.current?expandDocumentInk(acknowledgedBoardData.current):[],expandDocumentInk(data),
