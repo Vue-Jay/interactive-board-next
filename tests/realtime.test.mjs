@@ -386,3 +386,31 @@ test('startup frame sampling excludes a background interval with no delivered hi
   assert.equal(result.slow_frames,1);
   assert.equal(result.count,4);
 });
+
+
+test('identical stored geometry with parser-added defaults has equal canonical checkpoints',()=>{
+ const {parseRealtimeDocument}=load('boardModel');
+ const {canonicalCheckpointFingerprints}=load('boardSync');
+ const raw={...document,items:[
+   {id:'shape',kind:'shape',x:10,y:20,width:30,height:40,text:''},
+   {id:'pen',kind:'pen',x:0,y:0,width:20,height:10,text:'',color:'#123456',weight:2,points:[{x:0,y:0},{x:20,y:10}]},
+ ]};
+ const cache=new WeakMap(),hashCache=new WeakMap();
+ const normalize=doc=>parseRealtimeDocument(doc,cache);
+ const hash=doc=>documentFingerprint(doc,hashCache);
+ const observed=normalize(raw);
+ assert.equal(observed.items[0].shapeType,'rounded');
+ // Align normalized board metadata to isolate the missing shape default.
+ const editor={...observed,items:[raw.items[0],observed.items[1]]};
+ assert.notEqual(hash(editor),hash(observed),'Raw editor ACK and receiver may differ without a geometry change');
+ const canonical=canonicalCheckpointFingerprints(editor,observed,normalize,hash);
+ assert.equal(canonical.ack_canonical_fingerprint,canonical.local_canonical_fingerprint);
+ assert.equal(canonical.ack_canonical_fingerprint,hash(observed));
+ const moved={...editor,items:[{...editor.items[0],x:11},editor.items[1]]};
+ const divergent=canonicalCheckpointFingerprints(moved,observed,normalize,hash);
+ assert.notEqual(divergent.local_canonical_fingerprint,divergent.ack_canonical_fingerprint);
+ const erased={...editor,items:[editor.items[0]]};
+ assert.notEqual(canonicalCheckpointFingerprints(erased,observed,normalize,hash).local_canonical_fingerprint,canonical.ack_canonical_fingerprint);
+ assert.notEqual(canonicalCheckpointFingerprints({...editor,items:[...editor.items].reverse()},observed,normalize,hash).local_canonical_fingerprint,canonical.ack_canonical_fingerprint);
+ assert.throws(()=>canonicalCheckpointFingerprints({...editor,items:[{...editor.items[0],width:0}]},observed,normalize,hash));
+});
