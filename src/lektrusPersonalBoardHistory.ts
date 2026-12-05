@@ -128,19 +128,32 @@ function inverseValue(expected:unknown,desired:unknown,live:unknown):InverseResu
 }
 
 export function personalBoardEdit(before:readonly Item[],after:readonly Item[]):PersonalBoardEdit|null{
- const old=new Map(before.map(item=>[item.id,item]));
- const next=new Map(after.map(item=>[item.id,item]));
- const touched=new Set<string>();
- for(const [id,item] of old)if(!same(item,next.get(id)))touched.add(id);
- for(const [id,item] of next)if(!same(item,old.get(id)))touched.add(id);
- const beforeOrder=before.filter(item=>next.has(item.id)).map(item=>item.id);
- const afterOrder=after.filter(item=>old.has(item.id)).map(item=>item.id);
- const reordered=!same(beforeOrder,afterOrder);
- if(!touched.size&&!reordered)return null;
+ const old=new Map<string,Item>(),next=new Map<string,Item>();
+ for(const item of before)old.set(item.id,item);
+ for(const item of after)next.set(item.id,item);
+ const touched=new Set<string>(),beforeTouched:Item[]=[],afterTouched:Item[]=[];
+ // Compare existing objects exactly once; a second reverse equality check
+ // needlessly walks every point of large structurally equal strokes.
+ for(const item of before)if(!same(item,next.get(item.id))){
+  touched.add(item.id);beforeTouched.push(item);
+ }
+ let cursor=0,reordered=false;
+ for(const item of after){
+  if(touched.has(item.id)||!old.has(item.id))afterTouched.push(item);
+  if(!old.has(item.id))continue;
+  if(!reordered){
+   while(cursor<before.length&&!next.has(before[cursor].id))cursor++;
+   if(before[cursor]?.id!==item.id)reordered=true;
+   else cursor++;
+  }
+ }
+ if(!beforeTouched.length&&!afterTouched.length&&!reordered)return null;
  return {
-  before:before.filter(item=>touched.has(item.id)),
-  after:after.filter(item=>touched.has(item.id)),
-  ...(reordered?{beforeOrder,afterOrder}:{}),
+  before:beforeTouched,
+  after:afterTouched,
+  // Store full layer ID arrays only for real layer-order edits.
+  ...(reordered?{beforeOrder:before.filter(item=>next.has(item.id)).map(item=>item.id),
+                 afterOrder:after.filter(item=>old.has(item.id)).map(item=>item.id)}:{}),
  };
 }
 
@@ -262,4 +275,21 @@ export function rebaseTextEdit(session:TextEditSession,acknowledged:string|undef
 // last-writer-wins forward merge that can overwrite a collaborator's edit.
 export function undoCollaborativeValue<T>(expected:T,desired:T,live:T):T{
  return inverseValue(expected,desired,live).value as T;
+}
+
+
+/** Keep the current compatibility snapshot, not a second undo stack, when
+ * personal operations are authoritative. Offline snapshot-based Undo keeps
+ * the existing adaptive limits and redo truncation. */
+export function appendBoardSnapshotHistory(history:Item[][],cursor:number,items:Item[],
+ personal:boolean,simulation:boolean):{entries:Item[][];cursor:number}{
+ if(personal)return {entries:[items],cursor:0};
+ const entries=history.slice(0,cursor+1);
+ if(simulation){entries[cursor]=items;return {entries,cursor};}
+ entries.push(items);
+ const inkPoints=items.reduce((sum,item)=>sum+(item.points?.length??0)+
+   (item.stickerInk??[]).reduce((count,ink)=>count+ink.points.length,0),0);
+ const limit=items.length>1200||inkPoints>120000?30:items.length>500||inkPoints>50000?50:80;
+ while(entries.length>limit)entries.shift();
+ return {entries,cursor:entries.length-1};
 }
