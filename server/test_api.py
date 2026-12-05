@@ -771,9 +771,21 @@ async def test_large_normalized_board_fast_patch_and_concurrent_editors(client, 
         summary = await conn.fetchval("SELECT item_bytes FROM board_documents WHERE board_id=$1", board_uuid)
         assert summary == sum(encoded_bytes(item) for item in base["items"])
         definition = await conn.fetchval("SELECT pg_get_functiondef('lektrus_board_document(board_documents)'::regprocedure)")
-        # Make accidental full reads fail instead of depending on timing measurements.
-        await conn.execute("""CREATE OR REPLACE FUNCTION lektrus_board_document(d board_documents)
-            RETURNS jsonb LANGUAGE plpgsql STABLE AS $$ BEGIN RAISE EXCEPTION 'Unexpected full document read'; END; $$""")
+        # Guard all full reads except materialization of a new durable checkpoint.
+        # A read of the previous revision (including an existing checkpoint)
+        # remains forbidden; regular deltas must never reconstruct the board.
+        from board_history import CHECKPOINT_INTERVAL
+        await conn.execute(definition.replace("lektrus_board_document(", "qa_checkpoint_document(", 1))
+        await conn.execute(f"""CREATE OR REPLACE FUNCTION lektrus_board_document(d board_documents)
+            RETURNS jsonb LANGUAGE plpgsql STABLE AS $guard$
+            BEGIN
+                IF d.version % {CHECKPOINT_INTERVAL} = 0 AND NOT EXISTS (
+                    SELECT 1 FROM board_history h WHERE h.board_id=d.board_id AND h.version=d.version
+                ) THEN
+                    RETURN qa_checkpoint_document(d);
+                END IF;
+                RAISE EXCEPTION 'Unexpected full document read outside new checkpoint';
+            END; $guard$""")
     try:
         patch = {"items": {"upsert": [{"id": "big-0", "text": "новое"}], "remove": ["big-1"]}, "set": {"title": "Updated"}}
         updated = apply_delta(base, patch)
@@ -805,10 +817,11 @@ async def test_large_normalized_board_fast_patch_and_concurrent_editors(client, 
 
         start = perf_counter()
         conflicts = await asyncio.gather(*(edit_many(i, headers) for i, headers in enumerate([owner, editor, second])))
-        print(f"Normalized board: {encoded_bytes(base):,} bytes, 24 concurrent saves, {sum(conflicts)} retries, {perf_counter()-start:.3f}s; zero full reads")
+        print(f"Normalized board: {encoded_bytes(base):,} bytes, 24 concurrent saves, {sum(conflicts)} retries, {perf_counter()-start:.3f}s; zero full reads outside new checkpoints")
     finally:
         async with app.state.pool.acquire() as conn:
             await conn.execute(definition)
+            await conn.execute("DROP FUNCTION qa_checkpoint_document(board_documents)")
     full = (await client.get(url, headers=owner)).json()
     assert full["version"] == 29
     assert full["document"]["items"][:399] == list(reversed(updated["items"]))
@@ -845,7 +858,7 @@ async def test_committed_document_ack_survives_notification_failure(client,monke
 
 @pytest.mark.asyncio
 async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
-    """Match the 30 November lesson size; fail on a full-board read, not runner speed."""
+    """Match the 30 November lesson size; fail on full-board reads outside new checkpoints, not runner speed."""
     _, owner = await sign_in(client, "teacher@example.test")
     _, pupil = await sign_in(client, "student@example.test")
     board_id = (await client.post("/api/v1/boards",headers=owner,json={"title":"Lesson load"})).json()["id"]
@@ -865,8 +878,21 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
     assert (await client.patch(fast,headers=owner,json={"expected_version":1,"delta":{"set":{"preview":""}}})).status_code==200
     async with app.state.pool.acquire() as conn:
         definition=await conn.fetchval("SELECT pg_get_functiondef('lektrus_board_document(board_documents)'::regprocedure)")
-        await conn.execute("""CREATE OR REPLACE FUNCTION lektrus_board_document(d board_documents)
-            RETURNS jsonb LANGUAGE plpgsql STABLE AS $guard$ BEGIN RAISE EXCEPTION 'Unexpected full student ink read'; END; $guard$""")
+        # Guard all full reads except materialization of a new durable checkpoint.
+        # A read of the previous revision (including an existing checkpoint)
+        # remains forbidden; regular deltas must never reconstruct the board.
+        from board_history import CHECKPOINT_INTERVAL
+        await conn.execute(definition.replace("lektrus_board_document(", "qa_checkpoint_document(", 1))
+        await conn.execute(f"""CREATE OR REPLACE FUNCTION lektrus_board_document(d board_documents)
+            RETURNS jsonb LANGUAGE plpgsql STABLE AS $guard$
+            BEGIN
+                IF d.version % {CHECKPOINT_INTERVAL} = 0 AND NOT EXISTS (
+                    SELECT 1 FROM board_history h WHERE h.board_id=d.board_id AND h.version=d.version
+                ) THEN
+                    RETURN qa_checkpoint_document(d);
+                END IF;
+                RAISE EXCEPTION 'Unexpected full document read outside new checkpoint';
+            END; $guard$""")
     times=[]
     async def patch(headers,version,gesture,delta):
         return await client.patch(fast+"&ink_gesture="+gesture,headers=headers,json={"expected_version":version,"delta":delta})
@@ -893,7 +919,7 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
         started=perf_counter()
         conflicts=await asyncio.gather(draw(owner,TEACHER,"teacher-"),draw(pupil,STUDENT,"student-"))
         assert len(times)==24
-        print(f"Lesson ink: 1600 existing items, 24 saves, {sum(conflicts)} conflicts, {perf_counter()-started:.3f}s, zero full reads; pupil median {sorted(t for p,t in times if p=='student-')[6]*1000:.1f}ms")
+        print(f"Lesson ink: 1600 existing items, 24 saves, {sum(conflicts)} conflicts, {perf_counter()-started:.3f}s, zero full reads outside new checkpoints; pupil median {sorted(t for p,t in times if p=='student-')[6]*1000:.1f}ms")
         # A compact update and shared eraser also stay on the restricted fast path.
         version=(await client.get(fast,headers=pupil)).json()["version"]
         assert version==26
@@ -903,7 +929,8 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
         response=await patch(pupil,version+1,"erase:regression",{"items":{"remove":["old-0"]}})
         assert response.status_code==200,response.text
         # The same large board must not be reconstructed for a student's
-        # first mark, compact checkpoint, or erasure inside a teacher sheet.
+        # first mark, compact edit, or erasure inside a teacher sheet,
+        # except for the scheduled in-database history checkpoint.
         mark={"id":"sheet-mark","kind":"pen","color":"#000000","weight":0.01,
               "points":[{"x":0.1,"y":0.1},{"x":0.2,"y":0.2}]}
         other={**mark,"id":"sheet-other"}
@@ -942,6 +969,7 @@ async def test_large_student_ink_fast_path_two_editors_no_full_reads(client):
     finally:
         async with app.state.pool.acquire() as conn:
             await conn.execute(definition)
+            await conn.execute("DROP FUNCTION qa_checkpoint_document(board_documents)")
     final=(await client.get(url,headers=owner)).json()
     assert final["version"]==34
     items={item["id"]:item for item in final["document"]["items"]}

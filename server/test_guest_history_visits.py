@@ -132,12 +132,19 @@ async def test_durable_history_checkpoints_retention_restore_and_permissions(cli
 
 
 @pytest.mark.asyncio
-async def test_compact_ink_history_restores_exact_geometry(client):
+async def test_compact_ink_history_restores_exact_geometry(client, monkeypatch):
     _, owner=await sign_in(client,"teacher@example.test")
     target=await board(client,owner)
     root=f"/api/v1/boards/{target}"
     url=root+"/document?version_only=true"
-    initial={"version":1,"title":"Compact history","items":[]}
+    # A dense document makes the old checkpoint replay expensive. Include
+    # ordered unchanged items to verify materialization is exact, not just
+    # equivalent for the actively extended stroke.
+    initial={"version":1,"title":"Compact history","items":[
+        {"id":f"baseline-{i}","kind":"pen","createdBy":str(TEACHER),"x":i,
+         "y":0,"width":10,"height":10,"points":[{"x":0,"y":0},{"x":1,"y":1}]}
+        for i in range(1200)
+    ]}
     assert (await client.put(url,headers=owner,json={"expected_version":0,"document":initial})).status_code==200
     stroke={"id":"pen","kind":"pen","createdBy":str(TEACHER),"x":0,"y":0,"width":10,"height":10,
             "points":[{"x":0,"y":0},{"x":1,"y":1}]}
@@ -150,6 +157,31 @@ async def test_compact_ink_history_restores_exact_geometry(client):
         stored=await conn.fetchval("SELECT delta FROM board_history WHERE board_id=$1 AND version=3",UUID(target))
         assert json.loads(stored)==patch
     assert (await client.get(root+"/history/3",headers=owner)).json()==(await client.get(root+"/document",headers=owner)).json()["document"]
+    import board_history
+    async def no_replay(*args, **kwargs):
+        raise AssertionError("Saving a normalized checkpoint must not replay old history")
+    snapshots={}
+    with monkeypatch.context() as patcher:
+        patcher.setattr(board_history,"load_history_document",no_replay)
+        for version in range(3,12):
+            point_edit={"id":"pen","count":version,"keep":version,
+                        "geometry":{"x":0,"y":0,"width":10,"height":10},
+                        "points":[{"x":version,"y":version}]}
+            response=await client.patch(url+"&ink_gesture=pen",headers=owner,json={
+                "expected_version":version,"delta":{"items":{"point_edits":[point_edit]}}})
+            assert response.status_code==200,response.text
+            if version+1 in (9,10,11):
+                snapshots[version+1]=(await client.get(root+"/document",headers=owner)).json()["document"]
+    async with app.state.pool.acquire() as conn:
+        checkpoint=await conn.fetchval(
+            "SELECT checkpoint FROM board_history WHERE board_id=$1 AND version=10",UUID(target))
+        assert json.loads(checkpoint)==snapshots[10]
+        # Verify the forward-delta chain itself, including the old side of
+        # the checkpoint, not only the grouped public history list.
+        for version,expected in snapshots.items():
+            assert await board_history.load_history_document(conn,UUID(target),version)==expected
+    for version,expected in snapshots.items():
+        assert (await client.get(root+f"/history/{version}",headers=owner)).json()==expected
 
 
 @pytest.mark.asyncio
