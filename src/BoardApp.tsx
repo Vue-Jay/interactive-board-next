@@ -130,7 +130,7 @@ import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
 import { labSimulationCheckpointDelayMs } from "./lektrusLabPersistence";
-import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem, prepareCommittedBoardProjection, projectCommittedBoardItems, type CommittedBoardProjection } from "./lektrusBoardThreeWayMerge";
+import { mergeBoardDocumentEdits, mergeBoardItems, mergeDetachedBoardItem, prepareCommittedBoardProjection, projectCommittedBoardItems, type CommittedBoardProjection, type CommittedProjectionEqualityCache } from "./lektrusBoardThreeWayMerge";
 import {personalBoardEdit,applyPersonalBoardEdit, reattributeRestoredSharedInk,beginTextEdit,updateTextEdit,rebaseTextEdit,type TextEditSession,type PersonalBoardEdit} from "./lektrusPersonalBoardHistory";
 import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals, isLockableBoardItem, canCropBoardImage, blockedBoardImageCrops, blockedStudentObjectEdits, partitionStudentDraftInserts, preserveRejectedStudentInserts } from "./lektrusBoardObjectAuth";
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
@@ -2918,6 +2918,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // The committed read side may advance while a local CAS is still outstanding.
   // Never feed projected peer items back into itemsRef, the save or undo model.
   const [committedProjection,setCommittedProjection]=useState<CommittedBoardProjection|null>(null);
+  const [committedProjectionEquality]=useState<CommittedProjectionEqualityCache>(()=>new WeakMap());
   // Track actual locally removed permanent IDs independently of the write
   // baseline, including short-lived intermediate eraser fragments.
   const localInkDeletes=useRef(new Set<string>());
@@ -8730,7 +8731,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         try{
           const data=parseRealtimeDocument(row.document,validatedRemoteItems.current);
           const base=acknowledgedBoardData.current;
-          const projection=prepareCommittedBoardProjection(row.version,base?expandDocumentInk(base):[],expandDocumentInk(data));
+          const projection=prepareCommittedBoardProjection(row.version,base?expandDocumentInk(base):[],expandDocumentInk(data),committedProjectionEquality);
           deferredRemote.current=row;
           setCommittedProjection(current=>!current||projection.version>=current.version?projection:current);
           // A confirmed cursor must not wait for our unrelated writer either.
