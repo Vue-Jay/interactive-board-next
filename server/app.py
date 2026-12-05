@@ -1457,7 +1457,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                 await conn.execute("""INSERT INTO board_organization(board_id,subject) VALUES($1,$2)
                     ON CONFLICT(board_id) DO UPDATE SET subject=excluded.subject,updated_at=now()""",board_id,new_subject)
             mark("write_ms")
-            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast,wire_delta=wire_delta)
+            await record_revision(conn,board_id,revision,user,base,document,delta,history_group,complete_document=not fast,wire_delta=wire_delta,timings=timings)
             mark("history_ms")
         # Only publish after successful transaction commit, but before pool
         # release (which awaits connection reset) and before the next writer.
