@@ -104,7 +104,7 @@ import ShareDialog from "./ShareDialog";
 import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
-import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft} from "./boardDraftStorage";
+import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer} from "./boardDraftStorage";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
 import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
@@ -3206,6 +3206,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const labSimulationOnly = useRef(false);
   const labCheckpointStartedAt = useRef<number|null>(null);
   const lastLocalSerialized = useRef<string | null>(null);
+  const [localDraftSerializer]=useState(()=>createBoardDraftSerializer());
   const localBackupValid = useRef(!initialPrepared?.localCacheFailed);
   // Never overwrite the sole unarchived recovery draft.
   const preserveLocalDraft=!!initialPrepared?.preserveLocalDraft;
@@ -3592,10 +3593,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         // quiet edge of a pipeline. Never advance a standalone pending-base
         // beyond the cached document. A quota failure retains the old record.
         try{
-          const serialized=latestIsCommitted?JSON.stringify(latestLocal):
-            serializeBoardDraft(latestLocal,data,result.version);
-          writeLocalWorkingCopy(serialized);
-          lastLocalSerialized.current=serialized;localBackupValid.current=true;
+          const serialized=latestIsCommitted?localDraftSerializer.document(latestLocal):
+            localDraftSerializer.draft(latestLocal,data,result.version);
+          if(serialized!==lastLocalSerialized.current){
+            writeLocalWorkingCopy(serialized);
+            lastLocalSerialized.current=serialized;
+          }
+          localBackupValid.current=true;
         }catch{localBackupValid.current=false;}
       }
       if(latestIsCommitted){
@@ -3716,7 +3720,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const fingerprint = documentFingerprint(data);
       const pendingSelfhost=selfhostMode&&documentSyncEnabled&&
         (remoteSaveInFlight.current||fingerprint!==acknowledgedDocument.current&&fingerprint!==acknowledgedSharedContent.current);
-      const serialized = pendingSelfhost?serializeBoardDraft(data,acknowledgedBoardData.current,remoteVersion.current):JSON.stringify(data);
+      const serialized = selfhostMode?
+        pendingSelfhost?localDraftSerializer.draft(data,acknowledgedBoardData.current,remoteVersion.current):localDraftSerializer.document(data)
+        :JSON.stringify(data);
       if (serialized !== lastLocalSerialized.current) {
         try {
           writeLocalWorkingCopy(serialized);
@@ -8616,7 +8622,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         gesture.current||eraserSession.current||!snapshot.current||
         documentFingerprint(snapshot.current)!==documentFingerprint(latest))return;
       try{
-        const serialized=JSON.stringify(latest);
+        const serialized=selfhostMode?localDraftSerializer.document(latest):JSON.stringify(latest);
         if(serialized!==lastLocalSerialized.current){
           writeLocalWorkingCopy(serialized);lastLocalSerialized.current=serialized;
           localBackupValid.current=true;
