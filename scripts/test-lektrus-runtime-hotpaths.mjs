@@ -609,3 +609,49 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal(commits.length,2,"Normal release still commits each graph gesture");
  console.log("Graph pointer lifecycle: 200 interrupted gestures, foreign pointer release, blur, cancellation and normal commit.");
 }
+
+
+// Execute the actual display cache with mocked IO and decoder. Rapid
+// viewport changes must never duplicate in-flight work or decode all images
+// at once, even when more than twelve assets are visible.
+{
+ const source=read("assetStore.ts");
+ const start=source.indexOf("const pendingDisplayPreviews =");
+ assert.ok(start>=0);
+ const compiled=ts.transpileModule(source.slice(start),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText;
+ const exports={},calls=new Map(),gates=[];
+ let active=0,peak=0,closed=0;
+ const getAsset=async id=>{calls.set(id,(calls.get(id)||0)+1);return {id,type:"image/jpeg",size:1000};};
+ const createImageBitmap=blob=>new Promise(resolve=>{
+  active++;peak=Math.max(peak,active);
+  gates.push(()=>resolve({width:2000,height:1000,close(){active--;closed++;}}));
+ });
+ class Canvas {
+  getContext(){return {drawImage(){}}}
+  async convertToBlob(){return {size:123,type:"image/webp"}}
+ }
+ vm.runInNewContext(compiled,{exports,getAsset,createImageBitmap,OffscreenCanvas:Canvas,isDemoBoard:()=>false});
+ const jobs=Array.from({length:20},(_,i)=>exports.getDisplayAsset("image-"+i,"board"));
+ const again=exports.getDisplayAsset("image-0","board");
+ assert.equal(again,jobs[0],"Pending thumbnail must remain joinable beyond LRU capacity");
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ await tick();assert.equal(gates.length,2);
+ while(closed<20){
+  assert.ok(gates.length>0,"Decoder queue stalled");
+  gates.splice(0).forEach(release=>release());
+  await tick();
+ }
+ await Promise.all(jobs);
+ assert.equal(peak,2);assert.equal(closed,20);
+ assert.equal(calls.size,20);
+ assert.ok([...calls.values()].every(n=>n===1));
+ assert.equal((await exports.getDisplayAsset("image-19","board")).size,123);
+ assert.equal(calls.get("image-19"),1);
+ const evicted=exports.getDisplayAsset("image-0","board");
+ await tick();gates.splice(0).forEach(release=>release());await evicted;
+ assert.equal(calls.get("image-0"),2,"Completed LRU remains bounded");
+ assert.match(source,/const existing=downloads\.get\(key\);\s*if\(existing\)return existing;[\s\S]*?const cached = await getLocalAsset\(path\)/);
+ console.log("Attachment preview: 20 simultaneous assets, one job per key, maximum two decodes, bounded completed cache.");
+}
