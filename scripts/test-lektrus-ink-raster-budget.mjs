@@ -375,3 +375,60 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  assert.deepEqual(ledger.project(items),items);
  sender.reset();
 }
+
+
+// Compare the real incremental index against the full build and a direct
+// viewport oracle. No timing threshold: count actual unchanged geometry reads.
+{
+ const api={};
+ new Function("exports",ts.transpileModule(read("inkSpatialIndex.ts"),{
+  compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}
+ }).outputText)(api);
+ const {indexInkStrokes,updateInkSpatialIndex,queryInkStrokes}=api;
+ let reads=0;
+ const stroke=(id,x,y,w=30)=>({id,kind:"pen",x,y,width:w,height:10,weight:2,points:[{x:0,y:0},{x:w,y:10}]});
+ const original=Array.from({length:4551},(_,i)=>new Proxy(stroke("dense-"+i,(i*137)%10000,(i*67)%8000),{
+  get(target,key,receiver){if(["x","y","width","height","weight","points","hidden"].includes(key))reads++;return Reflect.get(target,key,receiver);}
+ }));
+ let previous=original,index=indexInkStrokes(previous);
+ const initial=index,initialSpan=initial.spans.find(span=>span.item===original[0]);
+ reads=0;
+ for(let step=0;step<60;step++){
+  const live=stroke("peer-live",step*8,step,step%3===0?3000:30);
+  const after=[...original,live];
+  const next=updateInkSpatialIndex(index,previous,after);
+  assert.equal(next.spans.find(span=>span.item===original[0]),initialSpan,"Unchanged intervals retain exact references");
+  assert.equal(next.spans.length+next.longSpans.length,4552);
+  assert.equal(queryInkStrokes(next,-10,-10,11000,9000).at(-1),live,"Live stroke stays at last z-order slot");
+  previous=after;index=next;
+ }
+ assert.equal(reads,0,"Sixty peer revisions must not reread any of 4551 unchanged geometries");
+ assert.equal(initial.spans.length+initial.longSpans.length,4551,"Original committed index cannot be mutated");
+ assert.equal(updateInkSpatialIndex(index,previous,previous),index);
+ assert.equal(updateInkSpatialIndex(index,previous,[...previous]),index);
+ let rng=8128;
+ const rand=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/2**32;};
+ let current=original.slice(0,180),currentIndex=indexInkStrokes(current);
+ for(let round=0;round<300;round++){
+  const after=current.slice();
+  switch(round%6){
+   case 0:after.push(stroke("added-"+round,rand()*2000,rand()*1500,round%2?40:4000));break;
+   case 1:if(after.length){const i=Math.floor(rand()*after.length);after[i]={...after[i],x:rand()*2000,hidden:round%3===0};}break;
+   case 2:if(after.length)after.splice(Math.floor(rand()*after.length),1);break;
+   case 3:if(after.length>1){const i=Math.floor(rand()*after.length),j=Math.floor(rand()*after.length);[after[i],after[j]]=[after[j],after[i]];}break;
+   case 4:after.reverse();break;
+   case 5:after.splice(Math.floor(rand()*(after.length+1)),0,stroke("fragment-"+round,rand()*2000,rand()*1500));break;
+  }
+  const incremental=updateInkSpatialIndex(currentIndex,current,after),full=indexInkStrokes(after);
+  assert.deepEqual(incremental,full);
+  for(let k=0;k<4;k++){
+   const x=rand()*10000,y=rand()*8000,right=x+600,bottom=y+400;
+   const oracle=after.filter(item=>!item.hidden&&item.points?.length&&item.x-(item.weight??3)/2<=right&&
+    item.x+item.width+(item.weight??3)/2>=x&&item.y-(item.weight??3)/2<=bottom&&item.y+item.height+(item.weight??3)/2>=y);
+   assert.deepEqual(queryInkStrokes(incremental,x,y,right,bottom),oracle);
+  }
+  current=after;currentIndex=incremental;
+ }
+ assert.match(source,/updateInkSpatialIndex\(cached.index,cached.strokes,strokes\)/);
+ console.log("Ink index: 4551 unchanged spans reused across 60 peer revisions, 300 mixed mutations and 1200 viewport comparisons match full build and direct oracle");
+}
