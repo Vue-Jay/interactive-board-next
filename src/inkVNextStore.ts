@@ -78,16 +78,18 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
   let stage:StagedSnapshot|null=null;
   let ids:readonly string[]=Object.freeze([]);
   const membership=new Set<Listener>();
+  const changes=new Set<(keys:ReadonlySet<string>,snapshot:boolean)=>void>();
   const byId=new Map<string,Set<Listener>>();
   function notify(listeners:Set<Listener>|undefined){
     if(!listeners)return;
     for(const cb of [...listeners])try{cb()}catch(error){try{onListenerError(error)}catch{/* observer cannot roll back commit */}}
   }
-  function publish(changed:Set<string>,membersChanged:boolean){
+  function publish(changed:Set<string>,membersChanged:boolean,snapshot=false){
     if(membersChanged)ids=Object.freeze([...items.keys()]);
     // All state is committed before the first callback, including group moves.
     for(const key of changed)notify(byId.get(key));
     if(membersChanged)notify(membership);
+    for(const cb of [...changes])try{cb(changed,snapshot)}catch(error){try{onListenerError(error)}catch{/* observer only */}}
   }
   function subscribe(key:string,listener:Listener){
     let set=byId.get(key);
@@ -143,7 +145,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       for(const [key,s] of current.items)requireInk(s.count===current.counts.get(key),"snapshot_point_gap");
       const changed=new Set([...items.keys(),...current.items.keys()]);
       items=current.items;total=current.total;seq=current.sequence;initialized=true;
-      publish(changed,true);
+      publish(changed,true,true);
       return result([],true);
     }
     requireInk(frame.type==="operations"&&initialized&&stage===null,"unexpected_operations");
@@ -234,6 +236,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     apply,get:(key:string)=>items.get(key),getIds:()=>ids,getSequence:()=>seq,
     hasSnapshot:()=>initialized,getPointCount:()=>total,
     subscribe,subscribeMembership:(listener:Listener)=>{membership.add(listener);return()=>membership.delete(listener)},
+    subscribeChanges:(listener:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>{changes.add(listener);return()=>changes.delete(listener)},
     abortSnapshot:()=>{stage=null},
   };
 }

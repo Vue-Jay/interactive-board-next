@@ -1,0 +1,86 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Ink vNext renderer and IndexedDB test</title></head>
+<body><svg width="800" height="600" viewBox="0 0 800 600"><g id="world"></g></svg>
+<script type="module">
+import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
+import {mountInkRenderer} from "/src/inkVNextRenderer.ts";
+import {openInkOutbox} from "/src/inkVNextOutbox.ts";
+const check=(condition,message)=>{if(!condition)throw Error(message)};
+const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+const store=createConfirmedInkStore();
+const world=document.getElementById("world");
+const renderer=mountInkRenderer(world,store);
+const page=(start,...effects)=>({type:"operations",head:start+effects.length-1,through:start+effects.length-1,batches:[effects.map((effect,i)=>({sequence:start+i,effect}))]});
+const meta=(kind="pen",count=1,finished=false)=>({generation:1,author:"teacher",kind,color:"#123456",weight:3,count,finished,translation:[0,0],rotation:0});
+try{
+  // Exercise actual browser storage across close/reopen and independent scopes.
+  const first=await openInkOutbox("teacher","board","writer");
+  const queued=await first.enqueue([{type:"begin",op_id:"one",stroke_id:"a",generation:1,kind:"pen",color:"#123456",weight:3,points:[[0,0]]}]);
+  const second=await first.enqueue([{type:"finish",op_id:"two",stroke_id:"a",generation:1,offset:1}]);
+  first.close();
+  const foreign=await openInkOutbox("student","board","writer");
+  check(!await foreign.first(),"other account must not read pending batch");foreign.close();
+  const reopened=await openInkOutbox("teacher","board","writer");
+  check((await reopened.first()).wire===queued.wire,"persisted bytes survive reopen");
+  await reopened.remove(queued);
+  check((await reopened.first()).wire===second.wire,"FIFO after first removal");
+  await reopened.remove(second);
+  check(!await reopened.first(),"queue empty after receipts");
+  reopened.close();
+  // 10k unrelated confirmed strokes, 200 append packets to one stroke.
+  store.apply({type:"snapshot_begin",sequence:0,stroke_count:10000});
+  for(let i=0;i<10000;i+=100){
+    store.apply({type:"snapshot_part",sequence:0,records:Array.from({length:100},(_,j)=>({
+      id:"s"+(i+j),offset:0,points:[[i===0&&j===0?10:1000,10]],stroke:meta(i===0&&j===0?"marker":"pen")
+    }))});
+  }
+  store.apply({type:"snapshot_end",sequence:0});
+  await nextFrame();
+  check(world.childElementCount===10000,"initial groups");
+  const active=world.firstElementChild,unrelated=world.lastElementChild;
+  const untouchedPath=unrelated.firstElementChild,untouchedD=untouchedPath.getAttribute("d");
+  check(active.getAttribute("opacity")==="0.32","marker opacity on group");
+  let sequence=1;
+  const before=renderer.metrics();
+  for(let i=0;i<150;i++){
+    store.apply(page(sequence++,{type:"append",stroke_id:"s0",generation:1,offset:i+1,points:[[i+11,20]]}));
+  }
+  await nextFrame();
+  check(renderer.metrics().frames===before.frames+1,"coalesce 150 packets into one frame");
+  check(renderer.metrics().updates===before.updates+1,"update only active stroke");
+  check(active===world.firstElementChild&&unrelated===world.lastElementChild,"stable groups");
+  check(active.childElementCount===2,"bounded paths");
+  const sealed=active.firstElementChild,sealedD=sealed.getAttribute("d");
+  for(let i=150;i<200;i++){
+    store.apply(page(sequence++,{type:"append",stroke_id:"s0",generation:1,offset:i+1,points:[[i+11,20]]}));
+  }
+  await nextFrame();
+  check(active.firstElementChild===sealed&&sealed.getAttribute("d")===sealedD,"sealed geometry unchanged");
+  check(unrelated.firstElementChild===untouchedPath&&untouchedPath.getAttribute("d")===untouchedD,"unrelated geometry unchanged");
+  store.apply(page(sequence++,{type:"finish",stroke_id:"s0",generation:1,offset:201}));
+  store.apply(page(sequence++,{type:"translate",stroke_id:"s0",generation:1,dx:10,dy:15}));
+  await nextFrame();
+  check(active.getAttribute("transform")==="translate(10 15) rotate(0)","transform only");
+  check(sealed.getAttribute("d")===sealedD,"move does not rebuild raw geometry");
+  renderer.setCamera(20,30,1.5);
+  check(world.getAttribute("transform")==="translate(20 30) scale(1.5)","camera independent");
+  store.apply(page(sequence++,{type:"replace_fragments",stroke_id:"s0",children:[{
+    id:"fragment",generation:1,author:"teacher",kind:"marker",color:"#123456",weight:3,finished:true,points:[[10,10],[20,20]]
+  }]}));
+  await nextFrame();
+  check(!active.isConnected&&world.lastElementChild.getAttribute("data-ink-id")==="fragment","atomic replacement");
+  // Snapshot staging leaves the previous frame visible until completion.
+  store.apply({type:"snapshot_begin",sequence,stroke_count:1});
+  store.apply({type:"snapshot_part",sequence,records:[{id:"fragment",offset:0,points:[[1,2]],stroke:meta("marker",1,true)}]});
+  await nextFrame();
+  check(world.childElementCount===10000,"partial snapshot must not clear current drawing");
+  const fragment=world.lastElementChild;
+  store.apply({type:"snapshot_end",sequence});
+  await nextFrame();
+  check(world.childElementCount===1&&world.firstElementChild===fragment,"snapshot reuses surviving logical node");
+  check(fragment.firstElementChild.getAttribute("d")==="M1 2 L1 2","snapshot geometry replaced");
+  renderer.dispose();
+  check(world.childElementCount===0,"dispose removes owned nodes");
+  window.result={ok:true,packets:200,initialStrokes:10000,idbReopen:true,metrics:renderer.metrics()};
+}catch(error){window.result={error:String(error?.stack??error)}}
+</script></body></html>
