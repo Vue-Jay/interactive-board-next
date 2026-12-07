@@ -113,3 +113,68 @@ def test_long_stroke_reuses_immutable_prefix_and_wire_input_is_detached():
 def test_untrusted_fields_and_invalid_geometry(frame):
     with pytest.raises(InvalidInkOperation):
         parse_ink_operation(frame)
+
+
+
+def split(stroke="a", op="cut", generation=1, count=5):
+    return {"type":"split","op_id":op,"stroke_id":stroke,"generation":generation,
+            "offset":count,"fragments":[{"id":"left","start":0,"end":2},
+                                         {"id":"right","start":3,"end":5}]}
+
+
+def translate(stroke="a", op="move", generation=1, dx=10, dy=-4):
+    return {"type":"translate","op_id":op,"stroke_id":stroke,"generation":generation,"dx":dx,"dy":dy}
+
+
+def restore(stroke="a",op="restore",generation=2):
+    return {"type":"restore","op_id":op,"stroke_id":stroke,"generation":generation,
+            "erased_generation":generation-1}
+
+
+def test_split_restore_and_translation_generations():
+    import json
+    room=InkReplay()
+    apply(room,1,"teacher",begin(points=[[i,i] for i in range(5)]))
+    apply(room,2,"teacher",finish(offset=5))
+    tail=room.get("a").tail
+    apply(room,3,"student",translate(dx=0.1,dy=-0.2))
+    assert room.get("a").tail is tail and room.get("a").generation==2
+    before=room.snapshot()
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        apply(room,4,"teacher",erase())
+    with pytest.raises(InvalidInkOperation,match="translation_out_of_bounds"):
+        apply(room,4,"student",translate(generation=2,dx=10_000_000))
+    assert room.snapshot()==before
+    room=InkReplay.from_snapshot(json.loads(json.dumps(before)))
+    expected=room.get("a").all_points()
+    apply(room,4,"student",split(generation=2))
+    assert room.get("a") is None and room.point_count==4
+    assert room.get("left").all_points()==expected[:2]
+    assert room.get("right").all_points()==expected[3:]
+    assert room.get("left").author=="teacher"
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        apply(room,5,"student",restore(generation=3))
+    apply(room,5,"student",erase("left","erase-left"))
+    assert room.archived_points==2
+    room=InkReplay.from_snapshot(json.loads(json.dumps(room.snapshot())))
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        apply(room,6,"teacher",restore("left"))
+    apply(room,6,"student",restore("left"))
+    assert room.get("left").generation==2 and room.archived_points==0
+    assert room.get("left").all_points()==expected[:2]
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        apply(room,7,"student",erase("left","late-erase"))
+
+
+def test_cut_rejects_stale_offset_and_duplicate_children_atomically():
+    room=InkReplay()
+    apply(room,1,"teacher",begin(points=[[i,i] for i in range(6)]))
+    before=room.snapshot()
+    with pytest.raises(InvalidInkOperation,match="stroke_offset_or_finished"):
+        apply(room,2,"student",split())
+    assert room.snapshot()==before
+    apply(room,2,"student",begin("left","occupied"))
+    before=room.snapshot()
+    with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
+        apply(room,3,"student",split(count=6))
+    assert room.snapshot()==before

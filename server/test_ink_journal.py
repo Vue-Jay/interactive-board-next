@@ -123,3 +123,44 @@ def test_checkpoint_roundtrip_and_validation():
     bad["tombstones"]["a"] = 1
     with pytest.raises(InvalidInkOperation,match="invalid_snapshot_stroke"):
         InkReplay.from_snapshot(bad)
+
+
+
+@pytest.mark.asyncio
+async def test_complex_edits_replay_atomic_group_and_restore_after_compaction(client):
+    from test_ink_operations import split, translate, restore
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(points=[[i,i] for i in range(5)]),finish(offset=5),
+        begin("b","b1"),finish("b","b2",1)],authorize=authorize)
+    before=(await recover(pool,target)).snapshot()
+    # Second move is stale: the first move and its receipt must roll back.
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        await append_batch(pool,target,STUDENT,[translate(),translate("b","bad",2)],authorize=authorize)
+    assert (await recover(pool,target)).snapshot()==before
+    moved=[translate(),translate("b","move-b")]
+    receipts=await append_batch(pool,target,STUDENT,moved,authorize=authorize)
+    assert [r.sequence for r in receipts]==[5,6]
+    assert all(r.duplicate for r in await append_batch(pool,target,STUDENT,moved,authorize=authorize))
+    room=await recover(pool,target)
+    expected=room.get("a").all_points()
+    assert room.get("b").generation==2
+    await compact(pool,target)
+    await append_batch(pool,target,STUDENT,[split(generation=2)],authorize=authorize)
+    room=await recover(pool,target)
+    assert room.get("left").all_points()==expected[:2]
+    assert room.get("right").all_points()==expected[3:]
+    await append_batch(pool,target,STUDENT,[erase("left","e-left")],authorize=authorize)
+    await compact(pool,target)
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        await append_batch(pool,target,TEACHER,[restore("left")],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[restore("left")],authorize=authorize)
+    room=await recover(pool,target)
+    assert room.get("left").generation==2 and room.get("left").all_points()==expected[:2]
+    assert room.archived_points==0 and room.point_count==5
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        await append_batch(pool,target,STUDENT,[erase("left","late")],authorize=authorize)
+    async with pool.acquire() as conn:
+        projection=await conn.fetch("SELECT stroke_id,generation,point_count,erased FROM ink_vnext_strokes WHERE board_id=$1",target)
+        assert {r["stroke_id"]:(r["generation"],r["point_count"],r["erased"]) for r in projection}=={
+            "a":(2,5,True),"b":(2,1,False),"left":(2,2,False),"right":(1,2,False)}

@@ -51,8 +51,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
 
-    No geometry materialization, whole-board diff or history prune on this
-    path. Operation IDs are scoped by board + authenticated actor. A digest
+    Simple ink operations do not materialize geometry or prune history.
+    Complex operations temporarily use exact replay for correctness. Operation IDs are scoped by board + authenticated actor. A digest
     binds each ID to the canonical JSON payload (same ID/different body fails).
     Unknown commit outcome is retried using the exact same operation IDs.
     """
@@ -73,12 +73,30 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     receipts = []
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
-            """SELECT head,checkpoint_sequence,point_count,stroke_count
+            """SELECT head,checkpoint_sequence,point_count,stroke_count,archived_points
                FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
         head = stream["head"]
         points, strokes = stream["point_count"], stream["stroke_count"]
+        # Complex edits need exact geometry. Recover the committed prefix
+        # only for such batches, under the same stream lock; subsequent
+        # operations in this batch use that same replay state. This is a
+        # correctness reference until the indexed geometry projection lands.
+        # Ordinary begin/append/finish/erase still never replay the board.
+        complex_batch = any(op.kind in ("split","translate","restore") for op,_,_ in prepared)
+        room = None
+        if complex_batch:
+            checkpoint = await conn.fetchval(
+                "SELECT checkpoint FROM ink_vnext_streams WHERE board_id=$1",board_id)
+            rows = await conn.fetch(
+                """SELECT sequence,actor,payload FROM ink_vnext_operations
+                   WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
+                board_id,stream["checkpoint_sequence"],head)
+            room = await asyncio.to_thread(_replay,checkpoint,head,rows,points,strokes)
+        archived = stream["archived_points"]
+        if room is not None and room.archived_points != archived:
+            raise InkJournalError("inconsistent_archive")
         for op, encoded, digest in prepared:
             receipt = await conn.fetchrow(
                 """SELECT sequence,digest FROM ink_vnext_receipts
@@ -98,7 +116,32 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 continue
             if head >= MAX_SEQUENCE or head - stream["checkpoint_sequence"] >= MAX_TAIL:
                 raise InkJournalError("checkpoint_required")
-            if op.kind == "begin":
+            if room is not None:
+                # Validation first. Projection changes and receipt commit in
+                # the same transaction, including all members of group moves.
+                room.apply_confirmed(head+1,str(actor),op)
+            if op.kind in ("split","translate","restore"):
+                assert room is not None
+                if op.kind == "split":
+                    await conn.execute(
+                        "UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",
+                        board_id,op.stroke_id)
+                    for key,_,_ in op.fragments:
+                        child = room.get(key)
+                        assert child is not None
+                        await conn.execute(
+                            """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+                               VALUES($1,$2,$3,$4,$5,true)""",
+                            board_id,key,child.generation,UUID(child.author),child.count)
+                else:
+                    updated = room.get(op.stroke_id)
+                    assert updated is not None
+                    await conn.execute(
+                        """UPDATE ink_vnext_strokes SET generation=$3,finished=true,erased=false
+                           WHERE board_id=$1 AND stroke_id=$2""",
+                        board_id,op.stroke_id,updated.generation)
+                points,strokes,archived=room.point_count,len(room._strokes),room.archived_points
+            elif op.kind == "begin":
                 if current is not None or op.generation != 1:
                     raise InvalidInkOperation("stroke_identity_conflict")
                 if strokes >= MAX_LIVE_STROKES or points + len(op.points) > MAX_BOARD_POINTS:
@@ -130,6 +173,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                             """UPDATE ink_vnext_strokes SET finished=true
                                WHERE board_id=$1 AND stroke_id=$2""", board_id, op.stroke_id)
                 elif op.kind == "erase":
+                    from ink_operations import MAX_ARCHIVED_POINTS
+                    if archived + current["point_count"] > MAX_ARCHIVED_POINTS:
+                        raise InvalidInkOperation("archive_capacity")
+                    archived += current["point_count"]
                     await conn.execute(
                         """UPDATE ink_vnext_strokes SET erased=true
                            WHERE board_id=$1 AND stroke_id=$2""", board_id, op.stroke_id)
@@ -137,6 +184,9 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     strokes -= 1
                 else:
                     raise InvalidInkOperation("unsupported_operation")
+            if room is not None and (room.point_count!=points or len(room._strokes)!=strokes
+                                     or room.archived_points!=archived):
+                raise InkJournalError("projection_mismatch")
             head += 1
             await conn.execute(
                 """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload)
@@ -147,8 +197,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             receipts.append(InkReceipt(op.op_id, head, False))
         if head != stream["head"]:
             await conn.execute(
-                """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4
-                   WHERE board_id=$1""", board_id, head, points, strokes)
+                """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5
+                   WHERE board_id=$1""", board_id, head, points, strokes, archived)
     return receipts
 
 
@@ -170,7 +220,7 @@ async def recover(pool, board_id: UUID) -> InkReplay:
     """
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
         stream = await conn.fetchrow(
-            """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count
+            """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points
                FROM ink_vnext_streams WHERE board_id=$1""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -182,8 +232,11 @@ async def recover(pool, board_id: UUID) -> InkReplay:
             board_id, stream["checkpoint_sequence"], stream["head"])
     if _decode(stream["checkpoint"]).get("sequence") != stream["checkpoint_sequence"]:
         raise InkJournalError("inconsistent_checkpoint_watermark")
-    return await asyncio.to_thread(_replay, stream["checkpoint"], stream["head"],
+    room = await asyncio.to_thread(_replay, stream["checkpoint"], stream["head"],
                                    rows, stream["point_count"], stream["stroke_count"])
+    if room.archived_points != stream["archived_points"]:
+        raise InkJournalError("inconsistent_archive")
+    return room
 
 
 async def compact(pool, board_id: UUID) -> bool:

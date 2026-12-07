@@ -7,13 +7,15 @@ The existing board document protocol remains the sole production writer.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from typing import Any
 
 MAX_PACKET_POINTS = 200
 MAX_BOARD_POINTS = 500_000
 MAX_LIVE_STROKES = 10_000
+MAX_ARCHIVED_POINTS = 500_000
+MAX_FRAGMENTS = 32
 MAX_COORDINATE = 10_000_000
 MAX_SEQUENCE = (1 << 53) - 1
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -68,6 +70,8 @@ class InkOperation:
     offset: int | None = None
     points: tuple[Point, ...] = ()
     style: InkStyle | None = None
+    fragments: tuple[tuple[str, int, int], ...] = ()
+    shift: Point | None = None
 
 
 def parse_ink_operation(frame: Any) -> InkOperation:
@@ -87,6 +91,9 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         "append": {"offset", "points"},
         "finish": {"offset"},
         "erase": set(),
+        "split": {"offset", "fragments"},
+        "translate": {"dx", "dy"},
+        "restore": {"erased_generation"},
     }.get(kind)
     if extra is None or set(frame) != common | extra:
         raise InvalidInkOperation("invalid_fields")
@@ -95,7 +102,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
     if not _integer(frame["generation"], 1, MAX_SEQUENCE):
         raise InvalidInkOperation("invalid_generation")
     offset = frame.get("offset")
-    if kind in ("append", "finish") and not _integer(offset, 1, MAX_BOARD_POINTS):
+    if kind in ("append", "finish", "split") and not _integer(offset, 1, MAX_BOARD_POINTS):
         raise InvalidInkOperation("invalid_offset")
     style = None
     if kind == "begin":
@@ -105,8 +112,42 @@ def parse_ink_operation(frame: Any) -> InkOperation:
             raise InvalidInkOperation("invalid_style")
         style = InkStyle(frame["kind"], frame["color"], frame["weight"])
     points = _points(frame["points"]) if kind in ("begin", "append") else ()
+    fragments = ()
+    shift = None
+    if kind == "split":
+        raw = frame["fragments"]
+        if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FRAGMENTS:
+            raise InvalidInkOperation("invalid_fragments")
+        ids = {frame["stroke_id"]}
+        previous_end = -1
+        parsed = []
+        for fragment in raw:
+            if (not isinstance(fragment, dict) or set(fragment) != {"id", "start", "end"}
+                    or not _identifier(fragment["id"]) or fragment["id"] in ids
+                    or not _integer(fragment["start"], 0, offset - 1)
+                    or not _integer(fragment["end"], fragment["start"] + 1, offset)
+                    or fragment["start"] <= previous_end):
+                raise InvalidInkOperation("invalid_fragments")
+            ids.add(fragment["id"])
+            previous_end = fragment["end"]
+            parsed.append((fragment["id"], fragment["start"], fragment["end"]))
+        # At least one sample must be removed. Adjacent ranges are rejected;
+        # they would create an artificial break in an untouched stroke.
+        if sum(end-start for _,start,end in parsed) >= offset:
+            raise InvalidInkOperation("empty_cut")
+        fragments = tuple(parsed)
+    elif kind == "translate":
+        if not all(_number(frame[k], -MAX_COORDINATE, MAX_COORDINATE) for k in ("dx", "dy")):
+            raise InvalidInkOperation("invalid_translation")
+        if frame["dx"] == 0 and frame["dy"] == 0:
+            raise InvalidInkOperation("empty_translation")
+        shift = (frame["dx"], frame["dy"])
+    elif kind == "restore":
+        if (not _integer(frame["erased_generation"], 1, MAX_SEQUENCE-1)
+                or frame["generation"] != frame["erased_generation"] + 1):
+            raise InvalidInkOperation("invalid_restore_generation")
     return InkOperation(frame["op_id"], frame["stroke_id"], frame["generation"],
-                        kind, offset, points, style)
+                        kind, offset, points, style, fragments, shift)
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,8 +172,9 @@ class InkStroke:
     count: int
     bounds: Bounds
     finished: bool = False
+    translation: Point = (0, 0)
 
-    def all_points(self) -> list[Point]:
+    def raw_points(self) -> list[Point]:
         # Materialize only at a snapshot/export boundary, not on append.
         chunks = []
         chunk = self.tail
@@ -141,14 +183,34 @@ class InkStroke:
             chunk = chunk.previous
         return [point for points in reversed(chunks) for point in points]
 
+    def all_points(self) -> list[Point]:
+        dx, dy = self.translation
+        return [(x+dx,y+dy) for x,y in self.raw_points()] if dx or dy else self.raw_points()
+
+
+def point_chain(points: list[Point]) -> PointChunk:
+    tail = None
+    for start in range(0,len(points),MAX_PACKET_POINTS):
+        tail = PointChunk(tail,tuple(points[start:start+MAX_PACKET_POINTS]))
+    assert tail is not None
+    return tail
+
+
+def translated_bounds(raw: Bounds, shift: Point) -> Bounds:
+    dx,dy = shift
+    result = (raw[0]+dx,raw[1]+dy,raw[2]+dx,raw[3]+dy)
+    if not all(_number(v,-MAX_COORDINATE,MAX_COORDINATE) for v in result):
+        raise InvalidInkOperation("translation_out_of_bounds")
+    return result
+
 
 class InkReplay:
     """Per-board, single-writer replay of confirmed ink operations.
 
-    This subset deliberately has no restore, partial erase, transforms, or
-    sticker operations yet. Unsupported operations fail closed; an erased ID
-    cannot be started again. Tombstone retention/snapshot watermarks and
-    persistent deduplication are prerequisites to enabling a live protocol.
+    Whole-erase restore is restricted to the erasing actor and creates a new
+    generation. Split uses exact surviving sample intervals; interpolated
+    segment cuts, split undo, rotation, stickers and generic objects are not
+    implemented yet. Production authorization remains external.
     """
 
     def __init__(self) -> None:
@@ -156,6 +218,8 @@ class InkReplay:
         self.point_count = 0
         self._strokes: dict[str, InkStroke] = {}
         self._tombstones: dict[str, int] = {}
+        self._archive: dict[str, tuple[str, InkStroke]] = {}
+        self.archived_points = 0
 
     def get(self, stroke_id: str) -> InkStroke | None:
         return self._strokes.get(stroke_id)
@@ -178,6 +242,19 @@ class InkReplay:
                 op.stroke_id, op.generation, actor, op.style, PointChunk(None, op.points),
                 len(op.points), _bounds(op.points))
             self.point_count += len(op.points)
+        elif op.kind == "restore":
+            archived = self._archive.get(op.stroke_id)
+            if (current is not None or archived is None or archived[0] != actor
+                    or self._tombstones.get(op.stroke_id) != op.generation-1):
+                raise InvalidInkOperation("restore_not_allowed")
+            old = archived[1]
+            if len(self._strokes) >= MAX_LIVE_STROKES or self.point_count + old.count > MAX_BOARD_POINTS:
+                raise InvalidInkOperation("ink_capacity")
+            self._strokes[op.stroke_id] = replace(old,generation=op.generation,finished=True)
+            del self._archive[op.stroke_id]
+            del self._tombstones[op.stroke_id]
+            self.archived_points -= old.count
+            self.point_count += old.count
         else:
             if current is None or current.generation != op.generation:
                 raise InvalidInkOperation("missing_or_stale_stroke")
@@ -202,11 +279,44 @@ class InkReplay:
                     self._strokes[op.stroke_id] = InkStroke(
                         current.stroke_id, current.generation, current.author, current.style,
                         current.tail, current.count, current.bounds, True)
+            elif op.kind == "translate":
+                if not current.finished or current.generation >= MAX_SEQUENCE or op.shift is None:
+                    raise InvalidInkOperation("translation_not_allowed")
+                dx,dy = current.translation
+                shift = (dx+op.shift[0],dy+op.shift[1])
+                # Keep the immutable geometry prefix; only the transform changes.
+                # raw bounds are cached in the stroke; snapshot stores raw geometry.
+                raw_bounds = current.bounds
+                translated_bounds(raw_bounds,shift)
+                self._strokes[op.stroke_id] = replace(current,generation=current.generation+1,translation=shift)
+            elif op.kind == "split":
+                if op.offset != current.count:
+                    raise InvalidInkOperation("stroke_offset_or_finished")
+                if any(key in self._strokes or key in self._tombstones for key,_,_ in op.fragments):
+                    raise InvalidInkOperation("stroke_identity_conflict")
+                if len(self._strokes)-1+len(op.fragments) > MAX_LIVE_STROKES:
+                    raise InvalidInkOperation("ink_capacity")
+                world = current.all_points()
+                children = []
+                for key,start,end in op.fragments:
+                    points = world[start:end]
+                    children.append(InkStroke(key,1,current.author,current.style,point_chain(points),
+                                              len(points),_bounds(tuple(points)),True))
+                del self._strokes[op.stroke_id]
+                self._tombstones[op.stroke_id] = current.generation
+                self.point_count -= current.count
+                for child in children:
+                    self._strokes[child.stroke_id] = child
+                    self.point_count += child.count
             elif op.kind == "erase":
                 # Cross-author erasure is possible only after the external
                 # admission layer checks existing board roles and object locks.
+                if self.archived_points + current.count > MAX_ARCHIVED_POINTS:
+                    raise InvalidInkOperation("archive_capacity")
                 del self._strokes[op.stroke_id]
                 self._tombstones[op.stroke_id] = current.generation
+                self._archive[op.stroke_id] = (actor,current)
+                self.archived_points += current.count
                 self.point_count -= current.count
             else:
                 raise InvalidInkOperation("unsupported_operation")
@@ -215,7 +325,8 @@ class InkReplay:
     @classmethod
     def from_snapshot(cls, snapshot: Any) -> InkReplay:
         """Restore a bounded persisted checkpoint, rejecting inconsistent data."""
-        if (not isinstance(snapshot, dict) or set(snapshot) != {"sequence", "strokes", "tombstones"}
+        if (not isinstance(snapshot, dict) or set(snapshot) not in (
+                {"sequence", "strokes", "tombstones"}, {"sequence", "strokes", "tombstones", "archive"})
                 or not _integer(snapshot["sequence"], 0, MAX_SEQUENCE)
                 or not isinstance(snapshot["strokes"], list)
                 or len(snapshot["strokes"]) > MAX_LIVE_STROKES
@@ -228,8 +339,9 @@ class InkReplay:
                 raise InvalidInkOperation("invalid_tombstone")
             room._tombstones[key] = generation
         for item in snapshot["strokes"]:
-            if (not isinstance(item, dict) or set(item) != {
-                    "id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished"}
+            if (not isinstance(item, dict) or set(item) not in (
+                    {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished"},
+                    {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished", "translation"})
                     or not _identifier(item["id"]) or not _identifier(item["author"])
                     or not _integer(item["generation"], 1, MAX_SEQUENCE)
                     or item["id"] in room._strokes or item["id"] in room._tombstones
@@ -263,22 +375,48 @@ class InkReplay:
                     or tuple(item["bounds"]) != bounds):
                 raise InvalidInkOperation("invalid_snapshot_bounds")
             assert tail is not None and bounds is not None
+            translation = item.get("translation",(0,0))
+            if (not isinstance(translation,(list,tuple)) or len(translation)!=2
+                    or not all(_number(v,-2*MAX_COORDINATE,2*MAX_COORDINATE) for v in translation)
+                    or (any(translation) and not item["finished"])):
+                raise InvalidInkOperation("invalid_snapshot_translation")
+            translated_bounds(bounds,tuple(translation))
             room._strokes[item["id"]] = InkStroke(
                 item["id"], item["generation"], item["author"], first.style, tail,
-                len(points), bounds, item["finished"])
+                len(points), bounds, item["finished"],tuple(translation))
             room.point_count += len(points)
+        archive = snapshot.get("archive",{})
+        if not isinstance(archive,dict):
+            raise InvalidInkOperation("invalid_archive")
+        for key,entry in archive.items():
+            if (key not in room._tombstones or not isinstance(entry,dict)
+                    or set(entry)!={"actor","stroke"} or not _identifier(entry["actor"])
+                    or not isinstance(entry["stroke"],dict) or entry["stroke"].get("id")!=key
+                    or entry["stroke"].get("generation")!=room._tombstones[key]):
+                raise InvalidInkOperation("invalid_archive")
+            saved = cls.from_snapshot({"sequence":room.sequence,"strokes":[entry["stroke"]],"tombstones":{}})
+            stroke = saved.get(key)
+            assert stroke is not None
+            if room.archived_points+stroke.count > MAX_ARCHIVED_POINTS:
+                raise InvalidInkOperation("archive_capacity")
+            room._archive[key]=(entry["actor"],stroke)
+            room.archived_points+=stroke.count
         if room.sequence == 0 and (room._strokes or room._tombstones):
             raise InvalidInkOperation("invalid_empty_snapshot")
         return room
 
+    @staticmethod
+    def _snapshot_stroke(s: InkStroke) -> dict[str, Any]:
+        return {"id":s.stroke_id,"generation":s.generation,"author":s.author,
+                "kind":s.style.kind,"color":s.style.color,"weight":s.style.weight,
+                "points":s.raw_points(),"bounds":s.bounds,"finished":s.finished,
+                "translation":s.translation}
+
     def snapshot(self) -> dict[str, Any]:
         return {
-            "sequence": self.sequence,
-            "strokes": [
-                {"id": s.stroke_id, "generation": s.generation, "author": s.author,
-                 "kind": s.style.kind, "color": s.style.color, "weight": s.style.weight,
-                 "points": s.all_points(), "bounds": s.bounds, "finished": s.finished}
-                for s in self._strokes.values()
-            ],
-            "tombstones": dict(self._tombstones),
+            "sequence":self.sequence,
+            "strokes":[self._snapshot_stroke(s) for s in self._strokes.values()],
+            "tombstones":dict(self._tombstones),
+            "archive":{key:{"actor":actor,"stroke":self._snapshot_stroke(stroke)}
+                       for key,(actor,stroke) in self._archive.items()},
         }

@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS ink_vnext_streams (
     point_count integer NOT NULL DEFAULT 0 CHECK(point_count BETWEEN 0 AND 500000),
     stroke_count integer NOT NULL DEFAULT 0 CHECK(stroke_count BETWEEN 0 AND 10000)
 );
+-- Experimental schema can be reinstalled in disposable integration databases.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS archived_points integer NOT NULL DEFAULT 0
+    CHECK(archived_points BETWEEN 0 AND 500000);
 -- Constant-sized indexed admission projection. Geometry lives in the log
 -- and checkpoints, not a repeatedly rewritten growing JSONB stroke.
 CREATE TABLE IF NOT EXISTS ink_vnext_strokes (
