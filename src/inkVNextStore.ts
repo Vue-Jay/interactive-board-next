@@ -1,0 +1,240 @@
+/**
+ * Experimental confirmed ink projection for lektrus-ink-v1.
+ * Not connected to BoardApp. No speculative overlay, TTL or full-map clone
+ * on append. A renderer may subscribe to one stroke and to membership only.
+ */
+export const INK_PROTOCOL="lektrus-ink-v1";
+const MAX_POINTS=500_000, MAX_STROKES=10_000, MAX_CHUNK=200, MAX_COORD=10_000_000;
+export type InkPoint=readonly [number,number];
+export type InkChunk=Readonly<{previous:InkChunk|null;points:readonly InkPoint[]}>;
+export type ConfirmedStroke=Readonly<{
+  id:string;generation:number;author:string;kind:"pen"|"marker";color:string;weight:number;
+  count:number;finished:boolean;translation:InkPoint;rotation:number;tail:InkChunk;
+}>;
+type Json=Record<string,unknown>;
+type Listener=()=>void;
+export class InkProtocolError extends Error {}
+function requireInk(ok:unknown,reason:string):asserts ok {if(!ok)throw new InkProtocolError(reason)}
+function object(value:unknown):Json {
+  requireInk(value!==null&&typeof value==="object"&&!Array.isArray(value),"invalid_object");
+  return value as Json;
+}
+function id(value:unknown):string {
+  requireInk(typeof value==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(value),"invalid_id");
+  return value;
+}
+function integer(value:unknown,min:number,max:number):number {
+  requireInk(typeof value==="number"&&Number.isSafeInteger(value)&&value>=min&&value<=max,"invalid_integer");
+  return value;
+}
+function number(value:unknown,min:number,max:number):number {
+  requireInk(typeof value==="number"&&Number.isFinite(value)&&value>=min&&value<=max,"invalid_number");
+  return value;
+}
+function pair(value:unknown,max=MAX_COORD):InkPoint {
+  requireInk(Array.isArray(value)&&value.length===2,"invalid_point");
+  return Object.freeze([number(value[0],-max,max),number(value[1],-max,max)] as [number,number]);
+}
+function points(value:unknown,max=MAX_CHUNK):readonly InkPoint[] {
+  requireInk(Array.isArray(value)&&value.length>=1&&value.length<=max,"invalid_points");
+  return Object.freeze(value.map(p=>pair(p)));
+}
+function chunk(previous:InkChunk|null,p:readonly InkPoint[]):InkChunk {
+  return Object.freeze({previous,points:p});
+}
+function style(raw:Json){
+  requireInk(raw.kind==="pen"||raw.kind==="marker","invalid_kind");
+  requireInk(typeof raw.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(raw.color),"invalid_color");
+  const weight=number(raw.weight,0,100);
+  requireInk(weight>0,"invalid_weight");
+  return {kind:raw.kind,color:raw.color,weight} as const;
+}
+function stroke(raw:Json,key:string,p:readonly InkPoint[],finished:boolean):ConfirmedStroke {
+  return Object.freeze({id:key,generation:integer(raw.generation,1,Number.MAX_SAFE_INTEGER),
+    author:id(raw.author),...style(raw),count:p.length,finished,
+    translation:pair([0,0]),rotation:0,tail:chunk(null,p)});
+}
+export function rawInkPoints(s:ConfirmedStroke):InkPoint[]{
+  const chunks:InkChunk[]=[];
+  for(let tail:InkChunk|null=s.tail;tail;tail=tail.previous)chunks.push(tail);
+  const out:InkPoint[]=[];
+  for(let i=chunks.length-1;i>=0;i--)for(const p of chunks[i].points)out.push(p);
+  return out;
+}
+function trig(angle:number):readonly [number,number]{
+  if(angle%90000===0)return ([[1,0],[0,1],[-1,0],[0,-1]] as const)[((angle/90000)%4+4)%4];
+  const rad=angle*Math.PI/180000;
+  return [Math.cos(rad),Math.sin(rad)];
+}
+export function worldInkPoint(s:ConfirmedStroke,p:InkPoint):InkPoint{
+  const [c,n]=trig(s.rotation);
+  return [c*p[0]-n*p[1]+s.translation[0],n*p[0]+c*p[1]+s.translation[1]];
+}
+type StagedSnapshot={sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>};
+export type InkApplyResult=Readonly<{sequence:number;ownOperations:readonly string[];snapshotInstalled:boolean}>;
+export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()=>{}){
+  let items=new Map<string,ConfirmedStroke>();
+  let seq=0, total=0, initialized=false;
+  let stage:StagedSnapshot|null=null;
+  let ids:readonly string[]=Object.freeze([]);
+  const membership=new Set<Listener>();
+  const byId=new Map<string,Set<Listener>>();
+  function notify(listeners:Set<Listener>|undefined){
+    if(!listeners)return;
+    for(const cb of [...listeners])try{cb()}catch(error){try{onListenerError(error)}catch{/* observer cannot roll back commit */}}
+  }
+  function publish(changed:Set<string>,membersChanged:boolean){
+    if(membersChanged)ids=Object.freeze([...items.keys()]);
+    // All state is committed before the first callback, including group moves.
+    for(const key of changed)notify(byId.get(key));
+    if(membersChanged)notify(membership);
+  }
+  function subscribe(key:string,listener:Listener){
+    let set=byId.get(key);
+    if(!set){set=new Set();byId.set(key,set)}
+    set.add(listener);
+    return ()=>{set.delete(listener);if(!set.size&&byId.get(key)===set)byId.delete(key)};
+  }
+  function apply(frameValue:unknown):InkApplyResult{
+    const frame=object(frameValue);
+    const result=(ownOperations:readonly string[]=[],snapshotInstalled=false)=>({sequence:seq,ownOperations,snapshotInstalled});
+    if(frame.type==="snapshot_begin"){
+      requireInk(stage===null,"snapshot_already_open");
+      const sequence=integer(frame.sequence,0,Number.MAX_SAFE_INTEGER);
+      requireInk(!initialized||sequence>=seq,"snapshot_regressed");
+      stage={sequence,expected:integer(frame.stroke_count,0,MAX_STROKES),total:0,items:new Map(),counts:new Map()};
+      return result();
+    }
+    if(frame.type==="snapshot_part"){
+      const current=stage;
+      requireInk(current!==null&&frame.sequence===current.sequence&&Array.isArray(frame.records)&&frame.records.length>=1&&frame.records.length<=1024,"invalid_snapshot_part");
+      // A damaged snapshot is never visible. Any error discards staging.
+      try{
+        for(const value of frame.records){
+          const part=object(value),key=id(part.id),p=points(part.points);
+          const offset=integer(part.offset,0,MAX_POINTS-1);
+          const old=current.items.get(key);
+          let next:ConfirmedStroke;
+          if(offset===0){
+            requireInk(!old&&current.items.size<current.expected,"duplicate_snapshot_stroke");
+            const raw=object(part.stroke);
+            requireInk(typeof raw.finished==="boolean","invalid_finished");
+            const count=integer(raw.count,1,MAX_POINTS);
+            const translation=pair(raw.translation,3*MAX_COORD);
+            const rotation=integer(raw.rotation,0,359999);
+            requireInk(raw.finished||(!rotation&&!translation[0]&&!translation[1]),"unfinished_transform");
+            current.counts.set(key,count);
+            next=Object.freeze({...stroke(raw,key,p,raw.finished),translation,rotation});
+          }else{
+            requireInk(old&&old.count===offset&&part.stroke===undefined,"snapshot_offset");
+            next=Object.freeze({...old,count:old.count+p.length,tail:chunk(old.tail,p)});
+          }
+          current.total+=p.length;
+          requireInk(current.total<=MAX_POINTS&&next.count<=current.counts.get(key)!,"snapshot_capacity");
+          current.items.set(key,next);
+        }
+      }catch(error){stage=null;throw error}
+      return result();
+    }
+    if(frame.type==="snapshot_end"){
+      const current=stage;
+      stage=null;
+      requireInk(current&&frame.sequence===current.sequence&&current.items.size===current.expected,"incomplete_snapshot");
+      for(const [key,s] of current.items)requireInk(s.count===current.counts.get(key),"snapshot_point_gap");
+      const changed=new Set([...items.keys(),...current.items.keys()]);
+      items=current.items;total=current.total;seq=current.sequence;initialized=true;
+      publish(changed,true);
+      return result([],true);
+    }
+    requireInk(frame.type==="operations"&&initialized&&stage===null,"unexpected_operations");
+    const head=integer(frame.head,0,Number.MAX_SAFE_INTEGER),through=integer(frame.through,0,head);
+    requireInk(Array.isArray(frame.batches)&&frame.batches.length>=1&&frame.batches.length<=128,"invalid_batches");
+    // Transaction overlay: validation of the whole page before any mutation.
+    // Lookup touches only changed keys; unrelated strokes retain identity.
+    const writes=new Map<string,ConfirmedStroke|null>();
+    const get=(key:string)=>writes.has(key)?writes.get(key):items.get(key);
+    let count=total,size=items.size,cursor=seq,records=0;
+    const own:string[]=[];
+    const put=(key:string,value:ConfirmedStroke|null)=>{
+      const old=get(key);
+      count+=(value?.count??0)-(old?.count??0);
+      size+=Number(!!value)-Number(!!old);
+      requireInk(count>=0&&count<=MAX_POINTS&&size>=0&&size<=MAX_STROKES,"ink_capacity");
+      writes.set(key,value);
+    };
+    for(const batch of frame.batches){
+      requireInk(Array.isArray(batch)&&batch.length>=1&&batch.length<=32,"invalid_batch");
+      for(const value of batch){
+        requireInk(++records<=159,"page_capacity");
+        const record=object(value),sequence=integer(record.sequence,1,head);
+        const effect=object(record.effect);
+        if(effect.own_op_id!==undefined)id(effect.own_op_id);
+        requireInk(sequence===cursor+1,"sequence_gap");
+        cursor=sequence;
+        if(effect.own_op_id!==undefined)own.push(effect.own_op_id as string);
+        if(effect.type==="noop")continue;
+        const key=id(effect.stroke_id);
+        const old=get(key);
+        if(effect.type==="begin"){
+          requireInk(!old&&effect.generation===1,"begin_conflict");
+          put(key,stroke(effect,key,points(effect.points),false));continue;
+        }
+        requireInk(old,"missing_stroke");
+        if(effect.type==="replace_fragments"){
+          requireInk(Array.isArray(effect.children)&&effect.children.length<=32,"invalid_children");
+          put(key,null);
+          const seen=new Set<string>([key]);
+          for(const value of effect.children){
+            const child=object(value),childId=id(child.id);
+            requireInk(!seen.has(childId)&&!get(childId)&&child.author===old.author&&child.generation===1&&child.finished===true,"fragment_conflict");
+            seen.add(childId);
+            put(childId,stroke(child,childId,points(child.points,400),true));
+          }
+          continue;
+        }
+        requireInk(effect.generation===old.generation,"stale_generation");
+        if(effect.type==="append"||effect.type==="finish"){
+          requireInk(!old.finished&&effect.offset===old.count,"stroke_offset_or_finished");
+          if(effect.type==="finish")put(key,Object.freeze({...old,finished:true}));
+          else{
+            const p=points(effect.points);
+            put(key,Object.freeze({...old,count:old.count+p.length,tail:chunk(old.tail,p)}));
+          }
+        }else if(effect.type==="erase")put(key,null);
+        else if(effect.type==="translate"||effect.type==="rotate"){
+          requireInk(old.finished&&old.generation<Number.MAX_SAFE_INTEGER,"invalid_transform");
+          let rotation=old.rotation;
+          let translation:InkPoint;
+          const [dx,dy]=old.translation;
+          if(effect.type==="translate"){
+            translation=pair([dx+number(effect.dx,-MAX_COORD,MAX_COORD),dy+number(effect.dy,-MAX_COORD,MAX_COORD)],3*MAX_COORD);
+          }else{
+            const x=number(effect.x,-MAX_COORD,MAX_COORD),y=number(effect.y,-MAX_COORD,MAX_COORD);
+            const angle=integer(effect.millidegrees,-359999,359999);
+            requireInk(angle!==0,"empty_rotation");
+            const [c,s]=trig(angle);
+            translation=pair([c*(dx-x)-s*(dy-y)+x,s*(dx-x)+c*(dy-y)+y],3*MAX_COORD);
+            rotation=((rotation+angle)%360000+360000)%360000;
+          }
+          put(key,Object.freeze({...old,generation:old.generation+1,translation,rotation}));
+        }else throw new InkProtocolError("unknown_effect");
+      }
+    }
+    requireInk(cursor===through,"page_watermark");
+    let membersChanged=false;
+    for(const [key,value] of writes){
+      if(items.has(key)!==!!value)membersChanged=true;
+      if(value)items.set(key,value);else items.delete(key);
+    }
+    total=count;seq=cursor;
+    publish(new Set(writes.keys()),membersChanged);
+    return result(Object.freeze(own));
+  }
+  return {
+    apply,get:(key:string)=>items.get(key),getIds:()=>ids,getSequence:()=>seq,
+    hasSnapshot:()=>initialized,getPointCount:()=>total,
+    subscribe,subscribeMembership:(listener:Listener)=>{membership.add(listener);return()=>membership.delete(listener)},
+    abortSnapshot:()=>{stage=null},
+  };
+}
+export type ConfirmedInkStore=ReturnType<typeof createConfirmedInkStore>;

@@ -36,6 +36,7 @@ jobs:
           node scripts/test-lektrus-attachment-delivery.mjs
           node scripts/test-lektrus-student-undo-idle.mjs
           node scripts/test-lektrus-runtime-hotpaths.mjs
+          node scripts/test-ink-vnext-store.mjs
           node scripts/test-lektrus-peer-ink-browser.mjs
       - name: Typecheck and build
         run: |
