@@ -196,8 +196,9 @@ async def test_indexed_motion_never_replays_or_loads_unrelated_geometry(client,m
         patch.setattr(geometry,"load_raw_points",tracked)
         await append_batch(pool,target,STUDENT,[translate(),translate("b","move-b")],authorize=authorize)
         await append_batch(pool,target,STUDENT,[{**erase("a","e"),"generation":2}],authorize=authorize)
+        assert calls==[] # move and erase never read raw geometry
         await append_batch(pool,target,STUDENT,[restore(generation=3)],authorize=authorize)
-        assert calls==[]
+        assert calls==["a"] # incremental restore reads only its source
         async with pool.acquire() as conn:
             now=await conn.fetch("""SELECT stroke_id,start_offset,xmin::text AS tx
               FROM ink_vnext_chunks WHERE board_id=$1 ORDER BY stroke_id,start_offset""",target)
@@ -205,10 +206,10 @@ async def test_indexed_motion_never_replays_or_loads_unrelated_geometry(client,m
         cut={**split(generation=3,count=400),"fragments":[
             {"id":"left","start":0,"end":150},{"id":"right","start":250,"end":400}]}
         await append_batch(pool,target,STUDENT,[cut],authorize=authorize)
-        assert calls==["a"]
+        assert calls==["a","a"]
         # Exact retry is served by the receipt and never loads deleted geometry.
         assert (await append_batch(pool,target,STUDENT,[cut],authorize=authorize))[0].duplicate
-        assert calls==["a"]
+        assert calls==["a","a"]
     await journal.audit_index(pool,target)
     await compact(pool,target)
     await journal.audit_index(pool,target)
@@ -778,7 +779,7 @@ async def test_incremental_restore_and_absolute_transform_effects(client):
     assert tuple(effect["translation"])==stroke.translation and effect["rotation"]==stroke.rotation
     assert "own_op_id" not in effect
     await append_batch(pool,target,STUDENT,[{"type":"erase","op_id":"erase_a","stroke_id":"a","generation":3}],authorize=authorize)
-    await append_batch(pool,target,STUDENT,[{"type":"restore","op_id":"restore_a","stroke_id":"a","generation":4}],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[{"type":"restore","op_id":"restore_a","stroke_id":"a","generation":4,"erased_generation":3}],authorize=authorize)
     restored=public_page(await read_page(pool,target,TEACHER,5,authorize=authorize_read),TEACHER)["batches"][0][0]["effect"]
     assert restored["type"]=="restore_stroke" and restored["removed"]==[]
     assert restored["stroke"]["points"]==[[0,0],[10,0]]
@@ -794,7 +795,7 @@ async def test_incremental_restore_and_absolute_transform_effects(client):
         append("large","l3",400,[[400,0]]),
         finish("large","l4",401)],authorize=authorize)
     await append_batch(pool,target,TEACHER,[erase("large","l5")],authorize=authorize)
-    await append_batch(pool,target,TEACHER,[{"type":"restore","op_id":"l6","stroke_id":"large","generation":2}],authorize=authorize)
+    await append_batch(pool,target,TEACHER,[{"type":"restore","op_id":"l6","stroke_id":"large","generation":2,"erased_generation":1}],authorize=authorize)
     with pytest.raises(Resnapshot):
         public_page(await read_page(pool,target,TEACHER,11,authorize=authorize_read),TEACHER)
     assert (await recover(pool,target)).get("large").count==401
