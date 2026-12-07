@@ -294,3 +294,111 @@ async def test_sweep_rotation_atomic_index_and_undo(client,monkeypatch):
     room=await recover(pool,target)
     assert room.get("a").rotation==90000
     assert room.get("a").all_points()==[(10,0),(-10,0)]
+
+
+async def authorize_read(conn,board_id,actor):
+    # Test read adapter; no public socket route is registered.
+    await board_access(conn,board_id,actor)
+
+
+@pytest.mark.asyncio
+async def test_batch_catchup_preserves_atomicity_and_detects_stale_cursor(client):
+    import ink_journal as journal
+    target=await fixture(client)
+    pool=app.state.pool
+    # Two distinct transactions; a tiny soft page limit may not split either.
+    first=[begin(),append(),finish()]
+    second=[begin("b","b1"),finish("b","b2",1)]
+    await append_batch(pool,target,TEACHER,first,authorize=authorize)
+    # Mixed duplicate+fresh writes still create exactly one new batch.
+    await append_batch(pool,target,TEACHER,[first[-1],*second],authorize=authorize)
+    p=await journal.read_page(pool,target,STUDENT,0,authorize=authorize_read,max_records=1)
+    assert p.head==5 and p.next_sequence==3 and not p.snapshot_required
+    assert [r.sequence for r in p.batches[0]]==[1,2,3]
+    assert [json.loads(r.payload_json) for r in p.batches[0]]==first
+    p=await journal.read_page(pool,target,STUDENT,3,authorize=authorize_read,max_records=1)
+    assert p.next_sequence==5 and [r.sequence for r in p.batches[0]]==[4,5]
+    assert (await journal.read_page(pool,target,STUDENT,2,authorize=authorize_read)).snapshot_required
+    assert not (await journal.read_page(pool,target,STUDENT,5,authorize=authorize_read)).batches
+    with pytest.raises(journal.InkJournalError,match="future_read_cursor"):
+        await journal.read_page(pool,target,STUDENT,6,authorize=authorize_read)
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",target,STUDENT)
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as exc:
+        await journal.read_page(pool,target,STUDENT,0,authorize=authorize_read)
+    assert exc.value.status_code==404
+    await compact(pool,target)
+    p=await journal.read_page(pool,target,TEACHER,3,authorize=authorize_read)
+    assert p.snapshot_required and p.head==5 and not p.batches
+    await append_batch(pool,target,TEACHER,[erase("b","e-b")],authorize=authorize)
+    p=await journal.read_page(pool,target,TEACHER,5,authorize=authorize_read)
+    assert p.next_sequence==6 and len(p.batches)==1
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM ink_vnext_operations WHERE board_id=$1 AND sequence=6",target)
+    with pytest.raises(journal.InkJournalError,match="inconsistent_journal"):
+        await journal.read_page(pool,target,TEACHER,5,authorize=authorize_read)
+
+
+@pytest.mark.asyncio
+async def test_discard_archive_releases_chunks_not_receipts_or_identity(client):
+    import ink_journal as journal
+    from test_ink_operations import cut_circle,undo_cut
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(points=[[-10,0],[10,0]]),finish()],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[cut_circle()],authorize=authorize)
+    discard={"type":"discard_undo","op_id":"discard","stroke_id":"a","generation":1}
+    with pytest.raises(InvalidInkOperation,match="discard_not_allowed"):
+        await append_batch(pool,target,TEACHER,[discard],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[discard],authorize=authorize)
+    await journal.audit_index(pool,target)
+    await compact(pool,target)
+    await journal.audit_index(pool,target)
+    assert (await append_batch(pool,target,STUDENT,[discard],authorize=authorize))[0].duplicate
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        # The source has no geometry after explicit discard.
+        await append_batch(pool,target,STUDENT,[restore()],authorize=authorize)
+    with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
+        await append_batch(pool,target,TEACHER,[begin(op="old")],authorize=authorize)
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_chunks WHERE board_id=$1 AND stroke_id='a'",target)==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==4
+    room=await recover(pool,target)
+    assert room.archived_points==0 and room.point_count==4
+
+
+@pytest.mark.asyncio
+async def test_room_slow_subscriber_does_not_block_writer_or_fast_replica(client):
+    import asyncio
+    from ink_room import InkRoom
+    target=await fixture(client)
+    pool=app.state.pool
+    room=InkRoom(pool,target,poll_seconds=0.01,send_timeout=0.2)
+    slow_started=asyncio.Event()
+    fast_received=asyncio.Event()
+    pages=[]
+    async def slow(page):
+        slow_started.set()
+        await asyncio.Event().wait()
+    async def fast(page):
+        pages.append(page)
+        if page.next_sequence>=3:
+            fast_received.set()
+    slow_task=asyncio.create_task(room.deliver(STUDENT,0,authorize=authorize_read,send=slow))
+    fast_task=asyncio.create_task(room.deliver(TEACHER,0,authorize=authorize_read,send=fast))
+    try:
+        await room.submit(TEACHER,[begin()],authorize=authorize)
+        await asyncio.wait_for(slow_started.wait(),2)
+        # Another process can commit directly, with no room wakeup.
+        await append_batch(pool,target,TEACHER,[append(),finish()],authorize=authorize)
+        await asyncio.wait_for(fast_received.wait(),2)
+        assert [r.sequence for page in pages for batch in page.batches for r in batch]==[1,2,3]
+        with pytest.raises(asyncio.TimeoutError):
+            await slow_task
+    finally:
+        for task in (slow_task,fast_task):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(slow_task,fast_task,return_exceptions=True)
+    assert not room._wakeups

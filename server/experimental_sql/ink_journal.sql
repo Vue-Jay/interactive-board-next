@@ -55,6 +55,15 @@ CREATE TABLE IF NOT EXISTS ink_vnext_operations (
     payload jsonb NOT NULL,
     PRIMARY KEY(board_id,sequence)
 );
+-- Keep transaction boundaries for incremental catch-up. Old disposable
+-- experimental rows (if any) are treated as singleton legacy operations;
+-- never upgrade a live stream across this schema without a checkpoint.
+ALTER TABLE ink_vnext_operations ADD COLUMN IF NOT EXISTS batch_start bigint;
+ALTER TABLE ink_vnext_operations ADD COLUMN IF NOT EXISTS batch_end bigint;
+UPDATE ink_vnext_operations SET batch_start=sequence,batch_end=sequence
+ WHERE batch_start IS NULL AND batch_end IS NULL;
+ALTER TABLE ink_vnext_operations ALTER COLUMN batch_start SET NOT NULL;
+ALTER TABLE ink_vnext_operations ALTER COLUMN batch_end SET NOT NULL;
 -- Receipts deliberately survive log compaction. Actor scope prevents another
 -- participant's chosen op_id from stealing or suppressing our operation.
 -- A future retention policy must negotiate a client watermark, never TTL

@@ -104,6 +104,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         "cut_sweep": {"offset", "x", "y", "end_x", "end_y", "radius", "children"},
         "rotate": {"x", "y", "millidegrees"},
         "undo_cut": {"erased_generation"},
+        "discard_undo": set(),
     }.get(kind)
     if extra is None or set(frame) != common | extra:
         raise InvalidInkOperation("invalid_fields")
@@ -303,10 +304,10 @@ def circle_children(world,style,op):
 class InkReplay:
     """Per-board, single-writer replay of confirmed ink operations.
 
-    Whole-erase restore is restricted to the erasing actor and creates a new
-    generation. Split uses exact surviving sample intervals; interpolated
-    segment cuts, split undo, rotation, stickers and generic objects are not
-    implemented yet. Production authorization remains external.
+    Whole-erase and geometric-cut undo are restricted to the erasing
+    actor. New generations invalidate delayed commands. Explicit discard
+    releases archived geometry but retains the identity tombstone.
+    Stickers, generic objects and production authorization remain external.
     """
 
     def __init__(self) -> None:
@@ -339,6 +340,14 @@ class InkReplay:
                 op.stroke_id, op.generation, actor, op.style, PointChunk(None, op.points),
                 len(op.points), _bounds(op.points))
             self.point_count += len(op.points)
+        elif op.kind == "discard_undo":
+            archived=self._archive.get(op.stroke_id)
+            if (current is not None or archived is None or archived[0]!=actor
+                    or self._tombstones.get(op.stroke_id)!=op.generation):
+                raise InvalidInkOperation("discard_not_allowed")
+            self.archived_points-=archived[1].count
+            del self._archive[op.stroke_id]
+            self._cut_children.pop(op.stroke_id,None)
         elif op.kind in ("restore","undo_cut"):
             archived = self._archive.get(op.stroke_id)
             if (current is not None or archived is None or archived[0] != actor

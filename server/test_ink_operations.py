@@ -268,3 +268,24 @@ def test_rotation_sweep_undo_preserves_original_point_chain():
     assert room.get("a").rotation==90000
     apply(room,7,"teacher",rotate(generation=4,millidegrees=-90000))
     assert room.get("a").all_points()==[(0,-11),(0,9)]
+
+
+def test_discard_undo_only_releases_own_archive_and_keeps_tombstone():
+    import json
+    room=InkReplay()
+    apply(room,1,"teacher",begin(points=[[-10,0],[10,0]]))
+    apply(room,2,"teacher",finish())
+    apply(room,3,"student",cut_circle())
+    discard={"type":"discard_undo","op_id":"discard","stroke_id":"a","generation":1}
+    before=room.snapshot()
+    with pytest.raises(InvalidInkOperation,match="discard_not_allowed"):
+        apply(room,4,"teacher",discard)
+    assert room.snapshot()==before
+    apply(room,4,"student",discard)
+    assert room.archived_points==0 and room.point_count==4
+    room=InkReplay.from_snapshot(json.loads(json.dumps(room.snapshot())))
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        apply(room,5,"student",undo_cut())
+    with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
+        apply(room,5,"teacher",begin(op="old"))
+    assert room.get("left") is not None and room.get("right") is not None

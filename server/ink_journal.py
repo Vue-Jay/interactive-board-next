@@ -22,6 +22,8 @@ import ink_geometry as geometry
 MAX_BATCH = 32
 MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
+MAX_PAGE_RECORDS = 128
+MAX_PAGE_BYTES = 1024 * 1024
 # Mandatory authorization callback, called inside the same transaction on
 # every operation (including a retry). It must reject revoked membership,
 # forbidden object edits and any other applicable board policy.
@@ -73,6 +75,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             raise InkJournalError("batch_too_large")
         prepared.append((op, encoded, hashlib.sha256(raw).hexdigest()))
     receipts = []
+    committed = []
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
             """SELECT head,checkpoint_sequence,point_count,stroke_count,archived_points
@@ -114,6 +117,17 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 await geometry.create_geometry(conn,board_id,op.stroke_id,op.style,op.points)
                 points += len(op.points)
                 strokes += 1
+            elif op.kind == "discard_undo":
+                if current is None or not current["erased"] or current["generation"]!=op.generation:
+                    raise InvalidInkOperation("discard_not_allowed")
+                # Only the actor who owns this undo entry may release it.
+                # Never remove the identity row or the idempotence receipt.
+                deleted=await conn.fetchval(
+                    """DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2
+                       AND erased_by=$3 RETURNING stroke_id""",board_id,op.stroke_id,actor)
+                if deleted is None:
+                    raise InvalidInkOperation("discard_not_allowed")
+                archived-=current["point_count"]
             elif op.kind in ("restore","undo_cut"):
                 if current is None or not current["erased"] or current["generation"] != op.generation-1:
                     raise InvalidInkOperation("restore_not_allowed")
@@ -252,14 +266,17 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 else:
                     raise InvalidInkOperation("unsupported_operation")
             head += 1
-            await conn.execute(
-                """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload)
-                   VALUES($1,$2,$3,$4::jsonb)""", board_id, head, actor, encoded)
+            committed.append((head,encoded))
             await conn.execute(
                 """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
                    VALUES($1,$2,$3,$4,$5)""", board_id, actor, op.op_id, head, digest)
             receipts.append(InkReceipt(op.op_id, head, False))
-        if head != stream["head"]:
+        if committed:
+            first=committed[0][0]
+            await conn.executemany(
+                """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end)
+                   VALUES($1,$2,$3,$4::jsonb,$5,$6)""",
+                [(board_id,sequence,actor,encoded,first,head) for sequence,encoded in committed])
             await conn.execute(
                 """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5
                    WHERE board_id=$1""", board_id, head, points, strokes, archived)
@@ -384,3 +401,96 @@ async def audit_index(pool,board_id: UUID) -> None:
             raw=await geometry.load_raw_points(conn,board_id,key,expected.count,r)
             if raw!=expected.raw_points() or tuple(geometry.decode(r["raw_bounds"]))!=expected.bounds:
                 raise InkJournalError("indexed_geometry_mismatch")
+
+
+@dataclass(frozen=True, slots=True)
+class CommittedRecord:
+    sequence: int
+    actor: UUID
+    payload_json: str
+
+
+@dataclass(frozen=True, slots=True)
+class JournalPage:
+    head: int
+    next_sequence: int
+    batches: tuple[tuple[CommittedRecord,...],...]
+    snapshot_required: bool = False
+
+
+# Mandatory read authorization on every page, including empty/gap pages.
+# Raw operations are for trusted server replicas, not a public wire format.
+AuthorizeRead = Callable[[Any, UUID, UUID], Awaitable[None]]
+
+
+async def read_page(pool, board_id: UUID, actor: UUID, after: int, *,
+                    authorize: AuthorizeRead, max_records: int = MAX_PAGE_RECORDS) -> JournalPage:
+    """Bounded, atomic-batch catch-up from one repeatable-read snapshot.
+
+    Cursor is the last fully applied transaction end, not a client version.
+    A stale/partial cursor requires a fresh snapshot; future cursors and
+    corrupt chains fail closed. Never divide a committed group operation
+    across pages, even if the requested soft record limit is smaller.
+    No archived snapshot is returned to the caller.
+    """
+    if (not isinstance(board_id,UUID) or not isinstance(actor,UUID)
+            or not callable(authorize) or type(after) is not int or not 0<=after<=MAX_SEQUENCE
+            or type(max_records) is not int or not 1<=max_records<=MAX_PAGE_RECORDS):
+        raise InkJournalError("invalid_read_cursor")
+    async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        await authorize(conn,board_id,actor)
+        stream=await conn.fetchrow(
+            "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",board_id)
+        if stream is None:
+            raise InkJournalError("stream_not_initialized")
+        head=stream["head"]
+        if after>head:
+            raise InkJournalError("future_read_cursor")
+        if after<stream["checkpoint_sequence"]:
+            return JournalPage(head,after,(),True)
+        if after==head:
+            return JournalPage(head,after,())
+        # Fetch one extra maximum-sized transaction to finish the last
+        # candidate group. Payloads are strictly bounded at append admission.
+        rows=await conn.fetch(
+            """SELECT sequence,actor,payload,batch_start,batch_end FROM ink_vnext_operations
+               WHERE board_id=$1 AND sequence>$2 AND sequence<=$3
+               ORDER BY sequence LIMIT $4""",board_id,after,head,max_records+MAX_BATCH)
+    if not rows or rows[0]["sequence"]!=after+1:
+        raise InkJournalError("inconsistent_journal")
+    if rows[0]["batch_start"]<=after:
+        return JournalPage(head,after,(),True)
+    cursor=after
+    count=0
+    size=0
+    batches=[]
+    i=0
+    while i<len(rows) and count<max_records:
+        first=rows[i]
+        start,end=first["batch_start"],first["batch_end"]
+        if start!=cursor+1 or not start<=end<=head or end-start+1>MAX_BATCH:
+            raise InkJournalError("invalid_batch_boundary")
+        n=end-start+1
+        if i+n>len(rows):
+            raise InkJournalError("incomplete_journal_batch")
+        group=[]
+        group_size=0
+        for seq,row in enumerate(rows[i:i+n],start):
+            if (row["sequence"]!=seq or row["batch_start"]!=start or row["batch_end"]!=end
+                    or row["actor"]!=first["actor"]):
+                raise InkJournalError("invalid_batch_boundary")
+            payload=_encode(_decode(row["payload"]))
+            group_size+=len(payload.encode("utf-8"))+160  # conservative record envelope
+            group.append(CommittedRecord(seq,row["actor"],payload))
+        if group_size>MAX_PAGE_BYTES:
+            raise InkJournalError("oversized_journal_batch")
+        if batches and (size+group_size>MAX_PAGE_BYTES or count+n>max_records):
+            break
+        batches.append(tuple(group))
+        cursor=end
+        size+=group_size
+        count+=n
+        i+=n
+    if not batches or (i==len(rows) and cursor<head):
+        raise InkJournalError("incomplete_journal_tail")
+    return JournalPage(head,cursor,tuple(batches))
