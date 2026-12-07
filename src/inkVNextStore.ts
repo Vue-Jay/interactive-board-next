@@ -181,6 +181,25 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
           requireInk(!old&&effect.generation===1,"begin_conflict");
           put(key,stroke(effect,key,points(effect.points),false));continue;
         }
+        if(effect.type==="restore_stroke"){
+          requireInk(!old&&Array.isArray(effect.removed)&&effect.removed.length<=32,"invalid_restore");
+          const raw=object(effect.stroke);
+          requireInk(raw.id===key&&raw.finished===true,"invalid_restored_stroke");
+          const restored=stroke(raw,key,points(raw.points,400),true);
+          requireInk(restored.generation>=2,"invalid_restore_generation");
+          const translation=pair(raw.translation,3*MAX_COORD);
+          const rotation=integer(raw.rotation,0,359999);
+          const seen=new Set<string>([key]);
+          for(const value of effect.removed){
+            const childId=id(value),child=get(childId);
+            requireInk(!seen.has(childId)&&child&&child.generation===1&&child.finished&&
+              child.author===restored.author,"invalid_restore_child");
+            seen.add(childId);
+            put(childId,null);
+          }
+          put(key,Object.freeze({...restored,translation,rotation}));
+          continue;
+        }
         requireInk(old,"missing_stroke");
         if(effect.type==="replace_fragments"){
           requireInk(Array.isArray(effect.children)&&effect.children.length<=32,"invalid_children");
@@ -203,7 +222,11 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
             put(key,Object.freeze({...old,count:old.count+p.length,tail:chunk(old.tail,p)}));
           }
         }else if(effect.type==="erase")put(key,null);
-        else if(effect.type==="translate"||effect.type==="rotate"){
+        else if(effect.type==="transform_stroke"){
+          requireInk(old.finished&&old.generation<Number.MAX_SAFE_INTEGER,"invalid_transform");
+          put(key,Object.freeze({...old,generation:old.generation+1,
+            translation:pair(effect.translation,3*MAX_COORD),rotation:integer(effect.rotation,0,359999)}));
+        }else if(effect.type==="translate"||effect.type==="rotate"){
           requireInk(old.finished&&old.generation<Number.MAX_SAFE_INTEGER,"invalid_transform");
           let rotation=old.rotation;
           let translation:InkPoint;

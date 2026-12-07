@@ -65,6 +65,22 @@ def _fragment_effect(source,author,style,fragments):
     return encoded if len(encoded.encode("utf-8"))<=MAX_PUBLIC_EFFECT_BYTES else _encode({"type":"resnapshot"})
 
 
+async def _restore_effect(conn,board_id,op,current,children):
+    # Only publish geometry that has just become live. No deleted geometry,
+    # undo-owner information, or other private archive data travels on wire.
+    # Large restores retain the bounded snapshot fallback.
+    if current["point_count"]>400:
+        return _encode({"type":"resnapshot"})
+    row=await geometry.geometry_row(conn,board_id,op.stroke_id)
+    raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
+    restored={"id":op.stroke_id,"generation":op.generation,"author":str(current["author"]),
+              **geometry.decode(row["style"]),"points":raw,"finished":True,
+              "translation":geometry.decode(row["translation"]),"rotation":row["rotation"]}
+    effect=_encode({"type":"restore_stroke","stroke_id":op.stroke_id,
+                    "removed":[key for key,_ in children],"stroke":restored})
+    return effect if len(effect.encode("utf-8"))<=MAX_PUBLIC_EFFECT_BYTES else _encode({"type":"resnapshot"})
+
+
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
@@ -168,6 +184,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if strokes-len(children)+1>MAX_LIVE_STROKES or points-removed+current["point_count"]>MAX_BOARD_POINTS:
                     raise InvalidInkOperation("ink_capacity")
                 await geometry.restore_geometry(conn,board_id,op.stroke_id,actor,cut=is_cut)
+                public_effect=await _restore_effect(conn,board_id,op,current,children)
                 for key,_ in children:
                     await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",board_id,key)
                     await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",board_id,key)
@@ -204,7 +221,9 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 elif op.kind in ("translate","rotate"):
                     if not current["finished"] or current["generation"] >= MAX_SEQUENCE or op.shift is None:
                         raise InvalidInkOperation("translation_not_allowed")
-                    await geometry.transform_geometry(conn,board_id,op.stroke_id,op)
+                    shift,angle=await geometry.transform_geometry(conn,board_id,op.stroke_id,op)
+                    public_effect=_encode({"type":"transform_stroke","stroke_id":op.stroke_id,
+                                           "generation":op.generation,"translation":shift,"rotation":angle})
                     await conn.execute(
                         """UPDATE ink_vnext_strokes SET generation=generation+1
                            WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id)

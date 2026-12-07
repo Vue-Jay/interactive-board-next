@@ -88,6 +88,7 @@ async def transform_geometry(conn,board_id,stroke_id,op):
     await conn.execute(
         """UPDATE ink_vnext_geometry SET translation=$3::jsonb,rotation=$4
            WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id,encode(shift),angle)
+    return shift,angle
 
 
 async def mark_erased(conn,board_id,stroke_id,actor: UUID):

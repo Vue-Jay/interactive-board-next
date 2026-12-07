@@ -76,3 +76,36 @@ let updates=0;big.subscribe("s9999",()=>updates++);
 for(let i=0;i<200;i++)big.apply(page(i+1,{type:"append",stroke_id:"s0",generation:1,offset:i+1,points:[[i,1]]}));
 assert.equal(big.getIds(),bigIds);assert.equal(big.get("s9999"),last);assert.equal(updates,0);
 console.log("Ink vNext keyed store: atomic pages, snapshot staging, immutable append and 10k unrelated strokes verified");
+
+ // Absolute transforms and incremental undo are atomic and leave other
+ // strokes (and their immutable geometry) untouched.
+const restoredStore=createConfirmedInkStore();
+restoredStore.apply({type:"snapshot_begin",sequence:0,stroke_count:0});
+restoredStore.apply({type:"snapshot_end",sequence:0});
+restoredStore.apply(page(1,begin("source",[[0,0],[10,0]]),begin("unrelated")));
+restoredStore.apply(page(3,{type:"finish",stroke_id:"source",generation:1,offset:2}));
+const prefix=restoredStore.get("source").tail;
+const other=restoredStore.get("unrelated");
+restoredStore.apply(page(4,{type:"transform_stroke",stroke_id:"source",generation:1,translation:[1.234567890123,3],rotation:12345}));
+assert.equal(restoredStore.get("source").tail,prefix);
+assert.deepEqual(clone(restoredStore.get("source").translation),[1.234567890123,3]);
+restoredStore.apply(page(5,{type:"replace_fragments",stroke_id:"source",children:[
+  {id:"child",generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,finished:true,points:[[1,3],[2,4]]}]}));
+const restoreEffect={type:"restore_stroke",stroke_id:"source",removed:["child"],
+  stroke:{id:"source",generation:3,author:"teacher",kind:"pen",color:"#123456",weight:3,finished:true,
+    points:[[0,0],[10,0]],translation:[1.234567890123,3],rotation:12345}};
+const child=restoredStore.get("child");
+assert.throws(()=>restoredStore.apply(page(6,{...restoreEffect,removed:["child","missing"]})),/invalid_restore_child/);
+assert.equal(restoredStore.get("child"),child);
+assert.equal(restoredStore.getSequence(),5);
+let atomic=false;
+restoredStore.subscribe("child",()=>{atomic=!!restoredStore.get("source")&&!restoredStore.get("child")});
+restoredStore.apply(page(6,restoreEffect));
+assert.ok(atomic);
+assert.equal(restoredStore.get("source").generation,3);
+assert.equal(restoredStore.get("source").rotation,12345);
+assert.deepEqual(clone(rawInkPoints(restoredStore.get("source"))),[[0,0],[10,0]]);
+assert.equal(restoredStore.get("unrelated"),other);
+assert.equal(restoredStore.getPointCount(),3);
+assert.throws(()=>restoredStore.apply(page(7,{type:"erase",stroke_id:"source",generation:2})),/stale_generation/);
+console.log("Ink vNext incremental restore and absolute transform: atomic replacement, exact metadata, stale generation rejected");

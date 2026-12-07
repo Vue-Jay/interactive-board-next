@@ -86,15 +86,16 @@ def public_page(page: JournalPage, actor: UUID):
         for record in group:
             payload=json.loads(record.payload_json)
             kind=payload["type"]
-            if kind in ("restore","undo_cut"):
-                # The browser has no deleted geometry. Until an authoritative
-                # restore effect is persisted, replace from a live-only snapshot.
-                raise Resnapshot()
-            if kind in ("cut_circle","cut_sweep","split"):
+            if kind in ("restore","undo_cut","cut_circle","cut_sweep","split"):
                 if record.public_effect_json is None:
                     raise Resnapshot()
                 effect=json.loads(record.public_effect_json)
-                if effect["type"]!="replace_fragments":
+                expected="restore_stroke" if kind in ("restore","undo_cut") else "replace_fragments"
+                if effect["type"]!=expected:
+                    raise Resnapshot()
+            elif kind in ("translate","rotate") and record.public_effect_json is not None:
+                effect=json.loads(record.public_effect_json)
+                if effect["type"]!="transform_stroke":
                     raise Resnapshot()
             elif kind=="discard_undo":
                 # Advance sequence, but disclose no private undo information.

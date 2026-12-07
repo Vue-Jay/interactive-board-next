@@ -529,10 +529,26 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 assert {r["id"] for r in parts["records"]}=={"left","right"}
                 assert (await until(b,"snapshot_end"))["sequence"]==3
                 assert (await until(b,"caught_up"))["sequence"]==3
-                ack=await submit(b,"undo",[undo_cut()])
-                assert ack["receipts"][0]["sequence"]==4
-                # The server may have sent the snapshot before ACK; reconnect
-                # with a deliberately old cursor to verify restored live data.
+                # Both ACK and incremental effect can arrive in either order.
+                # Neither a full snapshot nor the private archive is needed.
+                await b.send(json.dumps({"type":"submit","request_id":"undo","operations":[undo_cut()]}))
+                ack=None
+                effect=None
+                for _ in range(8):
+                    frame=await recv(b)
+                    assert frame["type"]!="snapshot_begin"
+                    if frame["type"]=="ack":
+                        ack=frame
+                    elif frame["type"]=="operations":
+                        effect=frame["batches"][0][0]["effect"]
+                    if ack is not None and effect is not None:
+                        break
+                assert ack is not None and ack["receipts"][0]["sequence"]==4
+                assert effect is not None and effect["type"]=="restore_stroke"
+                assert effect["removed"]==["left","right"]
+                assert effect["stroke"]["points"]==[[-10,0],[10,0]]
+                assert effect["stroke"]["generation"]==2
+                # Reconnect with a deliberately old cursor to verify restored live data.
             await compact(pool,target)
             async with websockets.connect(uri,origin="https://lektrus.example") as b:
                 await connect_hello(b,student,3)
@@ -742,3 +758,43 @@ async def test_registry_checkpoint_budget_does_not_block_other_room_writes(clien
     finally:
         release.set()
         await registry.aclose()
+
+
+@pytest.mark.asyncio
+async def test_incremental_restore_and_absolute_transform_effects(client):
+    from ink_journal import read_page
+    from ink_socket import public_page,Resnapshot
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(points=[[0,0],[10,0]]),finish()],authorize=authorize)
+    move={"type":"translate","op_id":"move","stroke_id":"a","generation":1,"dx":1.25,"dy":2.5}
+    rotate={"type":"rotate","op_id":"rotate","stroke_id":"a","generation":2,"x":1,"y":2,"millidegrees":12345}
+    await append_batch(pool,target,TEACHER,[move,rotate],authorize=authorize)
+    packet=public_page(await read_page(pool,target,STUDENT,2,authorize=authorize_read),STUDENT)
+    effect=packet["batches"][0][-1]["effect"]
+    state=await recover(pool,target)
+    stroke=state.get("a")
+    assert effect["type"]=="transform_stroke"
+    assert tuple(effect["translation"])==stroke.translation and effect["rotation"]==stroke.rotation
+    assert "own_op_id" not in effect
+    await append_batch(pool,target,STUDENT,[{"type":"erase","op_id":"erase_a","stroke_id":"a","generation":3}],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[{"type":"restore","op_id":"restore_a","stroke_id":"a","generation":4}],authorize=authorize)
+    restored=public_page(await read_page(pool,target,TEACHER,5,authorize=authorize_read),TEACHER)["batches"][0][0]["effect"]
+    assert restored["type"]=="restore_stroke" and restored["removed"]==[]
+    assert restored["stroke"]["points"]==[[0,0],[10,0]]
+    assert restored["stroke"]["generation"]==4 and restored["stroke"]["finished"]
+    assert tuple(restored["stroke"]["translation"])==stroke.translation
+    assert restored["stroke"]["rotation"]==stroke.rotation
+    assert "own_op_id" not in restored and "erased_by" not in restored["stroke"]
+    # Oversized restores must stay bounded rather than send private history
+    # or unbounded frames. 401 points forces the snapshot fallback.
+    await append_batch(pool,target,TEACHER,[
+        begin("large","l1",[[i,0] for i in range(200)]),
+        append("large","l2",200,[[i,0] for i in range(200,400)]),
+        append("large","l3",400,[[400,0]]),
+        finish("large","l4",401)],authorize=authorize)
+    await append_batch(pool,target,TEACHER,[erase("large","l5")],authorize=authorize)
+    await append_batch(pool,target,TEACHER,[{"type":"restore","op_id":"l6","stroke_id":"large","generation":2}],authorize=authorize)
+    with pytest.raises(Resnapshot):
+        public_page(await read_page(pool,target,TEACHER,11,authorize=authorize_read),TEACHER)
+    assert (await recover(pool,target)).get("large").count==401
