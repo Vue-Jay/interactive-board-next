@@ -178,3 +178,51 @@ def test_cut_rejects_stale_offset_and_duplicate_children_atomically():
     with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
         apply(room,3,"student",split(count=6))
     assert room.snapshot()==before
+
+
+
+def cut_circle(stroke="a",op="cut-circle",generation=1,offset=2,children=None,x=0,y=0,radius=2):
+    return {"type":"cut_circle","op_id":op,"stroke_id":stroke,"generation":generation,
+            "offset":offset,"x":x,"y":y,"radius":radius,
+            "children":["left","right"] if children is None else children}
+
+
+def undo_cut(stroke="a",op="undo-cut",generation=2):
+    return {"type":"undo_cut","op_id":op,"stroke_id":stroke,"generation":generation,
+            "erased_generation":generation-1}
+
+
+def test_circle_clipping_sparse_segment_and_tangency():
+    from ink_clipping import clip_circle
+    assert clip_circle([(-10,0),(10,0)],(0,0),2)==[[(-10,0),(-2,0)],[(2,0),(10,0)]]
+    assert clip_circle([(-10,2),(10,2)],(0,0),2) is None
+    assert clip_circle([(0,0)],(0,0),2)==[]
+    assert clip_circle([(-1,0),(1,0)],(0,0),2)==[]
+    assert clip_circle([(-10,0),(0,0),(10,0)],(0,0),2)==[[(-10,0),(-2,0)],[(2,0),(10,0)]]
+    assert clip_circle([(-10,0),(-10,0),(10,0)],(0,0),2)==[[(-10,0),(-2,0)],[(2,0),(10,0)]]
+
+
+def test_circle_cut_undo_and_concurrent_edit():
+    import json
+    room=InkReplay()
+    apply(room,1,"teacher",begin(points=[[-10,0],[10,0]]))
+    apply(room,2,"teacher",finish())
+    apply(room,3,"student",cut_circle())
+    assert room.get("left").all_points()==[(-10,0),(-3.5,0)]
+    assert room.get("right").all_points()==[(3.5,0),(10,0)]
+    assert room.point_count==4 and room.archived_points==2
+    room=InkReplay.from_snapshot(json.loads(json.dumps(room.snapshot())))
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        apply(room,4,"teacher",undo_cut())
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        apply(room,4,"student",restore())
+    apply(room,4,"student",undo_cut())
+    assert room.get("a").all_points()==[(-10,0),(10,0)] and room.get("a").generation==2
+    assert room.point_count==2 and room.archived_points==0
+    assert room.get("left") is None
+    apply(room,5,"student",cut_circle(generation=2,op="cut2",children=["l2","r2"]))
+    apply(room,6,"teacher",translate("l2","move-fragment"))
+    before=room.snapshot()
+    with pytest.raises(InvalidInkOperation,match="cut_descendant_changed"):
+        apply(room,7,"student",undo_cut(generation=3))
+    assert room.snapshot()==before

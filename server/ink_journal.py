@@ -16,7 +16,7 @@ from uuid import UUID
 
 from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperation,
                             MAX_BOARD_POINTS, MAX_LIVE_STROKES, MAX_SEQUENCE, MAX_ARCHIVED_POINTS,
-                            parse_ink_operation)
+                            parse_ink_operation, circle_children)
 import ink_geometry as geometry
 
 MAX_BATCH = 32
@@ -114,12 +114,35 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 await geometry.create_geometry(conn,board_id,op.stroke_id,op.style,op.points)
                 points += len(op.points)
                 strokes += 1
-            elif op.kind == "restore":
+            elif op.kind in ("restore","undo_cut"):
                 if current is None or not current["erased"] or current["generation"] != op.generation-1:
                     raise InvalidInkOperation("restore_not_allowed")
-                if strokes >= MAX_LIVE_STROKES or points+current["point_count"] > MAX_BOARD_POINTS:
+                is_cut=op.kind=="undo_cut"
+                children=[]
+                if is_cut:
+                    row=await geometry.geometry_row(conn,board_id,op.stroke_id)
+                    lineage=geometry.decode(row["cut_children"])
+                    if row["erased_by"]!=actor or lineage is None:
+                        raise InvalidInkOperation("restore_not_allowed")
+                    for key in lineage:
+                        child=await conn.fetchrow(
+                            """SELECT generation,author,point_count,finished,erased
+                               FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",board_id,key)
+                        if child is None or child["erased"] or child["generation"]!=1 or not child["finished"]:
+                            raise InvalidInkOperation("cut_descendant_changed")
+                        # Admission must also authorize removing each child.
+                        # Supply a synthetic erase of the child to the same policy.
+                        await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"erase"),child,False)
+                        children.append((key,child["point_count"]))
+                removed=sum(count for _,count in children)
+                if strokes-len(children)+1>MAX_LIVE_STROKES or points-removed+current["point_count"]>MAX_BOARD_POINTS:
                     raise InvalidInkOperation("ink_capacity")
-                await geometry.restore_geometry(conn,board_id,op.stroke_id,actor)
+                await geometry.restore_geometry(conn,board_id,op.stroke_id,actor,cut=is_cut)
+                for key,_ in children:
+                    await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",board_id,key)
+                    await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",board_id,key)
+                points-=removed
+                strokes-=len(children)
                 await conn.execute(
                     """UPDATE ink_vnext_strokes SET generation=$3,finished=true,erased=false
                        WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id,op.generation)
@@ -155,6 +178,39 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     await conn.execute(
                         """UPDATE ink_vnext_strokes SET generation=generation+1
                            WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id)
+                elif op.kind == "cut_circle":
+                    if op.offset!=current["point_count"]:
+                        raise InvalidInkOperation("stroke_offset_or_finished")
+                    if await conn.fetchval(
+                        """SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes
+                           WHERE board_id=$1 AND stroke_id=ANY($2::text[]))""",board_id,list(op.child_ids)):
+                        raise InvalidInkOperation("stroke_identity_conflict")
+                    row=await geometry.geometry_row(conn,board_id,op.stroke_id)
+                    raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
+                    dx,dy=geometry.decode(row["translation"])
+                    world=[(x+dx,y+dy) for x,y in raw] if dx or dy else raw
+                    style=InkStyle(**geometry.decode(row["style"]))
+                    fragments=await asyncio.to_thread(circle_children,world,style,op)
+                    if (strokes-1+len(fragments)>MAX_LIVE_STROKES
+                            or points-current["point_count"]+sum(len(run) for _,run in fragments)>MAX_BOARD_POINTS):
+                        raise InvalidInkOperation("ink_capacity")
+                    if archived+current["point_count"]>MAX_ARCHIVED_POINTS:
+                        raise InvalidInkOperation("archive_capacity")
+                    await geometry.mark_erased(conn,board_id,op.stroke_id,actor)
+                    await conn.execute("UPDATE ink_vnext_geometry SET cut_children=$3::jsonb WHERE board_id=$1 AND stroke_id=$2",
+                                       board_id,op.stroke_id,geometry.encode(op.child_ids))
+                    await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",
+                                       board_id,op.stroke_id)
+                    archived+=current["point_count"]
+                    points-=current["point_count"]
+                    strokes-=1
+                    for key,run in fragments:
+                        await conn.execute(
+                            """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+                               VALUES($1,$2,1,$3,$4,true)""",board_id,key,current["author"],len(run))
+                        await geometry.create_geometry(conn,board_id,key,style,run)
+                        points+=len(run)
+                        strokes+=1
                 elif op.kind == "split":
                     if op.offset != current["point_count"]:
                         raise InvalidInkOperation("stroke_offset_or_finished")
@@ -301,7 +357,7 @@ async def audit_index(pool,board_id: UUID) -> None:
             raise InkJournalError("inconsistent_archive")
         projected=await conn.fetch(
             """SELECT s.stroke_id,s.generation,s.author,s.point_count,s.finished,s.erased,
-                      g.style,g.raw_bounds,g.translation,g.erased_by
+                      g.style,g.raw_bounds,g.translation,g.erased_by,g.cut_children
                FROM ink_vnext_strokes s LEFT JOIN ink_vnext_geometry g
                  ON g.board_id=s.board_id AND g.stroke_id=s.stroke_id
                WHERE s.board_id=$1""",board_id)
@@ -323,7 +379,8 @@ async def audit_index(pool,board_id: UUID) -> None:
                     or str(r["author"])!=expected.author or r["finished"]!=expected.finished
                     or geometry.decode(r["style"])!={"kind":expected.style.kind,"color":expected.style.color,"weight":expected.style.weight}
                     or tuple(geometry.decode(r["translation"]))!=expected.translation
-                    or (str(r["erased_by"]) if r["erased_by"] is not None else None)!=(archive[0] if archive else None)):
+                    or (str(r["erased_by"]) if r["erased_by"] is not None else None)!=(archive[0] if archive else None)
+                    or geometry.decode(r["cut_children"])!=(list(room._cut_children[key]) if key in room._cut_children else None)):
                 raise InkJournalError("indexed_metadata_mismatch")
             raw=await geometry.load_raw_points(conn,board_id,key,expected.count,r)
             if raw!=expected.raw_points() or tuple(geometry.decode(r["raw_bounds"]))!=expected.bounds:

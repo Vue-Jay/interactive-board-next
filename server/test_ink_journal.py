@@ -235,3 +235,33 @@ async def test_indexed_append_and_split_transaction_rollback(client):
     await journal.audit_index(pool,target)
     await append_batch(pool,target,TEACHER,[append(offset=5),finish(offset=6)],authorize=authorize)
     await journal.audit_index(pool,target)
+
+
+
+@pytest.mark.asyncio
+async def test_exact_circle_cut_and_undo_after_compaction(client):
+    import ink_journal as journal
+    from test_ink_operations import cut_circle,undo_cut,translate
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(points=[[-10,0],[10,0]]),finish()],authorize=authorize)
+    cut=cut_circle()
+    await append_batch(pool,target,STUDENT,[cut],authorize=authorize)
+    await journal.audit_index(pool,target)
+    await compact(pool,target)
+    await journal.audit_index(pool,target)
+    assert (await append_batch(pool,target,STUDENT,[cut],authorize=authorize))[0].duplicate
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        await append_batch(pool,target,TEACHER,[undo_cut()],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[undo_cut()],authorize=authorize)
+    await journal.audit_index(pool,target)
+    room=await recover(pool,target)
+    assert room.get("a").generation==2 and room.get("a").all_points()==[(-10,0),(10,0)]
+    assert room.point_count==2 and room.archived_points==0
+    await append_batch(pool,target,STUDENT,[cut_circle(generation=2,op="cut2",children=["l2","r2"])],authorize=authorize)
+    await append_batch(pool,target,TEACHER,[translate("l2","move-fragment")],authorize=authorize)
+    before=(await recover(pool,target)).snapshot()
+    with pytest.raises(InvalidInkOperation,match="cut_descendant_changed"):
+        await append_batch(pool,target,STUDENT,[undo_cut(generation=3)],authorize=authorize)
+    assert (await recover(pool,target)).snapshot()==before
+    await journal.audit_index(pool,target)

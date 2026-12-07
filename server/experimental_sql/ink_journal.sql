@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS ink_vnext_geometry (
     PRIMARY KEY(board_id,stroke_id),
     FOREIGN KEY(board_id,stroke_id) REFERENCES ink_vnext_strokes(board_id,stroke_id) ON DELETE CASCADE
 );
+ALTER TABLE ink_vnext_geometry ADD COLUMN IF NOT EXISTS cut_children jsonb;
 CREATE TABLE IF NOT EXISTS ink_vnext_chunks (
     board_id uuid NOT NULL,
     stroke_id text NOT NULL,

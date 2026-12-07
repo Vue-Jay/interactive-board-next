@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import re
 from typing import Any
+from ink_clipping import clip_circle
 
 MAX_PACKET_POINTS = 200
 MAX_BOARD_POINTS = 500_000
@@ -72,6 +73,8 @@ class InkOperation:
     style: InkStyle | None = None
     fragments: tuple[tuple[str, int, int], ...] = ()
     shift: Point | None = None
+    radius: float | None = None
+    child_ids: tuple[str, ...] = ()
 
 
 def parse_ink_operation(frame: Any) -> InkOperation:
@@ -94,6 +97,8 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         "split": {"offset", "fragments"},
         "translate": {"dx", "dy"},
         "restore": {"erased_generation"},
+        "cut_circle": {"offset", "x", "y", "radius", "children"},
+        "undo_cut": {"erased_generation"},
     }.get(kind)
     if extra is None or set(frame) != common | extra:
         raise InvalidInkOperation("invalid_fields")
@@ -102,7 +107,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
     if not _integer(frame["generation"], 1, MAX_SEQUENCE):
         raise InvalidInkOperation("invalid_generation")
     offset = frame.get("offset")
-    if kind in ("append", "finish", "split") and not _integer(offset, 1, MAX_BOARD_POINTS):
+    if kind in ("append", "finish", "split", "cut_circle") and not _integer(offset, 1, MAX_BOARD_POINTS):
         raise InvalidInkOperation("invalid_offset")
     style = None
     if kind == "begin":
@@ -114,6 +119,8 @@ def parse_ink_operation(frame: Any) -> InkOperation:
     points = _points(frame["points"]) if kind in ("begin", "append") else ()
     fragments = ()
     shift = None
+    radius = None
+    child_ids = ()
     if kind == "split":
         raw = frame["fragments"]
         if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FRAGMENTS:
@@ -142,12 +149,24 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         if frame["dx"] == 0 and frame["dy"] == 0:
             raise InvalidInkOperation("empty_translation")
         shift = (frame["dx"], frame["dy"])
-    elif kind == "restore":
+    elif kind == "cut_circle":
+        if (not all(_number(frame[k],-MAX_COORDINATE,MAX_COORDINATE) for k in ("x","y"))
+                or not _number(frame["radius"],0,10000) or frame["radius"]==0):
+            raise InvalidInkOperation("invalid_cut_circle")
+        children=frame["children"]
+        if (not isinstance(children,list) or len(children)>MAX_FRAGMENTS
+                or any(not _identifier(key) or key==frame["stroke_id"] for key in children)
+                or len(set(children))!=len(children)):
+            raise InvalidInkOperation("invalid_fragments")
+        shift=(frame["x"],frame["y"])
+        radius=frame["radius"]
+        child_ids=tuple(children)
+    elif kind in ("restore","undo_cut"):
         if (not _integer(frame["erased_generation"], 1, MAX_SEQUENCE-1)
                 or frame["generation"] != frame["erased_generation"] + 1):
             raise InvalidInkOperation("invalid_restore_generation")
     return InkOperation(frame["op_id"], frame["stroke_id"], frame["generation"],
-                        kind, offset, points, style, fragments, shift)
+                        kind, offset, points, style, fragments, shift, radius, child_ids)
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +229,19 @@ def next_translation(bounds: Bounds, current: Point, delta: Point) -> Point:
     return shift
 
 
+def circle_children(world,style,op):
+    assert op.shift is not None and op.radius is not None
+    try:
+        runs=clip_circle(world,op.shift,op.radius+style.weight/2,MAX_FRAGMENTS,MAX_BOARD_POINTS)
+    except ValueError as exc:
+        raise InvalidInkOperation(str(exc)) from exc
+    if runs is None:
+        raise InvalidInkOperation("empty_cut")
+    if len(runs)!=len(op.child_ids):
+        raise InvalidInkOperation("cut_child_count")
+    return list(zip(op.child_ids,runs))
+
+
 class InkReplay:
     """Per-board, single-writer replay of confirmed ink operations.
 
@@ -226,6 +258,7 @@ class InkReplay:
         self._tombstones: dict[str, int] = {}
         self._archive: dict[str, tuple[str, InkStroke]] = {}
         self.archived_points = 0
+        self._cut_children: dict[str, tuple[str,...]] = {}
 
     def get(self, stroke_id: str) -> InkStroke | None:
         return self._strokes.get(stroke_id)
@@ -248,14 +281,29 @@ class InkReplay:
                 op.stroke_id, op.generation, actor, op.style, PointChunk(None, op.points),
                 len(op.points), _bounds(op.points))
             self.point_count += len(op.points)
-        elif op.kind == "restore":
+        elif op.kind in ("restore","undo_cut"):
             archived = self._archive.get(op.stroke_id)
             if (current is not None or archived is None or archived[0] != actor
                     or self._tombstones.get(op.stroke_id) != op.generation-1):
                 raise InvalidInkOperation("restore_not_allowed")
             old = archived[1]
-            if len(self._strokes) >= MAX_LIVE_STROKES or self.point_count + old.count > MAX_BOARD_POINTS:
+            lineage=self._cut_children.get(op.stroke_id)
+            if (op.kind=="undo_cut")!=(lineage is not None):
+                raise InvalidInkOperation("restore_not_allowed")
+            children=[]
+            for key in lineage or ():
+                child=self._strokes.get(key)
+                if child is None or child.generation!=1 or not child.finished:
+                    raise InvalidInkOperation("cut_descendant_changed")
+                children.append(child)
+            removed=sum(child.count for child in children)
+            if len(self._strokes)-len(children)+1>MAX_LIVE_STROKES or self.point_count-removed+old.count>MAX_BOARD_POINTS:
                 raise InvalidInkOperation("ink_capacity")
+            for child in children:
+                del self._strokes[child.stroke_id]
+                self._tombstones[child.stroke_id]=child.generation
+            self.point_count-=removed
+            self._cut_children.pop(op.stroke_id,None)
             self._strokes[op.stroke_id] = replace(old,generation=op.generation,finished=True)
             del self._archive[op.stroke_id]
             del self._tombstones[op.stroke_id]
@@ -291,6 +339,28 @@ class InkReplay:
                 # Keep the immutable geometry prefix; only the transform changes.
                 shift = next_translation(current.bounds,current.translation,op.shift)
                 self._strokes[op.stroke_id] = replace(current,generation=current.generation+1,translation=shift)
+            elif op.kind == "cut_circle":
+                if op.offset!=current.count:
+                    raise InvalidInkOperation("stroke_offset_or_finished")
+                if any(key in self._strokes or key in self._tombstones for key in op.child_ids):
+                    raise InvalidInkOperation("stroke_identity_conflict")
+                fragments=circle_children(current.all_points(),current.style,op)
+                if (len(self._strokes)-1+len(fragments)>MAX_LIVE_STROKES
+                        or self.point_count-current.count+sum(len(points) for _,points in fragments)>MAX_BOARD_POINTS):
+                    raise InvalidInkOperation("ink_capacity")
+                if self.archived_points+current.count>MAX_ARCHIVED_POINTS:
+                    raise InvalidInkOperation("archive_capacity")
+                children=[InkStroke(key,1,current.author,current.style,point_chain(points),
+                                    len(points),_bounds(tuple(points)),True) for key,points in fragments]
+                del self._strokes[op.stroke_id]
+                self._tombstones[op.stroke_id]=current.generation
+                self._archive[op.stroke_id]=(actor,current)
+                self._cut_children[op.stroke_id]=op.child_ids
+                self.archived_points+=current.count
+                self.point_count-=current.count
+                for child in children:
+                    self._strokes[child.stroke_id]=child
+                    self.point_count+=child.count
             elif op.kind == "split":
                 if op.offset != current.count:
                     raise InvalidInkOperation("stroke_offset_or_finished")
@@ -328,7 +398,8 @@ class InkReplay:
     def from_snapshot(cls, snapshot: Any) -> InkReplay:
         """Restore a bounded persisted checkpoint, rejecting inconsistent data."""
         if (not isinstance(snapshot, dict) or set(snapshot) not in (
-                {"sequence", "strokes", "tombstones"}, {"sequence", "strokes", "tombstones", "archive"})
+                {"sequence", "strokes", "tombstones"}, {"sequence", "strokes", "tombstones", "archive"},
+                {"sequence", "strokes", "tombstones", "archive", "cut_children"})
                 or not _integer(snapshot["sequence"], 0, MAX_SEQUENCE)
                 or not isinstance(snapshot["strokes"], list)
                 or len(snapshot["strokes"]) > MAX_LIVE_STROKES
@@ -403,6 +474,16 @@ class InkReplay:
                 raise InvalidInkOperation("archive_capacity")
             room._archive[key]=(entry["actor"],stroke)
             room.archived_points+=stroke.count
+        lineage=snapshot.get("cut_children",{})
+        if not isinstance(lineage,dict):
+            raise InvalidInkOperation("invalid_cut_lineage")
+        for key,children in lineage.items():
+            if (key not in room._archive or not isinstance(children,list) or len(children)>MAX_FRAGMENTS
+                    or any(not _identifier(child) or child==key or
+                           (child not in room._strokes and child not in room._tombstones) for child in children)
+                    or len(set(children))!=len(children)):
+                raise InvalidInkOperation("invalid_cut_lineage")
+            room._cut_children[key]=tuple(children)
         if room.sequence == 0 and (room._strokes or room._tombstones):
             raise InvalidInkOperation("invalid_empty_snapshot")
         return room
@@ -421,4 +502,5 @@ class InkReplay:
             "tombstones":dict(self._tombstones),
             "archive":{key:{"actor":actor,"stroke":self._snapshot_stroke(stroke)}
                        for key,(actor,stroke) in self._archive.items()},
+            "cut_children":{key:list(children) for key,children in self._cut_children.items()},
         }

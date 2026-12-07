@@ -39,7 +39,7 @@ async def create_geometry(conn,board_id,stroke_id,style: InkStyle,points):
 
 async def geometry_row(conn,board_id,stroke_id):
     row=await conn.fetchrow(
-        """SELECT style,raw_bounds,translation,erased_by FROM ink_vnext_geometry
+        """SELECT style,raw_bounds,translation,erased_by,cut_children FROM ink_vnext_geometry
            WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id)
     if row is None:
         raise InkGeometryError("missing_indexed_geometry")
@@ -99,12 +99,13 @@ async def mark_erased(conn,board_id,stroke_id,actor: UUID):
            WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id,actor)
 
 
-async def restore_geometry(conn,board_id,stroke_id,actor: UUID):
+async def restore_geometry(conn,board_id,stroke_id,actor: UUID,*,cut=False):
     # Missing geometry is intentional for split tombstones; never resurrect
     # their source while descendants remain live.
     restored=await conn.fetchval(
-        """UPDATE ink_vnext_geometry SET erased_by=NULL
+        """UPDATE ink_vnext_geometry SET erased_by=NULL,cut_children=NULL
            WHERE board_id=$1 AND stroke_id=$2 AND erased_by=$3
-           RETURNING stroke_id""",board_id,stroke_id,actor)
+             AND (cut_children IS NOT NULL)=$4
+           RETURNING stroke_id""",board_id,stroke_id,actor,cut)
     if restored is None:
         raise InvalidInkOperation("restore_not_allowed")
