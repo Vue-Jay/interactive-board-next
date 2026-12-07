@@ -57,7 +57,8 @@ class InkRoom:
             self._writers-=1
 
     async def deliver(self,actor: UUID,after: int,*,authorize: AuthorizeRead,
-                      send: Callable[[JournalPage],Awaitable[None]]) -> None:
+                      send: Callable[[JournalPage],Awaitable[None]],
+                      caught_up: Callable[[int],Awaitable[None]] | None = None) -> None:
         if len(self._wakeups)>=self.max_subscribers:
             raise InkJournalError("room_subscriber_capacity")
         wake=asyncio.Event()
@@ -76,6 +77,9 @@ class InkRoom:
                     after=page.next_sequence
                     if after<page.head:
                         continue
+                if caught_up is not None:
+                    await asyncio.wait_for(caught_up(after),timeout=self.send_timeout)
+                    caught_up=None
                 try:
                     await asyncio.wait_for(wake.wait(),timeout=self.poll_seconds)
                 except asyncio.TimeoutError:

@@ -193,7 +193,9 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
                 async def forward(page):
                     await send(public_page(page,actor))
                 try:
-                    await room.deliver(actor,cursor,authorize=identity.read,send=forward)
+                    async def caught_up(sequence):
+                        await send({"type":"caught_up","sequence":sequence})
+                    await room.deliver(actor,cursor,authorize=identity.read,send=forward,caught_up=caught_up)
                     return
                 except Resnapshot:
                     cursor=await snapshot()
