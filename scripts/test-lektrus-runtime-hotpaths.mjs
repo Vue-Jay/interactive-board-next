@@ -98,6 +98,37 @@ const compiledSync=ts.transpileModule(sync,{
 }).outputText;
 const syncAPI={};
 vm.runInNewContext(compiledSync,{exports:syncAPI,require:()=>({})});
+// A viewport-only change, repeated ACK/backup or equivalent shared metadata
+// must not traverse an unchanged 10k-item immutable array again. Verify exact
+// wire equality with the old hash, not merely equality between cached calls.
+{
+ const backing=Array.from({length:10000},(_,i)=>({id:"ink-"+i,kind:"pen",points:[{x:i,y:i+1}]}));
+ let reads=0;
+ const items=new Proxy(backing,{get(target,key,receiver){
+   if(typeof key==="string"&&/^\d+$/.test(key))reads++;
+   return Reflect.get(target,key,receiver);
+ }});
+ const doc={version:1,title:"lesson",subject:"math",view:{x:0,y:0,zoom:1},items,
+  background:{mode:"dots",color:"#f7f7f8",opacity:100},backgroundShared:true};
+ const reader=syncAPI.createDocumentFingerprintReader();
+ const original=syncAPI.documentFingerprint(doc);
+ assert.equal(reader(doc),original);
+ const afterFirst=reads;
+ for(let i=0;i<200;i++)assert.equal(reader({...doc,view:{x:i,y:i,zoom:1},
+  background:{opacity:100,color:"#f7f7f8",mode:"dots"}}),original);
+ assert.equal(reads,afterFirst,"Unchanged shared snapshot must not traverse the item array");
+ const variants=[
+  {...doc,title:"new title"},{...doc,subject:"physics"},
+  {...doc,backgroundShared:false},{...doc,background:{...doc.background,opacity:50}},
+  {...doc,background:undefined},{...doc,background:{...doc.background,extra:1}},
+  {...doc,items:[...backing.slice(0,-1),{...backing.at(-1),points:[{x:1,y:2}]}]},
+  {...doc,items:backing.slice().reverse()},
+  {...doc,ink:[{after:1,stroke:{id:"legacy",kind:"pen",points:[{x:2,y:3}]}}]},
+ ];
+ for(const variant of variants)assert.equal(reader(variant),syncAPI.documentFingerprint(variant));
+ assert.equal(reader(doc),original,"Cache must not keep the previous metadata or legacy ink");
+ assert.match(app,/useState\(createDocumentFingerprintReader\)/);
+}
 // Exercise the actual save admission path with a pending retry. Repeated
 // pointer/autosave calls must return before even inspecting the document.
 const saveEntry=app.slice(app.indexOf("  const pushRemoteSnapshot = useCallback(async"),app.indexOf("    // An inverse edit can equal"));

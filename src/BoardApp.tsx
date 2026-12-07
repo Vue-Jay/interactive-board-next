@@ -127,7 +127,7 @@ import { connectBoardViewControl, type BoardViewControlChannel } from "./boardVi
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
 import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
+import { createDocumentFingerprintReader, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -3227,7 +3227,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const personalUndoAvailable=()=>personalHistory.current.cursor>0;
   const personalRedoAvailable=()=>personalHistory.current.cursor<personalHistory.current.entries.length;
 
-  const [fingerprintCache]=useState(()=>new WeakMap<object,string>());
+  const [fingerprintReader]=useState(createDocumentFingerprintReader);
   type WorkPhase="fingerprint"|"draft_serialize"|"revision_receive"|"long_task";
   const workSamples=useRef(new Map<WorkPhase,{count:number;max:number;total:number}>());
   const recordBoardWork=(phase:WorkPhase,elapsed:number)=>{
@@ -3241,7 +3241,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const started=performance.now();
     try{return run();}finally{recordBoardWork(phase,performance.now()-started);}
   };
-  const documentFingerprint=(data:DocumentData)=>measureBoardWork("fingerprint",()=>fingerprintDocument(data,fingerprintCache));
+  const documentFingerprint=(data:DocumentData)=>measureBoardWork("fingerprint",()=>fingerprintReader(data));
   const sharedBoardFingerprint=documentFingerprint;
   const snapshot = useRef<DocumentData | null>(null);
   const cleanRemoteSnapshot=useRef<DocumentData|null>(null);
