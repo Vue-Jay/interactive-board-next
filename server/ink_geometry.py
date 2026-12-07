@@ -9,7 +9,7 @@ import json
 from uuid import UUID
 
 from ink_operations import (MAX_PACKET_POINTS, InkStyle, InvalidInkOperation,
-                            _bounds, _points, next_translation)
+                            _bounds, _points, next_transform)
 
 
 class InkGeometryError(ValueError):
@@ -39,7 +39,7 @@ async def create_geometry(conn,board_id,stroke_id,style: InkStyle,points):
 
 async def geometry_row(conn,board_id,stroke_id):
     row=await conn.fetchrow(
-        """SELECT style,raw_bounds,translation,erased_by,cut_children FROM ink_vnext_geometry
+        """SELECT style,raw_bounds,translation,erased_by,cut_children,rotation FROM ink_vnext_geometry
            WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id)
     if row is None:
         raise InkGeometryError("missing_indexed_geometry")
@@ -48,7 +48,7 @@ async def geometry_row(conn,board_id,stroke_id):
 
 async def append_geometry(conn,board_id,stroke_id,offset,points):
     row=await geometry_row(conn,board_id,stroke_id)
-    if row["erased_by"] is not None or decode(row["translation"])!=[0,0]:
+    if row["erased_by"] is not None or decode(row["translation"])!=[0,0] or row["rotation"]!=0:
         raise InkGeometryError("invalid_append_projection")
     a,b,c,d=decode(row["raw_bounds"])
     x,y,z,w=_bounds(points)
@@ -80,14 +80,14 @@ async def load_raw_points(conn,board_id,stroke_id,count,row):
     return points
 
 
-async def translate_geometry(conn,board_id,stroke_id,delta):
+async def transform_geometry(conn,board_id,stroke_id,op):
     row=await geometry_row(conn,board_id,stroke_id)
     if row["erased_by"] is not None:
         raise InkGeometryError("invalid_translation_projection")
-    shift=next_translation(tuple(decode(row["raw_bounds"])),tuple(decode(row["translation"])),delta)
+    shift,angle=next_transform(tuple(decode(row["raw_bounds"])),tuple(decode(row["translation"])),row["rotation"],op)
     await conn.execute(
-        """UPDATE ink_vnext_geometry SET translation=$3::jsonb
-           WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id,encode(shift))
+        """UPDATE ink_vnext_geometry SET translation=$3::jsonb,rotation=$4
+           WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id,encode(shift),angle)
 
 
 async def mark_erased(conn,board_id,stroke_id,actor: UUID):

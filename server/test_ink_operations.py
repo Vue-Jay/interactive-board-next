@@ -226,3 +226,45 @@ def test_circle_cut_undo_and_concurrent_edit():
     with pytest.raises(InvalidInkOperation,match="cut_descendant_changed"):
         apply(room,7,"student",undo_cut(generation=3))
     assert room.snapshot()==before
+
+
+def cut_sweep(stroke="a",op="sweep",generation=1,offset=2,children=None,x=0,y=-100,end_x=0,end_y=100,radius=2):
+    return {"type":"cut_sweep","op_id":op,"stroke_id":stroke,"generation":generation,
+            "offset":offset,"x":x,"y":y,"end_x":end_x,"end_y":end_y,"radius":radius,
+            "children":["left","right"] if children is None else children}
+
+
+def rotate(stroke="a",op="rotate",generation=1,x=0,y=0,millidegrees=90000):
+    return {"type":"rotate","op_id":op,"stroke_id":stroke,"generation":generation,
+            "x":x,"y":y,"millidegrees":millidegrees}
+
+
+def test_sweep_capsule_crosses_sparse_ink_even_with_distant_endpoints():
+    from ink_clipping import clip_capsule
+    assert clip_capsule([(-10,0),(10,0)],(0,-100),(0,100),2)==[[(-10,0),(-2,0)],[(2,0),(10,0)]]
+    assert clip_capsule([(-10,0),(10,0)],(-5,0),(5,0),2)==[[(-10,0),(-7,0)],[(7,0),(10,0)]]
+    assert clip_capsule([(-5,2),(5,2)],(-10,0),(10,0),2) is None
+    assert clip_capsule([(0,0)],(-100,0),(100,0),2)==[]
+    assert clip_capsule([(-10,0),(10,0)],(0,0),(0,0),2)==[[(-10,0),(-2,0)],[(2,0),(10,0)]]
+
+
+def test_rotation_sweep_undo_preserves_original_point_chain():
+    import json
+    room=InkReplay()
+    apply(room,1,"teacher",begin(points=[[0,-10],[0,10]]))
+    apply(room,2,"teacher",finish())
+    tail=room.get("a").tail
+    apply(room,3,"teacher",rotate())
+    assert room.get("a").tail is tail
+    assert room.get("a").all_points()==[(10,0),(-10,0)]
+    apply(room,4,"teacher",translate(generation=2,dx=1,dy=0))
+    assert room.get("a").all_points()==[(11,0),(-9,0)]
+    room=InkReplay.from_snapshot(json.loads(json.dumps(room.snapshot())))
+    apply(room,5,"student",cut_sweep(generation=3))
+    assert room.get("left").all_points()==[(11,0),(3.5,0)]
+    assert room.get("right").all_points()==[(-3.5,0),(-9,0)]
+    apply(room,6,"student",undo_cut(generation=4))
+    assert room.get("a").all_points()==[(11,0),(-9,0)]
+    assert room.get("a").rotation==90000
+    apply(room,7,"teacher",rotate(generation=4,millidegrees=-90000))
+    assert room.get("a").all_points()==[(0,-11),(0,9)]

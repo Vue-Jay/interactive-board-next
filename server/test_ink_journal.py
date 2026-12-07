@@ -262,6 +262,35 @@ async def test_exact_circle_cut_and_undo_after_compaction(client):
     await append_batch(pool,target,TEACHER,[translate("l2","move-fragment")],authorize=authorize)
     before=(await recover(pool,target)).snapshot()
     with pytest.raises(InvalidInkOperation,match="cut_descendant_changed"):
-        await append_batch(pool,target,STUDENT,[undo_cut(generation=3)],authorize=authorize)
+        await append_batch(pool,target,STUDENT,[undo_cut(op="undo-cut2",generation=3)],authorize=authorize)
     assert (await recover(pool,target)).snapshot()==before
     await journal.audit_index(pool,target)
+
+
+@pytest.mark.asyncio
+async def test_sweep_rotation_atomic_index_and_undo(client,monkeypatch):
+    import ink_journal as journal
+    import ink_geometry as geometry
+    from test_ink_operations import cut_sweep,rotate,undo_cut
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(points=[[0,-10],[0,10]]),finish()],authorize=authorize)
+    def forbid(*args,**kwargs):
+        raise AssertionError("rotation must not load geometry points or replay")
+    with monkeypatch.context() as patch:
+        patch.setattr(journal,"_replay",forbid)
+        patch.setattr(geometry,"load_raw_points",forbid)
+        await append_batch(pool,target,TEACHER,[rotate()],authorize=authorize)
+    await journal.audit_index(pool,target)
+    await compact(pool,target)
+    await append_batch(pool,target,STUDENT,[cut_sweep(generation=2)],authorize=authorize)
+    room=await recover(pool,target)
+    assert room.get("left").all_points()==[(10,0),(3.5,0)]
+    assert room.get("right").all_points()==[(-3.5,0),(-10,0)]
+    await journal.audit_index(pool,target)
+    await compact(pool,target)
+    await append_batch(pool,target,STUDENT,[undo_cut(generation=3)],authorize=authorize)
+    await journal.audit_index(pool,target)
+    room=await recover(pool,target)
+    assert room.get("a").rotation==90000
+    assert room.get("a").all_points()==[(10,0),(-10,0)]

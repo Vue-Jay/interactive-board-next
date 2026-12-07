@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import re
 from typing import Any
-from ink_clipping import clip_circle
+from ink_clipping import clip_circle, clip_capsule
+import math
 
 MAX_PACKET_POINTS = 200
 MAX_BOARD_POINTS = 500_000
@@ -75,6 +76,8 @@ class InkOperation:
     shift: Point | None = None
     radius: float | None = None
     child_ids: tuple[str, ...] = ()
+    sweep_end: Point | None = None
+    angle: int | None = None
 
 
 def parse_ink_operation(frame: Any) -> InkOperation:
@@ -98,6 +101,8 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         "translate": {"dx", "dy"},
         "restore": {"erased_generation"},
         "cut_circle": {"offset", "x", "y", "radius", "children"},
+        "cut_sweep": {"offset", "x", "y", "end_x", "end_y", "radius", "children"},
+        "rotate": {"x", "y", "millidegrees"},
         "undo_cut": {"erased_generation"},
     }.get(kind)
     if extra is None or set(frame) != common | extra:
@@ -107,7 +112,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
     if not _integer(frame["generation"], 1, MAX_SEQUENCE):
         raise InvalidInkOperation("invalid_generation")
     offset = frame.get("offset")
-    if kind in ("append", "finish", "split", "cut_circle") and not _integer(offset, 1, MAX_BOARD_POINTS):
+    if kind in ("append", "finish", "split", "cut_circle", "cut_sweep") and not _integer(offset, 1, MAX_BOARD_POINTS):
         raise InvalidInkOperation("invalid_offset")
     style = None
     if kind == "begin":
@@ -121,6 +126,8 @@ def parse_ink_operation(frame: Any) -> InkOperation:
     shift = None
     radius = None
     child_ids = ()
+    sweep_end = None
+    angle = None
     if kind == "split":
         raw = frame["fragments"]
         if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FRAGMENTS:
@@ -149,7 +156,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         if frame["dx"] == 0 and frame["dy"] == 0:
             raise InvalidInkOperation("empty_translation")
         shift = (frame["dx"], frame["dy"])
-    elif kind == "cut_circle":
+    elif kind in ("cut_circle","cut_sweep"):
         if (not all(_number(frame[k],-MAX_COORDINATE,MAX_COORDINATE) for k in ("x","y"))
                 or not _number(frame["radius"],0,10000) or frame["radius"]==0):
             raise InvalidInkOperation("invalid_cut_circle")
@@ -161,12 +168,22 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         shift=(frame["x"],frame["y"])
         radius=frame["radius"]
         child_ids=tuple(children)
+        if kind=="cut_sweep":
+            if not all(_number(frame[k],-MAX_COORDINATE,MAX_COORDINATE) for k in ("end_x","end_y")):
+                raise InvalidInkOperation("invalid_cut_sweep")
+            sweep_end=(frame["end_x"],frame["end_y"])
+    elif kind=="rotate":
+        if (not all(_number(frame[k],-MAX_COORDINATE,MAX_COORDINATE) for k in ("x","y"))
+                or not _integer(frame["millidegrees"],-359999,359999) or frame["millidegrees"]==0):
+            raise InvalidInkOperation("invalid_rotation")
+        shift=(frame["x"],frame["y"])
+        angle=frame["millidegrees"]
     elif kind in ("restore","undo_cut"):
         if (not _integer(frame["erased_generation"], 1, MAX_SEQUENCE-1)
                 or frame["generation"] != frame["erased_generation"] + 1):
             raise InvalidInkOperation("invalid_restore_generation")
     return InkOperation(frame["op_id"], frame["stroke_id"], frame["generation"],
-                        kind, offset, points, style, fragments, shift, radius, child_ids)
+                        kind, offset, points, style, fragments, shift, radius, child_ids, sweep_end, angle)
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +209,7 @@ class InkStroke:
     bounds: Bounds
     finished: bool = False
     translation: Point = (0, 0)
+    rotation: int = 0
 
     def raw_points(self) -> list[Point]:
         # Materialize only at a snapshot/export boundary, not on append.
@@ -203,8 +221,7 @@ class InkStroke:
         return [point for points in reversed(chunks) for point in points]
 
     def all_points(self) -> list[Point]:
-        dx, dy = self.translation
-        return [(x+dx,y+dy) for x,y in self.raw_points()] if dx or dy else self.raw_points()
+        return world_points(self.raw_points(),self.translation,self.rotation)
 
 
 def point_chain(points: list[Point]) -> PointChunk:
@@ -229,10 +246,51 @@ def next_translation(bounds: Bounds, current: Point, delta: Point) -> Point:
     return shift
 
 
+def rotation_components(angle):
+    # Exact quarter-turns prevent drift on the common 90-degree operations.
+    if angle%90000==0:
+        return ((1,0),(0,1),(-1,0),(0,-1))[(angle//90000)%4]
+    radians=math.radians(angle/1000)
+    return math.cos(radians),math.sin(radians)
+
+
+def world_points(points,shift,angle):
+    dx,dy=shift
+    if not angle:
+        return [(x+dx,y+dy) for x,y in points] if dx or dy else points
+    c,s=rotation_components(angle)
+    return [(c*x-s*y+dx,s*x+c*y+dy) for x,y in points]
+
+
+def check_transform(bounds,shift,angle):
+    # Conservative bounding rectangle; constant cost, never loads point rows.
+    a,b,c,d=bounds
+    corners=world_points([(a,b),(a,d),(c,b),(c,d)],shift,angle)
+    if not all(_number(v,-MAX_COORDINATE,MAX_COORDINATE) for point in corners for v in point):
+        raise InvalidInkOperation("translation_out_of_bounds")
+
+
+def next_transform(bounds,shift,angle,op):
+    assert op.shift is not None
+    if op.kind=="translate":
+        updated=(shift[0]+op.shift[0],shift[1]+op.shift[1])
+    else:
+        assert op.angle is not None
+        px,py=op.shift
+        c,s=rotation_components(op.angle)
+        dx,dy=shift[0]-px,shift[1]-py
+        updated=(c*dx-s*dy+px,s*dx+c*dy+py)
+        angle=(angle+op.angle)%360000
+    check_transform(bounds,updated,angle)
+    return updated,angle
+
+
 def circle_children(world,style,op):
     assert op.shift is not None and op.radius is not None
     try:
-        runs=clip_circle(world,op.shift,op.radius+style.weight/2,MAX_FRAGMENTS,MAX_BOARD_POINTS)
+        radius=op.radius+style.weight/2
+        runs=(clip_capsule(world,op.shift,op.sweep_end,radius,MAX_FRAGMENTS,MAX_BOARD_POINTS)
+              if op.sweep_end is not None else clip_circle(world,op.shift,radius,MAX_FRAGMENTS,MAX_BOARD_POINTS))
     except ValueError as exc:
         raise InvalidInkOperation(str(exc)) from exc
     if runs is None:
@@ -333,13 +391,12 @@ class InkReplay:
                     self._strokes[op.stroke_id] = InkStroke(
                         current.stroke_id, current.generation, current.author, current.style,
                         current.tail, current.count, current.bounds, True)
-            elif op.kind == "translate":
+            elif op.kind in ("translate","rotate"):
                 if not current.finished or current.generation >= MAX_SEQUENCE or op.shift is None:
                     raise InvalidInkOperation("translation_not_allowed")
-                # Keep the immutable geometry prefix; only the transform changes.
-                shift = next_translation(current.bounds,current.translation,op.shift)
-                self._strokes[op.stroke_id] = replace(current,generation=current.generation+1,translation=shift)
-            elif op.kind == "cut_circle":
+                shift,angle=next_transform(current.bounds,current.translation,current.rotation,op)
+                self._strokes[op.stroke_id] = replace(current,generation=current.generation+1,translation=shift,rotation=angle)
+            elif op.kind in ("cut_circle","cut_sweep"):
                 if op.offset!=current.count:
                     raise InvalidInkOperation("stroke_offset_or_finished")
                 if any(key in self._strokes or key in self._tombstones for key in op.child_ids):
@@ -414,7 +471,8 @@ class InkReplay:
         for item in snapshot["strokes"]:
             if (not isinstance(item, dict) or set(item) not in (
                     {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished"},
-                    {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished", "translation"})
+                    {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished", "translation"},
+                    {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished", "translation","rotation"})
                     or not _identifier(item["id"]) or not _identifier(item["author"])
                     or not _integer(item["generation"], 1, MAX_SEQUENCE)
                     or item["id"] in room._strokes or item["id"] in room._tombstones
@@ -450,13 +508,16 @@ class InkReplay:
             assert tail is not None and bounds is not None
             translation = item.get("translation",(0,0))
             if (not isinstance(translation,(list,tuple)) or len(translation)!=2
-                    or not all(_number(v,-2*MAX_COORDINATE,2*MAX_COORDINATE) for v in translation)
+                    or not all(_number(v,-3*MAX_COORDINATE,3*MAX_COORDINATE) for v in translation)
                     or (any(translation) and not item["finished"])):
                 raise InvalidInkOperation("invalid_snapshot_translation")
-            translated_bounds(bounds,tuple(translation))
+            rotation=item.get("rotation",0)
+            if not _integer(rotation,0,359999) or (rotation and not item["finished"]):
+                raise InvalidInkOperation("invalid_snapshot_rotation")
+            check_transform(bounds,tuple(translation),rotation)
             room._strokes[item["id"]] = InkStroke(
                 item["id"], item["generation"], item["author"], first.style, tail,
-                len(points), bounds, item["finished"],tuple(translation))
+                len(points), bounds, item["finished"],tuple(translation),rotation)
             room.point_count += len(points)
         archive = snapshot.get("archive",{})
         if not isinstance(archive,dict):
@@ -493,7 +554,7 @@ class InkReplay:
         return {"id":s.stroke_id,"generation":s.generation,"author":s.author,
                 "kind":s.style.kind,"color":s.style.color,"weight":s.style.weight,
                 "points":s.raw_points(),"bounds":s.bounds,"finished":s.finished,
-                "translation":s.translation}
+                "translation":s.translation,"rotation":s.rotation}
 
     def snapshot(self) -> dict[str, Any]:
         return {

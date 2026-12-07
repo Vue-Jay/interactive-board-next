@@ -16,7 +16,7 @@ from uuid import UUID
 
 from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperation,
                             MAX_BOARD_POINTS, MAX_LIVE_STROKES, MAX_SEQUENCE, MAX_ARCHIVED_POINTS,
-                            parse_ink_operation, circle_children)
+                            parse_ink_operation, circle_children, world_points)
 import ink_geometry as geometry
 
 MAX_BATCH = 32
@@ -171,14 +171,14 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         await conn.execute(
                             """UPDATE ink_vnext_strokes SET finished=true
                                WHERE board_id=$1 AND stroke_id=$2""", board_id, op.stroke_id)
-                elif op.kind == "translate":
+                elif op.kind in ("translate","rotate"):
                     if not current["finished"] or current["generation"] >= MAX_SEQUENCE or op.shift is None:
                         raise InvalidInkOperation("translation_not_allowed")
-                    await geometry.translate_geometry(conn,board_id,op.stroke_id,op.shift)
+                    await geometry.transform_geometry(conn,board_id,op.stroke_id,op)
                     await conn.execute(
                         """UPDATE ink_vnext_strokes SET generation=generation+1
                            WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id)
-                elif op.kind == "cut_circle":
+                elif op.kind in ("cut_circle","cut_sweep"):
                     if op.offset!=current["point_count"]:
                         raise InvalidInkOperation("stroke_offset_or_finished")
                     if await conn.fetchval(
@@ -187,8 +187,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         raise InvalidInkOperation("stroke_identity_conflict")
                     row=await geometry.geometry_row(conn,board_id,op.stroke_id)
                     raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
-                    dx,dy=geometry.decode(row["translation"])
-                    world=[(x+dx,y+dy) for x,y in raw] if dx or dy else raw
+                    world=world_points(raw,tuple(geometry.decode(row["translation"])),row["rotation"])
                     style=InkStyle(**geometry.decode(row["style"]))
                     fragments=await asyncio.to_thread(circle_children,world,style,op)
                     if (strokes-1+len(fragments)>MAX_LIVE_STROKES
@@ -223,8 +222,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         raise InvalidInkOperation("stroke_identity_conflict")
                     row=await geometry.geometry_row(conn,board_id,op.stroke_id)
                     raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
-                    dx,dy=geometry.decode(row["translation"])
-                    world=[(x+dx,y+dy) for x,y in raw] if dx or dy else raw
+                    world=world_points(raw,tuple(geometry.decode(row["translation"])),row["rotation"])
                     style=InkStyle(**geometry.decode(row["style"]))
                     # Split tombstones retain their ID/generation but no longer
                     # need geometry. The replay journal remains independent.
@@ -357,7 +355,7 @@ async def audit_index(pool,board_id: UUID) -> None:
             raise InkJournalError("inconsistent_archive")
         projected=await conn.fetch(
             """SELECT s.stroke_id,s.generation,s.author,s.point_count,s.finished,s.erased,
-                      g.style,g.raw_bounds,g.translation,g.erased_by,g.cut_children
+                      g.style,g.raw_bounds,g.translation,g.erased_by,g.cut_children,g.rotation
                FROM ink_vnext_strokes s LEFT JOIN ink_vnext_geometry g
                  ON g.board_id=s.board_id AND g.stroke_id=s.stroke_id
                WHERE s.board_id=$1""",board_id)
@@ -379,6 +377,7 @@ async def audit_index(pool,board_id: UUID) -> None:
                     or str(r["author"])!=expected.author or r["finished"]!=expected.finished
                     or geometry.decode(r["style"])!={"kind":expected.style.kind,"color":expected.style.color,"weight":expected.style.weight}
                     or tuple(geometry.decode(r["translation"]))!=expected.translation
+                    or r["rotation"]!=expected.rotation
                     or (str(r["erased_by"]) if r["erased_by"] is not None else None)!=(archive[0] if archive else None)
                     or geometry.decode(r["cut_children"])!=(list(room._cut_children[key]) if key in room._cut_children else None)):
                 raise InkJournalError("indexed_metadata_mismatch")
