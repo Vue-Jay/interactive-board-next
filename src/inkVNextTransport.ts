@@ -10,6 +10,7 @@ export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocke
 type Options={
   url:string;token:()=>Promise<string>;outbox:InkOutbox;store?:ConfirmedInkStore;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
+  onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
 const RETRYABLE=new Set(["room_busy","checkpoint_required"]);
@@ -96,7 +97,9 @@ export function createInkTransport(options:Options){
         const batch=pending.batch;
         await options.outbox.remove(batch);
         if(generation!==epoch)return;
+        const applied=pending.ack;
         pending=null;
+        try{options.onAppliedBatch?.(batch,applied)}catch{/* observer only */}
         clearTimer(watch);watch=undefined;
       }
       const batch=await options.outbox.first();

@@ -82,7 +82,7 @@ function syncStroke(doc:Document,state:NodeState,s:ConfirmedStroke){
  * rerender, no intermediate group state between paints, no expiration timer.
  * Z order is currently the insertion order of this ink-only store.
  */
-export function mountInkRenderer(world:SVGGElement,store:ConfirmedInkStore,clock:Clock=defaultClock){
+export function mountInkRenderer(world:SVGGElement,store:Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">,clock:Clock=defaultClock){
   if(world.childNodes.length)throw new Error("ink_renderer_requires_empty_group");
   const doc=world.ownerDocument;
   const nodes=new Map<string,NodeState>();

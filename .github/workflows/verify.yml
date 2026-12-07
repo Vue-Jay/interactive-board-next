@@ -38,6 +38,7 @@ jobs:
           node scripts/test-lektrus-runtime-hotpaths.mjs
           node scripts/test-ink-vnext-store.mjs
           node scripts/test-ink-vnext-transport.mjs
+          node scripts/test-ink-vnext-local.mjs
           node scripts/test-ink-vnext-browser.mjs
           node scripts/test-lektrus-peer-ink-browser.mjs
       - name: Typecheck and build
