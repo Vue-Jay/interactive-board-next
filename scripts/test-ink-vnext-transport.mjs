@@ -17,6 +17,7 @@ let key=0,timer=0,removed=0;
 const outbox={
   async enqueue(ops){const b={...makeInkBatch("test","req"+(++key),ops),key};queue.push(b);return b},
   async first(){return queue[0]},
+  async peek(limit){return queue.slice(0,limit)},
   async remove(b){assert.equal(b,queue[0]);queue.shift();removed++}
 };
 class FakeSocket{
@@ -76,3 +77,32 @@ await tick();assert.equal(queue.length,1);assert.equal(restarted.getState(),"off
 restarted.close();
 assert.throws(()=>makeInkBatch("s","r",[op,op]),/invalid_operation_id/);
 console.log("Ink vNext transport: catch-up gate, immutable retry, ACK/projection retirement, rejection preservation verified");
+
+/* Four outstanding FIFO batches, no ACK wait between sends. */
+queue.length=0;timers.clear();
+const pipe=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,socket:()=>new FakeSocket(),
+  schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+const planned=[];
+for(let i=0;i<6;i++)planned.push(await pipe.enqueue([{type:"begin",op_id:"p"+i,stroke_id:"p"+i,generation:1,kind:"pen",color:"#123456",weight:3,points:[[i,0]]}]));
+pipe.start();await tick();
+let ps=sockets.at(-1);ps.open();ready(ps);snapshot(ps,0);caught(ps,0);await tick();
+assert.equal(pipe.getInFlightCount(),4);
+assert.deepEqual(ps.sent.slice(1),planned.slice(0,4).map(b=>b.wire));
+const ack=(ws,b,n)=>ws.message({type:"ack",request_id:b.requestId,receipts:[{op_id:JSON.parse(b.wire).operations[0].op_id,sequence:n,duplicate:false}]});
+ack(ps,planned[0],1);ack(ps,planned[1],2);await tick();
+assert.equal(queue.length,6,"ACK without applied projection retains prefix");
+const apply=(ws,start,batches)=>ws.message({type:"operations",head:start+batches.length-1,through:start+batches.length-1,batches:batches.map((b,i)=>[{sequence:start+i,effect:{...JSON.parse(b.wire).operations[0],author:"teacher"}}])});
+apply(ps,1,planned.slice(0,2));await tick();
+assert.deepEqual(queue,planned.slice(2));
+assert.deepEqual(ps.sent.slice(1),planned.map(b=>b.wire));
+assert.equal(pipe.getInFlightCount(),4);
+ps.disconnect();await tick();
+const again=[...timers].find(([,v])=>v.ms===250);assert.ok(again);
+timers.delete(again[0]);again[1].fn();await tick();
+ps=sockets.at(-1);ps.open();ready(ps);caught(ps,2);await tick();
+assert.deepEqual(ps.sent.slice(1),planned.slice(2).map(b=>b.wire));
+ps.message({type:"rejected",request_id:planned[2].requestId,reason:"forbidden"});await tick();
+assert.equal(pipe.getState(),"blocked");
+assert.deepEqual(queue,planned.slice(2),"rejected prefix and dependent suffix retained");
+pipe.close();
+console.log("Ink vNext bounded pipeline: four in flight, ordered retirement, exact replay and rejection barrier verified");

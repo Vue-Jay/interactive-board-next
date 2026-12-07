@@ -11,10 +11,12 @@ type Options={
   url:string;token:()=>Promise<string>;outbox:InkOutbox;store?:ConfirmedInkStore;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
+  windowSize?:number;
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
 const RETRYABLE=new Set(["room_busy","checkpoint_required"]);
 const ACK_TIMEOUT=15000, HEARTBEAT=10000, MAX_BUFFER=1024*1024;
+const MAX_IN_FLIGHT_BYTES=2*1024*1024;
 function record(x:unknown):Record<string,unknown>{
   if(!x||typeof x!=="object"||Array.isArray(x))throw new Error("invalid_socket_frame");
   return x as Record<string,unknown>;
@@ -42,7 +44,11 @@ export function createInkTransport(options:Options){
   const cancel=options.cancel??(id=>window.clearTimeout(id));
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
-  let pending:{batch:QueuedInkBatch;ack?:number}|null=null,pumping=false,repump=false;
+  const windowSize=options.windowSize??4;
+  if(!Number.isInteger(windowSize)||windowSize<1||windowSize>8)throw new Error("invalid_pipeline_window");
+  type Flight={batch:QueuedInkBatch;ack?:number;timeout:number};
+  const pending=new Map<string,Flight>();
+  let pumping=false,repump=false,bufferRetry:number|undefined,bufferDeadline:number|undefined;
   const setState=(next:InkConnectionState,reason?:string)=>{
     state=next;
     try{options.onState?.(next,reason)}catch{/* UI cannot corrupt transport */}
@@ -53,7 +59,9 @@ export function createInkTransport(options:Options){
     clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);
     watch=heartbeat=retry=undefined;
     ready=caught=false;
-    pending=null;store.abortSnapshot();
+    clearTimer(bufferRetry);clearTimer(bufferDeadline);bufferRetry=bufferDeadline=undefined;
+    for(const entry of pending.values())clearTimer(entry.timeout);
+    pending.clear();store.abortSnapshot();
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
   }
@@ -84,30 +92,56 @@ export function createInkTransport(options:Options){
       ping();
     },HEARTBEAT);
   }
+  function bufferWait(){
+    if(bufferRetry===undefined)bufferRetry=schedule(()=>{bufferRetry=undefined;void pump()},20);
+    if(bufferDeadline===undefined)bufferDeadline=schedule(()=>reconnect("buffer_timeout"),ACK_TIMEOUT);
+  }
+  function clearBufferWait(){
+    clearTimer(bufferRetry);clearTimer(bufferDeadline);
+    bufferRetry=bufferDeadline=undefined;
+  }
   async function pump(){
     if(pumping){repump=true;return}
     if(!caught||!ready||!ws||stopped||blocked)return;
     pumping=true;
     const generation=epoch;
     try{
-      if(pending){
-        if(pending.ack===undefined||store.getSequence()<pending.ack)return;
-        // Never retire after send alone or mere echo. ACK proves durability,
-        // projection watermark proves the renderer has the committed prefix.
-        const batch=pending.batch;
+      // Retire only a contiguous, durably acknowledged and applied prefix.
+      // Never delete a later row around a rejected or uncertain predecessor.
+      for(const entry of pending.values()){
+        if(entry.ack===undefined||store.getSequence()<entry.ack)break;
+        const batch=entry.batch,applied=entry.ack;
         await options.outbox.remove(batch);
-        if(generation!==epoch)return;
-        const applied=pending.ack;
-        pending=null;
+        // Durable retirement succeeded even if the socket reset during IDB.
         try{options.onAppliedBatch?.(batch,applied)}catch{/* observer only */}
-        clearTimer(watch);watch=undefined;
+        if(generation!==epoch)return;
+        clearTimer(entry.timeout);pending.delete(batch.requestId);
       }
-      const batch=await options.outbox.first();
       if(generation!==epoch||!caught||!ready||!ws||stopped||blocked)return;
-      if(batch){
-        pending={batch};
-        try{send(batch.wire);arm()}catch{reconnect("send_failed")}
+      if(pending.size>=windowSize){clearBufferWait();return}
+      const batches=await options.outbox.peek(windowSize);
+      if(generation!==epoch||!caught||!ready||!ws||stopped||blocked)return;
+      let bytes=0;
+      for(const entry of pending.values())bytes+=entry.batch.bytes;
+      let lastKey=0;
+      for(const batch of batches){
+        if(!Number.isSafeInteger(batch.key)||batch.key<=lastKey)throw new Error("invalid_outbox_order");
+        lastKey=batch.key;
+        const existing=pending.get(batch.requestId);
+        if(existing){
+          if(existing.batch.key!==batch.key||existing.batch.wire!==batch.wire)throw new Error("outbox_identity_mismatch");
+          continue;
+        }
+        if(pending.size>=windowSize||bytes+batch.bytes>MAX_IN_FLIGHT_BYTES)break;
+        if(ws.bufferedAmount+batch.bytes>MAX_BUFFER){bufferWait();return}
+        clearBufferWait();
+        // Server serially commits batches and stops at the first rejection.
+        const timeout=schedule(()=>reconnect("batch_timeout"),ACK_TIMEOUT);
+        pending.set(batch.requestId,{batch,timeout});
+        try{send(batch.wire)}catch{reconnect("send_failed");return}
+        bytes+=batch.bytes;
       }
+      clearBufferWait();
     }catch{if(generation===epoch)block("outbox_storage_error")}
     finally{
       pumping=false;
@@ -125,11 +159,11 @@ export function createInkTransport(options:Options){
     if(frame.type==="caught_up"){
       if(!store.hasSnapshot()||seq(frame.sequence)!==store.getSequence())throw new Error("catchup_watermark");
       caught=true;forceSnapshot=false;attempt=0;
-      if(!pending){clearTimer(watch);watch=undefined}
+      clearTimer(watch);watch=undefined;
       setState("online");void pump();return;
     }
     if(frame.type==="pong"){
-      if(caught&&!pending){clearTimer(watch);watch=undefined}
+      if(caught){clearTimer(watch);watch=undefined}
       return;
     }
     if(frame.type==="snapshot_begin"){
@@ -141,12 +175,16 @@ export function createInkTransport(options:Options){
       void pump();return;
     }
     if(frame.type==="ack"){
-      if(!pending||pending.ack!==undefined)throw new Error("unexpected_ack");
-      pending.ack=ackWatermark(frame,pending.batch);
-      arm();void pump();return;
+      const entry=typeof frame.request_id==="string"?pending.get(frame.request_id):undefined;
+      if(!entry||entry.ack!==undefined)throw new Error("unexpected_ack");
+      const expected=[...pending.values()].find(e=>e.ack===undefined);
+      if(entry!==expected)throw new Error("out_of_order_ack");
+      entry.ack=ackWatermark(frame,entry.batch);
+      void pump();return;
     }
     if(frame.type==="rejected"){
-      if(!pending||frame.request_id!==pending.batch.requestId||typeof frame.reason!=="string")
+      const expected=[...pending.values()].find(e=>e.ack===undefined);
+      if(!expected||frame.request_id!==expected.batch.requestId||typeof frame.reason!=="string")
         throw new Error("unexpected_rejection");
       if(RETRYABLE.has(frame.reason))reconnect(frame.reason);
       else block(frame.reason); // preserve rejected batch and following edits
@@ -183,7 +221,7 @@ export function createInkTransport(options:Options){
     }catch{if(generation===epoch)reconnect("connect_failed")}
   }
   return {
-    store,getState:()=>state,
+    store,getState:()=>state,getInFlightCount:()=>pending.size,
     start:()=>{if(!stopped&&!blocked&&!ws&&retry===undefined&&state!=="connecting")void connect()},
     async enqueue(operations:readonly Record<string,unknown>[]){
       if(stopped)throw new Error("transport_closed");

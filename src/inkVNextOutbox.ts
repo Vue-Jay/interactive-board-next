@@ -6,6 +6,7 @@ export type QueuedInkBatch=Readonly<{key:number;scope:string;requestId:string;wi
 export interface InkOutbox {
   enqueue(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   first():Promise<QueuedInkBatch|undefined>;
+  peek(limit:number):Promise<readonly QueuedInkBatch[]>;
   remove(batch:QueuedInkBatch):Promise<void>;
 }
 export const OUTBOX_MAX_BYTES=32*1024*1024;
@@ -94,13 +95,15 @@ export async function openInkOutbox(account:string,board:string,writer:string,
         return Object.freeze({...batch,key});
       });
     },
-    async first(){
+    async first(){return (await this.peek(1))[0]},
+    async peek(limit){
+      if(!Number.isInteger(limit)||limit<1||limit>8)throw new Error("invalid_outbox_window");
       const tx=db.transaction("queue","readonly"),finished=done(tx);
       void finished.catch(()=>{});
-      const cursor=await request(tx.objectStore("queue").index("scope").openCursor(IDBKeyRange.only(scope)));
-      const row=cursor?.value as QueuedInkBatch|undefined;
+      // Index entries with the same scope are ordered by primary key.
+      const rows=await request(tx.objectStore("queue").index("scope").getAll(IDBKeyRange.only(scope),limit)) as QueuedInkBatch[];
       await finished;
-      return row;
+      return rows;
     },
     async remove(batch){
       if(batch.scope!==scope)throw new Error("outbox_scope_mismatch");

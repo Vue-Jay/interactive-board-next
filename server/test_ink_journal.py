@@ -546,6 +546,29 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
                     await asyncio.wait_for(b.recv(),5)
                 assert closed.value.code==4403
+            # A real pipelined socket: independent valid suffix must not
+            # commit after the first invalid packet, even if already queued.
+            async with websockets.connect(uri,origin="https://lektrus.example") as a:
+                await connect_hello(a,teacher,4)
+                assert (await until(a,"caught_up"))["sequence"]==4
+                batches=[
+                    ("p1",[begin("pipe","pipe_begin",[[0,0]])]),
+                    ("p2",[append("pipe","pipe_append",1,[[1,1]])]),
+                    ("bad",[append("pipe","pipe_bad",99,[[2,2]])]),
+                    ("suffix",[begin("suffix","suffix_begin",[[3,3]])]),
+                ]
+                for req,ops in batches:
+                    await a.send(json.dumps({"type":"submit","request_id":req,"operations":ops}))
+                assert (await until(a,"ack"))["request_id"]=="p1"
+                assert (await until(a,"ack"))["request_id"]=="p2"
+                assert (await until(a,"rejected"))["request_id"]=="bad"
+                with pytest.raises(websockets.exceptions.ConnectionClosed):
+                    while True:
+                        await recv(a)
+                state=await recover(pool,target)
+                assert state.sequence==6
+                assert state.get("pipe").all_points()==[(0,0),(1,1)]
+                assert state.get("suffix") is None
         finally:
             server.should_exit=True
             await asyncio.wait_for(task,10)

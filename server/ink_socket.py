@@ -216,10 +216,12 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
                     receipts=await room.submit(actor,frame["operations"],authorize=identity.write)
                 except (InvalidInkOperation,InkJournalError) as exc:
                     await send({"type":"rejected","request_id":request,"reason":str(exc)})
-                    continue
+                    # A dependent submit may already be buffered by WebSocket.
+                    # Stop at the first rejection: never bypass a failed prefix.
+                    return
                 except PermissionError:
                     await send({"type":"rejected","request_id":request,"reason":"forbidden"})
-                    continue
+                    return
                 await send({"type":"ack","request_id":request,"receipts":[
                     {"op_id":r.op_id,"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
 

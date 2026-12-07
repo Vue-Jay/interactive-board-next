@@ -22,6 +22,7 @@ try{
   check(!await foreign.first(),"other account must not read pending batch");foreign.close();
   const reopened=await openInkOutbox("teacher","board","writer");
   check((await reopened.first()).wire===queued.wire,"persisted bytes survive reopen");
+  check((await reopened.peek(2)).map(b=>b.wire).join("|")===[queued.wire,second.wire].join("|"),"bounded FIFO read in primary key order");
   await reopened.remove(queued);
   check((await reopened.first()).wire===second.wire,"FIFO after first removal");
   await reopened.remove(second);
