@@ -204,6 +204,12 @@ def translated_bounds(raw: Bounds, shift: Point) -> Bounds:
     return result
 
 
+def next_translation(bounds: Bounds, current: Point, delta: Point) -> Point:
+    shift = (current[0]+delta[0],current[1]+delta[1])
+    translated_bounds(bounds,shift)
+    return shift
+
+
 class InkReplay:
     """Per-board, single-writer replay of confirmed ink operations.
 
@@ -282,12 +288,8 @@ class InkReplay:
             elif op.kind == "translate":
                 if not current.finished or current.generation >= MAX_SEQUENCE or op.shift is None:
                     raise InvalidInkOperation("translation_not_allowed")
-                dx,dy = current.translation
-                shift = (dx+op.shift[0],dy+op.shift[1])
                 # Keep the immutable geometry prefix; only the transform changes.
-                # raw bounds are cached in the stroke; snapshot stores raw geometry.
-                raw_bounds = current.bounds
-                translated_bounds(raw_bounds,shift)
+                shift = next_translation(current.bounds,current.translation,op.shift)
                 self._strokes[op.stroke_id] = replace(current,generation=current.generation+1,translation=shift)
             elif op.kind == "split":
                 if op.offset != current.count:

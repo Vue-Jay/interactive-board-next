@@ -14,9 +14,10 @@ import json
 from typing import Any
 from uuid import UUID
 
-from ink_operations import (InkOperation, InkReplay, InvalidInkOperation,
-                            MAX_BOARD_POINTS, MAX_LIVE_STROKES, MAX_SEQUENCE,
+from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperation,
+                            MAX_BOARD_POINTS, MAX_LIVE_STROKES, MAX_SEQUENCE, MAX_ARCHIVED_POINTS,
                             parse_ink_operation)
+import ink_geometry as geometry
 
 MAX_BATCH = 32
 MAX_TAIL = 8192
@@ -51,8 +52,9 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
 
-    Simple ink operations do not materialize geometry or prune history.
-    Complex operations temporarily use exact replay for correctness. Operation IDs are scoped by board + authenticated actor. A digest
+    No operation replays a board or scans its other strokes. Translation
+    and restore touch only metadata; split reads only its source geometry.
+    Operation IDs are scoped by board + authenticated actor. A digest
     binds each ID to the canonical JSON payload (same ID/different body fails).
     Unknown commit outcome is retried using the exact same operation IDs.
     """
@@ -79,24 +81,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             raise InkJournalError("stream_not_initialized")
         head = stream["head"]
         points, strokes = stream["point_count"], stream["stroke_count"]
-        # Complex edits need exact geometry. Recover the committed prefix
-        # only for such batches, under the same stream lock; subsequent
-        # operations in this batch use that same replay state. This is a
-        # correctness reference until the indexed geometry projection lands.
-        # Ordinary begin/append/finish/erase still never replay the board.
-        complex_batch = any(op.kind in ("split","translate","restore") for op,_,_ in prepared)
-        room = None
-        if complex_batch:
-            checkpoint = await conn.fetchval(
-                "SELECT checkpoint FROM ink_vnext_streams WHERE board_id=$1",board_id)
-            rows = await conn.fetch(
-                """SELECT sequence,actor,payload FROM ink_vnext_operations
-                   WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
-                board_id,stream["checkpoint_sequence"],head)
-            room = await asyncio.to_thread(_replay,checkpoint,head,rows,points,strokes)
         archived = stream["archived_points"]
-        if room is not None and room.archived_points != archived:
-            raise InkJournalError("inconsistent_archive")
         for op, encoded, digest in prepared:
             receipt = await conn.fetchrow(
                 """SELECT sequence,digest FROM ink_vnext_receipts
@@ -116,32 +101,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 continue
             if head >= MAX_SEQUENCE or head - stream["checkpoint_sequence"] >= MAX_TAIL:
                 raise InkJournalError("checkpoint_required")
-            if room is not None:
-                # Validation first. Projection changes and receipt commit in
-                # the same transaction, including all members of group moves.
-                room.apply_confirmed(head+1,str(actor),op)
-            if op.kind in ("split","translate","restore"):
-                assert room is not None
-                if op.kind == "split":
-                    await conn.execute(
-                        "UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",
-                        board_id,op.stroke_id)
-                    for key,_,_ in op.fragments:
-                        child = room.get(key)
-                        assert child is not None
-                        await conn.execute(
-                            """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
-                               VALUES($1,$2,$3,$4,$5,true)""",
-                            board_id,key,child.generation,UUID(child.author),child.count)
-                else:
-                    updated = room.get(op.stroke_id)
-                    assert updated is not None
-                    await conn.execute(
-                        """UPDATE ink_vnext_strokes SET generation=$3,finished=true,erased=false
-                           WHERE board_id=$1 AND stroke_id=$2""",
-                        board_id,op.stroke_id,updated.generation)
-                points,strokes,archived=room.point_count,len(room._strokes),room.archived_points
-            elif op.kind == "begin":
+            if op.kind == "begin":
                 if current is not None or op.generation != 1:
                     raise InvalidInkOperation("stroke_identity_conflict")
                 if strokes >= MAX_LIVE_STROKES or points + len(op.points) > MAX_BOARD_POINTS:
@@ -150,8 +110,22 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count)
                        VALUES($1,$2,$3,$4,$5)""",
                     board_id, op.stroke_id, op.generation, actor, len(op.points))
+                assert op.style is not None
+                await geometry.create_geometry(conn,board_id,op.stroke_id,op.style,op.points)
                 points += len(op.points)
                 strokes += 1
+            elif op.kind == "restore":
+                if current is None or not current["erased"] or current["generation"] != op.generation-1:
+                    raise InvalidInkOperation("restore_not_allowed")
+                if strokes >= MAX_LIVE_STROKES or points+current["point_count"] > MAX_BOARD_POINTS:
+                    raise InvalidInkOperation("ink_capacity")
+                await geometry.restore_geometry(conn,board_id,op.stroke_id,actor)
+                await conn.execute(
+                    """UPDATE ink_vnext_strokes SET generation=$3,finished=true,erased=false
+                       WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id,op.generation)
+                points += current["point_count"]
+                strokes += 1
+                archived -= current["point_count"]
             else:
                 if current is None or current["erased"] or current["generation"] != op.generation:
                     raise InvalidInkOperation("missing_or_stale_stroke")
@@ -163,19 +137,58 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     if op.kind == "append":
                         if points + len(op.points) > MAX_BOARD_POINTS:
                             raise InvalidInkOperation("ink_capacity")
+                        await geometry.append_geometry(conn,board_id,op.stroke_id,op.offset,op.points)
                         await conn.execute(
                             """UPDATE ink_vnext_strokes SET point_count=point_count+$3
                                WHERE board_id=$1 AND stroke_id=$2""",
                             board_id, op.stroke_id, len(op.points))
                         points += len(op.points)
                     else:
+                        await geometry.geometry_row(conn,board_id,op.stroke_id)
                         await conn.execute(
                             """UPDATE ink_vnext_strokes SET finished=true
                                WHERE board_id=$1 AND stroke_id=$2""", board_id, op.stroke_id)
+                elif op.kind == "translate":
+                    if not current["finished"] or current["generation"] >= MAX_SEQUENCE or op.shift is None:
+                        raise InvalidInkOperation("translation_not_allowed")
+                    await geometry.translate_geometry(conn,board_id,op.stroke_id,op.shift)
+                    await conn.execute(
+                        """UPDATE ink_vnext_strokes SET generation=generation+1
+                           WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id)
+                elif op.kind == "split":
+                    if op.offset != current["point_count"]:
+                        raise InvalidInkOperation("stroke_offset_or_finished")
+                    if strokes-1+len(op.fragments)>MAX_LIVE_STROKES:
+                        raise InvalidInkOperation("ink_capacity")
+                    keys=[key for key,_,_ in op.fragments]
+                    if await conn.fetchval(
+                        """SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes
+                           WHERE board_id=$1 AND stroke_id=ANY($2::text[]))""",board_id,keys):
+                        raise InvalidInkOperation("stroke_identity_conflict")
+                    row=await geometry.geometry_row(conn,board_id,op.stroke_id)
+                    raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
+                    dx,dy=geometry.decode(row["translation"])
+                    world=[(x+dx,y+dy) for x,y in raw] if dx or dy else raw
+                    style=InkStyle(**geometry.decode(row["style"]))
+                    # Split tombstones retain their ID/generation but no longer
+                    # need geometry. The replay journal remains independent.
+                    await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",
+                                       board_id,op.stroke_id)
+                    await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",
+                                       board_id,op.stroke_id)
+                    points-=current["point_count"]
+                    strokes-=1
+                    for key,start,end in op.fragments:
+                        await conn.execute(
+                            """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+                               VALUES($1,$2,1,$3,$4,true)""",board_id,key,current["author"],end-start)
+                        await geometry.create_geometry(conn,board_id,key,style,world[start:end])
+                        points+=end-start
+                        strokes+=1
                 elif op.kind == "erase":
-                    from ink_operations import MAX_ARCHIVED_POINTS
                     if archived + current["point_count"] > MAX_ARCHIVED_POINTS:
                         raise InvalidInkOperation("archive_capacity")
+                    await geometry.mark_erased(conn,board_id,op.stroke_id,actor)
                     archived += current["point_count"]
                     await conn.execute(
                         """UPDATE ink_vnext_strokes SET erased=true
@@ -184,9 +197,6 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     strokes -= 1
                 else:
                     raise InvalidInkOperation("unsupported_operation")
-            if room is not None and (room.point_count!=points or len(room._strokes)!=strokes
-                                     or room.archived_points!=archived):
-                raise InkJournalError("projection_mismatch")
             head += 1
             await conn.execute(
                 """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload)
@@ -261,3 +271,60 @@ async def compact(pool, board_id: UUID) -> bool:
             "DELETE FROM ink_vnext_operations WHERE board_id=$1 AND sequence<=$2",
             board_id, room.sequence)
     return True
+
+
+
+async def audit_index(pool,board_id: UUID) -> None:
+    """Offline consistency check against independent journal replay.
+
+    One MVCC snapshot even if writers/compactors run concurrently. Not used
+    in the motion path. Compare all IDs, geometry, generations and archives,
+    not merely total object/point counts.
+    """
+    async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        stream=await conn.fetchrow(
+            """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points
+               FROM ink_vnext_streams WHERE board_id=$1""",board_id)
+        if stream is None:
+            raise InkJournalError("stream_not_initialized")
+        if stream["head"]-stream["checkpoint_sequence"]>MAX_TAIL:
+            raise InkJournalError("oversized_journal_tail")
+        rows=await conn.fetch(
+            """SELECT sequence,actor,payload FROM ink_vnext_operations
+               WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
+            board_id,stream["checkpoint_sequence"],stream["head"])
+        if _decode(stream["checkpoint"]).get("sequence")!=stream["checkpoint_sequence"]:
+            raise InkJournalError("inconsistent_checkpoint_watermark")
+        room=await asyncio.to_thread(_replay,stream["checkpoint"],stream["head"],rows,
+                                     stream["point_count"],stream["stroke_count"])
+        if room.archived_points!=stream["archived_points"]:
+            raise InkJournalError("inconsistent_archive")
+        projected=await conn.fetch(
+            """SELECT s.stroke_id,s.generation,s.author,s.point_count,s.finished,s.erased,
+                      g.style,g.raw_bounds,g.translation,g.erased_by
+               FROM ink_vnext_strokes s LEFT JOIN ink_vnext_geometry g
+                 ON g.board_id=s.board_id AND g.stroke_id=s.stroke_id
+               WHERE s.board_id=$1""",board_id)
+        if {r["stroke_id"] for r in projected}!=set(room._strokes)|set(room._tombstones):
+            raise InkJournalError("indexed_identity_mismatch")
+        for r in projected:
+            key=r["stroke_id"]
+            live=room.get(key)
+            archive=room._archive.get(key)
+            expected=live if live is not None else archive[1] if archive else None
+            if (r["erased"]!=(live is None) or r["generation"]!=(
+                    live.generation if live is not None else room._tombstones[key])):
+                raise InkJournalError("indexed_generation_mismatch")
+            if expected is None:
+                if r["style"] is not None:
+                    raise InkJournalError("unexpected_tombstone_geometry")
+                continue
+            if (r["style"] is None or r["point_count"]!=expected.count
+                    or str(r["author"])!=expected.author or r["finished"]!=expected.finished
+                    or geometry.decode(r["style"])!={"kind":expected.style.kind,"color":expected.style.color,"weight":expected.style.weight}
+                    or tuple(geometry.decode(r["translation"]))!=expected.translation
+                    or (str(r["erased_by"]) if r["erased_by"] is not None else None)!=(archive[0] if archive else None)):
+                raise InkJournalError("indexed_metadata_mismatch")
+            raw=await geometry.load_raw_points(conn,board_id,key,expected.count,r)
+            if raw!=expected.raw_points() or tuple(geometry.decode(r["raw_bounds"]))!=expected.bounds:
+                raise InkJournalError("indexed_geometry_mismatch")

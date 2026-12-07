@@ -12,8 +12,9 @@ CREATE TABLE IF NOT EXISTS ink_vnext_streams (
 -- Experimental schema can be reinstalled in disposable integration databases.
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS archived_points integer NOT NULL DEFAULT 0
     CHECK(archived_points BETWEEN 0 AND 500000);
--- Constant-sized indexed admission projection. Geometry lives in the log
--- and checkpoints, not a repeatedly rewritten growing JSONB stroke.
+-- Constant-sized indexed admission projection. Geometry uses bounded
+-- immutable chunks and a separate transform; journal/checkpoints independently
+-- retain the authoritative replay chain.
 CREATE TABLE IF NOT EXISTS ink_vnext_strokes (
     board_id uuid NOT NULL REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
     stroke_id text NOT NULL,
@@ -23,6 +24,27 @@ CREATE TABLE IF NOT EXISTS ink_vnext_strokes (
     finished boolean NOT NULL DEFAULT false,
     erased boolean NOT NULL DEFAULT false,
     PRIMARY KEY(board_id,stroke_id)
+);
+-- No runtime migration of prior experimental streams is supported yet:
+-- disposable integration fixtures create empty streams. A nonempty stream
+-- without geometry is rejected by the indexed writer/auditor.
+CREATE TABLE IF NOT EXISTS ink_vnext_geometry (
+    board_id uuid NOT NULL,
+    stroke_id text NOT NULL,
+    style jsonb NOT NULL,
+    raw_bounds jsonb NOT NULL,
+    translation jsonb NOT NULL DEFAULT '[0,0]',
+    erased_by uuid,
+    PRIMARY KEY(board_id,stroke_id),
+    FOREIGN KEY(board_id,stroke_id) REFERENCES ink_vnext_strokes(board_id,stroke_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ink_vnext_chunks (
+    board_id uuid NOT NULL,
+    stroke_id text NOT NULL,
+    start_offset integer NOT NULL CHECK(start_offset BETWEEN 0 AND 499999),
+    points jsonb NOT NULL CHECK(jsonb_typeof(points)='array' AND jsonb_array_length(points) BETWEEN 1 AND 200),
+    PRIMARY KEY(board_id,stroke_id,start_offset),
+    FOREIGN KEY(board_id,stroke_id) REFERENCES ink_vnext_geometry(board_id,stroke_id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS ink_vnext_operations (
     board_id uuid NOT NULL REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,

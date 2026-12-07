@@ -164,3 +164,74 @@ async def test_complex_edits_replay_atomic_group_and_restore_after_compaction(cl
         projection=await conn.fetch("SELECT stroke_id,generation,point_count,erased FROM ink_vnext_strokes WHERE board_id=$1",target)
         assert {r["stroke_id"]:(r["generation"],r["point_count"],r["erased"]) for r in projection}=={
             "a":(2,5,True),"b":(2,1,False),"left":(2,2,False),"right":(1,2,False)}
+
+
+
+@pytest.mark.asyncio
+async def test_indexed_motion_never_replays_or_loads_unrelated_geometry(client,monkeypatch):
+    import ink_journal as journal
+    import ink_geometry as geometry
+    from test_ink_operations import split,translate,restore
+    target=await fixture(client)
+    pool=app.state.pool
+    # A long stroke spans many immutable rows. Unrelated stroke must not be
+    # read or updated by any operation on the selected object.
+    await append_batch(pool,target,TEACHER,[begin(points=[[i,i] for i in range(200)]),
+        append(offset=200,points=[[i,i] for i in range(200,400)]),finish(offset=400),
+        begin("b","b1"),finish("b","b2",1)],authorize=authorize)
+    await journal.audit_index(pool,target)
+    async with pool.acquire() as conn:
+        old=await conn.fetch("""SELECT stroke_id,start_offset,xmin::text AS tx
+          FROM ink_vnext_chunks WHERE board_id=$1 ORDER BY stroke_id,start_offset""",target)
+        old=[tuple(r) for r in old]
+    calls=[]
+    real_load=geometry.load_raw_points
+    async def tracked(conn,board_id,key,count,row):
+        calls.append(key)
+        return await real_load(conn,board_id,key,count,row)
+    def forbid_replay(*args,**kwargs):
+        raise AssertionError("motion replayed the full board")
+    with monkeypatch.context() as patch:
+        patch.setattr(journal,"_replay",forbid_replay)
+        patch.setattr(geometry,"load_raw_points",tracked)
+        await append_batch(pool,target,STUDENT,[translate(),translate("b","move-b")],authorize=authorize)
+        await append_batch(pool,target,STUDENT,[{**erase("a","e"),"generation":2}],authorize=authorize)
+        await append_batch(pool,target,STUDENT,[restore(generation=3)],authorize=authorize)
+        assert calls==[]
+        async with pool.acquire() as conn:
+            now=await conn.fetch("""SELECT stroke_id,start_offset,xmin::text AS tx
+              FROM ink_vnext_chunks WHERE board_id=$1 ORDER BY stroke_id,start_offset""",target)
+            assert [tuple(r) for r in now]==old
+        cut={**split(generation=3,count=400),"fragments":[
+            {"id":"left","start":0,"end":150},{"id":"right","start":250,"end":400}]}
+        await append_batch(pool,target,STUDENT,[cut],authorize=authorize)
+        assert calls==["a"]
+        # Exact retry is served by the receipt and never loads deleted geometry.
+        assert (await append_batch(pool,target,STUDENT,[cut],authorize=authorize))[0].duplicate
+        assert calls==["a"]
+    await journal.audit_index(pool,target)
+    await compact(pool,target)
+    await journal.audit_index(pool,target)
+    async with pool.acquire() as conn:
+        # Corrupt only the index, not the journal. Independent audit detects it.
+        await conn.execute("""UPDATE ink_vnext_chunks SET points='[[99,99]]'::jsonb
+            WHERE board_id=$1 AND stroke_id='b' AND start_offset=0""",target)
+    with pytest.raises(geometry.InkGeometryError,match="geometry_bounds"):
+        await journal.audit_index(pool,target)
+    assert (await recover(pool,target)).get("b").all_points()==[(10,-4)]
+
+
+@pytest.mark.asyncio
+async def test_indexed_append_and_split_transaction_rollback(client):
+    import ink_journal as journal
+    from test_ink_operations import split
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(points=[[i,i] for i in range(5)])],authorize=authorize)
+    before=(await recover(pool,target)).snapshot()
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        await append_batch(pool,target,TEACHER,[split(),append(op="stale")],authorize=authorize)
+    assert (await recover(pool,target)).snapshot()==before
+    await journal.audit_index(pool,target)
+    await append_batch(pool,target,TEACHER,[append(offset=5),finish(offset=6)],authorize=authorize)
+    await journal.audit_index(pool,target)
