@@ -664,3 +664,81 @@ async def test_room_checkpoint_runs_off_writer_path_and_preserves_receipts(clien
     finally:
         release.set()
         await room.aclose()
+
+
+@pytest.mark.asyncio
+async def test_room_registry_limits_leases_and_idle_eviction():
+    from uuid import uuid4
+    from ink_room_registry import InkRoomRegistry
+    a,b,c=uuid4(),uuid4(),uuid4()
+    registry=InkRoomRegistry(None,max_rooms=2,max_connections=3,
+                             max_room_connections=2,idle_seconds=0)
+    async with registry.lease(a) as first:
+        async with registry.lease(a) as same:
+            assert same is first
+            with pytest.raises(InkJournalError,match="registry_board_connection_capacity"):
+                async with registry.lease(a):
+                    pytest.fail("over-capacity lease")
+            async with registry.lease(b):
+                assert registry.stats()=={"rooms":2,"connections":3,"active_rooms":2}
+                with pytest.raises(InkJournalError,match="registry_connection_capacity"):
+                    async with registry.lease(c):
+                        pytest.fail("over-capacity lease")
+            # Room b is idle; room a cannot be evicted while leased.
+            async with registry.lease(c):
+                assert registry.stats()=={"rooms":2,"connections":3,"active_rooms":2}
+            with pytest.raises(InkJournalError,match="registry_has_active_leases"):
+                await registry.aclose()
+        assert registry.stats()["connections"]==1
+        assert await registry.reap_idle()==1
+        assert registry.stats()["rooms"]==1
+    assert await registry.reap_idle()==1
+    assert first.quiescent
+    with pytest.raises(InkJournalError,match="room_closed"):
+        await first.submit(TEACHER,[begin()],authorize=authorize)
+    await registry.aclose()
+    with pytest.raises(InkJournalError,match="registry_closed"):
+        async with registry.lease(a):
+            pytest.fail("closed registry admitted a lease")
+
+
+@pytest.mark.asyncio
+async def test_registry_checkpoint_budget_does_not_block_other_room_writes(client,monkeypatch):
+    import ink_room as module
+    from ink_room_registry import InkRoomRegistry
+    a,b=await fixture(client),await fixture(client)
+    pool=app.state.pool
+    registry=InkRoomRegistry(pool,max_rooms=2,max_checkpoints=1,
+                             room_options={"checkpoint_threshold":2})
+    started=asyncio.Event()
+    release=asyncio.Event()
+    order=[]
+    original=module.compact
+    async def delayed(pool,board_id):
+        order.append(board_id)
+        if board_id==a:
+            started.set()
+            await release.wait()
+        return await original(pool,board_id)
+    monkeypatch.setattr(module,"compact",delayed)
+    try:
+        async with registry.lease(a) as first,registry.lease(b) as second:
+            await first.submit(TEACHER,[begin(),append()],authorize=authorize)
+            await asyncio.wait_for(started.wait(),2)
+            await second.submit(TEACHER,[begin(),append()],authorize=authorize)
+            assert (await asyncio.wait_for(second.submit(TEACHER,[finish()],authorize=authorize),2))[0].sequence==3
+            assert order==[a]
+            tasks=[first._maintenance,second._maintenance]
+            assert all(task is not None for task in tasks)
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*tasks),5)
+            assert order==[a,b]
+            for board in (a,b):
+                state=await recover(pool,board)
+                assert state.sequence==(2 if board==a else 3)
+                async with pool.acquire() as conn:
+                    assert await conn.fetchval(
+                        "SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",board)==state.sequence
+    finally:
+        release.set()
+        await registry.aclose()
