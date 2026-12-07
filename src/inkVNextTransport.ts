@@ -155,6 +155,7 @@ export function createInkTransport(options:Options){
     if(stopped||blocked||ws)return;
     const generation=++epoch;
     setState("connecting");
+    arm(); // token lookup can stall too; invalidate the attempt on timeout
     try{
       const token=await options.token();
       if(generation!==epoch||stopped||blocked)return;

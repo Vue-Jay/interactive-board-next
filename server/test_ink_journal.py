@@ -502,7 +502,9 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
             async with websockets.connect(uri,origin="https://lektrus.example") as a, websockets.connect(uri,origin="https://lektrus.example") as b:
                 await connect_hello(a,teacher,None)
                 assert (await until(a,"snapshot_end"))["sequence"]==0
+                assert (await until(a,"caught_up"))["sequence"]==0
                 await connect_hello(b,student,0)
+                assert (await until(b,"caught_up"))["sequence"]==0
                 frames=[begin(points=[[-10,0],[10,0]]),finish()]
                 ack=await submit(a,"draw",frames)
                 assert [r["sequence"] for r in ack["receipts"]]==[1,2]
@@ -526,6 +528,7 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 parts=await until(b,"snapshot_part")
                 assert {r["id"] for r in parts["records"]}=={"left","right"}
                 assert (await until(b,"snapshot_end"))["sequence"]==3
+                assert (await until(b,"caught_up"))["sequence"]==3
                 ack=await submit(b,"undo",[undo_cut()])
                 assert ack["receipts"][0]["sequence"]==4
                 # The server may have sent the snapshot before ACK; reconnect
@@ -537,6 +540,7 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 part=await until(b,"snapshot_part")
                 assert {r["id"] for r in part["records"]}=={"a"}
                 assert (await until(b,"snapshot_end"))["sequence"]==4
+                assert (await until(b,"caught_up"))["sequence"]==4
                 async with pool.acquire() as conn:
                     await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",target,STUDENT)
                 with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:

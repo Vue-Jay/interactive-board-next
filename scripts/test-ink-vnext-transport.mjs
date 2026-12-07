@@ -57,5 +57,22 @@ const second=await h.enqueue([{type:"finish",op_id:"op2",stroke_id:"a",generatio
 ws.message({type:"rejected",request_id:second.requestId,reason:"forbidden"});await tick();
 assert.equal(h.getState(),"blocked");assert.equal(queue.length,1);assert.equal(removed,1);
 h.close();assert.equal(h.getState(),"closed");
+// A restarted transport must read the persisted FIFO, not depend on prior
+// in-memory ACK or connection state. A malformed receipt never retires it.
+const restarted=createInkTransport({url:"wss://example.test/ink",token:async()=>"new-token",outbox,socket:()=>new FakeSocket(),
+  schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+restarted.start();await tick();const fresh=sockets.at(-1);fresh.open();ready(fresh);
+assert.equal(JSON.parse(fresh.sent[0]).after,null);
+fresh.message({type:"snapshot_begin",sequence:1,stroke_count:1});
+fresh.message({type:"snapshot_part",sequence:1,records:[{id:"a",offset:0,points:[[0,0]],
+  stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:1,finished:false,translation:[0,0],rotation:0}}]});
+fresh.message({type:"snapshot_end",sequence:1});caught(fresh,1);await tick();
+assert.equal(fresh.sent[1],second.wire);
+fresh.message({type:"operations",head:2,through:2,batches:[[{sequence:2,effect:{
+  type:"finish",stroke_id:"a",generation:1,offset:1,own_op_id:"op2"}}]]});
+await tick();assert.equal(queue.length,1,"echo alone is not a durable receipt");
+fresh.message({type:"ack",request_id:second.requestId,receipts:[{op_id:"wrong-id",sequence:2,duplicate:false}]});
+await tick();assert.equal(queue.length,1);assert.equal(restarted.getState(),"offline");
+restarted.close();
 assert.throws(()=>makeInkBatch("s","r",[op,op]),/invalid_operation_id/);
 console.log("Ink vNext transport: catch-up gate, immutable retry, ACK/projection retirement, rejection preservation verified");
