@@ -609,11 +609,23 @@ async def test_shared_room_page_cache_keeps_authorization_per_actor(client,monke
         await room.submit(TEACHER,[append()],authorize=authorize)
         assert (await room._shared_page(TEACHER,0,checked)).next_sequence==2
         assert reads==2
-        # An external writer lacks local wakeup; expiry recovers it.
+        # An external writer lacks local wakeup; the next poll must see
+        # its fresh watermark even before the cached page's TTL expires.
         await append_batch(pool,target,TEACHER,[finish()],authorize=authorize)
-        await asyncio.sleep(.22)
         assert (await room._shared_page(TEACHER,0,checked)).next_sequence==3
         assert reads==3
+        # External compaction leaves the local cache populated. An old
+        # cursor must get snapshot_required, not the pre-compaction page.
+        # Pin the expiry to infinity to make the regression deterministic.
+        _,cached=room._pages[0]
+        room._pages[0]=(float("inf"),cached)
+        assert await compact(pool,target)
+        stale=await room._shared_page(TEACHER,0,checked)
+        assert stale.snapshot_required and stale.head==3
+        assert reads==3
+        current=await room._shared_page(TEACHER,3,checked)
+        assert not current.snapshot_required and current.next_sequence==3
+        assert reads==4
     finally:
         await room.aclose()
 

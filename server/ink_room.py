@@ -15,6 +15,7 @@ from uuid import UUID
 
 from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
                          MAX_TAIL, append_batch, compact, read_page)
+from ink_operations import MAX_SEQUENCE
 
 log=logging.getLogger("lektrus.ink_room")
 # A room is a trusted internal reader. This callback is never reachable from
@@ -28,8 +29,9 @@ class InkRoom:
 
     A slow receiver cannot hold the read lock during transport I/O. Pages
     are immutable committed prefixes, keyed by their transaction-end cursor.
-    Empty/head results expire on the cross-process polling interval; every
-    local commit invalidates the cache without waiting for a reader.
+    A fresh stream watermark prevents reuse across external compaction or
+    newer external commits. Pages also expire on the polling interval;
+    every local commit invalidates the cache without waiting for a reader.
     """
 
     def __init__(self,pool,board_id: UUID,*,max_writers=32,max_subscribers=64,
@@ -67,18 +69,31 @@ class InkRoom:
             wake.set()
 
     async def _shared_page(self,actor,after,authorize):
-        if not callable(authorize):
-            raise InkJournalError("missing_read_authorization")
+        if (not callable(authorize) or not isinstance(actor,UUID)
+                or type(after) is not int or not 0<=after<=MAX_SEQUENCE):
+            raise InkJournalError("invalid_read_cursor")
         # No DB connection is held while waiting for the shared read lock.
-        # Fresh per-actor policy on *every* cache hit, including idle pages.
-        async with self.pool.acquire() as conn:
+        # Read fresh authorization and the small stream watermark together.
+        # Another process can compact without invalidating our local cache.
+        # A cached pre-compaction page must never mask a stale cursor.
+        async with self.pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
             await authorize(conn,self.board_id,actor)
+            stream=await conn.fetchrow(
+                "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
+                self.board_id)
+        if stream is None:
+            raise InkJournalError("stream_not_initialized")
+        if after>stream["head"]:
+            raise InkJournalError("future_read_cursor")
+        if after<stream["checkpoint_sequence"]:
+            return JournalPage(stream["head"],after,(),True)
         async with self._read_lock:
             if self._closed:
                 raise InkJournalError("room_closed")
             now=asyncio.get_running_loop().time()
             cached=self._pages.get(after)
-            if cached is not None and cached[0]>now:
+            if (cached is not None and cached[0]>now
+                    and cached[1].head>=stream["head"]):
                 self._pages.move_to_end(after)
                 return cached[1]
             epoch=self._cache_epoch
