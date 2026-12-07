@@ -1,34 +1,44 @@
-"""Bounded server-side delivery for the experimental ink journal.
+"""Bounded experimental room, shared journal reads, independent delivery.
 
-Trusted internal subscribers only: JournalPage contains authoritative raw
-operations for a replica, NOT a public WebSocket client message. The public
-adapter must send sanitized geometry effects and capability-negotiated
-snapshots, and enforce production session/role checks.
+Cache contains trusted immutable journal pages only, never authorization.
+Every subscriber is reauthorized separately before any delivery or idle
+poll; the public socket also checks immediately before transport send.
+The embedding application owns the room lifetime and must await aclose().
 """
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+import logging
 from uuid import UUID
 
 from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
-                         append_batch, read_page)
+                         MAX_TAIL, append_batch, compact, read_page)
+
+log=logging.getLogger("lektrus.ink_room")
+# A room is a trusted internal reader. This callback is never reachable from
+# the public API; deliver() independently requires the real actor policy.
+async def _trusted_read(conn,board_id,actor):
+    pass
 
 
 class InkRoom:
-    """No slow subscriber can delay a durable writer or another subscriber.
+    """One bounded shared page cache, no transport in the writer path.
 
-    Each receiver pulls bounded committed pages using its own cursor.
-    Notifications are coalesced wakeups, not an unbounded operation queue;
-    lost wakeups or commits in another process are recovered by polling.
-    A failed send terminates the subscription; its caller reconnects using
-    the last applied transaction-end cursor. A transport ACK is not assumed.
+    A slow receiver cannot hold the read lock during transport I/O. Pages
+    are immutable committed prefixes, keyed by their transaction-end cursor.
+    Empty/head results expire on the cross-process polling interval; every
+    local commit invalidates the cache without waiting for a reader.
     """
 
     def __init__(self,pool,board_id: UUID,*,max_writers=32,max_subscribers=64,
-                 poll_seconds=0.25,send_timeout=2.0):
+                 poll_seconds=0.25,send_timeout=2.0,cache_pages=4,
+                 checkpoint_threshold=MAX_TAIL//2):
         if not (1<=max_writers<=128 and 1<=max_subscribers<=256
-                and 0<poll_seconds<=10 and 0<send_timeout<=30):
+                and 0<poll_seconds<=10 and 0<send_timeout<=30
+                and type(cache_pages) is int and 1<=cache_pages<=8
+                and type(checkpoint_threshold) is int and 1<=checkpoint_threshold<MAX_TAIL):
             raise ValueError("invalid_room_limits")
         self.pool=pool
         self.board_id=board_id
@@ -39,19 +49,110 @@ class InkRoom:
         self._writers=0
         self._wakeups: set[asyncio.Event]=set()
         self._write_lock=asyncio.Lock()
+        self._read_lock=asyncio.Lock()
+        self._cache_pages=cache_pages
+        self._pages: OrderedDict[int,tuple[float,JournalPage]]=OrderedDict()
+        self._cache_epoch=0
+        self._closed=False
+        self._checkpoint_threshold=checkpoint_threshold
+        self._checked_head=0
+        self._maintenance: asyncio.Task | None=None
+        self._maintenance_requested=False
+        self._retry_after=0.0
+
+    def _invalidate(self):
+        self._cache_epoch+=1
+        self._pages.clear()
+        for wake in tuple(self._wakeups):
+            wake.set()
+
+    async def _shared_page(self,actor,after,authorize):
+        if not callable(authorize):
+            raise InkJournalError("missing_read_authorization")
+        # No DB connection is held while waiting for the shared read lock.
+        # Fresh per-actor policy on *every* cache hit, including idle pages.
+        async with self.pool.acquire() as conn:
+            await authorize(conn,self.board_id,actor)
+        async with self._read_lock:
+            if self._closed:
+                raise InkJournalError("room_closed")
+            now=asyncio.get_running_loop().time()
+            cached=self._pages.get(after)
+            if cached is not None and cached[0]>now:
+                self._pages.move_to_end(after)
+                return cached[1]
+            epoch=self._cache_epoch
+            page=await read_page(self.pool,self.board_id,actor,after,authorize=_trusted_read)
+            # If a local commit raced this read, the result is still a valid
+            # prefix, but must not be reinserted into the invalidated cache.
+            if epoch==self._cache_epoch and not self._closed:
+                self._pages[after]=(asyncio.get_running_loop().time()+self.poll_seconds,page)
+                self._pages.move_to_end(after)
+                while len(self._pages)>self._cache_pages:
+                    self._pages.popitem(last=False)
+            return page
+
+    def _request_maintenance(self,head=None,*,urgent=False):
+        if self._closed:
+            return
+        if not urgent and (head is None or head<self._checked_head+self._checkpoint_threshold):
+            return
+        self._maintenance_requested=True
+        if self._maintenance is None and asyncio.get_running_loop().time()>=self._retry_after:
+            self._maintenance=asyncio.create_task(self._maintain())
+
+    async def _maintain(self):
+        # Only one compactor per room. compact() uses a consistent prefix
+        # and a conditional install, so another process cannot regress it.
+        try:
+            while self._maintenance_requested and not self._closed:
+                self._maintenance_requested=False
+                async with self.pool.acquire() as conn:
+                    row=await conn.fetchrow(
+                        "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
+                        self.board_id)
+                if row is None:
+                    return
+                self._checked_head=row["checkpoint_sequence"]
+                if row["head"]-row["checkpoint_sequence"]>=self._checkpoint_threshold:
+                    await compact(self.pool,self.board_id)
+                    async with self.pool.acquire() as conn:
+                        watermark=await conn.fetchval(
+                            "SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
+                            self.board_id)
+                    if watermark is not None:
+                        self._checked_head=watermark
+                    self._invalidate()
+                self._retry_after=0.0
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Leave durable data alone; bounded retries on subsequent writes.
+            # Hard MAX_TAIL still refuses new work rather than losing it.
+            self._retry_after=asyncio.get_running_loop().time()+1.0
+            log.exception("Experimental ink checkpoint failed")
+        finally:
+            self._maintenance=None
 
     async def submit(self,actor: UUID,frames,*,authorize: Authorize):
-        # Admission is synchronous before the first await: bound the count of
-        # accepted coroutines, including the active writer. Caller retains
-        # its durable outbox on overload or uncertain commit outcome.
+        if self._closed:
+            raise InkJournalError("room_closed")
         if self._writers>=self.max_writers:
             raise InkJournalError("room_busy")
         self._writers+=1
         try:
             async with self._write_lock:
-                receipts=await append_batch(self.pool,self.board_id,actor,frames,authorize=authorize)
-                for wake in tuple(self._wakeups):
-                    wake.set()
+                if self._closed:
+                    raise InkJournalError("room_closed")
+                try:
+                    receipts=await append_batch(self.pool,self.board_id,actor,frames,authorize=authorize)
+                except InkJournalError as exc:
+                    if str(exc)=="checkpoint_required":
+                        self._request_maintenance(urgent=True)
+                    raise
+                if any(not receipt.duplicate for receipt in receipts):
+                    self._invalidate()
+                self._request_maintenance(max(r.sequence for r in receipts))
                 return receipts
         finally:
             self._writers-=1
@@ -59,16 +160,16 @@ class InkRoom:
     async def deliver(self,actor: UUID,after: int,*,authorize: AuthorizeRead,
                       send: Callable[[JournalPage],Awaitable[None]],
                       caught_up: Callable[[int],Awaitable[None]] | None = None) -> None:
+        if self._closed:
+            raise InkJournalError("room_closed")
         if len(self._wakeups)>=self.max_subscribers:
             raise InkJournalError("room_subscriber_capacity")
         wake=asyncio.Event()
         self._wakeups.add(wake)
         try:
-            while True:
-                # Clear before reading; commits occurring during a read/send
-                # set the event again. Database is the source of truth.
+            while not self._closed:
                 wake.clear()
-                page=await read_page(self.pool,self.board_id,actor,after,authorize=authorize)
+                page=await self._shared_page(actor,after,authorize)
                 if page.snapshot_required:
                     await asyncio.wait_for(send(page),timeout=self.send_timeout)
                     return
@@ -86,3 +187,14 @@ class InkRoom:
                     pass
         finally:
             self._wakeups.discard(wake)
+
+    async def aclose(self):
+        self._closed=True
+        self._invalidate()
+        # Wait for the active writer before cancelling maintenance. No new
+        # submissions are admitted; queued writers fail closed.
+        async with self._write_lock:
+            task=self._maintenance
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task,return_exceptions=True)

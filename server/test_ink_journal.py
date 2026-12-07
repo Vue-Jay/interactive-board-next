@@ -572,3 +572,83 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
         finally:
             server.should_exit=True
             await asyncio.wait_for(task,10)
+
+
+@pytest.mark.asyncio
+async def test_shared_room_page_cache_keeps_authorization_per_actor(client,monkeypatch):
+    import ink_room as module
+    target=await fixture(client)
+    pool=app.state.pool
+    room=module.InkRoom(pool,target,poll_seconds=0.2)
+    reads=0
+    auth=[]
+    original=module.read_page
+    async def counted(*args,**kwargs):
+        nonlocal reads
+        reads+=1
+        return await original(*args,**kwargs)
+    monkeypatch.setattr(module,"read_page",counted)
+    async def checked(conn,board,actor):
+        auth.append(actor)
+        await authorize_read(conn,board,actor)
+    try:
+        await room.submit(TEACHER,[begin()],authorize=authorize)
+        # 30 subscribers at the same cursor share one payload query.
+        pages=await asyncio.gather(*[
+            room._shared_page(TEACHER if i%2==0 else STUDENT,0,checked)
+            for i in range(30)])
+        assert reads==1 and len(auth)==30
+        assert all(page is pages[0] for page in pages)
+        assert pages[0].next_sequence==1
+        async with pool.acquire() as conn:
+            await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",target,STUDENT)
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException):
+            await room._shared_page(STUDENT,0,checked)
+        assert reads==1 # cached payload cannot bypass revoked membership
+        await room.submit(TEACHER,[append()],authorize=authorize)
+        assert (await room._shared_page(TEACHER,0,checked)).next_sequence==2
+        assert reads==2
+        # An external writer lacks local wakeup; expiry recovers it.
+        await append_batch(pool,target,TEACHER,[finish()],authorize=authorize)
+        await asyncio.sleep(.22)
+        assert (await room._shared_page(TEACHER,0,checked)).next_sequence==3
+        assert reads==3
+    finally:
+        await room.aclose()
+
+
+@pytest.mark.asyncio
+async def test_room_checkpoint_runs_off_writer_path_and_preserves_receipts(client,monkeypatch):
+    import ink_room as module
+    target=await fixture(client)
+    pool=app.state.pool
+    room=module.InkRoom(pool,target,checkpoint_threshold=2)
+    entered=asyncio.Event()
+    release=asyncio.Event()
+    original=module.compact
+    async def delayed(*args,**kwargs):
+        entered.set()
+        await release.wait()
+        return await original(*args,**kwargs)
+    monkeypatch.setattr(module,"compact",delayed)
+    try:
+        first=[begin(),append()]
+        receipts=await room.submit(TEACHER,first,authorize=authorize)
+        assert [r.sequence for r in receipts]==[1,2]
+        await asyncio.wait_for(entered.wait(),2)
+        task=room._maintenance
+        assert task is not None and not task.done()
+        # Deliberately stall compaction while the next durable write commits.
+        assert (await asyncio.wait_for(room.submit(TEACHER,[finish()],authorize=authorize),2))[0].sequence==3
+        release.set()
+        await asyncio.wait_for(task,5)
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",target)==3
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==3
+        assert all(r.duplicate for r in await room.submit(TEACHER,first,authorize=authorize))
+        assert (await recover(pool,target)).get("a").finished
+        assert (await room._shared_page(TEACHER,0,authorize_read)).snapshot_required
+    finally:
+        release.set()
+        await room.aclose()
