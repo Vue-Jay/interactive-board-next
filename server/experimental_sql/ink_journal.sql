@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS ink_vnext_operations (
 -- Keep transaction boundaries for incremental catch-up. Old disposable
 -- experimental rows (if any) are treated as singleton legacy operations;
 -- never upgrade a live stream across this schema without a checkpoint.
+ALTER TABLE ink_vnext_operations ADD COLUMN IF NOT EXISTS public_effect jsonb;
 ALTER TABLE ink_vnext_operations ADD COLUMN IF NOT EXISTS batch_start bigint;
 ALTER TABLE ink_vnext_operations ADD COLUMN IF NOT EXISTS batch_end bigint;
 UPDATE ink_vnext_operations SET batch_start=sequence,batch_end=sequence

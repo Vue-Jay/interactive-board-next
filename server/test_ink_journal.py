@@ -358,6 +358,7 @@ async def test_discard_archive_releases_chunks_not_receipts_or_identity(client):
     assert (await append_batch(pool,target,STUDENT,[discard],authorize=authorize))[0].duplicate
     with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
         # The source has no geometry after explicit discard.
+        from test_ink_operations import restore
         await append_batch(pool,target,STUDENT,[restore()],authorize=authorize)
     with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
         await append_batch(pool,target,TEACHER,[begin(op="old")],authorize=authorize)
@@ -402,3 +403,145 @@ async def test_room_slow_subscriber_does_not_block_writer_or_fast_replica(client
                 task.cancel()
         await asyncio.gather(slow_task,fast_task,return_exceptions=True)
     assert not room._wakeups
+
+
+def test_public_effects_never_expose_foreign_ids_or_archive():
+    from ink_journal import CommittedRecord,JournalPage
+    from ink_socket import public_page,snapshot_frames,Resnapshot,MAX_SNAPSHOT_FRAME,encode
+    from test_ink_operations import apply,cut_circle,undo_cut
+    room=InkReplay()
+    apply(room,1,str(TEACHER),begin(points=[[-10,0],[10,0]]))
+    apply(room,2,str(TEACHER),finish())
+    apply(room,3,str(STUDENT),cut_circle())
+    frames=list(snapshot_frames(room))
+    assert frames[0]["stroke_count"]==2
+    assert {part["id"] for frame in frames if frame["type"]=="snapshot_part" for part in frame["records"]}=={"left","right"}
+    assert all(len(encode(frame).encode())<=MAX_SNAPSHOT_FRAME for frame in frames)
+    page=JournalPage(1,1,((CommittedRecord(1,TEACHER,json.dumps(begin())),),))
+    effect=public_page(page,STUDENT)["batches"][0][0]["effect"]
+    assert effect["author"]==str(TEACHER) and "op_id" not in effect and "own_op_id" not in effect
+    assert public_page(page,TEACHER)["batches"][0][0]["effect"]["own_op_id"]=="op1"
+    discard={"type":"discard_undo","op_id":"private","stroke_id":"a","generation":1}
+    page=JournalPage(4,4,((CommittedRecord(4,TEACHER,json.dumps(discard)),),))
+    assert public_page(page,STUDENT)["batches"][0][0]["effect"]=={"type":"noop"}
+    page=JournalPage(4,4,((CommittedRecord(4,STUDENT,json.dumps(undo_cut())),),))
+    with pytest.raises(Resnapshot):
+        public_page(page,TEACHER)
+
+
+@pytest.mark.asyncio
+async def test_experimental_real_websocket_commit_cut_resume_and_revocation(client):
+    import socket
+    import uvicorn
+    import websockets
+    from fastapi import FastAPI,WebSocket
+    from app import lookup_board_session,jwt_claims
+    from ink_socket import serve_ink_socket,SocketIdentity,PROTOCOL
+    from ink_room import InkRoom
+    from test_ink_operations import cut_circle,undo_cut
+    target=await fixture(client)
+    pool=app.state.pool
+    teacher,_=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    room=InkRoom(pool,target,poll_seconds=0.05,send_timeout=2)
+    isolated=FastAPI()
+    @isolated.websocket("/ink")
+    async def route(ws: WebSocket):
+        async def authenticate(token):
+            row=await lookup_board_session(pool,target,token)
+            actor=row["id"]
+            async def read(conn,board_id,uid):
+                # Test-only binding of the existing bearer identity to a live
+                # DB session and membership, on the same connection as read/write.
+                claims=jwt_claims(token)
+                if UUID(claims["sub"])!=uid or not await conn.fetchval(
+                    """SELECT EXISTS(SELECT 1 FROM account_sessions WHERE id=$1 AND user_id=$2
+                       AND revoked_at IS NULL AND expires_at>now())""",UUID(claims["sid"]),uid):
+                    raise PermissionError("session_revoked")
+                await authorize_read(conn,board_id,uid)
+            async def write(conn,board_id,uid,op,current,duplicate):
+                await read(conn,board_id,uid)
+                await authorize(conn,board_id,uid,op,current,duplicate)
+            return SocketIdentity(actor,read,write)
+        await serve_ink_socket(ws,room,allowed_origins=frozenset({"https://lektrus.example"}),authenticate=authenticate)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0))
+        listener.listen(128)
+        port=listener.getsockname()[1]
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        task=asyncio.create_task(server.serve(sockets=[listener]))
+        async def recv(ws):
+            return json.loads(await asyncio.wait_for(ws.recv(),5))
+        async def connect_hello(ws,session,after):
+            await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,"token":session["access_token"],"after":after}))
+            assert (await recv(ws))["type"]=="ready"
+        async def until(ws,kind):
+            for _ in range(12):
+                frame=await recv(ws)
+                if frame["type"]==kind:
+                    return frame
+            raise AssertionError("missing "+kind)
+        async def submit(ws,request,operations):
+            await ws.send(json.dumps({"type":"submit","request_id":request,"operations":operations}))
+            ack=await until(ws,"ack")
+            assert ack["request_id"]==request
+            return ack
+        uri=f"ws://127.0.0.1:{port}/ink"
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                if task.done():
+                    await task
+                await asyncio.sleep(.05)
+            assert server.started
+            with pytest.raises(websockets.exceptions.InvalidStatusCode):
+                async with websockets.connect(uri,origin="https://invalid.example"):
+                    pass
+            async with websockets.connect(uri,origin="https://lektrus.example") as a, websockets.connect(uri,origin="https://lektrus.example") as b:
+                await connect_hello(a,teacher,None)
+                assert (await until(a,"snapshot_end"))["sequence"]==0
+                await connect_hello(b,student,0)
+                frames=[begin(points=[[-10,0],[10,0]]),finish()]
+                ack=await submit(a,"draw",frames)
+                assert [r["sequence"] for r in ack["receipts"]]==[1,2]
+                batch=await until(b,"operations")
+                assert len(batch["batches"])==1 and batch["through"]==2
+                assert batch["batches"][0][0]["effect"]["points"]==[[-10,0],[10,0]]
+                assert "own_op_id" not in batch["batches"][0][0]["effect"]
+                ack=await submit(b,"cut",[cut_circle()])
+                assert ack["receipts"][0]["sequence"]==3
+                effect=(await until(a,"operations"))["batches"][0][0]["effect"]
+                # Sender's own begin notification may still be pending before cut.
+                if effect["type"]=="begin":
+                    effect=(await until(a,"operations"))["batches"][0][0]["effect"]
+                assert effect["type"]=="replace_fragments"
+                assert effect["children"][0]["points"]==[[-10,0],[-3.5,0]]
+                await compact(pool,target)
+            async with websockets.connect(uri,origin="https://lektrus.example") as b:
+                await connect_hello(b,student,2)
+                start=await until(b,"snapshot_begin")
+                assert start["sequence"]==3 and start["stroke_count"]==2
+                parts=await until(b,"snapshot_part")
+                assert {r["id"] for r in parts["records"]}=={"left","right"}
+                assert (await until(b,"snapshot_end"))["sequence"]==3
+                ack=await submit(b,"undo",[undo_cut()])
+                assert ack["receipts"][0]["sequence"]==4
+                # The server may have sent the snapshot before ACK; reconnect
+                # with a deliberately old cursor to verify restored live data.
+            await compact(pool,target)
+            async with websockets.connect(uri,origin="https://lektrus.example") as b:
+                await connect_hello(b,student,3)
+                assert (await until(b,"snapshot_begin"))["sequence"]==4
+                part=await until(b,"snapshot_part")
+                assert {r["id"] for r in part["records"]}=={"a"}
+                assert (await until(b,"snapshot_end"))["sequence"]==4
+                async with pool.acquire() as conn:
+                    await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",target,STUDENT)
+                with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
+                    await asyncio.wait_for(b.recv(),5)
+                assert closed.value.code==4403
+        finally:
+            server.should_exit=True
+            await asyncio.wait_for(task,10)

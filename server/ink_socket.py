@@ -1,0 +1,248 @@
+"""Experimental WebSocket adapter, NOT mounted in the production API.
+
+Only an explicit isolated route may call serve_ink_socket. The embedding
+application must supply authenticated session callbacks and guarantee that
+the board is not concurrently writable by the legacy document protocol.
+No archive, internal tombstones, tokens or foreign operation IDs go on wire.
+"""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+import json
+from uuid import UUID
+
+from fastapi import HTTPException, WebSocket, WebSocketDisconnect
+
+from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
+                         MAX_BATCH, MAX_BATCH_BYTES, recover)
+from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
+from ink_room import InkRoom
+
+PROTOCOL="lektrus-ink-v1"
+MAX_INPUT_BYTES=MAX_BATCH_BYTES+4096
+MAX_WIRE_BYTES=1024*1024
+MAX_SNAPSHOT_FRAME=64*1024
+
+
+@dataclass(frozen=True,slots=True)
+class SocketIdentity:
+    actor: UUID
+    read: AuthorizeRead
+    write: Authorize
+
+
+class Resnapshot(Exception):
+    pass
+
+
+class BadFrame(ValueError):
+    pass
+
+
+def encode(value):
+    return json.dumps(value,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+
+
+def _unique_pairs(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:
+            raise BadFrame("duplicate_json_key")
+        result[key]=value
+    return result
+
+
+async def receive_frame(ws,limit=MAX_INPUT_BYTES):
+    raw=await ws.receive_text()
+    if len(raw.encode("utf-8"))>limit:
+        raise BadFrame("frame_too_large")
+    try:
+        frame=json.loads(raw,object_pairs_hook=_unique_pairs)
+    except (ValueError,RecursionError) as exc:
+        raise BadFrame("invalid_json") from exc
+    if not isinstance(frame,dict):
+        raise BadFrame("invalid_frame")
+    return frame
+
+
+def hello(frame):
+    if (set(frame)!={"type","protocol","token","after"} or frame["type"]!="hello"
+            or frame["protocol"]!=PROTOCOL or not isinstance(frame["token"],str)
+            or not 1<=len(frame["token"])<=4096
+            or (frame["after"] is not None and
+                (type(frame["after"]) is not int or not 0<=frame["after"]<=MAX_SEQUENCE))):
+        raise BadFrame("invalid_hello")
+    return frame["token"],frame["after"]
+
+
+def public_page(page: JournalPage, actor: UUID):
+    if page.snapshot_required:
+        raise Resnapshot()
+    batches=[]
+    for group in page.batches:
+        effects=[]
+        for record in group:
+            payload=json.loads(record.payload_json)
+            kind=payload["type"]
+            if kind in ("restore","undo_cut"):
+                # The browser has no deleted geometry. Until an authoritative
+                # restore effect is persisted, replace from a live-only snapshot.
+                raise Resnapshot()
+            if kind in ("cut_circle","cut_sweep","split"):
+                if record.public_effect_json is None:
+                    raise Resnapshot()
+                effect=json.loads(record.public_effect_json)
+                if effect["type"]!="replace_fragments":
+                    raise Resnapshot()
+            elif kind=="discard_undo":
+                # Advance sequence, but disclose no private undo information.
+                effect={"type":"noop"}
+            elif kind in ("begin","append","finish","erase","translate","rotate"):
+                effect={key:value for key,value in payload.items() if key!="op_id"}
+                if kind=="begin":
+                    effect["author"]=str(record.actor)
+            else:
+                raise Resnapshot()
+            if record.actor==actor:
+                effect["own_op_id"]=payload["op_id"]
+            effects.append({"sequence":record.sequence,"effect":effect})
+        batches.append(effects)
+    packet={"type":"operations","head":page.head,"through":page.next_sequence,"batches":batches}
+    if len(encode(packet).encode("utf-8"))>MAX_WIRE_BYTES:
+        raise Resnapshot()
+    return packet
+
+
+def snapshot_frames(room):
+    """Bounded live-only snapshot. Client installs it atomically at end."""
+    seq=room.sequence
+    yield {"type":"snapshot_begin","sequence":seq,"stroke_count":len(room._strokes)}
+    records=[]
+    used=128
+    for stroke in room._strokes.values():
+        points=stroke.raw_points()
+        for start in range(0,len(points),MAX_PACKET_POINTS):
+            part={"id":stroke.stroke_id,"offset":start,"points":points[start:start+MAX_PACKET_POINTS]}
+            if start==0:
+                part["stroke"]={"generation":stroke.generation,"author":stroke.author,
+                                "kind":stroke.style.kind,"color":stroke.style.color,"weight":stroke.style.weight,
+                                "count":stroke.count,"finished":stroke.finished,
+                                "translation":stroke.translation,"rotation":stroke.rotation}
+            size=len(encode(part).encode("utf-8"))+1
+            if size+128>MAX_SNAPSHOT_FRAME:
+                raise InkJournalError("oversized_snapshot_part")
+            if records and used+size>MAX_SNAPSHOT_FRAME:
+                yield {"type":"snapshot_part","sequence":seq,"records":records}
+                records=[]
+                used=128
+            records.append(part)
+            used+=size
+    if records:
+        yield {"type":"snapshot_part","sequence":seq,"records":records}
+    yield {"type":"snapshot_end","sequence":seq}
+
+
+async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
+                           allowed_origins: frozenset[str],
+                           authenticate: Callable[[str],Awaitable[SocketIdentity]]):
+    """Explicit test/pilot socket adapter; caller owns room lifecycle.
+
+    There is exactly one reader, one independent journal subscription, and
+    serialized bounded sends. Durable acknowledgments are emitted only
+    after submit returns. A broken connection can retry the same IDs.
+    """
+    if ws.headers.get("origin") not in allowed_origins:
+        await ws.close(code=4403)
+        return
+    await ws.accept()
+    send_lock=asyncio.Lock()
+    tasks=[]
+    close_code=1000
+    try:
+        token,after=hello(await asyncio.wait_for(receive_frame(ws,8192),timeout=5))
+        identity=await asyncio.wait_for(authenticate(token),timeout=5)
+        actor=identity.actor
+        if not isinstance(actor,UUID):
+            raise PermissionError("invalid_identity")
+
+        async def send(frame):
+            encoded=encode(frame)
+            if len(encoded.encode("utf-8"))>MAX_WIRE_BYTES:
+                raise InkJournalError("oversized_wire_frame")
+            async with send_lock:
+                # Check immediately before sending, never hold a DB
+                # connection or transaction across transport backpressure.
+                async with room.pool.acquire() as conn:
+                    await identity.read(conn,room.board_id,actor)
+                await asyncio.wait_for(ws.send_text(encoded),timeout=room.send_timeout)
+
+        async def snapshot():
+            state=await recover(room.pool,room.board_id,actor=actor,authorize=identity.read)
+            for frame in snapshot_frames(state):
+                await send(frame)
+            return state.sequence
+
+        await send({"type":"ready","protocol":PROTOCOL})
+        if after is None:
+            after=await snapshot()
+
+        async def deliver(cursor):
+            while True:
+                async def forward(page):
+                    await send(public_page(page,actor))
+                try:
+                    await room.deliver(actor,cursor,authorize=identity.read,send=forward)
+                    return
+                except Resnapshot:
+                    cursor=await snapshot()
+
+        async def reader():
+            while True:
+                frame=await receive_frame(ws)
+                if frame=={"type":"ping"}:
+                    await send({"type":"pong"})
+                    continue
+                if (set(frame)!={"type","request_id","operations"} or frame["type"]!="submit"
+                        or not _identifier(frame["request_id"])
+                        or not isinstance(frame["operations"],list)
+                        or not 1<=len(frame["operations"])<=MAX_BATCH):
+                    raise BadFrame("invalid_submit")
+                request=frame["request_id"]
+                try:
+                    receipts=await room.submit(actor,frame["operations"],authorize=identity.write)
+                except (InvalidInkOperation,InkJournalError) as exc:
+                    await send({"type":"rejected","request_id":request,"reason":str(exc)})
+                    continue
+                except PermissionError:
+                    await send({"type":"rejected","request_id":request,"reason":"forbidden"})
+                    continue
+                await send({"type":"ack","request_id":request,"receipts":[
+                    {"op_id":r.op_id,"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
+
+        tasks=[asyncio.create_task(reader()),asyncio.create_task(deliver(after))]
+        done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    except WebSocketDisconnect:
+        pass
+    except (BadFrame,InvalidInkOperation):
+        close_code=4400
+    except (PermissionError,HTTPException):
+        close_code=4403
+    except asyncio.TimeoutError:
+        close_code=1013
+    except Exception:
+        # No private exception, token or payload in close reason.
+        close_code=1011
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks,return_exceptions=True)
+        try:
+            await asyncio.wait_for(ws.close(code=close_code),timeout=1)
+        except (RuntimeError,WebSocketDisconnect,asyncio.TimeoutError):
+            pass

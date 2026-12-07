@@ -24,6 +24,7 @@ MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
 MAX_PAGE_RECORDS = 128
 MAX_PAGE_BYTES = 1024 * 1024
+MAX_PUBLIC_EFFECT_BYTES = 12 * 1024
 # Mandatory authorization callback, called inside the same transaction on
 # every operation (including a retry). It must reject revoked membership,
 # forbidden object edits and any other applicable board policy.
@@ -48,6 +49,20 @@ def _encode(value: Any) -> str:
 
 def _decode(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
+
+
+def _fragment_effect(source,author,style,fragments):
+    # The browser must not recompute floating-point intersections differently
+    # from the authoritative server. Large cuts use a snapshot instead of
+    # retaining/sending an unbounded second geometry payload.
+    if sum(len(run) for _,run in fragments)>400:
+        return _encode({"type":"resnapshot"})
+    effect={"type":"replace_fragments","stroke_id":source,
+            "children":[{"id":key,"generation":1,"author":str(author),
+                         "kind":style.kind,"color":style.color,"weight":style.weight,
+                         "points":run,"finished":True} for key,run in fragments]}
+    encoded=_encode(effect)
+    return encoded if len(encoded.encode("utf-8"))<=MAX_PUBLIC_EFFECT_BYTES else _encode({"type":"resnapshot"})
 
 
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
@@ -104,6 +119,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 continue
             if head >= MAX_SEQUENCE or head - stream["checkpoint_sequence"] >= MAX_TAIL:
                 raise InkJournalError("checkpoint_required")
+            public_effect=None
             if op.kind == "begin":
                 if current is not None or op.generation != 1:
                     raise InvalidInkOperation("stroke_identity_conflict")
@@ -204,6 +220,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     world=world_points(raw,tuple(geometry.decode(row["translation"])),row["rotation"])
                     style=InkStyle(**geometry.decode(row["style"]))
                     fragments=await asyncio.to_thread(circle_children,world,style,op)
+                    public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments)
                     if (strokes-1+len(fragments)>MAX_LIVE_STROKES
                             or points-current["point_count"]+sum(len(run) for _,run in fragments)>MAX_BOARD_POINTS):
                         raise InvalidInkOperation("ink_capacity")
@@ -238,6 +255,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
                     world=world_points(raw,tuple(geometry.decode(row["translation"])),row["rotation"])
                     style=InkStyle(**geometry.decode(row["style"]))
+                    public_effect=_fragment_effect(op.stroke_id,current["author"],style,
+                                                   [(key,world[start:end]) for key,start,end in op.fragments])
                     # Split tombstones retain their ID/generation but no longer
                     # need geometry. The replay journal remains independent.
                     await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",
@@ -266,7 +285,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 else:
                     raise InvalidInkOperation("unsupported_operation")
             head += 1
-            committed.append((head,encoded))
+            committed.append((head,encoded,public_effect))
             await conn.execute(
                 """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
                    VALUES($1,$2,$3,$4,$5)""", board_id, actor, op.op_id, head, digest)
@@ -274,9 +293,9 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         if committed:
             first=committed[0][0]
             await conn.executemany(
-                """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end)
-                   VALUES($1,$2,$3,$4::jsonb,$5,$6)""",
-                [(board_id,sequence,actor,encoded,first,head) for sequence,encoded in committed])
+                """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end,public_effect)
+                   VALUES($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb)""",
+                [(board_id,sequence,actor,encoded,first,head,effect) for sequence,encoded,effect in committed])
             await conn.execute(
                 """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5
                    WHERE board_id=$1""", board_id, head, points, strokes, archived)
@@ -293,13 +312,17 @@ def _replay(checkpoint, head, rows, points, strokes):
     return room
 
 
-async def recover(pool, board_id: UUID) -> InkReplay:
+async def recover(pool, board_id: UUID, *, actor: UUID | None = None, authorize=None) -> InkReplay:
     """Read one consistent checkpoint + tail, then replay off the event loop.
 
     Internal storage API, not an authenticated read endpoint. Refuse missing
     or corrupt sequence chains rather than silently treating them as empty.
     """
+    if (actor is None)!=(authorize is None) or (authorize is not None and not callable(authorize)):
+        raise InkJournalError("invalid_snapshot_authorization")
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
+        if authorize is not None:
+            await authorize(conn,board_id,actor)
         stream = await conn.fetchrow(
             """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points
                FROM ink_vnext_streams WHERE board_id=$1""", board_id)
@@ -408,6 +431,7 @@ class CommittedRecord:
     sequence: int
     actor: UUID
     payload_json: str
+    public_effect_json: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,7 +477,7 @@ async def read_page(pool, board_id: UUID, actor: UUID, after: int, *,
         # Fetch one extra maximum-sized transaction to finish the last
         # candidate group. Payloads are strictly bounded at append admission.
         rows=await conn.fetch(
-            """SELECT sequence,actor,payload,batch_start,batch_end FROM ink_vnext_operations
+            """SELECT sequence,actor,payload,batch_start,batch_end,public_effect FROM ink_vnext_operations
                WHERE board_id=$1 AND sequence>$2 AND sequence<=$3
                ORDER BY sequence LIMIT $4""",board_id,after,head,max_records+MAX_BATCH)
     if not rows or rows[0]["sequence"]!=after+1:
@@ -480,8 +504,11 @@ async def read_page(pool, board_id: UUID, actor: UUID, after: int, *,
                     or row["actor"]!=first["actor"]):
                 raise InkJournalError("invalid_batch_boundary")
             payload=_encode(_decode(row["payload"]))
-            group_size+=len(payload.encode("utf-8"))+160  # conservative record envelope
-            group.append(CommittedRecord(seq,row["actor"],payload))
+            effect=_encode(_decode(row["public_effect"])) if row["public_effect"] is not None else None
+            if effect is not None and len(effect.encode("utf-8"))>MAX_PUBLIC_EFFECT_BYTES:
+                raise InkJournalError("oversized_public_effect")
+            group_size+=len(payload.encode("utf-8"))+(len(effect.encode("utf-8")) if effect else 0)+160
+            group.append(CommittedRecord(seq,row["actor"],payload,effect))
         if group_size>MAX_PAGE_BYTES:
             raise InkJournalError("oversized_journal_batch")
         if batches and (size+group_size>MAX_PAGE_BYTES or count+n>max_records):
