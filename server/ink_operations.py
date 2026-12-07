@@ -212,6 +212,65 @@ class InkReplay:
                 raise InvalidInkOperation("unsupported_operation")
         self.sequence = sequence
 
+    @classmethod
+    def from_snapshot(cls, snapshot: Any) -> InkReplay:
+        """Restore a bounded persisted checkpoint, rejecting inconsistent data."""
+        if (not isinstance(snapshot, dict) or set(snapshot) != {"sequence", "strokes", "tombstones"}
+                or not _integer(snapshot["sequence"], 0, MAX_SEQUENCE)
+                or not isinstance(snapshot["strokes"], list)
+                or len(snapshot["strokes"]) > MAX_LIVE_STROKES
+                or not isinstance(snapshot["tombstones"], dict)):
+            raise InvalidInkOperation("invalid_snapshot")
+        room = cls()
+        room.sequence = snapshot["sequence"]
+        for key, generation in snapshot["tombstones"].items():
+            if not _identifier(key) or not _integer(generation, 1, MAX_SEQUENCE):
+                raise InvalidInkOperation("invalid_tombstone")
+            room._tombstones[key] = generation
+        for item in snapshot["strokes"]:
+            if (not isinstance(item, dict) or set(item) != {
+                    "id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished"}
+                    or not _identifier(item["id"]) or not _identifier(item["author"])
+                    or not _integer(item["generation"], 1, MAX_SEQUENCE)
+                    or item["id"] in room._strokes or item["id"] in room._tombstones
+                    or type(item["finished"]) is not bool
+                    or not isinstance(item["points"], list)
+                    or not 1 <= len(item["points"]) <= MAX_BOARD_POINTS - room.point_count):
+                raise InvalidInkOperation("invalid_snapshot_stroke")
+            # Validate style with the same parser as the wire contract.
+            first = parse_ink_operation({
+                "type": "begin", "op_id": "checkpoint", "stroke_id": item["id"],
+                "generation": item["generation"], "kind": item["kind"], "color": item["color"],
+                "weight": item["weight"], "points": [list(p) if isinstance(p, tuple) else p
+                                                      for p in item["points"][:MAX_PACKET_POINTS]],
+            })
+            assert first.style is not None
+            tail = None
+            bounds = None
+            points = item["points"]
+            for start in range(0, len(points), MAX_PACKET_POINTS):
+                chunk = _points([list(p) if isinstance(p, tuple) else p
+                                 for p in points[start:start+MAX_PACKET_POINTS]])
+                x, y, z, w = _bounds(chunk)
+                if bounds is None:
+                    bounds = (x, y, z, w)
+                else:
+                    a, b, c, d = bounds
+                    bounds = (min(a, x), min(b, y), max(c, z), max(d, w))
+                tail = PointChunk(tail, chunk)
+            if (not isinstance(item["bounds"], (list, tuple)) or len(item["bounds"]) != 4
+                    or any(not _number(v, -MAX_COORDINATE, MAX_COORDINATE) for v in item["bounds"])
+                    or tuple(item["bounds"]) != bounds):
+                raise InvalidInkOperation("invalid_snapshot_bounds")
+            assert tail is not None and bounds is not None
+            room._strokes[item["id"]] = InkStroke(
+                item["id"], item["generation"], item["author"], first.style, tail,
+                len(points), bounds, item["finished"])
+            room.point_count += len(points)
+        if room.sequence == 0 and (room._strokes or room._tombstones):
+            raise InvalidInkOperation("invalid_empty_snapshot")
+        return room
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "sequence": self.sequence,

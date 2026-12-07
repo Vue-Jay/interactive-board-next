@@ -1,0 +1,43 @@
+-- Experimental vNext journal. Intentionally outside server/sql:
+-- never automatically migrated or activated by the running legacy API.
+-- No data backfill, runtime entry point or independent production writer.
+CREATE TABLE IF NOT EXISTS ink_vnext_streams (
+    board_id uuid PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE,
+    head bigint NOT NULL DEFAULT 0 CHECK(head BETWEEN 0 AND 9007199254740991),
+    checkpoint_sequence bigint NOT NULL DEFAULT 0 CHECK(checkpoint_sequence BETWEEN 0 AND head),
+    checkpoint jsonb NOT NULL DEFAULT '{"sequence":0,"strokes":[],"tombstones":{}}',
+    point_count integer NOT NULL DEFAULT 0 CHECK(point_count BETWEEN 0 AND 500000),
+    stroke_count integer NOT NULL DEFAULT 0 CHECK(stroke_count BETWEEN 0 AND 10000)
+);
+-- Constant-sized indexed admission projection. Geometry lives in the log
+-- and checkpoints, not a repeatedly rewritten growing JSONB stroke.
+CREATE TABLE IF NOT EXISTS ink_vnext_strokes (
+    board_id uuid NOT NULL REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
+    stroke_id text NOT NULL,
+    generation bigint NOT NULL CHECK(generation BETWEEN 1 AND 9007199254740991),
+    author uuid NOT NULL,
+    point_count integer NOT NULL CHECK(point_count BETWEEN 1 AND 500000),
+    finished boolean NOT NULL DEFAULT false,
+    erased boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(board_id,stroke_id)
+);
+CREATE TABLE IF NOT EXISTS ink_vnext_operations (
+    board_id uuid NOT NULL REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
+    sequence bigint NOT NULL CHECK(sequence BETWEEN 1 AND 9007199254740991),
+    actor uuid NOT NULL,
+    payload jsonb NOT NULL,
+    PRIMARY KEY(board_id,sequence)
+);
+-- Receipts deliberately survive log compaction. Actor scope prevents another
+-- participant's chosen op_id from stealing or suppressing our operation.
+-- A future retention policy must negotiate a client watermark, never TTL
+-- delete still-retryable IDs. The experimental stream is not production-ready.
+CREATE TABLE IF NOT EXISTS ink_vnext_receipts (
+    board_id uuid NOT NULL REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
+    actor uuid NOT NULL,
+    op_id text NOT NULL,
+    sequence bigint NOT NULL CHECK(sequence BETWEEN 1 AND 9007199254740991),
+    digest text NOT NULL CHECK(length(digest)=64),
+    PRIMARY KEY(board_id,actor,op_id),
+    UNIQUE(board_id,sequence)
+);
