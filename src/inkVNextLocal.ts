@@ -18,7 +18,7 @@ type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Clock={set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void};
 const defaultClock:Clock={set:(fn,ms)=>window.setTimeout(fn,ms),clear:id=>window.clearTimeout(id)};
 function point(raw:InkPoint):InkPoint{
-  if(!Array.isArray(raw)||raw.length!==2||!raw.every(v=>Number.isFinite(v)&&Math.abs(v)<=10_000_000))
+  if(!Array.isArray(raw)||raw.length!==2||![raw[0],raw[1]].every(v=>Number.isFinite(v)&&Math.abs(v)<=10_000_000))
     throw new Error("invalid_local_point");
   return Object.freeze([raw[0],raw[1]] as [number,number]);
 }
@@ -29,6 +29,7 @@ type Options={
   store:ConfirmedInkStore;author:string;
   enqueue:(operations:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
+  onCompleted?:(stroke:ConfirmedStroke)=>void;
 };
 export function createLocalInkProjection(options:Options){
   const confirmed=options.store;
@@ -202,7 +203,11 @@ export function createLocalInkProjection(options:Options){
       if(op.type==="begin")entry.beginApplied=true;
       reconcile(key,entry,true);
       if(op.type==="finish"){
+        const live=confirmed.get(key);
         drop(key,entry);
+        if(!entry.hidden&&live?.finished&&live.count===entry.stroke.count&&live.generation===1&&live.author===options.author){
+          try{options.onCompleted?.(live)}catch(error){report(error)}
+        }
       }
       changed.add(key);
     }

@@ -21,13 +21,15 @@ type Root=Readonly<{
 }>;
 type Tree={root:Root;branches:string[];leaves:string[]};
 type Entry={steps:readonly InkCutCommand[];trees:readonly Tree[];
-  leaves:Map<string,Token>;restored:Map<string,Token>};
+  leaves:Map<string,Token>;restored:Map<string,Token>;rootTokens:Map<string,Token>};
 type Pending={direction:"undo"|"redo";entry:Entry;next:Entry;
   operations:readonly Record<string,unknown>[];queued:boolean};
 type Options={
   store:ConfirmedInkStore;enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   canEdit:(stroke:ConfirmedStroke)=>boolean;canRun?:()=>boolean;newId?:()=>string;
   limit?:number;onChange?:()=>void;onError?:(error:unknown)=>void;
+  revisions?:WeakMap<ConfirmedStroke,object>;
+  onRecorded?:()=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const MAX_STEPS=32,MAX_NODES=128;
@@ -75,7 +77,7 @@ export function createInkCutHistory(options:Options){
   const limit=options.limit??100;
   if(!Number.isInteger(limit)||limit<1||limit>500)throw new Error("invalid_cut_history_limit");
   const undo:Entry[]=[],redo:Entry[]=[];
-  const tokens=new WeakMap<ConfirmedStroke,Token>();
+  const tokens=options.revisions??new WeakMap<ConfirmedStroke,Token>();
   let pending:Pending|null=null,disposed=false,blocked=false;
   function token(s:ConfirmedStroke){let t=tokens.get(s);if(!t){t={};tokens.set(s,t)}return t}
   function notify(){try{options.onChange?.()}catch{/* observer only */}}
@@ -83,7 +85,7 @@ export function createInkCutHistory(options:Options){
   function recordCut(steps:readonly RetiredInkCut[]){
     if(disposed||blocked||pending||!steps.length||steps.length>MAX_STEPS)throw new Error("cut_history_record_unavailable");
     const roots=new Map<string,Root>(),leaves=new Map<string,ConfirmedStroke>(),seen=new Set<string>();
-    const commands:InkCutCommand[]=[];
+    const commands:InkCutCommand[]=[],rootTokens=new Map<string,Token>();
     for(const {operation:op,source,children} of steps){
       if(op.stroke_id!==source.id||op.generation!==source.generation||op.offset!==source.count||!source.finished||
         op.children.length!==children.length||store.get(source.id))throw new Error("cut_history_record_conflict");
@@ -93,7 +95,7 @@ export function createInkCutHistory(options:Options){
         leaves.delete(source.id);
       }else{
         if(seen.has(source.id))throw new Error("cut_history_record_conflict");
-        roots.set(source.id,descriptor(source));seen.add(source.id);
+        roots.set(source.id,descriptor(source));rootTokens.set(source.id,token(source));seen.add(source.id);
       }
       for(let i=0;i<children.length;i++){
         const s=children[i];
@@ -108,9 +110,9 @@ export function createInkCutHistory(options:Options){
       if(store.get(id)!==s)throw new Error("cut_history_record_conflict");
       leafTokens.set(id,token(s));
     }
-    undo.push({steps:Object.freeze(commands),trees,leaves:leafTokens,restored:new Map()});
+    undo.push({steps:Object.freeze(commands),trees,leaves:leafTokens,restored:new Map(),rootTokens});
     if(undo.length>limit)undo.shift();
-    redo.length=0;notify();
+    redo.length=0;options.onRecorded?.();notify();
   }
   function available(direction:Pending["direction"]){
     if(disposed||blocked||pending||!store.hasSnapshot()||options.canRun?.()===false)return false;
@@ -120,7 +122,7 @@ export function createInkCutHistory(options:Options){
       const r=tree.root,s=store.get(r.id);
       if(direction==="undo"){
         if(s||r.generation>=Number.MAX_SAFE_INTEGER)return false;
-      }else if(!s||!rootMatches(s,r,r.generation+1)||tokens.get(s)!==entry.restored.get(r.id)||
+      }else if(!s||!rootMatches(s,r,s.generation)||tokens.get(s)!==entry.restored.get(r.id)||
         !options.canEdit(s)||s.generation>=Number.MAX_SAFE_INTEGER)return false;
       if(tree.branches.some(id=>!!store.get(id)))return false;
       for(const id of tree.leaves){
@@ -163,7 +165,7 @@ export function createInkCutHistory(options:Options){
           generation:roots.get(source)?.generation??1,children});
         steps.push(step);operations.push(step);
       }
-      next={steps:Object.freeze(steps),trees:buildTrees(steps,roots),leaves:new Map(),restored:new Map()};
+      next={steps:Object.freeze(steps),trees:buildTrees(steps,roots),leaves:new Map(),restored:new Map(),rootTokens:entry.rootTokens};
     }
     const flight:Pending={direction,entry,next,operations:Object.freeze(operations),queued:false};
     pending=flight;notify();
@@ -182,7 +184,7 @@ export function createInkCutHistory(options:Options){
       if(tree.branches.some(id=>!!store.get(id))){valid=false;break}
       if(flight.direction==="undo"){
         if(!s||!rootMatches(s,r,r.generation+1)||tree.leaves.some(id=>!!store.get(id))){valid=false;break}
-        bindings.set(r.id,token(s));
+        bindings.set(r.id,next.rootTokens.get(r.id)!);
       }else{
         if(s){valid=false;break}
         for(const id of tree.leaves){
@@ -195,6 +197,7 @@ export function createInkCutHistory(options:Options){
     }
     if(!valid){pending=null;blocked=true;report(new Error("cut_history_applied_conflict"));notify();return}
     if(flight.direction==="undo"){
+      for(const [id,t] of bindings)tokens.set(store.get(id)!,t);
       next.restored=bindings;undo.pop();redo.push(next);
     }else{
       next.leaves=bindings;redo.pop();undo.push(next);
@@ -213,6 +216,7 @@ export function createInkCutHistory(options:Options){
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!pending,blocked}),
     recovery:()=>pending?{operations:pending.operations,queued:pending.queued,direction:pending.direction}:null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},
+    clearRedo(){redo.length=0;notify()},
     dispose(){disposed=true;unsubscribe();undo.length=redo.length=0;pending=null},
   };
 }

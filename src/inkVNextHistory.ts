@@ -20,6 +20,8 @@ type Options={
   canRun?:()=>boolean;
   newId?:()=>string;limit?:number;
   onChange?:()=>void;onError?:(error:unknown)=>void;
+  revisions?:WeakMap<ConfirmedStroke,object>;
+  onRecorded?:()=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const MAX_DELTA=10_000_000,EPSILON=1e-7;
@@ -35,7 +37,7 @@ export function createInkMoveHistory(options:Options){
   const limit=options.limit??100;
   if(!Number.isInteger(limit)||limit<1||limit>500)throw new Error("invalid_history_limit");
   const undo:Entry[]=[],redo:Entry[]=[];
-  const tokens=new WeakMap<ConfirmedStroke,Revision>();
+  const tokens=options.revisions??new WeakMap<ConfirmedStroke,Revision>();
   let pending:Pending|null=null,blocked=false,disposed=false;
   function notify(){try{options.onChange?.()}catch{/* observer only */}}
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
@@ -72,6 +74,7 @@ export function createInkMoveHistory(options:Options){
       undo.push(Object.freeze(items));
       if(undo.length>limit)undo.shift();
       redo.length=0;
+      options.onRecorded?.();
     }
     notify();
   }
@@ -158,6 +161,7 @@ export function createInkMoveHistory(options:Options){
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!pending,blocked}),
     recovery:()=>pending?{operations:pending.operations,queued:pending.queued,direction:pending.direction}:null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},
+    clearRedo(){redo.length=0;notify()},
     dispose(){disposed=true;unbind();undo.length=redo.length=0;pending=null},
   };
 }
