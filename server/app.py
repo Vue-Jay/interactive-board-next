@@ -805,26 +805,9 @@ async def fetch_live_authorization_rows(pool: asyncpg.Pool, query: str, *args):
         raise DatabaseUnavailable(DATABASE_UNAVAILABLE_MESSAGE) from exc
 
 
-async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
-                                include_version: bool = False) -> dict[str, asyncpg.Record]:
-    """Fresh authorization for a whole fan-out, using one database round trip.
-
-    No TTL/permission cache: session revocation, board deletion, admin changes
-    and membership updates are still checked on every event.
-    """
-    identities = {}
-    for token in set(tokens):
-        try:
-            claims = jwt_claims(token)
-            identities[token] = (UUID(claims["sub"]), UUID(claims["sid"]))
-        except HTTPException:
-            continue
-    if not identities:
-        return {}
-    pairs = list(set(identities.values()))
-    rows = await fetch_live_authorization_rows(
-        pool,
-        """WITH board_context AS MATERIALIZED (
+# Shared verbatim live authorization query; the isolated ink pilot can
+# reuse it on its own transaction without acquiring a second connection.
+BOARD_SESSION_AUTH_SQL = """WITH board_context AS MATERIALIZED (
                     SELECT b.id,b.is_pilot,b.owner_id,
                            billing_unlimited(b.owner_id) AS unlimited,
                            billing_readonly(b.id) AS readonly
@@ -856,7 +839,37 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
                     SELECT 1 FROM service_maintenance sm
                     WHERE sm.starts_at<=now() AND (sm.ends_at IS NULL OR sm.ends_at>now())
                       AND NOT (u.guest_board_id IS NULL AND (u.is_admin OR u.id=ANY(sm.allowed_accounts)))
-                  )""",
+                  )"""
+
+
+async def lookup_board_session_on_connection(conn: asyncpg.Connection, board_id: UUID,
+                                             token: str) -> asyncpg.Record:
+    claims = jwt_claims(token)
+    rows = await conn.fetch(BOARD_SESSION_AUTH_SQL, board_id,
+                            [UUID(claims["sub"])], [UUID(claims["sid"])], False)
+    return require_board_session({token: rows[0]} if rows else {}, token)
+
+
+async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
+                                include_version: bool = False) -> dict[str, asyncpg.Record]:
+    """Fresh authorization for a whole fan-out, using one database round trip.
+
+    No TTL/permission cache: session revocation, board deletion, admin changes
+    and membership updates are still checked on every event.
+    """
+    identities = {}
+    for token in set(tokens):
+        try:
+            claims = jwt_claims(token)
+            identities[token] = (UUID(claims["sub"]), UUID(claims["sid"]))
+        except HTTPException:
+            continue
+    if not identities:
+        return {}
+    pairs = list(set(identities.values()))
+    rows = await fetch_live_authorization_rows(
+        pool,
+        BOARD_SESSION_AUTH_SQL,
         board_id, [pair[0] for pair in pairs], [pair[1] for pair in pairs], include_version,
     )
     by_identity = {(row["id"], row["session_id"]): row for row in rows}

@@ -436,35 +436,39 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
     import uvicorn
     import websockets
     from fastapi import FastAPI,WebSocket
-    from app import lookup_board_session,jwt_claims
-    from ink_socket import serve_ink_socket,SocketIdentity,PROTOCOL
-    from ink_room import InkRoom
+    from app import lookup_board_session,lookup_board_session_on_connection
+    from ink_socket import SocketIdentity,PROTOCOL
+    from ink_room_registry import InkRoomRegistry
+    from ink_pilot_gateway import InkPilotGateway
     from test_ink_operations import cut_circle,undo_cut
     target=await fixture(client)
     pool=app.state.pool
     teacher,_=await sign_in(client,"teacher@example.test")
     student,_=await sign_in(client,"student@example.test")
-    room=InkRoom(pool,target,poll_seconds=0.05,send_timeout=2)
+    registry=InkRoomRegistry(pool,max_rooms=1,max_connections=2,max_room_connections=2,
+                            idle_seconds=0,room_options={"poll_seconds":0.05,"send_timeout":2})
+    async def authenticate(board,token):
+        row=await lookup_board_session(pool,board,token)
+        actor=row["id"]
+        async def read(conn,board_id,uid):
+            fresh=await lookup_board_session_on_connection(conn,board_id,token)
+            if board_id!=board or fresh["id"]!=uid:
+                raise PermissionError("session_mismatch")
+        async def write(conn,board_id,uid,op,current,duplicate):
+            fresh=await lookup_board_session_on_connection(conn,board_id,token)
+            if board_id!=board or fresh["id"]!=uid or fresh["role"] not in ("owner","editor"):
+                raise PermissionError("read_only")
+            # Isolated fixture policy only; never use as the full production
+            # mixed-object/lock/billing-seat admission policy.
+            await authorize(conn,board_id,uid,op,current,duplicate)
+        return SocketIdentity(actor,read,write)
+    gateway=InkPilotGateway(registry,boards=frozenset({target}),
+                            allowed_origins=frozenset({"https://lektrus.example"}),
+                            authenticate=authenticate,max_handshakes=1)
     isolated=FastAPI()
-    @isolated.websocket("/ink")
-    async def route(ws: WebSocket):
-        async def authenticate(token):
-            row=await lookup_board_session(pool,target,token)
-            actor=row["id"]
-            async def read(conn,board_id,uid):
-                # Test-only binding of the existing bearer identity to a live
-                # DB session and membership, on the same connection as read/write.
-                claims=jwt_claims(token)
-                if UUID(claims["sub"])!=uid or not await conn.fetchval(
-                    """SELECT EXISTS(SELECT 1 FROM account_sessions WHERE id=$1 AND user_id=$2
-                       AND revoked_at IS NULL AND expires_at>now())""",UUID(claims["sid"]),uid):
-                    raise PermissionError("session_revoked")
-                await authorize_read(conn,board_id,uid)
-            async def write(conn,board_id,uid,op,current,duplicate):
-                await read(conn,board_id,uid)
-                await authorize(conn,board_id,uid,op,current,duplicate)
-            return SocketIdentity(actor,read,write)
-        await serve_ink_socket(ws,room,allowed_origins=frozenset({"https://lektrus.example"}),authenticate=authenticate)
+    @isolated.websocket("/ink/{board_id}")
+    async def route(ws: WebSocket,board_id: UUID):
+        await gateway.serve(ws,board_id)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1",0))
         listener.listen(128)
@@ -488,7 +492,7 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
             ack=await until(ws,"ack")
             assert ack["request_id"]==request
             return ack
-        uri=f"ws://127.0.0.1:{port}/ink"
+        uri=f"ws://127.0.0.1:{port}/ink/{target}"
         try:
             for _ in range(100):
                 if server.started:
@@ -500,28 +504,68 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
             with pytest.raises(websockets.exceptions.InvalidStatusCode):
                 async with websockets.connect(uri,origin="https://invalid.example"):
                     pass
-            async with websockets.connect(uri,origin="https://lektrus.example") as a, websockets.connect(uri,origin="https://lektrus.example") as b:
+            from uuid import uuid4
+            with pytest.raises(websockets.exceptions.InvalidStatusCode):
+                async with websockets.connect(f"ws://127.0.0.1:{port}/ink/{uuid4()}",origin="https://lektrus.example"):
+                    pass
+            # A stalled hello consumes only the bounded handshake slot.
+            async with websockets.connect(uri,origin="https://lektrus.example") as stalled:
+                assert gateway.stats()["handshakes"]==1
+                assert gateway.stats()["rooms"]==0
+                with pytest.raises(websockets.exceptions.InvalidStatusCode):
+                    async with websockets.connect(uri,origin="https://lektrus.example"):
+                        pass
+                await stalled.send(json.dumps({"type":"hello","protocol":PROTOCOL,"token":"invalid-token","after":None}))
+                with pytest.raises(websockets.exceptions.ConnectionClosed) as denied:
+                    await recv(stalled)
+                assert denied.value.code==4403
+            async def wait_counts(connections,handshakes=0):
+                for _ in range(100):
+                    stats=gateway.stats()
+                    if stats["connections"]==connections and stats["handshakes"]==handshakes:
+                        return
+                    await asyncio.sleep(.01)
+                raise AssertionError(gateway.stats())
+            await wait_counts(0)
+            assert gateway.stats()["rooms"]==0
+            async with websockets.connect(uri,origin="https://lektrus.example") as a:
                 await connect_hello(a,teacher,None)
                 assert (await until(a,"snapshot_end"))["sequence"]==0
                 assert (await until(a,"caught_up"))["sequence"]==0
-                await connect_hello(b,student,0)
-                assert (await until(b,"caught_up"))["sequence"]==0
-                frames=[begin(points=[[-10,0],[10,0]]),finish()]
-                ack=await submit(a,"draw",frames)
-                assert [r["sequence"] for r in ack["receipts"]]==[1,2]
-                batch=await until(b,"operations")
-                assert len(batch["batches"])==1 and batch["through"]==2
-                assert batch["batches"][0][0]["effect"]["points"]==[[-10,0],[10,0]]
-                assert "own_op_id" not in batch["batches"][0][0]["effect"]
-                ack=await submit(b,"cut",[cut_circle()])
-                assert ack["receipts"][0]["sequence"]==3
-                effect=(await until(a,"operations"))["batches"][0][0]["effect"]
-                # Sender's own begin notification may still be pending before cut.
-                if effect["type"]=="begin":
+                # The second hello begins only after the first has been admitted.
+                # Exercise the same socket lifetime as the original test below.
+            await wait_counts(0)
+            assert await gateway.reap_idle()==1
+            async with websockets.connect(uri,origin="https://lektrus.example") as a:
+                await connect_hello(a,teacher,None)
+                assert (await until(a,"snapshot_end"))["sequence"]==0
+                assert (await until(a,"caught_up"))["sequence"]==0
+                async with websockets.connect(uri,origin="https://lektrus.example") as b:
+                    await connect_hello(b,student,0)
+                    assert (await until(b,"caught_up"))["sequence"]==0
+                    assert gateway.stats()["rooms"]==1 and gateway.stats()["connections"]==2
+                    async with websockets.connect(uri,origin="https://lektrus.example") as extra:
+                        await extra.send(json.dumps({"type":"hello","protocol":PROTOCOL,"token":teacher["access_token"],"after":0}))
+                        with pytest.raises(websockets.exceptions.ConnectionClosed) as full:
+                            await recv(extra)
+                        assert full.value.code==1013
+                    await wait_counts(2)
+                    frames=[begin(points=[[-10,0],[10,0]]),finish()]
+                    ack=await submit(a,"draw",frames)
+                    assert [r["sequence"] for r in ack["receipts"]]==[1,2]
+                    batch=await until(b,"operations")
+                    assert len(batch["batches"])==1 and batch["through"]==2
+                    assert batch["batches"][0][0]["effect"]["points"]==[[-10,0],[10,0]]
+                    assert "own_op_id" not in batch["batches"][0][0]["effect"]
+                    ack=await submit(b,"cut",[cut_circle()])
+                    assert ack["receipts"][0]["sequence"]==3
                     effect=(await until(a,"operations"))["batches"][0][0]["effect"]
-                assert effect["type"]=="replace_fragments"
-                assert effect["children"][0]["points"]==[[-10,0],[-3.5,0]]
-                await compact(pool,target)
+                    # Sender's own begin notification may still be pending before cut.
+                    if effect["type"]=="begin":
+                        effect=(await until(a,"operations"))["batches"][0][0]["effect"]
+                    assert effect["type"]=="replace_fragments"
+                    assert effect["children"][0]["points"]==[[-10,0],[-3.5,0]]
+                    await compact(pool,target)
             async with websockets.connect(uri,origin="https://lektrus.example") as b:
                 await connect_hello(b,student,2)
                 start=await until(b,"snapshot_begin")
@@ -586,9 +630,17 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 assert state.sequence==6
                 assert state.get("pipe").all_points()==[(0,0),(1,1)]
                 assert state.get("suffix") is None
+            await wait_counts(0)
+            async with websockets.connect(uri,origin="https://lektrus.example") as stalled:
+                assert gateway.stats()["handshakes"]==1
+                await gateway.aclose()
+                assert gateway.stats()=={"rooms":0,"connections":0,"active_rooms":0,"handshakes":0,"socket_tasks":0}
         finally:
             server.should_exit=True
-            await asyncio.wait_for(task,10)
+            try:
+                await asyncio.wait_for(task,10)
+            finally:
+                await gateway.aclose()
 
 
 @pytest.mark.asyncio

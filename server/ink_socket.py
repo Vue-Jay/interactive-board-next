@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 import json
 from uuid import UUID
@@ -19,6 +20,7 @@ from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
                          MAX_BATCH, MAX_BATCH_BYTES, recover)
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
 from ink_room import InkRoom
+from ink_room_registry import InkRoomRegistry
 
 PROTOCOL="lektrus-ink-v1"
 MAX_INPUT_BYTES=MAX_BATCH_BYTES+4096
@@ -154,6 +156,16 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
     serialized bounded sends. Durable acknowledgments are emitted only
     after submit returns. A broken connection can retry the same IDs.
     """
+    @asynccontextmanager
+    async def borrowed_room():
+        yield room
+    await _serve_ink_socket(ws,pool=room.pool,board_id=room.board_id,
+                            acquire_room=borrowed_room,allowed_origins=allowed_origins,
+                            authenticate=authenticate)
+
+
+async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
+                            authenticate,on_admitted=lambda:None):
     if ws.headers.get("origin") not in allowed_origins:
         await ws.close(code=4403)
         return
@@ -161,12 +173,20 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
     send_lock=asyncio.Lock()
     tasks=[]
     close_code=1000
+    leases=AsyncExitStack()
     try:
         token,after=hello(await asyncio.wait_for(receive_frame(ws,8192),timeout=5))
         identity=await asyncio.wait_for(authenticate(token),timeout=5)
         actor=identity.actor
         if not isinstance(actor,UUID):
             raise PermissionError("invalid_identity")
+        # No room lease until fresh board access succeeds. Authentication
+        # and admission do not hold a database connection across I/O.
+        async with asyncio.timeout(5):
+            async with pool.acquire() as conn:
+                await identity.read(conn,board_id,actor)
+        room=await leases.enter_async_context(acquire_room())
+        on_admitted()
 
         async def send(frame):
             encoded=encode(frame)
@@ -238,6 +258,8 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
         close_code=4403
     except asyncio.TimeoutError:
         close_code=1013
+    except InkJournalError as exc:
+        close_code=1013 if str(exc).startswith("registry_") else 1011
     except Exception:
         # No private exception, token or payload in close reason.
         close_code=1011
@@ -248,6 +270,9 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
         if tasks:
             await asyncio.gather(*tasks,return_exceptions=True)
         try:
-            await asyncio.wait_for(ws.close(code=close_code),timeout=1)
-        except (RuntimeError,WebSocketDisconnect,asyncio.TimeoutError):
-            pass
+            try:
+                await asyncio.wait_for(ws.close(code=close_code),timeout=1)
+            except (RuntimeError,WebSocketDisconnect,asyncio.TimeoutError):
+                pass
+        finally:
+            await leases.aclose()
