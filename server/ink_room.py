@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 import logging
 from uuid import UUID
 
@@ -62,6 +63,43 @@ class InkRoom:
         self._maintenance: asyncio.Task | None=None
         self._maintenance_requested=False
         self._retry_after=0.0
+        self._counters={"authorized_reads":0,"idle_pages":0,"cache_hits":0,"page_fetches":0}
+        self._timings={}
+
+    def _observe(self,phase,seconds,failed=False):
+        # Fixed internal phase names only: no per-user, stroke or packet data.
+        timing=self._timings.setdefault(phase,{"count":0,"total_ms":0.0,"max_ms":0.0,"failed":0})
+        milliseconds=max(0.0,seconds*1000)
+        timing["count"]+=1
+        timing["total_ms"]+=milliseconds
+        timing["max_ms"]=max(timing["max_ms"],milliseconds)
+        timing["failed"]+=int(failed)
+
+    @asynccontextmanager
+    async def _connection(self,phase):
+        clock=asyncio.get_running_loop().time
+        started=clock()
+        acquired=False
+        try:
+            async with self.pool.acquire() as conn:
+                acquired=True
+                self._observe(phase+"_pool",clock()-started)
+                held=clock()
+                failed=False
+                try:
+                    yield conn
+                except BaseException:
+                    failed=True
+                    raise
+                finally:
+                    self._observe(phase+"_held",clock()-held,failed)
+        finally:
+            if not acquired:
+                self._observe(phase+"_pool",clock()-started,True)
+
+    def metrics(self):
+        """Bounded process-local diagnostics; not public wire telemetry."""
+        return {**self._counters,"timings":{key:dict(value) for key,value in self._timings.items()}}
 
     def _invalidate(self):
         self._cache_epoch+=1
@@ -77,17 +115,27 @@ class InkRoom:
         # Read fresh authorization and the small stream watermark together.
         # Another process can compact without invalidating our local cache.
         # A cached pre-compaction page must never mask a stale cursor.
-        async with self.pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        async with self._connection("read") as conn, conn.transaction(isolation="repeatable_read",readonly=True):
             await authorize(conn,self.board_id,actor)
             stream=await conn.fetchrow(
                 "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
                 self.board_id)
+        self._counters["authorized_reads"]+=1
+        if self._closed:
+            raise InkJournalError("room_closed")
         if stream is None:
             raise InkJournalError("stream_not_initialized")
         if after>stream["head"]:
             raise InkJournalError("future_read_cursor")
         if after<stream["checkpoint_sequence"]:
             return JournalPage(stream["head"],after,(),True)
+        if after==stream["head"]:
+            # The authenticated MVCC watermark already proves this cursor is
+            # caught up. Do not acquire another connection/read the same head.
+            # A racing local commit sets deliver's wake event; external commits
+            # are caught by the next fresh authorization/watermark poll.
+            self._counters["idle_pages"]+=1
+            return JournalPage(stream["head"],after,())
         async with self._read_lock:
             if self._closed:
                 raise InkJournalError("room_closed")
@@ -96,8 +144,10 @@ class InkRoom:
             if (cached is not None and cached[0]>now
                     and cached[1].head>=stream["head"]):
                 self._pages.move_to_end(after)
+                self._counters["cache_hits"]+=1
                 return cached[1]
             epoch=self._cache_epoch
+            self._counters["page_fetches"]+=1
             page=await read_page(self.pool,self.board_id,actor,after,authorize=_trusted_read)
             # If a local commit raced this read, the result is still a valid
             # prefix, but must not be reinserted into the invalidated cache.
@@ -123,7 +173,7 @@ class InkRoom:
         try:
             while self._maintenance_requested and not self._closed:
                 self._maintenance_requested=False
-                async with self.pool.acquire() as conn:
+                async with self._connection("maintenance") as conn:
                     row=await conn.fetchrow(
                         "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
                         self.board_id)
@@ -135,7 +185,7 @@ class InkRoom:
                         if self._closed:
                             return
                         await compact(self.pool,self.board_id)
-                    async with self.pool.acquire() as conn:
+                    async with self._connection("maintenance") as conn:
                         watermark=await conn.fetchval(
                             "SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
                             self.board_id)
@@ -188,7 +238,9 @@ class InkRoom:
         try:
             while not self._closed:
                 wake.clear()
-                page=await self._shared_page(actor,after,authorize)
+                # Bound pool, authorization, read-lock and query stalls alike.
+                # The socket maps expiry to retryable 1013; no stale auth used.
+                page=await asyncio.wait_for(self._shared_page(actor,after,authorize),timeout=self.send_timeout)
                 if page.snapshot_required:
                     await asyncio.wait_for(send(page),timeout=self.send_timeout)
                     return

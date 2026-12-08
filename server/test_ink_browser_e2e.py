@@ -300,11 +300,18 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                             await page.wait_for_function("""expected=>JSON.stringify(window.networkInk.view())===JSON.stringify(expected)""",
                                                          arg=complete,timeout=15000)
                             assert await page.evaluate("window.networkInk.errors()")==[]
+                        # Bounded room diagnostics separate pool acquisition
+                        # from time holding a connection for auth/watermarks.
+                        # Not a public endpoint; do not include tokens/payloads.
+                        room_metrics=registry._entries[board].room.metrics()
+                        assert room_metrics["idle_pages"]>0
+                        assert room_metrics["timings"]["snapshot_total"]["count"]>=participant_count+1
                         print("ink-vnext real browser paired input-to-frame-opportunity ms:",
                               json.dumps({"samples":[round(v,1) for v in samples],
                                           "max":round(max(samples),1),"count":len(samples),
                                           "unpaced_burst":{"samples_per_writer":64,
-                                              "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained}))
+                                              "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained,
+                                          "room":room_metrics}))
                         await asyncio.gather(*(page.evaluate("window.networkInk.close()") for page in pages))
                     except Exception:
                         for index,page in enumerate(pages):

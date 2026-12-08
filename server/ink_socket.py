@@ -195,15 +195,23 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             async with send_lock:
                 # Check immediately before sending, never hold a DB
                 # connection or transaction across transport backpressure.
-                async with room.pool.acquire() as conn:
-                    await identity.read(conn,room.board_id,actor)
-                await asyncio.wait_for(ws.send_text(encoded),timeout=room.send_timeout)
+                async with asyncio.timeout(room.send_timeout):
+                    async with room._connection("send") as conn:
+                        await identity.read(conn,room.board_id,actor)
+                    await ws.send_text(encoded)
 
         async def snapshot():
-            state=await recover(room.pool,room.board_id,actor=actor,authorize=identity.read)
-            for frame in snapshot_frames(state):
-                await send(frame)
-            return state.sequence
+            clock=asyncio.get_running_loop().time
+            started=clock()
+            failed=True
+            try:
+                state=await recover(room.pool,room.board_id,actor=actor,authorize=identity.read)
+                for frame in snapshot_frames(state):
+                    await send(frame)
+                failed=False
+                return state.sequence
+            finally:
+                room._observe("snapshot_total",clock()-started,failed)
 
         await send({"type":"ready","protocol":PROTOCOL})
         if after is None:

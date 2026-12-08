@@ -466,10 +466,13 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
     student,_=await sign_in(client,"student@example.test")
     registry=InkRoomRegistry(pool,max_rooms=1,max_connections=2,max_room_connections=2,
                             idle_seconds=0,room_options={"poll_seconds":0.05,"send_timeout":2})
+    stall_reads=False
     async def authenticate(board,token):
         row=await lookup_board_session(pool,board,token)
         actor=row["id"]
         async def read(conn,board_id,uid):
+            if stall_reads:
+                await asyncio.Event().wait()
             fresh=await lookup_board_session_on_connection(conn,board_id,token)
             if board_id!=board or fresh["id"]!=uid:
                 raise PermissionError("session_mismatch")
@@ -656,6 +659,21 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 assert state.get("pipe").all_points()==[(0,0),(1,1)]
                 assert state.get("suffix") is None
             await wait_counts(0)
+            async with websockets.connect(uri,origin="https://lektrus.example") as a:
+                await connect_hello(a,teacher,6)
+                assert (await until(a,"caught_up"))["sequence"]==6
+                # Fresh read/send authorization stalls after admission. The
+                # actual wire must close retryably, never keep stale access.
+                stall_reads=True
+                try:
+                    await a.send(json.dumps({"type":"ping"}))
+                    with pytest.raises(websockets.exceptions.ConnectionClosed) as timed_out:
+                        while True:
+                            await recv(a)
+                    assert timed_out.value.code==1013
+                finally:
+                    stall_reads=False
+            await wait_counts(0)
             async with websockets.connect(uri,origin="https://lektrus.example") as stalled:
                 assert gateway.stats()["handshakes"]==1
                 await gateway.aclose()
@@ -719,9 +737,90 @@ async def test_shared_room_page_cache_keeps_authorization_per_actor(client,monke
         assert reads==3
         current=await room._shared_page(TEACHER,3,checked)
         assert not current.snapshot_required and current.next_sequence==3
-        assert reads==4
+        assert reads==3 # fresh authorized watermark is sufficient when caught up
     finally:
         await room.aclose()
+
+
+@pytest.mark.asyncio
+async def test_caught_up_room_reads_skip_payload_queries_and_recheck_revocation(client,monkeypatch):
+    import ink_room as module
+    target=await fixture(client)
+    pool=app.state.pool
+    room=module.InkRoom(pool,target)
+    reads=0
+    checks=[]
+    original=module.read_page
+    async def counted(*args,**kwargs):
+        nonlocal reads
+        reads+=1
+        return await original(*args,**kwargs)
+    async def checked(conn,board,actor):
+        checks.append(actor)
+        await authorize_read(conn,board,actor)
+    monkeypatch.setattr(module,"read_page",counted)
+    try:
+        pages=await asyncio.gather(*[room._shared_page(STUDENT,0,checked) for _ in range(30)])
+        assert len(checks)==30 and reads==0
+        assert all(p.head==0 and p.next_sequence==0 and not p.batches for p in pages)
+        async with pool.acquire() as conn:
+            await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",target,STUDENT)
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException):
+            await room._shared_page(STUDENT,0,checked)
+        assert len(checks)==31 and reads==0
+        # A writer in another process has no local invalidation/wakeup.
+        await append_batch(pool,target,TEACHER,[begin()],authorize=authorize)
+        changed=await room._shared_page(TEACHER,0,checked)
+        assert changed.next_sequence==1 and changed.batches and reads==1
+        current=await room._shared_page(TEACHER,1,checked)
+        assert current.head==1 and not current.batches and reads==1
+        assert await compact(pool,target)
+        stale=await room._shared_page(TEACHER,0,checked)
+        assert stale.snapshot_required and reads==1
+        metrics=room.metrics()
+        assert metrics["idle_pages"]==31 and metrics["page_fetches"]==1
+        assert metrics["timings"]["read_pool"]["count"]==34
+        assert metrics["timings"]["read_held"]["failed"]==1
+        # Callers cannot mutate retained counters/timing state.
+        metrics["timings"]["read_pool"]["count"]=-1
+        assert room.metrics()["timings"]["read_pool"]["count"]==34
+    finally:
+        await room.aclose()
+
+
+@pytest.mark.asyncio
+async def test_room_read_deadline_releases_pool_wait_and_stalled_authorization(client):
+    import os
+    from ink_room import InkRoom
+    target=await fixture(client)
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=1) as pool:
+        room=InkRoom(pool,target,send_timeout=.05)
+        delivered=[]
+        async def send(page):
+            delivered.append(page)
+        try:
+            # With the sole connection occupied, delivery must stop retryably
+            # instead of waiting forever or forwarding cached private data.
+            async with pool.acquire():
+                with pytest.raises(asyncio.TimeoutError):
+                    await room.deliver(TEACHER,0,authorize=authorize_read,send=send)
+            assert delivered==[] and not room._wakeups
+            assert room.metrics()["timings"]["read_pool"]["failed"]==1
+            entered=asyncio.Event()
+            async def stalled(conn,board,actor):
+                entered.set()
+                await asyncio.Event().wait()
+            with pytest.raises(asyncio.TimeoutError):
+                await room.deliver(TEACHER,0,authorize=stalled,send=send)
+            assert entered.is_set() and delivered==[] and not room._wakeups
+            assert room.metrics()["timings"]["read_held"]["failed"]==1
+            # Both cancellation paths return the one connection for new work.
+            async with pool.acquire(timeout=1) as conn:
+                assert await conn.fetchval("SELECT 1")==1
+            assert (await room._shared_page(TEACHER,0,authorize_read)).head==0
+        finally:
+            await room.aclose()
 
 
 @pytest.mark.asyncio
