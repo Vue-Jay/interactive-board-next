@@ -21,6 +21,7 @@ from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
 from ink_room import InkRoom
 from ink_room_registry import InkRoomRegistry
+from ink_diagnostics import SnapshotRequested
 
 PROTOCOL="lektrus-ink-v1"
 MAX_INPUT_BYTES=MAX_BATCH_BYTES+4096
@@ -35,7 +36,7 @@ class SocketIdentity:
     write: Authorize
 
 
-class Resnapshot(Exception):
+class Resnapshot(SnapshotRequested):
     pass
 
 
@@ -188,7 +189,7 @@ async def next_snapshot_packet(room,packets):
     async with room._snapshot_slots:
         room._observe("snapshot_wait",clock()-queued)
         started=clock()
-        failed=True
+        failure=None
         work=asyncio.create_task(asyncio.to_thread(next,packets,None))
         try:
             try:
@@ -204,10 +205,12 @@ async def next_snapshot_packet(room,packets):
                 if not work.cancelled():
                     work.exception() # consume a late worker error during close
                 raise
-            failed=False
             return packet
+        except BaseException as error:
+            failure=error
+            raise
         finally:
-            room._observe("snapshot_build",clock()-started,failed)
+            room._observe("snapshot_build",clock()-started,error=failure)
 
 
 async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
@@ -237,6 +240,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
     tasks=[]
     close_code=1000
     leases=AsyncExitStack()
+    diagnostic=None
     try:
         token,after=hello(await asyncio.wait_for(receive_frame(ws,8192),timeout=5))
         identity=await asyncio.wait_for(authenticate(token),timeout=5)
@@ -249,18 +253,25 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             async with pool.acquire() as conn:
                 await identity.read(conn,board_id,actor)
         room=await leases.enter_async_context(acquire_room())
+        diagnostic=leases.enter_context(room._diagnostics.context("initial" if after is None else "resume"))
         on_admitted()
 
         async def send_encoded(encoded):
             if len(encoded.encode("utf-8"))>MAX_WIRE_BYTES:
                 raise InkJournalError("oversized_wire_frame")
-            async with send_lock:
+            with room._diagnostics.phase("socket_lock"):
+                await send_lock.acquire()
+            try:
                 # Check immediately before sending, never hold a DB
                 # connection or transaction across transport backpressure.
-                async with asyncio.timeout(room.send_timeout):
+                async with room._diagnostics.budget("send",room.send_timeout):
                     async with room._connection("send") as conn:
-                        await identity.read(conn,room.board_id,actor)
-                    await ws.send_text(encoded)
+                        with room._diagnostics.phase("send_authorize"):
+                            await identity.read(conn,room.board_id,actor)
+                    with room._diagnostics.phase("socket_send"):
+                        await ws.send_text(encoded)
+            finally:
+                send_lock.release()
 
         async def send(frame):
             await send_encoded(encode(frame))
@@ -268,41 +279,54 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
         async def snapshot():
             clock=asyncio.get_running_loop().time
             started=clock()
-            failed=True
+            failure=None
             try:
                 recovering=clock()
+                recover_failure=None
                 try:
                     state=await recover(room.pool,room.board_id,actor=actor,authorize=identity.read)
+                except BaseException as error:
+                    recover_failure=error
+                    raise
                 finally:
-                    room._observe("snapshot_recover",clock()-recovering)
+                    room._observe("snapshot_recover",clock()-recovering,error=recover_failure)
                 packets=snapshot_packets(state)
                 while True:
                     packet=await next_snapshot_packet(room,packets)
                     if packet is None:
                         break
                     await send_encoded(packet)
-                failed=False
                 return state.sequence
+            except BaseException as error:
+                failure=error
+                raise
             finally:
-                room._observe("snapshot_total",clock()-started,failed)
+                room._observe("snapshot_total",clock()-started,error=failure)
 
         await send({"type":"ready","protocol":PROTOCOL})
         if after is None:
             after=await snapshot()
 
-        async def deliver(cursor):
+        async def deliver_loop(cursor,state):
             while True:
                 async def forward(page):
                     await send(public_page(page,actor))
                 try:
                     async def caught_up(sequence):
                         await send({"type":"caught_up","sequence":sequence})
+                        state.lifecycle="live"
                     await room.deliver(actor,cursor,authorize=identity.read,send=forward,caught_up=caught_up)
                     return
                 except Resnapshot:
-                    cursor=await snapshot()
+                    with room._diagnostics.context("resnapshot",diagnostic):
+                        cursor=await snapshot()
 
-        async def reader():
+        async def deliver(cursor):
+            with room._diagnostics.context("resume" if diagnostic.lifecycle=="resume" else "live",
+                                           diagnostic) as state:
+                await deliver_loop(cursor,state)
+
+        async def read_loop():
             while True:
                 frame=await receive_frame(ws)
                 if frame=={"type":"ping"}:
@@ -327,21 +351,31 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 await send({"type":"ack","request_id":request,"receipts":[
                     {"op_id":r.op_id,"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
 
+        async def reader():
+            with room._diagnostics.context("live",diagnostic):
+                await read_loop()
+
         tasks=[asyncio.create_task(reader()),asyncio.create_task(deliver(after))]
         done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()
+        diagnostic.shutdown.reason="complete"
     except WebSocketDisconnect:
-        pass
+        if diagnostic is not None:diagnostic.shutdown.reason="peer_disconnect"
     except (BadFrame,InvalidInkOperation):
+        if diagnostic is not None:diagnostic.shutdown.reason="error"
         close_code=4400
     except (PermissionError,HTTPException):
+        if diagnostic is not None:diagnostic.shutdown.reason="forbidden"
         close_code=4403
     except asyncio.TimeoutError:
+        if diagnostic is not None:diagnostic.shutdown.reason="deadline"
         close_code=1013
     except InkJournalError as exc:
+        if diagnostic is not None:diagnostic.shutdown.reason="error"
         close_code=1013 if str(exc).startswith("registry_") else 1011
     except Exception:
+        if diagnostic is not None:diagnostic.shutdown.reason="error"
         # No private exception, token or payload in close reason.
         close_code=1011
     finally:

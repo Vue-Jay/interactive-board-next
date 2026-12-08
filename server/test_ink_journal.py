@@ -2,7 +2,7 @@
 import asyncio
 import json
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 import pytest
@@ -554,6 +554,7 @@ async def test_snapshot_thread_budget_survives_repeated_cancel_without_blocking_
                 await one
             assert await asyncio.wait_for(two,2)=="second"
             assert first.metrics()["timings"]["snapshot_build"]["failed"]==1
+            assert first.metrics()["timings"]["snapshot_build"]["cancelled"]==1
             assert not first._snapshot_slots.locked()
     finally:
         release.set()
@@ -573,6 +574,7 @@ async def test_snapshot_worker_error_releases_budget():
     with pytest.raises(InkJournalError,match="invalid_snapshot_fixture"):
         await next_snapshot_packet(room,broken())
     assert not room._snapshot_slots.locked()
+    assert room.metrics()["timings"]["snapshot_build"]["error"]==1
     assert await next_snapshot_packet(room,iter(["next"]))=="next"
     assert await next_snapshot_packet(room,iter([])) is None
     await room.aclose()
@@ -817,6 +819,12 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 finally:
                     stall_reads=False
             await wait_counts(0)
+            diagnostics=registry._entries[target].room.metrics()
+            assert "initial" in diagnostics["contexts"] and "resume" in diagnostics["contexts"]
+            assert "resnapshot" in diagnostics["contexts"] and "live" in diagnostics["contexts"]
+            assert any('/deadline/' in key and
+                       ('/read_authorize/' in key or '/send_authorize/' in key)
+                       for key in diagnostics['attempts'])
             async with websockets.connect(uri,origin="https://lektrus.example") as stalled:
                 assert gateway.stats()["handshakes"]==1
                 await gateway.aclose()
@@ -950,6 +958,8 @@ async def test_room_read_deadline_releases_pool_wait_and_stalled_authorization(c
                     await room.deliver(TEACHER,0,authorize=authorize_read,send=send)
             assert delivered==[] and not room._wakeups
             assert room.metrics()["timings"]["read_pool"]["failed"]==1
+            assert room.metrics()["timings"]["read_pool"]["cancelled"]==1
+            assert room.metrics()["attempts"]["live/read/read_pool/deadline/none"]["count"]==1
             entered=asyncio.Event()
             async def stalled(conn,board,actor):
                 entered.set()
@@ -958,6 +968,7 @@ async def test_room_read_deadline_releases_pool_wait_and_stalled_authorization(c
                 await room.deliver(TEACHER,0,authorize=stalled,send=send)
             assert entered.is_set() and delivered==[] and not room._wakeups
             assert room.metrics()["timings"]["read_held"]["failed"]==1
+            assert room.metrics()["attempts"]["live/read/read_authorize/deadline/none"]["count"]==1
             # Both cancellation paths return the one connection for new work.
             async with pool.acquire(timeout=1) as conn:
                 assert await conn.fetchval("SELECT 1")==1
@@ -1169,3 +1180,170 @@ async def test_nested_cut_tree_atomic_undo_after_checkpoint(client):
     await compact(pool,target)
     await audit_index(pool,target)
     assert (await recover(pool,target)).snapshot()==after.snapshot()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('reason',['peer_disconnect','owner_cancelled'])
+async def test_pool_diagnostics_external_cancel_is_not_deadline(client,reason):
+    import os
+    from ink_room import InkRoom
+    target=await fixture(client)
+    async with asyncpg.create_pool(os.environ['DATABASE_URL'],min_size=1,max_size=1) as pool:
+        room=InkRoom(pool,target,send_timeout=1)
+        entered=asyncio.Event()
+        async def work():
+            async with room._connection('send'):
+                with room._diagnostics.phase('send_authorize'):
+                    entered.set()
+                    await asyncio.Event().wait()
+        with room._diagnostics.context('resume') as state:
+            task=asyncio.create_task(room._bounded('send',work))
+            await entered.wait()
+            state.shutdown.reason=reason
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):await task
+        metrics=room.metrics()
+        key=f'resume/send/send_authorize/cancelled/{reason}'
+        assert metrics['attempts'][key]['count']==1
+        assert not any('/deadline/' in key for key in metrics['attempts'])
+        assert metrics['contexts']['resume']['send_held']['cancelled']==1
+        assert metrics['contexts']['resume']['send_release']['ok']==1
+        async with pool.acquire(timeout=1) as conn:
+            assert await conn.fetchval('SELECT 1')==1
+        await room.aclose()
+
+
+@pytest.mark.asyncio
+async def test_pool_diagnostics_separate_release_deadline_and_preserve_exit_contract():
+    from ink_room import InkRoom
+    entered=[]
+    class Lease:
+        async def __aenter__(self):return self
+        async def __aexit__(self,*exc):
+            entered.append(exc)
+            if exc[0] is None:
+                try:await asyncio.Event().wait()
+                finally:entered.append('released')
+            return False
+    class Pool:
+        def acquire(self):return Lease()
+    room=InkRoom(Pool(),uuid4(),send_timeout=.02)
+    async def work():
+        async with room._connection('send'):pass
+    with pytest.raises(TimeoutError):await room._bounded('send',work)
+    metrics=room.metrics()
+    assert metrics['timings']['send_pool']['ok']==1
+    assert metrics['timings']['send_held']['ok']==1
+    assert metrics['timings']['send_release']['cancelled']==1
+    assert metrics['attempts']['live/send/send_release/deadline/none']['count']==1
+    assert entered==[(None,None,None),'released']
+    error=PermissionError('private token must not enter telemetry')
+    with pytest.raises(PermissionError) as caught:
+        async with room._connection('read'):raise error
+    assert caught.value is error and entered[-1][1] is error
+    assert room.metrics()['timings']['read_held']['error']==1
+    assert room.metrics()['timings']['read_release']['ok']==1
+    assert 'private token' not in json.dumps(room.metrics())
+
+
+@pytest.mark.asyncio
+async def test_budget_diagnostics_distinguish_nested_and_dependency_timeout_and_resnapshot():
+    from ink_room import InkRoom
+    from ink_socket import Resnapshot
+    room=InkRoom(None,uuid4())
+    async def nested():
+        async with room._diagnostics.budget('send',.01):
+            with room._diagnostics.phase('socket_send'):
+                await asyncio.Event().wait()
+    with pytest.raises(TimeoutError):
+        async with room._diagnostics.budget('delivery_send',1):await nested()
+    attempts=room.metrics()['attempts']
+    assert attempts['live/send/socket_send/deadline/none']['count']==1
+    assert attempts['live/delivery_send/socket_send/timeout/none']['count']==1
+    with pytest.raises(TimeoutError):
+        async with room._diagnostics.budget('read',1):
+            with room._diagnostics.phase('read_authorize'):raise TimeoutError('private dependency')
+    assert room.metrics()['attempts']['live/read/read_authorize/timeout/none']['count']==1
+    with pytest.raises(Resnapshot):
+        async with room._diagnostics.budget('delivery_send',1):raise Resnapshot()
+    assert room.metrics()['attempts']['live/delivery_send/other/resnapshot/none']['count']==1
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_bound_labels_events_and_return_detached_snapshots():
+    from ink_diagnostics import InkDiagnostics,CONTEXTS,SCOPES,PHASES
+    diag=InkDiagnostics()
+    phases=sorted(PHASES)[:9]
+    for context in CONTEXTS:
+        with diag.context(context):
+            diag.observe('read_pool',.001)
+            for scope in SCOPES:
+                for phase in phases:
+                    with pytest.raises(RuntimeError):
+                        async with diag.budget(scope,1):
+                            with diag.phase(phase):raise RuntimeError('private-board-id-and-token')
+    metrics=diag.metrics()
+    assert len(metrics['attempts'])==128 and len(metrics['events'])==32
+    assert metrics['attempt_overflow']==len(CONTEXTS)*len(SCOPES)*len(phases)-128
+    assert 'private-board-id-and-token' not in json.dumps(metrics)
+    metrics['events'][0]['scope']='mutated'
+    metrics['contexts']['live']['read_pool']['count']=-1
+    next(iter(metrics['attempts'].values()))['count']=-1
+    fresh=diag.metrics()
+    assert fresh['events'][0]['scope']!='mutated'
+    assert fresh['contexts']['live']['read_pool']['count']==1
+    assert all(v['count']>=1 for v in fresh['attempts'].values())
+    with pytest.raises(ValueError):
+        with diag.context('private-user-id'):pass
+    with pytest.raises(ValueError):
+        with diag.phase('private-operation-id'):pass
+    with pytest.raises(ValueError):
+        async with diag.budget('private-token',1):pass
+
+
+@pytest.mark.asyncio
+async def test_nested_budget_cancel_records_enclosing_deadline_not_owner_shutdown():
+    from ink_diagnostics import InkDiagnostics
+    diag=InkDiagnostics()
+    with pytest.raises(TimeoutError):
+        async with diag.budget('delivery_send',.01):
+            async with diag.budget('send',1):
+                with diag.phase('socket_send'):
+                    await asyncio.Event().wait()
+    attempts=diag.metrics()['attempts']
+    assert attempts['live/send/socket_send/cancelled/enclosing_deadline']['count']==1
+    assert attempts['live/delivery_send/socket_send/deadline/none']['count']==1
+    assert not any('/owner_cancelled' in key for key in attempts)
+
+
+@pytest.mark.asyncio
+async def test_real_pool_release_deadline_keeps_reset_connection_reserved(client):
+    import os
+    from ink_room import InkRoom
+    target=await fixture(client)
+    resetting,release=asyncio.Event(),asyncio.Event()
+    async def reset(conn):
+        resetting.set()
+        await release.wait()
+        await conn.reset()
+    async with asyncpg.create_pool(os.environ['DATABASE_URL'],min_size=1,max_size=1,reset=reset) as pool:
+        room=InkRoom(pool,target,send_timeout=.03)
+        async def work():
+            async with room._connection('send') as conn:
+                assert await conn.fetchval('SELECT 1')==1
+        try:
+            with pytest.raises(TimeoutError):await room._bounded('send',work)
+            assert resetting.is_set()
+            metrics=room.metrics()
+            assert metrics['timings']['send_held']['ok']==1
+            assert metrics['timings']['send_release']['cancelled']==1
+            assert metrics['attempts']['live/send/send_release/deadline/none']['count']==1
+            # asyncpg shields its reset worker. Caller cancellation must not
+            # advertise/reuse that still-resetting connection as available.
+            with pytest.raises(TimeoutError):
+                async with pool.acquire(timeout=.02):pass
+        finally:
+            release.set()
+        async with pool.acquire(timeout=1) as conn:
+            assert await conn.fetchval('SELECT 2')==2
+        await room.aclose()

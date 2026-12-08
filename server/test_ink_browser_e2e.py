@@ -149,11 +149,23 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                             await page.evaluate("config=>window.networkInk.open(config)",config)
                             await page.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
                         await asyncio.gather(*(open_page(page,config) for page,config in zip(pages,configs)))
-                        initial=await a.evaluate("window.networkInk.view()")
+                        # A full nested Playwright argument expands every
+                        # coordinate into protocol value descriptors. That
+                        # Python serialization shares this test's ASGI loop.
+                        # Transfer canonical JSON text instead; keep every
+                        # coordinate and decode outside the server event loop.
+                        initial_json=await a.evaluate("JSON.stringify(window.networkInk.view())")
+                        initial=await asyncio.to_thread(json.loads,initial_json)
                         assert len(initial)==background_count
                         for page in pages:
                             await page.wait_for_function("n=>window.networkInk.dom().length===n",arg=background_count)
-                            assert await page.evaluate("window.networkInk.view()")==initial
+                            assert await page.evaluate("JSON.stringify(window.networkInk.view())")==initial_json
+                        def pool_window():
+                            values=registry._entries[board].room.metrics()
+                            return {"timings":{key:value for key,value in values["timings"].items()
+                                               if key.startswith(("read_","send_"))},
+                                    "attempts":{key:value["count"] for key,value in values["attempts"].items()}}
+                        pool_windows={"admitted":pool_window()}
                         async def view(page):
                             return await page.evaluate("window.networkInk.view(false)")
                         async def all_peers(strokes,removed=()):
@@ -196,7 +208,13 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                         # Keep both buttons held. Bidirectional effects must
                         # arrive before either browser finishes the stroke.
                         await asyncio.gather(a.mouse.move(50,80),b.mouse.move(50,240))
+                        # Initial full-scene comparisons are outside the timed
+                        # gesture. Recheck admission after that work, not only
+                        # when the initial snapshot first became writable.
+                        await asyncio.gather(*(settled(page) for page in pages))
                         await asyncio.gather(a.mouse.down(),b.mouse.down())
+                        assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
+                                                    b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
                         started=perf_counter()
                         await asyncio.gather(a.mouse.move(80,80),b.mouse.move(80,240))
                         aid,bid=await asyncio.gather(wait_peer(b,str(TEACHER),2),wait_peer(a,str(STUDENT),2))
@@ -326,17 +344,23 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                            "p99":percentile(.99),"max":round(max(checkpoints),1)}}
                         # Reload one actual context after compaction; compare
                         # the full snapshot with the other browser and database.
+                        pool_windows["before_reload"]=pool_window()
                         await compact(pool,board)
                         await a.evaluate("window.networkInk.close()")
                         await open_page(a,configs[0])
                         assert await matching()==restored
+                        pool_windows["after_reload"]=pool_window()
                         await audit_index(pool,board)
-                        complete=await a.evaluate("window.networkInk.view()")
-                        assert [s for s in complete if s["id"].startswith("load-base-")]==initial
+                        pool_windows["after_audit"]=pool_window()
+                        complete_json=await a.evaluate("JSON.stringify(window.networkInk.view())")
+                        def unchanged_background():
+                            complete=json.loads(complete_json)
+                            return [s for s in complete if s["id"].startswith("load-base-")]==initial
+                        assert await asyncio.to_thread(unchanged_background)
                         for page in pages:
                             await settled(page)
-                            await page.wait_for_function("""expected=>JSON.stringify(window.networkInk.view())===JSON.stringify(expected)""",
-                                                         arg=complete,timeout=15000)
+                            await page.wait_for_function("""expected=>JSON.stringify(window.networkInk.view())===expected""",
+                                                         arg=complete_json,timeout=15000)
                             assert await page.evaluate("window.networkInk.errors()")==[]
                         # Bounded room diagnostics separate pool acquisition
                         # from time holding a connection for auth/watermarks.
@@ -344,22 +368,44 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                         room_metrics=registry._entries[board].room.metrics()
                         assert room_metrics["idle_pages"]>0
                         assert room_metrics["timings"]["snapshot_total"]["count"]>=participant_count+1
+                        assert room_metrics["attempt_overflow"]==0
+                        pool_windows["after_comparison"]=pool_window()
+                        assert "initial" in room_metrics["contexts"] and "live" in room_metrics["contexts"]
+                        assert "resume" in room_metrics["contexts"]
+                        await asyncio.gather(*(page.evaluate("window.networkInk.close()") for page in pages))
+                        for _ in range(1500):
+                            if gateway.stats()["connections"]==0:
+                                break
+                            await asyncio.sleep(.01)
+                        else:
+                            pytest.fail("ink sockets did not release their room leases")
+                        closed_metrics=registry._entries[board].room.metrics()
+                        assert closed_metrics["attempt_overflow"]==0
+                        pool_windows["closed"]=pool_window()
+                        windows=list(pool_windows.values())
+                        for before,after in zip(windows,windows[1:]):
+                            assert all(after["timings"][key]["count"]>=value["count"]
+                                       for key,value in before["timings"].items())
                         print("ink-vnext real browser paired input-to-frame-opportunity ms:",
                               json.dumps({"samples":[round(v,1) for v in samples],
                                           "max":round(max(samples),1),"count":len(samples),
                                           "unpaced_burst":{"samples_per_writer":64,
                                               "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained,
-                                          "room":room_metrics}))
-                        await asyncio.gather(*(page.evaluate("window.networkInk.close()") for page in pages))
+                                          "room":room_metrics,"room_after_close":closed_metrics,
+                                          "pool_windows":pool_windows}))
                     except Exception:
                         for index,page in enumerate(pages):
                             try:
                                 diagnostic=await page.evaluate("""()=>({status:window.networkInk?.status(),
-                                  errors:window.networkInk?.errors(),active:window.networkInk?.view(false).map(
+                                  errors:window.networkInk?.errors(),admissions:window.networkInk?.admissions(),
+                                  active:window.networkInk?.view(false).map(
                                     s=>({id:s.id,author:s.author,count:s.points.length,finished:s.finished}))})""")
                                 print("ink browser failure",index,json.dumps(diagnostic))
                             except Exception as error:
                                 print("ink browser diagnostic unavailable",index,str(error))
+                        entry=registry._entries.get(board)
+                        if entry is not None:
+                            print("ink room failure diagnostics",json.dumps(entry.room.metrics()))
                         raise
                     finally:
                         await browser.close()

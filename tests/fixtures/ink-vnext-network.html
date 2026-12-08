@@ -7,8 +7,15 @@ import {openOwnedInkSession} from "/src/inkVNextSession.ts";
 import {mountInkSurface} from "/src/inkVNextSurface.ts";
 import {rawInkPoints} from "/src/inkVNextStore.ts";
 const errors=[];
+const admissions=[];
 let session,adapter,socket,tool,gate=null;
 const world=document.getElementById("world"),surface=document.getElementById("surface");
+surface.addEventListener("pointerdown",()=>{
+  const record={before:session?.status()};
+  admissions.push(record);
+  if(admissions.length>16)admissions.shift();
+  queueMicrotask(()=>{record.after=session?.status()});
+},true);
 window.networkInk={
   async open(config){
     if(session)throw Error("already open");
@@ -58,6 +65,7 @@ window.networkInk={
   },
   resume(){const old=gate;gate=null;old?.release()},
   errors:()=>errors.slice(),
+  admissions:()=>admissions.slice(),
   async close(force=false){
     adapter?.dispose();
     if(session)await session.close(force);

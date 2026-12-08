@@ -12,11 +12,13 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 import logging
+import sys
 from uuid import UUID
 
 from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
                          MAX_TAIL, append_batch, compact, read_page)
 from ink_operations import MAX_SEQUENCE
+from ink_diagnostics import InkDiagnostics
 
 log=logging.getLogger("lektrus.ink_room")
 # A room is a trusted internal reader. This callback is never reachable from
@@ -66,42 +68,55 @@ class InkRoom:
         self._maintenance_requested=False
         self._retry_after=0.0
         self._counters={"authorized_reads":0,"idle_pages":0,"cache_hits":0,"page_fetches":0}
-        self._timings={}
+        self._diagnostics=InkDiagnostics()
 
-    def _observe(self,phase,seconds,failed=False):
-        # Fixed internal phase names only: no per-user, stroke or packet data.
-        timing=self._timings.setdefault(phase,{"count":0,"total_ms":0.0,"max_ms":0.0,"failed":0})
-        milliseconds=max(0.0,seconds*1000)
-        timing["count"]+=1
-        timing["total_ms"]+=milliseconds
-        timing["max_ms"]=max(timing["max_ms"],milliseconds)
-        timing["failed"]+=int(failed)
+    def _observe(self,phase,seconds,failed=False,*,error=None):
+        self._diagnostics.observe(phase,seconds,failed,error=error)
+
+    async def _bounded(self,scope,work):
+        async def run():
+            async with self._diagnostics.budget(scope,self.send_timeout):
+                return await work()
+        # Retain an independently cancelled delivery child, as wait_for did.
+        return await asyncio.create_task(run())
 
     @asynccontextmanager
     async def _connection(self,phase):
         clock=asyncio.get_running_loop().time
         started=clock()
-        acquired=False
+        manager=self.pool.acquire()
         try:
-            async with self.pool.acquire() as conn:
-                acquired=True
-                self._observe(phase+"_pool",clock()-started)
-                held=clock()
-                failed=False
-                try:
-                    yield conn
-                except BaseException:
-                    failed=True
-                    raise
-                finally:
-                    self._observe(phase+"_held",clock()-held,failed)
-        finally:
-            if not acquired:
-                self._observe(phase+"_pool",clock()-started,True)
+            with self._diagnostics.phase(phase+"_pool"):
+                conn=await manager.__aenter__()
+        except BaseException as error:
+            self._observe(phase+"_pool",clock()-started,error=error)
+            raise
+        self._observe(phase+"_pool",clock()-started)
+        held=clock()
+        async def release(exc_info):
+            releasing=clock()
+            try:
+                with self._diagnostics.phase(phase+"_release"):
+                    result=await manager.__aexit__(*exc_info)
+            except BaseException as error:
+                self._observe(phase+"_release",clock()-releasing,error=error)
+                raise
+            self._observe(phase+"_release",clock()-releasing)
+            return result
+        try:
+            with self._diagnostics.phase(phase+"_held"):
+                yield conn
+        except BaseException as error:
+            self._observe(phase+"_held",clock()-held,error=error)
+            if not await release(sys.exc_info()):
+                raise
+        else:
+            self._observe(phase+"_held",clock()-held)
+            await release((None,None,None))
 
     def metrics(self):
         """Bounded process-local diagnostics; not public wire telemetry."""
-        return {**self._counters,"timings":{key:dict(value) for key,value in self._timings.items()}}
+        return {**self._counters,**self._diagnostics.metrics()}
 
     def _invalidate(self):
         self._cache_epoch+=1
@@ -118,10 +133,12 @@ class InkRoom:
         # Another process can compact without invalidating our local cache.
         # A cached pre-compaction page must never mask a stale cursor.
         async with self._connection("read") as conn, conn.transaction(isolation="repeatable_read",readonly=True):
-            await authorize(conn,self.board_id,actor)
-            stream=await conn.fetchrow(
-                "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
-                self.board_id)
+            with self._diagnostics.phase("read_authorize"):
+                await authorize(conn,self.board_id,actor)
+            with self._diagnostics.phase("read_watermark"):
+                stream=await conn.fetchrow(
+                    "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
+                    self.board_id)
         self._counters["authorized_reads"]+=1
         if self._closed:
             raise InkJournalError("room_closed")
@@ -138,6 +155,10 @@ class InkRoom:
             # are caught by the next fresh authorization/watermark poll.
             self._counters["idle_pages"]+=1
             return JournalPage(stream["head"],after,())
+        with self._diagnostics.phase("read_lock"):
+            return await self._payload_page(actor,after,stream)
+
+    async def _payload_page(self,actor,after,stream):
         async with self._read_lock:
             if self._closed:
                 raise InkJournalError("room_closed")
@@ -150,7 +171,8 @@ class InkRoom:
                 return cached[1]
             epoch=self._cache_epoch
             self._counters["page_fetches"]+=1
-            page=await read_page(self.pool,self.board_id,actor,after,authorize=_trusted_read)
+            with self._diagnostics.phase("read_page"):
+                page=await read_page(self.pool,self.board_id,actor,after,authorize=_trusted_read)
             # If a local commit raced this read, the result is still a valid
             # prefix, but must not be reinserted into the invalidated cache.
             if epoch==self._cache_epoch and not self._closed:
@@ -170,6 +192,10 @@ class InkRoom:
             self._maintenance=asyncio.create_task(self._maintain())
 
     async def _maintain(self):
+        with self._diagnostics.context("maintenance"):
+            await self._maintain_loop()
+
+    async def _maintain_loop(self):
         # Only one compactor per room. compact() uses a consistent prefix
         # and a conditional install, so another process cannot regress it.
         try:
@@ -242,17 +268,17 @@ class InkRoom:
                 wake.clear()
                 # Bound pool, authorization, read-lock and query stalls alike.
                 # The socket maps expiry to retryable 1013; no stale auth used.
-                page=await asyncio.wait_for(self._shared_page(actor,after,authorize),timeout=self.send_timeout)
+                page=await self._bounded("read",lambda:self._shared_page(actor,after,authorize))
                 if page.snapshot_required:
-                    await asyncio.wait_for(send(page),timeout=self.send_timeout)
+                    await self._bounded("delivery_send",lambda:send(page))
                     return
                 if page.batches:
-                    await asyncio.wait_for(send(page),timeout=self.send_timeout)
+                    await self._bounded("delivery_send",lambda:send(page))
                     after=page.next_sequence
                     if after<page.head:
                         continue
                 if caught_up is not None:
-                    await asyncio.wait_for(caught_up(after),timeout=self.send_timeout)
+                    await self._bounded("caught_up",lambda:caught_up(after))
                     caught_up=None
                 try:
                     await asyncio.wait_for(wake.wait(),timeout=self.poll_seconds)
