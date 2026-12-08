@@ -1,0 +1,214 @@
+"""Real Chromium contexts + native WebSocket + disposable PostgreSQL.
+
+The ink-only gateway is mounted on a separate test ASGI application. No
+production board routes or migrations are used. Timing is input dispatch to
+DOM + two frame opportunities, not a physical display/pixel latency claim.
+"""
+import asyncio
+import json
+import os
+from pathlib import Path
+import socket
+from time import perf_counter
+
+import httpx
+import pytest
+import uvicorn
+
+from app import app, lookup_board_session, lookup_board_session_on_connection
+from ink_journal import audit_index, recover, compact
+from ink_room_registry import InkRoomRegistry
+from ink_pilot_gateway import InkPilotGateway
+from ink_socket import SocketIdentity
+from test_api import client, sign_in, TEACHER, STUDENT
+from test_ink_journal import fixture, authorize
+
+pytestmark=pytest.mark.skipif(os.environ.get("LEKTRUS_RUN_BROWSER_SYNC")!="1",
+                             reason="isolated Chromium acceptance requires browser CI")
+ROOT=Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.asyncio
+async def test_two_real_ink_browser_sessions(client,tmp_path):
+    from fastapi import FastAPI, WebSocket
+    from playwright.async_api import async_playwright
+
+    board=await fixture(client)
+    pool=app.state.pool
+    teacher,_=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    # Keep the Vite fixture and ASGI gateway on separate loopback ports.
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1",0))
+        web_port=reservation.getsockname()[1]
+    origin=f"http://127.0.0.1:{web_port}"
+    url=origin+"/tests/fixtures/ink-vnext-network.html"
+    registry=InkRoomRegistry(pool,max_rooms=1,max_connections=4,max_room_connections=4,
+                             room_options={"poll_seconds":.05,"send_timeout":3})
+
+    async def authenticate(target,token):
+        row=await lookup_board_session(pool,target,token)
+        async def read(conn,b,actor):
+            current=await lookup_board_session_on_connection(conn,b,token)
+            if b!=target or current["id"]!=actor:
+                raise PermissionError("session_mismatch")
+        async def write(conn,b,actor,op,current,duplicate):
+            fresh=await lookup_board_session_on_connection(conn,b,token)
+            if b!=target or fresh["id"]!=actor or fresh["role"] not in ("owner","editor"):
+                raise PermissionError("read_only")
+            await authorize(conn,b,actor,op,current,duplicate)
+        return SocketIdentity(row["id"],read,write)
+
+    gateway=InkPilotGateway(registry,boards=frozenset({board}),allowed_origins=frozenset({origin}),
+                            authenticate=authenticate)
+    isolated=FastAPI()
+    @isolated.websocket("/ink")
+    async def route(ws: WebSocket):
+        await gateway.serve(ws,board)
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0))
+        listener.listen(128)
+        ws_url=f"ws://127.0.0.1:{listener.getsockname()[1]}/ink"
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        server_task=asyncio.create_task(server.serve(sockets=[listener]))
+        vite=None
+        log_path=tmp_path/"vite-ink.log"
+        with log_path.open("wb") as log:
+            try:
+                vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
+                    "--host","127.0.0.1","--port",str(web_port),"--strictPort",cwd=ROOT,
+                    stdout=log,stderr=asyncio.subprocess.STDOUT)
+                async with httpx.AsyncClient(timeout=2) as http:
+                    for _ in range(150):
+                        if server_task.done():
+                            await server_task
+                            pytest.fail("gateway exited")
+                        if vite.returncode is not None:
+                            pytest.fail(log_path.read_text())
+                        try:
+                            if server.started and (await http.get(url)).status_code==200:
+                                break
+                        except httpx.HTTPError:
+                            pass
+                        await asyncio.sleep(.1)
+                    else:
+                        pytest.fail("gateway/Vite startup failed: "+log_path.read_text())
+                async with async_playwright() as pw:
+                    browser=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
+                        "--disable-background-timer-throttling","--disable-renderer-backgrounding",
+                        "--disable-backgrounding-occluded-windows"])
+                    try:
+                        contexts=[await browser.new_context(viewport={"width":800,"height":600}) for _ in range(2)]
+                        a,b=[await c.new_page() for c in contexts]
+                        configs=[{"author":str(uid),"board":str(board),"writer":"browser-writer","url":ws_url,
+                                  "token":auth["access_token"],"color":color}
+                                 for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300")]]
+                        async def open_page(page,config):
+                            await page.goto(url)
+                            await page.wait_for_function("window.networkInk")
+                            await page.evaluate("config=>window.networkInk.open(config)",config)
+                            await page.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
+                        await asyncio.gather(open_page(a,configs[0]),open_page(b,configs[1]))
+                        async def view(page):
+                            return await page.evaluate("window.networkInk.view()")
+                        async def settled(page):
+                            await page.wait_for_function("""()=>{
+                              const s=window.networkInk.status();
+                              return s.writable&&!s.pointer&&!s.pendingDraw&&!s.move&&!s.erase&&!s.history.pending&&!s.inFlight
+                            }""",timeout=15000)
+                        async def matching():
+                            await asyncio.gather(settled(a),settled(b))
+                            for _ in range(150):
+                                x,y=await asyncio.gather(view(a),view(b))
+                                if x==y:
+                                    state=await recover(pool,board)
+                                    if (len(x)==len(state._strokes) and all(
+                                        state.get(v["id"]) is not None and v["generation"]==state.get(v["id"]).generation and
+                                        v["finished"]==state.get(v["id"]).finished and
+                                        v["points"]==[list(p) for p in state.get(v["id"]).raw_points()] and
+                                        v["translation"]==list(state.get(v["id"]).translation) for v in x)):
+                                        return x
+                                await asyncio.sleep(.05)
+                            pytest.fail("browser/store mismatch")
+                        async def wait_peer(page,author,count,finished=False):
+                            await page.wait_for_function("""([author,count,finished])=>window.networkInk.view().some(
+                              s=>s.author===author&&s.points.length>=count&&s.finished===finished)""",
+                                arg=[author,count,finished],timeout=10000)
+                            stroke=next(s for s in await view(page) if s["author"]==author and s["finished"]==finished)
+                            await page.wait_for_function("id=>window.networkInk.dom().some(s=>s.id===id)",arg=stroke["id"])
+                            assert await page.evaluate("([id,n])=>window.networkInk.painted(id,n)",[stroke["id"],count])
+                            return stroke["id"]
+                        # Keep both buttons held. Bidirectional effects must
+                        # arrive before either browser finishes the stroke.
+                        await asyncio.gather(a.mouse.move(50,80),b.mouse.move(50,240))
+                        await asyncio.gather(a.mouse.down(),b.mouse.down())
+                        started=perf_counter()
+                        await asyncio.gather(a.mouse.move(80,80),b.mouse.move(80,240))
+                        aid,bid=await asyncio.gather(wait_peer(b,str(TEACHER),2),wait_peer(a,str(STUDENT),2))
+                        first_ms=(perf_counter()-started)*1000
+                        samples=[first_ms]
+                        for step in range(1,9):
+                            started=perf_counter()
+                            await asyncio.gather(a.mouse.move(80+step*20,80),b.mouse.move(80+step*20,240))
+                            await asyncio.gather(wait_peer(b,str(TEACHER),2+step),wait_peer(a,str(STUDENT),2+step))
+                            samples.append((perf_counter()-started)*1000)
+                        assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
+                        await asyncio.gather(a.mouse.up(),b.mouse.up())
+                        strokes=await matching()
+                        assert len(strokes)==2 and all(s["finished"] and len(s["points"])==10 for s in strokes)
+                        # Group motion visible before mouse-up, then exact durable end.
+                        await a.evaluate("ids=>window.networkInk.move(ids)",[aid,bid])
+                        await a.mouse.move(80,80);await a.mouse.down();await a.mouse.move(100,100)
+                        await b.wait_for_function("""()=>window.networkInk.view().length===2 &&
+                          window.networkInk.view().every(s=>s.translation[0]===20&&s.translation[1]===20)""",timeout=10000)
+                        await a.mouse.move(110,110);await a.mouse.up()
+                        assert all(s["translation"]==[30,30] for s in await matching())
+                        # Erase a section of the other participant's stroke.
+                        await b.evaluate("window.networkInk.cut(5)")
+                        await b.mouse.move(150,90);await b.mouse.down();await b.mouse.move(150,130)
+                        await a.wait_for_function("id=>!window.networkInk.view().some(s=>s.id===id)",arg=aid,timeout=10000)
+                        await b.mouse.up()
+                        cut=await matching()
+                        assert len(cut)==3 and not any(s["id"]==aid for s in cut)
+                        await b.evaluate("window.networkInk.undo()")
+                        assert len(await matching())==2
+                        # Disconnect during active drawing; retain exact local
+                        # samples in IDB, resume with the original operation IDs.
+                        await a.evaluate("window.networkInk.draw('#123456')")
+                        await a.mouse.move(400,400);await a.mouse.down()
+                        await a.mouse.move(420,420)
+                        await a.evaluate("window.networkInk.pauseReconnect()")
+                        await a.wait_for_function("window.networkInk.status().state!=='online'")
+                        await a.mouse.move(440,440);await a.mouse.up()
+                        await a.evaluate("window.networkInk.resume()")
+                        restored=await matching()
+                        assert len(restored)==3
+                        new=next(s for s in restored if s["id"] not in (aid,bid))
+                        assert new["points"]==[[400,400],[420,420],[440,440]]
+                        # Reload one actual context after compaction; compare
+                        # the full snapshot with the other browser and database.
+                        await compact(pool,board)
+                        await a.evaluate("window.networkInk.close()")
+                        await open_page(a,configs[0])
+                        assert await matching()==restored
+                        await audit_index(pool,board)
+                        assert await a.evaluate("window.networkInk.errors()")==[]
+                        assert await b.evaluate("window.networkInk.errors()")==[]
+                        print("ink-vnext real browser paired input-to-frame-opportunity ms:",
+                              json.dumps({"samples":[round(v,1) for v in samples],
+                                          "max":round(max(samples),1),"count":len(samples)}))
+                        await asyncio.gather(a.evaluate("window.networkInk.close()"),b.evaluate("window.networkInk.close()"))
+                    finally:
+                        await browser.close()
+            finally:
+                await gateway.aclose()
+                server.should_exit=True
+                await asyncio.wait_for(server_task,10)
+                if vite is not None and vite.returncode is None:
+                    vite.terminate()
+                    try:
+                        await asyncio.wait_for(vite.wait(),5)
+                    except asyncio.TimeoutError:
+                        vite.kill();await vite.wait()

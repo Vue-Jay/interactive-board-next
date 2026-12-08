@@ -84,6 +84,7 @@ try{
   // Network authority is controlled in-process; actual IndexedDB, Web Locks,
   // pointer capture, screen matrix and SVG rendering run in Chromium.
   const surfaceUrl=new URL('/tests/fixtures/ink-vnext-surface.html',url).href;
+  await call('Page.bringToFront');
   const nav=await call('Page.navigate',{url:surfaceUrl});
   assert.ok(!nav.errorText,nav.errorText);
   async function evaluate(expression){
@@ -98,12 +99,14 @@ try{
       if(value)return value;
       await delay(30);
     }
-    throw Error(label+' '+JSON.stringify(await evaluate('window.fixtureError??window.fixture?.status()')));
+    throw Error(label+' '+JSON.stringify(await evaluate('window.fixtureError??{status:window.fixture?.status(),view:window.fixture?.view(),dom:window.fixture?.dom(),errors:window.fixture?.errors(),events:window.fixture?.events()}')));
   }
   await until('window.fixtureError || window.fixture?.status().writable','surface startup');
   assert.equal(await evaluate('window.fixtureError??null'),null);
   const mouse=(type,x,y,buttons)=>call('Input.dispatchMouseEvent',{type,x,y,button:type==='mouseMoved'?'none':'left',buttons,clickCount:1});
+  await mouse('mouseMoved',40,50,0);
   await mouse('mousePressed',40,50,1);
+  await until('window.fixture.status().pointer==="draw"','primary pointer down');
   await mouse('mouseMoved',60,70,1);
   await until('window.fixture.dom().length===1 && window.fixture.dom()[0].d.includes("20 20")','local pen visible before release and ACK');
   assert.deepEqual((await evaluate('window.fixture.view()'))[0].points,[[10,10],[20,20]]);
@@ -124,7 +127,9 @@ try{
   assert.deepEqual(drawn.points,[[10,10],[20,20],[30,30]]);
   assert.equal(drawn.finished,true);
   await evaluate('window.fixture.move()');
+  await mouse('mouseMoved',60,70,0);
   await mouse('mousePressed',60,70,1);
+  await until('window.fixture.status().pointer==="move"','move pointer down');
   await mouse('mouseMoved',100,110,1);
   await until('window.fixture.dom()[0]?.transform==="translate(20 20) rotate(0)"','local group movement');
   await mouse('mouseReleased',120,130,0);

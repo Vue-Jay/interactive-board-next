@@ -65,6 +65,9 @@ try{
   const adapter=mountInkSurface(surface,world,session,{tool:()=>mode==="draw"?
     {kind:"draw",style:{kind:"pen",color:"#123456",weight:3}}:{kind:"move",ids:selected},
     onError:e=>errors.push(String(e))});
+  const events=[];
+  for(const name of ["pointerdown","pointermove","pointerup","pointercancel","gotpointercapture","lostpointercapture"])
+    surface.addEventListener(name,e=>{if(events.length<100)events.push({name,x:e.clientX,y:e.clientY,buttons:e.buttons,id:e.pointerId,primary:e.isPrimary})},true);
   adapter.setCamera(20,30,2);
   session.start();
   window.fixture={
@@ -72,7 +75,7 @@ try{
     view:()=>session.getIds().map(id=>{const s=session.get(id);return {id,points:rawInkPoints(s),translation:s.translation,finished:s.finished}}),
     dom:()=>Array.from(world.children,g=>({id:g.getAttribute("data-ink-id"),transform:g.getAttribute("transform"),d:g.firstElementChild.getAttribute("d")})),
     move:()=>{mode="move";selected=session.getIds()},draw:()=>{mode="draw"},
-    errors:()=>errors,
+    errors:()=>errors,events:()=>events,
     async finish(){
       adapter.dispose();await session.close();
       check(!world.children.length,"surface dispose");

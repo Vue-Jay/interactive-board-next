@@ -1,0 +1,60 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Isolated network ink regression</title>
+<style>body{margin:0}svg{display:block;background:white}</style></head>
+<body><svg id="surface" width="800" height="600" viewBox="0 0 800 600"><g id="world"></g></svg>
+<script type="module">
+import {openOwnedInkSession} from "/src/inkVNextSession.ts";
+import {mountInkSurface} from "/src/inkVNextSurface.ts";
+import {rawInkPoints} from "/src/inkVNextStore.ts";
+const errors=[];
+let session,adapter,socket,tool,gate=null;
+const world=document.getElementById("world"),surface=document.getElementById("surface");
+window.networkInk={
+  async open(config){
+    if(session)throw Error("already open");
+    tool={kind:"draw",style:{kind:"pen",color:config.color,weight:4}};
+    session=await openOwnedInkSession({
+      author:config.author,board:config.board,writer:config.writer,url:config.url,
+      token:async()=>{if(gate)await gate.promise;return config.token},
+      socket:url=>{socket=new WebSocket(url);return socket},
+      canDraw:()=>true,canEdit:()=>true,onError:e=>errors.push(String(e))
+    });
+    adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e))});
+    session.start();
+  },
+  status:()=>session?.status(),
+  view:()=>session.getIds().map(id=>{
+    const s=session.get(id);
+    return {id,author:s.author,generation:s.generation,kind:s.kind,color:s.color,weight:s.weight,
+      points:rawInkPoints(s),translation:s.translation,rotation:s.rotation,finished:s.finished};
+  }).sort((a,b)=>a.id.localeCompare(b.id)),
+  dom:()=>Array.from(world.children,g=>({id:g.getAttribute("data-ink-id"),
+    transform:g.getAttribute("transform"),d:Array.from(g.children,p=>p.getAttribute("d")).join(" ")})),
+  async painted(id,count){
+    // DOM updated plus two browser frame opportunities; not a pixel clock.
+    const exists=()=>{const s=session.get(id);return s&&s.count>=count&&
+      Array.from(world.children).some(g=>g.getAttribute("data-ink-id")===id)};
+    if(!exists())return false;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return !!exists();
+  },
+  move:ids=>{tool={kind:"move",ids}},
+  cut:radius=>{tool={kind:"cut",radius}},
+  draw:color=>{tool={kind:"draw",style:{kind:"pen",color,weight:4}}},
+  undo:()=>session.undo(),redo:()=>session.redo(),
+  pauseReconnect(){
+    let release;
+    const promise=new Promise(resolve=>{release=resolve});
+    gate={promise,release};
+    socket.close(1000);
+  },
+  resume(){const old=gate;gate=null;old?.release()},
+  errors:()=>errors.slice(),
+  async close(force=false){
+    adapter?.dispose();
+    if(session)await session.close(force);
+    session=adapter=null;
+    this.resume();
+  }
+};
+</script></body></html>

@@ -222,7 +222,7 @@ jobs:
       - name: Integration tests against disposable PostgreSQL
         env:
           LEKTRUS_RUN_BROWSER_SYNC: '1'
-        run: python -m pytest -q -rP server/test_ws_e2e.py
+        run: python -m pytest -q -rP server/test_ws_e2e.py server/test_ink_browser_e2e.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
