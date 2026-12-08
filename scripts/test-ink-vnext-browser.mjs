@@ -80,6 +80,81 @@ try{
   assert.equal(result.initialStrokes,10000);
   assert.equal(result.idbReopen,true);
   console.log('Ink vNext real Chromium:',JSON.stringify(result));
+  // Real trusted mouse/touch input on a separately mounted composed session.
+  // Network authority is controlled in-process; actual IndexedDB, Web Locks,
+  // pointer capture, screen matrix and SVG rendering run in Chromium.
+  const surfaceUrl=new URL('/tests/fixtures/ink-vnext-surface.html',url).href;
+  const nav=await call('Page.navigate',{url:surfaceUrl});
+  assert.ok(!nav.errorText,nav.errorText);
+  async function evaluate(expression){
+    const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+    return r.result.value;
+  }
+  async function until(expression,label){
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){
+      let value;
+      try{value=await evaluate(expression)}catch(error){if(!/context|navigat/i.test(String(error)))throw error}
+      if(value)return value;
+      await delay(30);
+    }
+    throw Error(label+' '+JSON.stringify(await evaluate('window.fixtureError??window.fixture?.status()')));
+  }
+  await until('window.fixtureError || window.fixture?.status().writable','surface startup');
+  assert.equal(await evaluate('window.fixtureError??null'),null);
+  const mouse=(type,x,y,buttons)=>call('Input.dispatchMouseEvent',{type,x,y,button:type==='mouseMoved'?'none':'left',buttons,clickCount:1});
+  await mouse('mousePressed',40,50,1);
+  await mouse('mouseMoved',60,70,1);
+  await until('window.fixture.dom().length===1 && window.fixture.dom()[0].d.includes("20 20")','local pen visible before release and ACK');
+  assert.deepEqual((await evaluate('window.fixture.view()'))[0].points,[[10,10],[20,20]]);
+  await mouse('mouseReleased',80,90,0);
+  // Drain all draw packets including the final release point.
+  const drain=async()=>{
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){
+      if(await evaluate('window.fixture.pending()'))await evaluate('window.fixture.commit()');
+      const s=await evaluate('window.fixture.status()');
+      if(!s.pendingDraw&&!s.move&&!s.erase&&!s.history.pending&&!s.inFlight)return;
+      await delay(30);
+    }
+    throw Error('session drain timed out '+JSON.stringify(await evaluate('window.fixture.status()')));
+  };
+  await drain();
+  const drawn=(await evaluate('window.fixture.view()'))[0];
+  assert.deepEqual(drawn.points,[[10,10],[20,20],[30,30]]);
+  assert.equal(drawn.finished,true);
+  await evaluate('window.fixture.move()');
+  await mouse('mousePressed',60,70,1);
+  await mouse('mouseMoved',100,110,1);
+  await until('window.fixture.dom()[0]?.transform==="translate(20 20) rotate(0)"','local group movement');
+  await mouse('mouseReleased',120,130,0);
+  await drain();
+  assert.deepEqual((await evaluate('window.fixture.view()'))[0].translation,[30,30]);
+  async function shortcut(key){
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key,code:'Key'+key.toUpperCase(),modifiers:2});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key,code:'Key'+key.toUpperCase(),modifiers:2});
+    await drain();
+  }
+  await shortcut('z');
+  assert.deepEqual((await evaluate('window.fixture.view()'))[0].translation,[0,0]);
+  await shortcut('z');
+  assert.deepEqual(await evaluate('window.fixture.view()'),[]);
+  await shortcut('y');
+  assert.equal((await evaluate('window.fixture.view()'))[0].id,drawn.id);
+  // Return to drawing and issue a real touch gesture. The browser emits
+  // pointer events with primary touch identity, not a synthetic JS click.
+  await evaluate('window.fixture.draw()');
+  await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:200,y:150}]});
+  await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:220,y:170}]});
+  await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await drain();
+  assert.equal((await evaluate('window.fixture.view()')).length,2);
+  assert.deepEqual((await evaluate('window.fixture.view()'))[1].points,[[90,60],[100,70]]);
+  assert.deepEqual(await evaluate('window.fixture.errors()'),[]);
+  const finished=await evaluate('window.fixture.finish()');
+  assert.deepEqual(finished,{ok:true,lock:true,errors:[]});
+  console.log('Ink vNext real Chromium surface:',JSON.stringify(finished));
+
 }finally{
   ws?.close();
   if(chrome&&chrome.exitCode===null&&chrome.signalCode===null){

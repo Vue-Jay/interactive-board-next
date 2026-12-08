@@ -1,0 +1,84 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Ink vNext composed surface</title>
+<style>body{margin:0}svg{display:block;background:white}</style></head>
+<body><svg id="surface" width="600" height="400" viewBox="0 0 600 400"><g id="world"></g></svg>
+<script type="module">
+import {openOwnedInkSession} from "/src/inkVNextSession.ts";
+import {mountInkSurface} from "/src/inkVNextSurface.ts";
+import {rawInkPoints} from "/src/inkVNextStore.ts";
+const errors=[],pending=[],archive=new Map(),live=new Map();
+let seq=0,ws,mode="draw",selected=[];
+const check=(condition,message)=>{if(!condition)throw Error(message)};
+class AuthoritySocket{
+  readyState=0;bufferedAmount=0;
+  constructor(){ws=this;setTimeout(()=>{this.readyState=1;this.onopen?.()},0)}
+  message(frame){this.onmessage?.({data:JSON.stringify(frame)})}
+  send(raw){
+    const frame=JSON.parse(raw);
+    if(frame.type==="hello"){
+      queueMicrotask(()=>{
+        this.message({type:"ready",protocol:"lektrus-ink-v1"});
+        this.message({type:"snapshot_begin",sequence:0,stroke_count:0});
+        this.message({type:"snapshot_end",sequence:0});
+        this.message({type:"caught_up",sequence:0});
+      });
+    }else if(frame.type==="submit")pending.push(frame);
+    else if(frame.type==="ping")this.message({type:"pong"});
+  }
+  close(){this.readyState=3}
+}
+function commit(){
+  const frame=pending.shift();check(frame,"no pending submit");
+  const records=[],receipts=[];
+  for(const op of frame.operations){
+    let effect=op;
+    const s=live.get(op.stroke_id);
+    if(op.type==="begin"){
+      effect={...op,author:"teacher"};
+      live.set(op.stroke_id,{id:op.stroke_id,generation:1,author:"teacher",kind:op.kind,color:op.color,
+        weight:op.weight,points:[...op.points],finished:false,translation:[0,0],rotation:0});
+    }else if(op.type==="append")s.points.push(...op.points);
+    else if(op.type==="finish")s.finished=true;
+    else if(op.type==="translate"){
+      s.translation=[s.translation[0]+op.dx,s.translation[1]+op.dy];
+      effect={type:"transform_stroke",stroke_id:s.id,generation:s.generation,translation:s.translation,rotation:0};
+      s.generation++;
+    }else if(op.type==="erase"){archive.set(s.id,s);live.delete(s.id)}
+    else if(op.type==="restore"){
+      const old=archive.get(op.stroke_id);archive.delete(old.id);old.generation=op.generation;live.set(old.id,old);
+      effect={type:"restore_stroke",stroke_id:old.id,removed:[],stroke:{...old}};
+    }else throw Error("unexpected operation "+op.type);
+    records.push({sequence:++seq,effect});receipts.push({op_id:op.op_id,sequence:seq,duplicate:false});
+  }
+  ws.message({type:"operations",head:seq,through:seq,batches:[records]});
+  ws.message({type:"ack",request_id:frame.request_id,receipts});
+}
+try{
+  const options={author:"teacher",board:"surface-fixture",writer:"fixture-writer",
+    url:"wss://example.test/ink",token:async()=>"fixture-token",socket:()=>new AuthoritySocket(),
+    canDraw:()=>true,canEdit:()=>true,onError:e=>errors.push(String(e))};
+  const session=await openOwnedInkSession(options);
+  let denied=false;
+  try{const duplicate=await openOwnedInkSession(options);await duplicate.close();}catch(e){denied=String(e).includes("ink_writer_already_open")}
+  check(denied,"same writer lock must reject second open");
+  const surface=document.getElementById("surface"),world=document.getElementById("world");
+  const adapter=mountInkSurface(surface,world,session,{tool:()=>mode==="draw"?
+    {kind:"draw",style:{kind:"pen",color:"#123456",weight:3}}:{kind:"move",ids:selected},
+    onError:e=>errors.push(String(e))});
+  adapter.setCamera(20,30,2);
+  session.start();
+  window.fixture={
+    status:()=>session.status(),pending:()=>pending.length,commit,
+    view:()=>session.getIds().map(id=>{const s=session.get(id);return {id,points:rawInkPoints(s),translation:s.translation,finished:s.finished}}),
+    dom:()=>Array.from(world.children,g=>({id:g.getAttribute("data-ink-id"),transform:g.getAttribute("transform"),d:g.firstElementChild.getAttribute("d")})),
+    move:()=>{mode="move";selected=session.getIds()},draw:()=>{mode="draw"},
+    errors:()=>errors,
+    async finish(){
+      adapter.dispose();await session.close();
+      check(!world.children.length,"surface dispose");
+      const reopened=await openOwnedInkSession(options);await reopened.close();
+      return {ok:true,lock:true,errors};
+    }
+  };
+}catch(error){window.fixtureError=String(error?.stack??error)}
+</script></body></html>
