@@ -1,0 +1,185 @@
+/**
+ * Isolated ink-only session. The embedding application must enforce exclusive
+ * protocol ownership of the board and supply current authorization policy.
+ * No legacy BoardApp or production route is enabled by this module.
+ */
+import {createConfirmedInkStore} from "./inkVNextStore";
+import type {ConfirmedStroke,InkPoint} from "./inkVNextStore";
+import {createInkTransport} from "./inkVNextTransport";
+import type {InkConnectionState} from "./inkVNextTransport";
+import {openInkOutbox} from "./inkVNextOutbox";
+import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
+import {createLocalInkProjection} from "./inkVNextLocal";
+import {createStreamingInkMove} from "./inkVNextStreamMove";
+import {createStreamingInkErase} from "./inkVNextStreamErase";
+import {createInkUnifiedHistory} from "./inkVNextUnifiedHistory";
+type Kind="draw"|"move"|"cut";
+type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
+type Options={
+  author:string;url:string;token:()=>Promise<string>;
+  canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
+  canDraw:()=>boolean;
+  newId?:()=>string;socket?:(url:string)=>WebSocket;
+  schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
+  onChange?:()=>void;onError?:(error:unknown)=>void;
+};
+type OwnedOptions=Options&{board:string;writer:string;factory?:IDBFactory;locks?:LockManager};
+const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
+/** Injected outbox is for tests or an embedding owner that already holds an
+ * exclusive scope lease. Use openOwnedInkSession for the browser default. */
+export function createInkSession(options:Options,outbox:InkOutbox){
+  if(!IDENT.test(options.author))throw new Error("invalid_session_author");
+  const uid=options.newId??(()=>crypto.randomUUID());
+  const clock={set:options.schedule??((fn,ms)=>window.setTimeout(fn,ms)),
+    clear:options.cancel??(id=>window.clearTimeout(id))};
+  const store=createConfirmedInkStore(report);
+  const listeners=new Set<Changes>(),storage=new Set<Promise<unknown>>();
+  let state:InkConnectionState="offline",recovered=false,closed=false,blocked=false;
+  let pointer:{kind:Kind;id?:string}|null=null,closing:Promise<ReturnType<typeof recovery>>|null=null;
+  function notify(){try{options.onChange?.()}catch{/* observer only */}}
+  function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
+  function publish(keys:ReadonlySet<string>,snapshot:boolean){
+    for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
+  }
+  function tracked<T>(work:()=>Promise<T>):Promise<T>{
+    const p=Promise.resolve().then(work);
+    storage.add(p);void p.then(()=>storage.delete(p),()=>storage.delete(p));
+    return p;
+  }
+  const trackedOutbox:InkOutbox={
+    enqueue:ops=>tracked(()=>outbox.enqueue(ops)),
+    first:()=>tracked(()=>outbox.first()),
+    peek:n=>tracked(()=>outbox.peek(n)),
+    remove:b=>tracked(()=>outbox.remove(b)),
+  };
+  async function checkRecovered(){
+    if(recovered||closed||blocked)return;
+    try{
+      const first=await trackedOutbox.first();
+      if(!closed&&!blocked&&!first){recovered=true;notify()}
+    }catch(error){fail("outbox_recovery_failed");report(error)}
+  }
+  function enqueue(ops:readonly Record<string,unknown>[]){return transport.enqueue(ops)}
+  function idle(){return !pointer&&!local.pendingCount()&&!move.isBusy()&&!erase.isBusy()}
+  function writable(){return !closed&&!blocked&&state==="online"&&recovered}
+  function fail(reason:string){
+    if(closed||blocked)return;
+    blocked=true;pointer=null;
+    move.onBlocked(reason);erase.onBlocked(reason);history.onBlocked(reason);
+    // Session boundary hides all private geometry, including optimistic
+    // drawing. Keep pending samples/IDB for explicit recovery, not display.
+    publish(new Set(erase.getIds()),true);
+    transport.close();notify();
+  }
+  function onApplied(batch:QueuedInkBatch){
+    if(closed||blocked)return;
+    local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);history.appliedBatch(batch);
+    void checkRecovered();notify();
+  }
+  const transport=createInkTransport({url:options.url,token:options.token,store,outbox:trackedOutbox,
+    socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,
+    onState(next,reason){
+      state=next;
+      if(next==="blocked"){fail(reason??"transport_blocked");return}
+      if(next==="online")void checkRecovered();
+      notify();
+    }});
+  const history=createInkUnifiedHistory({store,author:options.author,enqueue,newId:uid,
+    canEdit:options.canEdit,canRun:()=>writable()&&idle(),onChange:notify,onError:report});
+  const local=createLocalInkProjection({store,author:options.author,enqueue,newId:uid,clock,
+    onCompleted:history.recordDraw,onError:report});
+  const move=createStreamingInkMove({confirmed:store,base:local,enqueue,newId:uid,clock,
+    canEdit:s=>options.canEdit(s,"move"),onCompleted:history.recordMove,onError:report});
+  const erase=createStreamingInkErase({confirmed:store,base:move,enqueue,newId:uid,
+    canEdit:s=>options.canEdit(s,"cut"),onCompleted:history.recordCut,onError:report});
+  const unbind=erase.subscribeChanges((keys,snapshot)=>{
+    if(!closed&&!blocked)publish(keys,snapshot);
+  });
+  function admit(kind:Kind){
+    if(!writable()||pointer||history.stats().pending||move.isBusy()||erase.isBusy()||
+       (kind!=="draw"&&local.pendingCount()))throw new Error("ink_session_busy");
+    if(kind==="draw"&&!options.canDraw())throw new Error("ink_session_read_only");
+  }
+  function requirePointer(kind:Kind){
+    if(closed||blocked||pointer?.kind!==kind)throw new Error("ink_session_pointer");
+    return pointer;
+  }
+  function startDraw(style:{kind:"pen"|"marker";color:string;weight:number},p:InkPoint){
+    admit("draw");
+    const id=uid();
+    local.start({...style,id},p);pointer={kind:"draw",id};notify();return id;
+  }
+  function appendDraw(points:readonly InkPoint[]){local.append(requirePointer("draw").id!,points)}
+  async function finishDraw(){
+    const id=requirePointer("draw").id!;
+    pointer=null;
+    try{await local.finish(id)}catch(error){fail("draw_storage_failed");throw error}
+    finally{notify()}
+  }
+  function beginMove(ids:readonly string[]){admit("move");move.begin(ids);pointer={kind:"move"};notify()}
+  function updateMove(dx:number,dy:number){requirePointer("move");move.update(dx,dy)}
+  function finishMove(){requirePointer("move");pointer=null;move.finish();notify()}
+  function beginErase(p:InkPoint,radius:number){admit("cut");erase.begin(p,radius);pointer={kind:"cut"};notify()}
+  function updateErase(p:InkPoint){requirePointer("cut");erase.update(p)}
+  function finishErase(){requirePointer("cut");pointer=null;erase.finish();notify()}
+  function recovery(){return {draw:local.recovery(),move:move.recovery(),erase:erase.recovery(),history:history.recovery()}}
+  async function close(force=false){
+    if(closing)return closing;
+    if(!force&&!blocked&&!idle())throw new Error("ink_session_unfinished_gesture");
+    if(!force&&!blocked&&history.stats().pending)throw new Error("ink_session_history_pending");
+    const visible=new Set(erase.getIds());
+    closed=true;pointer=null;transport.close();
+    publish(visible,true);unbind();listeners.clear();
+    // Stop timers first, then settle any already-started storage transactions
+    // before an owner releases the exclusive browser lock.
+    const snapshot=recovery();
+    erase.dispose();move.dispose();local.dispose();history.dispose();
+    closing=(async()=>{
+      while(storage.size)await Promise.allSettled([...storage]);
+      return snapshot;
+    })();
+    return closing;
+  }
+  return {
+    get:(id:string)=>closed||blocked?undefined:erase.get(id),
+    getIds:():readonly string[]=>closed||blocked?[]:erase.getIds(),
+    subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
+    start:()=>{if(!closed&&!blocked)transport.start()},
+    startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginErase,updateErase,finishErase,
+    undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
+    discardHistoryConflict:history.discardConflict,
+    status:()=>({state:closed?"closed":blocked?"blocked":state,recovered,sequence:store.getSequence(),
+      pointer:pointer?.kind??null,pendingDraw:local.pendingCount(),move:move.isBusy(),erase:erase.isBusy(),
+      history:history.stats(),inFlight:transport.getInFlightCount(),writable:writable()}),
+    recovery,close,
+  };
+}
+/** Web Locks provide one writer per account/board/writer across tabs, even
+ * with duplicated sessionStorage. Fail closed if unavailable. The caller
+ * must supply a stable writer identity and explicit board admission. */
+export async function openOwnedInkSession(options:OwnedOptions){
+  if(![options.author,options.board,options.writer].every(v=>IDENT.test(v)))
+    throw new Error("invalid_session_scope");
+  const locks=options.locks??navigator.locks;
+  if(!locks)throw new Error("ink_writer_lock_unavailable");
+  const name="lektrus-ink-writer:"+JSON.stringify([options.author,options.board,options.writer]);
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve});
+  let granted!:()=>void,denied!:(error:unknown)=>void;
+  const acquired=new Promise<void>((resolve,reject)=>{granted=resolve;denied=reject});
+  const lease=locks.request(name,{mode:"exclusive",ifAvailable:true},async lock=>{
+    if(!lock){denied(new Error("ink_writer_already_open"));return}
+    granted();await held;
+  });
+  void lease.catch(denied);
+  await acquired;
+  let db:Awaited<ReturnType<typeof openInkOutbox>>|undefined;
+  try{
+    db=await openInkOutbox(options.author,options.board,options.writer,options.factory);
+    const session=createInkSession(options,db);
+    return {...session,async close(force=false){
+      const recovery=await session.close(force);
+      db!.close();release();await lease;return recovery;
+    }};
+  }catch(error){db?.close();release();await lease;throw error}
+}

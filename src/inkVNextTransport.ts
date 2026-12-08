@@ -69,10 +69,12 @@ export function createInkTransport(options:Options){
     if(stopped||blocked)return;
     forceSnapshot ||= full;
     reset();setState("offline",reason);
+    if(stopped||blocked)return;
     const delay=Math.min(10000,250*2**Math.min(attempt++,6));
     retry=schedule(()=>{retry=undefined;void connect()},delay);
   }
   function block(reason:string){
+    if(stopped)return;
     blocked=true;reset();setState("blocked",reason);
   }
   function arm(){
@@ -196,6 +198,7 @@ export function createInkTransport(options:Options){
     if(stopped||blocked||ws)return;
     const generation=++epoch;
     setState("connecting");
+    if(generation!==epoch||stopped||blocked)return;
     arm(); // token lookup can stall too; invalidate the attempt on timeout
     try{
       const token=await options.token();
@@ -224,7 +227,7 @@ export function createInkTransport(options:Options){
     store,getState:()=>state,getInFlightCount:()=>pending.size,
     start:()=>{if(!stopped&&!blocked&&!ws&&retry===undefined&&state!=="connecting")void connect()},
     async enqueue(operations:readonly Record<string,unknown>[]){
-      if(stopped)throw new Error("transport_closed");
+      if(stopped||blocked)throw new Error("transport_not_writable");
       try{
         const batch=await options.outbox.enqueue(operations);
         void pump();return batch;
