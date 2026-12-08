@@ -40,10 +40,11 @@ ROOT=Path(__file__).resolve().parent.parent
 @pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent",
                          [(0,2,0,0,0,0),(1000,5,60,0,0,0),(2700,5,300,0,0,0),
                           (5000,5,60,0,0,0),(9995,5,60,0,0,0),
-                          (2700,5,60,80,0,0),(2700,5,60,150,15,0),(2700,5,60,80,0,1)],
+                          (2700,5,60,80,0,0),(2700,5,60,150,15,0),(2700,5,60,80,0,1),
+                          (2700,30,60,0,0,0)],
                          ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
                               "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15",
-                              "loaded-2700-kernel-rtt80-loss1"])
+                              "loaded-2700-kernel-rtt80-loss1","loaded-2700-thirty-1min"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,background_count,participant_count,sustain_seconds,
                                              rtt_ms,jitter_ms,loss_percent):
     from fastapi import FastAPI, WebSocket
@@ -181,7 +182,18 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await page.wait_for_function("window.networkInk")
                             await page.evaluate("config=>window.networkInk.open(config)",config)
                             await page.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
-                        await asyncio.gather(*(open_page(page,config) for page,config in zip(pages,configs)))
+                        assert len({config["author"] for config in configs})==participant_count
+                        assert len({config["token"] for config in configs})==participant_count
+                        # The classroom case targets sustained concurrency, not a
+                        # 30-way cold snapshot burst. Admit in bounded waves, then
+                        # keep all independent browser contexts connected.
+                        if participant_count==30:
+                            for start in range(0,participant_count,5):
+                                await asyncio.gather(*(open_page(page,config) for page,config in
+                                    zip(pages[start:start+5],configs[start:start+5])))
+                                print(f"ink classroom admission: {start+5}/{participant_count}",flush=True)
+                        else:
+                            await asyncio.gather(*(open_page(page,config) for page,config in zip(pages,configs)))
                         # A full nested Playwright argument expands every
                         # coordinate into protocol value descriptors. That
                         # Python serialization shares this test's ASGI loop.
@@ -198,6 +210,20 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             return {"timings":{key:value for key,value in values["timings"].items()
                                                if key.startswith(("read_","send_"))},
                                     "attempts":{key:value["count"] for key,value in values["attempts"].items()}}
+                        async def assert_classroom_online():
+                            stats=gateway.stats()
+                            assert stats["connections"]==participant_count,stats
+                            assert stats["socket_tasks"]==participant_count,stats
+                            assert stats["handshakes"]==0 and stats["active_rooms"]==1,stats
+                            assert all(await asyncio.gather(*(page.evaluate("""()=>{
+                                const s=window.networkInk.status();
+                                return s.state==='online'&&s.recovered&&s.writable
+                            }""") for page in pages)))
+                            return stats
+                        classroom=None
+                        if participant_count==30:
+                            classroom={"admitted":await assert_classroom_online(),
+                                       "pool_max_size":pool.get_max_size(),"online_checkpoints":0}
                         print(f"ink all {participant_count} contexts admitted and scene matched",flush=True)
                         pool_windows={"admitted":pool_window()}
                         if netem:
@@ -349,6 +375,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 await asyncio.gather(*(page.evaluate("([ids,own])=>window.networkInk.phaseStart(ids,own)",
                                     [long_ids,long_ids[i] if i<2 else None]) for i,page in enumerate(pages)))
                                 phase_trace.active=True
+                            if classroom is not None:
+                                classroom["before_sustain"]=await assert_classroom_online()
                             started=perf_counter()
                             next_progress=started+30
                             step=0
@@ -371,6 +399,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                     checkpoints.append((perf_counter()-dispatched)*1000)
                                     if phase_trace:
                                         phase_offsets.append(step)
+                                    if classroom is not None:
+                                        # Outside the timed peer-frame barrier:
+                                        # verify all 30 live sessions throughout.
+                                        await assert_classroom_online()
+                                        classroom["online_checkpoints"]+=1
                                     if perf_counter()>=next_progress:
                                         print(f"ink sustained: {perf_counter()-started:.1f}/{sustain_seconds}s, "
                                               f"{step+1} points/writer, {len(checkpoints)} checkpoints",flush=True)
@@ -401,6 +434,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                        "points_per_writer":len(expected[0]),"checkpoints":len(checkpoints),
                                        "paired_dispatch_to_all_peer_frame_ms":{"p50":percentile(.5),"p95":percentile(.95),
                                            "p99":percentile(.99),"max":round(max(checkpoints),1)}}
+                            if classroom is not None:
+                                classroom["after_sustain"]=await assert_classroom_online()
+                                assert classroom["online_checkpoints"]==len(checkpoints)
                             if phase_trace:
                                 phase_trace.active=False
                                 captures=await asyncio.gather(*(page.evaluate("window.networkInk.phaseEnd()") for page in pages))
@@ -464,6 +500,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         # Bounded room diagnostics separate pool acquisition
                         # from time holding a connection for auth/watermarks.
                         # Not a public endpoint; do not include tokens/payloads.
+                        if classroom is not None:
+                            classroom["after_reload"]=await assert_classroom_online()
                         room_metrics=registry._entries[board].room.metrics()
                         assert room_metrics["idle_pages"]>0
                         assert room_metrics["timings"]["snapshot_total"]["count"]>=participant_count+1
@@ -481,6 +519,10 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         else:
                             pytest.fail("ink sockets did not release their room leases")
                         closed_metrics=registry._entries[board].room.metrics()
+                        if classroom is not None:
+                            classroom["closed"]=gateway.stats()
+                            assert classroom["closed"]["socket_tasks"]==0
+                            assert classroom["closed"]["connections"]==0
                         assert closed_metrics["attempt_overflow"]==0
                         pool_windows["closed"]=pool_window()
                         windows=list(pool_windows.values())
@@ -493,6 +535,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                           "unpaced_burst":{"samples_per_writer":64,
                                               "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained,
                                           "capacity_rejection_checked":capacity_checked,"network":network,
+                                          "classroom":classroom,
                                           "room":room_metrics,"room_after_close":closed_metrics,
                                           "pool_windows":pool_windows}))
                     except Exception:

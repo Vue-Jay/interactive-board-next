@@ -21,7 +21,8 @@ SHARDS = {
                (LEGACY + '::test_thirty_socket_sustained_classroom_load', '8m')],
     'capacity': [(ink(case), '10m') for case in ('empty-two', 'loaded-1k-five-1min',
                                               'loaded-5k-five-1min', 'loaded-10k-total-five-1min')],
-    'sustained': [(ink('loaded-five-5min'), '15m')],
+    'sustained': [(ink('loaded-five-5min'), '15m'),
+                  (ink('loaded-2700-thirty-1min'), '15m')],
     'network': [(ink(case), '10m') for case in ('loaded-2700-rtt80', 'loaded-2700-rtt150-jitter15',
                                                 'loaded-2700-kernel-rtt80-loss1')],
 }
