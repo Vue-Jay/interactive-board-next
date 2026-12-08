@@ -44,6 +44,7 @@ jobs:
           node scripts/test-ink-vnext-stream-erase.mjs
           node scripts/test-ink-vnext-spatial.mjs
           node scripts/test-ink-vnext-history.mjs
+          node scripts/test-ink-vnext-cut-history.mjs
           node scripts/test-ink-vnext-browser.mjs
           node scripts/test-lektrus-peer-ink-browser.mjs
       - name: Typecheck and build

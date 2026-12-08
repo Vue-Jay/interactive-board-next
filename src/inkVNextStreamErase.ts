@@ -9,6 +9,7 @@ import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {clipInkSweep} from "./inkVNextClipping";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
+import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
@@ -16,17 +17,19 @@ type Flight={
   sweep:Sweep;
   sources:Map<string,ConfirmedStroke>;
   children:Map<string,ConfirmedStroke>;
-  operations:readonly Record<string,unknown>[];
+  operations:readonly InkCutCommand[];
   queued:boolean;
   echoed:boolean;
 };
-type Gesture={last:InkPoint;radius:number;pending:Sweep[];flight:Flight|null;ending:boolean;invalid:boolean};
+type Gesture={last:InkPoint;radius:number;pending:Sweep[];flight:Flight|null;ending:boolean;invalid:boolean;
+  history:RetiredInkCut[];historyOverflow:boolean};
 type Options={
   confirmed:ConfirmedInkStore;base:View;
   candidates?:(sweep:Sweep)=>readonly string[];
   canEdit:(stroke:ConfirmedStroke)=>boolean;
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   newId?:()=>string;onError?:(error:unknown)=>void;
+  onCompleted?:(steps:readonly RetiredInkCut[])=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const MAX_PENDING=256,MAX_CANDIDATES=256,MAX_OPS=32,MAX_POINTS=500_000;
@@ -115,7 +118,7 @@ export function createStreamingInkErase(options:Options){
     const candidates=candidatesFor(sweep);
     if(candidates.length>MAX_CANDIDATES)throw new Error("erase_candidate_capacity");
     const sources=new Map<string,ConfirmedStroke>(),children=new Map<string,ConfirmedStroke>();
-    const operations:Record<string,unknown>[]=[],used=new Set<string>();
+    const operations:InkCutCommand[]=[],used=new Set<string>();
     let visited=0;
     function id(){
       const key=uid();
@@ -158,7 +161,7 @@ export function createStreamingInkErase(options:Options){
         await options.enqueue(flight.operations);
         flight.queued=true;
       }
-      if(g.ending&&!g.flight&&!g.pending.length&&!g.invalid&&active===g)active=null;
+      if(g.ending&&!g.flight&&!g.pending.length&&!g.invalid&&active===g)complete(g);
     }catch(error){
       blocked=!!g.flight;
       invalidate(g,error);
@@ -171,7 +174,8 @@ export function createStreamingInkErase(options:Options){
     if(disposed||blocked||active||!confirmed.hasSnapshot()||!Number.isFinite(radius)||radius<=0||radius>10000)
       throw new Error("stream_erase_unavailable");
     const p=point(at);
-    active={last:p,radius,pending:[Object.freeze({start:p,end:p,radius})],flight:null,ending:false,invalid:false};
+    active={last:p,radius,pending:[Object.freeze({start:p,end:p,radius})],flight:null,ending:false,invalid:false,
+      history:[],historyOverflow:false};
     void pump();
   }
   function update(at:InkPoint){
@@ -191,12 +195,24 @@ export function createStreamingInkErase(options:Options){
     if(!g||g.invalid||g.ending||disposed||blocked)throw new Error("stream_erase_not_active");
     g.ending=true;void pump();
   }
+  function complete(g:Gesture){
+    active=null;
+    if(g.historyOverflow){report(new Error("cut_history_gesture_capacity"));return}
+    if(g.history.length)try{options.onCompleted?.(Object.freeze(g.history.slice()))}catch(error){report(error)}
+  }
   function appliedBatch(batch:QueuedInkBatch){
     const g=active,f=g?.flight;
     if(!g||!f)return;
     const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
     if(ops.length!==f.operations.length||!ops.every((op,i)=>op.op_id===f.operations[i].op_id))return;
     const valid=!g.invalid&&compatible(f)&&f.echoed;
+    if(valid&&options.onCompleted&&!g.historyOverflow){
+      if(g.history.length+f.operations.length>32){g.historyOverflow=true;g.history=[]}
+      else for(const operation of f.operations){
+        g.history.push(Object.freeze({operation,source:f.sources.get(operation.stroke_id)!,
+          children:Object.freeze(operation.children.map(id=>confirmed.get(id)!))}));
+      }
+    }
     g.flight=null;
     if(!valid&&!g.invalid)invalidate(g,new Error("stream_erase_conflict"));
     publish(keys(f));
@@ -207,7 +223,8 @@ export function createStreamingInkErase(options:Options){
     const g=active;
     if(!g)return false;
     if(g.flight)return false; // do not abandon uncertain durable intent
-    active=null;return true;
+    if(g.invalid){active=null;return true}
+    complete(g);return true;
   }
   return {get,getIds,subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     begin,update,finish,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isBlocked:()=>blocked,
