@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+import vm from "node:vm";
+const modules=new Map();
+function load(name){
+  if(modules.has(name))return modules.get(name);
+  const exports={};modules.set(name,exports);
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
+    {exports,require:path=>load(path.slice(2)),TextEncoder});
+  return exports;
+}
+const {createConfirmedInkStore}=load("inkVNextStore");
+const {createStreamingInkErase}=load("inkVNextStreamErase");
+const {clipInkSweep}=load("inkVNextClipping");
+const {makeInkBatch}=load("inkVNextOutbox");
+const fixtures=JSON.parse(readFileSync(new URL("../tests/fixtures/ink-vnext-clipping.json",import.meta.url),"utf8"));
+const clone=x=>JSON.parse(JSON.stringify(x));
+for(const c of fixtures)assert.deepEqual(clone(clipInkSweep(c.points,c.start,c.end,c.radius)),c.expected);
+const store=createConfirmedInkStore(),peer=createConfirmedInkStore();
+for(const view of [store,peer]){
+  view.apply({type:"snapshot_begin",sequence:0,stroke_count:2});
+  view.apply({type:"snapshot_part",sequence:0,records:[
+    {id:"a",offset:0,points:[[-20,0],[20,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,count:2,finished:true,translation:[0,0],rotation:0}},
+    {id:"b",offset:0,points:[[100,100]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,count:1,finished:true,translation:[0,0],rotation:0}}
+  ]});
+  view.apply({type:"snapshot_end",sequence:0});
+}
+let n=0,seq=1;const batches=[],errors=[];
+const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
+const eraser=createStreamingInkErase({confirmed:store,base:store,candidates:()=>store.getIds(),canEdit:()=>true,newId:()=>"cut"+(++n),
+  enqueue:async ops=>{const batch={...makeInkBatch("test","req"+n,ops),key:n};batches.push(batch);return batch},
+  onError:e=>errors.push(String(e))});
+const b=store.get("b");
+eraser.begin([0,-10],2);
+eraser.update([0,10]);
+await tick();
+assert.equal(batches.length,1);
+assert.equal(eraser.get("a"),undefined);
+const first=JSON.parse(batches[0].wire).operations[0];
+assert.equal(first.children.length,2);
+assert.deepEqual(clone(eraser.get(first.children[0]).tail.points),[[-20,0],[-3,0]]);
+assert.equal(store.get("a").id,"a");
+assert.equal(eraser.get("b"),b);
+eraser.update([10,10]);eraser.update([10,-10]);eraser.finish();
+assert.equal(batches.length,1);
+function apply(batch){
+  const ops=JSON.parse(batch.wire).operations;
+  const effects=ops.map(op=>{
+    const s=store.get(op.stroke_id);
+    const runs=clipInkSweep(s.tail.points,[op.x,op.y],[op.end_x,op.end_y],op.radius+s.weight/2);
+    return {type:"replace_fragments",stroke_id:op.stroke_id,children:op.children.map((id,i)=>({
+      id,generation:1,author:s.author,kind:s.kind,color:s.color,weight:s.weight,finished:true,points:runs[i]
+    }))};
+  });
+  const packet={type:"operations",head:seq+effects.length-1,through:seq+effects.length-1,batches:[effects.map((effect,i)=>({sequence:seq+i,effect}))]};
+  seq+=effects.length;
+  store.apply(packet);peer.apply(packet);
+}
+apply(batches[0]);
+assert.equal(peer.get("a"),undefined);
+assert.equal(eraser.get(first.children[0]),store.get(first.children[0]));
+assert.equal(batches.length,1,"echo alone is not durable retirement");
+eraser.appliedBatch(batches[0]);await tick();
+assert.equal(batches.length,2);
+const second=JSON.parse(batches[1].wire).operations[0];
+assert.equal(second.stroke_id,first.children[1]);
+assert.deepEqual([second.x,second.y,second.end_x,second.end_y],[10,10,10,-10]);
+apply(batches[1]);eraser.appliedBatch(batches[1]);await tick();
+assert.equal(eraser.isBusy(),false);
+assert.equal(store.get("b"),b);
+assert.equal(peer.get(first.children[1]),undefined);
+assert.equal(errors.length,0);
+// A remote edit to an in-flight source invalidates predictions atomically.
+eraser.begin([-10,0],2);await tick();
+assert.equal(batches.length,3);
+const third=JSON.parse(batches[2].wire).operations[0];
+store.apply({type:"operations",head:seq,through:seq,batches:[[{sequence:seq++,effect:{type:"erase",stroke_id:third.stroke_id,generation:1}}]]});
+assert.equal(eraser.get(third.stroke_id),undefined);
+for(const id of third.children)assert.equal(eraser.get(id),undefined);
+eraser.onBlocked("missing_or_stale_stroke");
+assert.ok(eraser.recovery().flight);
+assert.equal(eraser.recovery().invalid,true);
+eraser.dispose();
+console.log("Ink vNext swept eraser: shared clipping vectors, stable fragments, preserved bends, ACK gating and conflict protection");

@@ -289,3 +289,14 @@ def test_discard_undo_only_releases_own_archive_and_keeps_tombstone():
     with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
         apply(room,5,"teacher",begin(op="old"))
     assert room.get("left") is not None and room.get("right") is not None
+
+
+def test_shared_client_server_swept_disk_fixtures():
+    import json
+    from pathlib import Path
+    from ink_clipping import clip_capsule
+    cases=json.loads((Path(__file__).parent.parent/"tests/fixtures/ink-vnext-clipping.json").read_text())
+    for case in cases:
+        actual=clip_capsule([tuple(p) for p in case["points"]],tuple(case["start"]),
+                            tuple(case["end"]),case["radius"])
+        assert json.loads(json.dumps(actual))==case["expected"]
