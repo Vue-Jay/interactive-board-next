@@ -10,18 +10,20 @@ import os
 from pathlib import Path
 import socket
 from time import perf_counter
+from uuid import uuid4
 
 import httpx
 import pytest
 import uvicorn
 
 from app import app, lookup_board_session, lookup_board_session_on_connection
-from ink_journal import audit_index, recover, compact
+from ink_journal import audit_index, recover, compact, append_batch
 from ink_room_registry import InkRoomRegistry
 from ink_pilot_gateway import InkPilotGateway
 from ink_socket import SocketIdentity
 from test_api import client, sign_in, TEACHER, STUDENT
 from test_ink_journal import fixture, authorize
+from test_ink_operations import begin, finish
 
 pytestmark=pytest.mark.skipif(os.environ.get("LEKTRUS_RUN_BROWSER_SYNC")!="1",
                              reason="isolated Chromium acceptance requires browser CI")
@@ -29,7 +31,9 @@ ROOT=Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.asyncio
-async def test_two_real_ink_browser_sessions(client,tmp_path):
+@pytest.mark.parametrize("background_count,participant_count,sustain_seconds",
+                         [(0,2,0),(2700,5,300)],ids=["empty-two","loaded-five-5min"])
+async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,participant_count,sustain_seconds):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
 
@@ -37,13 +41,37 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
     pool=app.state.pool
     teacher,_=await sign_in(client,"teacher@example.test")
     student,_=await sign_in(client,"student@example.test")
+    spectators=[]
+    for i in range(participant_count-2):
+        uid,email=uuid4(),f"ink-load-{i}@example.test"
+        async with pool.acquire() as conn:
+            await conn.execute("""INSERT INTO account_users
+                (id,email,password_hash,display_name,account_role,teacher_status,email_confirmed_at)
+                SELECT $1,$2,password_hash,$3,'student','none',now() FROM account_users WHERE id=$4""",
+                uid,email,f"Load participant {i}",STUDENT)
+            await conn.execute("""INSERT INTO board_members(board_id,user_id,role,participant_role)
+                                  VALUES($1,$2,'editor','student')""",board,uid)
+        auth,_=await sign_in(client,email)
+        spectators.append((uid,auth,"#336699"))
+    # Real indexed geometry and journal, not DOM-only decorations. Keep the
+    # background visible below the interactive scenarios, with 20 points each.
+    for start in range(0,background_count,16):
+        operations=[]
+        for i in range(start,min(start+16,background_count)):
+            key=f"load-base-{i}"
+            x,y=10+(i%90)*8,460+(i//90)*4
+            points=[[x+j/4,y+j%2] for j in range(20)]
+            operations.extend([begin(key,key+"-begin",points),finish(key,key+"-end",20)])
+        await append_batch(pool,board,TEACHER,operations,authorize=authorize)
+    if background_count:
+        await compact(pool,board)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1",0))
         web_port=reservation.getsockname()[1]
     origin=f"http://127.0.0.1:{web_port}"
     url=origin+"/tests/fixtures/ink-vnext-network.html"
-    registry=InkRoomRegistry(pool,max_rooms=1,max_connections=4,max_room_connections=4,
+    registry=InkRoomRegistry(pool,max_rooms=1,max_connections=participant_count+1,max_room_connections=participant_count+1,
                              room_options={"poll_seconds":.05,"send_timeout":3})
 
     async def authenticate(target,token):
@@ -99,20 +127,27 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
                     browser=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
                         "--disable-background-timer-throttling","--disable-renderer-backgrounding",
                         "--disable-backgrounding-occluded-windows"])
+                    pages=[]
                     try:
-                        contexts=[await browser.new_context(viewport={"width":800,"height":600}) for _ in range(2)]
-                        a,b=[await c.new_page() for c in contexts]
+                        contexts=[await browser.new_context(viewport={"width":800,"height":600}) for _ in range(participant_count)]
+                        pages=[await c.new_page() for c in contexts]
+                        a,b=pages[:2]
                         configs=[{"author":str(uid),"board":str(board),"writer":"browser-writer","url":ws_url,
                                   "token":auth["access_token"],"color":color}
-                                 for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300")]]
+                                 for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300"),*spectators]]
                         async def open_page(page,config):
                             await page.goto(url)
                             await page.wait_for_function("window.networkInk")
                             await page.evaluate("config=>window.networkInk.open(config)",config)
                             await page.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
-                        await asyncio.gather(open_page(a,configs[0]),open_page(b,configs[1]))
+                        await asyncio.gather(*(open_page(page,config) for page,config in zip(pages,configs)))
+                        initial=await a.evaluate("window.networkInk.view()")
+                        assert len(initial)==background_count
+                        for page in pages:
+                            await page.wait_for_function("n=>window.networkInk.dom().length===n",arg=background_count)
+                            assert await page.evaluate("window.networkInk.view()")==initial
                         async def view(page):
-                            return await page.evaluate("window.networkInk.view()")
+                            return await page.evaluate("window.networkInk.view(false)")
                         async def settled(page):
                             await page.wait_for_function("""()=>{
                               const s=window.networkInk.status();
@@ -124,7 +159,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
                                 x,y=await asyncio.gather(view(a),view(b))
                                 if x==y:
                                     state=await recover(pool,board)
-                                    if (len(x)==len(state._strokes) and all(
+                                    if (len(x)+background_count==len(state._strokes) and all(
                                         state.get(v["id"]) is not None and v["generation"]==state.get(v["id"]).generation and
                                         v["finished"]==state.get(v["id"]).finished and
                                         v["points"]==[list(p) for p in state.get(v["id"]).raw_points()] and
@@ -133,7 +168,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
                                 await asyncio.sleep(.05)
                             pytest.fail("browser/store mismatch")
                         async def wait_peer(page,author,count,finished=False):
-                            await page.wait_for_function("""([author,count,finished])=>window.networkInk.view().some(
+                            await page.wait_for_function("""([author,count,finished])=>window.networkInk.view(false).some(
                               s=>s.author===author&&s.points.length>=count&&s.finished===finished)""",
                                 arg=[author,count,finished],timeout=10000)
                             stroke=next(s for s in await view(page) if s["author"]==author and s["finished"]==finished)
@@ -178,8 +213,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
                         # Group motion visible before mouse-up, then exact durable end.
                         await a.evaluate("ids=>window.networkInk.move(ids)",[aid,bid])
                         await a.mouse.move(80,80);await a.mouse.down();await a.mouse.move(100,100)
-                        await b.wait_for_function("""()=>window.networkInk.view().length===2 &&
-                          window.networkInk.view().every(s=>s.translation[0]===20&&s.translation[1]===20)""",timeout=10000)
+                        await b.wait_for_function("""()=>window.networkInk.view(false).length===2 &&
+                          window.networkInk.view(false).every(s=>s.translation[0]===20&&s.translation[1]===20)""",timeout=10000)
                         await a.mouse.move(110,110);await a.mouse.up()
                         assert all(s["translation"]==[30,30] for s in await matching())
                         # Erase a section of the other participant's stroke.
@@ -204,6 +239,53 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
                         assert len(restored)==3
                         new=next(s for s in restored if s["id"] not in (aid,bid))
                         assert new["points"]==[[400,400],[420,420],[440,440]]
+                        sustained=None
+                        if sustain_seconds:
+                            await asyncio.gather(a.evaluate("window.networkInk.draw('#123456')"),
+                                                 b.evaluate("window.networkInk.draw('#aa3300')"))
+                            await asyncio.gather(a.mouse.move(50,330),b.mouse.move(50,370))
+                            await asyncio.gather(a.mouse.down(),b.mouse.down())
+                            long_ids=await asyncio.gather(wait_peer(b,str(TEACHER),1),wait_peer(a,str(STUDENT),1))
+                            expected=[[[50,330]],[[50,370]]]
+                            checkpoints=[]
+                            started=perf_counter()
+                            step=0
+                            while perf_counter()-started<sustain_seconds:
+                                step+=1
+                                points=[[50+step%650,330+step%2],[50+step%650,370+step%2]]
+                                dispatched=perf_counter()
+                                await asyncio.gather(a.mouse.move(*points[0]),b.mouse.move(*points[1]))
+                                for sequence,point in zip(expected,points):
+                                    sequence.append(point)
+                                if step%20==0:
+                                    # Probe only the two active IDs: a whole-scene
+                                    # read on every sample would distort the load.
+                                    await asyncio.gather(*(page.wait_for_function("""([ids,n])=>
+                                      window.networkInk.probe(ids).every(s=>s&&s.count===n&&!s.finished&&s.drawn)
+                                      """,arg=[long_ids,step+1],timeout=15000) for page in pages))
+                                    assert all(await asyncio.gather(*(page.evaluate("""async ([ids,n])=>
+                                      (await Promise.all(ids.map(id=>window.networkInk.painted(id,n)))).every(Boolean)
+                                      """,[long_ids,step+1]) for page in pages)))
+                                    checkpoints.append((perf_counter()-dispatched)*1000)
+                                    assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
+                                                                b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
+                                await asyncio.sleep(.1)
+                            elapsed=perf_counter()-started
+                            await asyncio.gather(a.mouse.up(),b.mouse.up())
+                            restored=await matching()
+                            assert len(restored)==5
+                            for key,points in zip(long_ids,expected):
+                                stroke=next(s for s in restored if s["id"]==key)
+                                assert stroke["finished"] and stroke["points"]==points
+                            assert elapsed>=sustain_seconds and len(checkpoints)>=10
+                            ordered=sorted(checkpoints)
+                            def percentile(fraction):
+                                return round(ordered[min(len(ordered)-1,int((len(ordered)-1)*fraction))],1)
+                            sustained={"background_strokes":background_count,"background_points":background_count*20,
+                                       "connected_sessions":participant_count,"writers":2,"seconds":round(elapsed,2),
+                                       "points_per_writer":len(expected[0]),"checkpoints":len(checkpoints),
+                                       "paired_dispatch_to_all_peer_frame_ms":{"p50":percentile(.5),"p95":percentile(.95),
+                                           "p99":percentile(.99),"max":round(max(checkpoints),1)}}
                         # Reload one actual context after compaction; compare
                         # the full snapshot with the other browser and database.
                         await compact(pool,board)
@@ -211,14 +293,29 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
                         await open_page(a,configs[0])
                         assert await matching()==restored
                         await audit_index(pool,board)
-                        assert await a.evaluate("window.networkInk.errors()")==[]
-                        assert await b.evaluate("window.networkInk.errors()")==[]
+                        complete=await a.evaluate("window.networkInk.view()")
+                        assert [s for s in complete if s["id"].startswith("load-base-")]==initial
+                        for page in pages:
+                            await settled(page)
+                            await page.wait_for_function("""expected=>JSON.stringify(window.networkInk.view())===JSON.stringify(expected)""",
+                                                         arg=complete,timeout=15000)
+                            assert await page.evaluate("window.networkInk.errors()")==[]
                         print("ink-vnext real browser paired input-to-frame-opportunity ms:",
                               json.dumps({"samples":[round(v,1) for v in samples],
                                           "max":round(max(samples),1),"count":len(samples),
                                           "unpaced_burst":{"samples_per_writer":64,
-                                              "dispatch_and_peer_frame_ms":round(burst_ms,1)}}))
-                        await asyncio.gather(a.evaluate("window.networkInk.close()"),b.evaluate("window.networkInk.close()"))
+                                              "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained}))
+                        await asyncio.gather(*(page.evaluate("window.networkInk.close()") for page in pages))
+                    except Exception:
+                        for index,page in enumerate(pages):
+                            try:
+                                diagnostic=await page.evaluate("""()=>({status:window.networkInk?.status(),
+                                  errors:window.networkInk?.errors(),active:window.networkInk?.view(false).map(
+                                    s=>({id:s.id,author:s.author,count:s.points.length,finished:s.finished}))})""")
+                                print("ink browser failure",index,json.dumps(diagnostic))
+                            except Exception as error:
+                                print("ink browser diagnostic unavailable",index,str(error))
+                        raise
                     finally:
                         await browser.close()
             finally:
