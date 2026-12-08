@@ -19,6 +19,7 @@ from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
                          MAX_TAIL, append_batch, compact, read_page)
 from ink_operations import MAX_SEQUENCE
 from ink_diagnostics import InkDiagnostics
+from ink_wakeup_watermark import CommitWakeupWatermark
 
 log=logging.getLogger("lektrus.ink_room")
 # A room is a trusted internal reader. This callback is never reachable from
@@ -54,6 +55,7 @@ class InkRoom:
         self.send_timeout=send_timeout
         self._writers=0
         self._wakeups: set[asyncio.Event]=set()
+        self._commit_wakeup=CommitWakeupWatermark()
         self._write_lock=asyncio.Lock()
         self._read_lock=asyncio.Lock()
         self._cache_pages=cache_pages
@@ -67,7 +69,8 @@ class InkRoom:
         self._maintenance: asyncio.Task | None=None
         self._maintenance_requested=False
         self._retry_after=0.0
-        self._counters={"authorized_reads":0,"idle_pages":0,"cache_hits":0,"page_fetches":0}
+        self._counters={"authorized_reads":0,"idle_pages":0,"cache_hits":0,"page_fetches":0,
+                        "covered_wakeups":0}
         self._diagnostics=InkDiagnostics()
 
     def _observe(self,phase,seconds,failed=False,*,error=None):
@@ -118,7 +121,8 @@ class InkRoom:
         """Bounded process-local diagnostics; not public wire telemetry."""
         return {**self._counters,**self._diagnostics.metrics()}
 
-    def _invalidate(self):
+    def _invalidate(self,head=None):
+        self._commit_wakeup.mark(head)
         self._cache_epoch+=1
         self._pages.clear()
         for wake in tuple(self._wakeups):
@@ -248,7 +252,7 @@ class InkRoom:
                         self._request_maintenance(urgent=True)
                     raise
                 if any(not receipt.duplicate for receipt in receipts):
-                    self._invalidate()
+                    self._invalidate(max(receipt.sequence for receipt in receipts if not receipt.duplicate))
                 self._request_maintenance(max(r.sequence for r in receipts))
                 return receipts
         finally:
@@ -266,6 +270,7 @@ class InkRoom:
         try:
             while not self._closed:
                 wake.clear()
+                unknown_before=self._commit_wakeup.unknown_epoch
                 # Bound pool, authorization, read-lock and query stalls alike.
                 # The socket maps expiry to retryable 1013; no stale auth used.
                 page=await self._bounded("read",lambda:self._shared_page(actor,after,authorize))
@@ -280,6 +285,14 @@ class InkRoom:
                 if caught_up is not None:
                     await self._bounded("caught_up",lambda:caught_up(after))
                     caught_up=None
+                # A local commit may have set wake while the read or send
+                # was in flight, although this subscriber already received
+                # that very prefix. Do not query PostgreSQL again solely
+                # for that covered notification. A newer commit or unknown
+                # invalidation remains pending. No await between checking
+                # and clearing the event; periodic authorization is intact.
+                if self._commit_wakeup.consume_covered(wake,after,unknown_before):
+                    self._counters["covered_wakeups"]+=1
                 try:
                     await asyncio.wait_for(wake.wait(),timeout=self.poll_seconds)
                 except asyncio.TimeoutError:

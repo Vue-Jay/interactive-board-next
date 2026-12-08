@@ -1438,3 +1438,71 @@ async def test_extended_cut_history_atomic_undo_redo_and_read_boundary(client,mo
     from ink_journal import audit_index
     await audit_index(pool,target)
     assert (await recover(pool,target)).snapshot()==result.snapshot()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("race",["covered","newer","unknown"])
+async def test_room_commit_wakeup_coalesces_only_delivered_prefix(client,monkeypatch,race):
+    from ink_room import InkRoom
+    target=await fixture(client)
+    pool=app.state.pool
+    room=InkRoom(pool,target,poll_seconds=10,send_timeout=5)
+    entered,release,second_read,caught,second_delivery=(asyncio.Event() for _ in range(5))
+    reads=0
+    delivered=[]
+    original=room._shared_page
+
+    async def gated(actor,after,policy):
+        nonlocal reads
+        reads+=1
+        if reads==1:
+            if race=="covered":
+                entered.set()
+                await release.wait()
+                return await original(actor,after,policy)
+            page=await original(actor,after,policy)
+            entered.set()
+            await release.wait()
+            return page
+        second_read.set()
+        return await original(actor,after,policy)
+
+    async def send(page):
+        delivered.append(page.next_sequence)
+        if len(delivered)==2:
+            second_delivery.set()
+
+    async def caught_up(sequence):
+        caught.set()
+
+    monkeypatch.setattr(room,"_shared_page",gated)
+    await room.submit(TEACHER,[begin()],authorize=authorize)
+    task=asyncio.create_task(room.deliver(STUDENT,0,authorize=authorize_read,send=send,caught_up=caught_up))
+    try:
+        await asyncio.wait_for(entered.wait(),3)
+        if race=="unknown":
+            room._invalidate()
+        else:
+            await room.submit(TEACHER,[append()],authorize=authorize)
+        release.set()
+        await asyncio.wait_for(caught.wait(),3)
+        if race=="covered":
+            assert delivered==[2]
+            assert reads==1
+            assert room.metrics()["covered_wakeups"]==1
+            # A genuinely newer commit still wakes the sleeping reader.
+            await room.submit(TEACHER,[finish()],authorize=authorize)
+            await asyncio.wait_for(second_delivery.wait(),3)
+            assert delivered==[2,3]
+        else:
+            await asyncio.wait_for(second_read.wait(),3)
+            assert room.metrics()["covered_wakeups"]==0
+            if race=="newer":
+                await asyncio.wait_for(second_delivery.wait(),3)
+                assert delivered==[1,2]
+    finally:
+        release.set()
+        task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
+        await room.aclose()
+    assert not room._wakeups
