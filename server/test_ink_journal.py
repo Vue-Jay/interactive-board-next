@@ -1487,6 +1487,12 @@ async def test_room_commit_wakeup_coalesces_only_delivered_prefix(client,monkeyp
         release.set()
         await asyncio.wait_for(caught.wait(),3)
         if race=="covered":
+            # caught_up runs in a bounded child task; wait for its parent
+            # to consume the event, not merely for the child to signal.
+            async def consumed():
+                while not room.metrics()["covered_wakeups"]:
+                    await asyncio.sleep(.001)
+            await asyncio.wait_for(consumed(),3)
             assert delivered==[2]
             assert reads==1
             assert room.metrics()["covered_wakeups"]==1
