@@ -2,12 +2,13 @@
  * Experimental partial eraser: preserve every sampled segment (including
  * bends), one durable batch at a time. Predicted fragments use the exact
  * future IDs, not an expiring duplicate layer. Only the server determines
- * committed geometry. Candidate lookup is supplied by the embedding UI.
+ * committed geometry. An incremental confirmed spatial index is the default.
  */
 import {rawInkPoints,worldInkPoint} from "./inkVNextStore";
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {clipInkSweep} from "./inkVNextClipping";
+import {createInkSpatialIndex} from "./inkVNextSpatial";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
@@ -22,7 +23,7 @@ type Flight={
 type Gesture={last:InkPoint;radius:number;pending:Sweep[];flight:Flight|null;ending:boolean;invalid:boolean};
 type Options={
   confirmed:ConfirmedInkStore;base:View;
-  candidates:(sweep:Sweep)=>readonly string[];
+  candidates?:(sweep:Sweep)=>readonly string[];
   canEdit:(stroke:ConfirmedStroke)=>boolean;
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   newId?:()=>string;onError?:(error:unknown)=>void;
@@ -50,6 +51,8 @@ function sameSource(a:ConfirmedStroke|undefined,b:ConfirmedStroke){
 }
 export function createStreamingInkErase(options:Options){
   const {base,confirmed}=options;
+  const index=options.candidates?null:createInkSpatialIndex(confirmed);
+  const candidatesFor=options.candidates??index!.candidates;
   const uid=options.newId??(()=>crypto.randomUUID());
   const listeners=new Set<Changes>();
   let active:Gesture|null=null,disposed=false,blocked=false,pumping=false,repump=false;
@@ -109,7 +112,7 @@ export function createStreamingInkErase(options:Options){
     return [...ids.filter(id=>!f.sources.has(id)),...f.children.keys()];
   }
   function prepare(sweep:Sweep):Flight|null{
-    const candidates=options.candidates(sweep);
+    const candidates=candidatesFor(sweep);
     if(candidates.length>MAX_CANDIDATES)throw new Error("erase_candidate_capacity");
     const sources=new Map<string,ConfirmedStroke>(),children=new Map<string,ConfirmedStroke>();
     const operations:Record<string,unknown>[]=[],used=new Set<string>();
@@ -210,6 +213,6 @@ export function createStreamingInkErase(options:Options){
     begin,update,finish,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isBlocked:()=>blocked,
     recovery:()=>active?{pending:active.pending.slice(),flight:active.flight?.operations??null,
       queued:active.flight?.queued??false,invalid:active.invalid}:null,
-    dispose(){disposed=true;unsubscribe();listeners.clear();active=null},
+    dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();active=null},
   };
 }

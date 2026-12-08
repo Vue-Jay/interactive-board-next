@@ -29,7 +29,7 @@ for(const view of [store,peer]){
 }
 let n=0,seq=1;const batches=[],errors=[];
 const tick=async()=>{for(let i=0;i<30;i++)await Promise.resolve()};
-const eraser=createStreamingInkErase({confirmed:store,base:store,candidates:()=>store.getIds(),canEdit:()=>true,newId:()=>"cut"+(++n),
+const eraser=createStreamingInkErase({confirmed:store,base:store,canEdit:()=>true,newId:()=>"cut"+(++n),
   enqueue:async ops=>{const batch={...makeInkBatch("test","req"+n,ops),key:n};batches.push(batch);return batch},
   onError:e=>errors.push(String(e))});
 const b=store.get("b");
