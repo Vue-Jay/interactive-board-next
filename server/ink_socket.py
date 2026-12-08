@@ -16,16 +16,15 @@ from uuid import UUID
 
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
-from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
+from ink_journal import (Authorize, AuthorizeRead, InkJournalError,
                          MAX_BATCH, MAX_BATCH_BYTES, recover)
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
 from ink_room import InkRoom
 from ink_room_registry import InkRoomRegistry
-from ink_diagnostics import SnapshotRequested
+from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, encoded_public_page
 
 PROTOCOL="lektrus-ink-v1"
 MAX_INPUT_BYTES=MAX_BATCH_BYTES+4096
-MAX_WIRE_BYTES=1024*1024
 MAX_SNAPSHOT_FRAME=64*1024
 
 
@@ -36,16 +35,8 @@ class SocketIdentity:
     write: Authorize
 
 
-class Resnapshot(SnapshotRequested):
-    pass
-
-
 class BadFrame(ValueError):
     pass
-
-
-def encode(value):
-    return json.dumps(value,ensure_ascii=False,separators=(",",":"),allow_nan=False)
 
 
 def _unique_pairs(pairs):
@@ -78,45 +69,6 @@ def hello(frame):
                 (type(frame["after"]) is not int or not 0<=frame["after"]<=MAX_SEQUENCE))):
         raise BadFrame("invalid_hello")
     return frame["token"],frame["after"]
-
-
-def public_page(page: JournalPage, actor: UUID):
-    if page.snapshot_required:
-        raise Resnapshot()
-    batches=[]
-    for group in page.batches:
-        effects=[]
-        for record in group:
-            payload=json.loads(record.payload_json)
-            kind=payload["type"]
-            if kind in ("restore","undo_cut","undo_cut_tree","cut_circle","cut_sweep","split"):
-                if record.public_effect_json is None:
-                    raise Resnapshot()
-                effect=json.loads(record.public_effect_json)
-                expected="restore_stroke" if kind in ("restore","undo_cut","undo_cut_tree") else "replace_fragments"
-                if effect["type"]!=expected:
-                    raise Resnapshot()
-            elif kind in ("translate","rotate") and record.public_effect_json is not None:
-                effect=json.loads(record.public_effect_json)
-                if effect["type"]!="transform_stroke":
-                    raise Resnapshot()
-            elif kind=="discard_undo":
-                # Advance sequence, but disclose no private undo information.
-                effect={"type":"noop"}
-            elif kind in ("begin","append","finish","erase","translate","rotate"):
-                effect={key:value for key,value in payload.items() if key!="op_id"}
-                if kind=="begin":
-                    effect["author"]=str(record.actor)
-            else:
-                raise Resnapshot()
-            if record.actor==actor:
-                effect["own_op_id"]=payload["op_id"]
-            effects.append({"sequence":record.sequence,"effect":effect})
-        batches.append(effects)
-    packet={"type":"operations","head":page.head,"through":page.next_sequence,"batches":batches}
-    if len(encode(packet).encode("utf-8"))>MAX_WIRE_BYTES:
-        raise Resnapshot()
-    return packet
 
 
 def _point_parts(stroke):
@@ -310,7 +262,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
         async def deliver_loop(cursor,state):
             while True:
                 async def forward(page):
-                    await send(public_page(page,actor))
+                    await send_encoded(encoded_public_page(page,actor))
                 try:
                     async def caught_up(sequence):
                         await send({"type":"caught_up","sequence":sequence})
