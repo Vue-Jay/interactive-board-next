@@ -1,0 +1,113 @@
+"""Test-only correlated timings for the isolated synthetic ink fixture."""
+from time import perf_counter
+
+
+def now_ms():
+    return perf_counter() * 1000
+
+
+async def calibrate_clock(page):
+    samples = []
+    for _ in range(5):
+        start = now_ms()
+        browser = await page.evaluate("performance.now()")
+        end = now_ms()
+        samples.append({"offset": (start + end) / 2 - browser, "uncertainty": (end - start) / 2})
+    return min(samples, key=lambda x: x["uncertainty"])
+
+
+class PhaseTrace:
+    def __init__(self):
+        self.active = False
+        self.ops = {}
+        self.sequences = {}
+        self.delivery = {}
+
+    def install(self, monkeypatch, module):
+        submit, append, deliver = module.InkRoom.submit, module.append_batch, module.InkRoom.deliver
+
+        async def traced_submit(room, actor, frames, **kwargs):
+            if self.active:
+                stamp = now_ms()
+                for op in frames:
+                    assert len(self.ops) < 4096
+                    self.ops[op["op_id"]] = {"submit": stamp}
+            return await submit(room, actor, frames, **kwargs)
+
+        async def traced_append(pool, board, actor, frames, **kwargs):
+            active = self.active
+            if active:
+                stamp = now_ms()
+                for op in frames:
+                    self.ops[op["op_id"]]["append"] = stamp
+            receipts = await append(pool, board, actor, frames, **kwargs)
+            if active:
+                stamp = now_ms()
+                for receipt in receipts:
+                    self.ops[receipt.op_id]["append_return"] = stamp
+                    self.sequences[receipt.sequence] = receipt.op_id
+            return receipts
+
+        async def traced_deliver(room, actor, after, *, authorize, send, caught_up=None):
+            async def forward(page):
+                active = self.active
+                stamp = now_ms() if active else 0
+                await send(page)
+                if active:
+                    end = now_ms()
+                    for group in page.batches:
+                        for record in group:
+                            # A polling reader can see committed rows before
+                            # append_batch finishes returning its connection.
+                            # Record by sequence even before receipts return.
+                            assert len(self.delivery) < 32768
+                            self.delivery.setdefault((str(actor), record.sequence), (stamp, end))
+            return await deliver(room, actor, after, authorize=authorize, send=forward, caught_up=caught_up)
+
+        monkeypatch.setattr(module.InkRoom, "submit", traced_submit)
+        monkeypatch.setattr(module, "append_batch", traced_append)
+        monkeypatch.setattr(module.InkRoom, "deliver", traced_deliver)
+
+    def summarize(self, ids, actors, checkpoints, captures, before, after):
+        values = {}
+        def add(name, value):
+            values.setdefault(name, []).append(value)
+        for offset in checkpoints:
+            for writer, stroke in enumerate(ids):
+                key = f"{stroke}:{offset}"
+                source = captures[writer][key]
+                op = self.ops[source["op"]]
+                wire = source["wire"] + before[writer]["offset"]
+                pointer = source["pointer"] + before[writer]["offset"]
+                assert pointer <= wire and op["submit"] <= op["append"] <= op["append_return"]
+                add("pointer_to_wire", wire - pointer)
+                add("wire_to_server_submit", op["submit"] - wire)
+                add("server_write_lock_wait", op["append"] - op["submit"])
+                add("server_append_return", op["append_return"] - op["append"])
+                for peer, actor in enumerate(actors):
+                    if peer == writer:
+                        continue
+                    target = captures[peer][key]
+                    assert self.sequences[target["sequence"]] == source["op"]
+                    send_start, send_end = self.delivery[(actor, target["sequence"])]
+                    received = target["received"] + before[peer]["offset"]
+                    applied = target["applied"] + before[peer]["offset"]
+                    dom = target["dom"] + before[peer]["offset"]
+                    assert send_start <= send_end
+                    assert received <= applied <= dom
+                    add("append_return_to_delivery_start_signed", send_start - op["append_return"])
+                    add("delivery_call", send_end - send_start)
+                    add("delivery_return_to_peer_message", received - send_end)
+                    add("peer_message_to_store", applied - received)
+                    add("peer_store_to_svg_frame", dom - applied)
+                    add("pointer_to_peer_svg_frame", dom - pointer)
+        def stats(samples):
+            ordered = sorted(samples)
+            def quantile(p):
+                return round(ordered[int((len(ordered) - 1) * p)], 2)
+            return {"n": len(samples), "min": round(ordered[0], 2), "p50": quantile(.5),
+                    "p95": quantile(.95), "max": round(ordered[-1], 2)}
+        return {"checkpoints": len(checkpoints), "phases_ms": {k: stats(v) for k, v in values.items()},
+                "clock_bracket_ms": [round(x["uncertainty"], 3) for x in before],
+                "clock_end_bracket_ms": [round(x["uncertainty"], 3) for x in after],
+                "clock_offset_drift_ms": [round(b["offset"] - a["offset"], 3) for a, b in zip(before, after)]}

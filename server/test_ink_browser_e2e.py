@@ -22,6 +22,8 @@ from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_test_network import calibrate, delayed_port
 from ink_test_netem import kernel_netem
+from ink_test_phase_trace import PhaseTrace, calibrate_clock
+import ink_room
 from ink_pilot_gateway import InkPilotGateway
 from ink_socket import SocketIdentity
 from ink_operations import InvalidInkOperation, MAX_LIVE_STROKES
@@ -42,7 +44,7 @@ ROOT=Path(__file__).resolve().parent.parent
                          ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
                               "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15",
                               "loaded-2700-kernel-rtt80-loss1"])
-async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,participant_count,sustain_seconds,
+async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,background_count,participant_count,sustain_seconds,
                                              rtt_ms,jitter_ms,loss_percent):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
@@ -53,6 +55,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
              "configured_loss_percent":loss_percent,
              "echo_rtt_ms":await calibrate(rtt_ms,jitter_ms) if rtt_ms and not loss_percent else None,
              "kernel":{} if loss_percent else None}
+    phase_trace=PhaseTrace() if rtt_ms==80 and jitter_ms==0 and not loss_percent else None
+    if phase_trace:
+        phase_trace.install(monkeypatch,ink_room)
     board=await fixture(client)
     pool=app.state.pool
     teacher,_=await sign_in(client,"teacher@example.test")
@@ -334,6 +339,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                             long_ids=await asyncio.gather(wait_peer(b,str(TEACHER),1),wait_peer(a,str(STUDENT),1))
                             expected=[[[50,330]],[[50,370]]]
                             checkpoints=[]
+                            phase_offsets=[]
+                            if phase_trace:
+                                before_clocks=await asyncio.gather(*(calibrate_clock(page) for page in pages))
+                                await asyncio.gather(*(page.evaluate("([ids,own])=>window.networkInk.phaseStart(ids,own)",
+                                    [long_ids,long_ids[i] if i<2 else None]) for i,page in enumerate(pages)))
+                                phase_trace.active=True
                             started=perf_counter()
                             step=0
                             while perf_counter()-started<sustain_seconds:
@@ -353,6 +364,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                       (await Promise.all(ids.map(id=>window.networkInk.painted(id,n)))).every(Boolean)
                                       """,[long_ids,step+1]) for page in pages)))
                                     checkpoints.append((perf_counter()-dispatched)*1000)
+                                    if phase_trace:
+                                        phase_offsets.append(step)
                                     assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
                                                                 b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
                                     if step==20:
@@ -379,6 +392,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                        "points_per_writer":len(expected[0]),"checkpoints":len(checkpoints),
                                        "paired_dispatch_to_all_peer_frame_ms":{"p50":percentile(.5),"p95":percentile(.95),
                                            "p99":percentile(.99),"max":round(max(checkpoints),1)}}
+                            if phase_trace:
+                                phase_trace.active=False
+                                captures=await asyncio.gather(*(page.evaluate("window.networkInk.phaseEnd()") for page in pages))
+                                after_clocks=await asyncio.gather(*(calibrate_clock(page) for page in pages))
+                                sustained["correlated_phases"]=phase_trace.summarize(long_ids,
+                                    [config["author"] for config in configs],phase_offsets,captures,before_clocks,after_clocks)
                         pool_windows["after_gesture"]=pool_window()
                         if netem:
                             kernel=network["kernel"]

@@ -225,7 +225,9 @@ jobs:
           LEKTRUS_RUN_BROWSER_SYNC: '1'
           # Only this disposable hosted runner may install the port-scoped qdisc.
           LEKTRUS_ALLOW_TEST_NETEM: '1'
-        run: python -m pytest -q -rP server/test_ws_e2e.py server/test_ink_browser_e2e.py server/test_ink_test_netem.py
+        run: |
+          node tests/fixtures/test-ink-phase-trace.mjs
+          python -m pytest -q -rP server/test_ws_e2e.py server/test_ink_browser_e2e.py server/test_ink_test_netem.py server/test_ink_test_phase_trace.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -6,6 +6,7 @@
 import {openOwnedInkSession} from "/src/inkVNextSession.ts";
 import {mountInkSurface} from "/src/inkVNextSurface.ts";
 import {rawInkPoints} from "/src/inkVNextStore.ts";
+import {createPhaseTrace} from "./ink-phase-trace.mjs";
 const errors=[];
 const admissions=[];
 let session,adapter,socket,tool,gate=null;
@@ -16,14 +17,17 @@ surface.addEventListener("pointerdown",()=>{
   if(admissions.length>16)admissions.shift();
   queueMicrotask(()=>{record.after=session?.status()});
 },true);
+const phase=createPhaseTrace(surface,()=>session,ids=>window.networkInk.probe(ids));
 window.networkInk={
+  phaseStart:(ids,own)=>phase.start(ids,own),
+  phaseEnd:()=>phase.end(),
   async open(config){
     if(session)throw Error("already open");
     tool={kind:"draw",style:{kind:"pen",color:config.color,weight:4}};
     session=await openOwnedInkSession({
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>{if(gate)await gate.promise;return config.token},
-      socket:url=>{socket=new WebSocket(url);return socket},
+      socket:url=>{socket=new WebSocket(url);return phase.wrapSocket(socket)},
       canDraw:()=>true,canEdit:()=>true,onError:e=>errors.push(String(e))
     });
     adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e))});
