@@ -31,6 +31,7 @@ type Options={
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   canEdit:(stroke:ConfirmedStroke)=>boolean;
   newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
+  onCompleted?:(before:ReadonlyMap<string,ConfirmedStroke>,after:ReadonlyMap<string,ConfirmedStroke>)=>void;
 };
 function sameEffect(a:ConfirmedStroke|undefined,b:ConfirmedStroke){
   return !!a&&a.id===b.id&&a.generation===b.generation&&a.author===b.author&&
@@ -138,7 +139,13 @@ export function createStreamingInkMove(options:Options){
         expected.set(key,moved(previous,previous.translation[0]+dx,previous.translation[1]+dy,previous.generation+1));
       }
       if(!operations.length){
-        if(g.ending){active=null;publish(new Set(g.origin.keys()))}
+        if(g.ending){
+          active=null;
+          // All prior batches have durable retirement, and the final target
+          // equals the confirmed state. One history entry for the gesture.
+          try{options.onCompleted?.(new Map(g.origin),new Map(g.current))}catch(error){report(error)}
+          publish(new Set(g.origin.keys()));
+        }
         return;
       }
       const flight:Flight={operations:Object.freeze(operations),expected,queued:false};
