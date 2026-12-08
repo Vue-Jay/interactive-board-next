@@ -19,9 +19,18 @@ def test_correlates_same_operation_for_each_direction():
     assert result["phases_ms"]["wire_to_server_submit"]["p50"] == 40
     assert result["phases_ms"]["server_write_lock_wait"]["max"] == 6
     assert result["phases_ms"]["pointer_to_peer_svg_frame"]["max"] == 114
+    assert result["phases_ms"]["pointer_to_peer_svg_frame"]["p99"] == 110
+    rows = result["slowest_peer_samples"]
+    assert [(row["writer_index"],row["peer_index"],row["point_offset"]) for row in rows] == [(1,0,20),(0,1,20)]
+    for row in rows:
+        phases = row["phases_ms"]
+        assert sum(v for name,v in phases.items() if name!="pointer_to_peer_svg_frame") == phases["pointer_to_peer_svg_frame"]
+    assert rows[0]["phases_ms"]["pointer_to_wire"] == 10
+    assert rows[0]["phases_ms"]["server_write_lock_wait"] == 6
     trace.delivery[("B", 101)] = (65, 66)
     overlap = trace.summarize(["x", "y"], ["A", "B"], [20], captures, clocks, clocks)
     assert overlap["phases_ms"]["append_return_to_delivery_start_signed"]["min"] == -2
+    assert overlap["slowest_peer_samples"][1]["phases_ms"]["append_return_to_delivery_start_signed"] == -2
     captures[0]["y:20"]["sequence"] = 101
     with pytest.raises(AssertionError):
         trace.summarize(["x", "y"], ["A", "B"], [20], captures, clocks, clocks)

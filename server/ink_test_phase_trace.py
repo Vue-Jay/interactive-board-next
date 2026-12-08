@@ -70,6 +70,7 @@ class PhaseTrace:
 
     def summarize(self, ids, actors, checkpoints, captures, before, after):
         values = {}
+        slowest = []
         def add(name, value):
             values.setdefault(name, []).append(value)
         for offset in checkpoints:
@@ -80,10 +81,14 @@ class PhaseTrace:
                 wire = source["wire"] + before[writer]["offset"]
                 pointer = source["pointer"] + before[writer]["offset"]
                 assert pointer <= wire and op["submit"] <= op["append"] <= op["append_return"]
-                add("pointer_to_wire", wire - pointer)
-                add("wire_to_server_submit", op["submit"] - wire)
-                add("server_write_lock_wait", op["append"] - op["submit"])
-                add("server_append_return", op["append_return"] - op["append"])
+                source_phases = {
+                    "pointer_to_wire": wire - pointer,
+                    "wire_to_server_submit": op["submit"] - wire,
+                    "server_write_lock_wait": op["append"] - op["submit"],
+                    "server_append_return": op["append_return"] - op["append"],
+                }
+                for name, value in source_phases.items():
+                    add(name, value)
                 for peer, actor in enumerate(actors):
                     if peer == writer:
                         continue
@@ -95,19 +100,32 @@ class PhaseTrace:
                     dom = target["dom"] + before[peer]["offset"]
                     assert send_start <= send_end
                     assert received <= applied <= dom
-                    add("append_return_to_delivery_start_signed", send_start - op["append_return"])
-                    add("delivery_call", send_end - send_start)
-                    add("delivery_return_to_peer_message", received - send_end)
-                    add("peer_message_to_store", applied - received)
-                    add("peer_store_to_svg_frame", dom - applied)
-                    add("pointer_to_peer_svg_frame", dom - pointer)
+                    peer_phases = {
+                        "append_return_to_delivery_start_signed": send_start - op["append_return"],
+                        "delivery_call": send_end - send_start,
+                        "delivery_return_to_peer_message": received - send_end,
+                        "peer_message_to_store": applied - received,
+                        "peer_store_to_svg_frame": dom - applied,
+                        "pointer_to_peer_svg_frame": dom - pointer,
+                    }
+                    for name, value in peer_phases.items():
+                        add(name, value)
+                    # Preserve the exact correlated path of the worst samples,
+                    # not a misleading sum of independent phase percentiles.
+                    # At most three rows, with synthetic context indices only.
+                    slowest.append((dom - pointer, writer, peer, offset, {**source_phases, **peer_phases}))
+                    slowest.sort(key=lambda row: row[0], reverse=True)
+                    del slowest[3:]
         def stats(samples):
             ordered = sorted(samples)
             def quantile(p):
                 return round(ordered[int((len(ordered) - 1) * p)], 2)
             return {"n": len(samples), "min": round(ordered[0], 2), "p50": quantile(.5),
-                    "p95": quantile(.95), "max": round(ordered[-1], 2)}
+                    "p95": quantile(.95), "p99": quantile(.99), "max": round(ordered[-1], 2)}
         return {"checkpoints": len(checkpoints), "phases_ms": {k: stats(v) for k, v in values.items()},
+                "slowest_peer_samples": [{"writer_index": w, "peer_index": p, "point_offset": offset,
+                    "phases_ms": {name: round(value, 2) for name, value in phases.items()}}
+                    for _, w, p, offset, phases in slowest],
                 "clock_bracket_ms": [round(x["uncertainty"], 3) for x in before],
                 "clock_end_bracket_ms": [round(x["uncertainty"], 3) for x in after],
                 "clock_offset_drift_ms": [round(b["offset"] - a["offset"], 3) for a, b in zip(before, after)]}
