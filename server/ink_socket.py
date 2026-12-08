@@ -118,33 +118,96 @@ def public_page(page: JournalPage, actor: UUID):
     return packet
 
 
-def snapshot_frames(room):
-    """Bounded live-only snapshot. Client installs it atomically at end."""
+def _point_parts(stroke):
+    # Walk immutable chunk references, never flatten all point coordinates.
+    chunks=[]
+    cursor=stroke.tail
+    while cursor is not None:
+        chunks.append(cursor.points)
+        cursor=cursor.previous
+    part=[]
+    for points in reversed(chunks):
+        for point in points:
+            part.append(point)
+            if len(part)==MAX_PACKET_POINTS:
+                yield part
+                part=[]
+    if part:
+        yield part
+
+
+def snapshot_packets(room):
+    """Encode each bounded live-only frame once; called outside the event loop."""
     seq=room.sequence
-    yield {"type":"snapshot_begin","sequence":seq,"stroke_count":len(room._strokes)}
+    yield encode({"type":"snapshot_begin","sequence":seq,"stroke_count":len(room._strokes)})
+    prefix=encode({"type":"snapshot_part","sequence":seq})[:-1]+',"records":['
+    suffix=']}'
+    base=len(prefix.encode("utf-8"))+len(suffix)
     records=[]
-    used=128
+    used=base
     for stroke in room._strokes.values():
-        points=stroke.raw_points()
-        for start in range(0,len(points),MAX_PACKET_POINTS):
-            part={"id":stroke.stroke_id,"offset":start,"points":points[start:start+MAX_PACKET_POINTS]}
+        start=0
+        for points in _point_parts(stroke):
+            part={"id":stroke.stroke_id,"offset":start,"points":points}
             if start==0:
                 part["stroke"]={"generation":stroke.generation,"author":stroke.author,
                                 "kind":stroke.style.kind,"color":stroke.style.color,"weight":stroke.style.weight,
                                 "count":stroke.count,"finished":stroke.finished,
                                 "translation":stroke.translation,"rotation":stroke.rotation}
-            size=len(encode(part).encode("utf-8"))+1
-            if size+128>MAX_SNAPSHOT_FRAME:
+            encoded=encode(part)
+            size=len(encoded.encode("utf-8"))
+            if base+size>MAX_SNAPSHOT_FRAME:
                 raise InkJournalError("oversized_snapshot_part")
-            if records and used+size>MAX_SNAPSHOT_FRAME:
-                yield {"type":"snapshot_part","sequence":seq,"records":records}
+            if records and (used+1+size>MAX_SNAPSHOT_FRAME or len(records)>=1024):
+                yield prefix+','.join(records)+suffix
                 records=[]
-                used=128
-            records.append(part)
-            used+=size
+                used=base
+            used+=size+int(bool(records))
+            records.append(encoded)
+            start+=len(points)
     if records:
-        yield {"type":"snapshot_part","sequence":seq,"records":records}
-    yield {"type":"snapshot_end","sequence":seq}
+        yield prefix+','.join(records)+suffix
+    yield encode({"type":"snapshot_end","sequence":seq})
+
+
+def snapshot_frames(room):
+    """Decoded compatibility view for internal callers/tests, not the wire path."""
+    for packet in snapshot_packets(room):
+        yield json.loads(packet)
+
+
+async def next_snapshot_packet(room,packets):
+    """One frame in flight; hold the shared CPU slot until its thread finishes.
+
+    Cancelling to_thread does not stop CPU work. Shield and drain the worker
+    before releasing its budget or the socket's room lease, even on repeated
+    cancellation. No DB connection or network send happens inside this slot.
+    """
+    clock=asyncio.get_running_loop().time
+    queued=clock()
+    async with room._snapshot_slots:
+        room._observe("snapshot_wait",clock()-queued)
+        started=clock()
+        failed=True
+        work=asyncio.create_task(asyncio.to_thread(next,packets,None))
+        try:
+            try:
+                packet=await asyncio.shield(work)
+            except asyncio.CancelledError:
+                while not work.done():
+                    try:
+                        await asyncio.shield(work)
+                    except asyncio.CancelledError:
+                        continue
+                    except Exception:
+                        break
+                if not work.cancelled():
+                    work.exception() # consume a late worker error during close
+                raise
+            failed=False
+            return packet
+        finally:
+            room._observe("snapshot_build",clock()-started,failed)
 
 
 async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
@@ -188,8 +251,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
         room=await leases.enter_async_context(acquire_room())
         on_admitted()
 
-        async def send(frame):
-            encoded=encode(frame)
+        async def send_encoded(encoded):
             if len(encoded.encode("utf-8"))>MAX_WIRE_BYTES:
                 raise InkJournalError("oversized_wire_frame")
             async with send_lock:
@@ -200,14 +262,25 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         await identity.read(conn,room.board_id,actor)
                     await ws.send_text(encoded)
 
+        async def send(frame):
+            await send_encoded(encode(frame))
+
         async def snapshot():
             clock=asyncio.get_running_loop().time
             started=clock()
             failed=True
             try:
-                state=await recover(room.pool,room.board_id,actor=actor,authorize=identity.read)
-                for frame in snapshot_frames(state):
-                    await send(frame)
+                recovering=clock()
+                try:
+                    state=await recover(room.pool,room.board_id,actor=actor,authorize=identity.read)
+                finally:
+                    room._observe("snapshot_recover",clock()-recovering)
+                packets=snapshot_packets(state)
+                while True:
+                    packet=await next_snapshot_packet(room,packets)
+                    if packet is None:
+                        break
+                    await send_encoded(packet)
                 failed=False
                 return state.sequence
             finally:

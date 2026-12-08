@@ -37,7 +37,8 @@ class InkRoom:
 
     def __init__(self,pool,board_id: UUID,*,max_writers=32,max_subscribers=64,
                  poll_seconds=0.25,send_timeout=2.0,cache_pages=4,
-                 checkpoint_threshold=MAX_TAIL//2,checkpoint_slots: asyncio.Semaphore | None=None):
+                 checkpoint_threshold=MAX_TAIL//2,checkpoint_slots: asyncio.Semaphore | None=None,
+                 snapshot_slots: asyncio.Semaphore | None=None):
         if not (1<=max_writers<=128 and 1<=max_subscribers<=256
                 and 0<poll_seconds<=10 and 0<send_timeout<=30
                 and type(cache_pages) is int and 1<=cache_pages<=8
@@ -59,6 +60,7 @@ class InkRoom:
         self._closed=False
         self._checkpoint_threshold=checkpoint_threshold
         self._checkpoint_slots=checkpoint_slots if checkpoint_slots is not None else asyncio.Semaphore(1)
+        self._snapshot_slots=snapshot_slots if snapshot_slots is not None else asyncio.Semaphore(1)
         self._checked_head=0
         self._maintenance: asyncio.Task | None=None
         self._maintenance_requested=False

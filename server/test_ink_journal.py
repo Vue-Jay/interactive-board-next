@@ -435,6 +435,149 @@ def operation_effect(packet,sequence):
                  if record["sequence"]==sequence),None)
 
 
+def test_snapshot_packets_stream_long_chunks_without_flattening(monkeypatch):
+    import ink_socket as module
+    from ink_operations import InkStroke
+    from test_ink_operations import apply
+    state=InkReplay()
+    points=[[i/4,-i/8] for i in range(6001)]
+    sequence=1
+    apply(state,sequence,str(TEACHER),begin(points=points[:200]))
+    for offset in range(200,len(points),173):
+        sequence+=1
+        apply(state,sequence,str(TEACHER),append(op=f"part-{offset}",offset=offset,points=points[offset:offset+173]))
+    sequence+=1
+    apply(state,sequence,str(TEACHER),finish(offset=len(points)))
+    sequence+=1
+    apply(state,sequence,str(TEACHER),{"type":"translate","op_id":"shift","stroke_id":"a","generation":1,"dx":12.25,"dy":-3.5})
+    sequence+=1
+    apply(state,sequence,str(STUDENT),begin("b","b-start",[[9,8]]))
+    def forbidden(*args):
+        pytest.fail("snapshot wire path flattened an entire stroke")
+    monkeypatch.setattr(InkStroke,"raw_points",forbidden)
+    packets=list(module.snapshot_packets(state))
+    assert all(len(packet.encode("utf-8"))<=module.MAX_SNAPSHOT_FRAME for packet in packets)
+    frames=[json.loads(packet) for packet in packets]
+    assert frames[0]=={"type":"snapshot_begin","sequence":sequence,"stroke_count":2}
+    assert frames[-1]=={"type":"snapshot_end","sequence":sequence}
+    assert len(frames)>3
+    reconstructed={"a":[],"b":[]}
+    metadata={}
+    for frame in frames[1:-1]:
+        assert frame["type"]=="snapshot_part" and frame["sequence"]==sequence
+        assert 1<=len(frame["records"])<=1024
+        for record in frame["records"]:
+            key=record["id"]
+            assert record["offset"]==len(reconstructed[key])
+            assert 1<=len(record["points"])<=module.MAX_PACKET_POINTS
+            if record["offset"]==0:
+                metadata[key]=record["stroke"]
+            else:
+                assert "stroke" not in record
+            reconstructed[key].extend(record["points"])
+    assert reconstructed=={"a":points,"b":[[9,8]]}
+    assert metadata["a"]["translation"]==[12.25,-3.5]
+    assert metadata["a"]["generation"]==2 and metadata["a"]["finished"]
+    assert metadata["b"]["author"]==str(STUDENT) and not metadata["b"]["finished"]
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_decodes_once_off_loop_and_keeps_corruption_guard(client,monkeypatch):
+    import threading
+    import ink_journal as module
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(),finish(offset=1)],authorize=authorize)
+    assert await compact(pool,target)
+    main_thread=threading.get_ident()
+    decoded=[]
+    original=module._decode
+    def checked(value):
+        result=original(value)
+        if isinstance(result,dict) and "strokes" in result and "sequence" in result:
+            assert threading.get_ident()!=main_thread
+            decoded.append(result["sequence"])
+        return result
+    monkeypatch.setattr(module,"_decode",checked)
+    assert (await recover(pool,target)).sequence==2
+    assert decoded==[2]
+    await module.audit_index(pool,target)
+    assert decoded==[2,2]
+    async with pool.acquire() as conn:
+        await conn.execute("""UPDATE ink_vnext_streams SET checkpoint=jsonb_set(checkpoint,'{sequence}','0')
+                              WHERE board_id=$1""",target)
+    with pytest.raises(InkJournalError,match="inconsistent_checkpoint_watermark"):
+        await recover(pool,target)
+    assert decoded==[2,2,0]
+
+
+@pytest.mark.asyncio
+async def test_snapshot_thread_budget_survives_repeated_cancel_without_blocking_writes(client):
+    import threading
+    from ink_room_registry import InkRoomRegistry
+    from ink_socket import next_snapshot_packet
+    a,b=await fixture(client),await fixture(client)
+    registry=InkRoomRegistry(app.state.pool,max_rooms=2,max_snapshots=1)
+    started,release,second_started=threading.Event(),threading.Event(),threading.Event()
+    loop_thread=threading.get_ident()
+    def blocked():
+        assert threading.get_ident()!=loop_thread
+        started.set()
+        assert release.wait(5)
+        yield "first"
+    def second():
+        second_started.set()
+        yield "second"
+    tasks=[]
+    try:
+        async with registry.lease(a) as first,registry.lease(b) as other:
+            assert first._snapshot_slots is other._snapshot_slots
+            assert first._snapshot_slots is not first._checkpoint_slots
+            one=asyncio.create_task(next_snapshot_packet(first,blocked()))
+            tasks.append(one)
+            assert await asyncio.to_thread(started.wait,2)
+            # The encoder holds a CPU budget only, not a DB connection,
+            # write lock or the event loop: a durable operation can commit.
+            receipt=await asyncio.wait_for(first.submit(TEACHER,[begin()],authorize=authorize),2)
+            assert receipt[0].sequence==1
+            one.cancel()
+            await asyncio.sleep(0)
+            one.cancel()
+            await asyncio.sleep(0)
+            assert not one.done() and first._snapshot_slots.locked()
+            two=asyncio.create_task(next_snapshot_packet(other,second()))
+            tasks.append(two)
+            await asyncio.sleep(0)
+            assert not second_started.is_set()
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await one
+            assert await asyncio.wait_for(two,2)=="second"
+            assert first.metrics()["timings"]["snapshot_build"]["failed"]==1
+            assert not first._snapshot_slots.locked()
+    finally:
+        release.set()
+        await asyncio.gather(*tasks,return_exceptions=True)
+        await registry.aclose()
+
+
+@pytest.mark.asyncio
+async def test_snapshot_worker_error_releases_budget():
+    from uuid import uuid4
+    from ink_room import InkRoom
+    from ink_socket import next_snapshot_packet
+    room=InkRoom(None,uuid4())
+    def broken():
+        raise InkJournalError("invalid_snapshot_fixture")
+        yield # generator body fails only when advanced on the worker
+    with pytest.raises(InkJournalError,match="invalid_snapshot_fixture"):
+        await next_snapshot_packet(room,broken())
+    assert not room._snapshot_slots.locked()
+    assert await next_snapshot_packet(room,iter(["next"]))=="next"
+    assert await next_snapshot_packet(room,iter([])) is None
+    await room.aclose()
+
+
 @pytest.mark.parametrize("grouped",[False,True])
 def test_socket_cut_assertion_accepts_coalesced_pages(grouped):
     # Reproduce both schedules from the real socket: draw already delivered,

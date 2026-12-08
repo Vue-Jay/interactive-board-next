@@ -27,11 +27,12 @@ class _Entry:
 class InkRoomRegistry:
     def __init__(self,pool,*,max_rooms=64,max_connections=256,
                  max_room_connections=64,idle_seconds=30,
-                 max_checkpoints=2,room_options=None):
+                 max_checkpoints=2,max_snapshots=2,room_options=None):
         if not (type(max_rooms) is int and 1<=max_rooms<=1024
                 and type(max_connections) is int and 1<=max_connections<=4096
                 and type(max_room_connections) is int and 1<=max_room_connections<=256
                 and type(max_checkpoints) is int and 1<=max_checkpoints<=16
+                and type(max_snapshots) is int and 1<=max_snapshots<=16
                 and 0<=idle_seconds<=600):
             raise ValueError("invalid_registry_limits")
         self.pool=pool
@@ -40,8 +41,9 @@ class InkRoomRegistry:
         self.max_room_connections=max_room_connections
         self.idle_seconds=idle_seconds
         self._slots=asyncio.Semaphore(max_checkpoints)
+        self._snapshot_slots=asyncio.Semaphore(max_snapshots)
         self._room_options=dict(room_options or {})
-        if "checkpoint_slots" in self._room_options or "max_subscribers" in self._room_options:
+        if any(key in self._room_options for key in ("checkpoint_slots","snapshot_slots","max_subscribers")):
             raise ValueError("registry_owns_room_limits")
         self._entries: dict[UUID,_Entry]={}
         self._connections=0
@@ -91,7 +93,7 @@ class InkRoomRegistry:
                     raise InkJournalError("registry_room_capacity")
                 entry=_Entry(InkRoom(self.pool,board_id,
                     max_subscribers=self.max_room_connections,
-                    checkpoint_slots=self._slots,**self._room_options))
+                    checkpoint_slots=self._slots,snapshot_slots=self._snapshot_slots,**self._room_options))
                 self._entries[board_id]=entry
             if entry.leases>=self.max_room_connections:
                 raise InkJournalError("registry_board_connection_capacity")

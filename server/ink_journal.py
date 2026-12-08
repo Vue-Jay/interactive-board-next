@@ -351,8 +351,11 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     return receipts
 
 
-def _replay(checkpoint, head, rows, points, strokes):
-    room = InkReplay.from_snapshot(_decode(checkpoint))
+def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence):
+    snapshot=_decode(checkpoint)
+    if snapshot.get("sequence")!=checkpoint_sequence:
+        raise InkJournalError("inconsistent_checkpoint_watermark")
+    room = InkReplay.from_snapshot(snapshot)
     for row in rows:
         room.apply_confirmed(row["sequence"], str(row["actor"]),
                              parse_ink_operation(_decode(row["payload"])))
@@ -383,10 +386,8 @@ async def recover(pool, board_id: UUID, *, actor: UUID | None = None, authorize=
             """SELECT sequence,actor,payload FROM ink_vnext_operations
                WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
             board_id, stream["checkpoint_sequence"], stream["head"])
-    if _decode(stream["checkpoint"]).get("sequence") != stream["checkpoint_sequence"]:
-        raise InkJournalError("inconsistent_checkpoint_watermark")
     room = await asyncio.to_thread(_replay, stream["checkpoint"], stream["head"],
-                                   rows, stream["point_count"], stream["stroke_count"])
+                                   rows, stream["point_count"], stream["stroke_count"],stream["checkpoint_sequence"])
     if room.archived_points != stream["archived_points"]:
         raise InkJournalError("inconsistent_archive")
     return room
@@ -436,10 +437,8 @@ async def audit_index(pool,board_id: UUID) -> None:
             """SELECT sequence,actor,payload FROM ink_vnext_operations
                WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
             board_id,stream["checkpoint_sequence"],stream["head"])
-        if _decode(stream["checkpoint"]).get("sequence")!=stream["checkpoint_sequence"]:
-            raise InkJournalError("inconsistent_checkpoint_watermark")
         room=await asyncio.to_thread(_replay,stream["checkpoint"],stream["head"],rows,
-                                     stream["point_count"],stream["stroke_count"])
+                                     stream["point_count"],stream["stroke_count"],stream["checkpoint_sequence"])
         if room.archived_points!=stream["archived_points"]:
             raise InkJournalError("inconsistent_archive")
         projected=await conn.fetch(
