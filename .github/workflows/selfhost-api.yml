@@ -183,7 +183,8 @@ jobs:
 
   realtime-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Keep every legacy + ink scenario; the 1k/5k matrix needs setup headroom.
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17.6-alpine

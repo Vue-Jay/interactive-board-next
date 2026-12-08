@@ -17,7 +17,7 @@ import pytest
 import uvicorn
 
 from app import app, lookup_board_session, lookup_board_session_on_connection
-from ink_journal import audit_index, recover, compact, append_batch
+from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_pilot_gateway import InkPilotGateway
 from ink_socket import SocketIdentity
@@ -32,7 +32,8 @@ ROOT=Path(__file__).resolve().parent.parent
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("background_count,participant_count,sustain_seconds",
-                         [(0,2,0),(2700,5,300)],ids=["empty-two","loaded-five-5min"])
+                         [(0,2,0),(1000,5,60),(2700,5,300),(5000,5,60)],
+                         ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,participant_count,sustain_seconds):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
@@ -53,8 +54,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                   VALUES($1,$2,'editor','student')""",board,uid)
         auth,_=await sign_in(client,email)
         spectators.append((uid,auth,"#336699"))
-    # Real indexed geometry and journal, not DOM-only decorations. Keep the
-    # background visible below the interactive scenarios, with 20 points each.
+    # Real indexed geometry, journal and SVG nodes, with 20 points each.
+    # Background rows start below the gesture area; many are off viewport.
+    seed_tail=0
     for start in range(0,background_count,16):
         operations=[]
         for i in range(start,min(start+16,background_count)):
@@ -63,6 +65,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
             points=[[x+j/4,y+j%2] for j in range(20)]
             operations.extend([begin(key,key+"-begin",points),finish(key,key+"-end",20)])
         await append_batch(pool,board,TEACHER,operations,authorize=authorize)
+        seed_tail+=len(operations)
+        # Seeding precedes the room's automatic compactor. Use the same
+        # half-tail threshold; never increase/bypass the journal's hard cap.
+        if seed_tail>=MAX_TAIL//2:
+            await compact(pool,board)
+            seed_tail=0
     if background_count:
         await compact(pool,board)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
@@ -148,6 +156,16 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                             assert await page.evaluate("window.networkInk.view()")==initial
                         async def view(page):
                             return await page.evaluate("window.networkInk.view(false)")
+                        async def all_peers(strokes,removed=()):
+                            await asyncio.gather(*(page.wait_for_function("""({strokes,removed})=>
+                              JSON.stringify(window.networkInk.view(false))===JSON.stringify(strokes)&&
+                              window.networkInk.probe(strokes.map(s=>s.id)).every(s=>s&&s.drawn)&&
+                              removed.every(id=>window.networkInk.absent(id))""",
+                              arg={"strokes":strokes,"removed":list(removed)},timeout=15000) for page in pages))
+                        def geometry(strokes):
+                            # Redo may allocate new fragment IDs/generations.
+                            return sorted(json.dumps({k:v for k,v in s.items() if k not in ("id","generation")},
+                                                     sort_keys=True) for s in strokes)
                         async def settled(page):
                             await page.wait_for_function("""()=>{
                               const s=window.networkInk.status();
@@ -213,19 +231,39 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                         # Group motion visible before mouse-up, then exact durable end.
                         await a.evaluate("ids=>window.networkInk.move(ids)",[aid,bid])
                         await a.mouse.move(80,80);await a.mouse.down();await a.mouse.move(100,100)
-                        await b.wait_for_function("""()=>window.networkInk.view(false).length===2 &&
-                          window.networkInk.view(false).every(s=>s.translation[0]===20&&s.translation[1]===20)""",timeout=10000)
+                        await asyncio.gather(*(page.wait_for_function("""ids=>
+                          window.networkInk.probe(ids).every(s=>s&&s.translation[0]===20&&s.translation[1]===20&&
+                            s.transform==='translate(20 20) rotate(0)')""",
+                          arg=[aid,bid],timeout=10000) for page in pages))
+                        assert await a.evaluate("window.networkInk.status().pointer")=="move"
                         await a.mouse.move(110,110);await a.mouse.up()
                         assert all(s["translation"]==[30,30] for s in await matching())
                         # Erase a section of the other participant's stroke.
                         await b.evaluate("window.networkInk.cut(5)")
                         await b.mouse.move(150,90);await b.mouse.down();await b.mouse.move(150,130)
-                        await a.wait_for_function("id=>!window.networkInk.view().some(s=>s.id===id)",arg=aid,timeout=10000)
+                        await asyncio.gather(*(page.wait_for_function("id=>window.networkInk.absent(id)",
+                            arg=aid,timeout=10000) for page in pages))
+                        await a.wait_for_function("window.networkInk.view(false).length===3",timeout=10000)
+                        while_cutting=await view(a)
+                        await all_peers(while_cutting,removed=[aid])
+                        assert await b.evaluate("window.networkInk.status().pointer")=="cut"
                         await b.mouse.up()
                         cut=await matching()
                         assert len(cut)==3 and not any(s["id"]==aid for s in cut)
+                        assert geometry(cut)==geometry(while_cutting)
                         await b.evaluate("window.networkInk.undo()")
-                        assert len(await matching())==2
+                        undone=await matching()
+                        assert len(undone)==2
+                        await all_peers(undone,removed=[s["id"] for s in cut if s["id"]!=bid])
+                        await b.evaluate("window.networkInk.redo()")
+                        redone=await matching()
+                        assert len(redone)==3
+                        assert geometry(redone)==geometry(cut)
+                        await all_peers(redone,removed=[aid])
+                        await b.evaluate("window.networkInk.undo()")
+                        undone=await matching()
+                        assert len(undone)==2
+                        await all_peers(undone,removed=[s["id"] for s in redone if s["id"]!=bid])
                         # Disconnect during active drawing; retain exact local
                         # samples in IDB, resume with the original operation IDs.
                         await a.evaluate("window.networkInk.draw('#123456')")
