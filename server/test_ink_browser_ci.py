@@ -1,0 +1,37 @@
+from pathlib import Path
+import sys
+
+import pytest
+from ink_browser_ci import SHARDS, HELPERS, execute, validate_collection, verify_report
+
+
+def nodes():
+    return [node for entries in SHARDS.values() for node, _ in entries] + [path + '::test_helper' for path in HELPERS]
+
+
+def test_exact_partition():
+    actual = nodes()
+    assert len(actual) == 12
+    assert len(validate_collection(actual)) == 2
+
+
+@pytest.mark.parametrize('change', [lambda n: n[1:], lambda n: n + [n[0]],
+                                     lambda n: n + ['server/test_ws_e2e.py::test_new'], lambda n: n[:-1]])
+def test_collection_drift_is_fatal(change):
+    with pytest.raises(RuntimeError):
+        validate_collection(change(nodes()))
+
+
+@pytest.mark.parametrize('body', ['<testcase><skipped/></testcase>', '<testcase><error/></testcase>',
+                                  '<testcase><failure/></testcase>', '', '<testcase/><testcase/>'])
+def test_report_refuses_missing_or_nonpassing(tmp_path, body):
+    path = tmp_path / 'result.xml'
+    path.write_text(f'<testsuites><testsuite>{body}</testsuite></testsuites>')
+    with pytest.raises(RuntimeError):
+        verify_report(path, 1)
+
+
+def test_actual_pytest_invocation(tmp_path):
+    case = tmp_path / 'test_example.py'
+    case.write_text('def test_ok():\n    assert 2 + 2 == 4\n')
+    execute([str(case) + '::test_ok'], '20s', tmp_path / 'result.xml')

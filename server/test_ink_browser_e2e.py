@@ -49,6 +49,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
 
+    print(f"ink scenario: {background_count} background strokes, {participant_count} contexts, "
+          f"{sustain_seconds}s sustained, RTT {rtt_ms}ms, jitter {jitter_ms}ms, loss {loss_percent}%",flush=True)
     # The stream-delay cases use separate application echo calibration.
     # The kernel-loss case instead samples the actual browser TCP sockets.
     network={"configured_rtt_ms":rtt_ms,"one_way_jitter_ms":jitter_ms,
@@ -93,6 +95,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             seed_tail=0
     if background_count:
         await compact(pool,board)
+    print(f"ink scene prepared: {background_count} background strokes",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1",0))
@@ -195,6 +198,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             return {"timings":{key:value for key,value in values["timings"].items()
                                                if key.startswith(("read_","send_"))},
                                     "attempts":{key:value["count"] for key,value in values["attempts"].items()}}
+                        print(f"ink all {participant_count} contexts admitted and scene matched",flush=True)
                         pool_windows={"admitted":pool_window()}
                         if netem:
                             network["kernel"]["admitted"]=netem.snapshot()
@@ -346,6 +350,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                     [long_ids,long_ids[i] if i<2 else None]) for i,page in enumerate(pages)))
                                 phase_trace.active=True
                             started=perf_counter()
+                            next_progress=started+30
                             step=0
                             while perf_counter()-started<sustain_seconds:
                                 step+=1
@@ -366,6 +371,10 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                     checkpoints.append((perf_counter()-dispatched)*1000)
                                     if phase_trace:
                                         phase_offsets.append(step)
+                                    if perf_counter()>=next_progress:
+                                        print(f"ink sustained: {perf_counter()-started:.1f}/{sustain_seconds}s, "
+                                              f"{step+1} points/writer, {len(checkpoints)} checkpoints",flush=True)
+                                        next_progress=perf_counter()+30
                                     assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
                                                                 b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
                                     if step==20:
@@ -398,6 +407,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 after_clocks=await asyncio.gather(*(calibrate_clock(page) for page in pages))
                                 sustained["correlated_phases"]=phase_trace.summarize(long_ids,
                                     [config["author"] for config in configs],phase_offsets,captures,before_clocks,after_clocks)
+                        print("ink gestures verified; starting final audit and reload",flush=True)
                         pool_windows["after_gesture"]=pool_window()
                         if netem:
                             kernel=network["kernel"]
