@@ -155,9 +155,26 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
                             await asyncio.gather(wait_peer(b,str(TEACHER),2+step),wait_peer(a,str(STUDENT),2+step))
                             samples.append((perf_counter()-started)*1000)
                         assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
+                        # Continuous input burst with no peer/ACK wait between
+                        # samples. The paced round above cannot expose an
+                        # accumulating outgoing queue or delayed peer repaint.
+                        started=perf_counter()
+                        for step in range(64):
+                            await asyncio.gather(a.mouse.move(260+step,80+step%2),
+                                                 b.mouse.move(260+step,240+step%2))
+                        await asyncio.gather(wait_peer(b,str(TEACHER),74),
+                                             wait_peer(a,str(STUDENT),74))
+                        burst_ms=(perf_counter()-started)*1000
+                        assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
+                                                    b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
                         await asyncio.gather(a.mouse.up(),b.mouse.up())
                         strokes=await matching()
-                        assert len(strokes)==2 and all(s["finished"] and len(s["points"])==10 for s in strokes)
+                        assert len(strokes)==2 and all(s["finished"] and len(s["points"])==74 for s in strokes)
+                        for stroke in strokes:
+                            y=80 if stroke["author"]==str(TEACHER) else 240
+                            assert stroke["points"]==([[50,y],[80,y]]+
+                                [[80+step*20,y] for step in range(1,9)]+
+                                [[260+step,y+step%2] for step in range(64)])
                         # Group motion visible before mouse-up, then exact durable end.
                         await a.evaluate("ids=>window.networkInk.move(ids)",[aid,bid])
                         await a.mouse.move(80,80);await a.mouse.down();await a.mouse.move(100,100)
@@ -198,7 +215,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path):
                         assert await b.evaluate("window.networkInk.errors()")==[]
                         print("ink-vnext real browser paired input-to-frame-opportunity ms:",
                               json.dumps({"samples":[round(v,1) for v in samples],
-                                          "max":round(max(samples),1),"count":len(samples)}))
+                                          "max":round(max(samples),1),"count":len(samples),
+                                          "unpaced_burst":{"samples_per_writer":64,
+                                              "dispatch_and_peer_frame_ms":round(burst_ms,1)}}))
                         await asyncio.gather(a.evaluate("window.networkInk.close()"),b.evaluate("window.networkInk.close()"))
                     finally:
                         await browser.close()

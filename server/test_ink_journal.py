@@ -430,6 +430,25 @@ def test_public_effects_never_expose_foreign_ids_or_archive():
         public_page(page,TEACHER)
 
 
+def operation_effect(packet,sequence):
+    return next((record["effect"] for batch in packet["batches"] for record in batch
+                 if record["sequence"]==sequence),None)
+
+
+@pytest.mark.parametrize("grouped",[False,True])
+def test_socket_cut_assertion_accepts_coalesced_pages(grouped):
+    # Reproduce both schedules from the real socket: draw already delivered,
+    # or draw and cut sharing one page. Never discard the second batch.
+    draw=[{"sequence":1,"effect":{"type":"begin"}},
+          {"sequence":2,"effect":{"type":"finish"}}]
+    cut=[{"sequence":3,"effect":{"type":"replace_fragments","children":[]}}]
+    packets=([{"batches":[draw,cut]}] if grouped else
+             [{"batches":[draw]},{"batches":[cut]}])
+    effects=[operation_effect(packet,3) for packet in packets]
+    assert [effect for effect in effects if effect is not None]==[cut[0]["effect"]]
+    assert all(operation_effect(packet,4) is None for packet in packets)
+
+
 @pytest.mark.asyncio
 async def test_experimental_real_websocket_commit_cut_resume_and_revocation(client):
     import socket
@@ -559,10 +578,16 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                     assert "own_op_id" not in batch["batches"][0][0]["effect"]
                     ack=await submit(b,"cut",[cut_circle()])
                     assert ack["receipts"][0]["sequence"]==3
-                    effect=(await until(a,"operations"))["batches"][0][0]["effect"]
-                    # Sender's own begin notification may still be pending before cut.
-                    if effect["type"]=="begin":
-                        effect=(await until(a,"operations"))["batches"][0][0]["effect"]
+                    # Fanout may combine our earlier draw and the cut in one
+                    # page. Find the acknowledged sequence across every batch;
+                    # packet boundaries are not operation boundaries.
+                    effect=None
+                    for _ in range(12):
+                        packet=await until(a,"operations")
+                        effect=operation_effect(packet,3)
+                        if effect is not None:
+                            break
+                    assert effect is not None
                     assert effect["type"]=="replace_fragments"
                     assert effect["children"][0]["points"]==[[-10,0],[-3.5,0]]
                     await compact(pool,target)
