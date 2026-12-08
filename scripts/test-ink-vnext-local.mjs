@@ -72,3 +72,4 @@ assert.equal(rawInkPoints(bad.get("d")).length,1);
 assert.throws(()=>bad.append("d",[[2,3]]),/local_append_not_allowed/);
 bad.dispose();local.dispose();
 console.log("Ink vNext local: same identity, durable batching, confirmed deletion and quota recovery verified");
+await import("./test-ink-vnext-draw-cadence.mjs");

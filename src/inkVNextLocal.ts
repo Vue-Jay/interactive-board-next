@@ -7,6 +7,7 @@
 import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 const LIMIT_POINTS=500_000, LIMIT_LOCAL_STROKES=2048, PACKET=200;
+const DRAW_IDLE_MS=8, DRAW_CADENCE_MS=25;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 type Style={id:string;kind:"pen"|"marker";color:string;weight:number};
 type Local={
@@ -15,7 +16,7 @@ type Local={
   hidden:boolean;queuedBegin:boolean;
 };
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
-type Clock={set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void};
+type Clock={set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void;now?:()=>number};
 const defaultClock:Clock={set:(fn,ms)=>window.setTimeout(fn,ms),clear:id=>window.clearTimeout(id)};
 function point(raw:InkPoint):InkPoint{
   if(!Array.isArray(raw)||raw.length!==2||![raw[0],raw[1]].every(v=>Number.isFinite(v)&&Math.abs(v)<=10_000_000))
@@ -36,9 +37,11 @@ export function createLocalInkProjection(options:Options){
   if(!IDENT.test(options.author))throw new Error("invalid_local_author");
   const uid=options.newId??(()=>crypto.randomUUID());
   const clock=options.clock??defaultClock;
+  const now=clock.now??(()=>globalThis.performance?.now()??Date.now());
   const locals=new Map<string,Local>(),listeners=new Set<Changes>();
   const dirty=new Set<string>();
   let total=0,timer:number|undefined,flushing:Promise<void>|null=null;
+  let lastDispatch=-Infinity;
   let disposed=false,failed=false;
   function notify(keys:Set<string>,snapshot=false){
     for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
@@ -110,7 +113,13 @@ export function createLocalInkProjection(options:Options){
   }
   function mark(key:string){
     dirty.add(key);notify(new Set([key]));
-    if(timer===undefined&&!failed&&!disposed)timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},25);
+    if(timer===undefined&&!failed&&!disposed){
+      // Sparse input should not pay a full 25 ms coalescing interval.
+      // Keep the existing dense-input cadence between timer-driven dispatches;
+      // finish and an already-running durable flush still drain immediately.
+      const delay=now()-lastDispatch>=DRAW_CADENCE_MS?DRAW_IDLE_MS:DRAW_CADENCE_MS;
+      timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
+    }
   }
   function start(style:Style,raw:InkPoint){
     if(disposed||failed||!IDENT.test(style.id)||locals.has(style.id)||confirmed.get(style.id)
@@ -178,6 +187,7 @@ export function createLocalInkProjection(options:Options){
           if(ops.length>=32)break;
         }
         if(!ops.length){for(const a of advances)dirty.delete(a.key);break}
+        lastDispatch=now();
         await options.enqueue(ops);
         for(const a of advances){
           if(locals.get(a.key)!==a.entry)continue;
