@@ -38,21 +38,22 @@ ROOT=Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent",
-                         [(0,2,0,0,0,0),(1000,5,60,0,0,0),(2700,5,300,0,0,0),
-                          (5000,5,60,0,0,0),(9995,5,60,0,0,0),
-                          (2700,5,60,80,0,0),(2700,5,60,150,15,0),(2700,5,60,80,0,1),
-                          (2700,30,60,0,0,0)],
+@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent,erase_seconds",
+                         [(0,2,0,0,0,0,0),(1000,5,60,0,0,0,0),(2700,5,300,0,0,0,0),
+                          (5000,5,60,0,0,0,0),(9995,5,60,0,0,0,0),
+                          (2700,5,60,80,0,0,0),(2700,5,60,150,15,0,0),(2700,5,60,80,0,1,0),
+                          (2700,30,60,0,0,0,0),(2700,5,0,0,0,0,300)],
                          ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
                               "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15",
-                              "loaded-2700-kernel-rtt80-loss1","loaded-2700-thirty-1min"])
+                              "loaded-2700-kernel-rtt80-loss1","loaded-2700-thirty-1min",
+                              "loaded-2700-erase-five-5min"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,background_count,participant_count,sustain_seconds,
-                                             rtt_ms,jitter_ms,loss_percent):
+                                             rtt_ms,jitter_ms,loss_percent,erase_seconds):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
 
     print(f"ink scenario: {background_count} background strokes, {participant_count} contexts, "
-          f"{sustain_seconds}s sustained, RTT {rtt_ms}ms, jitter {jitter_ms}ms, loss {loss_percent}%",flush=True)
+          f"{sustain_seconds}s drawing, {erase_seconds}s erasing, RTT {rtt_ms}ms, jitter {jitter_ms}ms, loss {loss_percent}%",flush=True)
     # The stream-delay cases use separate application echo calibration.
     # The kernel-loss case instead samples the actual browser TCP sockets.
     network={"configured_rtt_ms":rtt_ms,"one_way_jitter_ms":jitter_ms,
@@ -438,6 +439,100 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 after_clocks=await asyncio.gather(*(calibrate_clock(page) for page in pages))
                                 sustained["correlated_phases"]=phase_trace.summarize(long_ids,
                                     [config["author"] for config in configs],phase_offsets,captures,before_clocks,after_clocks)
+                        sustained_erase=None
+                        if erase_seconds:
+                            # Single held pointer for five minutes. Thirty
+                            # cuts deliberately fit the existing 32-op atomic
+                            # gesture history cap. Alternate complete removal
+                            # and partial cuts with exact analytical geometry.
+                            targets=[]
+                            for i in range(30):
+                                x=32+24*i
+                                key=f"erase-target-{i:02d}"
+                                half=15 if i%2 else 2
+                                points=[[x,180-half],[x,180],[x,180+half]]
+                                targets.append((key,x,points))
+                            for start in range(0,len(targets),16):
+                                ops=[]
+                                for key,x,points in targets[start:start+16]:
+                                    ops.extend([begin(key,key+"-begin",points),finish(key,key+"-end",3)])
+                                await append_batch(pool,board,TEACHER,ops,authorize=authorize)
+                            seeded=await matching()
+                            assert len(seeded)==len(restored)+30
+                            await all_peers(seeded)
+                            original=restored
+                            target_ids=[key for key,_,_ in targets]
+                            await asyncio.gather(*(page.evaluate("ids=>window.networkInk.watchErase(ids)",target_ids)
+                                for page in pages))
+                            await b.evaluate("window.networkInk.cut(5)")
+                            await b.mouse.move(20,180);await b.mouse.down()
+                            assert await b.evaluate("window.networkInk.status().pointer")=="cut"
+                            started=perf_counter()
+                            erase_samples=[]
+                            expected_fragments=[]
+                            erased=[]
+                            wiggles=0
+                            for i,(key,x,points) in enumerate(targets):
+                                gap=x+12
+                                dispatched=perf_counter()
+                                await b.mouse.move(gap,180)
+                                erased.append(key)
+                                if i%2:
+                                    source=next(s for s in seeded if s["id"]==key)
+                                    for fragment in ([[x,165],[x,173.5]],[[x,186.5],[x,195]]):
+                                        expected_fragments.append({**source,"points":fragment})
+                                remaining=[s for s in seeded if s["id"] not in erased]
+                                expected_count=len(remaining)+len(expected_fragments)
+                                await a.wait_for_function("""([id,n])=>window.networkInk.absent(id)&&
+                                    window.networkInk.view(false).length===n""",arg=[key,expected_count],timeout=15000)
+                                current=await view(a)
+                                assert geometry(current)==geometry(remaining+expected_fragments)
+                                await all_peers(current,removed=erased)
+                                erase_samples.append((perf_counter()-dispatched)*1000)
+                                # Keep sampling the held pointer between cuts,
+                                # within a gap safely outside either neighbor.
+                                deadline=started+(i+1)*erase_seconds/len(targets)
+                                while perf_counter()<deadline:
+                                    wiggles+=1
+                                    await b.mouse.move(gap+(1 if wiggles%2 else -1),180)
+                                    await asyncio.sleep(.1)
+                                await b.mouse.move(gap,180)
+                                assert await b.evaluate("window.networkInk.status().pointer")=="cut"
+                                reports=await asyncio.gather(*(page.evaluate("window.networkInk.eraseReport()")
+                                    for page in pages))
+                                assert all(report["violations"]==0 and report["storeRemoved"]==i+1
+                                           and report["svgRemoved"]==i+1 for report in reports),reports
+                                if (i+1)%3==0:
+                                    print(f"ink erase sustained: {perf_counter()-started:.1f}/{erase_seconds}s, "
+                                          f"{i+1}/30 cuts, {wiggles} gap samples",flush=True)
+                            elapsed=perf_counter()-started
+                            assert elapsed>=erase_seconds and wiggles>=300
+                            await b.mouse.up()
+                            cut_final=await matching()
+                            assert geometry(cut_final)==geometry(original+expected_fragments)
+                            await all_peers(cut_final,removed=target_ids)
+                            reports=await asyncio.gather(*(page.evaluate("window.networkInk.stopEraseWatch()") for page in pages))
+                            assert all(report["violations"]==0 and report["storeRemoved"]==30
+                                       and report["svgRemoved"]==30 for report in reports),reports
+                            # One Undo restores the whole gesture; one Redo
+                            # removes the originals and reconstructs geometry.
+                            await b.evaluate("window.networkInk.undo()")
+                            undo_final=await matching()
+                            assert geometry(undo_final)==geometry(seeded)
+                            assert {s["id"] for s in undo_final}=={s["id"] for s in seeded}
+                            await all_peers(undo_final,removed=[s["id"] for s in cut_final
+                                if s["id"] not in {v["id"] for v in seeded}])
+                            await b.evaluate("window.networkInk.redo()")
+                            restored=await matching()
+                            assert geometry(restored)==geometry(cut_final)
+                            await all_peers(restored,removed=target_ids)
+                            ordered=sorted(erase_samples)
+                            sustained_erase={"seconds":round(elapsed,2),"targets":30,"full_cuts":15,
+                                "partial_cuts":15,"gap_samples":wiggles,"peers":participant_count,
+                                "resurrections":sum(report["violations"] for report in reports),
+                                "one_gesture_undo_redo":True,
+                                "dispatch_to_all_peer_geometry_ms":{"p50":round(ordered[14],1),
+                                    "p95":round(ordered[27],1),"max":round(ordered[-1],1)}}
                         print("ink gestures verified; starting final audit and reload",flush=True)
                         pool_windows["after_gesture"]=pool_window()
                         if netem:
@@ -530,7 +625,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                           "unpaced_burst":{"samples_per_writer":64,
                                               "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained,
                                           "capacity_rejection_checked":capacity_checked,"network":network,
-                                          "classroom":classroom,
+                                          "classroom":classroom,"sustained_erase":sustained_erase,
                                           "room":room_metrics,"room_after_close":closed_metrics,
                                           "pool_windows":pool_windows}))
                     except Exception:

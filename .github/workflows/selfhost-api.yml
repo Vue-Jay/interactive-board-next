@@ -188,7 +188,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [legacy, capacity, sustained, network]
+        shard: [legacy, capacity, sustained, network, erase]
     services:
       postgres:
         image: postgres:17.6-alpine

@@ -7,6 +7,8 @@ import {openOwnedInkSession} from "/src/inkVNextSession.ts";
 import {mountInkSurface} from "/src/inkVNextSurface.ts";
 import {rawInkPoints} from "/src/inkVNextStore.ts";
 import {createPhaseTrace} from "./ink-phase-trace.mjs";
+import {watchErasedIds} from "./ink-erase-watch.mjs";
+let eraseWatch=null;
 const errors=[];
 const admissions=[];
 let session,adapter,socket,tool,gate=null;
@@ -21,6 +23,14 @@ const phase=createPhaseTrace(surface,()=>session,ids=>window.networkInk.probe(id
 window.networkInk={
   phaseStart:(ids,own)=>phase.start(ids,own),
   phaseEnd:()=>phase.end(),
+  watchErase(ids){
+    if(eraseWatch)throw Error("erase_watch_already_active");
+    eraseWatch=watchErasedIds(world,session,ids);
+  },
+  eraseReport:()=>eraseWatch.report(),
+  stopEraseWatch(){
+    const report=eraseWatch.stop();eraseWatch=null;return report;
+  },
   async open(config){
     if(session)throw Error("already open");
     tool={kind:"draw",style:{kind:"pen",color:config.color,weight:4}};
@@ -72,6 +82,7 @@ window.networkInk={
   errors:()=>errors.slice(),
   admissions:()=>admissions.slice(),
   async close(force=false){
+    if(eraseWatch){eraseWatch.stop();eraseWatch=null}
     adapter?.dispose();
     if(session)await session.close(force);
     session=adapter=null;

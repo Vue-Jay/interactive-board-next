@@ -12,3 +12,4 @@ socket.receive({data:JSON.stringify({type:'operations',batches:[[{sequence:7,eff
 count=21;callback(new Set(['b']));raf();
 const result=trace.end();assert.deepEqual(result['a:20'],{pointer:1,wire:2,op:'op'});assert.deepEqual(result['b:20'],{received:3,sequence:7,applied:4,dom:5});assert.equal(callback,null);
 console.log('phase trace socket/pointer/store/frame correlation passed');
+await import("./test-ink-erase-watch.mjs");

@@ -11,10 +11,12 @@ def nodes():
 
 def test_exact_partition():
     actual = nodes()
-    assert len(actual) == 13
+    assert len(actual) == 14
     assert len(validate_collection(actual)) == 2
     classroom = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[loaded-2700-thirty-1min]'
     assert [shard for shard, entries in SHARDS.items() if any(node == classroom for node, _ in entries)] == ['sustained']
+    erase = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[loaded-2700-erase-five-5min]'
+    assert [shard for shard, entries in SHARDS.items() if any(node == erase for node, _ in entries)] == ['erase']
 
 
 @pytest.mark.parametrize('change', [lambda n: n[1:], lambda n: n + [n[0]],
