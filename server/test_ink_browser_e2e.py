@@ -21,6 +21,7 @@ from app import app, lookup_board_session, lookup_board_session_on_connection
 from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_test_network import calibrate, delayed_port
+from ink_test_netem import kernel_netem
 from ink_pilot_gateway import InkPilotGateway
 from ink_socket import SocketIdentity
 from ink_operations import InvalidInkOperation, MAX_LIVE_STROKES
@@ -34,21 +35,24 @@ ROOT=Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms",
-                         [(0,2,0,0,0),(1000,5,60,0,0),(2700,5,300,0,0),
-                          (5000,5,60,0,0),(9995,5,60,0,0),
-                          (2700,5,60,80,0),(2700,5,60,150,15)],
+@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent",
+                         [(0,2,0,0,0,0),(1000,5,60,0,0,0),(2700,5,300,0,0,0),
+                          (5000,5,60,0,0,0),(9995,5,60,0,0,0),
+                          (2700,5,60,80,0,0),(2700,5,60,150,15,0),(2700,5,60,80,0,1)],
                          ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
-                              "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15"])
+                              "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15",
+                              "loaded-2700-kernel-rtt80-loss1"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,participant_count,sustain_seconds,
-                                             rtt_ms,jitter_ms):
+                                             rtt_ms,jitter_ms,loss_percent):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
 
-    # Calibrate with two echo streams before the loaded browser scenario.
-    # This is application echo RTT, not a TCP packet-loss measurement.
+    # The stream-delay cases use separate application echo calibration.
+    # The kernel-loss case instead samples the actual browser TCP sockets.
     network={"configured_rtt_ms":rtt_ms,"one_way_jitter_ms":jitter_ms,
-             "echo_rtt_ms":await calibrate(rtt_ms,jitter_ms) if rtt_ms else None}
+             "configured_loss_percent":loss_percent,
+             "echo_rtt_ms":await calibrate(rtt_ms,jitter_ms) if rtt_ms and not loss_percent else None,
+             "kernel":{} if loss_percent else None}
     board=await fixture(client)
     pool=app.state.pool
     teacher,_=await sign_in(client,"teacher@example.test")
@@ -117,9 +121,16 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
         listener=resources.enter_context(socket.socket())
         listener.bind(("127.0.0.1",0))
         listener.listen(128)
-        relay_port=await resources.enter_async_context(
-            delayed_port(listener.getsockname()[1],rtt_ms,jitter_ms))
-        ws_url=f"ws://127.0.0.1:{relay_port}/ink"
+        port=listener.getsockname()[1]
+        netem=None
+        if loss_percent:
+            # Do not proxy or discard stream bytes. The kernel delivers/retransmits
+            # native TCP data while only the isolated gateway port is impaired.
+            assert jitter_ms==0
+            netem=resources.enter_context(kernel_netem(port,rtt_ms,loss_percent))
+        else:
+            port=await resources.enter_async_context(delayed_port(port,rtt_ms,jitter_ms))
+        ws_url=f"ws://127.0.0.1:{port}/ink"
         server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
         server.install_signal_handlers=lambda:None
         server_task=asyncio.create_task(server.serve(sockets=[listener]))
@@ -180,6 +191,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                                if key.startswith(("read_","send_"))},
                                     "attempts":{key:value["count"] for key,value in values["attempts"].items()}}
                         pool_windows={"admitted":pool_window()}
+                        if netem:
+                            network["kernel"]["admitted"]=netem.snapshot()
+                            assert network["kernel"]["admitted"]["tcp_endpoints"]>=2*participant_count
                         async def view(page):
                             return await page.evaluate("window.networkInk.view(false)")
                         async def all_peers(strokes,removed=()):
@@ -250,6 +264,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                         await asyncio.gather(wait_peer(b,str(TEACHER),74),
                                              wait_peer(a,str(STUDENT),74))
                         burst_ms=(perf_counter()-started)*1000
+                        if netem:
+                            network["kernel"]["after_burst"]=netem.snapshot()
                         assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
                                                     b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
                         await asyncio.gather(a.mouse.up(),b.mouse.up())
@@ -364,6 +380,14 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                        "paired_dispatch_to_all_peer_frame_ms":{"p50":percentile(.5),"p95":percentile(.95),
                                            "p99":percentile(.99),"max":round(max(checkpoints),1)}}
                         pool_windows["after_gesture"]=pool_window()
+                        if netem:
+                            kernel=network["kernel"]
+                            kernel["after_gesture"]=netem.snapshot()
+                            # A configured loss rate alone is not evidence that
+                            # the gesture traffic actually experienced packet loss.
+                            assert kernel["after_gesture"]["qdisc_drops"]>kernel["admitted"]["qdisc_drops"]
+                            assert kernel["after_gesture"]["tcp_retrans_since_previous"]+kernel["after_burst"]["tcp_retrans_since_previous"]>0
+                            assert kernel["after_gesture"]["tcp_endpoints"]>=2*participant_count
                         capacity_checked=False
                         if background_count==9995:
                             assert background_count+len(restored)==MAX_LIVE_STROKES==10000
@@ -416,6 +440,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                         assert room_metrics["timings"]["snapshot_total"]["count"]>=participant_count+1
                         assert room_metrics["attempt_overflow"]==0
                         pool_windows["after_comparison"]=pool_window()
+                        if netem:
+                            network["kernel"]["after_comparison"]=netem.snapshot()
                         assert "initial" in room_metrics["contexts"] and "live" in room_metrics["contexts"]
                         assert "resume" in room_metrics["contexts"]
                         await asyncio.gather(*(page.evaluate("window.networkInk.close()") for page in pages))
