@@ -27,6 +27,67 @@ def apply(room, sequence, actor, frame):
     room.apply_confirmed(sequence, actor, parse_ink_operation(frame))
 
 
+def checkpoint_with_points(points):
+    return {"sequence":2,"strokes":[{
+        "id":"a","generation":1,"author":"teacher","kind":"pen","color":"#123456","weight":3,
+        "points":points,"bounds":[min(p[0] for p in points),min(p[1] for p in points),
+                                   max(p[0] for p in points),max(p[1] for p in points)],"finished":True}],
+        "tombstones":{},"archive":{},"cut_children":{}}
+
+
+@pytest.mark.parametrize("bad",[True,float("nan"),float("inf"),-float("inf"),10_000_001,"1",None,
+                                [],[1],[1,2,3],[True,1],(1,"x")])
+@pytest.mark.parametrize("archived",[False,True])
+def test_checkpoint_rejects_bad_late_points_in_live_and_archived_strokes(bad,archived):
+    points=[[i,-i] for i in range(401)]
+    checkpoint=checkpoint_with_points(points)
+    # Position after the first packet catches accidentally validating only
+    # the prefix while restoring long or archived point chains.
+    points[350]=[bad,1] if not isinstance(bad,(list,tuple)) else bad
+    if archived:
+        checkpoint["archive"]={"a":{"actor":"student","stroke":checkpoint["strokes"][0]}}
+        checkpoint["strokes"]=[]
+        checkpoint["tombstones"]={"a":1}
+    with pytest.raises(InvalidInkOperation,match="invalid_point"):
+        InkReplay.from_snapshot(checkpoint)
+
+
+@pytest.mark.parametrize("points",[
+    [[-0.0,0],[0.0,-0.0],[0,0.0]],
+    [[10_000_000.0,-10_000_000],[10_000_000,-10_000_000.0]],
+    [[i/8,-i/16] for i in range(601)],
+])
+def test_checkpoint_preserves_exact_bounds_tuple_compatibility_and_input_isolation(points):
+    import json
+    points=[list(point) for point in points]
+    checkpoint=checkpoint_with_points(points)
+    expected_points=[tuple(point) for point in points]
+    expected_bounds=json.dumps(checkpoint["strokes"][0]["bounds"])
+    points[-1]=tuple(points[-1]) # in-memory checkpoints historically contain tuples
+    room=InkReplay.from_snapshot(checkpoint)
+    stroke=room.get("a")
+    assert stroke.raw_points()==expected_points
+    assert json.dumps(list(stroke.bounds))==expected_bounds
+    points[0][0]=123
+    assert stroke.raw_points()==expected_points
+    # Tuple compatibility belongs to stored checkpoints, never the wire.
+    with pytest.raises(InvalidInkOperation,match="invalid_point"):
+        parse_ink_operation(begin(points=[(1,2)]))
+
+
+@pytest.mark.parametrize("field,value",[("kind","graph"),("color","red"),("color",None),
+                                       ("weight",True),("weight",0),("weight",100.1),("weight",float("nan"))])
+def test_checkpoint_and_wire_share_strict_style_validation(field,value):
+    checkpoint=checkpoint_with_points([[1,2]])
+    checkpoint["strokes"][0][field]=value
+    with pytest.raises(InvalidInkOperation,match="invalid_style"):
+        InkReplay.from_snapshot(checkpoint)
+    operation=begin(points=[[1,2]])
+    operation[field]=value
+    with pytest.raises(InvalidInkOperation,match="invalid_style"):
+        parse_ink_operation(operation)
+
+
 def test_interleaved_authors_replay_and_bounds():
     log = [
         ("teacher",begin()),

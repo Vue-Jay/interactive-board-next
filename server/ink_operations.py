@@ -64,6 +64,14 @@ class InkStyle:
     weight: int | float
 
 
+def _ink_style(kind, color, weight) -> InkStyle:
+    # One style contract for wire operations and persisted checkpoints.
+    if (kind not in ("pen", "marker") or not isinstance(color,str)
+            or not _COLOR.fullmatch(color) or not _number(weight,0,100) or weight==0):
+        raise InvalidInkOperation("invalid_style")
+    return InkStyle(kind,color,weight)
+
+
 @dataclass(frozen=True, slots=True)
 class InkOperation:
     op_id: str
@@ -120,11 +128,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         raise InvalidInkOperation("invalid_offset")
     style = None
     if kind == "begin":
-        if (frame["kind"] not in ("pen", "marker") or
-                not isinstance(frame["color"], str) or not _COLOR.fullmatch(frame["color"]) or
-                not _number(frame["weight"], 0, 100) or frame["weight"] == 0):
-            raise InvalidInkOperation("invalid_style")
-        style = InkStyle(frame["kind"], frame["color"], frame["weight"])
+        style = _ink_style(frame["kind"],frame["color"],frame["weight"])
     points = _points(frame["points"]) if kind in ("begin", "append") else ()
     fragments = ()
     shift = None
@@ -242,6 +246,43 @@ def point_chain(points: list[Point]) -> PointChunk:
         tail = PointChunk(tail,tuple(points[start:start+MAX_PACKET_POINTS]))
     assert tail is not None
     return tail
+
+
+def _snapshot_geometry(points: list[Any]) -> tuple[PointChunk,Bounds]:
+    """Validate once and construct immutable chunks plus exact raw bounds.
+
+    Checkpoint points may be lists or tuples (in-memory snapshots); the
+    untrusted wire parser deliberately keeps its list-only contract.
+    Strict comparisons preserve the first extremum's numeric representation,
+    including signed zero and int/float ties, just like min/max before.
+    """
+    tail=None
+    pending=[]
+    first=True
+    left=top=right=bottom=0
+    for point in points:
+        if not isinstance(point,(list,tuple)) or len(point)!=2:
+            raise InvalidInkOperation("invalid_point")
+        x,y=point
+        if not _number(x,-MAX_COORDINATE,MAX_COORDINATE) or not _number(y,-MAX_COORDINATE,MAX_COORDINATE):
+            raise InvalidInkOperation("invalid_point")
+        if first:
+            left=right=x
+            top=bottom=y
+            first=False
+        else:
+            if x<left: left=x
+            if x>right: right=x
+            if y<top: top=y
+            if y>bottom: bottom=y
+        pending.append((x,y))
+        if len(pending)==MAX_PACKET_POINTS:
+            tail=PointChunk(tail,tuple(pending))
+            pending=[]
+    if pending:
+        tail=PointChunk(tail,tuple(pending))
+    assert tail is not None
+    return tail,(left,top,right,bottom)
 
 
 def translated_bounds(raw: Bounds, shift: Point) -> Bounds:
@@ -529,27 +570,9 @@ class InkReplay:
                     or not isinstance(item["points"], list)
                     or not 1 <= len(item["points"]) <= MAX_BOARD_POINTS - room.point_count):
                 raise InvalidInkOperation("invalid_snapshot_stroke")
-            # Validate style with the same parser as the wire contract.
-            first = parse_ink_operation({
-                "type": "begin", "op_id": "checkpoint", "stroke_id": item["id"],
-                "generation": item["generation"], "kind": item["kind"], "color": item["color"],
-                "weight": item["weight"], "points": [list(p) if isinstance(p, tuple) else p
-                                                      for p in item["points"][:MAX_PACKET_POINTS]],
-            })
-            assert first.style is not None
-            tail = None
-            bounds = None
+            style = _ink_style(item["kind"],item["color"],item["weight"])
             points = item["points"]
-            for start in range(0, len(points), MAX_PACKET_POINTS):
-                chunk = _points([list(p) if isinstance(p, tuple) else p
-                                 for p in points[start:start+MAX_PACKET_POINTS]])
-                x, y, z, w = _bounds(chunk)
-                if bounds is None:
-                    bounds = (x, y, z, w)
-                else:
-                    a, b, c, d = bounds
-                    bounds = (min(a, x), min(b, y), max(c, z), max(d, w))
-                tail = PointChunk(tail, chunk)
+            tail,bounds = _snapshot_geometry(points)
             if (not isinstance(item["bounds"], (list, tuple)) or len(item["bounds"]) != 4
                     or any(not _number(v, -MAX_COORDINATE, MAX_COORDINATE) for v in item["bounds"])
                     or tuple(item["bounds"]) != bounds):
@@ -565,7 +588,7 @@ class InkReplay:
                 raise InvalidInkOperation("invalid_snapshot_rotation")
             check_transform(bounds,tuple(translation),rotation)
             room._strokes[item["id"]] = InkStroke(
-                item["id"], item["generation"], item["author"], first.style, tail,
+                item["id"], item["generation"], item["author"], style, tail,
                 len(points), bounds, item["finished"],tuple(translation),rotation)
             room.point_count += len(points)
         archive = snapshot.get("archive",{})
