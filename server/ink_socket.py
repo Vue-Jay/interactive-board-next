@@ -86,11 +86,11 @@ def public_page(page: JournalPage, actor: UUID):
         for record in group:
             payload=json.loads(record.payload_json)
             kind=payload["type"]
-            if kind in ("restore","undo_cut","cut_circle","cut_sweep","split"):
+            if kind in ("restore","undo_cut","undo_cut_tree","cut_circle","cut_sweep","split"):
                 if record.public_effect_json is None:
                     raise Resnapshot()
                 effect=json.loads(record.public_effect_json)
-                expected="restore_stroke" if kind in ("restore","undo_cut") else "replace_fragments"
+                expected="restore_stroke" if kind in ("restore","undo_cut","undo_cut_tree") else "replace_fragments"
                 if effect["type"]!=expected:
                     raise Resnapshot()
             elif kind in ("translate","rotate") and record.public_effect_json is not None:

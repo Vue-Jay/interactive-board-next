@@ -799,3 +799,54 @@ async def test_incremental_restore_and_absolute_transform_effects(client):
     with pytest.raises(Resnapshot):
         public_page(await read_page(pool,target,TEACHER,11,authorize=authorize_read),TEACHER)
     assert (await recover(pool,target)).get("large").count==401
+
+
+@pytest.mark.asyncio
+async def test_nested_cut_tree_atomic_undo_after_checkpoint(client):
+    from ink_journal import audit_index,read_page
+    from ink_socket import public_page
+    from test_ink_operations import cut_circle,undo_cut_tree,undo_cut,restore
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(points=[[-20,0],[20,0]]),finish(),
+        begin("unrelated","u1",[[100,100]]),finish("unrelated","u2",1)],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[cut_circle()],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[cut_circle("right","nested",children=["r1","r2"],x=10)],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[cut_circle("r2","nested2",children=[],x=17,radius=10)],authorize=authorize)
+    await compact(pool,target)
+    await audit_index(pool,target)
+    before=(await recover(pool,target)).snapshot()
+    command=undo_cut_tree(descendants=["right","r2"])
+    for actor,frame in [(STUDENT,undo_cut()),(STUDENT,undo_cut_tree()),(TEACHER,command)]:
+        with pytest.raises(InvalidInkOperation):
+            await append_batch(pool,target,actor,[frame],authorize=authorize)
+        assert (await recover(pool,target)).snapshot()==before
+    checked=[]
+    async def deny_leaf(conn,board,actor,op,current,duplicate):
+        await authorize(conn,board,actor,op,current,duplicate)
+        checked.append((op.kind,op.stroke_id))
+        if op.stroke_id=="r1":
+            raise PermissionError("locked_leaf")
+    with pytest.raises(PermissionError,match="locked_leaf"):
+        await append_batch(pool,target,STUDENT,[command],authorize=deny_leaf)
+    assert ("discard_undo","right") in checked
+    assert (await recover(pool,target)).snapshot()==before
+    await audit_index(pool,target)
+    receipts=await append_batch(pool,target,STUDENT,[command],authorize=authorize)
+    assert receipts[0].sequence==8 and not receipts[0].duplicate
+    assert (await append_batch(pool,target,STUDENT,[command],authorize=authorize))[0].duplicate
+    after=await recover(pool,target)
+    assert after.get("a").generation==2 and after.get("a").all_points()==[(-20,0),(20,0)]
+    assert after.get("unrelated").all_points()==[(100,100)]
+    assert after.archived_points==0 and after.point_count==3
+    assert set(after._tombstones)=={"left","right","r1","r2"}
+    effect=public_page(await read_page(pool,target,TEACHER,7,authorize=authorize_read),TEACHER)["batches"][0][0]["effect"]
+    assert effect["type"]=="restore_stroke" and effect["removed"]==["left","r1"]
+    assert effect["stroke"]["generation"]==2
+    assert "own_op_id" not in effect and "descendants" not in effect
+    with pytest.raises(InvalidInkOperation):
+        await append_batch(pool,target,STUDENT,[restore("right","late")],authorize=authorize)
+    await audit_index(pool,target)
+    await compact(pool,target)
+    await audit_index(pool,target)
+    assert (await recover(pool,target)).snapshot()==after.snapshot()

@@ -18,6 +18,7 @@ MAX_BOARD_POINTS = 500_000
 MAX_LIVE_STROKES = 10_000
 MAX_ARCHIVED_POINTS = 500_000
 MAX_FRAGMENTS = 32
+MAX_UNDO_TREE_NODES = 128
 MAX_COORDINATE = 10_000_000
 MAX_SEQUENCE = (1 << 53) - 1
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -78,6 +79,7 @@ class InkOperation:
     child_ids: tuple[str, ...] = ()
     sweep_end: Point | None = None
     angle: int | None = None
+    descendants: tuple[str, ...] = ()
 
 
 def parse_ink_operation(frame: Any) -> InkOperation:
@@ -104,6 +106,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         "cut_sweep": {"offset", "x", "y", "end_x", "end_y", "radius", "children"},
         "rotate": {"x", "y", "millidegrees"},
         "undo_cut": {"erased_generation"},
+        "undo_cut_tree": {"erased_generation", "descendants"},
         "discard_undo": set(),
     }.get(kind)
     if extra is None or set(frame) != common | extra:
@@ -129,6 +132,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
     child_ids = ()
     sweep_end = None
     angle = None
+    descendants = ()
     if kind == "split":
         raw = frame["fragments"]
         if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FRAGMENTS:
@@ -179,12 +183,19 @@ def parse_ink_operation(frame: Any) -> InkOperation:
             raise InvalidInkOperation("invalid_rotation")
         shift=(frame["x"],frame["y"])
         angle=frame["millidegrees"]
-    elif kind in ("restore","undo_cut"):
+    elif kind in ("restore","undo_cut","undo_cut_tree"):
         if (not _integer(frame["erased_generation"], 1, MAX_SEQUENCE-1)
                 or frame["generation"] != frame["erased_generation"] + 1):
             raise InvalidInkOperation("invalid_restore_generation")
+        if kind=="undo_cut_tree":
+            raw=frame["descendants"]
+            if (not isinstance(raw,list) or not 1<=len(raw)<MAX_UNDO_TREE_NODES
+                    or any(not _identifier(key) or key==frame["stroke_id"] for key in raw)
+                    or len(set(raw))!=len(raw)):
+                raise InvalidInkOperation("invalid_undo_tree")
+            descendants=tuple(raw)
     return InkOperation(frame["op_id"], frame["stroke_id"], frame["generation"],
-                        kind, offset, points, style, fragments, shift, radius, child_ids, sweep_end, angle)
+                        kind, offset, points, style, fragments, shift, radius, child_ids, sweep_end, angle, descendants)
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,21 +359,44 @@ class InkReplay:
             self.archived_points-=archived[1].count
             del self._archive[op.stroke_id]
             self._cut_children.pop(op.stroke_id,None)
-        elif op.kind in ("restore","undo_cut"):
+        elif op.kind in ("restore","undo_cut","undo_cut_tree"):
             archived = self._archive.get(op.stroke_id)
             if (current is not None or archived is None or archived[0] != actor
                     or self._tombstones.get(op.stroke_id) != op.generation-1):
                 raise InvalidInkOperation("restore_not_allowed")
             old = archived[1]
             lineage=self._cut_children.get(op.stroke_id)
-            if (op.kind=="undo_cut")!=(lineage is not None):
+            if (op.kind!="restore")!=(lineage is not None):
                 raise InvalidInkOperation("restore_not_allowed")
             children=[]
-            for key in lineage or ():
+            consumed=[]
+            requested=set(op.descendants)
+            seen={op.stroke_id}
+            todo=list(reversed(lineage or ()))
+            # Exactly the archived cut descendants named by this gesture
+            # may be consumed. No automatic traversal of a later cut, even
+            # when it was performed by the same actor.
+            while todo:
+                key=todo.pop()
+                if key in seen or len(seen)>=MAX_UNDO_TREE_NODES:
+                    raise InvalidInkOperation("undo_tree_capacity_or_cycle")
+                seen.add(key)
                 child=self._strokes.get(key)
-                if child is None or child.generation!=1 or not child.finished:
+                if key not in requested:
+                    if child is None or child.generation!=1 or not child.finished or child.author!=old.author:
+                        raise InvalidInkOperation("cut_descendant_changed")
+                    children.append(child)
+                    continue
+                entry=self._archive.get(key)
+                branch=self._cut_children.get(key)
+                if (child is not None or entry is None or entry[0]!=actor or branch is None
+                        or self._tombstones.get(key)!=1 or entry[1].generation!=1
+                        or not entry[1].finished or entry[1].author!=old.author):
                     raise InvalidInkOperation("cut_descendant_changed")
-                children.append(child)
+                consumed.append(key)
+                todo.extend(reversed(branch))
+            if set(consumed)!=requested:
+                raise InvalidInkOperation("invalid_undo_tree")
             removed=sum(child.count for child in children)
             if len(self._strokes)-len(children)+1>MAX_LIVE_STROKES or self.point_count-removed+old.count>MAX_BOARD_POINTS:
                 raise InvalidInkOperation("ink_capacity")
@@ -370,6 +404,12 @@ class InkReplay:
                 del self._strokes[child.stroke_id]
                 self._tombstones[child.stroke_id]=child.generation
             self.point_count-=removed
+            for key in consumed:
+                self.archived_points-=self._archive[key][1].count
+                del self._archive[key]
+                del self._cut_children[key]
+                # Tombstone remains permanently: no old append/cut or
+                # duplicate begin can resurrect a consumed descendant.
             self._cut_children.pop(op.stroke_id,None)
             self._strokes[op.stroke_id] = replace(old,generation=op.generation,finished=True)
             del self._archive[op.stroke_id]

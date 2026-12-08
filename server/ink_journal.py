@@ -16,6 +16,7 @@ from uuid import UUID
 
 from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperation,
                             MAX_BOARD_POINTS, MAX_LIVE_STROKES, MAX_SEQUENCE, MAX_ARCHIVED_POINTS,
+                            MAX_UNDO_TREE_NODES,
                             parse_ink_operation, circle_children, world_points)
 import ink_geometry as geometry
 
@@ -69,7 +70,7 @@ async def _restore_effect(conn,board_id,op,current,children):
     # Only publish geometry that has just become live. No deleted geometry,
     # undo-owner information, or other private archive data travels on wire.
     # Large restores retain the bounded snapshot fallback.
-    if current["point_count"]>400:
+    if current["point_count"]>400 or len(children)>32:
         return _encode({"type":"resnapshot"})
     row=await geometry.geometry_row(conn,board_id,op.stroke_id)
     raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
@@ -160,26 +161,52 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if deleted is None:
                     raise InvalidInkOperation("discard_not_allowed")
                 archived-=current["point_count"]
-            elif op.kind in ("restore","undo_cut"):
+            elif op.kind in ("restore","undo_cut","undo_cut_tree"):
                 if current is None or not current["erased"] or current["generation"] != op.generation-1:
                     raise InvalidInkOperation("restore_not_allowed")
-                is_cut=op.kind=="undo_cut"
+                is_cut=op.kind!="restore"
                 children=[]
+                consumed=[]
                 if is_cut:
                     row=await geometry.geometry_row(conn,board_id,op.stroke_id)
                     lineage=geometry.decode(row["cut_children"])
                     if row["erased_by"]!=actor or lineage is None:
                         raise InvalidInkOperation("restore_not_allowed")
-                    for key in lineage:
+                    requested=set(op.descendants)
+                    seen={op.stroke_id}
+                    todo=list(reversed(lineage))
+                    while todo:
+                        key=todo.pop()
+                        if key in seen or len(seen)>=MAX_UNDO_TREE_NODES:
+                            raise InvalidInkOperation("undo_tree_capacity_or_cycle")
+                        seen.add(key)
                         child=await conn.fetchrow(
                             """SELECT generation,author,point_count,finished,erased
                                FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",board_id,key)
-                        if child is None or child["erased"] or child["generation"]!=1 or not child["finished"]:
+                        if (child is None or child["generation"]!=1 or not child["finished"]
+                                or child["author"]!=current["author"]):
                             raise InvalidInkOperation("cut_descendant_changed")
-                        # Admission must also authorize removing each child.
-                        # Supply a synthetic erase of the child to the same policy.
-                        await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"erase"),child,False)
-                        children.append((key,child["point_count"]))
+                        if key not in requested:
+                            if child["erased"]:
+                                raise InvalidInkOperation("cut_descendant_changed")
+                            await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"erase"),child,False)
+                            children.append((key,child["point_count"]))
+                            continue
+                        if not child["erased"]:
+                            raise InvalidInkOperation("cut_descendant_changed")
+                        branch_row=await conn.fetchrow(
+                            """SELECT erased_by,cut_children FROM ink_vnext_geometry
+                               WHERE board_id=$1 AND stroke_id=$2""",board_id,key)
+                        if (branch_row is None or branch_row["erased_by"]!=actor
+                                or branch_row["cut_children"] is None):
+                            raise InvalidInkOperation("cut_descendant_changed")
+                        # Every consumed archive and every live leaf must be
+                        # admitted by the same transactional board policy.
+                        await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"discard_undo"),child,False)
+                        consumed.append((key,child["point_count"]))
+                        todo.extend(reversed(geometry.decode(branch_row["cut_children"])))
+                    if {key for key,_ in consumed}!=requested:
+                        raise InvalidInkOperation("invalid_undo_tree")
                 removed=sum(count for _,count in children)
                 if strokes-len(children)+1>MAX_LIVE_STROKES or points-removed+current["point_count"]>MAX_BOARD_POINTS:
                     raise InvalidInkOperation("ink_capacity")
@@ -188,6 +215,9 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 for key,_ in children:
                     await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",board_id,key)
                     await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",board_id,key)
+                for key,count in consumed:
+                    await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",board_id,key)
+                    archived-=count
                 points-=removed
                 strokes-=len(children)
                 await conn.execute(

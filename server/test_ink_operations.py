@@ -300,3 +300,56 @@ def test_shared_client_server_swept_disk_fixtures():
         actual=clip_capsule([tuple(p) for p in case["points"]],tuple(case["start"]),
                             tuple(case["end"]),case["radius"])
         assert json.loads(json.dumps(actual))==case["expected"]
+
+
+def undo_cut_tree(stroke="a",op="undo-tree",generation=2,descendants=None):
+    return {**undo_cut(stroke,op,generation),"type":"undo_cut_tree",
+            "descendants":["right"] if descendants is None else descendants}
+
+
+def test_nested_cut_tree_undo_exact_closure_and_tombstones():
+    import json
+    room=InkReplay()
+    apply(room,1,"teacher",begin(points=[[-20,0],[20,0]]))
+    apply(room,2,"teacher",finish())
+    apply(room,3,"student",cut_circle())
+    apply(room,4,"student",cut_circle("right","nested",children=["r1","r2"],x=10))
+    apply(room,5,"student",cut_circle("r2","nested2",children=[],x=17,radius=10))
+    room=InkReplay.from_snapshot(json.loads(json.dumps(room.snapshot())))
+    before=room.snapshot()
+    for actor,command in [
+        ("student",undo_cut()),
+        ("student",undo_cut_tree()),
+        ("student",undo_cut_tree(descendants=["right","r2","missing"])),
+        ("teacher",undo_cut_tree(descendants=["right","r2"])),
+    ]:
+        with pytest.raises(InvalidInkOperation):
+            apply(room,6,actor,command)
+        assert room.snapshot()==before
+    apply(room,6,"student",undo_cut_tree(descendants=["right","r2"]))
+    assert room.get("a").generation==2
+    assert room.get("a").all_points()==[(-20,0),(20,0)]
+    assert room.archived_points==0 and room.point_count==2
+    assert set(room._tombstones)=={"left","right","r1","r2"}
+    assert not room._archive and not room._cut_children
+    for command in [begin("r2","late-begin"),restore("right","late-restore"),undo_cut("right","late-undo")]:
+        with pytest.raises(InvalidInkOperation):
+            apply(room,7,"student",command)
+
+
+def test_nested_cut_tree_rejects_foreign_branch_or_changed_leaf():
+    for nested_actor,edit_leaf in [("teacher",False),("student",True)]:
+        room=InkReplay()
+        apply(room,1,"teacher",begin(points=[[-20,0],[20,0]]))
+        apply(room,2,"teacher",finish())
+        apply(room,3,"student",cut_circle())
+        apply(room,4,nested_actor,cut_circle("right","nested",children=["r1","r2"],x=10))
+        if edit_leaf:
+            apply(room,5,"teacher",translate("r1","foreign-move"))
+        before=room.snapshot()
+        with pytest.raises(InvalidInkOperation,match="cut_descendant_changed"):
+            apply(room,room.sequence+1,"student",undo_cut_tree())
+        assert room.snapshot()==before
+    for descendants in [[],["a"],["right","right"],["x"]*128]:
+        with pytest.raises(InvalidInkOperation,match="invalid_undo_tree"):
+            parse_ink_operation(undo_cut_tree(descendants=descendants))
