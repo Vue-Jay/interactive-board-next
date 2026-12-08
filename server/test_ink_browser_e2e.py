@@ -5,6 +5,7 @@ production board routes or migrations are used. Timing is input dispatch to
 DOM + two frame opportunities, not a physical display/pixel latency claim.
 """
 import asyncio
+from contextlib import AsyncExitStack
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import uvicorn
 from app import app, lookup_board_session, lookup_board_session_on_connection
 from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
+from ink_test_network import calibrate, delayed_port
 from ink_pilot_gateway import InkPilotGateway
 from ink_socket import SocketIdentity
 from ink_operations import InvalidInkOperation, MAX_LIVE_STROKES
@@ -32,14 +34,21 @@ ROOT=Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("background_count,participant_count,sustain_seconds",
-                         [(0,2,0),(1000,5,60),(2700,5,300),(5000,5,60),(9995,5,60)],
+@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms",
+                         [(0,2,0,0,0),(1000,5,60,0,0),(2700,5,300,0,0),
+                          (5000,5,60,0,0),(9995,5,60,0,0),
+                          (2700,5,60,80,0),(2700,5,60,150,15)],
                          ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
-                              "loaded-10k-total-five-1min"])
-async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,participant_count,sustain_seconds):
+                              "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15"])
+async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,participant_count,sustain_seconds,
+                                             rtt_ms,jitter_ms):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
 
+    # Calibrate with two echo streams before the loaded browser scenario.
+    # This is application echo RTT, not a TCP packet-loss measurement.
+    network={"configured_rtt_ms":rtt_ms,"one_way_jitter_ms":jitter_ms,
+             "echo_rtt_ms":await calibrate(rtt_ms,jitter_ms) if rtt_ms else None}
     board=await fixture(client)
     pool=app.state.pool
     teacher,_=await sign_in(client,"teacher@example.test")
@@ -104,10 +113,13 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
     async def route(ws: WebSocket):
         await gateway.serve(ws,board)
 
-    with socket.socket() as listener:
+    async with AsyncExitStack() as resources:
+        listener=resources.enter_context(socket.socket())
         listener.bind(("127.0.0.1",0))
         listener.listen(128)
-        ws_url=f"ws://127.0.0.1:{listener.getsockname()[1]}/ink"
+        relay_port=await resources.enter_async_context(
+            delayed_port(listener.getsockname()[1],rtt_ms,jitter_ms))
+        ws_url=f"ws://127.0.0.1:{relay_port}/ink"
         server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
         server.install_signal_handlers=lambda:None
         server_task=asyncio.create_task(server.serve(sockets=[listener]))
@@ -425,10 +437,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                           "max":round(max(samples),1),"count":len(samples),
                                           "unpaced_burst":{"samples_per_writer":64,
                                               "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained,
-                                          "capacity_rejection_checked":capacity_checked,
+                                          "capacity_rejection_checked":capacity_checked,"network":network,
                                           "room":room_metrics,"room_after_close":closed_metrics,
                                           "pool_windows":pool_windows}))
                     except Exception:
+                        print("ink network profile",json.dumps(network))
                         for index,page in enumerate(pages):
                             try:
                                 diagnostic=await page.evaluate("""()=>({status:window.networkInk?.status(),
