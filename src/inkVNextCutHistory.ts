@@ -7,6 +7,7 @@
  */
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
+import {cutHistoryFits,INK_CUT_TREE_MAX} from "./inkVNextCutLimits";
 export type InkCutCommand=Readonly<{
   type:"cut_sweep";op_id:string;stroke_id:string;generation:number;offset:number;
   x:number;y:number;end_x:number;end_y:number;radius:number;children:readonly string[];
@@ -32,7 +33,7 @@ type Options={
   onRecorded?:()=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
-const MAX_STEPS=32,MAX_NODES=128;
+const MAX_NODES=INK_CUT_TREE_MAX;
 function descriptor(s:ConfirmedStroke):Root{
   return Object.freeze({id:s.id,generation:s.generation,author:s.author,kind:s.kind,
     color:s.color,weight:s.weight,count:s.count,translation:Object.freeze([s.translation[0],s.translation[1]] as [number,number]),
@@ -46,7 +47,7 @@ function rootMatches(s:ConfirmedStroke|undefined,r:Root,generation:number){
     s.rotation===r.rotation&&s.translation[0]===r.translation[0]&&s.translation[1]===r.translation[1];
 }
 function buildTrees(steps:readonly InkCutCommand[],roots:Map<string,Root>):Tree[]{
-  if(!steps.length||steps.length>MAX_STEPS)throw new Error("cut_history_gesture_capacity");
+  if(!steps.length||!cutHistoryFits(steps))throw new Error("cut_history_gesture_capacity");
   const trees:Tree[]=[],owner=new Map<string,Tree>(),used=new Set<string>(),nodeCount=new Map<Tree,number>();
   for(const step of steps){
     let tree=owner.get(step.stroke_id);
@@ -83,7 +84,7 @@ export function createInkCutHistory(options:Options){
   function notify(){try{options.onChange?.()}catch{/* observer only */}}
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
   function recordCut(steps:readonly RetiredInkCut[]){
-    if(disposed||blocked||pending||!steps.length||steps.length>MAX_STEPS)throw new Error("cut_history_record_unavailable");
+    if(disposed||blocked||pending||!steps.length||!cutHistoryFits(steps.map(step=>step.operation)))throw new Error("cut_history_record_unavailable");
     const roots=new Map<string,Root>(),leaves=new Map<string,ConfirmedStroke>(),seen=new Set<string>();
     const commands:InkCutCommand[]=[],rootTokens=new Map<string,Token>();
     for(const {operation:op,source,children} of steps){

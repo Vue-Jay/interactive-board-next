@@ -414,3 +414,19 @@ def test_nested_cut_tree_rejects_foreign_branch_or_changed_leaf():
     for descendants in [[],["a"],["right","right"],["x"]*128]:
         with pytest.raises(InvalidInkOperation,match="invalid_undo_tree"):
             parse_ink_operation(undo_cut_tree(descendants=descendants))
+
+
+@pytest.mark.parametrize("kind,count,expected",[
+    ("append",32,True),("append",33,False),("cut_sweep",128,True),
+    ("cut_sweep",129,False),("undo_cut",128,True),("undo_cut_tree",128,True)])
+def test_bounded_extended_cut_history_batch_shape(kind,count,expected):
+    from ink_batch_limits import valid_batch_shape
+    assert valid_batch_shape([{"type":kind} for _ in range(count)]) is expected
+
+
+def test_extended_cut_history_rejects_mixed_and_malformed():
+    from ink_batch_limits import valid_batch_shape
+    assert valid_batch_shape([{"type":"undo_cut"}]*64+[{"type":"undo_cut_tree"}]*64)
+    assert not valid_batch_shape([{"type":"cut_sweep"}]*32+[{"type":"undo_cut"}])
+    assert not valid_batch_shape([{"type":"cut_sweep"}]*32+[None])
+    assert not valid_batch_shape([])

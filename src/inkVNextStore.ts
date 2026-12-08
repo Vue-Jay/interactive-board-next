@@ -3,6 +3,7 @@
  * Not connected to BoardApp. No speculative overlay, TTL or full-map clone
  * on append. A renderer may subscribe to one stroke and to membership only.
  */
+import {validInkEffectBatchTypes,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 export const INK_PROTOCOL="lektrus-ink-v1";
 const MAX_POINTS=500_000, MAX_STROKES=10_000, MAX_CHUNK=200, MAX_COORD=10_000_000;
 export type InkPoint=readonly [number,number];
@@ -165,7 +166,8 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       writes.set(key,value);
     };
     for(const batch of frame.batches){
-      requireInk(Array.isArray(batch)&&batch.length>=1&&batch.length<=32,"invalid_batch");
+      requireInk(Array.isArray(batch)&&batch.length>=1&&batch.length<=INK_CUT_HISTORY_MAX&&
+        validInkEffectBatchTypes(batch.map(value=>object(object(value).effect).type)),"invalid_batch");
       for(const value of batch){
         requireInk(++records<=159,"page_capacity");
         const record=object(value),sequence=integer(record.sequence,1,head);

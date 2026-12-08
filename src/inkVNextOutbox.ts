@@ -2,6 +2,7 @@
  * One logical writer owns a scope; operation IDs must remain unique per actor.
  * A batch is immutable serialized JSON; retries send exactly the same payload.
  */
+import {validInkBatchTypes} from "./inkVNextCutLimits";
 export type QueuedInkBatch=Readonly<{key:number;scope:string;requestId:string;wire:string;bytes:number}>;
 export interface InkOutbox {
   enqueue(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
@@ -14,7 +15,7 @@ export const OUTBOX_MAX_BATCHES=2048;
 const MAX_BATCH_BYTES=512*1024;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 export function makeInkBatch(scope:string,requestId:string,operations:readonly Record<string,unknown>[]){
-  if(!IDENT.test(requestId)||!Array.isArray(operations)||operations.length<1||operations.length>32)
+  if(!IDENT.test(requestId)||!Array.isArray(operations)||!validInkBatchTypes(operations.map(op=>op?.type)))
     throw new Error("invalid_outbox_batch");
   const ids=new Set<string>();
   for(const op of operations){

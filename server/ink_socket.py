@@ -17,7 +17,8 @@ from uuid import UUID
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from ink_journal import (Authorize, AuthorizeRead, InkJournalError,
-                         MAX_BATCH, MAX_BATCH_BYTES, recover)
+                         MAX_BATCH_BYTES, recover)
+from ink_batch_limits import valid_batch_shape
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
 from ink_room import InkRoom
 from ink_room_registry import InkRoomRegistry
@@ -286,8 +287,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     continue
                 if (set(frame)!={"type","request_id","operations"} or frame["type"]!="submit"
                         or not _identifier(frame["request_id"])
-                        or not isinstance(frame["operations"],list)
-                        or not 1<=len(frame["operations"])<=MAX_BATCH):
+                        or not valid_batch_shape(frame["operations"])):
                     raise BadFrame("invalid_submit")
                 request=frame["request_id"]
                 try:

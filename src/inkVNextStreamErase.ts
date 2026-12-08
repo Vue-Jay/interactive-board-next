@@ -10,6 +10,7 @@ import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {clipInkSweep} from "./inkVNextClipping";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
 import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
+import {cutHistoryFits} from "./inkVNextCutLimits";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
@@ -22,7 +23,7 @@ type Flight={
   echoed:boolean;
 };
 type Gesture={last:InkPoint;radius:number;pending:Sweep[];flight:Flight|null;ending:boolean;invalid:boolean;
-  history:RetiredInkCut[];historyOverflow:boolean};
+  history:RetiredInkCut[];limited:boolean};
 type Options={
   confirmed:ConfirmedInkStore;base:View;
   candidates?:(sweep:Sweep)=>readonly string[];
@@ -147,6 +148,9 @@ export function createStreamingInkErase(options:Options){
     }
     return operations.length?{sweep,sources,children,operations:Object.freeze(operations),queued:false,echoed:false}:null;
   }
+  function reachLimit(g:Gesture,error:unknown){
+    g.limited=true;g.pending.length=0;report(error);
+  }
   async function pump(){
     if(pumping){repump=true;return}
     const g=active;
@@ -154,8 +158,20 @@ export function createStreamingInkErase(options:Options){
     pumping=true;
     try{
       while(g.pending.length&&!g.invalid&&!g.flight&&!disposed&&active===g){
-        const sweep=g.pending[0],flight=prepare(sweep);
+        const sweep=g.pending[0];
+        let flight:Flight|null;
+        try{flight=prepare(sweep)}catch(error){
+          // Reject this whole sweep before any projection or durable write;
+          // earlier accepted cuts remain undoable.
+          if(error instanceof Error&&error.message==="erase_batch_capacity"){
+            reachLimit(g,error);break;
+          }
+          throw error;
+        }
         if(!flight){g.pending.shift();continue}
+        if(options.onCompleted&&!cutHistoryFits([...g.history.map(step=>step.operation),...flight.operations])){
+          reachLimit(g,new Error("cut_history_gesture_capacity"));break;
+        }
         g.flight=flight;g.pending.shift();
         publish(keys(flight));
         await options.enqueue(flight.operations);
@@ -175,13 +191,14 @@ export function createStreamingInkErase(options:Options){
       throw new Error("stream_erase_unavailable");
     const p=point(at);
     active={last:p,radius,pending:[Object.freeze({start:p,end:p,radius})],flight:null,ending:false,invalid:false,
-      history:[],historyOverflow:false};
+      history:[],limited:false};
     void pump();
   }
   function update(at:InkPoint){
     const g=active;
     if(!g||g.invalid||g.ending||disposed||blocked)throw new Error("stream_erase_not_active");
     const p=point(at);
+    if(g.limited)return; // explicit limit notification already sent; finish on release
     if(p[0]===g.last[0]&&p[1]===g.last[1])return;
     if(g.pending.length>=MAX_PENDING){
       const error=new Error("erase_pending_capacity");
@@ -197,7 +214,6 @@ export function createStreamingInkErase(options:Options){
   }
   function complete(g:Gesture){
     active=null;
-    if(g.historyOverflow){report(new Error("cut_history_gesture_capacity"));return}
     if(g.history.length)try{options.onCompleted?.(Object.freeze(g.history.slice()))}catch(error){report(error)}
   }
   function appliedBatch(batch:QueuedInkBatch){
@@ -206,9 +222,8 @@ export function createStreamingInkErase(options:Options){
     const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
     if(ops.length!==f.operations.length||!ops.every((op,i)=>op.op_id===f.operations[i].op_id))return;
     const valid=!g.invalid&&compatible(f)&&f.echoed;
-    if(valid&&options.onCompleted&&!g.historyOverflow){
-      if(g.history.length+f.operations.length>32){g.historyOverflow=true;g.history=[]}
-      else for(const operation of f.operations){
+    if(valid&&options.onCompleted){
+      for(const operation of f.operations){
         g.history.push(Object.freeze({operation,source:f.sources.get(operation.stroke_id)!,
           children:Object.freeze(operation.children.map(id=>confirmed.get(id)!))}));
       }
@@ -229,7 +244,7 @@ export function createStreamingInkErase(options:Options){
   return {get,getIds,subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     begin,update,finish,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isBlocked:()=>blocked,
     recovery:()=>active?{pending:active.pending.slice(),flight:active.flight?.operations??null,
-      queued:active.flight?.queued??false,invalid:active.invalid}:null,
+      queued:active.flight?.queued??false,invalid:active.invalid,limited:active.limited}:null,
     dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();active=null},
   };
 }

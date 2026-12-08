@@ -1378,3 +1378,54 @@ async def test_browser_classroom_fixture_respects_billing(client,participant_cou
         auth,_=await sign_in(client,email)
         tokens.append(auth["access_token"])
     assert len(set(tokens))==len(extra)
+
+
+@pytest.mark.asyncio
+async def test_extended_cut_history_atomic_undo_redo_and_read_boundary(client):
+    from ink_journal import read_page
+    from ink_public_wire import public_page
+    from test_ink_operations import undo_cut
+    target=await fixture(client)
+    pool=app.state.pool
+    keys=[f"dense-{i}" for i in range(100)]
+    for start in range(0,len(keys),16):
+        frames=[]
+        for i,key in enumerate(keys[start:start+16],start):
+            frames.extend([begin(key,key+"-b",[[i*10,0]]),finish(key,key+"-f",1)])
+        await append_batch(pool,target,TEACHER,frames,authorize=authorize)
+    cuts=[{"type":"cut_sweep","op_id":key+"-cut","stroke_id":key,"generation":1,
+           "offset":1,"x":i*10,"y":0,"end_x":i*10,"end_y":0,"radius":2,"children":[]}
+          for i,key in enumerate(keys)]
+    for start in range(0,len(cuts),32):
+        await append_batch(pool,target,STUDENT,cuts[start:start+32],authorize=authorize)
+    before=await recover(pool,target)
+    assert len(before._strokes)==0
+    undos=[undo_cut(key,key+"-undo") for key in keys]
+    # One invalid suffix must roll back every valid prefix operation.
+    invalid=[*undos[:-1],{**undos[-1],"stroke_id":"missing"}]
+    with pytest.raises(InvalidInkOperation):
+        await append_batch(pool,target,STUDENT,invalid,authorize=authorize)
+    assert (await recover(pool,target)).snapshot()==before.snapshot()
+    with pytest.raises(InvalidInkOperation):
+        await append_batch(pool,target,TEACHER,undos,authorize=authorize)
+    receipts=await append_batch(pool,target,STUDENT,undos,authorize=authorize)
+    assert len(receipts)==100 and all(not r.duplicate for r in receipts)
+    page=await read_page(pool,target,TEACHER,before.sequence,authorize=authorize_read,max_records=1)
+    assert len(page.batches)==1 and len(page.batches[0])==100
+    assert page.next_sequence==before.sequence+100
+    assert (await read_page(pool,target,TEACHER,before.sequence+1,authorize=authorize_read)).snapshot_required
+    assert len(public_page(page,TEACHER)["batches"][0])==100
+    duplicate=await append_batch(pool,target,STUDENT,undos,authorize=authorize)
+    assert [r.sequence for r in duplicate]==[r.sequence for r in receipts]
+    assert all(r.duplicate for r in duplicate)
+    restored=await recover(pool,target)
+    assert set(restored._strokes)==set(keys)
+    assert all(restored.get(key).generation==2 for key in keys)
+    redo=[{**cut,"op_id":cut["op_id"]+"-redo","generation":2} for cut in cuts]
+    await append_batch(pool,target,STUDENT,redo,authorize=authorize)
+    result=await recover(pool,target)
+    assert not result._strokes and result.sequence==restored.sequence+100
+    await compact(pool,target)
+    from ink_journal import audit_index
+    await audit_index(pool,target)
+    assert (await recover(pool,target)).snapshot()==result.snapshot()

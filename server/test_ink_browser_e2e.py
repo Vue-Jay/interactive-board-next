@@ -533,6 +533,49 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 "one_gesture_undo_redo":True,
                                 "dispatch_to_all_peer_geometry_ms":{"p50":round(ordered[14],1),
                                     "p95":round(ordered[27],1),"max":round(ordered[-1],1)}}
+                        if erase_seconds:
+                            # Dense meaningful cuts, rather than gap movement.
+                            # 100 teacher dots, one student pointer, one atomic
+                            # undo/redo transaction each. The 30-cut soak above
+                            # remains intact.
+                            dense_ids=[f"erase-dense-{i:03d}" for i in range(100)]
+                            for start in range(0,len(dense_ids),16):
+                                frames=[]
+                                for i,key in enumerate(dense_ids[start:start+16],start):
+                                    frames.extend([begin(key,key+"-begin",[[30+7*i,210]]),finish(key,key+"-end",1)])
+                                await append_batch(pool,board,TEACHER,frames,authorize=authorize)
+                            dense_seed=await matching()
+                            await all_peers(dense_seed)
+                            prior=restored
+                            await asyncio.gather(*(page.evaluate("ids=>window.networkInk.watchErase(ids)",dense_ids) for page in pages))
+                            await b.evaluate("window.networkInk.cut(1)")
+                            await b.mouse.move(26,210);await b.mouse.down()
+                            dense_start=perf_counter()
+                            for i,key in enumerate(dense_ids):
+                                await b.mouse.move(30+7*i,210)
+                                if (i+1)%10==0:
+                                    await asyncio.gather(*(page.wait_for_function(
+                                        "ids=>ids.every(id=>window.networkInk.absent(id))",
+                                        arg=dense_ids[:i+1],timeout=15000) for page in pages))
+                                    assert await b.evaluate("window.networkInk.status().pointer")=="cut"
+                            assert await b.evaluate("window.networkInk.status().pointer")=="cut"
+                            await all_peers(prior,removed=dense_ids)
+                            dense_elapsed=perf_counter()-dense_start
+                            await b.mouse.up()
+                            assert await matching()==prior
+                            reports=await asyncio.gather(*(page.evaluate("window.networkInk.stopEraseWatch()") for page in pages))
+                            assert all(r["violations"]==0 and r["storeRemoved"]==100 and r["svgRemoved"]==100 for r in reports)
+                            await b.evaluate("window.networkInk.undo()")
+                            dense_undo=await matching()
+                            assert geometry(dense_undo)==geometry(dense_seed)
+                            assert {s["id"] for s in dense_undo}=={s["id"] for s in dense_seed}
+                            await all_peers(dense_undo)
+                            await b.evaluate("window.networkInk.redo()")
+                            restored=await matching()
+                            assert restored==prior
+                            await all_peers(restored,removed=dense_ids)
+                            sustained_erase["dense"]={"targets":100,"seconds":round(dense_elapsed,2),
+                                "one_gesture_undo_redo":True,"resurrections":0}
                         print("ink gestures verified; starting final audit and reload",flush=True)
                         pool_windows["after_gesture"]=pool_window()
                         if netem:

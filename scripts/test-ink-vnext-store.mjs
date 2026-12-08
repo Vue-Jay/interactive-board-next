@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import ts from "typescript";
 import vm from "node:vm";
-const exports={};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextStore.ts",import.meta.url),"utf8"),
-  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports});
-const {createConfirmedInkStore,rawInkPoints,worldInkPoint}=exports;
+const modules=new Map();
+function load(name){
+  if(modules.has(name))return modules.get(name);
+  const exports={};modules.set(name,exports);
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
+    {exports,require:path=>load(path.slice(2)),TextEncoder});
+  return exports;
+}
+const {createConfirmedInkStore,rawInkPoints,worldInkPoint}=load("inkVNextStore");
 const clone=x=>JSON.parse(JSON.stringify(x));
 const store=createConfirmedInkStore();
 const begin=(id,points=[[0,0]])=>({type:"begin",stroke_id:id,generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,points});

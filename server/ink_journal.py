@@ -20,7 +20,8 @@ from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperati
                             parse_ink_operation, circle_children, world_points)
 import ink_geometry as geometry
 
-MAX_BATCH = 32
+from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
+
 MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
 MAX_PAGE_RECORDS = 128
@@ -94,7 +95,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     """
     if not isinstance(board_id, UUID) or not isinstance(actor, UUID) or not callable(authorize):
         raise InkJournalError("missing_trusted_context")
-    if not isinstance(frames, list) or not 1 <= len(frames) <= MAX_BATCH:
+    if not valid_batch_shape(frames):
         raise InkJournalError("invalid_batch")
     prepared = []
     total_bytes = 0
@@ -527,7 +528,7 @@ async def read_page(pool, board_id: UUID, actor: UUID, after: int, *,
         rows=await conn.fetch(
             """SELECT sequence,actor,payload,batch_start,batch_end,public_effect FROM ink_vnext_operations
                WHERE board_id=$1 AND sequence>$2 AND sequence<=$3
-               ORDER BY sequence LIMIT $4""",board_id,after,head,max_records+MAX_BATCH)
+               ORDER BY sequence LIMIT $4""",board_id,after,head,max_records+MAX_CUT_HISTORY_BATCH)
     if not rows or rows[0]["sequence"]!=after+1:
         raise InkJournalError("inconsistent_journal")
     if rows[0]["batch_start"]<=after:
@@ -540,7 +541,7 @@ async def read_page(pool, board_id: UUID, actor: UUID, after: int, *,
     while i<len(rows) and count<max_records:
         first=rows[i]
         start,end=first["batch_start"],first["batch_end"]
-        if start!=cursor+1 or not start<=end<=head or end-start+1>MAX_BATCH:
+        if start!=cursor+1 or not start<=end<=head or end-start+1>MAX_CUT_HISTORY_BATCH:
             raise InkJournalError("invalid_batch_boundary")
         n=end-start+1
         if i+n>len(rows):
@@ -557,7 +558,14 @@ async def read_page(pool, board_id: UUID, actor: UUID, after: int, *,
                 raise InkJournalError("oversized_public_effect")
             group_size+=len(payload.encode("utf-8"))+(len(effect.encode("utf-8")) if effect else 0)+160
             group.append(CommittedRecord(seq,row["actor"],payload,effect))
+        if n>MAX_BATCH and not valid_batch_shape([_decode(record.payload_json) for record in group]):
+            raise InkJournalError("invalid_batch_boundary")
         if group_size>MAX_PAGE_BYTES:
+            # Large valid cut-history transactions may exceed the page's
+            # aggregate byte budget even when every individual effect fits.
+            # Do not split their atomic visibility or send an oversized frame.
+            if n>MAX_BATCH:
+                return JournalPage(head,after,(),True)
             raise InkJournalError("oversized_journal_batch")
         if batches and (size+group_size>MAX_PAGE_BYTES or count+n>max_records):
             break

@@ -122,3 +122,60 @@ assert.equal(batches.length,total);
 assert.equal(errors.length,0);
 history.dispose();eraser.dispose();
 console.log("Ink vNext cut history: one nested gesture, atomic undo, fresh-ID redo, repeated undo and foreign revision guard");
+
+// A real client projection/history/store path with simulated authority.
+// At the 129th cut, the accepted prefix must remain one undoable gesture.
+const denseKeys=Array.from({length:129},(_,i)=>"dense"+i);
+for(let start=0;start<denseKeys.length;start+=16){
+  const effects=[];
+  for(let i=start;i<Math.min(start+16,denseKeys.length);i++){
+    const id=denseKeys[i];
+    effects.push({type:"begin",stroke_id:id,generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,points:[[1000+i*10,1000]]},
+      {type:"finish",stroke_id:id,generation:1,offset:1});
+  }
+  page(effects);
+}
+const capacityErrors=[];
+const boundedHistory=createInkCutHistory({store,enqueue,newId:uid,canEdit:()=>true,onError:e=>capacityErrors.push(String(e))});
+const boundedEraser=createStreamingInkErase({confirmed:store,base:store,enqueue,newId:uid,canEdit:()=>true,
+  onCompleted:boundedHistory.recordCut,onError:e=>capacityErrors.push(String(e))});
+boundedEraser.begin([995,1000],1);
+await tick();
+for(let i=0;i<128;i++){
+  const previous=batches.length;
+  boundedEraser.update([1000+i*10,1000]);
+  await tick();
+  assert.equal(batches.length,previous+1);
+  const batch=batches.at(-1);
+  assert.equal(JSON.parse(batch.wire).operations[0].stroke_id,denseKeys[i]);
+  apply(batch);boundedEraser.appliedBatch(batch);await tick();
+}
+const beforeLimit=batches.length;
+boundedEraser.update([2280,1000]);await tick();
+assert.equal(batches.length,beforeLimit);
+assert.equal(boundedEraser.recovery().limited,true);
+assert.ok(store.get(denseKeys[128]));
+assert.equal(capacityErrors.length,1);
+assert.match(capacityErrors[0],/cut_history_gesture_capacity/);
+boundedEraser.update([2281,1000]);await tick();
+assert.equal(capacityErrors.length,1);
+boundedEraser.finish();await tick();
+assert.equal(boundedEraser.isBusy(),false);
+assert.equal(boundedHistory.stats().undo,1);
+await boundedHistory.undo();
+const denseUndo=batches.at(-1);
+assert.equal(JSON.parse(denseUndo.wire).operations.length,128);
+apply(denseUndo);boundedHistory.appliedBatch(denseUndo);
+assert.ok(denseKeys.every(id=>store.get(id)));
+assert.ok(boundedHistory.canRedo());
+await boundedHistory.redo();
+const denseRedo=batches.at(-1);
+assert.equal(JSON.parse(denseRedo.wire).operations.length,128);
+apply(denseRedo);boundedHistory.appliedBatch(denseRedo);
+assert.ok(denseKeys.slice(0,128).every(id=>!store.get(id)));
+assert.ok(store.get(denseKeys[128]));
+assert.ok(boundedHistory.canUndo());
+assert.equal(capacityErrors.length,1);
+boundedHistory.dispose();boundedEraser.dispose();
+console.log("Ink vNext dense gesture: 128 cuts, explicit capacity stop, single atomic undo/redo");
+await import("./test-ink-vnext-cut-limits.mjs");
