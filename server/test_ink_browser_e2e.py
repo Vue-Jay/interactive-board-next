@@ -23,6 +23,7 @@ from ink_room_registry import InkRoomRegistry
 from ink_test_network import calibrate, delayed_port
 from ink_test_netem import kernel_netem
 from ink_test_phase_trace import PhaseTrace, calibrate_clock
+from ink_test_classroom import seed_browser_students
 import ink_room
 from ink_pilot_gateway import InkPilotGateway
 from ink_socket import SocketIdentity
@@ -66,17 +67,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
     teacher,_=await sign_in(client,"teacher@example.test")
     student,_=await sign_in(client,"student@example.test")
     spectators=[]
-    for i in range(participant_count-2):
-        uid,email=uuid4(),f"ink-load-{i}@example.test"
-        async with pool.acquire() as conn:
-            await conn.execute("""INSERT INTO account_users
-                (id,email,password_hash,display_name,account_role,teacher_status,email_confirmed_at)
-                SELECT $1,$2,password_hash,$3,'student','none',now() FROM account_users WHERE id=$4""",
-                uid,email,f"Load participant {i}",STUDENT)
-            await conn.execute("""INSERT INTO board_members(board_id,user_id,role,participant_role)
-                                  VALUES($1,$2,'editor','student')""",board,uid)
+    for uid,email in await seed_browser_students(pool,board,TEACHER,STUDENT,participant_count):
         auth,_=await sign_in(client,email)
         spectators.append((uid,auth,"#336699"))
+    print(f"ink classroom fixture: {participant_count} authenticated accounts; "
+          f"owner plan {'pro' if participant_count>6 else 'free'}",flush=True)
     # Real indexed geometry, journal and SVG nodes, with 20 points each.
     # Background rows start below the gesture area; many are off viewport.
     seed_tail=0

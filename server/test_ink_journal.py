@@ -9,6 +9,7 @@ import pytest
 
 from app import app, board_access
 from ink_journal import append_batch, compact, recover, InkJournalError
+from ink_test_classroom import seed_browser_students
 from ink_operations import InvalidInkOperation, InkReplay
 from test_api import client, sign_in, TEACHER, STUDENT, OUTSIDER
 from test_ink_operations import begin, append, finish, erase
@@ -1347,3 +1348,33 @@ async def test_real_pool_release_deadline_keeps_reset_connection_reserved(client
         async with pool.acquire(timeout=1) as conn:
             assert await conn.fetchval('SELECT 2')==2
         await room.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("participant_count",[6,30])
+async def test_browser_classroom_fixture_respects_billing(client,participant_count):
+    board=await fixture(client)
+    pool=app.state.pool
+    extra=await seed_browser_students(pool,board,TEACHER,STUDENT,participant_count)
+    assert len(extra)==participant_count-2
+    assert len({uid for uid,_ in extra})==len(extra)
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT billing_unlimited($1)",TEACHER)==(participant_count>6)
+        assert not await conn.fetchval("SELECT is_admin FROM account_users WHERE id=$1",TEACHER)
+        assert await conn.fetchval("SELECT count(*) FROM billing_students($1)",TEACHER)==participant_count-1
+        assert await conn.fetchval("""SELECT count(*) FROM board_members
+            WHERE board_id=$1 AND role='editor'""",board)==participant_count-1
+        if participant_count==6:
+            # The sixth unique student remains forbidden on the real Free
+            # plan; this is the same database trigger that blocked the load test.
+            with pytest.raises(asyncpg.PostgresError,match="LEKTRUS_PLAN:students") as denied:
+                await conn.execute("""INSERT INTO board_members(board_id,user_id,role,participant_role)
+                    VALUES($1,$2,'editor','student')""",board,OUTSIDER)
+            assert denied.value.sqlstate=="PT409"
+            assert await conn.fetchval("SELECT count(*) FROM billing_students($1)",TEACHER)==5
+    # Use actual API login for each seeded identity, just as the browser does.
+    tokens=[]
+    for _,email in extra:
+        auth,_=await sign_in(client,email)
+        tokens.append(auth["access_token"])
+    assert len(set(tokens))==len(extra)
