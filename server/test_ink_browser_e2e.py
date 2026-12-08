@@ -21,9 +21,10 @@ from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_pilot_gateway import InkPilotGateway
 from ink_socket import SocketIdentity
+from ink_operations import InvalidInkOperation, MAX_LIVE_STROKES
 from test_api import client, sign_in, TEACHER, STUDENT
 from test_ink_journal import fixture, authorize
-from test_ink_operations import begin, finish
+from test_ink_operations import begin, finish, translate
 
 pytestmark=pytest.mark.skipif(os.environ.get("LEKTRUS_RUN_BROWSER_SYNC")!="1",
                              reason="isolated Chromium acceptance requires browser CI")
@@ -32,8 +33,9 @@ ROOT=Path(__file__).resolve().parent.parent
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("background_count,participant_count,sustain_seconds",
-                         [(0,2,0),(1000,5,60),(2700,5,300),(5000,5,60)],
-                         ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min"])
+                         [(0,2,0),(1000,5,60),(2700,5,300),(5000,5,60),(9995,5,60)],
+                         ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
+                              "loaded-10k-total-five-1min"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,participant_count,sustain_seconds):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
@@ -325,6 +327,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                     checkpoints.append((perf_counter()-dispatched)*1000)
                                     assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
                                                                 b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
+                                    if step==20:
+                                        # One cheap ID count, after the timed
+                                        # sample: never flatten the full scene
+                                        # during continuous input just to count.
+                                        assert await asyncio.gather(*(page.evaluate("window.networkInk.size()")
+                                            for page in pages))==[background_count+5]*participant_count
                                 await asyncio.sleep(.1)
                             elapsed=perf_counter()-started
                             await asyncio.gather(a.mouse.up(),b.mouse.up())
@@ -338,10 +346,36 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                             def percentile(fraction):
                                 return round(ordered[min(len(ordered)-1,int((len(ordered)-1)*fraction))],1)
                             sustained={"background_strokes":background_count,"background_points":background_count*20,
+                                       "live_strokes":background_count+len(restored),
                                        "connected_sessions":participant_count,"writers":2,"seconds":round(elapsed,2),
                                        "points_per_writer":len(expected[0]),"checkpoints":len(checkpoints),
                                        "paired_dispatch_to_all_peer_frame_ms":{"p50":percentile(.5),"p95":percentile(.95),
                                            "p99":percentile(.99),"max":round(max(checkpoints),1)}}
+                        pool_windows["after_gesture"]=pool_window()
+                        capacity_checked=False
+                        if background_count==9995:
+                            assert background_count+len(restored)==MAX_LIVE_STROKES==10000
+                            before=await recover(pool,board)
+                            original=before.get(aid)
+                            assert original is not None
+                            # A valid transform prefix followed by an over-cap
+                            # begin must roll back together. Exercise the real
+                            # journal API separately from the five browser peers.
+                            rejected=[translate(aid,"capacity-shift",original.generation,dx=1,dy=0),
+                                      begin("capacity-extra","capacity-begin",[[0,0]])]
+                            with pytest.raises(InvalidInkOperation,match="^ink_capacity$"):
+                                await append_batch(pool,board,TEACHER,rejected,authorize=authorize)
+                            after=await recover(pool,board)
+                            assert after.sequence==before.sequence and after.point_count==before.point_count
+                            assert len(after._strokes)==MAX_LIVE_STROKES and after.get("capacity-extra") is None
+                            unchanged=after.get(aid)
+                            assert unchanged is not None and unchanged.generation==original.generation
+                            assert unchanged.translation==original.translation
+                            async with pool.acquire() as conn:
+                                assert await conn.fetchval("""SELECT count(*) FROM ink_vnext_receipts
+                                    WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[])""",
+                                    board,TEACHER,["capacity-shift","capacity-begin"])==0
+                            capacity_checked=True
                         # Reload one actual context after compaction; compare
                         # the full snapshot with the other browser and database.
                         pool_windows["before_reload"]=pool_window()
@@ -391,6 +425,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,background_count,pa
                                           "max":round(max(samples),1),"count":len(samples),
                                           "unpaced_burst":{"samples_per_writer":64,
                                               "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained,
+                                          "capacity_rejection_checked":capacity_checked,
                                           "room":room_metrics,"room_after_close":closed_metrics,
                                           "pool_windows":pool_windows}))
                     except Exception:

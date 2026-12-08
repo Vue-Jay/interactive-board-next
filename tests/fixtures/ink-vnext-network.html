@@ -30,6 +30,7 @@ window.networkInk={
     session.start();
   },
   status:()=>session?.status(),
+  size:()=>session.getIds().length,
   view:(includeBackground=true)=>session.getIds().filter(id=>includeBackground||!id.startsWith("load-base-")).map(id=>{
     const s=session.get(id);
     return {id,author:s.author,generation:s.generation,kind:s.kind,color:s.color,weight:s.weight,
