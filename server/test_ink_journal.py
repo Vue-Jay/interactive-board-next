@@ -1381,7 +1381,7 @@ async def test_browser_classroom_fixture_respects_billing(client,participant_cou
 
 
 @pytest.mark.asyncio
-async def test_extended_cut_history_atomic_undo_redo_and_read_boundary(client):
+async def test_extended_cut_history_atomic_undo_redo_and_read_boundary(client,monkeypatch):
     from ink_journal import read_page
     from ink_public_wire import public_page
     from test_ink_operations import undo_cut
@@ -1415,6 +1415,15 @@ async def test_extended_cut_history_atomic_undo_redo_and_read_boundary(client):
     assert page.next_sequence==before.sequence+100
     assert (await read_page(pool,target,TEACHER,before.sequence+1,authorize=authorize_read)).snapshot_required
     assert len(public_page(page,TEACHER)["batches"][0])==100
+    # Force the aggregate page-size guard while keeping the committed
+    # transaction intact. It must request a snapshot, never a partial page.
+    import ink_journal as journal
+    with monkeypatch.context() as scoped:
+        scoped.setattr(journal,"MAX_PAGE_BYTES",1024)
+        fallback=await read_page(pool,target,TEACHER,before.sequence,authorize=authorize_read,max_records=1)
+        assert fallback.snapshot_required and not fallback.batches
+        assert fallback.next_sequence==before.sequence and fallback.head==page.head
+    assert len((await read_page(pool,target,TEACHER,before.sequence,authorize=authorize_read)).batches[0])==100
     duplicate=await append_batch(pool,target,STUDENT,undos,authorize=authorize)
     assert [r.sequence for r in duplicate]==[r.sequence for r in receipts]
     assert all(r.duplicate for r in duplicate)
