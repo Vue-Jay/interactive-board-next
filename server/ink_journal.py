@@ -356,6 +356,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             if automatic_order:
                 if op.kind in ("begin", "erase"):
                     order_changes.append((op.kind, op.stroke_id, []))
+                elif op.kind == "discard_undo":
+                    order_changes.append(("discard", op.stroke_id, []))
                 elif op.kind in ("cut_circle", "cut_sweep"):
                     order_changes.append(("cut", op.stroke_id, [key for key, _ in fragments]))
                 elif op.kind == "split":

@@ -154,3 +154,84 @@ async def test_automatic_order_tracks_committed_membership_and_preserves_positio
     await compact(pool,board)
     await audit_index(pool,board)
     assert await ids() == ["note","p","front","q"]
+
+
+@pytest.mark.asyncio
+async def test_automatic_order_nested_cut_restore_and_archive_retirement(client):
+    import json
+    from ink_operations import InvalidInkOperation
+    from ink_journal import recover
+    from test_ink_operations import cut_circle, undo_cut, undo_cut_tree
+
+    board = await fixture(client)
+    pool = app.state.pool
+    teacher, owner = await sign_in(client, "teacher@example.test")
+    token = teacher["access_token"]
+    url = f"/api/v1/boards/{board}/document"
+    doc = {"version":1,"title":"Nested positional history","items":[
+        {"id":"back","kind":"text","text":"back"},
+        {"id":"front","kind":"text","text":"front"}]}
+    response = await client.put(url,headers=owner,json={"expected_version":0,"document":doc})
+    assert response.status_code == 200,response.text
+    original = (await client.get(url,headers=owner)).json()
+    await reserve_legacy_nonink(pool,board,token,expected_version=1,expected_head=0)
+    await append_batch(pool,board,TEACHER,[begin(points=[[-20,0],[20,0]]),finish(),
+        begin("unrelated","u1",[[100,100]]),finish("unrelated","u2",1)],authorize=authorize)
+    async def publish(ids,head,revision):
+        return await publish_mixed_order(pool,board,token,ids,expected_head=head,
+                                         expected_version=1,expected_revision=revision,automatic=True)
+    async def read():
+        return await read_mixed_order(pool,board,token)
+    async def expect(ids):
+        frame = await read()
+        assert [e["id"] for e in frame["entries"]] == ids
+        return frame
+    async def slots():
+        async with pool.acquire() as conn:
+            value = await conn.fetchval("SELECT order_slots FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+            return json.loads(value) if isinstance(value,str) else value
+    await publish(["back","a","front","unrelated"],4,0)
+    await append_batch(pool,board,STUDENT,[cut_circle()],authorize=authorize)
+    await expect(["back","left","right","front","unrelated"])
+    await append_batch(pool,board,STUDENT,[cut_circle("right","nested",children=["r1","r2"],x=10)],authorize=authorize)
+    await expect(["back","left","r1","r2","front","unrelated"])
+    await append_batch(pool,board,STUDENT,[cut_circle("r2","nested2",children=[],x=17,radius=10)],authorize=authorize)
+    before = await expect(["back","left","r1","front","unrelated"])
+    before_slots = await slots()
+    assert ["a",False] in before_slots and ["right",False] in before_slots and ["r2",False] in before_slots
+    await compact(pool,board)
+    await audit_index(pool,board)
+    command = undo_cut_tree(descendants=["right","r2"])
+    for actor,frame in [(STUDENT,undo_cut()),(STUDENT,undo_cut_tree()),(TEACHER,command)]:
+        with pytest.raises(InvalidInkOperation):
+            await append_batch(pool,board,actor,[frame],authorize=authorize)
+        assert await read() == before and await slots() == before_slots
+    await append_batch(pool,board,STUDENT,[command],authorize=authorize)
+    restored = await expect(["back","a","front","unrelated"])
+    assert await slots() == [[key,True] for key in ["back","a","front","unrelated"]]
+    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize))[0].duplicate
+    assert await read() == restored
+    await append_batch(pool,board,STUDENT,[{**erase("a","erase-restored"),"generation":2}],authorize=authorize)
+    erased = await expect(["back","front","unrelated"])
+    assert ["a",False] in await slots()
+    with pytest.raises(ValueError,match="mixed_order_archived_reorder"):
+        await publish(["front","back","unrelated"],erased["inkSequence"],erased["revision"])
+    discard = {"type":"discard_undo","op_id":"discard-restored","stroke_id":"a","generation":2}
+    with pytest.raises(InvalidInkOperation,match="discard_not_allowed"):
+        await append_batch(pool,board,TEACHER,[discard],authorize=authorize)
+    assert await read() == erased and ["a",False] in await slots()
+    await append_batch(pool,board,STUDENT,[discard],authorize=authorize)
+    cleaned = await expect(["back","front","unrelated"])
+    assert cleaned["revision"] == erased["revision"] and cleaned["inkSequence"] == erased["inkSequence"]+1
+    assert await slots() == [[key,True] for key in ["back","front","unrelated"]]
+    assert (await append_batch(pool,board,STUDENT,[discard],authorize=authorize))[0].duplicate
+    assert await read() == cleaned
+    with pytest.raises(InvalidInkOperation):
+        await append_batch(pool,board,STUDENT,[restore("a","retired-restore",generation=3)],authorize=authorize)
+    reordered = await publish(["front","back","unrelated"],cleaned["inkSequence"],cleaned["revision"])
+    assert reordered["revision"] == cleaned["revision"]+1
+    assert (await recover(pool,board)).archived_points == 0
+    await compact(pool,board)
+    await audit_index(pool,board)
+    assert await read() == reordered
+    assert (await client.get(url,headers=owner)).json() == original

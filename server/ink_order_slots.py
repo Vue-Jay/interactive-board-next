@@ -43,6 +43,14 @@ def apply_slots(slots, changes):
             slots.append([key, True])
             continue
         index = positions.get(key)
+        if kind == "discard":
+            # The journal has already authorized permanent archive deletion.
+            # An anchor may be absent after explicit positional recovery.
+            if related or (index is not None and slots[index][1]):
+                raise OrderSlotsError("mixed_slots_identity")
+            if index is not None:
+                slots.pop(index)
+            continue
         if index is None:
             raise OrderSlotsError("mixed_slots_missing")
         if kind in ("erase", "cut", "split"):
@@ -67,7 +75,7 @@ def apply_slots(slots, changes):
 
 
 async def advance_order(conn, board, *, old_head, old_membership, head, membership, changes):
-    """Called under the journal stream lock, only for opted-in membership batches.
+    """Called under the journal stream lock, only for opted-in membership/archive-discard batches.
 
     If metadata is stale or no anchor exists, retain the previous stale fence;
     ink durability must not depend on an unavailable order projection.
