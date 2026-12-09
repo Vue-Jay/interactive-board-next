@@ -1,0 +1,97 @@
+"""Isolated adapter regressions; no database required."""
+import asyncio
+
+import pytest
+import ink_board_identity as policy
+
+
+def setup_policy(monkeypatch, *, object_error=False):
+    actor,board,conn,pool=object(),object(),object(),object()
+    row={"id":actor,"role":"editor","participant_role":"student"}
+    events=[]
+    locked_role=["editor"]
+
+    async def admission(p,target,token):
+        assert (p,target,token)==(pool,board,"token")
+        events.append("admission")
+        return dict(row)
+
+    async def lock(c,target,uid,*,lock):
+        assert (c,target,uid,lock)==(conn,board,actor,True)
+        events.append("lock")
+        return {},locked_role[0]
+
+    async def fresh(c,target,token):
+        assert (c,target,token)==(conn,board,"token")
+        events.append("fresh")
+        return dict(row)
+
+    async def object_policy(c,target,identity,op,current,duplicate):
+        assert (c,target)==(conn,board)
+        assert identity==row
+        events.append(("object",op,current,duplicate))
+        if object_error:
+            raise PermissionError("object_denied")
+
+    monkeypatch.setattr(policy,"lookup_board_session",admission)
+    monkeypatch.setattr(policy,"board_access",lock)
+    monkeypatch.setattr(policy,"lookup_board_session_on_connection",fresh)
+    return policy.create_ink_authenticator(pool,authorize_object=object_policy),board,actor,conn,row,locked_role,events
+
+
+def test_scope_and_order(monkeypatch):
+    async def run():
+        factory,board,actor,conn,row,locked_role,events=setup_policy(monkeypatch)
+        identity=await factory(board,"token")
+        assert identity.actor is actor
+        with pytest.raises(PermissionError,match="session_mismatch"):
+            await identity.read(conn,board,object())
+        with pytest.raises(PermissionError,match="session_mismatch"):
+            await identity.write(conn,object(),actor,"op","current",False)
+        assert events==["admission"]
+        await identity.read(conn,board,actor)
+        await identity.write(conn,board,actor,"op","current",True)
+        assert events==["admission","fresh","lock","fresh",("object","op","current",True)]
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("role_source",["session","locked"])
+def test_downgrade_denies_new_and_duplicate_writes(monkeypatch,role_source):
+    async def run():
+        factory,board,actor,conn,row,locked_role,events=setup_policy(monkeypatch)
+        identity=await factory(board,"token")
+        if role_source=="session":
+            row["role"]="viewer"
+        else:
+            locked_role[0]="viewer"
+        await identity.read(conn,board,actor)
+        for duplicate in (False,True):
+            with pytest.raises(PermissionError,match="read_only"):
+                await identity.write(conn,board,actor,"op",None,duplicate)
+        assert events==["admission","fresh","lock","fresh","lock","fresh"]
+    asyncio.run(run())
+
+
+def test_fresh_mismatched_identity(monkeypatch):
+    async def run():
+        factory,board,actor,conn,row,locked_role,events=setup_policy(monkeypatch)
+        identity=await factory(board,"token")
+        row["id"]=object()
+        with pytest.raises(PermissionError,match="session_mismatch"):
+            await identity.read(conn,board,actor)
+        with pytest.raises(PermissionError,match="session_mismatch"):
+            await identity.write(conn,board,actor,"op",None,False)
+        assert events==["admission","fresh","lock","fresh"]
+    asyncio.run(run())
+
+
+def test_object_policy_required_and_enforced(monkeypatch):
+    async def run():
+        with pytest.raises(ValueError,match="object_policy_required"):
+            policy.create_ink_authenticator(object(),authorize_object=None)
+        factory,board,actor,conn,row,locked_role,events=setup_policy(monkeypatch,object_error=True)
+        identity=await factory(board,"token")
+        with pytest.raises(PermissionError,match="object_denied"):
+            await identity.write(conn,board,actor,"op",None,True)
+        assert events[-1]==("object","op",None,True)
+    asyncio.run(run())

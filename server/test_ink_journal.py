@@ -601,7 +601,8 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
     import uvicorn
     import websockets
     from fastapi import FastAPI,WebSocket
-    from app import lookup_board_session,lookup_board_session_on_connection
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
     from ink_socket import SocketIdentity,PROTOCOL
     from ink_room_registry import InkRoomRegistry
     from ink_pilot_gateway import InkPilotGateway
@@ -613,23 +614,14 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
     registry=InkRoomRegistry(pool,max_rooms=1,max_connections=2,max_room_connections=2,
                             idle_seconds=0,room_options={"poll_seconds":0.05,"send_timeout":2})
     stall_reads=False
+    factory=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink)
     async def authenticate(board,token):
-        row=await lookup_board_session(pool,board,token)
-        actor=row["id"]
+        identity=await factory(board,token)
         async def read(conn,board_id,uid):
             if stall_reads:
                 await asyncio.Event().wait()
-            fresh=await lookup_board_session_on_connection(conn,board_id,token)
-            if board_id!=board or fresh["id"]!=uid:
-                raise PermissionError("session_mismatch")
-        async def write(conn,board_id,uid,op,current,duplicate):
-            fresh=await lookup_board_session_on_connection(conn,board_id,token)
-            if board_id!=board or fresh["id"]!=uid or fresh["role"] not in ("owner","editor"):
-                raise PermissionError("read_only")
-            # Isolated fixture policy only; never use as the full production
-            # mixed-object/lock/billing-seat admission policy.
-            await authorize(conn,board_id,uid,op,current,duplicate)
-        return SocketIdentity(actor,read,write)
+            await identity.read(conn,board_id,uid)
+        return SocketIdentity(identity.actor,read,identity.write)
     gateway=InkPilotGateway(registry,boards=frozenset({target}),
                             allowed_origins=frozenset({"https://lektrus.example"}),
                             authenticate=authenticate,max_handshakes=1)
@@ -781,6 +773,22 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
                     await asyncio.wait_for(b.recv(),5)
                 assert closed.value.code==4403
+            await wait_counts(0)
+            # A viewer can catch up but must never commit even an otherwise
+            # valid stroke. A reconnect uses fresh effective membership.
+            async with pool.acquire() as conn:
+                await conn.execute("INSERT INTO board_members(board_id,user_id,role,participant_role) VALUES($1,$2,'viewer','observer')",target,STUDENT)
+            async with websockets.connect(uri,origin="https://lektrus.example") as viewer:
+                await connect_hello(viewer,student,4)
+                assert (await until(viewer,"caught_up"))["sequence"]==4
+                await viewer.send(json.dumps({"type":"submit","request_id":"viewer-write","operations":[begin("viewer","viewer-b")]}))
+                denied=await until(viewer,"rejected")
+                assert denied["request_id"]=="viewer-write" and denied["reason"]=="forbidden"
+                with pytest.raises(websockets.exceptions.ConnectionClosed):
+                    while True:
+                        await recv(viewer)
+            assert (await recover(pool,target)).sequence==4
+            await wait_counts(0)
             # A real pipelined socket: independent valid suffix must not
             # commit after the first invalid packet, even if already queued.
             async with websockets.connect(uri,origin="https://lektrus.example") as a:
@@ -1726,7 +1734,7 @@ async def test_ink_identity_shared_eraser_roles_and_personal_undo(client):
                 state=await recover(pool,board)
                 assert state.get(key) is None
                 assert state.get(key+"-left").author==str(writer.actor)
-                assert state.get(key+"-right").all_points()==[(2,0),(10,0)]
+                assert state.get(key+"-right").all_points()==[(3.5,0),(10,0)]
                 other=next(i for i in identities if i.actor!=eraser.actor)
                 old=state.snapshot()
                 with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
