@@ -2226,3 +2226,54 @@ async def test_guard_revision_paging_same_count_and_revocation(client):
         await read(revision+2)
     with pytest.raises(HTTPException):
         await read(revision+2,changed["next_after"])
+
+
+@pytest.mark.asyncio
+async def test_shared_snapshot_real_pg_fanout_fresh_authorization_and_external_commit(client,monkeypatch):
+    from ink_room import InkRoom
+    from ink_socket import shared_snapshot
+    import ink_socket
+
+    board=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,board,TEACHER,[begin("shared","private-b",[[10,20]]),
+        finish("shared","private-f",1)],authorize=authorize)
+    room=InkRoom(pool,board,send_timeout=5)
+    reads=[]
+    builds=[]
+    original=ink_socket.recover
+    async def counted(*args,**kwargs):
+        builds.append(True)
+        return await original(*args,**kwargs)
+    monkeypatch.setattr(ink_socket,"recover",counted)
+    async def read(conn,target,actor):
+        assert target==board
+        reads.append(actor)
+        _,role=await board_access(conn,target,actor)
+        if role not in ("owner","editor","viewer"):
+            raise PermissionError("revoked")
+    try:
+        actors=[TEACHER,STUDENT]*15
+        bundles=await asyncio.gather(*(shared_snapshot(room,actor,read) for actor in actors))
+        assert len(builds)==1 and len(reads)==31
+        assert all(bundle is bundles[0] for bundle in bundles)
+        first=bundles[0]
+        assert first.sequence==2 and first.frames is not None
+        packets=[json.loads(frame) for frame in first.frames]
+        assert packets[0]["type"]=="snapshot_begin" and packets[-1]["type"]=="snapshot_end"
+        assert "private-b" not in "".join(first.frames) and "private-f" not in "".join(first.frames)
+        async def revoked(conn,target,actor):
+            raise PermissionError("revoked")
+        with pytest.raises(PermissionError,match="revoked"):
+            await shared_snapshot(room,STUDENT,revoked)
+        assert len(builds)==1
+        # A commit outside this room must invalidate the cache by watermark,
+        # not rely on the local room's wakeup notification.
+        await append_batch(pool,board,TEACHER,[begin("newer","new-b",[[30,40]])],authorize=authorize)
+        second=await shared_snapshot(room,TEACHER,read)
+        assert second.sequence==3 and second is not first and len(builds)==2
+        assert any(record["id"]=="newer" for frame in second.frames
+                   for record in json.loads(frame).get("records",[]))
+        assert room.metrics()["timings"]["snapshot_recover"]["count"]==2
+    finally:
+        await room.aclose()

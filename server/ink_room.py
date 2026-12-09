@@ -21,6 +21,7 @@ from ink_operations import MAX_SEQUENCE
 from ink_diagnostics import InkDiagnostics
 from ink_wakeup_watermark import CommitWakeupWatermark
 from ink_pool_admission import InkPoolAdmission
+from ink_snapshot_cache import InkSnapshotCache
 
 log=logging.getLogger("lektrus.ink_room")
 # A room is a trusted internal reader. This callback is never reachable from
@@ -68,6 +69,7 @@ class InkRoom:
         self._checkpoint_threshold=checkpoint_threshold
         self._checkpoint_slots=checkpoint_slots if checkpoint_slots is not None else asyncio.Semaphore(1)
         self._snapshot_slots=snapshot_slots if snapshot_slots is not None else asyncio.Semaphore(1)
+        self._snapshot_cache=InkSnapshotCache()
         self._checked_head=0
         self._maintenance: asyncio.Task | None=None
         self._maintenance_requested=False
@@ -335,6 +337,7 @@ class InkRoom:
 
     async def aclose(self):
         self._closed=True
+        self._snapshot_cache.close()
         self._invalidate()
         # Wait for the active writer and let a running compaction finish.
         # Cancelling asyncio.to_thread cannot stop its underlying CPU work,

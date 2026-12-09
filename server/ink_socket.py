@@ -23,6 +23,7 @@ from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE,
 from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_guard_cursor
 from ink_room import InkRoom
 from ink_room_registry import InkRoomRegistry
+from ink_snapshot_cache import finish_started, pack_snapshot
 from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, encoded_public_page
 
 PROTOCOL="lektrus-ink-v1"
@@ -168,6 +169,56 @@ async def next_snapshot_packet(room,packets):
             room._observe("snapshot_build",clock()-started,error=failure)
 
 
+async def shared_snapshot(room, actor, authorize):
+    """Fresh per-recipient authorization, single preparation per board head.
+
+    Global snapshot and pool admission bounds also cover recover(), not just
+    per-frame encoding. No DB connection or preparation lock spans a send.
+    """
+    clock=asyncio.get_running_loop().time
+
+    async def authorized_head():
+        async with room._diagnostics.budget("read",room.send_timeout):
+            async with room._connection("read") as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+                with room._diagnostics.phase("read_authorize"):
+                    await authorize(conn,room.board_id,actor)
+                with room._diagnostics.phase("read_watermark"):
+                    head=await conn.fetchval("SELECT head FROM ink_vnext_streams WHERE board_id=$1",room.board_id)
+        if head is None:
+            raise InkJournalError("stream_not_initialized")
+        return head
+
+    async def build():
+        queued=clock()
+        async with room._snapshot_slots:
+            room._observe("snapshot_wait",clock()-queued)
+
+            async def prepare():
+                recovering=clock()
+                failure=None
+                try:
+                    async with room._delivery_slot("payload"):
+                        state=await recover(room.pool,room.board_id,actor=actor,authorize=authorize)
+                except BaseException as error:
+                    failure=error
+                    raise
+                finally:
+                    room._observe("snapshot_recover",clock()-recovering,error=failure)
+                started=clock()
+                failure=None
+                try:
+                    return await asyncio.to_thread(pack_snapshot,state,snapshot_packets)
+                except BaseException as error:
+                    failure=error
+                    raise
+                finally:
+                    room._observe("snapshot_build",clock()-started,error=failure)
+
+            return await finish_started(prepare())
+
+    return await room._snapshot_cache.get(authorized_head,build)
+
+
 async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
                            allowed_origins: frozenset[str],
                            authenticate: Callable[[str],Awaitable[SocketIdentity]]):
@@ -241,22 +292,20 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             started=clock()
             failure=None
             try:
-                recovering=clock()
-                recover_failure=None
-                try:
-                    state=await recover(room.pool,room.board_id,actor=actor,authorize=identity.read)
-                except BaseException as error:
-                    recover_failure=error
-                    raise
-                finally:
-                    room._observe("snapshot_recover",clock()-recovering,error=recover_failure)
-                packets=snapshot_packets(state)
-                while True:
-                    packet=await next_snapshot_packet(room,packets)
-                    if packet is None:
-                        break
-                    await send_encoded(packet)
-                return state.sequence
+                bundle=await shared_snapshot(room,actor,identity.read)
+                if bundle.frames is not None:
+                    for packet in bundle.frames:
+                        await send_encoded(packet)
+                else:
+                    # Large boards share the live-only immutable view but
+                    # keep frame encoding bounded rather than caching bytes.
+                    packets=snapshot_packets(bundle.view)
+                    while True:
+                        packet=await next_snapshot_packet(room,packets)
+                        if packet is None:
+                            break
+                        await send_encoded(packet)
+                return bundle.sequence
             except BaseException as error:
                 failure=error
                 raise
