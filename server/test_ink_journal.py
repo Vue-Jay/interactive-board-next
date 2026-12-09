@@ -2282,3 +2282,89 @@ async def test_shared_snapshot_real_pg_fanout_fresh_authorization_and_external_c
         assert room.metrics()["timings"]["snapshot_recover"]["count"]==2
     finally:
         await room.aclose()
+
+
+@pytest.mark.asyncio
+async def test_mixed_document_reservation_fenced_normalized_assets_and_tombstones(client,tmp_path,monkeypatch):
+    from ink_mixed_manifest import reserve_legacy_nonink
+    from ink_journal import audit_index
+    from ink_object_guards import read_locked_ink_page
+    from test_ink_operations import cut_sweep
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR", str(tmp_path / "private-files"))
+    board=await fixture(client)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    url=f"/api/v1/boards/{board}/document"
+    asset_url=f"/api/v1/boards/{board}/assets/mixed-photo"
+    photo={"id":"photo","kind":"image","assetId":"mixed-photo","name":"photo.png",
+           "mime":"image/png","createdBy":str(TEACHER),"locked":True}
+    note={"id":"note","kind":"text","text":"old","createdBy":str(TEACHER)}
+    doc={"version":1,"title":"Mixed","items":[note,photo,{"id":"old-ink","kind":"pen"},
+         {"id":"retired","kind":"shape"}]}
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":doc})).status_code==200
+    # Create an indexed tombstone before migration: it must never be reused by
+    # a non-ink object, even after the ink journal has been compacted.
+    await append_batch(pool,board,TEACHER,[begin("retired","retired-b"),
+        finish("retired","retired-f",1),erase("retired","retired-e")],authorize=authorize)
+    await compact(pool,board)
+    async def reserve(version=1,head=3,session=teacher):
+        return await reserve_legacy_nonink(pool,board,session["access_token"],
+            expected_version=version,expected_head=head)
+    async def metadata():
+        async with pool.acquire() as conn:
+            row=await conn.fetchrow("SELECT head,guard_count,guard_revision FROM ink_vnext_streams WHERE board_id=$1",board)
+            return tuple(row)
+    assert await metadata()==(3,0,0)
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await reserve(session=student)
+    with pytest.raises(ValueError,match="mixed_head_changed"):
+        await reserve(head=2)
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await reserve(version=2)
+    with pytest.raises(ValueError,match="mixed_asset_missing"):
+        await reserve()
+    assert await metadata()==(3,0,0)
+    uploaded=await client.post(asset_url,headers={**owner,"Content-Type":"image/png"},
+                               content=b"\x89PNG\r\n\x1a\n"+b"mixed-photo-fixture")
+    assert uploaded.status_code==201, uploaded.text
+    with pytest.raises(PermissionError,match="ink_identity_reserved"):
+        await reserve()
+    assert await metadata()==(3,0,0)
+    # Legacy normalized source changes; the obsolete full document still
+    # contains retired. Reservation must use materialized current items.
+    patch={"items":{"remove":["retired"],"upsert":[{**note,"text":"new"}],
+                    "order":["photo","old-ink","note"]}}
+    saved=await client.patch(url,headers=owner,json={"expected_version":1,"delta":patch})
+    assert saved.status_code==200, saved.text
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT item_order IS NOT NULL FROM board_documents WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await reserve()
+    before=(await client.get(url,headers=owner)).json()
+    manifest,count=await reserve(version=2)
+    assert count==2 and manifest.nonink_ids==("photo","note") and manifest.ink_ids==("old-ink",)
+    assert manifest.asset_ids==("mixed-photo",)
+    assert manifest.objects[0].locked and manifest.objects[0].author==str(TEACHER)
+    assert manifest.objects[1].author is None
+    assert await metadata()==(3,2,1)
+    assert (await reserve(version=2))==(manifest,0)
+    assert await metadata()==(3,2,1)
+    assert (await client.get(url,headers=owner)).json()==before
+    async def read(conn,target,actor):
+        await board_access(conn,target,actor)
+    async with pool.acquire() as conn:
+        guards=await read_locked_ink_page(conn,board,TEACHER,authorize=read)
+        assert guards["revision"]==1 and guards["locked_ids"]==[]
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==3
+    with pytest.raises(PermissionError,match="protected_object"):
+        await append_batch(pool,board,TEACHER,[begin("prefix","prefix-b"),begin("photo","photo-b")],authorize=authorize)
+    assert await metadata()==(3,2,1)
+    await append_batch(pool,board,TEACHER,[begin("free","free-b",[[-10,0],[10,0]]),
+        finish("free","free-f",2)],authorize=authorize)
+    with pytest.raises(PermissionError,match="protected_object"):
+        await append_batch(pool,board,STUDENT,[cut_sweep("free","cut-collision",children=["note","right"])],authorize=authorize)
+    await compact(pool,board)
+    assert await metadata()==(5,2,1)
+    await audit_index(pool,board)
+    assert (await client.get(asset_url,headers=owner)).content==b"\x89PNG\r\n\x1a\n"+b"mixed-photo-fixture"
