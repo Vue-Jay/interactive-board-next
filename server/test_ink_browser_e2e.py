@@ -41,18 +41,18 @@ ROOT=Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded",
-                         [(0,2,0,0,0,0,0,False),(1000,5,60,0,0,0,0,False),(2700,5,300,0,0,0,0,False),
+@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded,mixed",
+                         [(*case,False) for case in [(0,2,0,0,0,0,0,False),(1000,5,60,0,0,0,0,False),(2700,5,300,0,0,0,0,False),
                           (5000,5,60,0,0,0,0,False),(9995,5,60,0,0,0,0,False),
                           (2700,5,60,80,0,0,0,False),(2700,5,60,150,15,0,0,False),(2700,5,60,80,0,1,0,False),
                           (2700,30,60,0,0,0,0,False),(2700,5,0,0,0,0,300,False),
-                          (2700,30,60,0,0,0,0,True)],
+                          (2700,30,60,0,0,0,0,True)]]+[(1000,2,0,0,0,0,0,False,True)],
                          ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
                               "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15",
                               "loaded-2700-kernel-rtt80-loss1","loaded-2700-thirty-1min",
-                              "loaded-2700-erase-five-5min","guarded-2700-thirty-1min"])
+                              "loaded-2700-erase-five-5min","guarded-2700-thirty-1min","mixed-1k-two"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,background_count,participant_count,sustain_seconds,
-                                             rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded):
+                                             rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded,mixed):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
 
@@ -69,8 +69,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         phase_trace.install(monkeypatch,ink_room)
     board=await fixture(client)
     pool=app.state.pool
-    teacher,_=await sign_in(client,"teacher@example.test")
-    student,_=await sign_in(client,"student@example.test")
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,student_headers=await sign_in(client,"student@example.test")
     spectators=[]
     for uid,email in await seed_browser_students(pool,board,TEACHER,STUDENT,participant_count):
         auth,_=await sign_in(client,email)
@@ -96,7 +96,30 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             seed_tail=0
     if background_count:
         await compact(pool,board)
-    print(f"ink scene prepared: {background_count} background strokes",flush=True)
+    mixed_config=None
+    if mixed:
+        from ink_mixed_manifest import reserve_legacy_nonink
+        from ink_mixed_order import publish_mixed_order
+        legacy_items=[{"id":"mixed-back","kind":"text","text":"Back","x":20,"y":30},
+                      {"id":"mixed-front","kind":"text","text":"Front","x":100,"y":30}]
+        response=await client.put(f"/api/v1/boards/{board}/document",headers=owner,
+            json={"expected_version":0,"document":{"version":1,"title":"Mixed acceptance","items":legacy_items}})
+        assert response.status_code==200,response.text
+        head=(await recover(pool,board)).sequence
+        await reserve_legacy_nonink(pool,board,teacher["access_token"],expected_version=1,expected_head=head)
+        order=["mixed-back",*[f"load-base-{i}" for i in range(background_count)],"mixed-front"]
+        await publish_mixed_order(pool,board,teacher["access_token"],order,expected_head=head,
+                                  expected_version=1,expected_revision=0,automatic=True)
+        # Both participants must see the actual committed legacy document.
+        # The fixture renders those bodies; it does not invent the inventory.
+        owner_doc=await client.get(f"/api/v1/boards/{board}/document",headers=owner)
+        student_doc=await client.get(f"/api/v1/boards/{board}/document",headers=student_headers)
+        assert owner_doc.status_code==student_doc.status_code==200
+        saved=owner_doc.json()
+        assert saved["version"]==1 and saved["document"]==student_doc.json()["document"]
+        assert [item["id"] for item in saved["document"]["items"]]==["mixed-back","mixed-front"]
+        mixed_config={"version":saved["version"],"items":saved["document"]["items"]}
+    print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1",0))
@@ -168,13 +191,15 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             metric.attach(page)
                         guard_evidence=None
                         configs=[{"author":str(uid),"board":str(board),"writer":"browser-writer","url":ws_url,
-                                  "token":auth["access_token"],"color":color,"guardMetadata":guarded}
+                                  "token":auth["access_token"],"color":color,"guardMetadata":guarded,"mixedOrder":mixed_config}
                                  for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300"),*spectators]]
                         async def open_page(page,config):
                             await page.goto(url)
                             await page.wait_for_function("window.networkInk")
                             await page.evaluate("config=>window.networkInk.open(config)",config)
                             await page.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
+                            if mixed:
+                                await page.wait_for_function("window.networkInk.mixedReady()",timeout=15000)
                         assert len({config["author"] for config in configs})==participant_count
                         assert len({config["token"] for config in configs})==participant_count
                         # The classroom case targets sustained concurrency, not a
@@ -222,6 +247,20 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         if netem:
                             network["kernel"]["admitted"]=netem.snapshot()
                             assert network["kernel"]["admitted"]["tcp_endpoints"]>=2*participant_count
+                        async def assert_mixed():
+                            if not mixed:
+                                return None
+                            from ink_mixed_order import read_mixed_order
+                            committed=await read_mixed_order(pool,board,teacher["access_token"])
+                            for page in pages:
+                                await page.wait_for_function("""expected=>window.networkInk.mixedReady()&&
+                                    window.networkInk.mixedOrder()?.revision===expected.revision&&
+                                    window.networkInk.mixedOrder()?.legacyVersion===expected.legacyVersion&&
+                                    JSON.stringify(window.networkInk.mixedDom())===JSON.stringify(expected.entries)""",
+                                    arg=committed,timeout=15000)
+                                assert await page.evaluate("window.networkInk.errors()")==[]
+                            return committed
+                        mixed_initial=await assert_mixed()
                         async def view(page):
                             return await page.evaluate("window.networkInk.view(false)")
                         async def all_peers(strokes,removed=()):
@@ -250,6 +289,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                         v["finished"]==state.get(v["id"]).finished and
                                         v["points"]==[list(p) for p in state.get(v["id"]).raw_points()] and
                                         v["translation"]==list(state.get(v["id"]).translation) for v in x)):
+                                        await assert_mixed()
                                         return x
                                 await asyncio.sleep(.05)
                             pytest.fail("browser/store mismatch")
@@ -259,6 +299,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 arg=[author,count,finished],timeout=10000)
                             stroke=next(s for s in await view(page) if s["author"]==author and s["finished"]==finished)
                             await page.wait_for_function("id=>window.networkInk.dom().some(s=>s.id===id)",arg=stroke["id"])
+                            if mixed:
+                                await page.wait_for_function("""([id,n])=>{
+                                    const s=window.networkInk.probe([id])[0];
+                                    return s&&s.count>=n&&s.drawn;
+                                }""",arg=[stroke["id"],count],timeout=10000)
                             assert await page.evaluate("([id,n])=>window.networkInk.painted(id,n)",[stroke["id"],count])
                             return stroke["id"]
                         # Keep both buttons held. Bidirectional effects must
@@ -275,6 +320,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         await asyncio.gather(a.mouse.move(80,80),b.mouse.move(80,240))
                         aid,bid=await asyncio.gather(wait_peer(b,str(TEACHER),2),wait_peer(a,str(STUDENT),2))
                         first_ms=(perf_counter()-started)*1000
+                        if mixed:
+                            await assert_mixed()
+                            request_counts=await asyncio.gather(*(page.evaluate("window.networkInk.mixedRequests()") for page in pages))
                         samples=[first_ms]
                         for step in range(1,9):
                             started=perf_counter()
@@ -292,6 +340,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         await asyncio.gather(wait_peer(b,str(TEACHER),74),
                                              wait_peer(a,str(STUDENT),74))
                         burst_ms=(perf_counter()-started)*1000
+                        if mixed:
+                            assert await asyncio.gather(*(page.evaluate("window.networkInk.mixedRequests()") for page in pages))==request_counts
                         if netem:
                             network["kernel"]["after_burst"]=netem.snapshot()
                         assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
@@ -322,6 +372,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         await a.wait_for_function("window.networkInk.view(false).length===3",timeout=10000)
                         while_cutting=await view(a)
                         await all_peers(while_cutting,removed=[aid])
+                        await assert_mixed()
                         assert await b.evaluate("window.networkInk.status().pointer")=="cut"
                         await b.mouse.up()
                         cut=await matching()
@@ -651,6 +702,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         pool_windows["after_reload"]=pool_window()
                         await audit_index(pool,board)
                         pool_windows["after_audit"]=pool_window()
+                        mixed_final=await assert_mixed()
                         complete_json=await a.evaluate("JSON.stringify(window.networkInk.view())")
                         def unchanged_background():
                             complete=json.loads(complete_json)
@@ -709,6 +761,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                           "capacity_rejection_checked":capacity_checked,"network":network,
                                           "classroom":classroom,"sustained_erase":sustained_erase,
                                           "guard_metadata":guard_evidence,
+                                          "mixed_order":{"initial":mixed_initial is not None,"final":mixed_final is not None},
                                           "room":room_metrics,"room_after_close":closed_metrics,
                                           "pool_windows":pool_windows}))
                     except Exception:

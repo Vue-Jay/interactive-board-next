@@ -11,12 +11,14 @@ export type InkSurfaceTool=
   |{kind:"draw";style:{kind:"pen"|"marker";color:string;weight:number}}
   |{kind:"move";ids:readonly string[]}
   |{kind:"cut";radius:number};
-type Options={tool:(event:PointerEvent)=>InkSurfaceTool|null;onError?:(error:unknown)=>void};
+type SurfaceRenderer={setCamera:(x:number,y:number,zoom:number)=>void;metrics:()=>{frames:number;updates:number;strokes:number};dispose:()=>void};
+type Options={tool:(event:PointerEvent)=>InkSurfaceTool|null;onError?:(error:unknown)=>void;
+  mountRenderer?:(world:SVGGElement,session:Session)=>SurfaceRenderer};
 type Active={id:number;kind:InkSurfaceTool["kind"];start:InkPoint;last:InkPoint};
 function same(a:InkPoint,b:InkPoint){return a[0]===b[0]&&a[1]===b[1]}
 export function mountInkSurface(surface:SVGSVGElement,world:SVGGElement,session:Session,options:Options){
   if(!surface.contains(world))throw new Error("ink_surface_world_mismatch");
-  const renderer=mountInkRenderer(world,session);
+  const renderer=options.mountRenderer?options.mountRenderer(world,session):mountInkRenderer(world,session);
   const oldTouch=surface.style.touchAction,oldTab=surface.getAttribute("tabindex");
   surface.style.touchAction="none";
   if(oldTab===null)surface.setAttribute("tabindex","0");

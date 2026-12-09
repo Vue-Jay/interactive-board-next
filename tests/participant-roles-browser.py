@@ -2353,6 +2353,9 @@ def check_undo_reconnect_sync(browser):
             teacher.get_by_label("Основание",exact=True).select_option("10")
             expect(pupil.get_by_placeholder("Введите число",exact=True)).to_have_value("",timeout=15000)
             expect(pupil.get_by_text("Основание: 10",exact=True)).to_be_visible(timeout=15000)
+            # Do not race a peer's response against the teacher's still
+            # pending base replacement; UI preview is not a durable commit.
+            wait_api(teacher,lambda d:any(i["id"]==place["id"] and i.get("schoolDiagram",{}).get("base")==10 and i.get("schoolDiagram",{}).get("digits")=="" for i in d["items"]),"Teacher base replacement not persisted")
             pupil.get_by_placeholder("Введите число",exact=True).fill("98")
             expect(teacher.get_by_placeholder("Введите число",exact=True)).to_have_value("98",timeout=15000)
             # A live peer preview is not a durable acknowledgement. Verify the

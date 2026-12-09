@@ -6,6 +6,7 @@
 import {openOwnedInkSession} from "/src/inkVNextSession.ts";
 import {mountInkSurface} from "/src/inkVNextSurface.ts";
 import {rawInkPoints} from "/src/inkVNextStore.ts";
+import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
 import {createPhaseTrace} from "./ink-phase-trace.mjs";
 import {watchErasedIds} from "./ink-erase-watch.mjs";
 let eraseWatch=null;
@@ -20,7 +21,9 @@ IDBIndex.prototype.getAll=function(...args){
       this.objectStore.transaction.db.name==="lektrus-ink-vnext-outbox")outboxReads++;
   return Reflect.apply(originalGetAll,this,args);
 };
-let session,adapter,socket,tool,scope,gate=null;
+let session,adapter,socket,tool,scope,gate=null,mixedRenderer=null;
+const inkNodes=()=>mixedRenderer?Array.from(world.querySelectorAll('[data-ink-id]')):Array.from(world.children);
+let mixedRequests=0;
 const world=document.getElementById("world"),surface=document.getElementById("surface");
 surface.addEventListener("pointerdown",()=>{
   const record={before:session?.status()};
@@ -44,18 +47,52 @@ window.networkInk={
     if(session)throw Error("already open");
     scope=JSON.stringify([config.author,config.board,config.writer]);
     tool={kind:"draw",style:{kind:"pen",color:config.color,weight:4}};
+    const legacy=config.mixedOrder?{version:config.mixedOrder.version,items:new Map(
+      config.mixedOrder.items.map(item=>[item.id,Object.freeze({body:Object.freeze(item),hidden:false,groupId:null})]))}:null;
     session=await openOwnedInkSession({
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>{if(gate)await gate.promise;return config.token},
-      socket:url=>{socket=new WebSocket(url);return phase.wrapSocket(socket)},
+      socket:url=>{socket=new WebSocket(url);
+        if(legacy){const original=socket.send.bind(socket);socket.send=raw=>{
+          if(typeof raw==="string"&&JSON.parse(raw).type==="mixed_order")mixedRequests++;return original(raw)
+        }}
+        return phase.wrapSocket(socket)},
       canDraw:()=>true,canEdit:()=>true,onError:e=>errors.push(String(e)),
-      guardMetadata:config.guardMetadata?{}:undefined
+      guardMetadata:config.guardMetadata?{}:undefined,
+      mixedOrder:legacy?{onFrame:frame=>{
+        if(!mixedRenderer)return;
+        try{if(frame)mixedRenderer.install(frame,legacy);else mixedRenderer.suspend()}
+        catch(error){errors.push(String(error))}
+      }}:undefined,
+      onChange:()=>{
+        if(legacy&&["blocked","closed"].includes(session?.status().state)){
+          mixedRenderer?.dispose();mixedRenderer=null;
+        }
+      }
     });
-    adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e))});
+    adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e)),
+      mountRenderer:legacy?(target,owned)=>{
+        const view=owned.mixedConfirmedView();if(!view)throw Error("mixed_view_required");
+        const mounted=mountMixedInkRenderer(target,view,{onError:e=>errors.push(String(e)),
+          renderLegacy:(body,doc)=>{
+            const node=doc.createElementNS("http://www.w3.org/2000/svg","text");
+            node.textContent=body.text;node.setAttribute("x",String(body.x));node.setAttribute("y",String(body.y));
+            node.setAttribute("data-fixture-legacy",body.id);return node
+          }});
+        mixedRenderer=mounted;
+        return {metrics:mounted.metrics,dispose:mounted.dispose,setCamera(x,y,zoom){
+          if(![x,y,zoom].every(Number.isFinite)||zoom<=0)throw Error("invalid_camera");
+          target.setAttribute("transform","translate("+x+" "+y+") scale("+zoom+")");
+        }}
+      }:undefined});
     session.start();
   },
   status:()=>session?.status(),
   outboxReads:()=>outboxReads,
+  mixedReady:()=>!!mixedRenderer&&!mixedRenderer.waiting(),
+  mixedRequests:()=>mixedRequests,
+  mixedOrder:()=>mixedRenderer?.get()??null,
+  mixedDom:()=>Array.from(world.querySelectorAll('[data-mixed-id]'),node=>({id:node.getAttribute('data-mixed-id'),layer:node.getAttribute('data-mixed-layer')})),
   canUndo:()=>session.canUndo(),canRedo:()=>session.canRedo(),
   isLockedInk:id=>session.isLockedInk(id),
   // Read only, in the disposable fixture, outside the timed load window.
@@ -87,12 +124,12 @@ window.networkInk={
       drawn:!!tail&&!!last&&tail.endsWith("L"+last[0]+" "+last[1])}:null;
   }),
   absent:id=>!session.get(id)&&!world.querySelector(`[data-ink-id="${CSS.escape(id)}"]`),
-  dom:()=>Array.from(world.children,g=>({id:g.getAttribute("data-ink-id"),
+  dom:()=>Array.from(inkNodes(),g=>({id:g.getAttribute("data-ink-id"),
     transform:g.getAttribute("transform"),d:Array.from(g.children,p=>p.getAttribute("d")).join(" ")})),
   async painted(id,count){
     // DOM updated plus two browser frame opportunities; not a pixel clock.
     const exists=()=>{const s=session.get(id);return s&&s.count>=count&&
-      Array.from(world.children).some(g=>g.getAttribute("data-ink-id")===id)};
+      inkNodes().some(g=>g.getAttribute("data-ink-id")===id)};
     if(!exists())return false;
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     return !!exists();
@@ -114,7 +151,7 @@ window.networkInk={
     if(eraseWatch){eraseWatch.stop();eraseWatch=null}
     adapter?.dispose();
     const saved=session?await session.close(force):null;
-    session=adapter=null;
+    session=adapter=mixedRenderer=null;
     this.resume();return saved;
   }
 };

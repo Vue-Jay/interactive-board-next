@@ -4,7 +4,8 @@
  * No legacy BoardApp or production route is enabled by this module.
  */
 import {createConfirmedInkStore} from "./inkVNextStore";
-import type {ConfirmedStroke,InkPoint} from "./inkVNextStore";
+import type {ConfirmedStroke,InkPoint,ConfirmedInkStore} from "./inkVNextStore";
+import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {createInkTransport} from "./inkVNextTransport";
 import type {InkConnectionState} from "./inkVNextTransport";
 import {openInkOutbox} from "./inkVNextOutbox";
@@ -20,6 +21,7 @@ type Options={
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   guardMetadata?:{refreshMs?:number};
+  mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>void};
   newId?:()=>string;socket?:(url:string)=>WebSocket;
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
   onChange?:()=>void;onError?:(error:unknown)=>void;
@@ -99,6 +101,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   const transport=createInkTransport({url:options.url,token:options.token,store,outbox:trackedOutbox,
     socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
+    mixedOrder:options.mixedOrder,
     onState(next,reason){
       state=next;
       if(next==="blocked"){fail(reason??"transport_blocked");return}
@@ -163,7 +166,16 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     })();
     return closing;
   }
+  // Explicit read-only confirmed projection; not a second mutable store.
+  const confirmedView:Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"subscribeChanges">={
+    get:id=>closed||blocked?undefined:store.get(id),
+    getIds:()=>closed||blocked?[]:store.getIds(),
+    getSequence:store.getSequence,
+    hasSnapshot:()=>!closed&&!blocked&&store.hasSnapshot(),
+    subscribeChanges:fn=>store.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)}),
+  };
   return {
+    mixedConfirmedView:()=>options.mixedOrder&&!closed&&!blocked?confirmedView:null,
     get:(id:string)=>closed||blocked?undefined:erase.get(id),
     getIds:():readonly string[]=>closed||blocked?[]:erase.getIds(),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
