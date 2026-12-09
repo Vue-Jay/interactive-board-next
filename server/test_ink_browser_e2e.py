@@ -817,6 +817,11 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
                     contexts=[await browser.new_context(viewport={"width":800,"height":600}) for _ in range(2)]
                     a,b=[await context.new_page() for context in contexts]
                     pages=[a,b]
+                    sent_submits=[]
+                    def capture_submit(payload):
+                        if isinstance(payload,str) and json.loads(payload).get("type")=="submit":
+                            sent_submits.append(payload)
+                    b.on("websocket",lambda ws:ws.on("framesent",capture_submit))
                     configs=[{"author":str(uid),"board":str(board),"writer":"crash-writer",
                         "url":f"ws://127.0.0.1:{port}/ink","token":auth["access_token"],"color":color}
                         for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300")]]
@@ -855,6 +860,9 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
                     wires=await b.evaluate(read_queue)
                     assert len(wires)==1
                     assert json.loads(wires[0])["operations"]==barrier["frames"]
+                    assert len(sent_submits)==2 and sent_submits[-1]==wires[0]
+                    before_restart_sends=list(sent_submits)
+                    assert first.returncode is None
                     await stop(first)
                     for page in pages:
                         await page.wait_for_function("!window.networkInk.status().writable",timeout=15000)
@@ -884,6 +892,7 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
                     }""",arg=key,timeout=20000) for p in pages))
                     recovery_ms=(perf_counter()-started)*1000
                     assert await b.evaluate(read_queue)==[]
+                    assert sent_submits==before_restart_sends+queued,"replay must preserve exact durable wire bytes"
                     assert await asyncio.gather(*(p.evaluate("window.restartSentinel") for p in pages))==sentinels
                     replayed=await markers(second_log,"replayed")
                     assert replayed[0]["frames"]==barrier["frames"]
@@ -913,7 +922,7 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
                     print("ink gateway restart evidence",json.dumps({"sigkill":True,"restarted":True,
                         "contexts":2,"recovery_ms":round(recovery_ms,1),"same_pages":True,
                         "duplicate_receipts":len(barrier["sequences"]),"offline_batches":len(queued),
-                        "original_stroke_points":3,"resumed_editing":True}),flush=True)
+                        "original_stroke_points":3,"resumed_editing":True,"exact_wire_replay":True}),flush=True)
                 finally:
                     await browser.close()
         finally:
