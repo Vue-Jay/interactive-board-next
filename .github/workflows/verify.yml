@@ -38,6 +38,7 @@ jobs:
           node scripts/test-lektrus-runtime-hotpaths.mjs
           node scripts/test-ink-vnext-store.mjs
           node scripts/test-ink-vnext-renderer-snapshot.mjs
+          node scripts/test-ink-vnext-retry-budget.mjs
           node scripts/test-ink-vnext-transport.mjs
           node scripts/test-ink-vnext-guards.mjs
           node scripts/test-ink-vnext-guard-admission.mjs

@@ -7,6 +7,7 @@ import type {ConfirmedInkStore} from "./inkVNextStore";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createInkGuardSync} from "./inkVNextGuards";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
+import {createInkRejectionBudget,isRetryableInkRejection} from "./inkVNextRetryBudget";
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 type Options={
@@ -17,7 +18,6 @@ type Options={
   guardMetadata?:{refreshMs?:number;onChange?:()=>void};
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
-const RETRYABLE=new Set(["room_busy","checkpoint_required"]);
 const ACK_TIMEOUT=15000, HEARTBEAT=10000, MAX_BUFFER=1024*1024;
 const MAX_IN_FLIGHT_BYTES=2*1024*1024;
 function record(x:unknown):Record<string,unknown>{
@@ -51,6 +51,7 @@ export function createInkTransport(options:Options){
   if(!Number.isInteger(windowSize)||windowSize<1||windowSize>8)throw new Error("invalid_pipeline_window");
   type Flight={batch:QueuedInkBatch;ack?:number;timeout:number};
   const pending=new Map<string,Flight>();
+  const rejectionBudget=createInkRejectionBudget();
   let pumping=false,repump=false,guardDeferred=false,bufferRetry:number|undefined,bufferDeadline:number|undefined;
   const setState=(next:InkConnectionState,reason?:string)=>{
     state=next;
@@ -69,12 +70,12 @@ export function createInkTransport(options:Options){
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
     guard?.reset();
   }
-  function reconnect(reason:string,full=false){
+  function reconnect(reason:string,full=false,minimumDelay=0){
     if(stopped||blocked)return;
     forceSnapshot ||= full;
     reset();setState("offline",reason);
     if(stopped||blocked)return;
-    const delay=Math.min(10000,250*2**Math.min(attempt++,6));
+    const delay=Math.max(minimumDelay,Math.min(10000,250*2**Math.min(attempt++,6)));
     retry=schedule(()=>{retry=undefined;void connect()},delay);
   }
   function block(reason:string){
@@ -128,6 +129,9 @@ export function createInkTransport(options:Options){
         if(entry.ack===undefined||store.getSequence()<entry.ack)break;
         const batch=entry.batch,applied=entry.ack;
         await options.outbox.remove(batch);
+        // Only actual durable prefix progress resets the explicit-rejection
+        // budget. A fresh socket/caught_up, ACK alone or peer echo cannot.
+        rejectionBudget.progress();
         // Durable retirement succeeded even if the socket reset during IDB.
         try{options.onAppliedBatch?.(batch,applied)}catch{/* observer only */}
         if(generation!==epoch)return;
@@ -226,8 +230,11 @@ export function createInkTransport(options:Options){
       const expected=[...pending.values()].find(e=>e.ack===undefined);
       if(!expected||frame.request_id!==expected.batch.requestId||typeof frame.reason!=="string")
         throw new Error("unexpected_rejection");
-      if(RETRYABLE.has(frame.reason))reconnect(frame.reason);
-      else block(frame.reason); // preserve rejected batch and following edits
+      if(isRetryableInkRejection(frame.reason)){
+        const decision=rejectionBudget.reject(frame.reason);
+        if(decision.blockedReason!==null)block(decision.blockedReason);
+        else reconnect(frame.reason,false,decision.delayMs);
+      }else block(frame.reason); // preserve rejected batch and following edits
       return;
     }
     throw new Error("unknown_socket_frame");
@@ -275,7 +282,7 @@ export function createInkTransport(options:Options){
     },
     // Explicit recovery after credentials/permissions are fixed; no implicit
     // deletion or rewrite of a rejected operation.
-    retry:()=>{if(!stopped&&blocked){blocked=false;attempt=0;void connect()}},
+    retry:()=>{if(!stopped&&blocked){blocked=false;attempt=0;rejectionBudget.progress();void connect()}},
     close:()=>{stopped=true;reset();setState("closed")},
   };
 }

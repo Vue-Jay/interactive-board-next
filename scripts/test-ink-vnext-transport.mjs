@@ -183,3 +183,55 @@ guardReply(gs,freshGuard,2,1,[]);assert.equal(guarded.getGuardState().ready,true
 assert.equal(guarded.getGuardState().count,0);
 guarded.close();assert.equal(timers.size,0);assert.equal(guarded.getGuardState().ready,false);
 console.log("Ink vNext transport: opt-in guard frames, geometry barrier and reconnect correlation verified");
+
+
+// Explicit server overload/checkpoint rejections cannot loop forever merely
+// because each new connection successfully catches up. Preserve every byte.
+queue.length=0;timers.clear();
+const outcomes=[];
+const limited=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,socket:()=>new FakeSocket(),
+  schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+  onState:(state,reason)=>outcomes.push([state,reason]),windowSize:1});
+const kept=[];
+for(let i=0;i<2;i++)kept.push(await limited.enqueue([{type:"begin",op_id:"budget-"+i,
+  stroke_id:"budget-"+i,generation:1,kind:"pen",color:"#123456",weight:3,points:[[i,0]]}]));
+const retained=kept.map(b=>b.wire),removedBefore=removed;
+limited.start();await tick();
+let ls=sockets.at(-1);ls.open();ready(ls);snapshot(ls,0);caught(ls,0);await tick();
+function rejectLimited(reason,batch=kept[0]){
+  ls.message({type:"rejected",request_id:batch.requestId,reason});
+}
+async function reconnectLimited(delay,n){
+  const found=[...timers].find(([,v])=>v.ms===delay);assert.ok(found,"expected backoff "+delay);
+  timers.delete(found[0]);found[1].fn();await tick();
+  ls=sockets.at(-1);ls.open();ready(ls);caught(ls,n);await tick();
+}
+for(const [i,delay] of [500,1000,2000,4000,8000].entries()){
+  assert.deepEqual(ls.sent.slice(1),[retained[0]]);
+  rejectLimited(i%2?"checkpoint_required":"room_busy");await tick();
+  assert.equal(limited.getState(),"offline");
+  assert.deepEqual(queue.map(b=>b.wire),retained);
+  await reconnectLimited(delay,0);
+}
+rejectLimited("checkpoint_required");await tick();
+assert.equal(limited.getState(),"blocked");
+assert.deepEqual(outcomes.at(-1),["blocked","retry_exhausted_checkpoint_required"]);
+assert.deepEqual(queue.map(b=>b.wire),retained);
+assert.equal(removed,removedBefore);assert.equal(timers.size,0);
+const beforeRetry=sockets.length;
+limited.start();await tick();assert.equal(sockets.length,beforeRetry);
+limited.retry();await tick();ls=sockets.at(-1);ls.open();ready(ls);caught(ls,0);await tick();
+assert.deepEqual(ls.sent.slice(1),[retained[0]]);
+rejectLimited("room_busy");await tick();await reconnectLimited(500,0);
+// ACK plus applied geometry retires the head; next rejection gets a fresh
+// budget. Ordinary network interruptions retain the existing retry behavior.
+ack(ls,kept[0],1);await tick();assert.equal(queue.length,2);
+apply(ls,1,[kept[0]]);await tick();assert.equal(queue.length,1);
+assert.equal(ls.sent.at(-1),retained[1]);
+rejectLimited("checkpoint_required",kept[1]);await tick();await reconnectLimited(500,1);
+ls.disconnect();await tick();await reconnectLimited(250,1);
+assert.deepEqual(ls.sent.slice(1),[retained[1]]);
+rejectLimited("room_busy",kept[1]);await tick();await reconnectLimited(1000,1);
+assert.deepEqual(queue.map(b=>b.wire),[retained[1]]);
+limited.close();assert.equal(timers.size,0);
+console.log("Ink vNext transport: bounded mixed rejection retries, immutable FIFO, explicit retry and durable progress reset passed");
