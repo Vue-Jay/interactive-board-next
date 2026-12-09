@@ -2082,3 +2082,58 @@ async def test_transactional_object_guards_lock_active_ink_and_reserve_nonink(cl
     async with pool.acquire() as conn:
         await conn.execute("UPDATE ink_vnext_streams SET guard_count=1 WHERE board_id=$1",board)
     await audit_index(pool,board)
+
+
+@pytest.mark.asyncio
+async def test_object_guard_holds_stream_lock_before_concurrent_append(client,monkeypatch):
+    import app as app_module
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
+    from ink_object_guards import set_object_guard
+    from ink_journal import audit_index
+    board=await fixture(client)
+    pool=app.state.pool
+    teacher,_=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    pupil=await create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink)(
+        board,student["access_token"])
+    await append_batch(pool,board,STUDENT,[begin()],authorize=pupil.write)
+    before=(await recover(pool,board)).snapshot()
+    entered,release=asyncio.Event(),asyncio.Event()
+    real_lookup=app_module.lookup_board_session_on_connection
+    async def gated(conn,target,token):
+        if token==teacher["access_token"] and not entered.is_set():
+            entered.set()
+            await release.wait()
+        return await real_lookup(conn,target,token)
+    tasks=[]
+    with monkeypatch.context() as scoped:
+        scoped.setattr(app_module,"lookup_board_session_on_connection",gated)
+        try:
+            locking=asyncio.create_task(set_object_guard(pool,board,teacher["access_token"],"a","lock_ink"))
+            tasks.append(locking)
+            await asyncio.wait_for(entered.wait(),3)
+            # Verify the actual PostgreSQL stream lock is held, not just
+            # an asyncio flag inside the control-plane code.
+            with pytest.raises(asyncpg.LockNotAvailableError):
+                async with pool.acquire() as conn,conn.transaction():
+                    await conn.fetchval("SELECT head FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE NOWAIT",board)
+            writing=asyncio.create_task(append_batch(pool,board,STUDENT,[append()],authorize=pupil.write))
+            tasks.append(writing)
+            await asyncio.sleep(0)
+            release.set()
+            assert await asyncio.wait_for(locking,3)
+            with pytest.raises(PermissionError,match="protected_object"):
+                await asyncio.wait_for(writing,3)
+        finally:
+            release.set()
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks,return_exceptions=True)
+    assert (await recover(pool,board)).snapshot()==before
+    await audit_index(pool,board)
+    assert await set_object_guard(pool,board,teacher["access_token"],"a","unlock_ink")
+    await append_batch(pool,board,STUDENT,[append(),finish()],authorize=pupil.write)
+    assert (await recover(pool,board)).get("a").all_points()==[(0,0),(2,3)]
+    await audit_index(pool,board)
