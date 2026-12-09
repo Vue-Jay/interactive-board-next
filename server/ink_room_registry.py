@@ -16,6 +16,7 @@ from uuid import UUID
 from ink_journal import InkJournalError
 from ink_room import InkRoom
 from ink_pool_admission import InkPoolAdmission
+from ink_participant_seats import InkParticipantSeats
 
 
 @dataclass(slots=True)
@@ -38,6 +39,7 @@ class InkRoomRegistry:
             raise ValueError("invalid_registry_limits")
         self.pool=pool
         self._pool_admission=InkPoolAdmission(pool)
+        self.participant_seats=InkParticipantSeats()
         self.max_rooms=max_rooms
         self.max_connections=max_connections
         self.max_room_connections=max_room_connections

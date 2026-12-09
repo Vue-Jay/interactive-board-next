@@ -621,7 +621,7 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
             if stall_reads:
                 await asyncio.Event().wait()
             await identity.read(conn,board_id,uid)
-        return SocketIdentity(identity.actor,read,identity.write)
+        return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease)
     gateway=InkPilotGateway(registry,boards=frozenset({target}),
                             allowed_origins=frozenset({"https://lektrus.example"}),
                             authenticate=authenticate,max_handshakes=1)

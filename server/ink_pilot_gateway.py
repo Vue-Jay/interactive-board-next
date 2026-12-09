@@ -57,7 +57,7 @@ class InkPilotGateway:
                 acquire_room=lambda:self.registry.lease(board_id),
                 allowed_origins=self.origins,
                 authenticate=lambda token:self.authenticate(board_id,token),
-                on_admitted=admitted)
+                on_admitted=admitted,participant_seats=self.registry.participant_seats)
         finally:
             admitted()
             self._tasks.discard(task)

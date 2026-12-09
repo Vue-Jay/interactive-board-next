@@ -34,6 +34,7 @@ class SocketIdentity:
     actor: UUID
     read: AuthorizeRead
     write: Authorize
+    seat_lease: Callable | None = None
 
 
 class BadFrame(ValueError):
@@ -184,7 +185,7 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
 
 
 async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
-                            authenticate,on_admitted=lambda:None):
+                            authenticate,on_admitted=lambda:None,participant_seats=None):
     if ws.headers.get("origin") not in allowed_origins:
         await ws.close(code=4403)
         return
@@ -204,7 +205,12 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
         # and admission do not hold a database connection across I/O.
         async with asyncio.timeout(5):
             async with pool.acquire() as conn:
-                await identity.read(conn,board_id,actor)
+                if participant_seats is None:
+                    await identity.read(conn,board_id,actor)
+                else:
+                    if identity.seat_lease is None:
+                        raise PermissionError("seat_policy_required")
+                    await leases.enter_async_context(identity.seat_lease(conn,participant_seats))
         room=await leases.enter_async_context(acquire_room())
         diagnostic=leases.enter_context(room._diagnostics.context("initial" if after is None else "resume"))
         on_admitted()
