@@ -23,12 +23,15 @@ async def authorize(conn, board_id, actor, op, current, duplicate):
         raise PermissionError("read_only")
 
 
-async def fixture(client):
+async def fixture(client, *, writer_mode="isolated_test"):
     _, owner = await sign_in(client,"teacher@example.test")
     board_id = UUID((await client.post("/api/v1/boards",headers=owner,json={"title":"ink vNext test"})).json()["id"])
     async with app.state.pool.acquire() as conn:
         await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_journal.sql").read_text())
-        await conn.execute("INSERT INTO ink_vnext_streams(board_id) VALUES($1)",board_id)
+        if writer_mode is None:
+            await conn.execute("INSERT INTO ink_vnext_streams(board_id) VALUES($1)",board_id)
+        else:
+            await conn.execute("INSERT INTO ink_vnext_streams(board_id,writer_mode) VALUES($1,$2)",board_id,writer_mode)
         await conn.execute("INSERT INTO board_members(board_id,user_id,role) VALUES($1,$2,'editor')",board_id,STUDENT)
     return board_id
 
@@ -2368,3 +2371,125 @@ async def test_mixed_document_reservation_fenced_normalized_assets_and_tombstone
     assert await metadata()==(5,2,1)
     await audit_index(pool,board)
     assert (await client.get(asset_url,headers=owner)).content==b"\x89PNG\r\n\x1a\n"+b"mixed-photo-fixture"
+
+
+@pytest.mark.asyncio
+async def test_experimental_protocol_fence_freeze_race_and_pristine_abort(client,tmp_path,monkeypatch):
+    import app as app_module
+    from ink_protocol_fence import set_legacy_freeze
+    from ink_mixed_manifest import reserve_legacy_nonink
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR", str(tmp_path / "private-files"))
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    url=f"/api/v1/boards/{board}/document"
+    asset_url=f"/api/v1/boards/{board}/assets/fence-photo"
+    body=b"\x89PNG\r\n\x1a\n"+b"fence-photo"
+    assert (await client.post(asset_url,headers={**owner,"Content-Type":"image/png"},content=body)).status_code==201
+    doc={"version":1,"title":"Fence","items":[{"id":"note","kind":"text","text":"old"},
+         {"id":"photo","kind":"image","assetId":"fence-photo","name":"photo.png","mime":"image/png"}]}
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":doc})).status_code==200
+    updated=await client.patch(url,headers=owner,json={"expected_version":1,
+        "delta":{"items":{"upsert":[{"id":"note","kind":"text","text":"normalized"}]}}})
+    assert updated.status_code==200,updated.text
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+        assert await conn.fetchval("SELECT item_order IS NOT NULL FROM board_documents WHERE board_id=$1",board)
+
+    async def modes():
+        async with pool.acquire() as conn:
+            return tuple(await conn.fetchrow("""SELECT s.writer_mode,b.ink_vnext_legacy_frozen,s.head,s.guard_count
+                FROM ink_vnext_streams s JOIN boards b ON b.id=s.board_id WHERE b.id=$1""",board))
+    async def freeze(version=2,enabled=True,session=teacher):
+        return await set_legacy_freeze(pool,board,session["access_token"],expected_version=version,freeze=enabled)
+    async def deny_ink():
+        with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+            await append_batch(pool,board,TEACHER,[begin("no-write","no-write-b")],authorize=authorize)
+        assert (await recover(pool,board)).sequence==0
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==0
+
+    assert await modes()==("legacy",False,0,0)
+    await deny_ink()
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await freeze(session=student)
+    with pytest.raises(ValueError,match="mixed_protocol_not_frozen"):
+        await reserve_legacy_nonink(pool,board,teacher["access_token"],expected_version=2,expected_head=0)
+
+    # In-flight legacy write wins the board lock first. The freeze waits,
+    # then rejects its stale expected document version, not the new save.
+    entered=asyncio.Event()
+    real_access=app_module.board_access
+    async def observed_access(conn,target,actor,*,lock=False):
+        if target==board and actor==TEACHER and lock:
+            entered.set()
+        return await real_access(conn,target,actor,lock=lock)
+    monkeypatch.setattr(app_module,"board_access",observed_access)
+    task=None
+    try:
+        async with pool.acquire() as conn, conn.transaction():
+            await board_access(conn,board,TEACHER,lock=True)
+            await conn.execute("UPDATE board_documents SET version=version+1 WHERE board_id=$1",board)
+            task=asyncio.create_task(freeze())
+            await asyncio.wait_for(entered.wait(),5)
+            assert not task.done()
+        with pytest.raises(ValueError,match="mixed_document_changed"):
+            await asyncio.wait_for(task,5)
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+        monkeypatch.setattr(app_module,"board_access",real_access)
+    assert await modes()==("legacy",False,0,0)
+    before=(await client.get(url,headers=owner)).json()
+    assert before["version"]==3
+    assert await freeze(version=3)
+    assert not await freeze(version=3)
+    assert await modes()==("frozen",True,0,0)
+    await deny_ink()
+
+    # Persisted legacy mutation paths fail even if they ignore the application
+    # fence, including normalized rows and attachment metadata.
+    for query in (
+        "UPDATE board_documents SET version=version+1 WHERE board_id=$1",
+        "UPDATE board_document_items SET item=item WHERE board_id=$1 AND item_id='note'",
+        "DELETE FROM board_document_items WHERE board_id=$1 AND item_id='note'",
+        "DELETE FROM board_assets WHERE board_id=$1 AND asset_id='fence-photo'",
+    ):
+        async with pool.acquire() as conn:
+            with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen") as denied:
+                await conn.execute(query,board)
+            assert denied.value.sqlstate=="55000"
+    # Actual legacy HTTP writer must also fail without advancing revision.
+    with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+        await client.patch(url,headers=owner,json={"expected_version":3,
+            "delta":{"items":{"upsert":[{"id":"note","kind":"text","text":"blocked"}]}}})
+    assert (await client.get(url,headers=owner)).json()==before
+    assert (await client.get(asset_url,headers=owner)).content==body
+
+    # No import work yet, so cancellation is safe and the original legacy
+    # protocol can resume. New journal admission remains closed.
+    assert await freeze(version=3,enabled=False)
+    assert not await freeze(version=3,enabled=False)
+    assert await modes()==("legacy",False,0,0)
+    await deny_ink()
+    saved=await client.patch(url,headers=owner,json={"expected_version":3,
+        "delta":{"items":{"upsert":[{"id":"note","kind":"text","text":"resumed"}]}}})
+    assert saved.status_code==200,saved.text
+    assert await freeze(version=4)
+    manifest,count=await reserve_legacy_nonink(pool,board,teacher["access_token"],
+        expected_version=4,expected_head=0)
+    assert manifest.nonink_ids==("note","photo") and count==2
+    assert await modes()==("frozen",True,0,2)
+    with pytest.raises(ValueError,match="protocol_stream_not_pristine"):
+        await freeze(version=4,enabled=False)
+    assert await modes()==("frozen",True,0,2)
+    await deny_ink()
+    # Fence is per-board, not global maintenance mode.
+    other=(await client.post("/api/v1/boards",headers=owner,json={"title":"Other"})).json()["id"]
+    result=await client.put(f"/api/v1/boards/{other}/document",headers=owner,
+        json={"expected_version":0,"document":{"version":1,"title":"Other","items":[]}})
+    assert result.status_code==200,result.text
+    from ink_journal import audit_index
+    await audit_index(pool,board)

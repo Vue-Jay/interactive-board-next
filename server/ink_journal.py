@@ -20,6 +20,7 @@ from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperati
                             parse_ink_operation, circle_children, world_points)
 import ink_geometry as geometry
 from ink_object_guards import affected_ink_ids, require_unprotected
+from ink_protocol_fence import require_experimental_writer
 
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 
@@ -112,10 +113,14 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     committed = []
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
-            """SELECT head,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count
+            """SELECT head,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode
                FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
+        try:
+            require_experimental_writer(stream["writer_mode"])
+        except ValueError as exc:
+            raise InkJournalError(str(exc)) from exc
         head = stream["head"]
         points, strokes = stream["point_count"], stream["stroke_count"]
         archived = stream["archived_points"]

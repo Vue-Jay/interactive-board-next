@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS ink_vnext_streams (
     point_count integer NOT NULL DEFAULT 0 CHECK(point_count BETWEEN 0 AND 500000),
     stroke_count integer NOT NULL DEFAULT 0 CHECK(stroke_count BETWEEN 0 AND 10000)
 );
+-- Default to the closed legacy mode. Existing disposable tests must opt in
+-- explicitly; there is deliberately no writable production vNext mode yet.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS writer_mode text NOT NULL DEFAULT 'legacy'
+    CHECK(writer_mode IN ('legacy','frozen','isolated_test'));
 -- Experimental schema can be reinstalled in disposable integration databases.
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS archived_points integer NOT NULL DEFAULT 0
     CHECK(archived_points BETWEEN 0 AND 500000);

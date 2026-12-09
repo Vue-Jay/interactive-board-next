@@ -1,7 +1,7 @@
 """Offline mixed-board identity preflight; never a live document writer.
 
-The caller must hold exclusive protocol ownership before invoking reservation.
-This module does not grant that ownership or migrate ink geometry.
+Managed boards must be frozen; isolated disposable streams may opt in to
+reservation independently. This module does not migrate ink geometry.
 """
 from dataclasses import dataclass
 import json
@@ -110,7 +110,7 @@ async def reserve_legacy_nonink(pool, board, token, *, expected_version, expecte
     from app import board_access, lookup_board_session_on_connection
 
     async with pool.acquire() as conn, conn.transaction():
-        stream = await conn.fetchrow("SELECT head,guard_count FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE", board)
+        stream = await conn.fetchrow("SELECT head,guard_count,writer_mode FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE", board)
         if stream is None or stream["head"] != expected_head:
             raise ValueError("mixed_head_changed")
         initial = await lookup_board_session_on_connection(conn, board, token)
@@ -119,6 +119,11 @@ async def reserve_legacy_nonink(pool, board, token, *, expected_version, expecte
         if (fresh["id"] != initial["id"] or not (role == fresh["role"] == "owner"
                 and fresh["participant_role"] == "owner")):
             raise PermissionError("mixed_owner_required")
+        if stream["writer_mode"] not in ("frozen", "isolated_test"):
+            raise ValueError("mixed_protocol_not_frozen")
+        if stream["writer_mode"] == "frozen" and not await conn.fetchval(
+                "SELECT ink_vnext_legacy_frozen FROM boards WHERE id=$1", board):
+            raise ValueError("inconsistent_protocol_fence")
         source = await conn.fetchrow("""SELECT version,item_order,lektrus_board_document(d) AS document
             FROM board_documents d WHERE board_id=$1 FOR UPDATE""", board)
         if source is None or source["version"] != expected_version:
