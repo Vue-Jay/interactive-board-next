@@ -27,6 +27,8 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
   const svg=useRef<SVGSVGElement>(null),world=useRef<SVGGElement>(null);
   const sessionRef=useRef<Owned|null>(null);
   const toolRef=useRef<InkSurfaceTool>({kind:"draw",style:{kind:"pen",color:"#123456",weight:4}});
+  const selected=useRef(new Set<string>());
+  const [selectionCount,setSelectionCount]=useState(0);
   const [tool,setTool]=useState("pen"),[status,setStatus]=useState("connecting"),[writable,setWritable]=useState(false);
   const [error,setError]=useState(""),[history,setHistory]=useState({undo:false,redo:false}),[exitReady,setExitReady]=useState(false);
   useEffect(()=>{
@@ -54,7 +56,22 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
         if(cancelled){await opened.close(true);return}
         session=opened;sessionRef.current=opened;
         host=mountBoardInkPilotSurface(svg.current!,world.current!,opened,legacy,
-          ()=>opened.status().writable&&config.canWrite?toolRef.current:null,report);
+          event=>{
+            if(!opened.status().writable||!config.canWrite)return null;
+            if(toolRef.current.kind!=="move")return toolRef.current;
+            const target=event.target instanceof Element?event.target.closest("[data-ink-id]"):null;
+            const id=target?.getAttribute("data-ink-id");
+            const view=opened.mixedConfirmedView();
+            if(!id||!view?.get(id)||opened.isLockedInk(id))return null;
+            if(event.shiftKey){
+              if(selected.current.has(id))selected.current.delete(id);else selected.current.add(id);
+              setSelectionCount(selected.current.size);return null;
+            }
+            if(!selected.current.has(id)){selected.current.clear();selected.current.add(id)}
+            const ids=[...selected.current].filter(key=>!!view.get(key)&&!opened.isLockedInk(key));
+            selected.current=new Set(ids);setSelectionCount(ids.length);
+            return ids.length?{kind:"move",ids}:null;
+          },report);
         opened.start();update();
       }catch(reason){
         report(reason);host?.dispose();host=null;
@@ -67,9 +84,10 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
       if(session)void session.close(true).catch(()=>{/* persistent outbox remains */});
     };
   },[config]);
-  function choose(kind:"pen"|"marker"|"cut"){
+  function choose(kind:"pen"|"marker"|"cut"|"move"){
     setTool(kind);
-    toolRef.current=kind==="cut"?{kind:"cut",radius:8}:{kind:"draw",style:{kind,color:"#123456",weight:kind==="marker"?12:4}};
+    if(kind!=="move"){selected.current.clear();setSelectionCount(0)}
+    toolRef.current=kind==="move"?{kind:"move",ids:[]}:kind==="cut"?{kind:"cut",radius:8}:{kind:"draw",style:{kind,color:"#123456",weight:kind==="marker"?12:4}};
   }
   function historyAction(redo:boolean){
     const session=sessionRef.current;if(!session)return;
@@ -79,8 +97,9 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
     <header style={{display:"flex",alignItems:"center",gap:8,padding:8,flexWrap:"wrap"}}>
       <strong>Доска Lektrus · тестовый движок</strong>
       <span role="status">{writable?"Готово":status==="blocked"?"Доступ закрыт":!config.canWrite&&status==="online"?"Только просмотр":"Ожидание синхронизации"}</span>
-      {(["pen","marker","cut"] as const).map((kind,i)=><button type="button" key={kind} aria-pressed={tool===kind}
-        disabled={!writable} onClick={()=>choose(kind)}>{["Карандаш","Маркер","Ластик"][i]}</button>)}
+      {(["pen","marker","cut","move"] as const).map((kind,i)=><button type="button" key={kind} aria-pressed={tool===kind}
+        disabled={!writable} onClick={()=>choose(kind)}>{["Карандаш","Маркер","Ластик","Перемещение"][i]}</button>)}
+      {tool==="move"&&<span data-pilot-selection-count={selectionCount}>Выбрано: {selectionCount}. Shift + щелчок для группы</span>}
       <button type="button" disabled={!writable||!history.undo} onClick={()=>historyAction(false)}>Отменить</button>
       <button type="button" disabled={!writable||!history.redo} onClick={()=>historyAction(true)}>Повторить</button>
       <button type="button" disabled={!exitReady} onClick={config.onExit}>Выйти</button>

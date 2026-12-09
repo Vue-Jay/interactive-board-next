@@ -619,7 +619,9 @@ assert.match(coldBoard,/event:"board_first_frame"/);
 
 // Check cleanup on graph virtualization/unmount and every gesture exit.
 {
- const graph=app.slice(app.indexOf("function GraphView("),app.indexOf("export default function BoardApp("));
+ const graphStart=app.indexOf("function GraphView("),graphEnd=app.indexOf("function LegacyBoardApp(");
+ assert.ok(graphStart>=0&&graphEnd>graphStart,"GraphView must be isolated from the board component");
+ const graph=app.slice(graphStart,graphEnd);
  assert.match(graph,/useEffect\(\(\)=>\(\)=>\{graphPointerCleanup\.current\?\.\(\);\},\[\]\)/);
  assert.equal((graph.match(/graphPointerCleanup\.current=cleanup;/g)||[]).length,3);
  assert.equal((graph.match(/window\.addEventListener\("blur",blur\);/g)||[]).length,3);

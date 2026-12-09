@@ -12446,8 +12446,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 }
 
 
+export type LegacyBoardProps=Parameters<typeof LegacyBoardApp>[0];
+
 /** Separate component trees: a pilot never mounts legacy persistence effects. */
-export default function BoardApp(props:Parameters<typeof LegacyBoardApp>[0]|{inkPilot:BoardInkPilotProps}){
+export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotProps}){
   if("inkPilot" in props)return <Suspense fallback={<div role="status">Загружаем тестовую доску…</div>}><BoardInkPilotApp config={props.inkPilot}/></Suspense>;
   return <LegacyBoardApp {...props}/>;
 }

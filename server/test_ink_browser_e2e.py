@@ -793,23 +793,54 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
                             assert bounds and bounds["width"]>200 and bounds["height"]>200
                             x,y=bounds["x"]+50,bounds["y"]+80
-                            await a.mouse.move(x,y);await a.mouse.down();await a.mouse.move(x+50,y+30);await a.mouse.up()
+                            async def pilot_draw(start_x,start_y,previous):
+                                await a.mouse.move(start_x,start_y);await a.mouse.down()
+                                await a.mouse.move(start_x+50,start_y+30);await a.mouse.up()
+                                for _ in range(200):
+                                    after=await recover(pool,board)
+                                    added=set(after._strokes)-set(previous._strokes)
+                                    if len(added)==1:
+                                        key=next(iter(added))
+                                        if after.get(key).finished:
+                                            await pilot.locator(f'[data-mixed-id="{key}"] [data-ink-id="{key}"]').wait_for(timeout=15000)
+                                            return key,after
+                                    await asyncio.sleep(.05)
+                                pytest.fail("BoardApp pilot drawing not committed")
+                            key,first_pilot=await pilot_draw(x,y,before_pilot)
+                            second_key,_=await pilot_draw(x,y+100,first_pilot)
+                            await a.get_by_role("button",name="Перемещение",exact=True).click()
+                            async def pilot_hit(id):
+                                # Toolbar wrapping can change the surface's
+                                # screen origin. Hit the actual rendered path.
+                                return await pilot.locator(f'[data-ink-id="{id}"] path').first.evaluate("""path=>{
+                                    const p=path.getPointAtLength(path.getTotalLength()/2);
+                                    const screen=new DOMPoint(p.x,p.y).matrixTransform(path.getScreenCTM());
+                                    return [screen.x,screen.y];
+                                }""")
+                            await a.keyboard.down("Shift")
+                            try:
+                                await a.mouse.click(*await pilot_hit(key))
+                                await a.mouse.click(*await pilot_hit(second_key))
+                            finally:
+                                await a.keyboard.up("Shift")
+                            await pilot.locator('[data-pilot-selection-count="2"]').wait_for(timeout=5000)
+                            mx,my=await pilot_hit(key)
+                            await a.mouse.move(mx,my);await a.mouse.down()
+                            await a.mouse.move(mx+20,my+20);await a.mouse.up()
                             for _ in range(200):
-                                after_pilot=await recover(pool,board)
-                                if len(after_pilot._strokes)==len(before_pilot._strokes)+1:
-                                    added=set(after_pilot._strokes)-set(before_pilot._strokes)
-                                    key=next(iter(added))
-                                    if after_pilot.get(key).finished:
-                                        break
+                                moved=await recover(pool,board)
+                                if all(tuple(moved.get(id).translation)==(20,20) for id in (key,second_key)):
+                                    break
                                 await asyncio.sleep(.05)
                             else:
-                                pytest.fail("BoardApp pilot drawing not committed")
-                            await pilot.locator(f'[data-mixed-id="{key}"] [data-ink-id="{key}"]').wait_for(timeout=15000)
+                                pytest.fail("BoardApp pilot group move not committed")
+                            for id in (key,second_key):
+                                await pilot.locator(f'[data-ink-id="{id}"][transform="translate(20 20) rotate(0)"]').wait_for(timeout=15000)
                             assert await pilot.get_by_role("alert").count()==0
                             await a.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
                             await pilot.wait_for(state="detached",timeout=15000)
                             await audit_index(pool,board)
-                            print("BoardApp mixed pilot entry: actual shared text/shape, guarded input, durable drawing, disposal PASS",flush=True)
+                            print("BoardApp mixed pilot entry: actual shared text/shape, guarded input, durable drawing, group move, disposal PASS",flush=True)
                         for _ in range(1500):
                             if gateway.stats()["connections"]==0:
                                 break

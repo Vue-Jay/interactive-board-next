@@ -1,13 +1,13 @@
-import {lazy,Suspense,useEffect,useLayoutEffect,useRef,useState,type ComponentProps} from "react";
+import {lazy,Suspense,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {Capacitor} from "@capacitor/core";
-import type BoardApp from "./BoardApp";
+import type {LegacyBoardProps} from "./BoardApp";
 import {parseRoute} from "./routes";
 
 const Board=lazy(()=>import("./BoardApp"));
 const Demo=lazy(()=>import("./PublicDemoBoard"));
 const FRAME="lektrus-board-frame";
 const CHANNEL="lektrus:browser-board";
-type BoardProps=ComponentProps<typeof BoardApp>;
+type BoardProps=LegacyBoardProps;
 export type BrowserBoardPayload=Omit<BoardProps,"onBackToBoards"|"onLogout"|"onBoardChanged"|"onGlobalRolePreviewChange"> & {mountKey:number};
 type Orientation=ScreenOrientation & {lock?:(value:"landscape")=>Promise<void>};
 let orientationGeneration=0;
