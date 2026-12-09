@@ -96,3 +96,12 @@ CREATE TABLE IF NOT EXISTS ink_vnext_receipts (
     PRIMARY KEY(board_id,actor,op_id),
     UNIQUE(board_id,sequence)
 );
+
+-- Imported baseline provenance and original interleaving. The legacy document
+-- stays intact; this is not a full mixed-object projection or activation.
+CREATE TABLE IF NOT EXISTS ink_vnext_imports (
+    board_id uuid PRIMARY KEY REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
+    source_version bigint NOT NULL CHECK(source_version BETWEEN 1 AND 9007199254740991),
+    source_digest text NOT NULL CHECK(length(source_digest)=64),
+    object_order jsonb NOT NULL CHECK(jsonb_typeof(object_order)='array' AND jsonb_array_length(object_order)<=10000)
+);

@@ -1,0 +1,77 @@
+import math
+from uuid import UUID
+import pytest
+from ink_legacy_backfill import legacy_checkpoint, prepare_import
+
+AUTHOR="00000000-0000-4000-8000-000000000001"
+BOARD=UUID("00000000-0000-4000-8000-000000000002")
+
+
+def stroke(key="a", **fields):
+    return {"id":key,"kind":"pen","createdBy":AUTHOR,"x":10,"y":20,
+            "width":20,"height":10,"color":"#123456","weight":3,"text":"",
+            "points":[{"x":0,"y":0},{"x":20,"y":10}],**fields}
+
+
+def doc(items, ink=None):
+    return {"version":1,"items":items,**({"ink":ink} if ink is not None else {})}
+
+
+@pytest.mark.parametrize("angle",[0,90,-90,37.123456,180,360])
+def test_world_geometry_preserves_pivot_and_fractional_angle(angle):
+    item=stroke(rotation=angle)
+    manifest,replay,digest=legacy_checkpoint(doc([item]))
+    live=replay.get("a")
+    expected=[]
+    c,s=math.cos(angle*math.pi/180),math.sin(angle*math.pi/180)
+    for p in item["points"]:
+        dx,dy=p["x"]-10,p["y"]-5
+        expected.append((20+dx*c-dy*s,25+dx*s+dy*c))
+    for got,wanted in zip(live.all_points(),expected):
+        assert got==pytest.approx(wanted,abs=1e-10)
+    assert live.author==AUTHOR and live.finished and live.generation==1
+    assert live.rotation==0 and live.translation==(0,0) and len(digest)==64
+    assert manifest.ink_ids==("a",)
+    assert item["rotation"]==angle
+
+
+def test_interleaved_marker_dot_and_long_path_chunks():
+    marker=stroke("m",kind="marker",weight=12.5,points=[{"x":5,"y":4}])
+    long=stroke("long",points=[{"x":i/8,"y":i/16} for i in range(401)])
+    data=doc([{"id":"photo","kind":"image","assetId":"file"},long],
+             [{"after":0,"stroke":marker}])
+    manifest,count,checkpoint,digest,strokes,geometry,chunks=prepare_import(BOARD,data,["photo","long"])
+    assert [i.id for i in manifest.objects]==["m","photo","long"]
+    assert count==402 and [row[1] for row in strokes]==["m","long"]
+    assert [row[2] for row in chunks if row[1]=="long"]==[0,200,400]
+    import json
+    from ink_operations import InkReplay
+    restored=InkReplay.from_snapshot(json.loads(checkpoint))
+    assert restored.get("m").style.kind=="marker" and restored.get("m").style.weight==12.5
+    assert restored.get("m").all_points()==[(15,24)]
+    assert restored.get("long").raw_points()==[(10+i/8,20+i/16) for i in range(401)]
+    assert legacy_checkpoint(data)[2]==digest
+
+
+@pytest.mark.parametrize("fields,reason",[
+    ({"createdBy":None},"legacy_ink_author_unresolved"),
+    ({"createdBy":"unknown"},"legacy_ink_author_unresolved"),
+    ({"hidden":True},"legacy_ink_metadata_unsupported"),
+    ({"groupId":"group"},"legacy_ink_metadata_unsupported"),
+    ({"weight":0},"invalid_style"),
+    ({"width":0},"invalid_legacy_ink_box"),
+    ({"rotation":True},"invalid_legacy_ink_rotation"),
+    ({"points":[]},"legacy_ink_point_capacity"),
+    ({"points":[{"x":True,"y":0}]},"invalid_legacy_ink_point"),
+    ({"x":10000001},"legacy_ink_world_bounds"),
+])
+def test_unsupported_strokes_stop_whole_import(fields,reason):
+    with pytest.raises(ValueError,match=reason):
+        legacy_checkpoint(doc([stroke("valid"),stroke("bad",**fields)]))
+
+
+def test_empty_baseline_and_source_fingerprint():
+    manifest,replay,digest=legacy_checkpoint(doc([]))
+    assert replay.sequence==1 and replay.point_count==0 and not manifest.objects
+    assert legacy_checkpoint({"items":[],"version":1})[2]==digest
+    assert legacy_checkpoint({**doc([]),"title":"different"})[2]!=digest
