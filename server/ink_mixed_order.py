@@ -7,7 +7,8 @@ import json
 import re
 from uuid import UUID
 from ink_membership_fence import order_is_current
-from ink_order_slots import decode, live_order
+from ink_order_slots import decode, live_order, MAX_SLOTS
+from ink_order_recovery import reconcile_slots
 
 MAX_ITEMS = 10000
 MAX_SEQUENCE = (1 << 53) - 1
@@ -128,17 +129,25 @@ async def publish_mixed_order(pool, board, token, order, *, expected_head, expec
         revision = next_order_revision(prior, order, expected_revision=expected_revision, head=head, version=version)
         frame = make_order_frame(order, ink, legacy, head=head, version=version, revision=revision)
         slots = None
-        if automatic:
-            slots = [[key, True] for key in order]
-            if prior is not None and prior["order_slots"] is not None and order_is_current(
-                    prior, head=head, membership_head=membership_head, legacy_version=version):
-                previous_slots = decode(prior["order_slots"])
-                if live_order(previous_slots) != decode(prior["object_order"]):
-                    raise ValueError("mixed_order_slots_corrupt")
-                if list(order) == live_order(previous_slots):
-                    slots = previous_slots
-                elif any(not slot[1] for slot in previous_slots):
-                    raise ValueError("mixed_order_archived_reorder")
+        previous_slots = None if prior is None else decode(prior["order_slots"])
+        if automatic or previous_slots is not None:
+            # Independent durable archive inventory, under the stream lock.
+            # An erased identity alone is not evidence that Undo is available.
+            rows = await conn.fetch("""SELECT s.stroke_id FROM ink_vnext_strokes s
+                JOIN ink_vnext_geometry g ON g.board_id=s.board_id AND g.stroke_id=s.stroke_id
+                WHERE s.board_id=$1 AND s.erased AND g.erased_by IS NOT NULL LIMIT $2""",
+                board, MAX_SLOTS + 1)
+            archived = [row["stroke_id"] for row in rows]
+            if len(archived) > MAX_SLOTS:
+                raise ValueError("mixed_slots_capacity")
+            if previous_slots is not None and live_order(previous_slots) != decode(prior["object_order"]):
+                raise ValueError("mixed_order_slots_corrupt")
+            if automatic:
+                slots = reconcile_slots(previous_slots, order, archived)
+            elif archived:
+                # Disabling the experimental projection must not silently
+                # throw away positions of still-restorable strokes.
+                raise ValueError("mixed_order_archive_mode_change")
         await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,object_order,membership_head,order_slots)
             VALUES($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb) ON CONFLICT(board_id) DO UPDATE SET
             revision=EXCLUDED.revision,ink_head=EXCLUDED.ink_head,legacy_version=EXCLUDED.legacy_version,

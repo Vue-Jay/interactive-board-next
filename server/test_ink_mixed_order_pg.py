@@ -235,3 +235,77 @@ async def test_automatic_order_nested_cut_restore_and_archive_retirement(client)
     await audit_index(pool,board)
     assert await read() == reordered
     assert (await client.get(url,headers=owner)).json() == original
+
+
+@pytest.mark.asyncio
+async def test_stale_mixed_order_recovers_archive_anchors_and_allows_band_reorder(client):
+    import json
+    from ink_journal import recover
+
+    board = await fixture(client)
+    pool = app.state.pool
+    teacher, owner = await sign_in(client, "teacher@example.test")
+    token = teacher["access_token"]
+    url = f"/api/v1/boards/{board}/document"
+    doc = {"version":1,"title":"Recovery","items":[
+        {"id":"back","kind":"text","text":"back"},
+        {"id":"back2","kind":"text","text":"back2"},
+        {"id":"front","kind":"text","text":"front"}]}
+    response = await client.put(url,headers=owner,json={"expected_version":0,"document":doc})
+    assert response.status_code == 200,response.text
+    await reserve_legacy_nonink(pool,board,token,expected_version=1,expected_head=0)
+    await append_batch(pool,board,STUDENT,[begin("p","recovery-b"),finish("p","recovery-f",offset=1)],authorize=authorize)
+    async def publish(ids,head,revision,version=1,automatic=True):
+        return await publish_mixed_order(pool,board,token,ids,expected_head=head,
+            expected_version=version,expected_revision=revision,automatic=automatic)
+    async def read():
+        return await read_mixed_order(pool,board,token)
+    async def slots():
+        async with pool.acquire() as conn:
+            value = await conn.fetchval("SELECT order_slots FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+            return json.loads(value) if isinstance(value,str) else value
+    await publish(["back","back2","p","front"],2,0)
+    await append_batch(pool,board,STUDENT,[erase("p","recovery-e")],authorize=authorize)
+    erased = await read()
+    assert erased["revision"] == 2
+    before_slots = await slots()
+    assert ["p",False] in before_slots
+    # Mode changes may not throw away a restorable anchor.
+    with pytest.raises(ValueError,match="mixed_order_archive_mode_change"):
+        await publish(["back","back2","front"],3,2,automatic=False)
+    assert await slots() == before_slots and await read() == erased
+    # A legacy edit makes the previous order stale without altering its IDs.
+    edited = {**doc,"items":[{**item,"text":"edited"} if item["id"]=="front" else item for item in doc["items"]]}
+    response = await client.put(url,headers=owner,json={"expected_version":1,"document":edited})
+    assert response.status_code == 200,response.text
+    with pytest.raises(ValueError,match="mixed_order_stale"):
+        await read()
+    await append_batch(pool,board,STUDENT,[begin("new","recovery-new")],authorize=authorize)
+    # The ink transaction preserves its own anchor metadata even while the
+    # independent legacy version is stale.
+    with pytest.raises(ValueError,match="mixed_order_stale"):
+        await read()
+    saved = await slots()
+    assert ["p",False] in saved and ["new",True] in saved
+    # A missing archival position must not be silently reconstructed at an
+    # invented z-position. Simulate damaged projection metadata.
+    async with pool.acquire() as conn:
+        rev = await conn.fetchval("SELECT revision FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+        await conn.execute("UPDATE ink_vnext_mixed_orders SET order_slots=$2::jsonb WHERE board_id=$1",
+            board,json.dumps([slot for slot in saved if slot[0]!="p"]))
+    with pytest.raises(ValueError,match="mixed_order_missing_anchor"):
+        await publish(["back","back2","front","new"],4,rev,version=2)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_mixed_orders SET order_slots=$2::jsonb WHERE board_id=$1",
+            board,json.dumps(saved))
+    with pytest.raises(ValueError,match="mixed_order_archived_reorder"):
+        await publish(["front","back2","back","new"],4,rev,version=2)
+    assert await slots() == saved
+    recovered = await publish(["back2","back","new","front"],4,rev,version=2)
+    assert recovered["legacyVersion"] == 2 and recovered["revision"] == rev+1
+    assert await slots() == [["back2",True],["back",True],["p",False],["new",True],["front",True]]
+    await append_batch(pool,board,STUDENT,[restore("p","recovery-r")],authorize=authorize)
+    assert [entry["id"] for entry in (await read())["entries"]] == ["back2","back","p","new","front"]
+    assert (await recover(pool,board)).archived_points == 0
+    await compact(pool,board)
+    await audit_index(pool,board)
