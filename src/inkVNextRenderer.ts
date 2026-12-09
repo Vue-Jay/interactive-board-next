@@ -85,6 +85,15 @@ export function createFrozenInkNode(doc:Document,stroke:ConfirmedStroke):SVGGEle
   syncStroke(doc,state,stroke);
   return state.group;
 }
+/** One independently owned segmented node; mixed order owns its placement. */
+export function createStreamingInkNode(doc:Document,stroke:ConfirmedStroke){
+  const state=makeState(doc,stroke.id),id=stroke.id;
+  syncStroke(doc,state,stroke);
+  return {node:state.group,update(next:ConfirmedStroke){
+    if(next.id!==id)throw new Error("ink_renderer_identity");
+    syncStroke(doc,state,next);
+  }};
+}
 /** Mount into an otherwise empty dedicated SVG world group. All DOM updates
  * happen synchronously within one animation-frame callback; no React root
  * rerender, no intermediate group state between paints, no expiration timer.

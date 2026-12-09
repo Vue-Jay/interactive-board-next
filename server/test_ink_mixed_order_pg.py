@@ -309,3 +309,45 @@ async def test_stale_mixed_order_recovers_archive_anchors_and_allows_band_reorde
     assert (await recover(pool,board)).archived_points == 0
     await compact(pool,board)
     await audit_index(pool,board)
+
+
+@pytest.mark.asyncio
+async def test_mixed_wire_order_authorized_at_committed_fence(client):
+    from app import board_access
+    from test_api import OUTSIDER
+    from ink_mixed_order import read_mixed_wire_order
+
+    board = await fixture(client)
+    pool = app.state.pool
+    teacher, owner = await sign_in(client, "teacher@example.test")
+    token = teacher["access_token"]
+    url = f"/api/v1/boards/{board}/document"
+    doc = {"version":1,"title":"Wire order","items":[{"id":"note","kind":"text","text":"between"}]}
+    response = await client.put(url,headers=owner,json={"expected_version":0,"document":doc})
+    assert response.status_code == 200,response.text
+    await reserve_legacy_nonink(pool,board,token,expected_version=1,expected_head=0)
+    async def authorize_read(conn,target,actor):
+        await board_access(conn,target,actor)
+    async def read(actor=STUDENT):
+        async with pool.acquire() as conn:
+            return await read_mixed_wire_order(conn,board,actor,authorize=authorize_read)
+    assert await read() == {"status":"unavailable","order":None}
+    await append_batch(pool,board,STUDENT,[begin("p","wire-b")],authorize=authorize)
+    first = await publish_mixed_order(pool,board,token,["note","p"],expected_head=1,
+        expected_version=1,expected_revision=0,automatic=True)
+    assert await read() == {"status":"ready","order":first}
+    await append_batch(pool,board,STUDENT,[append("p","wire-a")],authorize=authorize)
+    advanced = await read()
+    assert advanced["order"] == {**first,"inkSequence":2}
+    await append_batch(pool,board,STUDENT,[erase("p","wire-e")],authorize=authorize)
+    erased = await read()
+    assert erased["order"]["entries"] == [{"id":"note","layer":"legacy"}]
+    assert set(erased["order"]) == {"revision","inkSequence","legacyVersion","entries"}
+    assert erased["order"]["revision"] == 2 and erased["order"]["inkSequence"] == 3
+    with pytest.raises(Exception) as denied:
+        await read(OUTSIDER)
+    assert isinstance(denied.value,PermissionError) or getattr(denied.value,"status_code",None) in (403,404)
+    edited = {**doc,"items":[{"id":"note","kind":"text","text":"changed"}]}
+    response = await client.put(url,headers=owner,json={"expected_version":1,"document":edited})
+    assert response.status_code == 200,response.text
+    assert await read() == {"status":"unavailable","order":None}

@@ -6,6 +6,8 @@ import {INK_PROTOCOL,createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedInkStore} from "./inkVNextStore";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createInkGuardSync} from "./inkVNextGuards";
+import {createInkMixedOrderSync} from "./inkVNextMixedWire";
+import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 import {createInkRejectionBudget,isRetryableInkRejection} from "./inkVNextRetryBudget";
 
@@ -16,6 +18,7 @@ type Options={
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
   guardMetadata?:{refreshMs?:number;onChange?:()=>void};
+  mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>void};
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
 const ACK_TIMEOUT=15000, HEARTBEAT=10000, MAX_BUFFER=1024*1024;
@@ -68,7 +71,7 @@ export function createInkTransport(options:Options){
     pending.clear();store.abortSnapshot();
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
-    guard?.reset();
+    guard?.reset();mixed?.reset();
   }
   function reconnect(reason:string,full=false,minimumDelay=0){
     if(stopped||blocked)return;
@@ -99,6 +102,12 @@ export function createInkTransport(options:Options){
     sequence:()=>store.getSequence(),
     canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
     send:frame=>send(JSON.stringify(frame)),onFailure:reason=>reconnect(reason),
+  }):null;
+  const mixed=options.mixedOrder?createInkMixedOrderSync({schedule,cancel,
+    sequence:()=>store.getSequence(),
+    canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
+    send:frame=>send(JSON.stringify(frame)),onFrame:options.mixedOrder.onFrame,
+    onFailure:reason=>reconnect(reason),
   }):null;
   function ping(){
     clearTimer(heartbeat);
@@ -198,23 +207,31 @@ export function createInkTransport(options:Options){
       caught=true;forceSnapshot=false;attempt=0;
       clearTimer(watch);watch=undefined;
       setState("online");
-      if(caught&&ready&&ws&&!stopped&&!blocked)guard?.caughtUp();
+      if(caught&&ready&&ws&&!stopped&&!blocked){guard?.caughtUp();mixed?.caughtUp()}
       void pump();return;
     }
     if(frame.type==="pong"){
       if(caught){clearTimer(watch);watch=undefined}
       return;
     }
+    if(frame.type==="mixed_order"){
+      if(!mixed)throw new Error("unexpected_mixed_order");
+      mixed.receive(frame);return;
+    }
     if(frame.type==="guard_page"){
       if(!guard)throw new Error("unexpected_guard_page");
       guard.receive(frame);return;
     }
     if(frame.type==="snapshot_begin"){
-      caught=false;guard?.suspend();setState("syncing");arm();
+      caught=false;guard?.suspend();mixed?.suspend();setState("syncing");arm();
     }
     if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="snapshot_end"||frame.type==="operations"){
-      store.apply(frame);
-      if(caught)guard?.geometryAdvanced();
+      const oldIds=mixed?store.getIds():null;
+      const applied=store.apply(frame);
+      if(caught){
+        guard?.geometryAdvanced();
+        mixed?.geometryAdvanced(applied.snapshotInstalled||oldIds!==store.getIds());
+      }
       if(!caught)arm();
       retireIfReady();return;
     }
@@ -271,6 +288,7 @@ export function createInkTransport(options:Options){
   return {
     store,getState:()=>state,getInFlightCount:()=>pending.size,
     getGuardState:()=>guard?.status()??null,
+    refreshMixedOrder:()=>mixed?.request(),
     isLockedInk:(id:string)=>guard?.isLocked(id)??false,
     start:()=>{if(!stopped&&!blocked&&!ws&&retry===undefined&&state!=="connecting")void connect()},
     async enqueue(operations:readonly Record<string,unknown>[]){

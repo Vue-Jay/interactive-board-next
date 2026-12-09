@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+import vm from "node:vm";
+const exports={};
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextMixedWire.ts",import.meta.url),"utf8"),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports});
+const {createInkMixedOrderSync,decodeMixedOrderFrame}=exports;
+let sequence=0,nonce=0,canSend=true;
+const sent=[],frames=[],failures=[],timers=new Map();
+const sync=createInkMixedOrderSync({sequence:()=>sequence,canSend:()=>canSend,send:frame=>sent.push(frame),
+  onFrame:frame=>frames.push(frame),onFailure:reason=>failures.push(reason),
+  schedule:(fn,ms)=>{timers.set(++nonce,{fn,ms});return nonce},cancel:id=>timers.delete(id)});
+const query=()=>sent.at(-1),order=(head,revision=1)=>({inkSequence:head,revision,legacyVersion:1,entries:[{id:"note",layer:"legacy"}]});
+const reply=(q,head,revision=1)=>sync.receive({type:"mixed_order",request_id:q.request_id,status:"ready",order:order(head,revision)});
+sync.request();assert.equal(sent.length,0);sync.caughtUp();assert.equal(sent.length,1);
+const first=query();reply(first,3);assert.equal(frames.length,0,"future order staged");
+sequence=1;sync.geometryAdvanced(false);assert.equal(frames.length,0);
+sequence=3;sync.geometryAdvanced(true);assert.equal(frames.at(-1).inkSequence,3);
+const second=query();assert.notEqual(first.request_id,second.request_id);
+sequence=4;sync.geometryAdvanced(true);sequence=5;sync.geometryAdvanced(false);
+reply(second,3);assert.equal(frames.filter(Boolean).length,1,"old membership response ignored");
+const third=query();assert.notEqual(third.request_id,second.request_id);
+reply(third,4);assert.equal(frames.at(-1).inkSequence,4,"lagging geometry-only head accepted");
+const before=sent.length;for(let i=0;i<100;i++){sequence++;sync.geometryAdvanced(false)}
+assert.equal(sent.length,before,"no point requests");
+sync.request();const old=query();sync.request();assert.equal(query(),old);
+sync.suspend();assert.equal(frames.at(-1),null);sequence+=10;sync.caughtUp();assert.equal(query(),old,"old in-flight correlation retained through resnapshot");
+reply(old,sequence);const fresh=query();assert.notEqual(fresh.request_id,old.request_id);assert.equal(frames.at(-1),null);
+reply(fresh,sequence,2);assert.equal(frames.at(-1).revision,2);
+sync.request();const explicit=query();sync.request();reply(explicit,sequence,2);assert.notEqual(query(),explicit,"explicit refresh preserved");
+sync.receive({type:"mixed_order",request_id:query().request_id,status:"unavailable",order:null});assert.equal(frames.at(-1),null);
+canSend=false;sync.request();const waiting=[...timers].find(([,v])=>v.ms===50);assert.ok(waiting);canSend=true;
+timers.delete(waiting[0]);waiting[1].fn();const delayed=query();assert.equal(delayed.type,"mixed_order");reply(delayed,sequence);
+assert.throws(()=>sync.receive({type:"mixed_order",request_id:delayed.request_id,status:"ready",order:order(sequence)}),/response_mismatch/);
+const decoded=decodeMixedOrderFrame(order(1));assert.ok(Object.isFrozen(decoded)&&Object.isFrozen(decoded.entries)&&Object.isFrozen(decoded.entries[0]));
+for(const bad of [{...order(1),revision:0},{...order(1),inkSequence:1.5},{...order(1),legacyVersion:0},
+  {...order(1),entries:[{id:"note",layer:"ink"},{id:"note",layer:"legacy"}]},
+  {...order(1),entries:[{id:"bad/id",layer:"ink"}]},{...order(1),entries:[{id:"p",layer:"invalid"}]},
+  {...order(1),entries:new Array(10001).fill({id:"p",layer:"ink"})}])assert.throws(()=>decodeMixedOrderFrame(bad),/mixed_wire_/);
+sync.request();const deadline=[...timers].find(([,v])=>v.ms===15000);assert.ok(deadline);timers.delete(deadline[0]);deadline[1].fn();
+assert.equal(failures.at(-1),"mixed_order_timeout");sync.reset();assert.equal(timers.size,0);assert.equal(frames.at(-1),null);
+console.log("Mixed wire: order staging, stale membership rejection, snapshot correlation, explicit refresh, backpressure, bounds, timeout verified");

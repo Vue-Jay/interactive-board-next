@@ -235,3 +235,45 @@ rejectLimited("room_busy",kept[1]);await tick();await reconnectLimited(1000,1);
 assert.deepEqual(queue.map(b=>b.wire),[retained[1]]);
 limited.close();assert.equal(timers.size,0);
 console.log("Ink vNext transport: bounded mixed rejection retries, immutable FIFO, explicit retry and durable progress reset passed");
+
+
+// Optional mixed metadata is correlated independently and waits for geometry.
+// Existing ink-only connections never send these queries.
+queue.length=0;timers.clear();
+const mixedFrames=[];
+const mixedClient=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,socket:()=>new FakeSocket(),
+  schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+  mixedOrder:{onFrame:frame=>mixedFrames.push(frame)}});
+mixedClient.start();await tick();let ms=sockets.at(-1);ms.open();ready(ms);snapshot(ms,0);
+assert.equal(ms.sent.length,1);caught(ms,0);await tick();
+const mixedQuery=()=>JSON.parse(ms.sent.at(-1));
+const orderReply=(query,revision,inkSequence,entries,status="ready")=>ms.message({type:"mixed_order",request_id:query.request_id,
+  status,order:status==="ready"?{revision,inkSequence,legacyVersion:1,entries}:null});
+const firstMixed=mixedQuery();
+assert.equal(firstMixed.type,"mixed_order");
+orderReply(firstMixed,1,1,[{id:"note",layer:"legacy"},{id:"stroke",layer:"ink"}]);
+assert.equal(mixedFrames.filter(Boolean).length,0,"future order must not outrun geometry");
+ms.message({type:"operations",head:1,through:1,batches:[[{sequence:1,effect:{type:"begin",stroke_id:"stroke",generation:1,
+  author:"student",kind:"pen",color:"#123456",weight:3,points:[[0,0]]}}]]});
+assert.equal(mixedFrames.filter(Boolean).length,1);
+const secondMixed=mixedQuery();assert.notEqual(secondMixed.request_id,firstMixed.request_id);
+orderReply(secondMixed,1,1,[{id:"note",layer:"legacy"},{id:"stroke",layer:"ink"}]);
+const beforeAppendQueries=ms.sent.length;
+for(let i=0;i<100;i++)ms.message({type:"operations",head:i+2,through:i+2,batches:[[{sequence:i+2,effect:{
+  type:"append",stroke_id:"stroke",generation:1,offset:i+1,points:[[i+1,0]]}}]]});
+assert.equal(ms.sent.length,beforeAppendQueries,"geometry-only traffic does not request order");
+mixedClient.refreshMixedOrder();const refreshMixed=mixedQuery();
+mixedClient.refreshMixedOrder();assert.equal(mixedQuery().request_id,refreshMixed.request_id,"single request in flight");
+orderReply(refreshMixed,1,101,[{id:"note",layer:"legacy"},{id:"stroke",layer:"ink"}]);
+assert.notEqual(mixedQuery().request_id,refreshMixed.request_id,"explicit refresh during flight is preserved");
+orderReply(mixedQuery(),1,101,[],"unavailable");assert.equal(mixedFrames.at(-1),null);
+ms.disconnect();await tick();assert.equal(mixedFrames.at(-1),null);
+const reconnectMixed=[...timers].find(([,v])=>v.ms===250);assert.ok(reconnectMixed);
+timers.delete(reconnectMixed[0]);reconnectMixed[1].fn();await tick();ms=sockets.at(-1);ms.open();ready(ms);caught(ms,101);
+const afterReconnect=mixedQuery();assert.notEqual(afterReconnect.request_id,firstMixed.request_id);
+orderReply(afterReconnect,1,101,[{id:"note",layer:"legacy"},{id:"stroke",layer:"ink"}]);
+assert.equal(mixedFrames.at(-1).inkSequence,101);
+mixedClient.close();assert.equal(timers.size,0);
+console.log("Ink vNext mixed order transport: explicit pull, future geometry fence, coalescing, no append traffic, reconnect verified");
+
+await import("./test-ink-vnext-mixed-wire.mjs");

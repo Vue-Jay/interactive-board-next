@@ -172,3 +172,40 @@ async def read_mixed_order(pool, board, token):
         if isinstance(order, str):
             order = json.loads(order)
         return make_order_frame(order, ink, legacy, head=head, version=version, revision=row["revision"])
+
+
+async def read_mixed_wire_order(conn, board, actor, *, authorize):
+    """Authorized committed control-plane frame, for opted-in test readers.
+
+    No legacy bodies, archive anchors, author IDs or private receipts leave
+    this function. The owner previously validated the legacy inventory when
+    publishing its exact document version. Automatic ink updates retain that
+    fence; a subsequent legacy edit requires explicit republication.
+    """
+    if not isinstance(board, UUID) or not isinstance(actor, UUID) or not callable(authorize):
+        raise ValueError("mixed_invalid_fence")
+    unavailable = {"status": "unavailable", "order": None}
+    async with conn.transaction(isolation="repeatable_read", readonly=True):
+        await authorize(conn, board, actor)
+        row = await conn.fetchrow("""SELECT s.head,s.membership_head AS current_membership,
+            s.stroke_count,s.guard_count,s.writer_mode,s.mixed_order_auto,d.version,
+            m.revision,m.ink_head,m.membership_head,m.legacy_version,m.object_order
+            FROM ink_vnext_streams s JOIN board_documents d ON d.board_id=s.board_id
+            JOIN ink_vnext_mixed_orders m ON m.board_id=s.board_id WHERE s.board_id=$1""", board)
+        if (row is None or row["writer_mode"] != "isolated_test" or not row["mixed_order_auto"]
+                or not order_is_current(row,head=row["head"],membership_head=row["current_membership"],
+                                        legacy_version=row["version"])):
+            return unavailable
+        guards = await conn.fetch("""SELECT object_id,guard_type FROM ink_vnext_object_guards
+            WHERE board_id=$1 LIMIT 10001""", board)
+        ink = await conn.fetch("""SELECT stroke_id FROM ink_vnext_strokes
+            WHERE board_id=$1 AND NOT erased LIMIT 10001""", board)
+        if len(guards) != row["guard_count"] or len(ink) != row["stroke_count"]:
+            return unavailable
+        legacy = [g["object_id"] for g in guards if g["guard_type"] == "nonink"]
+        try:
+            frame = make_order_frame(decode(row["object_order"]),[i["stroke_id"] for i in ink],legacy,
+                head=row["head"],version=row["version"],revision=row["revision"])
+        except ValueError:
+            return unavailable
+        return {"status": "ready", "order": frame}

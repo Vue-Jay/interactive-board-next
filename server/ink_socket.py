@@ -21,6 +21,7 @@ from ink_journal import (Authorize, AuthorizeRead, InkJournalError,
 from ink_batch_limits import valid_batch_shape
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
 from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_guard_cursor
+from ink_mixed_order import read_mixed_wire_order
 from ink_room import InkRoom
 from ink_room_registry import InkRoomRegistry
 from ink_snapshot_cache import finish_started, pack_snapshot
@@ -345,6 +346,19 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     continue
                 # Explicit pull only: old v1 clients never receive unsolicited
                 # metadata and ordinary journal delivery gets no extra lookup.
+                if frame.get("type")=="mixed_order":
+                    if set(frame)!={"type","request_id"} or not _identifier(frame["request_id"]):
+                        raise BadFrame("invalid_mixed_order_query")
+                    async with room._diagnostics.budget("read",room.send_timeout):
+                        async with room._connection("read") as conn:
+                            order=await read_mixed_wire_order(conn,board_id,actor,authorize=identity.read)
+                    packet={"type":"mixed_order","request_id":frame["request_id"],**order}
+                    encoded=encode(packet)
+                    if len(encoded.encode("utf-8"))>MAX_WIRE_BYTES:
+                        encoded=encode({"type":"mixed_order","request_id":frame["request_id"],
+                                        "status":"unavailable","order":None})
+                    await send_encoded(encoded)
+                    continue
                 if frame.get("type")=="guard_page":
                     if (set(frame)!={"type","request_id","revision","after"}
                             or not _identifier(frame["request_id"])
