@@ -1,8 +1,9 @@
 /** Read-only mixed SVG projection of the real confirmed store. The caller
  * supplies authenticated legacy bodies and a committed server order. No
- * optimistic strokes or second writer, and no per-packet inventory scan.
+ * second writer or per-packet inventory scan. Optional local freehand nodes
+ * retain the same identity and are adopted by the committed slot.
  */
-import type {ConfirmedInkStore} from "./inkVNextStore";
+import type {ConfirmedInkStore,ConfirmedStroke} from "./inkVNextStore";
 import {createStreamingInkNode} from "./inkVNextRenderer";
 import {mountMixedSlots,type MixedSlotBody} from "./inkVNextMixedSlots";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
@@ -10,7 +11,9 @@ import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 type LegacyBody=Readonly<{id:string}>;
 type LegacyProjection=Readonly<{version:number;items:ReadonlyMap<string,MixedSlotBody>}>;
 type Clock={request:(cb:()=>void)=>number;cancel:(id:number)=>void};
-type Options={renderLegacy:(body:LegacyBody,doc:Document)=>SVGElement;
+type LocalDraw={getPending:(id:string)=>ConfirmedStroke|undefined;
+  subscribeChanges:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>()=>void};
+type Options={localDraw?:LocalDraw;renderLegacy:(body:LegacyBody,doc:Document)=>SVGElement;
   clock?:Clock;onError?:(error:unknown)=>void;onWaiting?:(waiting:boolean)=>void};
 type Store=Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"subscribeChanges">;
 const defaultClock:Clock={request:cb=>requestAnimationFrame(cb),cancel:id=>cancelAnimationFrame(id)};
@@ -20,6 +23,11 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
   type Handle=ReturnType<typeof createStreamingInkNode>;
   let handles=new Map<string,Handle>(),wrappers=new Map<string,MixedSlotBody>();
   let staging:Map<string,Handle>|null=null;
+  const pending=new Map<string,Handle>();
+  let legacyIds=new Set<string>();
+  const pendingRoot=options.localDraw?world.ownerDocument.createElementNS("http://www.w3.org/2000/svg","g"):undefined;
+  pendingRoot?.setAttribute("data-mixed-local-draw","true");
+  pendingRoot?.setAttribute("pointer-events","none");
   let knownIds=store.getIds(),suspended=true;
   let membershipFloor=store.getSequence(),lastServerHead=-1;
   let disposed=false,busy=false,scheduled:number|undefined,waiting=true;
@@ -35,22 +43,36 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     if(layer==="legacy")content=options.renderLegacy(body,doc);
     else{
       const stroke=store.get(body.id);check(stroke&&staging,"mixed_missing_confirmed_stroke");
-      const handle=createStreamingInkNode(doc,stroke);staging.set(body.id,handle);content=handle.node;
+      const handle=pending.get(body.id)??createStreamingInkNode(doc,options.localDraw?.getPending(body.id)??stroke);
+      staging.set(body.id,handle);content=handle.node;
     }
     check(before===store.getSequence()&&ids===store.getIds(),"mixed_store_changed_during_install");
     return content;
-  });
+  },pendingRoot);
   function syncDirty(force=false){
     for(const id of dirty){
-      if(!force&&blocked.has(id))continue;
-      const handle=handles.get(id),stroke=store.get(id);
-      if(handle&&stroke){handle.update(stroke);updates++}
+      const local=options.localDraw?.getPending(id),handle=handles.get(id);
+      if(handle){
+        if(!force&&(blocked.has(id)||(suspended&&!local)))continue;
+        const stroke=local??store.get(id);
+        if(stroke){handle.update(stroke);updates++}
+      }else if(pendingRoot){
+        let node=pending.get(id);
+        // Keep the same node until its server slot is installed, even if the
+        // final durable receipt retires the local drawing before order arrives.
+        const stroke=legacyIds.has(id)?undefined:local??(node?store.get(id):undefined);
+        if(stroke){
+          if(!node){node=createStreamingInkNode(world.ownerDocument,stroke);pending.set(id,node);pendingRoot.appendChild(node.node)}
+          else node.update(stroke);
+          updates++;
+        }else if(node){node.node.remove();pending.delete(id)}
+      }
       dirty.delete(id);
     }
   }
   function flush(){
     scheduled=undefined;
-    if(disposed||busy||suspended)return;
+    if(disposed||busy||(suspended&&!options.localDraw))return;
     try{syncDirty();frames++}catch(error){suspended=true;setWaiting(true);report(error)}
   }
   function schedule(){if(!disposed&&scheduled===undefined)scheduled=clock.request(flush)}
@@ -77,6 +99,9 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
         retained.set(id,handle);
       }
       handles=retained;wrappers=next;suspended=false;lastServerHead=frame.inkSequence;
+      legacyIds=new Set(legacy.items.keys());
+      for(const id of staging.keys())if(pending.delete(id))dirty.add(id);
+      for(const id of pending.keys())if(legacyIds.has(id))dirty.add(id);
       if(scheduled!==undefined){clock.cancel(scheduled);scheduled=undefined}
       // Surviving geometry may have changed while waiting for the order. The
       // committed store validates all stroke data before notifying us.
@@ -93,14 +118,20 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
       if(snapshot)suspended=true;
     }
     let visibleDirty=false;
-    for(const id of keys)if(handles.has(id)){
+    for(const id of keys)if(handles.has(id)||pending.has(id)){
       dirty.add(id);
       // A removed source stays unchanged until its authoritative replacement
       // order arrives. Unrelated existing strokes may continue to animate.
       if(membershipChanged&&!store.get(id))blocked.add(id);
       if(!blocked.has(id))visibleDirty=true;
     }
-    if(!suspended&&visibleDirty)schedule();
+    if((!suspended||options.localDraw)&&visibleDirty)schedule();
+  });
+  const unbindLocal=options.localDraw?.subscribeChanges((keys,snapshot)=>{
+    if(disposed)return;
+    if(snapshot)for(const id of pending.keys())dirty.add(id);
+    for(const id of keys)if(pending.has(id)||options.localDraw?.getPending(id)||handles.has(id))dirty.add(id);
+    if(dirty.size)schedule();
   });
   return {install,get:mounted.get,waiting:()=>waiting,
     suspend(){
@@ -109,8 +140,8 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     },
     metrics:()=>({reconciles,updates,frames,strokes:handles.size}),
     dispose(){
-      if(disposed)return;check(!busy,"mixed_renderer_unavailable");disposed=true;unsubscribe();
+      if(disposed)return;check(!busy,"mixed_renderer_unavailable");disposed=true;unsubscribe();unbindLocal?.();
       if(scheduled!==undefined)clock.cancel(scheduled);
-      dirty.clear();blocked.clear();handles.clear();wrappers.clear();mounted.dispose();
+      dirty.clear();blocked.clear();handles.clear();wrappers.clear();pending.clear();mounted.dispose();
     }};
 }

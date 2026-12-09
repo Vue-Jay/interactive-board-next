@@ -176,6 +176,10 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   };
   return {
     mixedConfirmedView:()=>options.mixedOrder&&!closed&&!blocked?confirmedView:null,
+    mixedLocalDraw:()=>options.mixedOrder&&!closed&&!blocked?{
+      getPending:(id:string)=>closed||blocked?undefined:local.getPending(id),
+      subscribeChanges:(fn:Changes)=>local.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)})
+    }:null,
     get:(id:string)=>closed||blocked?undefined:erase.get(id),
     getIds:():readonly string[]=>closed||blocked?[]:erase.getIds(),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},

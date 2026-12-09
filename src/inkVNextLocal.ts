@@ -224,7 +224,8 @@ export function createLocalInkProjection(options:Options){
     if(changed.size)notify(changed);
   }
   return {
-    get,getIds,subscribeChanges:(cb:Changes)=>{listeners.add(cb);return()=>listeners.delete(cb)},
+    get,getIds,getPending:(id:string)=>{const entry=locals.get(id);return entry&&!entry.hidden?entry.stroke:undefined},
+    subscribeChanges:(cb:Changes)=>{listeners.add(cb);return()=>listeners.delete(cb)},
     start,append,finish,flush,appliedBatch,
     pendingCount:()=>locals.size,
     isBlocked:()=>failed,

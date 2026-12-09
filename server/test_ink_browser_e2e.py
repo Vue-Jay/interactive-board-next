@@ -313,12 +313,28 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         # gesture. Recheck admission after that work, not only
                         # when the initial snapshot first became writable.
                         await asyncio.gather(*(settled(page) for page in pages))
+                        if mixed:
+                            await a.evaluate("window.networkInk.holdMixedSubmits()")
                         await asyncio.gather(a.mouse.down(),b.mouse.down())
                         assert await asyncio.gather(a.evaluate("window.networkInk.status().pointer"),
                                                     b.evaluate("window.networkInk.status().pointer"))==["draw","draw"]
                         started=perf_counter()
                         await asyncio.gather(a.mouse.move(80,80),b.mouse.move(80,240))
+                        if mixed:
+                            # Hold the real outbound submit briefly: own ink must
+                            # already paint even though no server begin exists.
+                            pending_id=next(s["id"] for s in await view(a) if s["author"]==str(TEACHER))
+                            await a.wait_for_function("""id=>window.networkInk.localPendingNode(id)&&
+                                window.networkInk.probe([id])[0]?.drawn""",arg=pending_id,timeout=5000)
+                            assert await b.evaluate("id=>window.networkInk.absent(id)",pending_id)
+                            await a.evaluate("id=>window.networkInk.rememberLocalNode(id)",pending_id)
+                            await a.evaluate("window.networkInk.releaseMixedSubmits()")
+                            # Exclude artificial withholding from the peer latency sample.
+                            started=perf_counter()
                         aid,bid=await asyncio.gather(wait_peer(b,str(TEACHER),2),wait_peer(a,str(STUDENT),2))
+                        if mixed:
+                            assert aid==pending_id
+                            await a.wait_for_function("id=>window.networkInk.adoptedLocalNode(id)",arg=aid,timeout=10000)
                         first_ms=(perf_counter()-started)*1000
                         if mixed:
                             await assert_mixed()
@@ -761,7 +777,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                           "capacity_rejection_checked":capacity_checked,"network":network,
                                           "classroom":classroom,"sustained_erase":sustained_erase,
                                           "guard_metadata":guard_evidence,
-                                          "mixed_order":{"initial":mixed_initial is not None,"final":mixed_final is not None},
+                                          "mixed_order":{"initial":mixed_initial is not None,"final":mixed_final is not None,
+                                                         "local_node_adoption":mixed},
                                           "room":room_metrics,"room_after_close":closed_metrics,
                                           "pool_windows":pool_windows}))
                     except Exception:

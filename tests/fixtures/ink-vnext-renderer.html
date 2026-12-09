@@ -6,6 +6,7 @@ import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
 import {mountInkRenderer,createFrozenInkNode} from "/src/inkVNextRenderer.ts";
 import {runMixedSlotsRegression} from "./ink-vnext-mixed-slots.js";
 import {runMixedStreamingRegression} from "./ink-vnext-mixed-stream.js";
+import {runMixedLocalRegression} from "./ink-vnext-mixed-local.js";
 import {mountFrozenMixedBaseline} from "/src/inkVNextMixedBaseline.ts";
 import {openInkOutbox} from "/src/inkVNextOutbox.ts";
 const check=(condition,message)=>{if(!condition)throw Error(message)};
@@ -152,6 +153,7 @@ try{
   check(world.childElementCount===0,"mixed adapter removes owned root");
   const mixedSlots=runMixedSlotsRegression(world,createFrozenInkNode);
   const mixedStreaming=runMixedStreamingRegression(world);
-  window.result={ok:true,mixedSlots,mixedStreaming,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
+  const mixedLocal=runMixedLocalRegression(world);
+  window.result={ok:true,mixedSlots,mixedStreaming,mixedLocal,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
 }catch(error){window.result={error:String(error?.stack??error)}}
 </script></body></html>

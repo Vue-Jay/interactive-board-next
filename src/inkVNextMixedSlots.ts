@@ -10,16 +10,19 @@ export type MixedSlotInventory=Readonly<{inkSequence:number;legacyVersion:number
   ink:ReadonlyMap<string,MixedSlotBody>;legacy:ReadonlyMap<string,MixedSlotBody>}>;
 type Slot={layer:MixedOwner;entry:MixedSlotBody;node:SVGGElement;content:SVGElement|null};
 function check(ok:unknown,reason:string):asserts ok {if(!ok)throw new Error(reason)}
-export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:Body,doc:Document)=>SVGElement){
+export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:Body,doc:Document)=>SVGElement,pendingRoot?:SVGGElement){
   check(!world.childNodes.length,"mixed_slots_requires_empty_group");
   const doc=world.ownerDocument,root=doc.createElementNS(NS,"g");
   root.setAttribute("data-mixed-live-slots","true");
   root.setAttribute("pointer-events","none");
   const order=createMixedLiveOrder();
   let slots=new Map<string,Slot>(),disposed=false,busy=false;
+  check(!pendingRoot||(pendingRoot.ownerDocument===doc&&!pendingRoot.parentNode),"mixed_pending_root");
   world.appendChild(root);
+  if(pendingRoot)world.appendChild(pendingRoot);
   function assertOwnership(){
-    check(world.childNodes.length===1&&world.firstChild===root&&root.childNodes.length===slots.size,"mixed_slots_ownership");
+    check(world.childNodes.length===(pendingRoot?2:1)&&world.firstChild===root&&
+      (!pendingRoot||world.lastChild===pendingRoot)&&root.childNodes.length===slots.size,"mixed_slots_ownership");
     let index=0;
     for(const slot of slots.values()){
       check(root.childNodes[index++]===slot.node&&slot.node.childNodes.length===Number(!!slot.content)&&
@@ -52,7 +55,7 @@ export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:
           let content:SVGElement|null=null;
           if(!entry.hidden){
             content=render(layer,entry.body,doc);
-            check(content&&content.namespaceURI===NS&&content.ownerDocument===doc&&!content.parentNode&&
+            check(content&&content.namespaceURI===NS&&content.ownerDocument===doc&&(!content.parentNode||(!old&&layer==="ink"&&pendingRoot&&content.parentNode===pendingRoot))&&
               content!==world&&content!==root&&!content.contains(world)&&!newContent.has(content),"mixed_slots_detached_content");
             newContent.add(content);
           }
@@ -60,7 +63,7 @@ export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:
         }
         // Rendering can throw; no owned DOM has changed before this boundary.
         assertOwnership();
-        for(const content of newContent)check(!content.parentNode&&!content.contains(world),"mixed_slots_detached_content");
+        for(const content of newContent)check((!content.parentNode||(pendingRoot&&content.parentNode===pendingRoot))&&!content.contains(world),"mixed_slots_detached_content");
         for(const [id,slot] of slots)if(!staged.has(id))slot.node.remove();
         for(const [id,slot] of staged){
           if(slots.get(id)===slot)continue;
@@ -84,6 +87,6 @@ export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:
   }
   return {reconcile,get:order.get,dispose(){
     if(disposed)return;
-    check(!busy,"mixed_slots_unavailable");disposed=true;root.remove();slots.clear();
+    check(!busy,"mixed_slots_unavailable");disposed=true;root.remove();pendingRoot?.remove();slots.clear();
   }};
 }

@@ -23,7 +23,8 @@ IDBIndex.prototype.getAll=function(...args){
 };
 let session,adapter,socket,tool,scope,gate=null,mixedRenderer=null;
 const inkNodes=()=>mixedRenderer?Array.from(world.querySelectorAll('[data-ink-id]')):Array.from(world.children);
-let mixedRequests=0;
+let mixedRequests=0,heldSubmits=null;
+const heldLimit=32;
 const world=document.getElementById("world"),surface=document.getElementById("surface");
 surface.addEventListener("pointerdown",()=>{
   const record={before:session?.status()};
@@ -54,7 +55,10 @@ window.networkInk={
       token:async()=>{if(gate)await gate.promise;return config.token},
       socket:url=>{socket=new WebSocket(url);
         if(legacy){const original=socket.send.bind(socket);socket.send=raw=>{
-          if(typeof raw==="string"&&JSON.parse(raw).type==="mixed_order")mixedRequests++;return original(raw)
+          const type=typeof raw==="string"?JSON.parse(raw).type:null;
+          if(type==="mixed_order")mixedRequests++;
+          if(type==="submit"&&heldSubmits){if(heldSubmits.length>=heldLimit)throw Error("held_submit_limit");heldSubmits.push(raw);return}
+          return original(raw)
         }}
         return phase.wrapSocket(socket)},
       canDraw:()=>true,canEdit:()=>true,onError:e=>errors.push(String(e)),
@@ -73,7 +77,7 @@ window.networkInk={
     adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e)),
       mountRenderer:legacy?(target,owned)=>{
         const view=owned.mixedConfirmedView();if(!view)throw Error("mixed_view_required");
-        const mounted=mountMixedInkRenderer(target,view,{onError:e=>errors.push(String(e)),
+        const mounted=mountMixedInkRenderer(target,view,{localDraw:owned.mixedLocalDraw()??undefined,onError:e=>errors.push(String(e)),
           renderLegacy:(body,doc)=>{
             const node=doc.createElementNS("http://www.w3.org/2000/svg","text");
             node.textContent=body.text;node.setAttribute("x",String(body.x));node.setAttribute("y",String(body.y));
@@ -91,6 +95,15 @@ window.networkInk={
   outboxReads:()=>outboxReads,
   mixedReady:()=>!!mixedRenderer&&!mixedRenderer.waiting(),
   mixedRequests:()=>mixedRequests,
+  holdMixedSubmits(){if(!mixedRenderer||heldSubmits)throw Error("mixed_hold_invalid");heldSubmits=[]},
+  releaseMixedSubmits(){const values=heldSubmits;heldSubmits=null;if(values)for(const raw of values)socket.send(raw)},
+  localPendingNode(id){
+    const node=world.querySelector('[data-mixed-local-draw] [data-ink-id="'+CSS.escape(id)+'"]');
+    return !!node&&!session.mixedConfirmedView()?.get(id);
+  },
+  rememberLocalNode(id){window.savedLocalNode=world.querySelector('[data-ink-id="'+CSS.escape(id)+'"]')},
+  adoptedLocalNode(id){const nodes=world.querySelectorAll('[data-ink-id="'+CSS.escape(id)+'"]');
+    return nodes.length===1&&nodes[0]===window.savedLocalNode&&!!nodes[0].closest('[data-mixed-id]')},
   mixedOrder:()=>mixedRenderer?.get()??null,
   mixedDom:()=>Array.from(world.querySelectorAll('[data-mixed-id]'),node=>({id:node.getAttribute('data-mixed-id'),layer:node.getAttribute('data-mixed-layer')})),
   canUndo:()=>session.canUndo(),canRedo:()=>session.canRedo(),
@@ -151,7 +164,7 @@ window.networkInk={
     if(eraseWatch){eraseWatch.stop();eraseWatch=null}
     adapter?.dispose();
     const saved=session?await session.close(force):null;
-    session=adapter=mixedRenderer=null;
+    session=adapter=mixedRenderer=null;heldSubmits=null;window.savedLocalNode=null;
     this.resume();return saved;
   }
 };
