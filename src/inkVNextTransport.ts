@@ -150,6 +150,13 @@ export function createInkTransport(options:Options){
       if(repump){repump=false;void pump()}
     }
   }
+  function retireIfReady(){
+    // Incoming peer geometry does not create durable local work. A pump
+    // caused by ACK/echo is useful only when the FIFO head can retire.
+    // Enqueue completion, catch-up and buffer retry still pump independently.
+    const first=pending.values().next().value as Flight|undefined;
+    if(first?.ack!==undefined&&store.getSequence()>=first.ack)void pump();
+  }
   function message(raw:unknown){
     if(typeof raw!=="string"||raw.length>1024*1024)throw new Error("oversized_socket_frame");
     const frame=record(JSON.parse(raw));
@@ -174,7 +181,7 @@ export function createInkTransport(options:Options){
     if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="snapshot_end"||frame.type==="operations"){
       store.apply(frame);
       if(!caught)arm();
-      void pump();return;
+      retireIfReady();return;
     }
     if(frame.type==="ack"){
       const entry=typeof frame.request_id==="string"?pending.get(frame.request_id):undefined;
@@ -182,7 +189,7 @@ export function createInkTransport(options:Options){
       const expected=[...pending.values()].find(e=>e.ack===undefined);
       if(entry!==expected)throw new Error("out_of_order_ack");
       entry.ack=ackWatermark(frame,entry.batch);
-      void pump();return;
+      retireIfReady();return;
     }
     if(frame.type==="rejected"){
       const expected=[...pending.values()].find(e=>e.ack===undefined);

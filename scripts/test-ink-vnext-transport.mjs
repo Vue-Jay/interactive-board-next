@@ -106,3 +106,51 @@ assert.equal(pipe.getState(),"blocked");
 assert.deepEqual(queue,planned.slice(2),"rejected prefix and dependent suffix retained");
 pipe.close();
 console.log("Ink vNext bounded pipeline: four in flight, ordered retirement, exact replay and rejection barrier verified");
+
+
+// Peer traffic must not repeatedly open IndexedDB read transactions when
+// this writer has no new work, or an outstanding head cannot retire.
+queue.length=0;timers.clear();
+let peeks=0;
+const countedOutbox={...outbox,async peek(limit){peeks++;return outbox.peek(limit)}};
+const quiet=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:countedOutbox,
+  socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+quiet.start();await tick();const qs=sockets.at(-1);qs.open();ready(qs);snapshot(qs,0);caught(qs,0);await tick();
+const initialPeeks=peeks;
+assert.equal(initialPeeks,1);
+let sequence=0;
+async function peerBegin(){
+  const n=++sequence;
+  qs.message({type:"operations",head:n,through:n,batches:[[{sequence:n,effect:{
+    type:"begin",stroke_id:"peer"+n,generation:1,author:"student",kind:"pen",color:"#123456",weight:3,points:[[n,0]]}}]]});
+  await tick();
+}
+for(let i=0;i<100;i++)await peerBegin();
+assert.equal(peeks,initialPeeks,"passive peer traffic must not read the durable outbox");
+const own=await quiet.enqueue([{type:"begin",op_id:"quiet-own",stroke_id:"quiet-own",generation:1,
+  kind:"pen",color:"#123456",weight:3,points:[[0,0]]}]);
+await tick();
+assert.equal(qs.sent.at(-1),own.wire);
+const afterEnqueue=peeks;
+for(let i=0;i<100;i++)await peerBegin();
+assert.equal(peeks,afterEnqueue,"unacknowledged head cannot retire on unrelated geometry");
+ack(qs,own,sequence+1);await tick();
+assert.equal(queue.length,1);
+assert.equal(peeks,afterEnqueue,"ACK before echo must not read or delete");
+apply(qs,++sequence,[own]);await tick();
+assert.equal(queue.length,0);
+assert.ok(quiet.store.get("quiet-own"));
+const afterRetire=peeks;
+for(let i=0;i<100;i++)await peerBegin();
+assert.equal(peeks,afterRetire);
+const next=await quiet.enqueue([{type:"finish",op_id:"quiet-finish",stroke_id:"quiet-own",generation:1,offset:1}]);
+await tick();
+const finishPeeks=peeks;
+qs.message({type:"operations",head:++sequence,through:sequence,batches:[[{sequence,effect:{
+  type:"finish",stroke_id:"quiet-own",generation:1,offset:1}}]]});
+await tick();assert.equal(queue.length,1);assert.equal(peeks,finishPeeks);
+ack(qs,next,sequence);await tick();
+assert.equal(queue.length,0);
+assert.ok(quiet.store.get("quiet-own").finished);
+quiet.close();
+console.log("Ink vNext transport: passive peer updates avoid outbox scans; ACK/echo in both orders still retire");
