@@ -1580,3 +1580,104 @@ async def test_registry_delivery_admission_keeps_capacity_for_send_and_write(cli
                     await asyncio.gather(*tasks,return_exceptions=True)
         finally:
             await registry.aclose()
+
+
+async def _ink_crash_child(board, actor, phase, frames, *, kill):
+    import signal
+    import sys
+    worker=Path(__file__).with_name("ink_test_crash_worker.py")
+    process=await asyncio.create_subprocess_exec(
+        sys.executable,"-u",str(worker),stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+    config={"board":str(board),"actor":str(actor),"phase":phase,"frames":frames}
+    try:
+        process.stdin.write((json.dumps(config)+"\n").encode())
+        await process.stdin.drain()
+        process.stdin.close()
+        async def marker():
+            # No arbitrary sleep or timing-dependent crash boundary.
+            while True:
+                line=await process.stdout.readline()
+                if not line:
+                    raise AssertionError("crash worker exited before barrier")
+                if line.startswith(b"INK_CRASH_TEST "):
+                    return json.loads(line[len(b"INK_CRASH_TEST "):])
+        result=await asyncio.wait_for(marker(),20)
+        assert result["point"]==phase
+        if kill:
+            assert process.returncode is None
+            process.kill()
+            assert await asyncio.wait_for(process.wait(),5)==-signal.SIGKILL
+        else:
+            assert await asyncio.wait_for(process.wait(),10)==0
+        return result
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await asyncio.wait_for(process.wait(),5)
+
+
+async def _ink_crash_state(pool,board):
+    # Wait for the dead backend's transaction to release the real stream
+    # row lock before inspecting it; an MVCC read alone could race rollback.
+    async with asyncio.timeout(10):
+        async with pool.acquire() as conn,conn.transaction():
+            stream=await conn.fetchrow("""SELECT head,checkpoint_sequence FROM ink_vnext_streams
+                WHERE board_id=$1 FOR UPDATE""",board)
+            counts=tuple([await conn.fetchval(
+                f"SELECT count(*) FROM {table} WHERE board_id=$1",board)
+                for table in ("ink_vnext_operations","ink_vnext_receipts","ink_vnext_strokes")])
+    from ink_journal import audit_index
+    await audit_index(pool,board)
+    return tuple(stream.values()),counts,(await recover(pool,board)).snapshot()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase",["before_commit","after_commit","checkpoint_before_commit"])
+async def test_real_ink_process_kill_and_restart(client,phase):
+    board=await fixture(client)
+    pool=app.state.pool
+    first=[begin(),append(),finish()]
+    second=[begin("b","b1",[[10,11]]),append("b","b2",1,[[12,13]]),finish("b","b3")]
+    await append_batch(pool,board,TEACHER,first,authorize=authorize)
+    original=await _ink_crash_state(pool,board)
+    assert original[:2]==((3,0),(3,3,1))
+    if phase=="checkpoint_before_commit":
+        await append_batch(pool,board,STUDENT,second,authorize=authorize)
+        committed=await _ink_crash_state(pool,board)
+        assert committed[:2]==((6,0),(6,6,2))
+        barrier=await _ink_crash_child(board,STUDENT,phase,[],kill=True)
+        assert barrier["backend"]>0
+        assert await _ink_crash_state(pool,board)==committed
+    else:
+        barrier=await _ink_crash_child(board,STUDENT,phase,second,kill=True)
+        if phase=="before_commit":
+            assert barrier["backend"]>0
+            assert await _ink_crash_state(pool,board)==original
+        else:
+            assert barrier["receipts"]==[{"sequence":n,"duplicate":False} for n in range(4,7)]
+            committed=await _ink_crash_state(pool,board)
+            assert committed[:2]==((6,0),(6,6,2))
+    # A genuinely new OS process opens a new pool and room, submits exact
+    # original operations, and recovers independently of the killed one.
+    duplicate=phase!="before_commit"
+    retry=await _ink_crash_child(board,STUDENT,"retry",second,kill=False)
+    assert retry["receipts"]==[{"sequence":n,"duplicate":duplicate} for n in range(4,7)]
+    state=await _ink_crash_state(pool,board)
+    assert state[:2]==((6,0),(6,6,2))
+    assert json.loads(json.dumps(state[2]))==retry["snapshot"]
+    restored=await recover(pool,board)
+    assert restored.get("a").all_points()==[(0,0),(2,3)]
+    assert restored.get("b").all_points()==[(10,11),(12,13)]
+    assert restored.get("a").finished and restored.get("b").finished
+    # Finish compaction, then retry in another fresh process. Receipts
+    # survive removal of the operation log, including a lost ACK.
+    assert await compact(pool,board)
+    assert (await _ink_crash_state(pool,board))[:2]==((6,6),(0,6,2))
+    again=await _ink_crash_child(board,STUDENT,"retry",second,kill=False)
+    assert again["receipts"]==[{"sequence":n,"duplicate":True} for n in range(4,7)]
+    assert again["snapshot"]==retry["snapshot"]
+    await append_batch(pool,board,STUDENT,[erase("a","after-crash-erase")],authorize=authorize)
+    final=await _ink_crash_state(pool,board)
+    assert final[:2]==((7,6),(1,7,2))
+    assert (await recover(pool,board)).get("a") is None
