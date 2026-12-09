@@ -203,6 +203,7 @@ export function createStreamingInkMove(options:Options){
   }
   return {
     get,getIds:()=>base.getIds(),
+    getProjected:(id:string)=>active&&!active.invalid?active.projected.get(id):undefined,
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     begin,update,finish,cancel,appliedBatch,onBlocked,
     isBusy:()=>!!active,isBlocked:()=>blocked,

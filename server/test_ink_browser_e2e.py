@@ -372,7 +372,13 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 [[260+step,y+step%2] for step in range(64)])
                         # Group motion visible before mouse-up, then exact durable end.
                         await a.evaluate("ids=>window.networkInk.move(ids)",[aid,bid])
+                        if mixed:
+                            await a.evaluate("window.networkInk.holdMixedSubmits()")
                         await a.mouse.move(80,80);await a.mouse.down();await a.mouse.move(100,100)
+                        if mixed:
+                            await a.wait_for_function("ids=>window.networkInk.localMovePreview(ids,20,20)",arg=[aid,bid],timeout=5000)
+                            assert await b.evaluate("ids=>window.networkInk.probe(ids).every(s=>s.translation[0]===0&&s.translation[1]===0)",[aid,bid])
+                            await a.evaluate("window.networkInk.releaseMixedSubmits()")
                         await asyncio.gather(*(page.wait_for_function("""ids=>
                           window.networkInk.probe(ids).every(s=>s&&s.translation[0]===20&&s.translation[1]===20&&
                             s.transform==='translate(20 20) rotate(0)')""",
@@ -382,7 +388,13 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         assert all(s["translation"]==[30,30] for s in await matching())
                         # Erase a section of the other participant's stroke.
                         await b.evaluate("window.networkInk.cut(5)")
+                        if mixed:
+                            await b.evaluate("window.networkInk.holdMixedSubmits()")
                         await b.mouse.move(150,90);await b.mouse.down();await b.mouse.move(150,130)
+                        if mixed:
+                            await b.wait_for_function("id=>window.networkInk.localCutPreview(id)",arg=aid,timeout=5000)
+                            assert not await a.evaluate("id=>window.networkInk.absent(id)",aid)
+                            await b.evaluate("window.networkInk.releaseMixedSubmits()")
                         await asyncio.gather(*(page.wait_for_function("id=>window.networkInk.absent(id)",
                             arg=aid,timeout=10000) for page in pages))
                         await a.wait_for_function("window.networkInk.view(false).length===3",timeout=10000)
@@ -778,7 +790,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                           "classroom":classroom,"sustained_erase":sustained_erase,
                                           "guard_metadata":guard_evidence,
                                           "mixed_order":{"initial":mixed_initial is not None,"final":mixed_final is not None,
-                                                         "local_node_adoption":mixed},
+                                                         "local_node_adoption":mixed,"local_move_cut_preview":mixed},
                                           "room":room_metrics,"room_after_close":closed_metrics,
                                           "pool_windows":pool_windows}))
                     except Exception:

@@ -77,7 +77,7 @@ window.networkInk={
     adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e)),
       mountRenderer:legacy?(target,owned)=>{
         const view=owned.mixedConfirmedView();if(!view)throw Error("mixed_view_required");
-        const mounted=mountMixedInkRenderer(target,view,{localDraw:owned.mixedLocalDraw()??undefined,onError:e=>errors.push(String(e)),
+        const mounted=mountMixedInkRenderer(target,view,{localDraw:owned.mixedLocalDraw()??undefined,localGestures:owned.mixedLocalGestures()??undefined,onError:e=>errors.push(String(e)),
           renderLegacy:(body,doc)=>{
             const node=doc.createElementNS("http://www.w3.org/2000/svg","text");
             node.textContent=body.text;node.setAttribute("x",String(body.x));node.setAttribute("y",String(body.y));
@@ -97,6 +97,20 @@ window.networkInk={
   mixedRequests:()=>mixedRequests,
   holdMixedSubmits(){if(!mixedRenderer||heldSubmits)throw Error("mixed_hold_invalid");heldSubmits=[]},
   releaseMixedSubmits(){const values=heldSubmits;heldSubmits=null;if(values)for(const raw of values)socket.send(raw)},
+  localCutPreview(id){
+    const slot=world.querySelector('[data-mixed-id="'+CSS.escape(id)+'"]');
+    const source=slot?.querySelector('[data-ink-id="'+CSS.escape(id)+'"]');
+    const preview=slot?.querySelector('[data-mixed-cut-preview]');
+    return !!source&&source.getAttribute("display")==="none"&&!!preview&&
+      !!session.mixedConfirmedView()?.get(id)&&
+      [...preview.querySelectorAll('[data-ink-id]')].every(node=>!session.mixedConfirmedView()?.get(node.getAttribute("data-ink-id")));
+  },
+  localMovePreview(ids,x,y){
+    return ids.every(id=>{
+      const s=session.mixedConfirmedView()?.get(id),node=world.querySelector('[data-ink-id="'+CSS.escape(id)+'"]');
+      return s&&s.translation[0]!==x&&s.translation[1]!==y&&node?.getAttribute("transform")==="translate("+x+" "+y+") rotate(0)";
+    })
+  },
   localPendingNode(id){
     const node=world.querySelector('[data-mixed-local-draw] [data-ink-id="'+CSS.escape(id)+'"]');
     return !!node&&!session.mixedConfirmedView()?.get(id);

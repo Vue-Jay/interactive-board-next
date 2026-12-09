@@ -8,7 +8,7 @@ type Body=Readonly<{id:string}>;
 export type MixedSlotBody=Readonly<{body:Body;hidden:boolean;groupId:string|null}>;
 export type MixedSlotInventory=Readonly<{inkSequence:number;legacyVersion:number;
   ink:ReadonlyMap<string,MixedSlotBody>;legacy:ReadonlyMap<string,MixedSlotBody>}>;
-type Slot={layer:MixedOwner;entry:MixedSlotBody;node:SVGGElement;content:SVGElement|null};
+type Slot={layer:MixedOwner;entry:MixedSlotBody;node:SVGGElement;content:SVGElement|null;preview?:SVGGElement};
 function check(ok:unknown,reason:string):asserts ok {if(!ok)throw new Error(reason)}
 export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:Body,doc:Document)=>SVGElement,pendingRoot?:SVGGElement){
   check(!world.childNodes.length,"mixed_slots_requires_empty_group");
@@ -25,8 +25,8 @@ export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:
       (!pendingRoot||world.lastChild===pendingRoot)&&root.childNodes.length===slots.size,"mixed_slots_ownership");
     let index=0;
     for(const slot of slots.values()){
-      check(root.childNodes[index++]===slot.node&&slot.node.childNodes.length===Number(!!slot.content)&&
-        (!slot.content||slot.node.firstChild===slot.content),"mixed_slots_ownership");
+      check(root.childNodes[index++]===slot.node&&slot.node.childNodes.length===Number(!!slot.content)+Number(!!slot.preview)&&
+        (!slot.content||slot.node.firstChild===slot.content)&&(!slot.preview||slot.node.lastChild===slot.preview),"mixed_slots_ownership");
     }
   }
   function reconcile(frame:MixedOrderFrame,inventory:MixedSlotInventory){
@@ -85,7 +85,23 @@ export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:
       });
     }finally{busy=false}
   }
-  return {reconcile,get:order.get,dispose(){
+  // A local cut temporarily substitutes geometry inside its exact ink slot.
+  // Never alter the committed membership or accept a foreign DOM parent.
+  function setInkPreview(id:string,preview:SVGGElement|null){
+    check(!disposed&&!busy,"mixed_slots_unavailable");
+    const slot=slots.get(id);
+    check(slot&&slot.layer==="ink"&&slot.content&&slot.node.parentNode===root&&
+      slot.node.firstChild===slot.content&&slot.node.childNodes.length===1+Number(!!slot.preview)&&
+      (!slot.preview||slot.node.lastChild===slot.preview),"mixed_preview_slot");
+    if(preview===slot.preview)return;
+    if(preview)check(preview.ownerDocument===doc&&preview.namespaceURI===NS&&!preview.parentNode&&
+      !preview.contains(world),"mixed_preview_detached");
+    slot.preview?.remove();slot.preview=preview??undefined;
+    if(preview){
+      slot.content.setAttribute("display","none");slot.node.appendChild(preview);
+    }else slot.content.removeAttribute("display");
+  }
+  return {reconcile,get:order.get,setInkPreview,dispose(){
     if(disposed)return;
     check(!busy,"mixed_slots_unavailable");disposed=true;root.remove();pendingRoot?.remove();slots.clear();
   }};

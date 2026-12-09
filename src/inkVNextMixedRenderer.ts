@@ -13,7 +13,9 @@ type LegacyProjection=Readonly<{version:number;items:ReadonlyMap<string,MixedSlo
 type Clock={request:(cb:()=>void)=>number;cancel:(id:number)=>void};
 type LocalDraw={getPending:(id:string)=>ConfirmedStroke|undefined;
   subscribeChanges:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>()=>void};
-type Options={localDraw?:LocalDraw;renderLegacy:(body:LegacyBody,doc:Document)=>SVGElement;
+type LocalGestures={getMove:(id:string)=>ConfirmedStroke|undefined;getCut:(id:string)=>readonly ConfirmedStroke[]|undefined;
+  subscribeChanges:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>()=>void};
+type Options={localDraw?:LocalDraw;localGestures?:LocalGestures;renderLegacy:(body:LegacyBody,doc:Document)=>SVGElement;
   clock?:Clock;onError?:(error:unknown)=>void;onWaiting?:(waiting:boolean)=>void};
 type Store=Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"subscribeChanges">;
 const defaultClock:Clock={request:cb=>requestAnimationFrame(cb),cancel:id=>cancelAnimationFrame(id)};
@@ -24,6 +26,13 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
   let handles=new Map<string,Handle>(),wrappers=new Map<string,MixedSlotBody>();
   let staging:Map<string,Handle>|null=null;
   const pending=new Map<string,Handle>();
+  type CutView={group:SVGGElement;children:Map<string,Handle>};
+  const cuts=new Map<string,CutView>(),previewOwners=new Map<string,string>();
+  function forgetCut(id:string){
+    const cut=cuts.get(id);if(!cut)return;
+    for(const key of cut.children.keys())previewOwners.delete(key);
+    cuts.delete(id);
+  }
   let legacyIds=new Set<string>();
   const pendingRoot=options.localDraw?world.ownerDocument.createElementNS("http://www.w3.org/2000/svg","g"):undefined;
   pendingRoot?.setAttribute("data-mixed-local-draw","true");
@@ -49,12 +58,54 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     check(before===store.getSequence()&&ids===store.getIds(),"mixed_store_changed_during_install");
     return content;
   },pendingRoot);
+  function syncCut(id:string):boolean{
+    const prediction=options.localGestures?.getCut(id);
+    let cut=cuts.get(id);
+    if(prediction!==undefined){
+      if(!cut){
+        const group=world.ownerDocument.createElementNS("http://www.w3.org/2000/svg","g");
+        group.setAttribute("data-mixed-cut-preview",id);
+        cut={group,children:new Map()};cuts.set(id,cut);
+        mounted.setInkPreview(id,group);
+      }
+      const next=new Set(prediction.map(s=>s.id));
+      for(const [key,child] of cut.children)if(!next.has(key)){
+        child.node.remove();cut.children.delete(key);previewOwners.delete(key);
+      }
+      for(const stroke of prediction){
+        let child=cut.children.get(stroke.id);
+        const live=store.get(stroke.id);
+        if(!child){
+          child=createStreamingInkNode(world.ownerDocument,live??stroke);
+          cut.children.set(stroke.id,child);previewOwners.set(stroke.id,id);cut.group.appendChild(child.node);
+        }else child.update(live??stroke);
+      }
+      return true;
+    }
+    if(!cut)return false;
+    if(store.get(id)){
+      // Conflict/cancel or restore: the source is authoritative again.
+      mounted.setInkPreview(id,null);forgetCut(id);return false;
+    }
+    // A cut may retire its receipt before the order frame arrives. Keep the
+    // old source hidden, update confirmed children, never re-show a child
+    // that has already been consumed by a subsequent committed cut.
+    for(const [key,child] of cut.children){
+      const live=store.get(key);
+      if(live)child.update(live);
+      else{child.node.remove();cut.children.delete(key);previewOwners.delete(key)}
+    }
+    return true;
+  }
+  function markDirty(id:string){dirty.add(id);const root=previewOwners.get(id);if(root)dirty.add(root)}
   function syncDirty(force=false){
     for(const id of dirty){
       const local=options.localDraw?.getPending(id),handle=handles.get(id);
       if(handle){
-        if(!force&&(blocked.has(id)||(suspended&&!local)))continue;
-        const stroke=local??store.get(id);
+        const motion=options.localGestures?.getMove(id);
+        if(syncCut(id)){dirty.delete(id);continue}
+        if(!force&&(blocked.has(id)||(suspended&&!local&&!motion)))continue;
+        const stroke=local??motion??store.get(id);
         if(stroke){handle.update(stroke);updates++}
       }else if(pendingRoot){
         let node=pending.get(id);
@@ -72,7 +123,7 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
   }
   function flush(){
     scheduled=undefined;
-    if(disposed||busy||(suspended&&!options.localDraw))return;
+    if(disposed||busy||(suspended&&!options.localDraw&&!options.localGestures))return;
     try{syncDirty();frames++}catch(error){suspended=true;setWaiting(true);report(error)}
   }
   function schedule(){if(!disposed&&scheduled===undefined)scheduled=clock.request(flush)}
@@ -98,7 +149,9 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
         const handle=staging.get(id)??handles.get(id);check(handle,"mixed_missing_renderer_handle");
         retained.set(id,handle);
       }
+      for(const id of cuts.keys())if(!retained.has(id))forgetCut(id);
       handles=retained;wrappers=next;suspended=false;lastServerHead=frame.inkSequence;
+      if(options.localGestures)for(const id of staging.keys())dirty.add(id);
       legacyIds=new Set(legacy.items.keys());
       for(const id of staging.keys())if(pending.delete(id))dirty.add(id);
       for(const id of pending.keys())if(legacyIds.has(id))dirty.add(id);
@@ -118,19 +171,25 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
       if(snapshot)suspended=true;
     }
     let visibleDirty=false;
-    for(const id of keys)if(handles.has(id)||pending.has(id)){
-      dirty.add(id);
+    for(const id of keys)if(handles.has(id)||pending.has(id)||previewOwners.has(id)){
+      markDirty(id);
       // A removed source stays unchanged until its authoritative replacement
       // order arrives. Unrelated existing strokes may continue to animate.
       if(membershipChanged&&!store.get(id))blocked.add(id);
       if(!blocked.has(id))visibleDirty=true;
     }
-    if((!suspended||options.localDraw)&&visibleDirty)schedule();
+    if((!suspended||options.localDraw||options.localGestures)&&visibleDirty)schedule();
   });
   const unbindLocal=options.localDraw?.subscribeChanges((keys,snapshot)=>{
     if(disposed)return;
     if(snapshot)for(const id of pending.keys())dirty.add(id);
     for(const id of keys)if(pending.has(id)||options.localDraw?.getPending(id)||handles.has(id))dirty.add(id);
+    if(dirty.size)schedule();
+  });
+  const unbindGestures=options.localGestures?.subscribeChanges((keys,snapshot)=>{
+    if(disposed)return;
+    if(snapshot)for(const id of cuts.keys())dirty.add(id);
+    for(const id of keys)if(handles.has(id)||previewOwners.has(id))markDirty(id);
     if(dirty.size)schedule();
   });
   return {install,get:mounted.get,waiting:()=>waiting,
@@ -140,8 +199,8 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     },
     metrics:()=>({reconciles,updates,frames,strokes:handles.size}),
     dispose(){
-      if(disposed)return;check(!busy,"mixed_renderer_unavailable");disposed=true;unsubscribe();unbindLocal?.();
+      if(disposed)return;check(!busy,"mixed_renderer_unavailable");disposed=true;unsubscribe();unbindLocal?.();unbindGestures?.();
       if(scheduled!==undefined)clock.cancel(scheduled);
-      dirty.clear();blocked.clear();handles.clear();wrappers.clear();pending.clear();mounted.dispose();
+      dirty.clear();blocked.clear();handles.clear();wrappers.clear();pending.clear();cuts.clear();previewOwners.clear();mounted.dispose();
     }};
 }

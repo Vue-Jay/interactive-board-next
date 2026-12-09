@@ -176,6 +176,11 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   };
   return {
     mixedConfirmedView:()=>options.mixedOrder&&!closed&&!blocked?confirmedView:null,
+    mixedLocalGestures:()=>options.mixedOrder&&!closed&&!blocked?{
+      getMove:(id:string)=>closed||blocked?undefined:move.getProjected(id),
+      getCut:(id:string)=>closed||blocked?undefined:erase.getCutPreview(id),
+      subscribeChanges:(fn:Changes)=>erase.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)})
+    }:null,
     mixedLocalDraw:()=>options.mixedOrder&&!closed&&!blocked?{
       getPending:(id:string)=>closed||blocked?undefined:local.getPending(id),
       subscribeChanges:(fn:Changes)=>local.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)})

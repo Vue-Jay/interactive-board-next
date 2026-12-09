@@ -7,6 +7,7 @@ import {mountInkRenderer,createFrozenInkNode} from "/src/inkVNextRenderer.ts";
 import {runMixedSlotsRegression} from "./ink-vnext-mixed-slots.js";
 import {runMixedStreamingRegression} from "./ink-vnext-mixed-stream.js";
 import {runMixedLocalRegression} from "./ink-vnext-mixed-local.js";
+import {runMixedGestureSlotsRegression,runMixedGestureRendererRegression} from "./ink-vnext-mixed-gesture.js";
 import {mountFrozenMixedBaseline} from "/src/inkVNextMixedBaseline.ts";
 import {openInkOutbox} from "/src/inkVNextOutbox.ts";
 const check=(condition,message)=>{if(!condition)throw Error(message)};
@@ -154,6 +155,8 @@ try{
   const mixedSlots=runMixedSlotsRegression(world,createFrozenInkNode);
   const mixedStreaming=runMixedStreamingRegression(world);
   const mixedLocal=runMixedLocalRegression(world);
-  window.result={ok:true,mixedSlots,mixedStreaming,mixedLocal,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
+  const mixedGestureSlots=runMixedGestureSlotsRegression(world);
+  const mixedGestureRenderer=runMixedGestureRendererRegression(world);
+  window.result={ok:true,mixedSlots,mixedStreaming,mixedLocal,mixedGestureSlots,mixedGestureRenderer,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
 }catch(error){window.result={error:String(error?.stack??error)}}
 </script></body></html>

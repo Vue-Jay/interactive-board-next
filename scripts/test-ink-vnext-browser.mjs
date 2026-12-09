@@ -85,6 +85,8 @@ try{
   assert.equal(result.mixedStreaming.initialStrokes,1000);
   assert.equal(result.mixedStreaming.wireRenderer,true);
   assert.equal(result.mixedLocal,true);
+  assert.equal(result.mixedGestureSlots,true);
+  assert.equal(result.mixedGestureRenderer,true);
   console.log('Ink vNext real Chromium:',JSON.stringify(result));
   // Real trusted mouse/touch input on a separately mounted composed session.
   // Network authority is controlled in-process; actual IndexedDB, Web Locks,

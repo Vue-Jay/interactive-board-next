@@ -241,7 +241,14 @@ export function createStreamingInkErase(options:Options){
     if(g.invalid){active=null;return true}
     complete(g);return true;
   }
-  return {get,getIds,subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
+  return {get,getIds,
+    getCutPreview(id:string):readonly ConfirmedStroke[]|undefined{
+      const g=active,f=g?.flight;
+      if(!g||g.invalid||!f||!f.sources.has(id))return undefined;
+      const op=f.operations.find(operation=>operation.stroke_id===id)!;
+      return op.children.map(key=>f.echoed?confirmed.get(key)!:f.children.get(key)!);
+    },
+    subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     begin,update,finish,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isBlocked:()=>blocked,
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!active?.flight&&[...keys(active.flight)].some(locked),
     recovery:()=>active?{pending:active.pending.slice(),flight:active.flight?.operations??null,
