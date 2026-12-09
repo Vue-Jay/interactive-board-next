@@ -6,15 +6,7 @@ from uuid import UUID
 
 from ink_test_durable_rows import wait_for_durable_rows
 
-
-async def wait_connections(gateway, count, timeout=15):
-    async def poll():
-        while True:
-            stats = gateway.stats()
-            if stats["connections"] == count and stats["socket_tasks"] == count and stats["handshakes"] == 0:
-                return
-            await asyncio.sleep(.05)
-    await asyncio.wait_for(poll(), timeout)
+from ink_test_connection_wait import wait_connections
 
 
 async def denied(page, reasons):
