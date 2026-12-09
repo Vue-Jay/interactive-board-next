@@ -1847,3 +1847,35 @@ async def test_ink_identity_fresh_scope_role_and_revoked_duplicate(client):
     with pytest.raises(HTTPException):
         await append_batch(pool,board,TEACHER,[begin("logout","logout-b")],authorize=teacher.write)
     assert (await recover(pool,board)).snapshot()==before
+
+
+@pytest.mark.asyncio
+async def test_ink_identity_respects_effective_plan_readonly_after_downgrade(client):
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
+    from ink_journal import read_page
+    board=await fixture(client)
+    pool=app.state.pool
+    owner,headers=await sign_in(client,"teacher@example.test")
+    factory=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink)
+    identity=await factory(board,owner["access_token"])
+    frames=[begin("plan","plan-b"),finish("plan","plan-f",1)]
+    await append_batch(pool,board,TEACHER,frames,authorize=identity.write)
+    baseline=(await recover(pool,board)).snapshot()
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE account_users SET subscription_plan='pro',subscription_until=now()+interval '1 day' WHERE id=$1",TEACHER)
+    newer=[]
+    for i in range(5):
+        response=await client.post("/api/v1/boards",headers=headers,json={"title":f"Newer board {i}"})
+        assert response.status_code in (200,201),response.text
+        newer.append(UUID(response.json()["id"]))
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE boards SET billing_preferred=true WHERE id=ANY($1::uuid[])",newer)
+        await conn.execute("UPDATE boards SET billing_preferred=false WHERE id=$1",board)
+        await conn.execute("UPDATE account_users SET subscription_plan='free',subscription_until=NULL WHERE id=$1",TEACHER)
+        assert await conn.fetchval("SELECT billing_readonly($1)",board)
+    assert (await read_page(pool,board,TEACHER,0,authorize=identity.read)).next_sequence==2
+    for operations in (frames,[begin("new-plan","new-plan-b")]):
+        with pytest.raises(PermissionError,match="read_only"):
+            await append_batch(pool,board,TEACHER,operations,authorize=identity.write)
+    assert (await recover(pool,board)).snapshot()==baseline
