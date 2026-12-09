@@ -5,12 +5,12 @@ Import a frozen legacy document as one checkpoint, not fabricated user ops.
 import asyncio
 import hashlib
 import json
-import math
 from uuid import UUID
 
 from ink_mixed_manifest import mixed_manifest, INK_KINDS, MAX_DOCUMENT_BYTES
 from ink_operations import (InkReplay, MAX_BOARD_POINTS, MAX_COORDINATE,
-                            MAX_PACKET_POINTS, MAX_SEQUENCE, _ink_style, _number)
+                            MAX_PACKET_POINTS, MAX_SEQUENCE, _ink_style)
+from ink_legacy_geometry import legacy_world_points
 
 
 def encode(value):
@@ -48,31 +48,8 @@ def legacy_checkpoint(document, *, normalized_order=None):
         if item.get("hidden", False) is not False or item.get("groupId") not in (None, "") or identity.asset_id is not None:
             raise ValueError("legacy_ink_metadata_unsupported")
         style = _ink_style(identity.kind, item.get("color"), item.get("weight"))
-        x, y, width, height = (item.get(k) for k in ("x", "y", "width", "height"))
-        if (not all(_number(v, -1e9, 1e9) for v in (x,y,width,height))
-                or width <= 0 or height <= 0):
-            raise ValueError("invalid_legacy_ink_box")
-        angle = item.get("rotation", 0)
-        if not _number(angle, -36000, 36000):
-            raise ValueError("invalid_legacy_ink_rotation")
-        raw = item.get("points")
-        if not isinstance(raw, list) or not raw or len(raw) > MAX_BOARD_POINTS - count:
-            raise ValueError("legacy_ink_point_capacity")
-        cx, cy = x + width/2, y + height/2
-        if angle:
-            radians = angle * math.pi / 180
-            c, s = math.cos(radians), math.sin(radians)
-        points = []
-        for point in raw:
-            if not isinstance(point, dict) or not all(_number(point.get(k), -1e9, 1e9) for k in ("x","y")):
-                raise ValueError("invalid_legacy_ink_point")
-            px, py = x + point["x"], y + point["y"]
-            if angle:
-                dx, dy = px-cx, py-cy
-                px, py = cx+dx*c-dy*s, cy+dx*s+dy*c
-            if not all(_number(v, -MAX_COORDINATE, MAX_COORDINATE) for v in (px,py)):
-                raise ValueError("legacy_ink_world_bounds")
-            points.append([px,py])
+        points = legacy_world_points(item, remaining_points=MAX_BOARD_POINTS-count,
+                                    max_coordinate=MAX_COORDINATE)
         count += len(points)
         bounds = [min(p[0] for p in points), min(p[1] for p in points),
                   max(p[0] for p in points), max(p[1] for p in points)]

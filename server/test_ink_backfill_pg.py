@@ -1,4 +1,5 @@
 """Disposable PostgreSQL acceptance for the frozen legacy import."""
+import asyncio
 import json
 from pathlib import Path
 
@@ -66,7 +67,7 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         assert await conn.fetchval("SELECT count(*) FROM ink_vnext_chunks WHERE board_id=$1",board)==0
         assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_guards WHERE board_id=$1",board)==0
         assert await conn.fetchval("SELECT count(*) FROM ink_vnext_imports WHERE board_id=$1",board)==0
-    assert await backfill()
+    assert sorted(await asyncio.gather(backfill(),backfill()))==[False,True]
     assert await counts()==(1,1,403,2,1,1,"frozen")
     assert not await backfill()
     assert (await client.get(url,headers=owner)).json()==before
