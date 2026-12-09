@@ -1706,7 +1706,7 @@ async def test_ink_identity_shared_eraser_roles_and_personal_undo(client):
     assert (await client.post(root+"/invitations",headers=headers,json={
         "email":"outsider@example.test","role":"editor","participant_role":"co_teacher"})).status_code==200
     link=await client.post(root+"/share-links",headers=headers,json={"role":"editor","participant_role":"student"})
-    assert link.status_code==200,link.text
+    assert link.status_code==201,link.text
     guest=await client.post("/api/v1/auth/guest",json={"token":link.json()["token"],"name":"Guest Learner"})
     assert guest.status_code==200,guest.text
     sessions=[owner,pupil,colleague,guest.json()]
@@ -1715,8 +1715,13 @@ async def test_ink_identity_shared_eraser_roles_and_personal_undo(client):
     assert len({identity.actor for identity in identities})==4
     expected_roles=["owner","student","co_teacher","student"]
     from app import lookup_board_session
+    # The legacy fixture student has a NULL participant_role in SQL.
+    # The public board API and ink adapter must agree on its effective role.
+    assert (await lookup_board_session(pool,board,pupil["access_token"]))["participant_role"] is None
     for session,role in zip(sessions,expected_roles):
-        assert (await lookup_board_session(pool,board,session["access_token"]))["participant_role"]==role
+        response=await client.get(root,headers={"Authorization":"Bearer "+session["access_token"]})
+        assert response.status_code==200,response.text
+        assert response.json()["participant_role"]==role
 
     async def submit(identity,frames):
         return await append_batch(pool,board,identity.actor,frames,authorize=identity.write)
@@ -1781,6 +1786,8 @@ async def test_ink_identity_fresh_scope_role_and_revoked_duplicate(client):
     seen=[]
     async def checked(conn,target,identity,op,current,duplicate):
         await allow_unlocked_test_ink(conn,target,identity,op,current,duplicate)
+        if identity["id"]==STUDENT:
+            assert identity["participant_role"]=="student"
         seen.append((identity["id"],op.kind,duplicate))
         if op.stroke_id=="blocked-object":
             raise PermissionError("object_policy_denied")
@@ -1831,7 +1838,7 @@ async def test_ink_identity_fresh_scope_role_and_revoked_duplicate(client):
         await append_batch(pool,board,OUTSIDER,[begin("admin","admin-b")],authorize=admin.write)
     # A guest session expires on this board even with a retained membership.
     link=await client.post(root+"/share-links",headers=headers,json={"role":"editor","participant_role":"student"})
-    assert link.status_code==200,link.text
+    assert link.status_code==201,link.text
     response=await client.post("/api/v1/auth/guest",json={"token":link.json()["token"],"name":"Guest Learner"})
     assert response.status_code==200,response.text
     guest=await factory(board,response.json()["access_token"])

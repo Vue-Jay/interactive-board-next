@@ -38,6 +38,12 @@ def create_ink_authenticator(pool, *, authorize_object):
                 raise PermissionError("session_mismatch")
             if role not in ("owner", "editor") or fresh["role"] not in ("owner", "editor"):
                 raise PermissionError("read_only")
+            # Existing memberships may predate participant_role. Match the
+            # live board's fallback only after both write-role checks pass.
+            # Never elevate an explicit observer or an unknown role.
+            if fresh["participant_role"] is None:
+                fresh = dict(fresh)
+                fresh["participant_role"] = "owner" if fresh["role"] == "owner" else "student"
             await authorize_object(conn, target, fresh, op, current, duplicate)
 
         return SocketIdentity(actor, read, write)

@@ -5,7 +5,7 @@ import pytest
 import ink_board_identity as policy
 
 
-def setup_policy(monkeypatch, *, object_error=False):
+def setup_policy(monkeypatch, *, object_error=False, object_callback=None):
     actor,board,conn,pool=object(),object(),object(),object()
     row={"id":actor,"role":"editor","participant_role":"student"}
     events=[]
@@ -28,7 +28,10 @@ def setup_policy(monkeypatch, *, object_error=False):
 
     async def object_policy(c,target,identity,op,current,duplicate):
         assert (c,target)==(conn,board)
-        assert identity==row
+        expected=dict(row)
+        if expected["participant_role"] is None:
+            expected["participant_role"]="owner" if expected["role"]=="owner" else "student"
+        assert identity==expected
         events.append(("object",op,current,duplicate))
         if object_error:
             raise PermissionError("object_denied")
@@ -36,7 +39,7 @@ def setup_policy(monkeypatch, *, object_error=False):
     monkeypatch.setattr(policy,"lookup_board_session",admission)
     monkeypatch.setattr(policy,"board_access",lock)
     monkeypatch.setattr(policy,"lookup_board_session_on_connection",fresh)
-    return policy.create_ink_authenticator(pool,authorize_object=object_policy),board,actor,conn,row,locked_role,events
+    return policy.create_ink_authenticator(pool,authorize_object=object_callback or object_policy),board,actor,conn,row,locked_role,events
 
 
 def test_scope_and_order(monkeypatch):
@@ -94,4 +97,32 @@ def test_object_policy_required_and_enforced(monkeypatch):
         with pytest.raises(PermissionError,match="object_denied"):
             await identity.write(conn,board,actor,"op",None,True)
         assert events[-1]==("object","op",None,True)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("role,participant,allowed",[
+    ("editor",None,True),("owner",None,True),("editor","student",True),
+    ("editor","co_teacher",True),("editor","observer",False),
+    ("editor","unexpected",False),("viewer",None,False),
+    ("viewer","student",False)])
+def test_legacy_participant_role_fallback(monkeypatch,role,participant,allowed):
+    from ink_test_role_policy import allow_unlocked_test_ink
+    async def run():
+        observed=[]
+        async def object_policy(c,target,identity,op,current,duplicate):
+            await allow_unlocked_test_ink(c,target,identity,op,current,duplicate)
+            observed.append((identity["participant_role"],duplicate))
+        factory,board,actor,conn,row,locked_role,events=setup_policy(monkeypatch,object_callback=object_policy)
+        row.update(role=role,participant_role=participant)
+        locked_role[0]=role
+        identity=await factory(board,"token")
+        for duplicate in (False,True):
+            if allowed:
+                await identity.write(conn,board,actor,"op",None,duplicate)
+            else:
+                with pytest.raises(PermissionError,match="read_only"):
+                    await identity.write(conn,board,actor,"op",None,duplicate)
+        expected=participant if participant is not None else ("owner" if role=="owner" else "student")
+        assert observed==([(expected,False),(expected,True)] if allowed else [])
+        assert row["participant_role"]==participant
     asyncio.run(run())
