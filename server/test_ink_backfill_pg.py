@@ -94,3 +94,84 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     with pytest.raises(ValueError,match="protocol_stream_not_pristine"):
         await set_legacy_freeze(pool,board,teacher["access_token"],expected_version=1,freeze=False)
     assert await counts()==(1,1,403,2,1,1,"frozen")
+
+
+@pytest.mark.asyncio
+async def test_frozen_backfill_preserves_absent_author(client):
+    from ink_socket import snapshot_frames
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    url=f"/api/v1/boards/{board}/document"
+    item={"id":"unowned","kind":"pen","x":0,"y":0,"width":20,"height":3,
+          "weight":3,"color":"#123456","text":"","points":[{"x":0,"y":0},{"x":20,"y":0}]}
+    result=await client.put(url,headers=owner,json={"expected_version":0,
+        "document":{"version":1,"title":"Unowned","items":[item]}})
+    assert result.status_code==200,result.text
+    before=(await client.get(url,headers=owner)).json()
+    assert before["document"]["items"][0].get("createdBy") is None
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,teacher["access_token"],expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,teacher["access_token"],expected_version=1)
+    room=await recover(pool,board)
+    assert room.get("unowned").author is None and room.get("unowned").finished
+    frames=list(snapshot_frames(room))
+    assert frames[1]["records"][0]["stroke"]["author"] is None
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT author IS NULL FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id='unowned'",board)
+    await audit_index(pool,board)
+    assert (await client.get(url,headers=owner)).json()==before
+    assert not await backfill_frozen_ink(pool,board,teacher["access_token"],expected_version=1)
+
+
+@pytest.mark.asyncio
+async def test_isolated_unowned_ink_cut_restore_and_public_provenance(client):
+    from ink_operations import InkReplay, InvalidInkOperation
+    from ink_geometry import create_geometry
+    from ink_public_wire import public_page
+    from test_ink_operations import cut_circle, undo_cut, erase, restore
+    board=await fixture(client)
+    pool=app.state.pool
+    # Seed a completed anonymous baseline in a disposable isolated test
+    # stream, independently of the managed frozen-import activation path.
+    points=[[-10,0],[10,0]]
+    room=InkReplay.from_snapshot({"sequence":1,"tombstones":{},"strokes":[{
+        "id":"a","generation":1,"author":None,"kind":"pen","color":"#123456",
+        "weight":3,"points":points,"bounds":[-10,0,10,0],"finished":True}]})
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("""INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+            VALUES($1,'a',1,NULL,2,true)""",board)
+        await create_geometry(conn,board,"a",room.get("a").style,points)
+        await conn.execute("""UPDATE ink_vnext_streams SET head=1,checkpoint_sequence=1,
+            checkpoint=$2::jsonb,point_count=2,stroke_count=1 WHERE board_id=$1""",board,json.dumps(room.snapshot()))
+    await audit_index(pool,board)
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute("""INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+                VALUES($1,'unfinished',1,NULL,1,false)""",board)
+    async def read(conn,target,actor):
+        await board_access(conn,target,actor)
+    await append_batch(pool,board,STUDENT,[cut_circle()],authorize=authorize)
+    cut=public_page(await read_page(pool,board,TEACHER,1,authorize=read),TEACHER)
+    effect=cut["batches"][0][0]["effect"]
+    assert effect["type"]=="replace_fragments" and len(effect["children"])==2
+    assert all(c["author"] is None for c in effect["children"])
+    assert "own_op_id" not in effect
+    await audit_index(pool,board)
+    assert await compact(pool,board)
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        await append_batch(pool,board,TEACHER,[undo_cut()],authorize=authorize)
+    await append_batch(pool,board,STUDENT,[undo_cut()],authorize=authorize)
+    restored=public_page(await read_page(pool,board,TEACHER,2,authorize=read),TEACHER)
+    assert restored["batches"][0][0]["effect"]["stroke"]["author"] is None
+    room=await recover(pool,board)
+    assert room.get("a").author is None and room.get("a").raw_points()==[(-10,0),(10,0)]
+    await append_batch(pool,board,TEACHER,[{**erase(),"generation":2}],authorize=authorize)
+    await append_batch(pool,board,TEACHER,[restore(generation=3)],authorize=authorize)
+    assert (await recover(pool,board)).get("a").author is None
+    await append_batch(pool,board,STUDENT,[begin("new","new-b")],authorize=authorize)
+    assert (await recover(pool,board)).get("new").author==str(STUDENT)
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND actor IS NULL",board)==0
+    await audit_index(pool,board)

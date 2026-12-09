@@ -430,3 +430,38 @@ def test_extended_cut_history_rejects_mixed_and_malformed():
     assert not valid_batch_shape([{"type":"cut_sweep"}]*32+[{"type":"undo_cut"}])
     assert not valid_batch_shape([{"type":"cut_sweep"}]*32+[None])
     assert not valid_batch_shape([])
+
+
+def test_finished_unowned_ink_preserves_provenance_and_undo_actor():
+    checkpoint=checkpoint_with_points([[-10,0],[10,0]])
+    checkpoint["strokes"][0]["author"]=None
+    room=InkReplay.from_snapshot(checkpoint)
+    assert room.get("a").author is None
+    with pytest.raises(InvalidInkOperation,match="invalid_trusted_actor"):
+        apply(room,3,None,begin("bad","bad-b"))
+    with pytest.raises(InvalidInkOperation,match="wrong_stroke_author"):
+        apply(room,3,"teacher",append(offset=2))
+    apply(room,3,"student",cut_circle())
+    assert room.get("left").author is None and room.get("right").author is None
+    assert room._archive["a"][0]=="student"
+    room=InkReplay.from_snapshot(room.snapshot())
+    before=room.snapshot()
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        apply(room,4,"teacher",undo_cut())
+    assert room.snapshot()==before
+    apply(room,4,"student",undo_cut())
+    assert room.get("a").author is None and room.get("a").generation==2
+    assert room.get("a").raw_points()==[(-10,0),(10,0)]
+    apply(room,5,"teacher",{**erase(),"generation":2})
+    apply(room,6,"teacher",restore(generation=3))
+    assert room.get("a").author is None
+    apply(room,7,"teacher",begin("new","new-b"))
+    assert room.get("new").author=="teacher"
+
+
+@pytest.mark.parametrize("author,finished", [(None,False),("",True),(1,True),([],True)])
+def test_invalid_or_unfinished_unowned_checkpoint_refused(author,finished):
+    checkpoint=checkpoint_with_points([[0,0]])
+    checkpoint["strokes"][0].update(author=author,finished=finished)
+    with pytest.raises(InvalidInkOperation,match="invalid_snapshot_stroke"):
+        InkReplay.from_snapshot(checkpoint)

@@ -115,3 +115,34 @@ assert.equal(restoredStore.get("unrelated"),other);
 assert.equal(restoredStore.getPointCount(),3);
 assert.throws(()=>restoredStore.apply(page(7,{type:"erase",stroke_id:"source",generation:2})),/stale_generation/);
 console.log("Ink vNext incremental restore and absolute transform: atomic replacement, exact metadata, stale generation rejected");
+
+
+// A finished imported stroke may be unowned, but a new draw may not.
+const unowned=createConfirmedInkStore();
+unowned.apply({type:"snapshot_begin",sequence:1,stroke_count:1});
+const imported={generation:1,author:null,kind:"pen",color:"#123456",weight:3,
+  count:2,finished:true,translation:[0,0],rotation:0};
+unowned.apply({type:"snapshot_part",sequence:1,records:[{id:"old",offset:0,
+  points:[[-10,0],[10,0]],stroke:imported}]});
+unowned.apply({type:"snapshot_end",sequence:1});
+assert.equal(unowned.get("old").author,null);
+assert.throws(()=>unowned.apply(page(2,{...begin("bad"),author:null})),/invalid_id/);
+const fragment={id:"fragment",generation:1,author:null,kind:"pen",color:"#123456",weight:3,
+  finished:true,points:[[-10,0],[-4,0]]};
+assert.throws(()=>unowned.apply(page(2,{type:"replace_fragments",stroke_id:"old",
+  children:[{...fragment,author:"teacher"}]})),/fragment_conflict/);
+assert.equal(unowned.get("old").author,null);
+unowned.apply(page(2,{type:"replace_fragments",stroke_id:"old",children:[fragment]}));
+assert.equal(unowned.get("fragment").author,null);
+unowned.apply(page(3,{type:"restore_stroke",stroke_id:"old",removed:["fragment"],
+  stroke:{...imported,id:"old",generation:2,points:[[-10,0],[10,0]]}}));
+assert.equal(unowned.get("old").author,null);
+assert.deepEqual(clone(rawInkPoints(unowned.get("old"))),[[-10,0],[10,0]]);
+unowned.apply(page(4,{type:"erase",stroke_id:"old",generation:2}));
+unowned.apply(page(5,begin("new")));
+assert.equal(unowned.get("new").author,"teacher");
+unowned.apply({type:"snapshot_begin",sequence:5,stroke_count:1});
+assert.throws(()=>unowned.apply({type:"snapshot_part",sequence:5,records:[{id:"bad",offset:0,
+  points:[[0,0]],stroke:{...imported,count:1,finished:false}}]}),/invalid_id/);
+assert.equal(unowned.get("new").author,"teacher");
+console.log("Ink vNext unowned legacy stroke: null provenance, atomic cut/restore and strict new author passed");
