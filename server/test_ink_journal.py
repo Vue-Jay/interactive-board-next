@@ -1886,3 +1886,115 @@ async def test_ink_identity_respects_effective_plan_readonly_after_downgrade(cli
         with pytest.raises(PermissionError,match="read_only"):
             await append_batch(pool,board,TEACHER,operations,authorize=identity.write)
     assert (await recover(pool,board)).snapshot()==baseline
+
+
+@pytest.mark.asyncio
+async def test_real_ink_gateway_unique_seats_plan_downgrade_and_release(client):
+    import socket
+    import uvicorn
+    import websockets
+    from contextlib import AsyncExitStack
+    from fastapi import FastAPI,WebSocket
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
+    from ink_room_registry import InkRoomRegistry
+    from ink_pilot_gateway import InkPilotGateway
+    from ink_socket import PROTOCOL
+
+    board=await fixture(client)
+    pool=app.state.pool
+    owner,_=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    extras=await seed_browser_students(pool,board,TEACHER,STUDENT,7)
+    accounts=[student]+[(await sign_in(client,email))[0] for _,email in extras]
+    assert len(accounts)==6
+    async def set_plan(pro):
+        async with pool.acquire() as conn:
+            await conn.execute("""UPDATE account_users SET subscription_plan=$2,
+                subscription_until=CASE WHEN $2='pro' THEN now()+interval '1 day' ELSE NULL END
+                WHERE id=$1""",TEACHER,"pro" if pro else "free")
+            assert await conn.fetchval("SELECT billing_unlimited($1)",TEACHER) is pro
+
+    await set_plan(False)
+    registry=InkRoomRegistry(pool,max_rooms=1,max_connections=10,max_room_connections=10,
+                            room_options={"poll_seconds":.05,"send_timeout":3})
+    gateway=InkPilotGateway(registry,boards=frozenset({board}),allowed_origins=frozenset({"https://lektrus.example"}),
+        authenticate=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink))
+    isolated=FastAPI()
+    @isolated.websocket("/ink")
+    async def route(ws:WebSocket):
+        await gateway.serve(ws,board)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0));listener.listen(128)
+        uri=f"ws://127.0.0.1:{listener.getsockname()[1]}/ink"
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        task=asyncio.create_task(server.serve(sockets=[listener]))
+        async def counts(n):
+            for _ in range(150):
+                if gateway.stats()["connections"]==n and gateway.stats()["socket_tasks"]==n:
+                    return
+                await asyncio.sleep(.02)
+            pytest.fail(str(gateway.stats()))
+        async def hello_socket(stack,account,*,denied=False):
+            ws=await stack.enter_async_context(websockets.connect(uri,origin="https://lektrus.example"))
+            await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,"token":account["access_token"],"after":0}))
+            if denied:
+                with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
+                    await asyncio.wait_for(ws.recv(),5)
+                assert closed.value.code==4403
+            else:
+                assert json.loads(await asyncio.wait_for(ws.recv(),5))["type"]=="ready"
+                assert json.loads(await asyncio.wait_for(ws.recv(),5))["type"]=="caught_up"
+            return ws
+        async def ping(ws):
+            await ws.send(json.dumps({"type":"ping"}))
+            assert json.loads(await asyncio.wait_for(ws.recv(),5))["type"]=="pong"
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                if task.done():
+                    await task
+                await asyncio.sleep(.05)
+            assert server.started
+            async with AsyncExitStack() as stack:
+                # The owner gets a reserved seat even when joining last.
+                peers=[await hello_socket(stack,account) for account in accounts[:5]]
+                duplicate=await hello_socket(stack,accounts[0])
+                teacher=await hello_socket(stack,owner)
+                await counts(7)
+                await hello_socket(stack,accounts[5],denied=True)
+                await counts(7)
+                await peers[0].close()
+                await counts(6)
+                await hello_socket(stack,accounts[5],denied=True)
+                await counts(6)
+                # Pro admits the sixth unique non-owner. Downgrade closes
+                # that account on the next fresh read/send, even if passive.
+                await set_plan(True)
+                sixth=await hello_socket(stack,accounts[5])
+                await counts(7)
+                await set_plan(False)
+                with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
+                    await asyncio.wait_for(sixth.recv(),5)
+                assert closed.value.code==4403
+                await counts(6)
+                await ping(teacher)
+                await ping(duplicate)
+                for peer in peers[1:]:
+                    await ping(peer)
+                await duplicate.close()
+                await counts(5)
+                replacement=await hello_socket(stack,accounts[5])
+                await counts(6)
+                await ping(replacement)
+                assert (await recover(pool,board)).sequence==0
+            await counts(0)
+            assert registry.participant_seats._boards=={}
+        finally:
+            server.should_exit=True
+            try:
+                await asyncio.wait_for(task,10)
+            finally:
+                await gateway.aclose()
