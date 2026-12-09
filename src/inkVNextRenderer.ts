@@ -77,6 +77,14 @@ function syncStroke(doc:Document,state:NodeState,s:ConfirmedStroke){
   flushTail(state);
   state.tail=s.tail;
 }
+/** Build one detached stroke node for the offline mixed baseline adapter.
+ * Reuse the exact streaming SVG path construction, with no live subscription.
+ */
+export function createFrozenInkNode(doc:Document,stroke:ConfirmedStroke):SVGGElement{
+  const state=makeState(doc,stroke.id);
+  syncStroke(doc,state,stroke);
+  return state.group;
+}
 /** Mount into an otherwise empty dedicated SVG world group. All DOM updates
  * happen synchronously within one animation-frame callback; no React root
  * rerender, no intermediate group state between paints, no expiration timer.

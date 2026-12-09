@@ -4,6 +4,7 @@
 <script type="module">
 import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
 import {mountInkRenderer} from "/src/inkVNextRenderer.ts";
+import {mountFrozenMixedBaseline} from "/src/inkVNextMixedBaseline.ts";
 import {openInkOutbox} from "/src/inkVNextOutbox.ts";
 const check=(condition,message)=>{if(!condition)throw Error(message)};
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -104,6 +105,49 @@ try{
   await nextFrame();
   check(world.childElementCount===1&&world.firstElementChild.getAttribute("data-ink-id")==="fresh","empty hint reconciles new snapshot");
   replacement.dispose();
-  window.result={ok:true,packets:200,initialStrokes:10000,idbReopen:true,metrics:renderer.metrics()};
+  const baseline={source_version:1,sequence:1,source_digest:"a".repeat(64),entries:[
+    {id:"back",layer:"ink",hidden:false,groupId:null,stroke:{id:"back",...meta("pen",2,true),points:[[1,2],[3,4]]}},
+    {id:"hidden",layer:"legacy",hidden:true,groupId:null,item:{id:"hidden",kind:"pen",hidden:true,points:[{x:1,y:2}]}},
+    {id:"note",layer:"legacy",hidden:false,groupId:"g",item:{id:"note",kind:"text",groupId:"g",text:"between"}},
+    {id:"grouped",layer:"legacy",hidden:false,groupId:"g",item:{id:"grouped",kind:"marker",groupId:"g",points:[{x:5,y:6}]}},
+    {id:"front",layer:"ink",hidden:false,groupId:null,stroke:{id:"front",...meta("marker",401,true),author:null,points:Array.from({length:401},(_,i)=>[i/2,i/4])}}
+  ]};
+  const calls=[];
+  let failLegacy=false;
+  const mixed=mountFrozenMixedBaseline(world,baseline,(item,doc)=>{
+    calls.push(item.id);
+    if(failLegacy)throw Error("fixture_renderer_failed");
+    const node=doc.createElementNS("http://www.w3.org/2000/svg",item.kind==="text"?"text":"path");
+    if(item.kind==="text")node.textContent=item.text;
+    else node.setAttribute("d","M5 6 L5 6");
+    return node;
+  });
+  const mixedRoot=world.firstElementChild;
+  check([...mixedRoot.children].map(n=>n.getAttribute("data-mixed-id")).join(",")==="back,hidden,note,grouped,front","mixed DOM exact interleaving");
+  check(calls.join(",")==="note,grouped","hidden callback never invoked");
+  check(mixedRoot.children[1].getAttribute("display")==="none"&&mixedRoot.children[1].childElementCount===0,"hidden geometry absent");
+  check(mixedRoot.children[2].getAttribute("data-mixed-group")===mixedRoot.children[3].getAttribute("data-mixed-group"),"mixed group retained");
+  check(mixedRoot.querySelectorAll("[data-ink-id]").length===2,"standalone geometry not duplicated");
+  check(mixedRoot.querySelector('[data-ink-id="front"]').getAttribute("opacity")==="0.32","same marker rendering");
+  check(mixedRoot.querySelector('[data-ink-id="front"]').childElementCount===4,"long mixed ink uses existing segmented renderer");
+  let rejected=false;
+  const invalid=structuredClone(baseline);invalid.entries[4].stroke.points[400]=[Infinity,0];
+  try{mixed.replace(invalid)}catch{rejected=true}
+  check(rejected&&world.firstElementChild===mixedRoot,"invalid late stroke leaves previous DOM intact");
+  rejected=false;failLegacy=true;
+  try{mixed.replace(baseline)}catch{rejected=true}
+  check(rejected&&world.firstElementChild===mixedRoot,"legacy callback failure leaves previous DOM intact");
+  failLegacy=false;rejected=false;
+  const wrongDigest={...baseline,source_digest:"b".repeat(64)};
+  try{mixed.replace(wrongDigest)}catch{rejected=true}
+  check(rejected&&world.firstElementChild===mixedRoot,"same version different source refused");
+  const newer={...baseline,source_version:2,source_digest:"b".repeat(64)};
+  check(mixed.replace(newer).entries===5&&!mixedRoot.isConnected,"successful replacement atomic");
+  rejected=false;
+  try{mixed.replace(baseline)}catch{rejected=true}
+  check(rejected,"old source version refused");
+  mixed.dispose();
+  check(world.childElementCount===0,"mixed adapter removes owned root");
+  window.result={ok:true,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
 }catch(error){window.result={error:String(error?.stack??error)}}
 </script></body></html>
