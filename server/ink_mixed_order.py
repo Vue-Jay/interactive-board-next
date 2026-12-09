@@ -6,6 +6,7 @@ is explicit and outside the per-point journal path; stale frames fail closed.
 import json
 import re
 from uuid import UUID
+from ink_membership_fence import order_is_current
 
 MAX_ITEMS = 10000
 MAX_SEQUENCE = (1 << 53) - 1
@@ -72,7 +73,7 @@ async def _locked_inventory(conn, board, token):
     # Same lock order as legacy reservation/backfill: stream, board, document.
     from app import board_access, lookup_board_session_on_connection
     from ink_mixed_manifest import mixed_manifest
-    stream = await conn.fetchrow("""SELECT head,stroke_count,guard_count,writer_mode
+    stream = await conn.fetchrow("""SELECT head,membership_head,stroke_count,guard_count,writer_mode
         FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board)
     if stream is None or stream["writer_mode"] != "isolated_test":
         raise ValueError("mixed_order_isolated_only")
@@ -102,7 +103,7 @@ async def _locked_inventory(conn, board, token):
         WHERE board_id=$1 AND NOT erased LIMIT 10001""", board)
     if len(rows) != stream["stroke_count"]:
         raise ValueError("mixed_order_stroke_count")
-    return stream["head"], source["version"], [r["stroke_id"] for r in rows], legacy
+    return stream["head"], stream["membership_head"], source["version"], [r["stroke_id"] for r in rows], legacy
 
 
 async def publish_mixed_order(pool, board, token, order, *, expected_head, expected_version, expected_revision):
@@ -116,17 +117,17 @@ async def publish_mixed_order(pool, board, token, order, *, expected_head, expec
         raise ValueError("mixed_order_capacity")
     order = tuple(order)
     async with pool.acquire() as conn, conn.transaction():
-        head, version, ink, legacy = await _locked_inventory(conn, board, token)
+        head, membership_head, version, ink, legacy = await _locked_inventory(conn, board, token)
         if head != expected_head or version != expected_version:
             raise ValueError("mixed_inventory_fence")
-        prior = await conn.fetchrow("""SELECT revision,ink_head,legacy_version,object_order
+        prior = await conn.fetchrow("""SELECT revision,ink_head,membership_head,legacy_version,object_order
             FROM ink_vnext_mixed_orders WHERE board_id=$1""", board)
         revision = next_order_revision(prior, order, expected_revision=expected_revision, head=head, version=version)
         frame = make_order_frame(order, ink, legacy, head=head, version=version, revision=revision)
-        await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,object_order)
-            VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(board_id) DO UPDATE SET
+        await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,object_order,membership_head)
+            VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(board_id) DO UPDATE SET
             revision=EXCLUDED.revision,ink_head=EXCLUDED.ink_head,legacy_version=EXCLUDED.legacy_version,
-            object_order=EXCLUDED.object_order""", board, revision, head, version, json.dumps(order))
+            object_order=EXCLUDED.object_order,membership_head=EXCLUDED.membership_head""", board, revision, head, version, json.dumps(order), membership_head)
         return frame
 
 
@@ -135,10 +136,10 @@ async def read_mixed_order(pool, board, token):
     if not isinstance(board, UUID):
         raise ValueError("mixed_invalid_fence")
     async with pool.acquire() as conn, conn.transaction():
-        head, version, ink, legacy = await _locked_inventory(conn, board, token)
-        row = await conn.fetchrow("""SELECT revision,ink_head,legacy_version,object_order
+        head, membership_head, version, ink, legacy = await _locked_inventory(conn, board, token)
+        row = await conn.fetchrow("""SELECT revision,ink_head,membership_head,legacy_version,object_order
             FROM ink_vnext_mixed_orders WHERE board_id=$1""", board)
-        if row is None or row["ink_head"] != head or row["legacy_version"] != version:
+        if not order_is_current(row, head=head, membership_head=membership_head, legacy_version=version):
             raise ValueError("mixed_order_stale")
         order = row["object_order"]
         if isinstance(order, str):

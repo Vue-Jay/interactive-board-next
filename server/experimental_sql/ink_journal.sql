@@ -127,3 +127,10 @@ CREATE TABLE IF NOT EXISTS ink_vnext_mixed_orders (
     legacy_version bigint NOT NULL CHECK(legacy_version BETWEEN 1 AND 9007199254740991),
     object_order jsonb NOT NULL CHECK(jsonb_typeof(object_order)='array' AND jsonb_array_length(object_order)<=10000)
 );
+
+-- Stable membership watermark: no new round trip for geometric journal writes.
+-- Existing experimental order rows deliberately remain invalid until republished.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS membership_head bigint NOT NULL DEFAULT 0
+    CHECK(membership_head BETWEEN 0 AND head);
+ALTER TABLE ink_vnext_mixed_orders ADD COLUMN IF NOT EXISTS membership_head bigint
+    CHECK(membership_head BETWEEN 0 AND ink_head);

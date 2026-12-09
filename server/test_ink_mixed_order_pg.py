@@ -9,7 +9,7 @@ from ink_mixed_manifest import reserve_legacy_nonink
 from ink_mixed_order import publish_mixed_order, read_mixed_order
 from test_ink_journal import fixture, authorize
 from test_api import client, sign_in, TEACHER, STUDENT
-from test_ink_operations import begin, append, finish, erase, restore
+from test_ink_operations import begin, append, finish, erase, restore, translate
 
 
 @pytest.mark.asyncio
@@ -65,10 +65,21 @@ async def test_mixed_order_exact_inventory_cas_and_stale_fences(client):
     assert third["revision"] == 3 and await read() == third
     ids = [e["id"] for e in third["entries"]]
     await append_batch(pool,board,STUDENT,[append("p","p-a"),finish("p","p-f")],authorize=authorize)
-    with pytest.raises(ValueError,match="mixed_order_stale"):
-        await read()
-    advanced = await publish(ids,head=3,revision=3)
+    # Geometry-only changes retain the published order and revision.
+    advanced = await read()
+    assert advanced["inkSequence"] == 3
     assert advanced["revision"] == 3 and advanced["entries"] == third["entries"]
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT membership_head FROM ink_vnext_streams WHERE board_id=$1",board) == 1
+        assert await conn.fetchval("SELECT ink_head FROM ink_vnext_mixed_orders WHERE board_id=$1",board) == 1
+    # Retrying the committed begin must not regress or advance the watermark.
+    receipt = await append_batch(pool,board,STUDENT,[begin("p","p-b")],authorize=authorize)
+    assert receipt[0].duplicate and await read() == advanced
+    # A failed batch must not publish the transient membership change.
+    from ink_operations import InvalidInkOperation
+    with pytest.raises(InvalidInkOperation):
+        await append_batch(pool,board,STUDENT,[begin("rollback","rb-b"),append("rollback","rb-a",offset=99)],authorize=authorize)
+    assert await read() == advanced
     await append_batch(pool,board,STUDENT,[erase("p","p-e")],authorize=authorize)
     with pytest.raises(ValueError,match="mixed_order_membership"):
         await publish(ids,head=4,revision=3)
@@ -79,6 +90,16 @@ async def test_mixed_order_exact_inventory_cas_and_stale_fences(client):
     assert fifth["revision"] == 5
     assert await compact(pool,board)
     assert await read() == fifth
+    await append_batch(pool,board,STUDENT,[translate("p","p-m",generation=2)],authorize=authorize)
+    moved = await read()
+    assert moved["inkSequence"] == 6 and moved["entries"] == fifth["entries"] and moved["revision"] == 5
+    # A successful batch with unchanged final membership still invalidates
+    # the fence; a stroke existed within the atomic committed journal batch.
+    await append_batch(pool,board,STUDENT,[begin("temporary","t-b"),erase("temporary","t-e")],authorize=authorize)
+    with pytest.raises(ValueError,match="mixed_order_stale"):
+        await read()
+    refreshed = await publish(["note","p","front"],head=8,revision=5)
+    assert refreshed["revision"] == 5
     await audit_index(pool,board)
     assert (await client.get(url,headers=owner)).json() == before
     # Corrupted order row may not introduce a phantom object.

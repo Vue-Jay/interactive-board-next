@@ -22,6 +22,7 @@ import ink_geometry as geometry
 from ink_object_guards import affected_ink_ids, require_unprotected
 from ink_protocol_fence import require_experimental_writer
 from ink_legacy_author import indexed_author
+from ink_membership_fence import membership_head_after
 
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 
@@ -114,7 +115,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     committed = []
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
-            """SELECT head,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode
+            """SELECT head,membership_head,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode
                FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -123,6 +124,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         except ValueError as exc:
             raise InkJournalError(str(exc)) from exc
         head = stream["head"]
+        membership_head = stream["membership_head"]
         points, strokes = stream["point_count"], stream["stroke_count"]
         archived = stream["archived_points"]
         guarded = stream["guard_count"] > 0
@@ -349,6 +351,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 else:
                     raise InvalidInkOperation("unsupported_operation")
             head += 1
+            membership_head = membership_head_after(membership_head, head, op.kind)
             committed.append((head,encoded,public_effect))
             await conn.execute(
                 """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
@@ -361,8 +364,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                    VALUES($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb)""",
                 [(board_id,sequence,actor,encoded,first,head,effect) for sequence,encoded,effect in committed])
             await conn.execute(
-                """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5
-                   WHERE board_id=$1""", board_id, head, points, strokes, archived)
+                """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5,membership_head=$6
+                   WHERE board_id=$1""", board_id, head, points, strokes, archived, membership_head)
     return receipts
 
 
