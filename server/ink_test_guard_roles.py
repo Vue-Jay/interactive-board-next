@@ -172,7 +172,14 @@ async def guarded_role_transitions(pool, board, gateway, registry, pages, config
             arg=final_json,timeout=15000) for p in remaining))
         final = await recover(pool, board)
         assert final.sequence > replayed.sequence
-        assert len(json.loads(final_json)) == len(final._strokes)
+        view = json.loads(final_json)
+        assert len(view) == len(final._strokes)
+        for stroke in view:
+            live = final.get(stroke["id"])
+            assert live is not None
+            assert stroke["generation"] == live.generation and stroke["finished"] == live.finished
+            assert stroke["points"] == [list(p) for p in live.raw_points()]
+            assert stroke["translation"] == list(live.translation) and stroke["rotation"] == live.rotation
         await audit_index(pool,board)
         return {"viewer_write_denial_ms":round(denial_ms,1),"revocation_ms":round(revocation_ms,1),
                 "downgrade_to_six_accounts_ms":round(seat_ms,1),"evicted_unique_accounts":len(removed),

@@ -683,7 +683,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             guard_evidence["roles"]=await guarded_role_transitions(pool,board,gateway,registry,pages,configs,
                                 open_page,settled,matching,all_peers)
                             print("ink-vnext real browser role evidence:",json.dumps(guard_evidence["roles"]),flush=True)
-                        await asyncio.gather(*(page.evaluate("window.networkInk.close(true)") for page in pages))
+                        await asyncio.gather(*(page.evaluate("force=>window.networkInk.close(force)",guarded) for page in pages))
                         for _ in range(1500):
                             if gateway.stats()["connections"]==0:
                                 break
