@@ -23,6 +23,7 @@ from ink_object_guards import affected_ink_ids, require_unprotected
 from ink_protocol_fence import require_experimental_writer
 from ink_legacy_author import indexed_author
 from ink_membership_fence import membership_head_after
+from ink_order_slots import advance_order
 
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 
@@ -115,7 +116,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     committed = []
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
-            """SELECT head,membership_head,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode
+            """SELECT head,membership_head,mixed_order_auto,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode
                FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -128,6 +129,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         points, strokes = stream["point_count"], stream["stroke_count"]
         archived = stream["archived_points"]
         guarded = stream["guard_count"] > 0
+        automatic_order = stream["mixed_order_auto"]
+        order_changes = []
         for op, encoded, digest in prepared:
             receipt = await conn.fetchrow(
                 """SELECT sequence,digest FROM ink_vnext_receipts
@@ -350,6 +353,15 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     strokes -= 1
                 else:
                     raise InvalidInkOperation("unsupported_operation")
+            if automatic_order:
+                if op.kind in ("begin", "erase"):
+                    order_changes.append((op.kind, op.stroke_id, []))
+                elif op.kind in ("cut_circle", "cut_sweep"):
+                    order_changes.append(("cut", op.stroke_id, [key for key, _ in fragments]))
+                elif op.kind == "split":
+                    order_changes.append(("split", op.stroke_id, keys))
+                elif op.kind in ("restore", "undo_cut", "undo_cut_tree"):
+                    order_changes.append(("restore", op.stroke_id, [key for key, _ in children + consumed]))
             head += 1
             membership_head = membership_head_after(membership_head, head, op.kind)
             committed.append((head,encoded,public_effect))
@@ -358,6 +370,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                    VALUES($1,$2,$3,$4,$5)""", board_id, actor, op.op_id, head, digest)
             receipts.append(InkReceipt(op.op_id, head, False))
         if committed:
+            if order_changes:
+                await advance_order(conn, board_id, old_head=stream["head"],
+                                    old_membership=stream["membership_head"], head=head,
+                                    membership=membership_head, changes=order_changes)
             first=committed[0][0]
             await conn.executemany(
                 """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end,public_effect)

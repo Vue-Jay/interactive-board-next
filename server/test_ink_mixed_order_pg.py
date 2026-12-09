@@ -110,3 +110,47 @@ async def test_mixed_order_exact_inventory_cas_and_stale_fences(client):
     closed = await fixture(client,writer_mode=None)
     with pytest.raises(ValueError,match="mixed_order_isolated_only"):
         await publish_mixed_order(pool,closed,token,[],expected_head=0,expected_version=1,expected_revision=0)
+
+
+@pytest.mark.asyncio
+async def test_automatic_order_tracks_committed_membership_and_preserves_position(client):
+    board = await fixture(client)
+    pool = app.state.pool
+    teacher, owner = await sign_in(client, "teacher@example.test")
+    token = teacher["access_token"]
+    url = f"/api/v1/boards/{board}/document"
+    doc = {"version":1,"title":"Automatic mixed order","items":[
+        {"id":"note","kind":"text","text":"note"},
+        {"id":"front","kind":"text","text":"front"}]}
+    response = await client.put(url,headers=owner,json={"expected_version":0,"document":doc})
+    assert response.status_code == 200,response.text
+    await reserve_legacy_nonink(pool,board,token,expected_version=1,expected_head=0)
+    await append_batch(pool,board,STUDENT,[begin("p","auto-b"),finish("p","auto-f",offset=1)],authorize=authorize)
+    first = await publish_mixed_order(pool,board,token,["note","p","front"],expected_head=2,
+                                      expected_version=1,expected_revision=0,automatic=True)
+    async def ids():
+        frame = await read_mixed_order(pool,board,token)
+        return [e["id"] for e in frame["entries"]]
+    assert first["revision"] == 1
+    await append_batch(pool,board,STUDENT,[erase("p","auto-e")],authorize=authorize)
+    assert await ids() == ["note","front"]
+    await append_batch(pool,board,STUDENT,[begin("q","auto-q")],authorize=authorize)
+    assert await ids() == ["note","front","q"]
+    await append_batch(pool,board,STUDENT,[restore("p","auto-r")],authorize=authorize)
+    assert await ids() == ["note","p","front","q"]
+    old = await read_mixed_order(pool,board,token)
+    await append_batch(pool,board,STUDENT,[restore("p","auto-r")],authorize=authorize)
+    assert await read_mixed_order(pool,board,token) == old
+    async with pool.acquire() as conn:
+        saved = await conn.fetchrow("SELECT order_slots,ink_head FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+    await append_batch(pool,board,STUDENT,[append("q","auto-a")],authorize=authorize)
+    assert await ids() == ["note","p","front","q"]
+    async with pool.acquire() as conn:
+        assert await conn.fetchrow("SELECT order_slots,ink_head FROM ink_vnext_mixed_orders WHERE board_id=$1",board) == saved
+    from ink_operations import InvalidInkOperation
+    with pytest.raises(InvalidInkOperation):
+        await append_batch(pool,board,STUDENT,[begin("rollback","auto-rb"),append("rollback","auto-ra",offset=99)],authorize=authorize)
+    assert await ids() == ["note","p","front","q"]
+    await compact(pool,board)
+    await audit_index(pool,board)
+    assert await ids() == ["note","p","front","q"]

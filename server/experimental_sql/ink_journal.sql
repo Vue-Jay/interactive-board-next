@@ -134,3 +134,8 @@ ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS membership_head bigint NO
     CHECK(membership_head BETWEEN 0 AND head);
 ALTER TABLE ink_vnext_mixed_orders ADD COLUMN IF NOT EXISTS membership_head bigint
     CHECK(membership_head BETWEEN 0 AND ink_head);
+
+-- Opt-in durable positional metadata. Not enabled by normal journal writes.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS mixed_order_auto boolean NOT NULL DEFAULT false;
+ALTER TABLE ink_vnext_mixed_orders ADD COLUMN IF NOT EXISTS order_slots jsonb
+    CHECK(jsonb_typeof(order_slots)='array' AND jsonb_array_length(order_slots)<=20000);

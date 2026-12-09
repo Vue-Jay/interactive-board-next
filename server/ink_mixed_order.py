@@ -7,6 +7,7 @@ import json
 import re
 from uuid import UUID
 from ink_membership_fence import order_is_current
+from ink_order_slots import decode, live_order
 
 MAX_ITEMS = 10000
 MAX_SEQUENCE = (1 << 53) - 1
@@ -106,8 +107,10 @@ async def _locked_inventory(conn, board, token):
     return stream["head"], stream["membership_head"], source["version"], [r["stroke_id"] for r in rows], legacy
 
 
-async def publish_mixed_order(pool, board, token, order, *, expected_head, expected_version, expected_revision):
-    """CAS publication against committed identities; no automatic z-order inference."""
+async def publish_mixed_order(pool, board, token, order, *, expected_head, expected_version, expected_revision, automatic=False):
+    """CAS publication; opt in explicitly to experimental automatic positions."""
+    if type(automatic) is not bool:
+        raise ValueError("mixed_order_invalid_mode")
     if not isinstance(board, UUID):
         raise ValueError("mixed_invalid_fence")
     _version(expected_head)
@@ -120,14 +123,29 @@ async def publish_mixed_order(pool, board, token, order, *, expected_head, expec
         head, membership_head, version, ink, legacy = await _locked_inventory(conn, board, token)
         if head != expected_head or version != expected_version:
             raise ValueError("mixed_inventory_fence")
-        prior = await conn.fetchrow("""SELECT revision,ink_head,membership_head,legacy_version,object_order
+        prior = await conn.fetchrow("""SELECT revision,ink_head,membership_head,legacy_version,object_order,order_slots
             FROM ink_vnext_mixed_orders WHERE board_id=$1""", board)
         revision = next_order_revision(prior, order, expected_revision=expected_revision, head=head, version=version)
         frame = make_order_frame(order, ink, legacy, head=head, version=version, revision=revision)
-        await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,object_order,membership_head)
-            VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(board_id) DO UPDATE SET
+        slots = None
+        if automatic:
+            slots = [[key, True] for key in order]
+            if prior is not None and prior["order_slots"] is not None and order_is_current(
+                    prior, head=head, membership_head=membership_head, legacy_version=version):
+                previous_slots = decode(prior["order_slots"])
+                if live_order(previous_slots) != decode(prior["object_order"]):
+                    raise ValueError("mixed_order_slots_corrupt")
+                if list(order) == live_order(previous_slots):
+                    slots = previous_slots
+                elif any(not slot[1] for slot in previous_slots):
+                    raise ValueError("mixed_order_archived_reorder")
+        await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,object_order,membership_head,order_slots)
+            VALUES($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb) ON CONFLICT(board_id) DO UPDATE SET
             revision=EXCLUDED.revision,ink_head=EXCLUDED.ink_head,legacy_version=EXCLUDED.legacy_version,
-            object_order=EXCLUDED.object_order,membership_head=EXCLUDED.membership_head""", board, revision, head, version, json.dumps(order), membership_head)
+            object_order=EXCLUDED.object_order,membership_head=EXCLUDED.membership_head,
+            order_slots=EXCLUDED.order_slots""", board, revision, head, version, json.dumps(order),
+            membership_head, json.dumps(slots) if slots is not None else None)
+        await conn.execute("UPDATE ink_vnext_streams SET mixed_order_auto=$2 WHERE board_id=$1", board, automatic)
         return frame
 
 
