@@ -130,7 +130,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
                 async with conn.transaction():
                     await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
-        mixed_config={"version":saved["version"],"document":saved["document"]}
+        mixed_config={"version":saved["version"],"document":saved["document"],"epoch":1}
     print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
     with socket.socket() as reservation:
@@ -844,6 +844,36 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await pilot.wait_for(state="detached",timeout=15000)
                             await audit_index(pool,board)
                             print("BoardApp mixed pilot entry: actual shared text/shape, guarded input, durable drawing, group move, disposal PASS",flush=True)
+                            # Seed exact durable old queues after the real pilot
+                            # releases its writer lock, then rotate the DB epoch.
+                            seeded=await a.evaluate("config=>window.networkInk.seedRetainedEpochs(config)",configs[0])
+                            from ink_protocol_fence import rotate_pilot_epoch
+                            epoch_head=(await recover(pool,board)).sequence
+                            assert await rotate_pilot_epoch(pool,board,teacher["access_token"],expected_epoch=1)==2
+                            await a.evaluate("config=>window.networkInk.open(config)",configs[0])
+                            await a.wait_for_function("window.networkInk.status()?.state==='blocked'",timeout=15000)
+                            assert await a.evaluate("window.networkInk.durableRows()")==[seeded["previous"]]
+                            assert await a.evaluate("window.networkInk.size()")==0
+                            assert (await recover(pool,board)).sequence==epoch_head
+                            await a.evaluate("window.networkInk.close(true)")
+                            fresh_config={**configs[0],"mixedOrder":{**mixed_config,"epoch":2}}
+                            await a.evaluate("config=>window.networkInk.open(config)",fresh_config)
+                            await a.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
+                            assert await a.evaluate("window.networkInk.durableRows()")==[]
+                            retained=await a.evaluate("window.networkInk.retainedEpochs()")
+                            assert {row["epoch"]:row["count"] for row in retained}=={None:1,1:1}
+                            assert (await a.evaluate("window.networkInk.readRetainedEpoch(1)"))["batches"]==[seeded["previous"]]
+                            assert (await a.evaluate("window.networkInk.readRetainedEpoch(null)"))["batches"]==[seeded["legacy"]]
+                            assert (await recover(pool,board)).sequence==epoch_head
+                            # New input is legal only in the newly granted epoch.
+                            await a.mouse.move(60,70);await a.mouse.down();await a.mouse.move(90,80);await a.mouse.up()
+                            await settled(a)
+                            assert (await recover(pool,board)).sequence>epoch_head
+                            assert await a.evaluate("window.networkInk.durableRows()")==[]
+                            assert (await a.evaluate("window.networkInk.readRetainedEpoch(1)"))["batches"]==[seeded["previous"]]
+                            await a.evaluate("window.networkInk.close()")
+                            await audit_index(pool,board)
+                            print("Pilot epoch negotiation: stale connection denied, real IndexedDB old queues retained, fresh input committed PASS",flush=True)
                         for _ in range(1500):
                             if gateway.stats()["connections"]==0:
                                 break

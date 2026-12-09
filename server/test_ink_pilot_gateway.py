@@ -47,7 +47,7 @@ async def test_frozen_legacy_admission(monkeypatch, required, epoch, allowed):
         if not required:
             assert bound is identity
             return
-        assert bound.actor==actor and bound.write is identity.write
+        assert bound.actor==actor and bound.write is identity.write and bound.pilot_epoch==1
         await bound.read(conn,board,actor)
         await bound.authorize_batch(conn,board,actor)
         current=2
@@ -73,3 +73,21 @@ async def test_frozen_legacy_admission(monkeypatch, required, epoch, allowed):
         expected+=['read_auth','fence','write_fence','read_auth','fence','write_fence']
     assert events==expected
     assert gateway.stats()=={'handshakes':0,'socket_tasks':0}
+
+
+@pytest.mark.parametrize("value",[None,False,0,-1,1.5,"1",9007199254740992])
+def test_invalid_negotiated_epoch_rejected(value):
+    from ink_socket import negotiated_hello, BadFrame
+    frame={"type":"hello","protocol":"lektrus-ink-v1","token":"token","after":None,"pilot_epoch":value}
+    with pytest.raises(BadFrame,match="invalid_pilot_epoch"):
+        negotiated_hello(frame)
+
+
+def test_negotiated_hello_preserves_strict_ordinary_protocol():
+    from ink_socket import negotiated_hello, BadFrame
+    frame={"type":"hello","protocol":"lektrus-ink-v1","token":"token","after":None}
+    assert negotiated_hello(frame)==("token",None,None)
+    assert negotiated_hello({**frame,"pilot_epoch":7})==("token",None,7)
+    assert "pilot_epoch" not in frame
+    with pytest.raises(BadFrame):
+        negotiated_hello({**frame,"pilot_epoch":7,"extra":True})

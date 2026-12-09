@@ -39,6 +39,7 @@ class SocketIdentity:
     write: Authorize
     seat_lease: Callable | None = None
     authorize_batch: Callable | None = None
+    pilot_epoch: int | None = None
 
 
 class BadFrame(ValueError):
@@ -75,6 +76,18 @@ def hello(frame):
                 (type(frame["after"]) is not int or not 0<=frame["after"]<=MAX_SEQUENCE))):
         raise BadFrame("invalid_hello")
     return frame["token"],frame["after"]
+
+
+def negotiated_hello(frame):
+    # Keep the existing unversioned protocol parser strict; the isolated
+    # pilot explicitly supplies an extra positive epoch.
+    frame = dict(frame)
+    supplied = "pilot_epoch" in frame
+    epoch = frame.pop("pilot_epoch", None)
+    if supplied and (type(epoch) is not int or not 1 <= epoch <= MAX_SEQUENCE):
+        raise BadFrame("invalid_pilot_epoch")
+    token, after = hello(frame)
+    return token, after, epoch
 
 
 def _point_parts(stroke):
@@ -250,8 +263,10 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
     leases=AsyncExitStack()
     diagnostic=None
     try:
-        token,after=hello(await asyncio.wait_for(receive_frame(ws,8192),timeout=5))
+        token,after,requested_epoch=negotiated_hello(await asyncio.wait_for(receive_frame(ws,8192),timeout=5))
         identity=await asyncio.wait_for(authenticate(token),timeout=5)
+        if requested_epoch != identity.pilot_epoch:
+            raise PermissionError("pilot_epoch_mismatch")
         actor=identity.actor
         if not isinstance(actor,UUID):
             raise PermissionError("invalid_identity")
@@ -314,7 +329,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             finally:
                 room._observe("snapshot_total",clock()-started,error=failure)
 
-        await send({"type":"ready","protocol":PROTOCOL})
+        await send({"type":"ready","protocol":PROTOCOL,
+                    **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {})})
         if after is None:
             after=await snapshot()
 

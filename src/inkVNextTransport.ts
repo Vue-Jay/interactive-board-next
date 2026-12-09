@@ -13,7 +13,7 @@ import {createInkRejectionBudget,isRetryableInkRejection} from "./inkVNextRetryB
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 type Options={
-  url:string;token:()=>Promise<string>;outbox:InkOutbox;store?:ConfirmedInkStore;
+  url:string;token:()=>Promise<string>;outbox:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
@@ -50,6 +50,8 @@ export function createInkTransport(options:Options){
   const cancel=options.cancel??(id=>window.clearTimeout(id));
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
+  const pilotEpoch=options.pilotEpoch;
+  if(pilotEpoch!==undefined&&(!Number.isSafeInteger(pilotEpoch)||pilotEpoch<1))throw new Error("invalid_pilot_epoch");
   const windowSize=options.windowSize??4;
   if(!Number.isInteger(windowSize)||windowSize<1||windowSize>8)throw new Error("invalid_pipeline_window");
   type Flight={batch:QueuedInkBatch;ack?:number;timeout:number};
@@ -212,6 +214,7 @@ export function createInkTransport(options:Options){
     const frame=record(JSON.parse(raw));
     if(frame.type==="ready"){
       if(ready||frame.protocol!==INK_PROTOCOL)throw new Error("protocol_mismatch");
+      if(frame.pilot_epoch!==pilotEpoch){block("pilot_epoch_mismatch");return}
       ready=true;setState("syncing");arm();return;
     }
     if(!ready)throw new Error("missing_ready");
@@ -282,7 +285,8 @@ export function createInkTransport(options:Options){
       next.onopen=()=>{
         if(generation!==epoch)return;
         try{
-          send(JSON.stringify({type:"hello",protocol:INK_PROTOCOL,token,after:!forceSnapshot&&store.hasSnapshot()?store.getSequence():null}));
+          send(JSON.stringify({type:"hello",protocol:INK_PROTOCOL,token,after:!forceSnapshot&&store.hasSnapshot()?store.getSequence():null,
+            ...(pilotEpoch===undefined?{}:{pilot_epoch:pilotEpoch})}));
           arm();ping();
         }catch{reconnect("hello_failed")}
       };

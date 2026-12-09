@@ -46,14 +46,14 @@ window.networkInk={
   },
   async open(config){
     if(session)throw Error("already open");
-    scope=JSON.stringify([config.author,config.board,config.writer]);
+    scope=JSON.stringify(config.mixedOrder?[config.author,config.board,config.writer,config.mixedOrder.epoch]:[config.author,config.board,config.writer]);
     tool={kind:"draw",style:{kind:"pen",color:config.color,weight:4}};
     const shared=config.mixedOrder?await import("/src/BoardInkLegacyVisuals.tsx"):null;
     const pilotSurface=shared?await import("/src/BoardInkPilotSurface.ts"):null;
     const legacy=shared?shared.prepareBoardInkLegacy(config.mixedOrder.version,config.mixedOrder.document):null;
     if(legacy)await import("/src/App.css");
     session=await openOwnedInkSession({
-      author:config.author,board:config.board,writer:config.writer,url:config.url,
+      author:config.author,board:config.board,writer:config.writer,url:config.url,pilotEpoch:config.mixedOrder?.epoch,
       token:async()=>{if(gate)await gate.promise;return config.token},
       socket:url=>{socket=new WebSocket(url);
         if(legacy){const original=socket.send.bind(socket);socket.send=raw=>{
@@ -87,10 +87,31 @@ window.networkInk={
     pilotRoot=createRoot(mount);
     pilotRoot.render(React.createElement(BoardApp,{inkPilot:{
       author:config.author,board:config.board,writer:config.writer,url:config.url,
-      token:async()=>config.token,legacyVersion:config.mixedOrder.version,
+      token:async()=>config.token,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
       legacyDocument:config.mixedOrder.document,canWrite:true,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
     }}));
   },
+  async seedRetainedEpochs(config){
+    if(session||pilotRoot)throw Error("fixture_session_open");
+    const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
+    const keys=[config.author,config.board,config.writer];
+    const op=id=>[{type:"begin",op_id:id,stroke_id:id,generation:1,kind:"pen",color:"#123456",weight:3,points:[[15,15]]}];
+    return navigator.locks.request("lektrus-ink-writer:"+JSON.stringify(keys),async()=>{
+      const unversioned=await openInkOutbox(...keys,indexedDB);
+      let legacy;
+      try{if(await unversioned.first())throw Error("fixture_unversioned_not_empty");legacy=await unversioned.enqueue(op("epoch-retained-unversioned"))}
+      finally{unversioned.close()}
+      const old=await openInkOutbox(...keys,indexedDB,config.mixedOrder.epoch);
+      let previous;
+      try{if(await old.first())throw Error("fixture_epoch_not_empty");previous=await old.enqueue(op("epoch-retained-previous"))}
+      finally{old.close()}
+      const other=await openInkOutbox(config.author,config.board,"different-fixture-writer",indexedDB,config.mixedOrder.epoch);
+      try{await other.enqueue(op("epoch-retained-other-writer"))}finally{other.close()}
+      return {legacy,previous};
+    });
+  },
+  async retainedEpochs(){return session.listRetainedOutboxes()},
+  async readRetainedEpoch(epoch){return session.readRetainedOutbox(epoch)},
   status:()=>session?.status(),
   outboxReads:()=>outboxReads,
   mixedReady:()=>!!mixedRenderer&&!mixedRenderer.waiting(),

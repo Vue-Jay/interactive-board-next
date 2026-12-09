@@ -7,11 +7,12 @@ import {openOwnedInkSession} from "./inkVNextSession";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy} from "./BoardInkLegacyVisuals";
 import type {InkSurfaceTool} from "./inkVNextSurface";
+import type {RetainedInkOutbox} from "./inkVNextOutbox";
 import "./App.css";
 
 export type BoardInkPilotProps={
   board:string;author:string;writer:string;url:string;token:()=>Promise<string>;
-  legacyVersion:number;legacyDocument:unknown;canWrite:boolean;onExit:()=>void;
+  legacyVersion:number;legacyDocument:unknown;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
 };
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Host=ReturnType<typeof mountBoardInkPilotSurface>;
@@ -30,6 +31,7 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
   const selected=useRef(new Set<string>());
   const [selectionCount,setSelectionCount]=useState(0);
   const [tool,setTool]=useState("pen"),[status,setStatus]=useState("connecting"),[writable,setWritable]=useState(false);
+  const [retained,setRetained]=useState<readonly RetainedInkOutbox[]>([]);
   const [error,setError]=useState(""),[history,setHistory]=useState({undo:false,redo:false}),[exitReady,setExitReady]=useState(false);
   useEffect(()=>{
     let cancelled=false,session:Owned|null=null,host:Host|null=null;
@@ -46,15 +48,19 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
     void (async()=>{
       try{
         requireIsolatedEndpoint(config.url);
+        if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
         const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument);
         const opened=await openOwnedInkSession({
-          author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,
+          author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,
           canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
           mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{const accepted=host?.accept(frame)??false;return config.canWrite&&accepted}},
           onChange:update,onError:report
         });
         if(cancelled){await opened.close(true);return}
         session=opened;sessionRef.current=opened;
+        const previous=await opened.listRetainedOutboxes();
+        if(cancelled)return;
+        setRetained(previous);
         host=mountBoardInkPilotSurface(svg.current!,world.current!,opened,legacy,
           event=>{
             if(!opened.status().writable||!config.canWrite)return null;
@@ -89,6 +95,15 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
     if(kind!=="move"){selected.current.clear();setSelectionCount(0)}
     toolRef.current=kind==="move"?{kind:"move",ids:[]}:kind==="cut"?{kind:"cut",radius:8}:{kind:"draw",style:{kind,color:"#123456",weight:kind==="marker"?12:4}};
   }
+  async function exportRetained(epoch:number|null){
+    const session=sessionRef.current;if(!session)return;
+    try{
+      const data=await session.readRetainedOutbox(epoch);
+      const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+      const link=document.createElement("a");link.href=url;link.download="lektrus-recovery-"+(epoch??"unversioned")+".json";
+      link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(error){setError(String(error))}
+  }
   function historyAction(redo:boolean){
     const session=sessionRef.current;if(!session)return;
     void (redo?session.redo():session.undo()).catch(e=>setError(String(e)));
@@ -103,6 +118,7 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
       <button type="button" disabled={!writable||!history.undo} onClick={()=>historyAction(false)}>Отменить</button>
       <button type="button" disabled={!writable||!history.redo} onClick={()=>historyAction(true)}>Повторить</button>
       <button type="button" disabled={!exitReady} onClick={config.onExit}>Выйти</button>
+      {retained.map(row=><span key={row.epoch??"unversioned"}>Сохранены операции другой версии: {row.count}. <button type="button" onClick={()=>void exportRetained(row.epoch)}>Выгрузить JSON</button></span>)}
       {error&&<span role="alert">{error}</span>}
     </header>
     {tool==="move"&&<style>{`[data-board-ink-pilot] [data-mixed-layer="ink"] > [data-ink-id] { pointer-events: visibleStroke; }`}</style>}

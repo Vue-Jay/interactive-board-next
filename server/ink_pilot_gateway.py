@@ -66,7 +66,7 @@ class InkPilotGateway:
                     if target!=board_id or actor!=identity.actor:
                         raise PermissionError("pilot_scope_mismatch")
                     await require_pilot_epoch(conn,target,epoch,lock=True)
-                return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch)
+                return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch,epoch)
             return identity
         try:
             await _serve_ink_socket(ws,pool=self.registry.pool,board_id=board_id,

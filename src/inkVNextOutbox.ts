@@ -34,6 +34,7 @@ export function makeInkBatch(scope:string,requestId:string,operations:readonly R
   return {scope,requestId,wire,bytes:encoder.encode(wire).length};
 }
 type Meta={scope:string;count:number;bytes:number};
+export type RetainedInkOutbox=Readonly<{epoch:number|null;count:number;bytes:number}>;
 const DB="lektrus-ink-vnext-outbox";
 function request<T>(req:IDBRequest<T>):Promise<T>{
   return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)});
@@ -64,10 +65,18 @@ function openDb(factory:IDBFactory):Promise<IDBDatabase>{
     };
   });
 }
-export async function openInkOutbox(account:string,board:string,writer:string,
-                                    factory:IDBFactory=indexedDB):Promise<InkOutbox&{close():void}>{
+export function inkOutboxScope(account:string,board:string,writer:string,epoch?:number){
   if(![account,board,writer].every(v=>typeof v==="string"&&IDENT.test(v)))throw new Error("invalid_outbox_scope");
-  const scope=JSON.stringify([account,board,writer]);
+  if(epoch!==undefined&&(!Number.isSafeInteger(epoch)||epoch<1))throw new Error("invalid_pilot_epoch");
+  return JSON.stringify(epoch===undefined?[account,board,writer]:[account,board,writer,epoch]);
+}
+export async function openInkOutbox(account:string,board:string,writer:string,
+                                    factory:IDBFactory=indexedDB,epoch?:number){
+  const scope=inkOutboxScope(account,board,writer,epoch);
+  const base=inkOutboxScope(account,board,writer);
+  const prefix=base.slice(0,-1)+",";
+  // A single writer lock still covers all epochs. Other scopes are only
+  // exposed through explicit read-only recovery, never through peek/remove.
   const db=await openDb(factory);
   async function write<T>(fn:(q:IDBObjectStore,m:IDBObjectStore)=>Promise<T>):Promise<T>{
     // strict requests durable commit; browsers may implement weaker durability.
@@ -94,8 +103,44 @@ export async function openInkOutbox(account:string,board:string,writer:string,
     await finished;
     return rows;
   }
+  async function listRetained():Promise<readonly RetainedInkOutbox[]>{
+    if(epoch===undefined)return [];
+    const tx=db.transaction("meta","readonly"),finished=done(tx);void finished.catch(()=>{});
+    const meta=tx.objectStore("meta");
+    const [unversioned,versioned]=await Promise.all([request(meta.get(base)),
+      request(meta.getAll(IDBKeyRange.bound(prefix,prefix+"\uffff"),257))]);
+    await finished;
+    if(versioned.length>256)throw Error("outbox_recovery_scope_limit");
+    const result:RetainedInkOutbox[]=[];
+    for(const row of [unversioned,...versioned] as (Meta|undefined)[]){
+      if(!row||row.scope===scope||row.count===0)continue;
+      const key=JSON.parse(row.scope);
+      const old=key.length===3?null:key[3];
+      if(row.scope!==inkOutboxScope(account,board,writer,old===null?undefined:old)||
+        !Number.isSafeInteger(row.count)||row.count<1||row.count>OUTBOX_MAX_BATCHES||
+        !Number.isSafeInteger(row.bytes)||row.bytes<1||row.bytes>OUTBOX_MAX_BYTES)throw Error("outbox_corrupt_meta");
+      result.push(Object.freeze({epoch:old,count:row.count,bytes:row.bytes}));
+    }
+    return Object.freeze(result);
+  }
+  async function readRetained(old:number|null){
+    if(epoch===undefined||old===epoch)throw Error("outbox_recovery_scope_mismatch");
+    const target=inkOutboxScope(account,board,writer,old===null?undefined:old);
+    const tx=db.transaction(["queue","meta"],"readonly"),finished=done(tx);void finished.catch(()=>{});
+    const [rows,meta]=await Promise.all([
+      request(tx.objectStore("queue").index("scope").getAll(IDBKeyRange.only(target),OUTBOX_MAX_BATCHES+1)),
+      request(tx.objectStore("meta").get(target))]);
+    await finished;
+    const batches=rows as QueuedInkBatch[];
+    const bytes=batches.reduce((n,row)=>n+row.bytes,0);
+    if(batches.length>OUTBOX_MAX_BATCHES||bytes>OUTBOX_MAX_BYTES||
+      batches.some(row=>row.scope!==target||typeof row.wire!=="string")||
+      (meta?.count??0)!==batches.length||(meta?.bytes??0)!==bytes)throw Error("outbox_corrupt_meta");
+    return {account,board,writer,epoch:old,batches};
+  }
   return {
-    async enqueue(operations){
+    listRetained,readRetained,
+    async enqueue(operations:readonly Record<string,unknown>[]){
       const batch=makeInkBatch(scope,crypto.randomUUID(),operations);
       return write(async(q,m)=>{
         const meta:Meta=(await request(m.get(scope)))??{scope,count:0,bytes:0};
@@ -108,7 +153,7 @@ export async function openInkOutbox(account:string,board:string,writer:string,
     },
     first:async()=> (await peek(1))[0],
     peek,
-    async remove(batch){
+    async remove(batch:QueuedInkBatch){
       if(batch.scope!==scope)throw new Error("outbox_scope_mismatch");
       await write(async(q,m)=>{
         const row=await request(q.get(batch.key)) as QueuedInkBatch|undefined;

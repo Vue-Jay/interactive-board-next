@@ -17,7 +17,7 @@ import {createInkUnifiedHistory} from "./inkVNextUnifiedHistory";
 type Kind="draw"|"move"|"cut";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={
-  author:string;url:string;token:()=>Promise<string>;
+  author:string;url:string;token:()=>Promise<string>;pilotEpoch?:number;
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   guardMetadata?:{refreshMs?:number};
@@ -98,7 +98,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);history.appliedBatch(batch);
     void checkRecovered();notify();
   }
-  const transport=createInkTransport({url:options.url,token:options.token,store,outbox:trackedOutbox,
+  const transport=createInkTransport({url:options.url,token:options.token,pilotEpoch:options.pilotEpoch,store,outbox:trackedOutbox,
     socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
@@ -224,9 +224,9 @@ export async function openOwnedInkSession(options:OwnedOptions){
   await acquired;
   let db:Awaited<ReturnType<typeof openInkOutbox>>|undefined;
   try{
-    db=await openInkOutbox(options.author,options.board,options.writer,options.factory);
+    db=await openInkOutbox(options.author,options.board,options.writer,options.factory,options.pilotEpoch);
     const session=createInkSession(options,db);
-    return {...session,async close(force=false){
+    return {...session,listRetainedOutboxes:db.listRetained,readRetainedOutbox:db.readRetained,async close(force=false){
       const recovery=await session.close(force);
       db!.close();release();await lease;return recovery;
     }};

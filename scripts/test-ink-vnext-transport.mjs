@@ -306,3 +306,34 @@ assert.equal(getQuery().type,"mixed_order");assert.equal(admittedClient.getInFli
 respond();await tick();assert.equal(as.sent.at(-1),admittedBatch.wire);
 admittedClient.close();assert.equal(admittedClient.isMixedAdmitted(),false);assert.equal(timers.size,0);
 console.log("Ink vNext mixed pilot: renderer admission gates durable recovery and resets on reconnect");
+
+
+// A fixed admission epoch must survive reconnect; a new ready epoch is not
+// permission to transmit an older durable FIFO.
+queue.length=0;timers.clear();
+const epochStates=[];
+const epochClient=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,pilotEpoch:7,
+  socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+  onState:(state,reason)=>epochStates.push({state,reason})});
+const epochBatch=await epochClient.enqueue([{...op,op_id:"epoch-op"}]);
+epochClient.start();await tick();let es=sockets.at(-1);es.open();
+assert.equal(JSON.parse(es.sent[0]).pilot_epoch,7);
+es.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:7});
+snapshot(es,0);caught(es,0);await tick();assert.equal(es.sent[1],epochBatch.wire);
+es.disconnect();await tick();
+const epochRetry=[...timers].find(([,v])=>v.ms===250);assert.ok(epochRetry);
+timers.delete(epochRetry[0]);epochRetry[1].fn();await tick();es=sockets.at(-1);es.open();
+assert.equal(JSON.parse(es.sent[0]).pilot_epoch,7);
+es.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:8});
+await tick();assert.equal(epochClient.getState(),"blocked");
+assert.equal(epochStates.at(-1).reason,"pilot_epoch_mismatch");
+assert.equal(es.sent.length,1);assert.equal(queue[0],epochBatch);
+epochClient.close();assert.equal(timers.size,0);
+for(const value of [0,-1,1.5,NaN,Number.MAX_SAFE_INTEGER+1,null]){
+  assert.throws(()=>createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,pilotEpoch:value}),/invalid_pilot_epoch/);
+}
+const scope=load("inkVNextOutbox").inkOutboxScope;
+assert.equal(scope("a","b","c"),'["a","b","c"]');
+assert.equal(scope("a","b","c",1),'["a","b","c",1]');
+assert.notEqual(scope("a","b","c",1),scope("a","b","c",2));
+console.log("Ink vNext fixed epoch negotiation and durable scope regression passed");
