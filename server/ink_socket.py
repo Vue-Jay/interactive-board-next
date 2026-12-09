@@ -38,6 +38,7 @@ class SocketIdentity:
     read: AuthorizeRead
     write: Authorize
     seat_lease: Callable | None = None
+    authorize_batch: Callable | None = None
 
 
 class BadFrame(ValueError):
@@ -381,7 +382,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     raise BadFrame("invalid_submit")
                 request=frame["request_id"]
                 try:
-                    receipts=await room.submit(actor,frame["operations"],authorize=identity.write)
+                    receipts=await room.submit(actor,frame["operations"],authorize=identity.write,
+                        **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}))
                 except (InvalidInkOperation,InkJournalError) as exc:
                     await send({"type":"rejected","request_id":request,"reason":str(exc)})
                     # A dependent submit may already be buffered by WebSocket.

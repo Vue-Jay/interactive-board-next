@@ -105,6 +105,7 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
       <button type="button" disabled={!exitReady} onClick={config.onExit}>Выйти</button>
       {error&&<span role="alert">{error}</span>}
     </header>
+    {tool==="move"&&<style>{`[data-board-ink-pilot] [data-mixed-layer="ink"] > [data-ink-id] { pointer-events: visibleStroke; }`}</style>}
     <svg ref={svg} aria-label="Тестовая доска" style={{width:"100%",flex:1,minHeight:0,background:"#fff"}}><g ref={world}/></svg>
   </main>;
 }

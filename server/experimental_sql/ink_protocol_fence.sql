@@ -4,6 +4,7 @@
 -- triggers lock/read that same row (including direct SQL, old API paths and
 -- normalized objects). No legacy trigger acquires the ink stream lock.
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_legacy_frozen boolean NOT NULL DEFAULT false;
+ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_pilot_epoch bigint NOT NULL DEFAULT 0 CHECK (ink_vnext_pilot_epoch BETWEEN 0 AND 9007199254740991);
 
 CREATE OR REPLACE FUNCTION ink_vnext_assert_legacy_writable(target uuid)
 RETURNS void LANGUAGE plpgsql AS $$

@@ -14,6 +14,7 @@ from uuid import UUID
 from fastapi import WebSocket
 from ink_socket import SocketIdentity, _serve_ink_socket
 from ink_room_registry import InkRoomRegistry
+from ink_protocol_fence import read_pilot_epoch, require_pilot_epoch
 
 
 class InkPilotGateway:
@@ -56,15 +57,16 @@ class InkPilotGateway:
         async def authenticate(token):
             identity=await self.authenticate(board_id,token)
             if self.require_frozen_legacy:
-                # The explicit disposable pilot may only admit boards whose
-                # legacy writes are blocked by the experimental DB triggers.
                 async with self.registry.pool.acquire() as conn:
-                    frozen=await conn.fetchval("""SELECT b.ink_vnext_legacy_frozen
-                        AND s.writer_mode='isolated_test' AND s.mixed_order_auto
-                        FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
-                        WHERE b.id=$1""",board_id)
-                if frozen is not True:
-                    raise PermissionError("pilot_legacy_not_frozen")
+                    epoch=await read_pilot_epoch(conn,board_id)
+                async def read(conn,target,actor):
+                    await identity.read(conn,target,actor)
+                    await require_pilot_epoch(conn,target,epoch)
+                async def authorize_batch(conn,target,actor):
+                    if target!=board_id or actor!=identity.actor:
+                        raise PermissionError("pilot_scope_mismatch")
+                    await require_pilot_epoch(conn,target,epoch,lock=True)
+                return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch)
             return identity
         try:
             await _serve_ink_socket(ws,pool=self.registry.pool,board_id=board_id,

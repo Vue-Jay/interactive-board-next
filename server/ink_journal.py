@@ -89,7 +89,7 @@ async def _restore_effect(conn,board_id,op,current,children):
 
 
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
-                       *, authorize: Authorize) -> list[InkReceipt]:
+                       *, authorize: Authorize, authorize_batch=None) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
 
     No operation replays a board or scans its other strokes. Translation
@@ -124,6 +124,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             require_experimental_writer(stream["writer_mode"])
         except ValueError as exc:
             raise InkJournalError(str(exc)) from exc
+        if authorize_batch is not None:
+            await authorize_batch(conn,board_id,actor)
         head = stream["head"]
         membership_head = stream["membership_head"]
         points, strokes = stream["point_count"], stream["stroke_count"]

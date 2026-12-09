@@ -73,3 +73,46 @@ async def set_legacy_freeze(pool, board, token, *, expected_version, freeze):
         await conn.execute("UPDATE ink_vnext_streams SET writer_mode=$2 WHERE board_id=$1",
                            board, "frozen" if freeze else "legacy")
         return True
+
+
+async def read_pilot_epoch(conn, board, *, lock=False):
+    """Only a frozen, explicitly enabled disposable pilot has a positive epoch.
+
+    The caller of lock=True already holds the stream lock. The board lock
+    serializes epoch rotation and legacy writes with the complete ink batch.
+    """
+    query = """SELECT b.ink_vnext_pilot_epoch FROM boards b
+        JOIN ink_vnext_streams s ON s.board_id=b.id
+        WHERE b.id=$1 AND b.ink_vnext_legacy_frozen
+        AND s.writer_mode='isolated_test' AND s.mixed_order_auto
+        AND b.ink_vnext_pilot_epoch>0"""
+    if lock:
+        query += " FOR UPDATE OF b"
+    epoch = await conn.fetchval(query, board)
+    if type(epoch) is not int or not 1 <= epoch <= MAX_SEQUENCE:
+        raise PermissionError("pilot_legacy_not_frozen")
+    return epoch
+
+
+async def require_pilot_epoch(conn, board, expected, *, lock=False):
+    if await read_pilot_epoch(conn, board, lock=lock) != expected:
+        raise PermissionError("pilot_epoch_changed")
+
+
+async def rotate_pilot_epoch(pool, board, token, *, expected_epoch):
+    """Owner-only CAS invalidation of admitted test sockets; never unfreeze."""
+    if not isinstance(board, UUID) or type(expected_epoch) is not int or not 1 <= expected_epoch < MAX_SEQUENCE:
+        raise ValueError("invalid_pilot_epoch")
+    from app import board_access, lookup_board_session_on_connection
+    async with pool.acquire() as conn, conn.transaction():
+        stream = await conn.fetchval("SELECT writer_mode FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE", board)
+        if stream != "isolated_test":
+            raise ValueError("protocol_mode_not_migratable")
+        initial = await lookup_board_session_on_connection(conn, board, token)
+        _, role = await board_access(conn, board, initial["id"], lock=True)
+        fresh = await lookup_board_session_on_connection(conn, board, token)
+        if fresh["id"] != initial["id"] or not (role == fresh["role"] == "owner" and fresh["participant_role"] == "owner"):
+            raise PermissionError("protocol_owner_required")
+        await require_pilot_epoch(conn, board, expected_epoch, lock=True)
+        await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=$2 WHERE id=$1", board, expected_epoch+1)
+        return expected_epoch+1

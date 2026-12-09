@@ -126,7 +126,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
             stream=await conn.fetchrow("SELECT writer_mode,mixed_order_auto FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE",board)
             assert stream["writer_mode"]=="isolated_test" and stream["mixed_order_auto"]
-            await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=TRUE WHERE id=$1",board)
+            await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=TRUE,ink_vnext_pilot_epoch=1 WHERE id=$1",board)
             with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
                 async with conn.transaction():
                     await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
@@ -815,6 +815,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 return await pilot.locator(f'[data-ink-id="{id}"] path').first.evaluate("""path=>{
                                     const p=path.getPointAtLength(path.getTotalLength()/2);
                                     const screen=new DOMPoint(p.x,p.y).matrixTransform(path.getScreenCTM());
+                                    const id=path.closest("[data-ink-id]").getAttribute("data-ink-id");
+                                    const hit=document.elementFromPoint(screen.x,screen.y)?.closest("[data-ink-id]");
+                                    if(hit?.getAttribute("data-ink-id")!==id)throw Error("pilot_stroke_not_hittable:"+id);
                                     return [screen.x,screen.y];
                                 }""")
                             await a.keyboard.down("Shift")

@@ -351,3 +351,67 @@ async def test_mixed_wire_order_authorized_at_committed_fence(client):
     response = await client.put(url,headers=owner,json={"expected_version":1,"document":edited})
     assert response.status_code == 200,response.text
     assert await read() == {"status":"unavailable","order":None}
+
+
+@pytest.mark.asyncio
+async def test_pilot_epoch_rotation_fences_old_batches_and_receipt_replays(client):
+    from pathlib import Path
+    from ink_protocol_fence import read_pilot_epoch, require_pilot_epoch, rotate_pilot_epoch
+    from ink_journal import recover, read_page
+    import asyncpg
+
+    board=await fixture(client)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    response=await client.put(url,headers=owner,json={"expected_version":0,
+        "document":{"version":1,"title":"Epoch","items":[{"id":"note","kind":"text","text":"note"}]}})
+    assert response.status_code==200,response.text
+    await reserve_legacy_nonink(pool,board,token,expected_version=1,expected_head=0)
+    await publish_mixed_order(pool,board,token,["note"],expected_head=0,expected_version=1,
+                              expected_revision=0,automatic=True)
+    async with pool.acquire() as conn,conn.transaction():
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+        with pytest.raises(PermissionError,match="pilot_legacy_not_frozen"):
+            await read_pilot_epoch(conn,board)
+        await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=TRUE,ink_vnext_pilot_epoch=1 WHERE id=$1",board)
+        assert await read_pilot_epoch(conn,board)==1
+
+    def batch_gate(epoch):
+        async def gate(conn,target,actor):
+            assert target==board and actor==STUDENT
+            await require_pilot_epoch(conn,target,epoch,lock=True)
+        return gate
+
+    frame=begin("epoch-stroke","epoch-begin")
+    receipts=await append_batch(pool,board,STUDENT,[frame],authorize=authorize,authorize_batch=batch_gate(1))
+    assert receipts[0].sequence==1
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await rotate_pilot_epoch(pool,board,student["access_token"],expected_epoch=1)
+    results=await asyncio.gather(*(rotate_pilot_epoch(pool,board,token,expected_epoch=1) for _ in range(2)),
+                                 return_exceptions=True)
+    assert results.count(2)==1
+    assert sum(isinstance(x,PermissionError) and str(x)=="pilot_epoch_changed" for x in results)==1
+    for op in (frame,begin("stale","stale-begin")):
+        with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+            await append_batch(pool,board,STUDENT,[op],authorize=authorize,authorize_batch=batch_gate(1))
+    assert (await recover(pool,board)).sequence==1
+    async def stale_read(conn,target,actor):
+        await require_pilot_epoch(conn,target,1)
+    async def fresh_read(conn,target,actor):
+        await require_pilot_epoch(conn,target,2)
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await read_page(pool,board,STUDENT,0,authorize=stale_read)
+    assert (await read_page(pool,board,STUDENT,0,authorize=fresh_read)).head==1
+    receipt=await append_batch(pool,board,STUDENT,[frame],authorize=authorize,authorize_batch=batch_gate(2))
+    assert receipt[0].duplicate and receipt[0].sequence==1
+    await append_batch(pool,board,STUDENT,[append("epoch-stroke","epoch-append")],
+                       authorize=authorize,authorize_batch=batch_gate(2))
+    assert (await recover(pool,board)).sequence==2
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+        assert await read_pilot_epoch(conn,board)==2
+    await audit_index(pool,board)
