@@ -86,7 +86,7 @@ async def set_object_guard(pool, board, token, object_id, mode):
     async with pool.acquire() as conn, conn.transaction():
         # Same lock order as append_batch: stream, then board access.
         count = await conn.fetchval(
-            "SELECT guard_count FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE", board)
+            "SELECT guard_count FROM ink_vnext_streams WHERE board_id=$1 AND writer_mode='isolated_test' FOR UPDATE", board)
         if count is None:
             raise ValueError("stream_not_initialized")
         initial = await lookup_board_session_on_connection(conn, board, token)

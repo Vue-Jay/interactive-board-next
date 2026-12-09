@@ -2412,42 +2412,58 @@ async def test_experimental_protocol_fence_freeze_race_and_pristine_abort(client
 
     assert await modes()==("legacy",False,0,0)
     await deny_ink()
+    from ink_object_guards import set_object_guard
+    with pytest.raises(ValueError,match="stream_not_initialized"):
+        await set_object_guard(pool,board,teacher["access_token"],"note","reserve_nonink")
     with pytest.raises(PermissionError,match="protocol_owner_required"):
         await freeze(session=student)
     with pytest.raises(ValueError,match="mixed_protocol_not_frozen"):
         await reserve_legacy_nonink(pool,board,teacher["access_token"],expected_version=2,expected_head=0)
 
-    # In-flight legacy write wins the board lock first. The freeze waits,
-    # then rejects its stale expected document version, not the new save.
-    entered=asyncio.Event()
+    # Use the actual HTTP writer, not a synthetic version bump that could
+    # leave the legacy history invalid. Pause it just after board admission.
+    locked, release, entered=asyncio.Event(),asyncio.Event(),asyncio.Event()
     real_access=app_module.board_access
     async def observed_access(conn,target,actor,*,lock=False):
-        if target==board and actor==TEACHER and lock:
-            entered.set()
+        if target!=board or actor!=TEACHER or not lock:
+            return await real_access(conn,target,actor,lock=lock)
+        if not locked.is_set():
+            result=await real_access(conn,target,actor,lock=lock)
+            locked.set()
+            await release.wait()
+            return result
+        entered.set()
         return await real_access(conn,target,actor,lock=lock)
     monkeypatch.setattr(app_module,"board_access",observed_access)
-    task=None
+    legacy_task=freeze_task=None
     try:
-        async with pool.acquire() as conn, conn.transaction():
-            await board_access(conn,board,TEACHER,lock=True)
-            await conn.execute("UPDATE board_documents SET version=version+1 WHERE board_id=$1",board)
-            task=asyncio.create_task(freeze())
-            await asyncio.wait_for(entered.wait(),5)
-            assert not task.done()
+        legacy_task=asyncio.create_task(client.patch(url,headers=owner,json={"expected_version":2,
+            "delta":{"items":{"upsert":[{"id":"note","kind":"text","text":"concurrent-save"}]}}}))
+        await asyncio.wait_for(locked.wait(),5)
+        freeze_task=asyncio.create_task(freeze())
+        await asyncio.wait_for(entered.wait(),5)
+        assert not freeze_task.done()
+        release.set()
+        saved=await asyncio.wait_for(legacy_task,10)
+        assert saved.status_code==200,saved.text
         with pytest.raises(ValueError,match="mixed_document_changed"):
-            await asyncio.wait_for(task,5)
+            await asyncio.wait_for(freeze_task,5)
     finally:
-        if task is not None and not task.done():
-            task.cancel()
-            await asyncio.gather(task,return_exceptions=True)
+        release.set()
+        for task in (legacy_task,freeze_task):
+            if task is not None and not task.done():
+                task.cancel()
+                await asyncio.gather(task,return_exceptions=True)
         monkeypatch.setattr(app_module,"board_access",real_access)
     assert await modes()==("legacy",False,0,0)
     before=(await client.get(url,headers=owner)).json()
-    assert before["version"]==3
+    assert before["version"]==3 and before["document"]["items"][0]["text"]=="concurrent-save"
     assert await freeze(version=3)
     assert not await freeze(version=3)
     assert await modes()==("frozen",True,0,0)
     await deny_ink()
+    with pytest.raises(ValueError,match="stream_not_initialized"):
+        await set_object_guard(pool,board,teacher["access_token"],"note","reserve_nonink")
 
     # Persisted legacy mutation paths fail even if they ignore the application
     # fence, including normalized rows and attachment metadata.
