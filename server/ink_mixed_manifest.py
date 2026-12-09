@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import json
 import re
 from uuid import UUID
+from ink_legacy_partition import legacy_visibility, retained_ink
 
 MAX_ITEMS = 10000
 MAX_DOCUMENT_BYTES = 24 * 1024 * 1024
@@ -26,6 +27,8 @@ class ObjectIdentity:
     author: str | None
     locked: bool
     asset_id: str | None
+    hidden: bool = False
+    group_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +42,22 @@ class MixedManifest:
     @property
     def ink_ids(self):
         return tuple(obj.id for obj in self.objects if obj.kind in INK_KINDS)
+
+    @property
+    def retained_ink_ids(self):
+        return tuple(obj.id for obj in self.objects if retained_ink(obj.kind,obj.hidden,obj.group_id))
+
+    @property
+    def stream_ink_ids(self):
+        return tuple(obj.id for obj in self.objects if obj.kind in INK_KINDS
+                     and not retained_ink(obj.kind,obj.hidden,obj.group_id))
+
+    @property
+    def reserved_ids(self):
+        # The nonink guard means outside the ink writer's ownership, not
+        # necessarily a different visual kind. Retained ink stays legacy.
+        return tuple(obj.id for obj in self.objects if obj.kind in NONINK_KINDS
+                     or retained_ink(obj.kind,obj.hidden,obj.group_id))
 
     @property
     def asset_ids(self):
@@ -93,7 +112,8 @@ def mixed_manifest(document, *, normalized_order=None):
         if kind in ("image", "pdf") and asset is None:
             raise ValueError("missing_mixed_asset")
         # Legacy pen/marker locks are not part of product authorization.
-        result.append(ObjectIdentity(key, kind, author, locked and kind in NONINK_KINDS, asset))
+        hidden, group_id = legacy_visibility(item)
+        result.append(ObjectIdentity(key, kind, author, locked and kind in NONINK_KINDS, asset, hidden, group_id))
     return MixedManifest(tuple(result))
 
 
@@ -129,7 +149,7 @@ async def reserve_legacy_nonink(pool, board, token, *, expected_version, expecte
         if source is None or source["version"] != expected_version:
             raise ValueError("mixed_document_changed")
         manifest = mixed_manifest(source["document"], normalized_order=source["item_order"])
-        ids, inks, assets = list(manifest.nonink_ids), list(manifest.ink_ids), list(manifest.asset_ids)
+        ids, inks, assets = list(manifest.reserved_ids), list(manifest.stream_ink_ids), list(manifest.asset_ids)
         if assets:
             found = await conn.fetch("SELECT asset_id FROM board_assets WHERE board_id=$1 AND asset_id=ANY($2::text[])", board, assets)
             if {row["asset_id"] for row in found} != set(assets):

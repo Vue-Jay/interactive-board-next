@@ -111,3 +111,8 @@ CREATE TABLE IF NOT EXISTS ink_vnext_imports (
     source_digest text NOT NULL CHECK(length(source_digest)=64),
     object_order jsonb NOT NULL CHECK(jsonb_typeof(object_order)='array' AND jsonb_array_length(object_order)<=10000)
 );
+
+-- Retained legacy ink is outside the standalone ink writer's ownership.
+-- Existing baseline imports had no retained ink; an empty default is exact.
+ALTER TABLE ink_vnext_imports ADD COLUMN IF NOT EXISTS retained_ink_ids jsonb NOT NULL DEFAULT '[]'
+    CHECK(jsonb_typeof(retained_ink_ids)='array' AND jsonb_array_length(retained_ink_ids)<=10000);

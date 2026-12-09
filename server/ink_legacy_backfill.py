@@ -12,6 +12,7 @@ from ink_operations import (InkReplay, MAX_BOARD_POINTS, MAX_COORDINATE,
                             MAX_PACKET_POINTS, MAX_SEQUENCE, _ink_style)
 from ink_legacy_geometry import legacy_world_points
 from ink_legacy_author import legacy_ink_author
+from ink_legacy_partition import retained_ink, ordered_baseline_entries
 
 
 def encode(value):
@@ -22,8 +23,8 @@ def encode(value):
 def legacy_checkpoint(document, *, normalized_order=None):
     """Preserve the visible legacy path in world coordinates, without rounding.
 
-    Absent author stays null; a noncanonical identity and unsupported
-    hidden/grouped metadata still fail closed rather than alter ownership.
+    Absent author stays null. Hidden/grouped strokes remain in the legacy
+    mixed layer with reserved identities, never duplicate live ink.
     """
     if isinstance(document, str):
         if len(document.encode("utf-8")) > MAX_DOCUMENT_BYTES:
@@ -42,12 +43,16 @@ def legacy_checkpoint(document, *, normalized_order=None):
             continue
         item = by_id[identity.id]
         author = legacy_ink_author(identity.author)
-        if item.get("hidden", False) is not False or item.get("groupId") not in (None, "") or identity.asset_id is not None:
+        if identity.asset_id is not None:
             raise ValueError("legacy_ink_metadata_unsupported")
         style = _ink_style(identity.kind, item.get("color"), item.get("weight"))
         points = legacy_world_points(item, remaining_points=MAX_BOARD_POINTS-count,
                                     max_coordinate=MAX_COORDINATE)
         count += len(points)
+        if retained_ink(identity.kind,identity.hidden,identity.group_id):
+            # Validate and count all legacy points, but don't duplicate a
+            # retained object's geometry in the standalone ink projection.
+            continue
         bounds = [min(p[0] for p in points), min(p[1] for p in points),
                   max(p[0] for p in points), max(p[1] for p in points)]
         strokes.append({"id":identity.id,"generation":1,"author":author,
@@ -62,7 +67,7 @@ def legacy_checkpoint(document, *, normalized_order=None):
 def prepare_import(board, document, normalized_order):
     manifest, replay, digest = legacy_checkpoint(document, normalized_order=normalized_order)
     strokes, geometry, chunks = [], [], []
-    for key in manifest.ink_ids:
+    for key in manifest.stream_ink_ids:
         stroke = replay.get(key)
         strokes.append((board,key,UUID(stroke.author) if stroke.author is not None else None,stroke.count))
         geometry.append((board,key,encode({"kind":stroke.style.kind,"color":stroke.style.color,
@@ -110,16 +115,18 @@ async def backfill_frozen_ink(pool, board, token, *, expected_version):
                 raise ValueError("mixed_asset_missing")
         guards=await conn.fetch("SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board)
         existing={row["object_id"]:row["guard_type"] for row in guards}
-        required=set(manifest.nonink_ids)
+        required=set(manifest.reserved_ids)
+        retained=encode(list(manifest.retained_ink_ids))
         if len(existing)!=stream["guard_count"] or not set(existing)<=required or any(v!="nonink" for v in existing.values()):
             raise ValueError("mixed_identity_collision")
-        prior=await conn.fetchrow("""SELECT source_version,source_digest,object_order
+        prior=await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids
             FROM ink_vnext_imports WHERE board_id=$1""",board)
         if prior is not None:
             def decode(value):
                 return json.loads(value) if isinstance(value,str) else value
             if (prior["source_version"]!=expected_version or prior["source_digest"]!=digest
                     or decode(prior["object_order"])!=json.loads(order)
+                    or decode(prior["retained_ink_ids"])!=json.loads(retained)
                     or stream["head"]!=1 or stream["checkpoint_sequence"]!=1
                     or stream["point_count"]!=count or stream["stroke_count"]!=len(strokes)
                     or stream["archived_points"]!=0 or set(existing)!=required
@@ -133,7 +140,7 @@ async def backfill_frozen_ink(pool, board, token, *, expected_version):
                 OR EXISTS(SELECT 1 FROM ink_vnext_operations WHERE board_id=$1)
                 OR EXISTS(SELECT 1 FROM ink_vnext_receipts WHERE board_id=$1)""",board)):
             raise ValueError("protocol_stream_not_pristine")
-        new=[key for key in manifest.nonink_ids if key not in existing]
+        new=[key for key in manifest.reserved_ids if key not in existing]
         if new:
             await conn.execute("""INSERT INTO ink_vnext_object_guards(board_id,object_id,guard_type)
                 SELECT $1,id,'nonink' FROM unnest($2::text[]) AS ids(id)""",board,new)
@@ -144,10 +151,54 @@ async def backfill_frozen_ink(pool, board, token, *, expected_version):
                 VALUES($1,$2,$3::jsonb,$4::jsonb)""",geometry)
             await conn.executemany("""INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
                 VALUES($1,$2,$3,$4::jsonb)""",chunks)
-        await conn.execute("""INSERT INTO ink_vnext_imports(board_id,source_version,source_digest,object_order)
-            VALUES($1,$2,$3,$4::jsonb)""",board,expected_version,digest,order)
+        await conn.execute("""INSERT INTO ink_vnext_imports(board_id,source_version,source_digest,object_order,retained_ink_ids)
+            VALUES($1,$2,$3,$4::jsonb,$5::jsonb)""",board,expected_version,digest,order,retained)
         await conn.execute("""UPDATE ink_vnext_streams SET head=1,checkpoint_sequence=1,checkpoint=$2::jsonb,
             point_count=$3,stroke_count=$4,guard_count=guard_count+$5,
             guard_revision=guard_revision+$6 WHERE board_id=$1""",
             board,checkpoint,count,len(strokes),len(new),int(bool(new)))
         return True
+
+
+async def read_frozen_mixed_projection(pool, board, token, *, expected_version):
+    """Owner-only read of the imported baseline, not a live runtime endpoint.
+
+    Refuse inconsistent provenance, ownership, or checkpoint. An independent
+    index audit is still required before activation. No state is mutated.
+    """
+    if not isinstance(board,UUID) or type(expected_version) is not int or not 1<=expected_version<=MAX_SEQUENCE:
+        raise ValueError("invalid_mixed_fence")
+    from app import lookup_board_session_on_connection
+    async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        identity=await lookup_board_session_on_connection(conn,board,token)
+        if not (identity["role"]==identity["participant_role"]=="owner"):
+            raise PermissionError("mixed_owner_required")
+        row=await conn.fetchrow("""SELECT s.writer_mode,s.head,s.checkpoint_sequence,s.checkpoint,
+            s.guard_count,s.point_count,s.stroke_count,s.archived_points,b.ink_vnext_legacy_frozen,
+            d.version,d.item_order,lektrus_board_document(d) AS document,
+            i.source_version,i.source_digest,i.object_order,i.retained_ink_ids
+            FROM ink_vnext_streams s JOIN boards b ON b.id=s.board_id
+            JOIN board_documents d ON d.board_id=s.board_id
+            JOIN ink_vnext_imports i ON i.board_id=s.board_id WHERE s.board_id=$1""",board)
+        if row is None or row["writer_mode"]!="frozen" or not row["ink_vnext_legacy_frozen"]:
+            raise ValueError("mixed_protocol_not_frozen")
+        if row["version"]!=expected_version or row["source_version"]!=expected_version:
+            raise ValueError("mixed_document_changed")
+        guards=await conn.fetch("SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board)
+        def decode(value):
+            return json.loads(value) if isinstance(value,str) else value
+        def project():
+            document=decode(row["document"])
+            manifest,replay,digest=legacy_checkpoint(document,normalized_order=row["item_order"])
+            snapshot=decode(row["checkpoint"])
+            if (row["head"]!=1 or row["checkpoint_sequence"]!=1 or row["archived_points"]!=0
+                    or row["source_digest"]!=digest or decode(row["object_order"])!=[obj.id for obj in manifest.objects]
+                    or decode(row["retained_ink_ids"])!=list(manifest.retained_ink_ids)
+                    or row["point_count"]!=replay.point_count or row["stroke_count"]!=len(manifest.stream_ink_ids)
+                    or row["guard_count"]!=len(guards)
+                    or {g["object_id"]:g["guard_type"] for g in guards}!={key:"nonink" for key in manifest.reserved_ids}
+                    or snapshot!=decode(encode(replay.snapshot()))):
+                raise ValueError("legacy_import_mismatch")
+            return {"source_version":expected_version,"sequence":1,"source_digest":digest,
+                    "entries":ordered_baseline_entries(manifest,document,snapshot)}
+        return await asyncio.to_thread(project)

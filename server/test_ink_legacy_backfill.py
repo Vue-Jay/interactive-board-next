@@ -55,8 +55,8 @@ def test_interleaved_marker_dot_and_long_path_chunks():
 
 @pytest.mark.parametrize("fields,reason",[
     ({"createdBy":"unknown"},"legacy_ink_author_unresolved"),
-    ({"hidden":True},"legacy_ink_metadata_unsupported"),
-    ({"groupId":"group"},"legacy_ink_metadata_unsupported"),
+    ({"hidden":"true"},"invalid_mixed_hidden"),
+    ({"groupId":1},"invalid_mixed_group"),
     ({"weight":0},"invalid_style"),
     ({"width":0},"invalid_legacy_ink_box"),
     ({"rotation":True},"invalid_legacy_ink_rotation"),
@@ -87,3 +87,30 @@ def test_missing_author_survives_import_and_index_preparation():
     assert strokes[0][2] is None and strokes[1][2]==UUID(AUTHOR)
     assert restored.get("known").author==AUTHOR
     assert "createdBy" not in data["items"][0]
+
+
+def test_hidden_and_grouped_ink_remains_in_mixed_layer():
+    import json
+    from ink_legacy_partition import ordered_baseline_entries
+    hidden=stroke("hidden",hidden=True)
+    grouped=stroke("grouped",groupId="g")
+    note={"id":"note","kind":"text","groupId":"g","text":"group member"}
+    live=stroke("live")
+    data=doc([note,live],[{"after":0,"stroke":hidden},{"after":1,"stroke":grouped}])
+    manifest,count,checkpoint,digest,strokes,geometry,chunks=prepare_import(BOARD,data,["note","live"])
+    assert manifest.ink_ids==("hidden","grouped","live")
+    assert manifest.retained_ink_ids==("hidden","grouped")
+    assert manifest.stream_ink_ids==("live",)
+    assert manifest.reserved_ids==("hidden","note","grouped")
+    assert count==2 and [row[1] for row in strokes]==["live"]
+    entries=ordered_baseline_entries(manifest,data,json.loads(checkpoint))
+    assert [entry["id"] for entry in entries]==["hidden","note","grouped","live"]
+    assert entries[0]["item"]==hidden and entries[0]["hidden"]
+    assert entries[1]["groupId"]==entries[2]["groupId"]=="g"
+    assert entries[2]["item"]==grouped
+    assert entries[3]["layer"]=="ink"
+
+
+def test_invalid_retained_geometry_is_not_silently_accepted():
+    with pytest.raises(ValueError,match="invalid_legacy_ink_point"):
+        legacy_checkpoint(doc([stroke("hidden",hidden=True,points=[{"x":True,"y":0}])]))
