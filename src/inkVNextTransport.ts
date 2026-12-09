@@ -6,6 +6,7 @@ import {INK_PROTOCOL,createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedInkStore} from "./inkVNextStore";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createInkGuardSync} from "./inkVNextGuards";
+import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 type Options={
@@ -50,7 +51,7 @@ export function createInkTransport(options:Options){
   if(!Number.isInteger(windowSize)||windowSize<1||windowSize>8)throw new Error("invalid_pipeline_window");
   type Flight={batch:QueuedInkBatch;ack?:number;timeout:number};
   const pending=new Map<string,Flight>();
-  let pumping=false,repump=false,bufferRetry:number|undefined,bufferDeadline:number|undefined;
+  let pumping=false,repump=false,guardDeferred=false,bufferRetry:number|undefined,bufferDeadline:number|undefined;
   const setState=(next:InkConnectionState,reason?:string)=>{
     state=next;
     try{options.onState?.(next,reason)}catch{/* UI cannot corrupt transport */}
@@ -60,7 +61,7 @@ export function createInkTransport(options:Options){
     epoch++;
     clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);
     watch=heartbeat=retry=undefined;
-    ready=caught=false;
+    ready=caught=false;guardDeferred=false;
     clearTimer(bufferRetry);clearTimer(bufferDeadline);bufferRetry=bufferDeadline=undefined;
     for(const entry of pending.values())clearTimer(entry.timeout);
     pending.clear();store.abortSnapshot();
@@ -90,7 +91,10 @@ export function createInkTransport(options:Options){
   }
   // Explicit opt-in; legacy clients and existing browser load fixtures send no metadata queries.
   const guard=options.guardMetadata?createInkGuardSync({schedule,cancel,
-    refreshMs:options.guardMetadata.refreshMs,onChange:options.guardMetadata.onChange,
+    refreshMs:options.guardMetadata.refreshMs,onChange(){
+      try{options.guardMetadata?.onChange?.()}catch{/* observer only */}
+      if(guardDeferred&&guard?.status().ready&&caught&&!stopped&&!blocked)void pump();
+    },
     sequence:()=>store.getSequence(),
     canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
     send:frame=>send(JSON.stringify(frame)),onFailure:reason=>reconnect(reason),
@@ -131,8 +135,13 @@ export function createInkTransport(options:Options){
       }
       if(generation!==epoch||!caught||!ready||!ws||stopped||blocked)return;
       if(pending.size>=windowSize){clearBufferWait();return}
+      // Gate only new sends; ACK/echo retirement above is independent of
+      // metadata readiness. A deferred pump resumes once, not every poll.
+      if(guard&&!guard.status().ready){guardDeferred=true;clearBufferWait();return}
+      guardDeferred=false;
       const batches=await options.outbox.peek(windowSize);
       if(generation!==epoch||!caught||!ready||!ws||stopped||blocked)return;
+      if(guard&&!guard.status().ready){guardDeferred=true;clearBufferWait();return}
       let bytes=0;
       for(const entry of pending.values())bytes+=entry.batch.bytes;
       let lastKey=0;
@@ -145,6 +154,11 @@ export function createInkTransport(options:Options){
           continue;
         }
         if(pending.size>=windowSize||bytes+batch.bytes>MAX_IN_FLIGHT_BYTES)break;
+        // Stop at the first protected durable batch. Neither it nor a
+        // dependent suffix may be dropped, rewritten, or sent around it.
+        if(guard&&hasLockedInkTarget(JSON.parse(batch.wire).operations,guard.isLocked)){
+          block("protected_object");return;
+        }
         if(ws.bufferedAmount+batch.bytes>MAX_BUFFER){bufferWait();return}
         clearBufferWait();
         // Server serially commits batches and stops at the first rejection.

@@ -48,6 +48,7 @@ export function createStreamingInkMove(options:Options){
   const clock=options.clock??defaultClock;
   const listeners=new Set<Changes>();
   let active:Gesture|null=null,timer:number|undefined,disposed=false,blocked=false;
+  let blockedIntent:{ids:readonly string[];target:InkPoint}|null=null;
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
   function publish(keys:ReadonlySet<string>,snapshot=false){
     for(const cb of [...listeners])try{cb(keys,snapshot)}catch(error){report(error)}
@@ -195,13 +196,18 @@ export function createStreamingInkMove(options:Options){
   }
   function onBlocked(reason:string){
     blocked=true;
-    if(active)invalidate(active,new Error(reason));
+    if(active){
+      blockedIntent={ids:[...active.origin.keys()],target:[...active.target] as [number,number]};
+      invalidate(active,new Error(reason));
+    }
   }
   return {
     get,getIds:()=>base.getIds(),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     begin,update,finish,cancel,appliedBatch,onBlocked,
     isBusy:()=>!!active,isBlocked:()=>blocked,
+    hasLockedTarget:(locked:(id:string)=>boolean)=>!!active&&[...active.origin.keys()].some(locked),
+    recoveryIntent:()=>blockedIntent,
     recovery:()=>active?.flight?{operations:active.flight.operations,queued:active.flight.queued}:null,
     dispose(){disposed=true;clearTimer();unsubscribe();listeners.clear();active=null},
   };

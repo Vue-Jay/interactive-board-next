@@ -135,6 +135,8 @@ export function createInkUnifiedHistory(options:Options){
     undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
     canUndo:()=>available("undo"),canRedo:()=>available("redo"),
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!active,blocked}),
+    hasLockedTarget:(locked:(id:string)=>boolean)=>!!drawFlight&&locked(drawFlight.entry.id)||
+      move.hasLockedTarget(locked)||cut.hasLockedTarget(locked),
     recovery:()=>drawFlight?{operations:[drawFlight.operation],queued:drawFlight.queued,direction:drawFlight.direction}:
       active?.kind==="move"?move.recovery():active?.kind==="cut"?cut.recovery():null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},

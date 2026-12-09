@@ -79,3 +79,86 @@ assert.ok(saved.draw.some(e=>e.stroke.id===b));
 assert.equal(session.status().state,"closed");
 assert.equal(queue.length,1);
 console.log("Ink vNext composed session: catch-up and recovery gate, draw/move history, admission, permission denial and durable close");
+
+
+// Opt-in lock admission and explicit recovery of an immutable blocked FIFO.
+queue.length=0;timers.clear();
+const guardedOptions={author:"teacher",url:"wss://example.test/ink",token:async()=>"token",socket:()=>new FakeSocket(),
+  schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:i=>timers.delete(i),newId:()=>"g"+(++id),
+  canDraw:()=>true,canEdit:()=>true,guardMetadata:{refreshMs:1000}};
+function guardRequest(socket){return socket.sent.map(x=>JSON.parse(x)).filter(x=>x.type==="guard_page").at(-1)}
+function lockReply(socket,revision,head,locked_ids,status="page"){
+  const req=guardRequest(socket);assert.ok(req);
+  socket.message({type:"guard_page",request_id:req.request_id,revision,head,locked_ids,next_after:null,status});
+}
+function fireTimer(ms){
+  const entry=[...timers].find(([,v])=>v.ms===ms);assert.ok(entry,"missing timer "+ms);
+  timers.delete(entry[0]);entry[1].fn();
+}
+async function openGuarded(){
+  const s=createInkSession(guardedOptions,outbox);s.start();await tick();
+  const socket=sockets.at(-1);socket.open();socket.message({type:"ready",protocol:"lektrus-ink-v1"});
+  socket.message({type:"snapshot_begin",sequence:4,stroke_count:2});
+  socket.message({type:"snapshot_part",sequence:4,records:[
+    {id:"locked",offset:0,points:[[0,0],[1,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,finished:true,translation:[0,0],rotation:0}},
+    {id:"free",offset:0,points:[[100,100],[101,100]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,finished:true,translation:[0,0],rotation:0}},
+  ]});
+  socket.message({type:"snapshot_end",sequence:4});socket.message({type:"caught_up",sequence:4});
+  await tick();assert.equal(s.status().writable,false);
+  assert.equal(socket.sent.filter(x=>JSON.parse(x).type==="submit").length,0);
+  return {s,socket};
+}
+let {s:gs,socket:gws}=await openGuarded();
+assert.throws(()=>gs.startDraw(style,[0,0]),/busy/);
+lockReply(gws,1,4,["locked"]);await tick();assert.ok(gs.status().writable);
+assert.equal(gs.isLockedInk("locked"),true);
+assert.throws(()=>gs.beginMove(["free","locked"]),/target_unavailable/);
+gs.beginErase([0,0],2);gs.finishErase();await tick();
+assert.ok(gs.get("locked"));assert.equal(queue.length,0,"locked ink is skipped by local eraser");
+gs.beginMove(["free"]);gs.updateMove(10,20);gs.finishMove();await tick();
+assert.equal(queue.length,1);const blockedBatch=queue[0];
+assert.ok(gws.sent.includes(blockedBatch.wire));
+fireTimer(1000);lockReply(gws,2,4,["free","locked"]);await tick();
+assert.equal(gs.status().state,"blocked");assert.equal(gs.status().blockedReason,"protected_object");
+assert.equal(gs.getIds().length,0);assert.equal(queue[0].wire,blockedBatch.wire);
+const conflict=await gs.close();
+assert.equal(conflict.move.operations[0].stroke_id,"free");assert.equal(conflict.moveIntent.target[0],10);
+assert.equal(timers.size,0);
+
+({s:gs,socket:gws}=await openGuarded());
+lockReply(gws,2,4,["free","locked"]);await tick();
+assert.equal(gs.status().state,"blocked");assert.equal(gs.status().blockedReason,"protected_object");
+assert.equal(gws.sent.filter(x=>JSON.parse(x).type==="submit").length,0);
+assert.equal(queue[0].wire,blockedBatch.wire);await gs.close();
+
+({s:gs,socket:gws}=await openGuarded());
+lockReply(gws,3,4,["locked"]);await tick();
+assert.equal(gws.sent.at(-1),blockedBatch.wire,"explicit reopen after unlock retries exact immutable batch");
+const retryOp=JSON.parse(blockedBatch.wire).operations[0];
+gws.message({type:"operations",head:5,through:5,batches:[[{sequence:5,effect:{
+  type:"transform_stroke",stroke_id:"free",generation:retryOp.generation,translation:[10,20],rotation:0}}]]});
+gws.message({type:"ack",request_id:blockedBatch.requestId,receipts:[{op_id:retryOp.op_id,sequence:5,duplicate:false}]});
+await tick();assert.equal(queue.length,0);assert.ok(gs.status().writable);assert.equal(gs.get("free").translation[0],10);
+
+// A temporary lock on a completed local draw disables history, not deletes it.
+const drawn=gs.startDraw(style,[4,4]);await gs.finishDraw();await tick();
+const drawBatch=queue[0];const drawOps=JSON.parse(drawBatch.wire).operations;
+const drawRecords=drawOps.map((op,i)=>({sequence:6+i,effect:op.type==="begin"?{...op,author:"teacher"}:op}));
+const head=drawRecords.at(-1).sequence;
+gws.message({type:"operations",head,through:head,batches:[drawRecords]});
+gws.message({type:"ack",request_id:drawBatch.requestId,receipts:drawOps.map((op,i)=>({op_id:op.op_id,sequence:6+i,duplicate:false}))});
+await tick();assert.ok(gs.canUndo());assert.equal(gs.status().history.undo,1);
+fireTimer(1000);lockReply(gws,4,head,["locked",drawn]);await tick();
+assert.equal(gs.canUndo(),false);assert.equal(gs.discardHistoryConflict("undo"),false);
+assert.equal(gs.status().history.undo,1);assert.equal(gs.status().state,"online");
+fireTimer(1000);lockReply(gws,5,head,["locked"]);await tick();assert.ok(gs.canUndo());
+await gs.close();assert.equal(timers.size,0);
+
+// No in-flight move is needed to discover a lock on an active selection.
+({s:gs,socket:gws}=await openGuarded());lockReply(gws,5,4,["locked"]);await tick();
+gs.beginMove(["free"]);gs.updateMove(2,3);
+fireTimer(1000);lockReply(gws,6,4,["free","locked"]);await tick();
+assert.equal(gs.status().state,"blocked");assert.equal(queue.length,0);
+const unsent=await gs.close();assert.equal(unsent.moveIntent.target[0],2);assert.equal(unsent.moveIntent.target[1],3);
+assert.equal(timers.size,0);
+console.log("Ink vNext guarded session: admission, active move conflict, immutable explicit reopen and history unlock verified");

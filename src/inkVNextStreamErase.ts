@@ -243,6 +243,7 @@ export function createStreamingInkErase(options:Options){
   }
   return {get,getIds,subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     begin,update,finish,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isBlocked:()=>blocked,
+    hasLockedTarget:(locked:(id:string)=>boolean)=>!!active?.flight&&[...keys(active.flight)].some(locked),
     recovery:()=>active?{pending:active.pending.slice(),flight:active.flight?.operations??null,
       queued:active.flight?.queued??false,invalid:active.invalid,limited:active.limited}:null,
     dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();active=null},

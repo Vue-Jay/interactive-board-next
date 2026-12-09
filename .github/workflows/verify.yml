@@ -39,6 +39,7 @@ jobs:
           node scripts/test-ink-vnext-store.mjs
           node scripts/test-ink-vnext-transport.mjs
           node scripts/test-ink-vnext-guards.mjs
+          node scripts/test-ink-vnext-guard-admission.mjs
           node scripts/test-ink-vnext-local.mjs
           node scripts/test-ink-vnext-gestures.mjs
           node scripts/test-ink-vnext-stream-move.mjs

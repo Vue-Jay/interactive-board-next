@@ -228,6 +228,12 @@ export function createLocalInkProjection(options:Options){
     start,append,finish,flush,appliedBatch,
     pendingCount:()=>locals.size,
     isBlocked:()=>failed,
+    hasLockedTarget:(locked:(id:string)=>boolean)=>[...locals.keys()].some(locked),
+    onBlocked(){
+      // Retain every in-memory point and any already-started durable write,
+      // but never generate another packet after the session is blocked.
+      failed=true;if(timer!==undefined){clock.clear(timer);timer=undefined}
+    },
     // Preserve unsaved samples for explicit export/recovery on storage error
     // or a conflicting remote edit. No automatic replay of stale geometry.
     recovery:()=>[...locals.values()].map(e=>({stroke:e.stroke,points:e.points.slice(),queued:e.sent,hidden:e.hidden})),

@@ -159,6 +159,7 @@ export function createInkMoveHistory(options:Options){
     recordMove,undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
     canUndo:()=>available("undo"),canRedo:()=>available("redo"),
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!pending,blocked}),
+    hasLockedTarget:(locked:(id:string)=>boolean)=>!!pending&&[...pending.expected.keys()].some(locked),
     recovery:()=>pending?{operations:pending.operations,queued:pending.queued,direction:pending.direction}:null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},
     clearRedo(){redo.length=0;notify()},

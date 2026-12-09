@@ -8,6 +8,7 @@
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {cutHistoryFits,INK_CUT_TREE_MAX} from "./inkVNextCutLimits";
+import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 export type InkCutCommand=Readonly<{
   type:"cut_sweep";op_id:string;stroke_id:string;generation:number;offset:number;
   x:number;y:number;end_x:number;end_y:number;radius:number;children:readonly string[];
@@ -215,6 +216,9 @@ export function createInkCutHistory(options:Options){
   return {recordCut,undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
     canUndo:()=>available("undo"),canRedo:()=>available("redo"),
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!pending,blocked}),
+    hasLockedTarget:(locked:(id:string)=>boolean)=>!!pending&&
+      (hasLockedInkTarget(pending.operations,locked)||pending.entry.trees.some(tree=>
+        locked(tree.root.id)||tree.branches.some(locked)||tree.leaves.some(locked))),
     recovery:()=>pending?{operations:pending.operations,queued:pending.queued,direction:pending.direction}:null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},
     clearRedo(){redo.length=0;notify()},
