@@ -373,6 +373,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 phase_trace.active=True
                             if classroom is not None:
                                 classroom["before_sustain"]=await assert_classroom_online()
+                                classroom_before=registry._entries[board].room.metrics()
                             started=perf_counter()
                             next_progress=started+30
                             step=0
@@ -414,6 +415,24 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                             for page in pages))==[background_count+5]*participant_count
                                 await asyncio.sleep(.1)
                             elapsed=perf_counter()-started
+                            if classroom is not None:
+                                # Snapshot only twice, outside the timed input
+                                # checkpoints. Cumulative maxima are not window
+                                # maxima and must never be subtracted.
+                                classroom_after=registry._entries[board].room.metrics()
+                                counter_keys=("authorized_reads","idle_pages","cache_hits","page_fetches","covered_wakeups")
+                                timing_keys=("read_admission","payload_admission","send_admission",
+                                             "read_pool","read_held","read_release","send_pool","send_held","send_release")
+                                classroom["delivery_window"]={
+                                    "seconds":round(elapsed,2),
+                                    "writer_moves":step*2,
+                                    "admission":classroom_after["pool_admission"],
+                                    "counts":{k:classroom_after[k]-classroom_before[k] for k in counter_keys},
+                                    "timings":{k:{field:round(classroom_after["timings"].get(k,{}).get(field,0)
+                                        -classroom_before["timings"].get(k,{}).get(field,0),3)
+                                        for field in ("count","total_ms","failed")}
+                                        for k in timing_keys},
+                                }
                             await asyncio.gather(a.mouse.up(),b.mouse.up())
                             restored=await matching()
                             assert len(restored)==5
