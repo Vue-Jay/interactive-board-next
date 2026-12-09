@@ -5,6 +5,7 @@
 import {INK_PROTOCOL,createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedInkStore} from "./inkVNextStore";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
+import {createInkGuardSync} from "./inkVNextGuards";
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 type Options={
@@ -12,6 +13,7 @@ type Options={
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
+  guardMetadata?:{refreshMs?:number;onChange?:()=>void};
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
 const RETRYABLE=new Set(["room_busy","checkpoint_required"]);
@@ -64,6 +66,7 @@ export function createInkTransport(options:Options){
     pending.clear();store.abortSnapshot();
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
+    guard?.reset();
   }
   function reconnect(reason:string,full=false){
     if(stopped||blocked)return;
@@ -85,6 +88,13 @@ export function createInkTransport(options:Options){
     if(!ws||ws.readyState!==1||ws.bufferedAmount>MAX_BUFFER)throw new Error("socket_backpressure");
     ws.send(value);
   }
+  // Explicit opt-in; legacy clients and existing browser load fixtures send no metadata queries.
+  const guard=options.guardMetadata?createInkGuardSync({schedule,cancel,
+    refreshMs:options.guardMetadata.refreshMs,onChange:options.guardMetadata.onChange,
+    sequence:()=>store.getSequence(),
+    canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
+    send:frame=>send(JSON.stringify(frame)),onFailure:reason=>reconnect(reason),
+  }):null;
   function ping(){
     clearTimer(heartbeat);
     heartbeat=schedule(()=>{
@@ -169,17 +179,24 @@ export function createInkTransport(options:Options){
       if(!store.hasSnapshot()||seq(frame.sequence)!==store.getSequence())throw new Error("catchup_watermark");
       caught=true;forceSnapshot=false;attempt=0;
       clearTimer(watch);watch=undefined;
-      setState("online");void pump();return;
+      setState("online");
+      if(caught&&ready&&ws&&!stopped&&!blocked)guard?.caughtUp();
+      void pump();return;
     }
     if(frame.type==="pong"){
       if(caught){clearTimer(watch);watch=undefined}
       return;
     }
+    if(frame.type==="guard_page"){
+      if(!guard)throw new Error("unexpected_guard_page");
+      guard.receive(frame);return;
+    }
     if(frame.type==="snapshot_begin"){
-      caught=false;setState("syncing");arm();
+      caught=false;guard?.suspend();setState("syncing");arm();
     }
     if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="snapshot_end"||frame.type==="operations"){
       store.apply(frame);
+      if(caught)guard?.geometryAdvanced();
       if(!caught)arm();
       retireIfReady();return;
     }
@@ -232,6 +249,8 @@ export function createInkTransport(options:Options){
   }
   return {
     store,getState:()=>state,getInFlightCount:()=>pending.size,
+    getGuardState:()=>guard?.status()??null,
+    isLockedInk:(id:string)=>guard?.isLocked(id)??false,
     start:()=>{if(!stopped&&!blocked&&!ws&&retry===undefined&&state!=="connecting")void connect()},
     async enqueue(operations:readonly Record<string,unknown>[]){
       if(stopped||blocked)throw new Error("transport_not_writable");

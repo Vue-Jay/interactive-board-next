@@ -154,3 +154,32 @@ assert.equal(queue.length,0);
 assert.ok(quiet.store.get("quiet-own").finished);
 quiet.close();
 console.log("Ink vNext transport: passive peer updates avoid outbox scans; ACK/echo in both orders still retire");
+
+
+// Opt-in metadata uses the same socket, but independent correlation/deadline.
+queue.length=0;timers.clear();
+const guarded=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,socket:()=>new FakeSocket(),
+  schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+  guardMetadata:{refreshMs:1000}});
+guarded.start();await tick();let gs=sockets.at(-1);gs.open();ready(gs);snapshot(gs,0);
+assert.equal(gs.sent.length,1,"metadata waits for geometry catch-up");caught(gs,0);await tick();
+const firstGuard=JSON.parse(gs.sent[1]);assert.equal(firstGuard.type,"guard_page");
+assert.equal(firstGuard.revision,null);assert.equal(guarded.getGuardState().ready,false);
+const guardReply=(ws,request,revision,head,locked_ids,status="page")=>ws.message({
+  type:"guard_page",request_id:request.request_id,revision,head,locked_ids,next_after:null,status});
+guardReply(gs,firstGuard,1,1,["locked"]);
+assert.equal(guarded.getGuardState().ready,false);assert.equal(guarded.isLockedInk("locked"),false);
+gs.message({type:"operations",head:1,through:1,batches:[[{sequence:1,effect:{
+  type:"begin",stroke_id:"locked",generation:1,author:"student",kind:"pen",color:"#123456",weight:3,points:[[0,0]]}}]]});
+assert.equal(guarded.getGuardState().ready,true);assert.equal(guarded.isLockedInk("locked"),true);
+const refresh=[...timers].find(([,v])=>v.ms===1000);assert.ok(refresh);timers.delete(refresh[0]);refresh[1].fn();
+const secondGuard=JSON.parse(gs.sent.at(-1));assert.equal(secondGuard.revision,1);
+gs.disconnect();await tick();assert.equal(guarded.getGuardState().ready,false);assert.equal(guarded.isLockedInk("locked"),false);
+const reconnectGuard=[...timers].find(([,v])=>v.ms===250);assert.ok(reconnectGuard);timers.delete(reconnectGuard[0]);reconnectGuard[1].fn();
+await tick();gs=sockets.at(-1);gs.open();ready(gs);caught(gs,1);await tick();
+const freshGuard=JSON.parse(gs.sent[1]);assert.equal(freshGuard.revision,null);
+assert.notEqual(freshGuard.request_id,secondGuard.request_id);
+guardReply(gs,freshGuard,2,1,[]);assert.equal(guarded.getGuardState().ready,true);
+assert.equal(guarded.getGuardState().count,0);
+guarded.close();assert.equal(timers.size,0);assert.equal(guarded.getGuardState().ready,false);
+console.log("Ink vNext transport: opt-in guard frames, geometry barrier and reconnect correlation verified");
