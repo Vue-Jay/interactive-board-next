@@ -1512,3 +1512,71 @@ async def test_room_commit_wakeup_coalesces_only_delivered_prefix(client,monkeyp
         await asyncio.gather(task,return_exceptions=True)
         await room.aclose()
     assert not room._wakeups
+
+
+@pytest.mark.asyncio
+async def test_registry_delivery_admission_keeps_capacity_for_send_and_write(client):
+    import os
+    from ink_room_registry import InkRoomRegistry
+    a,b=await fixture(client),await fixture(client)
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=5,max_size=5) as pool:
+        registry=InkRoomRegistry(pool,max_rooms=2)
+        release,entered=asyncio.Event(),asyncio.Event()
+        active=0
+        tasks=[]
+        try:
+            async with registry.lease(a) as first,registry.lease(b) as second:
+                assert first._pool_admission is second._pool_admission
+                assert first.metrics()["pool_admission"]=={"read_limit":3,"delivery_limit":4}
+
+                async def hold_read(room):
+                    nonlocal active
+                    async with room._connection("read") as conn:
+                        assert await conn.fetchval("SELECT 1")==1
+                        active+=1
+                        if active==3:
+                            entered.set()
+                        try:
+                            await release.wait()
+                        finally:
+                            active-=1
+
+                try:
+                    tasks=[asyncio.create_task(hold_read(first if i%2 else second)) for i in range(12)]
+                    await asyncio.wait_for(entered.wait(),3)
+                    assert active==3
+                    # Cancellation while waiting for the admission semaphore
+                    # must not consume a pool connection or leak a permit.
+                    async def blocked_read():
+                        async with second._connection("read"):
+                            pytest.fail("read flood exceeded shared capacity")
+                    with pytest.raises(TimeoutError):
+                        await asyncio.wait_for(blocked_read(),.02)
+                    assert active==3
+                    assert second.metrics()["timings"]["read_admission"]["cancelled"]>=1
+                    # The other room can authorize a send and commit while
+                    # all three read slots remain occupied.
+                    async with asyncio.timeout(3):
+                        async with first._connection("send") as conn:
+                            await authorize_read(conn,a,TEACHER)
+                            receipt=await second.submit(TEACHER,[begin()],authorize=authorize)
+                            assert receipt[0].sequence==1
+                            assert active==3
+                    release.set()
+                    await asyncio.wait_for(asyncio.gather(*tasks),3)
+                    assert active==0
+                    page=await second._shared_page(STUDENT,0,authorize_read)
+                    assert page.next_sequence==1 and page.batches
+                    assert second.metrics()["timings"]["payload_admission"]["ok"]==1
+                    async with pool.acquire() as conn:
+                        await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",b,STUDENT)
+                    from fastapi import HTTPException
+                    with pytest.raises(HTTPException):
+                        await second._shared_page(STUDENT,0,authorize_read)
+                finally:
+                    release.set()
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks,return_exceptions=True)
+        finally:
+            await registry.aclose()

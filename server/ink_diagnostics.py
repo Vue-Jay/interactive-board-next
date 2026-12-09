@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 CONTEXTS=frozenset({"initial","resume","live","resnapshot","maintenance"})
 SCOPES=frozenset({"read","send","delivery_send","caught_up"})
 PHASES=frozenset({"other","read_authorize","read_watermark","read_lock","read_page",
-    "send_authorize","socket_lock","socket_send",*(f"{name}_{part}"
+    "send_authorize","socket_lock","socket_send","read_admission","payload_admission","send_admission",*(f"{name}_{part}"
     for name in ("read","send","maintenance") for part in ("pool","held","release")),
     "snapshot_wait","snapshot_build","snapshot_recover","snapshot_total"})
 REASONS=frozenset({"owner_cancelled","peer_disconnect","deadline","forbidden","error","complete",

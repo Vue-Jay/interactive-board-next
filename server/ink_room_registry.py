@@ -15,6 +15,7 @@ from uuid import UUID
 
 from ink_journal import InkJournalError
 from ink_room import InkRoom
+from ink_pool_admission import InkPoolAdmission
 
 
 @dataclass(slots=True)
@@ -36,6 +37,7 @@ class InkRoomRegistry:
                 and 0<=idle_seconds<=600):
             raise ValueError("invalid_registry_limits")
         self.pool=pool
+        self._pool_admission=InkPoolAdmission(pool)
         self.max_rooms=max_rooms
         self.max_connections=max_connections
         self.max_room_connections=max_room_connections
@@ -43,7 +45,7 @@ class InkRoomRegistry:
         self._slots=asyncio.Semaphore(max_checkpoints)
         self._snapshot_slots=asyncio.Semaphore(max_snapshots)
         self._room_options=dict(room_options or {})
-        if any(key in self._room_options for key in ("checkpoint_slots","snapshot_slots","max_subscribers")):
+        if any(key in self._room_options for key in ("checkpoint_slots","snapshot_slots","max_subscribers","pool_admission")):
             raise ValueError("registry_owns_room_limits")
         self._entries: dict[UUID,_Entry]={}
         self._connections=0
@@ -93,7 +95,8 @@ class InkRoomRegistry:
                     raise InkJournalError("registry_room_capacity")
                 entry=_Entry(InkRoom(self.pool,board_id,
                     max_subscribers=self.max_room_connections,
-                    checkpoint_slots=self._slots,snapshot_slots=self._snapshot_slots,**self._room_options))
+                    checkpoint_slots=self._slots,snapshot_slots=self._snapshot_slots,
+                    pool_admission=self._pool_admission,**self._room_options))
                 self._entries[board_id]=entry
             if entry.leases>=self.max_room_connections:
                 raise InkJournalError("registry_board_connection_capacity")

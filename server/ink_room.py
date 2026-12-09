@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 import logging
 import sys
 from uuid import UUID
@@ -20,6 +20,7 @@ from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
 from ink_operations import MAX_SEQUENCE
 from ink_diagnostics import InkDiagnostics
 from ink_wakeup_watermark import CommitWakeupWatermark
+from ink_pool_admission import InkPoolAdmission
 
 log=logging.getLogger("lektrus.ink_room")
 # A room is a trusted internal reader. This callback is never reachable from
@@ -41,13 +42,15 @@ class InkRoom:
     def __init__(self,pool,board_id: UUID,*,max_writers=32,max_subscribers=64,
                  poll_seconds=0.25,send_timeout=2.0,cache_pages=4,
                  checkpoint_threshold=MAX_TAIL//2,checkpoint_slots: asyncio.Semaphore | None=None,
-                 snapshot_slots: asyncio.Semaphore | None=None):
+                 snapshot_slots: asyncio.Semaphore | None=None,
+                 pool_admission: InkPoolAdmission | None=None):
         if not (1<=max_writers<=128 and 1<=max_subscribers<=256
                 and 0<poll_seconds<=10 and 0<send_timeout<=30
                 and type(cache_pages) is int and 1<=cache_pages<=8
                 and type(checkpoint_threshold) is int and 1<=checkpoint_threshold<MAX_TAIL):
             raise ValueError("invalid_room_limits")
         self.pool=pool
+        self._pool_admission=pool_admission if pool_admission is not None else InkPoolAdmission(pool)
         self.board_id=board_id
         self.max_writers=max_writers
         self.max_subscribers=max_subscribers
@@ -84,7 +87,31 @@ class InkRoom:
         return await asyncio.create_task(run())
 
     @asynccontextmanager
+    async def _delivery_slot(self,kind):
+        clock=asyncio.get_running_loop().time
+        started=clock()
+        phase=kind+"_admission"
+        async with AsyncExitStack() as stack:
+            try:
+                with self._diagnostics.phase(phase):
+                    await stack.enter_async_context(self._pool_admission.slot(kind))
+            except BaseException as error:
+                self._observe(phase,clock()-started,error=error)
+                raise
+            self._observe(phase,clock()-started)
+            yield
+
+    @asynccontextmanager
     async def _connection(self,phase):
+        # Admission covers pool acquire, authorization and release, never
+        # transport I/O or waiting for the shared payload read lock.
+        async with AsyncExitStack() as stack:
+            if phase in ("read","send"):
+                await stack.enter_async_context(self._delivery_slot(phase))
+            yield await stack.enter_async_context(self._pooled_connection(phase))
+
+    @asynccontextmanager
+    async def _pooled_connection(self,phase):
         clock=asyncio.get_running_loop().time
         started=clock()
         manager=self.pool.acquire()
@@ -119,7 +146,8 @@ class InkRoom:
 
     def metrics(self):
         """Bounded process-local diagnostics; not public wire telemetry."""
-        return {**self._counters,**self._diagnostics.metrics()}
+        return {**self._counters,"pool_admission":{"read_limit":self._pool_admission.read_limit,
+            "delivery_limit":self._pool_admission.delivery_limit},**self._diagnostics.metrics()}
 
     def _invalidate(self,head=None):
         self._commit_wakeup.mark(head)
@@ -175,8 +203,9 @@ class InkRoom:
                 return cached[1]
             epoch=self._cache_epoch
             self._counters["page_fetches"]+=1
-            with self._diagnostics.phase("read_page"):
-                page=await read_page(self.pool,self.board_id,actor,after,authorize=_trusted_read)
+            async with self._delivery_slot("payload"):
+                with self._diagnostics.phase("read_page"):
+                    page=await read_page(self.pool,self.board_id,actor,after,authorize=_trusted_read)
             # If a local commit raced this read, the result is still a valid
             # prefix, but must not be reinserted into the invalidated cache.
             if epoch==self._cache_epoch and not self._closed:
