@@ -18,7 +18,7 @@ type Options={
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
   guardMetadata?:{refreshMs?:number;onChange?:()=>void};
-  mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>void};
+  mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean;onAdmissionChange?:()=>void};
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
 const ACK_TIMEOUT=15000, HEARTBEAT=10000, MAX_BUFFER=1024*1024;
@@ -103,10 +103,21 @@ export function createInkTransport(options:Options){
     canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
     send:frame=>send(JSON.stringify(frame)),onFailure:reason=>reconnect(reason),
   }):null;
+  let mixedAdmitted=!options.mixedOrder?.requireAcceptedFrame;
   const mixed=options.mixedOrder?createInkMixedOrderSync({schedule,cancel,
     sequence:()=>store.getSequence(),
     canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
-    send:frame=>send(JSON.stringify(frame)),onFrame:options.mixedOrder.onFrame,
+    send:frame=>send(JSON.stringify(frame)),onFrame:frame=>{
+      if(options.mixedOrder?.requireAcceptedFrame){
+        const before=mixedAdmitted;
+        if(!frame)mixedAdmitted=false;
+        let accepted=false;
+        try{accepted=options.mixedOrder.onFrame(frame)===true}catch{/* fail closed */}
+        mixedAdmitted=!!frame&&accepted;
+        if(before!==mixedAdmitted)try{options.mixedOrder.onAdmissionChange?.()}catch{/* observer only */}
+        if(mixedAdmitted&&!before)void pump();
+      }else options.mixedOrder?.onFrame(frame);
+    },
     onFailure:reason=>reconnect(reason),
   }):null;
   function ping(){
@@ -152,9 +163,11 @@ export function createInkTransport(options:Options){
       // metadata readiness. A deferred pump resumes once, not every poll.
       if(guard&&!guard.status().ready){guardDeferred=true;clearBufferWait();return}
       guardDeferred=false;
+      if(!mixedAdmitted){clearBufferWait();return}
       const batches=await options.outbox.peek(windowSize);
       if(generation!==epoch||!caught||!ready||!ws||stopped||blocked)return;
       if(guard&&!guard.status().ready){guardDeferred=true;clearBufferWait();return}
+      if(!mixedAdmitted)return;
       let bytes=0;
       for(const entry of pending.values())bytes+=entry.batch.bytes;
       let lastKey=0;
@@ -289,6 +302,7 @@ export function createInkTransport(options:Options){
     store,getState:()=>state,getInFlightCount:()=>pending.size,
     getGuardState:()=>guard?.status()??null,
     refreshMixedOrder:()=>mixed?.request(),
+    isMixedAdmitted:()=>mixedAdmitted,
     isLockedInk:(id:string)=>guard?.isLocked(id)??false,
     start:()=>{if(!stopped&&!blocked&&!ws&&retry===undefined&&state!=="connecting")void connect()},
     async enqueue(operations:readonly Record<string,unknown>[]){

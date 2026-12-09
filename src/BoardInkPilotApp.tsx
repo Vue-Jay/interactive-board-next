@@ -1,0 +1,91 @@
+/** Explicit loopback-only BoardApp entry for the experimental mixed writer.
+ * The current App router never supplies this prop. It is not a production
+ * protocol switch, and it cannot open an arbitrary remote board endpoint.
+ */
+import {useEffect,useRef,useState} from "react";
+import {openOwnedInkSession} from "./inkVNextSession";
+import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
+import {prepareBoardInkLegacy} from "./BoardInkLegacyVisuals";
+import type {InkSurfaceTool} from "./inkVNextSurface";
+import "./App.css";
+
+export type BoardInkPilotProps={
+  board:string;author:string;writer:string;url:string;token:()=>Promise<string>;
+  legacyVersion:number;legacyDocument:unknown;canWrite:boolean;onExit:()=>void;
+};
+type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
+type Host=ReturnType<typeof mountBoardInkPilotSurface>;
+const loopback=(host:string)=>["localhost","127.0.0.1","[::1]"].includes(host);
+function requireIsolatedEndpoint(url:string){
+  const target=new URL(url);
+  if(!loopback(window.location.hostname)||!loopback(target.hostname)||
+    !["ws:","wss:"].includes(target.protocol)||target.username||target.password||target.search||target.hash)
+    throw Error("pilot_loopback_only");
+}
+
+export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
+  const svg=useRef<SVGSVGElement>(null),world=useRef<SVGGElement>(null);
+  const sessionRef=useRef<Owned|null>(null);
+  const toolRef=useRef<InkSurfaceTool>({kind:"draw",style:{kind:"pen",color:"#123456",weight:4}});
+  const [tool,setTool]=useState("pen"),[status,setStatus]=useState("connecting"),[writable,setWritable]=useState(false);
+  const [error,setError]=useState(""),[history,setHistory]=useState({undo:false,redo:false}),[exitReady,setExitReady]=useState(false);
+  useEffect(()=>{
+    let cancelled=false,session:Owned|null=null,host:Host|null=null;
+    const report=(reason:unknown)=>{if(!cancelled)setError(String(reason))};
+    const update=()=>{
+      if(cancelled||!session)return;
+      const s=session.status();
+      setStatus(s.state);setWritable(s.writable&&config.canWrite);
+      const undo=session.canUndo(),redo=session.canRedo();
+      setHistory(old=>old.undo===undo&&old.redo===redo?old:{undo,redo});
+      setExitReady(!s.pointer&&!s.pendingDraw&&!s.move&&!s.erase&&!s.history.pending&&!s.inFlight);
+      if(s.state==="blocked"||s.state==="closed"){host?.dispose();host=null}
+    };
+    void (async()=>{
+      try{
+        requireIsolatedEndpoint(config.url);
+        const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument);
+        const opened=await openOwnedInkSession({
+          author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,
+          canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
+          mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{const accepted=host?.accept(frame)??false;return config.canWrite&&accepted}},
+          onChange:update,onError:report
+        });
+        if(cancelled){await opened.close(true);return}
+        session=opened;sessionRef.current=opened;
+        host=mountBoardInkPilotSurface(svg.current!,world.current!,opened,legacy,
+          ()=>opened.status().writable&&config.canWrite?toolRef.current:null,report);
+        opened.start();update();
+      }catch(reason){
+        report(reason);host?.dispose();host=null;
+        if(session){try{await session.close(true)}catch(closeError){report(closeError)}}
+        if(!cancelled){sessionRef.current=null;setStatus("blocked");setWritable(false)}
+      }
+    })();
+    return ()=>{
+      cancelled=true;sessionRef.current=null;host?.dispose();host=null;
+      if(session)void session.close(true).catch(()=>{/* persistent outbox remains */});
+    };
+  },[config]);
+  function choose(kind:"pen"|"marker"|"cut"){
+    setTool(kind);
+    toolRef.current=kind==="cut"?{kind:"cut",radius:8}:{kind:"draw",style:{kind,color:"#123456",weight:kind==="marker"?12:4}};
+  }
+  function historyAction(redo:boolean){
+    const session=sessionRef.current;if(!session)return;
+    void (redo?session.redo():session.undo()).catch(e=>setError(String(e)));
+  }
+  return <main data-board-ink-pilot="true" data-ink-pilot-state={status} style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>
+    <header style={{display:"flex",alignItems:"center",gap:8,padding:8,flexWrap:"wrap"}}>
+      <strong>Доска Lektrus · тестовый движок</strong>
+      <span role="status">{writable?"Готово":status==="blocked"?"Доступ закрыт":!config.canWrite&&status==="online"?"Только просмотр":"Ожидание синхронизации"}</span>
+      {(["pen","marker","cut"] as const).map((kind,i)=><button type="button" key={kind} aria-pressed={tool===kind}
+        disabled={!writable} onClick={()=>choose(kind)}>{["Карандаш","Маркер","Ластик"][i]}</button>)}
+      <button type="button" disabled={!writable||!history.undo} onClick={()=>historyAction(false)}>Отменить</button>
+      <button type="button" disabled={!writable||!history.redo} onClick={()=>historyAction(true)}>Повторить</button>
+      <button type="button" disabled={!exitReady} onClick={config.onExit}>Выйти</button>
+      {error&&<span role="alert">{error}</span>}
+    </header>
+    <svg ref={svg} aria-label="Тестовая доска" style={{width:"100%",flex:1,minHeight:0,background:"#fff"}}><g ref={world}/></svg>
+  </main>;
+}

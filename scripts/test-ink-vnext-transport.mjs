@@ -277,3 +277,32 @@ mixedClient.close();assert.equal(timers.size,0);
 console.log("Ink vNext mixed order transport: explicit pull, future geometry fence, coalescing, no append traffic, reconnect verified");
 
 await import("./test-ink-vnext-mixed-wire.mjs");
+
+
+// A pilot may not start draining a durable outbox merely because the ink
+// socket caught up. Require its mixed frame to be accepted by the renderer.
+queue.length=0;timers.clear();
+let renderAccept=false,admissions=0;
+const admittedClient=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,socket:()=>new FakeSocket(),
+  schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+  mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>!!frame&&renderAccept,onAdmissionChange:()=>admissions++}});
+const admittedBatch=await admittedClient.enqueue([{type:"begin",op_id:"admitted-begin",stroke_id:"admitted",generation:1,kind:"pen",color:"#123456",weight:3,points:[[0,0]]}]);
+admittedClient.start();await tick();let as=sockets.at(-1);as.open();ready(as);snapshot(as,0);caught(as,0);await tick();
+const getQuery=()=>JSON.parse(as.sent.at(-1));
+const respond=(status="ready")=>as.message({type:"mixed_order",request_id:getQuery().request_id,status,
+  order:status==="ready"?{revision:1,inkSequence:0,legacyVersion:1,entries:[]}:null});
+assert.equal(admittedClient.isMixedAdmitted(),false);assert.equal(getQuery().type,"mixed_order");
+respond();await tick();assert.equal(admittedClient.getInFlightCount(),0,"renderer refusal gates durable writes");
+admittedClient.refreshMixedOrder();respond("unavailable");await tick();
+assert.equal(admittedClient.getInFlightCount(),0);assert.equal(queue.length,1);
+renderAccept=true;admittedClient.refreshMixedOrder();respond();await tick();
+assert.equal(admittedClient.isMixedAdmitted(),true);assert.equal(as.sent.at(-1),admittedBatch.wire);
+assert.equal(admissions,1);
+as.disconnect();await tick();assert.equal(admittedClient.isMixedAdmitted(),false);assert.equal(admissions,2);
+assert.equal(queue.length,1,"reset does not drop durable row");
+const admissionRetry=[...timers].find(([,v])=>v.ms===250);assert.ok(admissionRetry);
+timers.delete(admissionRetry[0]);admissionRetry[1].fn();await tick();as=sockets.at(-1);as.open();ready(as);caught(as,0);await tick();
+assert.equal(getQuery().type,"mixed_order");assert.equal(admittedClient.getInFlightCount(),0);
+respond();await tick();assert.equal(as.sent.at(-1),admittedBatch.wire);
+admittedClient.close();assert.equal(admittedClient.isMixedAdmitted(),false);assert.equal(timers.size,0);
+console.log("Ink vNext mixed pilot: renderer admission gates durable recovery and resets on reconnect");

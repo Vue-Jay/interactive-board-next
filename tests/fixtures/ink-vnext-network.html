@@ -6,7 +6,7 @@
 import {openOwnedInkSession} from "/src/inkVNextSession.ts";
 import {mountInkSurface} from "/src/inkVNextSurface.ts";
 import {rawInkPoints} from "/src/inkVNextStore.ts";
-import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
+
 import {createPhaseTrace} from "./ink-phase-trace.mjs";
 import {watchErasedIds} from "./ink-erase-watch.mjs";
 let eraseWatch=null;
@@ -21,7 +21,7 @@ IDBIndex.prototype.getAll=function(...args){
       this.objectStore.transaction.db.name==="lektrus-ink-vnext-outbox")outboxReads++;
   return Reflect.apply(originalGetAll,this,args);
 };
-let session,adapter,socket,tool,scope,gate=null,mixedRenderer=null;
+let session,adapter,socket,tool,scope,gate=null,mixedRenderer=null,pilotHost=null,pilotRoot=null;
 const inkNodes=()=>mixedRenderer?Array.from(world.querySelectorAll('[data-ink-id]')):Array.from(world.children);
 let mixedRequests=0,heldSubmits=null;
 const heldLimit=32;
@@ -48,8 +48,10 @@ window.networkInk={
     if(session)throw Error("already open");
     scope=JSON.stringify([config.author,config.board,config.writer]);
     tool={kind:"draw",style:{kind:"pen",color:config.color,weight:4}};
-    const legacy=config.mixedOrder?{version:config.mixedOrder.version,items:new Map(
-      config.mixedOrder.items.map(item=>[item.id,Object.freeze({body:Object.freeze(item),hidden:false,groupId:null})]))}:null;
+    const shared=config.mixedOrder?await import("/src/BoardInkLegacyVisuals.tsx"):null;
+    const pilotSurface=shared?await import("/src/BoardInkPilotSurface.ts"):null;
+    const legacy=shared?shared.prepareBoardInkLegacy(config.mixedOrder.version,config.mixedOrder.document):null;
+    if(legacy)await import("/src/App.css");
     session=await openOwnedInkSession({
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>{if(gate)await gate.promise;return config.token},
@@ -63,33 +65,31 @@ window.networkInk={
         return phase.wrapSocket(socket)},
       canDraw:()=>true,canEdit:()=>true,onError:e=>errors.push(String(e)),
       guardMetadata:config.guardMetadata?{}:undefined,
-      mixedOrder:legacy?{onFrame:frame=>{
-        if(!mixedRenderer)return;
-        try{if(frame)mixedRenderer.install(frame,legacy);else mixedRenderer.suspend()}
-        catch(error){errors.push(String(error))}
-      }}:undefined,
+      mixedOrder:legacy?{requireAcceptedFrame:true,onFrame:frame=>pilotHost?.accept(frame)??false}:undefined,
       onChange:()=>{
         if(legacy&&["blocked","closed"].includes(session?.status().state)){
-          mixedRenderer?.dispose();mixedRenderer=null;
+          pilotHost?.dispose();pilotHost=null;mixedRenderer=null;
         }
       }
     });
-    adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e)),
-      mountRenderer:legacy?(target,owned)=>{
-        const view=owned.mixedConfirmedView();if(!view)throw Error("mixed_view_required");
-        const mounted=mountMixedInkRenderer(target,view,{localDraw:owned.mixedLocalDraw()??undefined,localGestures:owned.mixedLocalGestures()??undefined,onError:e=>errors.push(String(e)),
-          renderLegacy:(body,doc)=>{
-            const node=doc.createElementNS("http://www.w3.org/2000/svg","text");
-            node.textContent=body.text;node.setAttribute("x",String(body.x));node.setAttribute("y",String(body.y));
-            node.setAttribute("data-fixture-legacy",body.id);return node
-          }});
-        mixedRenderer=mounted;
-        return {metrics:mounted.metrics,dispose:mounted.dispose,setCamera(x,y,zoom){
-          if(![x,y,zoom].every(Number.isFinite)||zoom<=0)throw Error("invalid_camera");
-          target.setAttribute("transform","translate("+x+" "+y+") scale("+zoom+")");
-        }}
-      }:undefined});
+    if(legacy){
+      pilotHost=pilotSurface.mountBoardInkPilotSurface(surface,world,session,legacy,()=>tool,e=>errors.push(String(e)));
+      adapter=pilotHost.adapter;mixedRenderer=pilotHost.renderer;
+    }else adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e))});
     session.start();
+  },
+  async openBoardAppPilot(config){
+    if(session||pilotRoot)throw Error("pilot_already_open");
+    const [{default:BoardApp},{createRoot},React]=await Promise.all([
+      import("/src/BoardApp.tsx"),import("react-dom/client"),import("react")]);
+    surface.style.display="none";
+    const mount=document.createElement("div");document.body.appendChild(mount);
+    pilotRoot=createRoot(mount);
+    pilotRoot.render(React.createElement(BoardApp,{inkPilot:{
+      author:config.author,board:config.board,writer:config.writer,url:config.url,
+      token:async()=>config.token,legacyVersion:config.mixedOrder.version,
+      legacyDocument:config.mixedOrder.document,canWrite:true,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
+    }}));
   },
   status:()=>session?.status(),
   outboxReads:()=>outboxReads,
@@ -178,7 +178,7 @@ window.networkInk={
     if(eraseWatch){eraseWatch.stop();eraseWatch=null}
     adapter?.dispose();
     const saved=session?await session.close(force):null;
-    session=adapter=mixedRenderer=null;heldSubmits=null;window.savedLocalNode=null;
+    session=adapter=mixedRenderer=pilotHost=null;heldSubmits=null;window.savedLocalNode=null;
     this.resume();return saved;
   }
 };

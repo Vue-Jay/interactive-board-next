@@ -21,7 +21,7 @@ type Options={
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   guardMetadata?:{refreshMs?:number};
-  mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>void};
+  mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean};
   newId?:()=>string;socket?:(url:string)=>WebSocket;
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
   onChange?:()=>void;onError?:(error:unknown)=>void;
@@ -66,7 +66,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   function enqueue(ops:readonly Record<string,unknown>[]){return transport.enqueue(ops)}
   function idle(){return !pointer&&!local.pendingCount()&&!move.isBusy()&&!erase.isBusy()}
   function guardReady(){return !options.guardMetadata||transport.getGuardState()?.ready===true}
-  function writable(){return !closed&&!blocked&&state==="online"&&recovered&&guardReady()}
+  function writable(){return !closed&&!blocked&&state==="online"&&recovered&&guardReady()&&transport.isMixedAdmitted()}
   function canEdit(s:ConfirmedStroke,kind:Kind){
     return !transport.isLockedInk(s.id)&&options.canEdit(s,kind);
   }
@@ -101,7 +101,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   const transport=createInkTransport({url:options.url,token:options.token,store,outbox:trackedOutbox,
     socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
-    mixedOrder:options.mixedOrder,
+    mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
     onState(next,reason){
       state=next;
       if(next==="blocked"){fail(reason??"transport_blocked");return}

@@ -20,10 +20,10 @@ class InkPilotGateway:
     def __init__(self,registry: InkRoomRegistry,*,boards: frozenset[UUID],
                  allowed_origins: frozenset[str],
                  authenticate: Callable[[UUID,str],Awaitable[SocketIdentity]],
-                 max_handshakes: int=32):
+                 max_handshakes: int=32, require_frozen_legacy: bool=False):
         if (not boards or any(not isinstance(board,UUID) for board in boards)
                 or not allowed_origins or any(not isinstance(origin,str) or not origin for origin in allowed_origins)
-                or not callable(authenticate)
+                or not callable(authenticate) or type(require_frozen_legacy) is not bool
                 or type(max_handshakes) is not int or not 1<=max_handshakes<=256):
             raise ValueError("invalid_ink_pilot_gateway")
         self.registry=registry
@@ -31,6 +31,7 @@ class InkPilotGateway:
         self.origins=frozenset(allowed_origins)
         self.authenticate=authenticate
         self.max_handshakes=max_handshakes
+        self.require_frozen_legacy=require_frozen_legacy
         self._handshakes=0
         self._closed=False
         self._tasks:set[asyncio.Task]=set()
@@ -52,11 +53,24 @@ class InkPilotGateway:
             if pending:
                 pending=False
                 self._handshakes-=1
+        async def authenticate(token):
+            identity=await self.authenticate(board_id,token)
+            if self.require_frozen_legacy:
+                # The explicit disposable pilot may only admit boards whose
+                # legacy writes are blocked by the experimental DB triggers.
+                async with self.registry.pool.acquire() as conn:
+                    frozen=await conn.fetchval("""SELECT b.ink_vnext_legacy_frozen
+                        AND s.writer_mode='isolated_test' AND s.mixed_order_auto
+                        FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
+                        WHERE b.id=$1""",board_id)
+                if frozen is not True:
+                    raise PermissionError("pilot_legacy_not_frozen")
+            return identity
         try:
             await _serve_ink_socket(ws,pool=self.registry.pool,board_id=board_id,
                 acquire_room=lambda:self.registry.lease(board_id),
                 allowed_origins=self.origins,
-                authenticate=lambda token:self.authenticate(board_id,token),
+                authenticate=authenticate,
                 on_admitted=admitted,participant_seats=self.registry.participant_seats)
         finally:
             admitted()
