@@ -26,6 +26,7 @@ from ink_test_network import calibrate, delayed_port
 from ink_test_netem import kernel_netem
 from ink_test_phase_trace import PhaseTrace, calibrate_clock
 from ink_test_classroom import seed_browser_students
+from ink_test_guard_browser import GuardWireMetrics, guard_window, guarded_gestures
 import ink_room
 from ink_pilot_gateway import InkPilotGateway
 from ink_operations import InvalidInkOperation, MAX_LIVE_STROKES
@@ -39,22 +40,23 @@ ROOT=Path(__file__).resolve().parent.parent
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent,erase_seconds",
-                         [(0,2,0,0,0,0,0),(1000,5,60,0,0,0,0),(2700,5,300,0,0,0,0),
-                          (5000,5,60,0,0,0,0),(9995,5,60,0,0,0,0),
-                          (2700,5,60,80,0,0,0),(2700,5,60,150,15,0,0),(2700,5,60,80,0,1,0),
-                          (2700,30,60,0,0,0,0),(2700,5,0,0,0,0,300)],
+@pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded",
+                         [(0,2,0,0,0,0,0,False),(1000,5,60,0,0,0,0,False),(2700,5,300,0,0,0,0,False),
+                          (5000,5,60,0,0,0,0,False),(9995,5,60,0,0,0,0,False),
+                          (2700,5,60,80,0,0,0,False),(2700,5,60,150,15,0,0,False),(2700,5,60,80,0,1,0,False),
+                          (2700,30,60,0,0,0,0,False),(2700,5,0,0,0,0,300,False),
+                          (2700,30,60,0,0,0,0,True)],
                          ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
                               "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15",
                               "loaded-2700-kernel-rtt80-loss1","loaded-2700-thirty-1min",
-                              "loaded-2700-erase-five-5min"])
+                              "loaded-2700-erase-five-5min","guarded-2700-thirty-1min"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,background_count,participant_count,sustain_seconds,
-                                             rtt_ms,jitter_ms,loss_percent,erase_seconds):
+                                             rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
 
     print(f"ink scenario: {background_count} background strokes, {participant_count} contexts, "
-          f"{sustain_seconds}s drawing, {erase_seconds}s erasing, RTT {rtt_ms}ms, jitter {jitter_ms}ms, loss {loss_percent}%",flush=True)
+          f"{sustain_seconds}s drawing, {erase_seconds}s erasing, RTT {rtt_ms}ms, jitter {jitter_ms}ms, loss {loss_percent}%, guards {guarded}",flush=True)
     # The stream-delay cases use separate application echo calibration.
     # The kernel-loss case instead samples the actual browser TCP sockets.
     network={"configured_rtt_ms":rtt_ms,"one_way_jitter_ms":jitter_ms,
@@ -160,8 +162,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         contexts=[await browser.new_context(viewport={"width":800,"height":600}) for _ in range(participant_count)]
                         pages=[await c.new_page() for c in contexts]
                         a,b=pages[:2]
+                        guard_metrics=[GuardWireMetrics() for _ in pages] if guarded else []
+                        for metric,page in zip(guard_metrics,pages):
+                            metric.attach(page)
+                        guard_evidence=None
                         configs=[{"author":str(uid),"board":str(board),"writer":"browser-writer","url":ws_url,
-                                  "token":auth["access_token"],"color":color}
+                                  "token":auth["access_token"],"color":color,"guardMetadata":guarded}
                                  for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300"),*spectators]]
                         async def open_page(page,config):
                             await page.goto(url)
@@ -366,6 +372,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 reads_before=await asyncio.gather(*(page.evaluate("window.networkInk.outboxReads()") for page in pages))
                                 assert all(n>0 for n in reads_before),reads_before # probe sees actual initial IDB reads
                                 classroom_before=registry._entries[board].room.metrics()
+                            guard_before=[m.snapshot() for m in guard_metrics]
                             started=perf_counter()
                             next_progress=started+30
                             step=0
@@ -407,6 +414,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                             for page in pages))==[background_count+5]*participant_count
                                 await asyncio.sleep(.1)
                             elapsed=perf_counter()-started
+                            if guarded:
+                                guard_evidence={"unchanged_refresh_window":guard_window(
+                                    guard_before,[m.snapshot() for m in guard_metrics],elapsed)}
                             if classroom is not None:
                                 # Snapshot only twice, outside the timed input
                                 # checkpoints. Cumulative maxima are not window
@@ -649,6 +659,10 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await page.wait_for_function("""expected=>JSON.stringify(window.networkInk.view())===expected""",
                                                          arg=complete_json,timeout=15000)
                             assert await page.evaluate("window.networkInk.errors()")==[]
+                        if guarded:
+                            guard_evidence["gestures"]=await guarded_gestures(pool,board,teacher,student,pages,configs,
+                                open_page,settled,matching,all_peers,aid,bid)
+                            print("ink-vnext real browser guard evidence:",json.dumps(guard_evidence),flush=True)
                         # Bounded room diagnostics separate pool acquisition
                         # from time holding a connection for auth/watermarks.
                         # Not a public endpoint; do not include tokens/payloads.
@@ -688,6 +702,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                               "dispatch_and_peer_frame_ms":round(burst_ms,1)},"sustained":sustained,
                                           "capacity_rejection_checked":capacity_checked,"network":network,
                                           "classroom":classroom,"sustained_erase":sustained_erase,
+                                          "guard_metadata":guard_evidence,
                                           "room":room_metrics,"room_after_close":closed_metrics,
                                           "pool_windows":pool_windows}))
                     except Exception:
