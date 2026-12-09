@@ -727,3 +727,197 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         await asyncio.wait_for(vite.wait(),5)
                     except asyncio.TimeoutError:
                         vite.kill();await vite.wait()
+
+
+@pytest.mark.asyncio
+async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path):
+    """Real server SIGKILL after COMMIT, no reload of either browser."""
+    import signal
+    import sys
+    from playwright.async_api import async_playwright
+
+    board=await fixture(client)
+    pool=app.state.pool
+    teacher,_=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1",0))
+        port=reservation.getsockname()[1]
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1",0))
+        web_port=reservation.getsockname()[1]
+    origin=f"http://127.0.0.1:{web_port}"
+    url=origin+"/tests/fixtures/ink-vnext-network.html"
+    health_url=f"http://127.0.0.1:{port}/health"
+    processes=[]
+    logs=[]
+    async def stop(process):
+        if process.returncode is None:
+            process.kill()
+            assert await asyncio.wait_for(process.wait(),5)==-signal.SIGKILL
+
+    async with httpx.AsyncClient(timeout=2) as http:
+        async def start_gateway(crash):
+            log=(tmp_path/("gateway-first.log" if crash else "gateway-restarted.log")).open("wb")
+            logs.append(log)
+            process=await asyncio.create_subprocess_exec(sys.executable,"-u",
+                str(Path(__file__).with_name("ink_test_socket_crash_worker.py")),
+                stdin=asyncio.subprocess.PIPE,stdout=log,stderr=asyncio.subprocess.STDOUT)
+            processes.append(process)
+            config={"board":str(board),"victim":str(STUDENT),"origin":origin,"port":port,"crash":crash}
+            process.stdin.write((json.dumps(config)+"\n").encode())
+            await process.stdin.drain()
+            process.stdin.close()
+            for _ in range(150):
+                assert process.returncode is None,Path(log.name).read_text()
+                try:
+                    response=await http.get(health_url)
+                    if response.status_code==200:
+                        assert response.json()["pid"]==process.pid
+                        return process,Path(log.name)
+                except httpx.HTTPError:
+                    pass
+                await asyncio.sleep(.1)
+            pytest.fail("gateway startup timed out: "+Path(log.name).read_text())
+
+        async def markers(path,point):
+            for _ in range(150):
+                records=[json.loads(line[len("INK_SOCKET_TEST "):])
+                         for line in path.read_text().splitlines()
+                         if line.startswith("INK_SOCKET_TEST ") and line.endswith("}")]
+                found=[r for r in records if r["point"]==point]
+                if found:
+                    return found
+                await asyncio.sleep(.1)
+            pytest.fail("missing crash marker: "+path.read_text())
+
+        try:
+            first,first_log=await start_gateway(True)
+            web_log=(tmp_path/"vite-restart.log").open("wb")
+            logs.append(web_log)
+            vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
+                "--host","127.0.0.1","--port",str(web_port),"--strictPort",cwd=ROOT,
+                stdout=web_log,stderr=asyncio.subprocess.STDOUT)
+            processes.append(vite)
+            for _ in range(150):
+                assert vite.returncode is None,Path(web_log.name).read_text()
+                try:
+                    if (await http.get(url)).status_code==200:
+                        break
+                except httpx.HTTPError:
+                    pass
+                await asyncio.sleep(.1)
+            else:
+                pytest.fail("Vite startup timed out")
+            async with async_playwright() as pw:
+                browser=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
+                    "--disable-background-timer-throttling","--disable-renderer-backgrounding",
+                    "--disable-backgrounding-occluded-windows"])
+                try:
+                    contexts=[await browser.new_context(viewport={"width":800,"height":600}) for _ in range(2)]
+                    a,b=[await context.new_page() for context in contexts]
+                    pages=[a,b]
+                    configs=[{"author":str(uid),"board":str(board),"writer":"crash-writer",
+                        "url":f"ws://127.0.0.1:{port}/ink","token":auth["access_token"],"color":color}
+                        for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300")]]
+                    async def open_page(page,config):
+                        await page.goto(url)
+                        await page.wait_for_function("window.networkInk")
+                        await page.evaluate("config=>window.networkInk.open(config)",config)
+                        await page.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
+                        await page.evaluate("window.restartSentinel=crypto.randomUUID()")
+                        return await page.evaluate("window.restartSentinel")
+                    sentinels=await asyncio.gather(*(open_page(p,c) for p,c in zip(pages,configs)))
+                    # Establish one confirmed point before the interrupted append.
+                    await b.mouse.move(100,100)
+                    await b.mouse.down()
+                    await a.wait_for_function("window.networkInk.view(false).length===1",timeout=15000)
+                    await b.wait_for_function("window.networkInk.status().inFlight===0",timeout=15000)
+                    key=await a.evaluate("window.networkInk.view(false)[0].id")
+                    await b.mouse.move(120,100)
+                    barrier=(await markers(first_log,"committed_before_ack"))[0]
+                    assert len(barrier["frames"])==1 and barrier["frames"][0]["type"]=="append"
+                    assert barrier["frames"][0]["stroke_id"]==key
+                    assert await b.evaluate("window.networkInk.status().inFlight")>=1
+                    assert await b.evaluate("window.networkInk.status().pointer")=="draw"
+                    # Capture actual pending IndexedDB rows; exact bytes must
+                    # survive socket reset, not just an in-memory retry.
+                    read_queue="""()=>new Promise((resolve,reject)=>{
+                        const r=indexedDB.open('lektrus-ink-vnext-outbox',1);
+                        r.onerror=()=>reject(r.error);
+                        r.onsuccess=()=>{const db=r.result;
+                            const tx=db.transaction('queue','readonly');
+                            const q=tx.objectStore('queue').getAll();
+                            q.onsuccess=()=>resolve(q.result.map(x=>x.wire));
+                            q.onerror=()=>reject(q.error);tx.oncomplete=()=>db.close();
+                        };
+                    })"""
+                    wires=await b.evaluate(read_queue)
+                    assert len(wires)==1
+                    assert json.loads(wires[0])["operations"]==barrier["frames"]
+                    await stop(first)
+                    for page in pages:
+                        await page.wait_for_function("!window.networkInk.status().writable",timeout=15000)
+                    before=await recover(pool,board)
+                    assert before.get(key).all_points()==[(100,100),(120,100)]
+                    # The existing held gesture continues while disconnected.
+                    await b.mouse.move(140,100)
+                    await b.mouse.up()
+                    await b.wait_for_function("window.networkInk.status().pointer===null",timeout=15000)
+                    async def offline_queue():
+                        for _ in range(150):
+                            rows=await b.evaluate(read_queue)
+                            if any(op["type"]=="finish" for wire in rows for op in json.loads(wire)["operations"]):
+                                return rows
+                            await asyncio.sleep(.05)
+                        pytest.fail("offline finish not persisted")
+                    queued=await offline_queue()
+                    assert queued[0]==wires[0]
+                    started=perf_counter()
+                    second,second_log=await start_gateway(False)
+                    assert second.pid!=first.pid
+                    await asyncio.gather(*(p.wait_for_function("""id=>{
+                        const s=window.networkInk.status(),v=window.networkInk.view(false);
+                        return s.writable&&s.inFlight===0&&s.pendingDraw===0&&v.length===1&&
+                            v[0].id===id&&v[0].finished&&JSON.stringify(v[0].points)===JSON.stringify([[100,100],[120,100],[140,100]])&&
+                            window.networkInk.probe([id])[0]?.drawn;
+                    }""",arg=key,timeout=20000) for p in pages))
+                    recovery_ms=(perf_counter()-started)*1000
+                    assert await b.evaluate(read_queue)==[]
+                    assert await asyncio.gather(*(p.evaluate("window.restartSentinel") for p in pages))==sentinels
+                    replayed=await markers(second_log,"replayed")
+                    assert replayed[0]["frames"]==barrier["frames"]
+                    assert replayed[0]["receipts"]==[{"sequence":n,"duplicate":True} for n in barrier["sequences"]]
+                    assert [f for r in replayed for f in r["frames"]]==[op for wire in queued for op in json.loads(wire)["operations"]]
+                    final=await recover(pool,board)
+                    assert final.sequence==4 and final.get(key).finished
+                    assert final.get(key).all_points()==[(100,100),(120,100),(140,100)]
+                    await audit_index(pool,board)
+                    # Normal editing resumes on the other author after restart.
+                    await a.mouse.move(200,200);await a.mouse.down();await a.mouse.move(220,200);await a.mouse.up()
+                    await asyncio.gather(*(p.wait_for_function("""()=>{
+                        const s=window.networkInk.status(),v=window.networkInk.view(false);
+                        return s.writable&&s.inFlight===0&&s.pendingDraw===0&&v.length===2&&v.every(x=>x.finished);
+                    }""",timeout=15000) for p in pages))
+                    await audit_index(pool,board)
+                    assert await a.evaluate("window.networkInk.view()")==await b.evaluate("window.networkInk.view()")
+                    assert all(not e for e in await asyncio.gather(*(p.evaluate("window.networkInk.errors()") for p in pages)))
+                    assert (await http.get(health_url)).json()["connections"]==2
+                    await asyncio.gather(*(p.evaluate("window.networkInk.close()") for p in pages))
+                    for _ in range(150):
+                        if (await http.get(health_url)).json()["connections"]==0:
+                            break
+                        await asyncio.sleep(.05)
+                    else:
+                        pytest.fail("restarted gateway leaked connections")
+                    print("ink gateway restart evidence",json.dumps({"sigkill":True,"restarted":True,
+                        "contexts":2,"recovery_ms":round(recovery_ms,1),"same_pages":True,
+                        "duplicate_receipts":len(barrier["sequences"]),"offline_batches":len(queued),
+                        "original_stroke_points":3,"resumed_editing":True}),flush=True)
+                finally:
+                    await browser.close()
+        finally:
+            for process in reversed(processes):
+                await stop(process)
+            for log in logs:
+                log.close()
