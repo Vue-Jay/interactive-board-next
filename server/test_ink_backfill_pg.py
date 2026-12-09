@@ -175,3 +175,79 @@ async def test_isolated_unowned_ink_cut_restore_and_public_provenance(client):
     async with pool.acquire() as conn:
         assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND actor IS NULL",board)==0
     await audit_index(pool,board)
+
+
+@pytest.mark.asyncio
+async def test_frozen_mixed_projection_retains_hidden_and_grouped_ink(client):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_mixed_manifest import reserve_legacy_nonink
+    from ink_socket import snapshot_frames
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    url=f"/api/v1/boards/{board}/document"
+    pen={"id":"live","kind":"pen","createdBy":str(STUDENT),"x":10,"y":20,
+         "width":20,"height":10,"rotation":90,"weight":3,"color":"#123456","text":"",
+         "points":[{"x":0,"y":0},{"x":20,"y":10}]}
+    hidden={**pen,"id":"hidden","hidden":True}
+    grouped={**pen,"id":"grouped","kind":"marker","groupId":"g"}
+    note={"id":"note","kind":"text","groupId":"g","text":"group member"}
+    doc={"version":1,"title":"Mixed layers","items":[note,pen],
+         "ink":[{"after":0,"stroke":hidden},{"after":1,"stroke":grouped}]}
+    result=await client.put(url,headers=owner,json={"expected_version":0,"document":doc})
+    assert result.status_code==200,result.text
+    before=(await client.get(url,headers=owner)).json()
+    token=teacher["access_token"]
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    manifest,count=await reserve_legacy_nonink(pool,board,token,expected_version=1,expected_head=0)
+    assert count==3 and manifest.reserved_ids==("hidden","note","grouped")
+    assert manifest.retained_ink_ids==("hidden","grouped")
+    with pytest.raises(ValueError,match="mixed_protocol_not_frozen"):
+        await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    assert not await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert projection["sequence"]==1 and projection["source_version"]==1
+    entries=projection["entries"]
+    assert [entry["id"] for entry in entries]==["hidden","note","grouped","live"]
+    assert [entry["layer"] for entry in entries]==["legacy","legacy","legacy","ink"]
+    assert entries[0]["hidden"] and entries[0]["item"]==hidden
+    assert entries[1]["groupId"]==entries[2]["groupId"]=="g"
+    assert entries[2]["item"]==grouped
+    assert entries[3]["stroke"]["author"]==str(STUDENT)
+    room=await recover(pool,board)
+    assert room.point_count==2 and room.get("hidden") is None and room.get("grouped") is None
+    assert [record["id"] for frame in snapshot_frames(room) for record in frame.get("records",[])]==["live"]
+    await audit_index(pool,board)
+    assert (await client.get(url,headers=owner)).json()==before
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT guard_count FROM ink_vnext_streams WHERE board_id=$1",board)==3
+        assert await conn.fetchval("SELECT guard_revision FROM ink_vnext_streams WHERE board_id=$1",board)==1
+        assert json.loads(await conn.fetchval("SELECT retained_ink_ids FROM ink_vnext_imports WHERE board_id=$1",board))==["hidden","grouped"]
+        assert {row["object_id"]:row["guard_type"] for row in await conn.fetch(
+            "SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board)}=={
+                "hidden":"nonink","note":"nonink","grouped":"nonink"}
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await read_frozen_mixed_projection(pool,board,student["access_token"],expected_version=1)
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await read_frozen_mixed_projection(pool,board,token,expected_version=2)
+    # A missing retained ID in otherwise valid provenance is detected, not
+    # interpreted as an instruction to expose or duplicate the stroke.
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_imports SET retained_ink_ids='[]'::jsonb WHERE board_id=$1",board)
+    try:
+        with pytest.raises(ValueError,match="legacy_import_mismatch"):
+            await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+        with pytest.raises(ValueError,match="legacy_import_mismatch"):
+            await backfill_frozen_ink(pool,board,token,expected_version=1)
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE ink_vnext_imports SET retained_ink_ids=$2::jsonb WHERE board_id=$1",
+                               board,json.dumps(["hidden","grouped"]))
+    assert await read_frozen_mixed_projection(pool,board,token,expected_version=1)==projection
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,TEACHER,[begin("no-write","no-write-b")],authorize=authorize)
+    assert (await client.get(url,headers=owner)).json()==before
