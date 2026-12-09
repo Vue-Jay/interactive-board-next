@@ -162,3 +162,34 @@ assert.equal(gs.status().state,"blocked");assert.equal(queue.length,0);
 const unsent=await gs.close();assert.equal(unsent.moveIntent.target[0],2);assert.equal(unsent.moveIntent.target[1],3);
 assert.equal(timers.size,0);
 console.log("Ink vNext guarded session: admission, active move conflict, immutable explicit reopen and history unlock verified");
+
+
+// An unfinished stroke can become protected after its first committed packet.
+// Keep the unsent samples, cancel the cadence timer, do not manufacture a finish.
+({s:gs,socket:gws}=await openGuarded());lockReply(gws,6,4,["locked"]);await tick();
+const drawing=gs.startDraw(style,[3,3]);fireTimer(8);await tick();
+const firstDraw=queue[0],firstOp=JSON.parse(firstDraw.wire).operations[0];
+assert.equal(firstOp.type,"begin");
+gws.message({type:"operations",head:5,through:5,batches:[[{sequence:5,effect:{...firstOp,author:"teacher"}}]]});
+gws.message({type:"ack",request_id:firstDraw.requestId,receipts:[{op_id:firstOp.op_id,sequence:5,duplicate:false}]});
+await tick();assert.equal(queue.length,0);
+gs.appendDraw([[4,4],[5,5]]);const sentBeforeLock=gws.sent.length;
+fireTimer(1000);lockReply(gws,7,5,["locked",drawing]);await tick();
+assert.equal(gs.status().state,"blocked");assert.equal(queue.length,0);
+assert.equal(gws.sent.length,sentBeforeLock+1,"only the metadata refresh, no append or synthetic finish");
+assert.equal(timers.size,0);
+const samples=await gs.close();
+assert.equal(samples.draw[0].stroke.id,drawing);assert.equal(samples.draw[0].points.length,3);
+assert.equal(samples.draw[0].queued,1);
+
+// A lock on the source of an outstanding cut must preserve that exact cut
+// and unsent trajectory. There is no implicit commit/rollback on the client.
+({s:gs,socket:gws}=await openGuarded());lockReply(gws,7,4,["locked"]);await tick();
+gs.beginErase([100,100],3);await tick();assert.equal(queue.length,1);
+const pendingCut=queue[0];gs.updateErase([104,100]);
+fireTimer(1000);lockReply(gws,8,4,["free","locked"]);await tick();
+assert.equal(gs.status().state,"blocked");assert.equal(queue[0].wire,pendingCut.wire);
+const erased=await gs.close();assert.ok(erased.erase.flight);
+assert.equal(erased.erase.pending.length,1);assert.equal(erased.erase.invalid,true);
+assert.equal(timers.size,0);
+console.log("Ink vNext guarded active drawing and erasing: retained samples/trajectory and stopped further writes");
