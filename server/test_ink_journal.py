@@ -860,6 +860,7 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
             diagnostics=registry._entries[target].room.metrics()
             assert "initial" in diagnostics["contexts"] and "resume" in diagnostics["contexts"]
             assert "resnapshot" in diagnostics["contexts"] and "live" in diagnostics["contexts"]
+            assert diagnostics["resnapshot_reasons"]["page_requires_snapshot"]>=1
             assert any('/deadline/' in key and
                        ('/read_authorize/' in key or '/send_authorize/' in key)
                        for key in diagnostics['attempts'])
