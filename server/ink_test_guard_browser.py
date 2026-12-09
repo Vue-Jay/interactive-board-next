@@ -195,7 +195,8 @@ async def guarded_gestures(pool, board, teacher, student, pages, configs,
     assert await a.evaluate("window.networkInk.status().pointer") == "move"
     await a.evaluate("window.networkInk.pauseReconnect()")
     await a.wait_for_function("window.networkInk.status().state!=='online'", timeout=15000)
-    await a.mouse.move(90, 90); await a.mouse.up()
+    await a.mouse.move(90, 90)
+    assert await a.evaluate("window.networkInk.status().pointer") == "move"
     await a.wait_for_function("async()=> (await window.networkInk.durableRows()).length===1", timeout=15000, polling=100)
     retained = await rows(a)
     ops = json.loads(retained[0]["wire"])["operations"]
@@ -205,7 +206,9 @@ async def guarded_gestures(pool, board, teacher, student, pages, configs,
     await a.evaluate("window.networkInk.resume()")
     await blocked(a)
     assert await rows(a) == retained
-    await a.evaluate("window.networkInk.close(true)")
+    await a.mouse.up()
+    saved_move = await a.evaluate("window.networkInk.close(true)")
+    assert saved_move["move"]["operations"] == ops
     await reopen_locked(a, configs[0])
     assert await rows(a) == retained
     assert (await recover(pool, board)).sequence == base.sequence
@@ -225,7 +228,47 @@ async def guarded_gestures(pool, board, teacher, student, pages, configs,
             WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[])""",
             board, UUID(configs[0]["author"]), [op["op_id"] for op in ops])
     assert {row["op_id"] for row in receipts} == {op["op_id"] for op in ops}
+    # Start an eraser in empty space, then cut the live target offline. A
+    # lock on its still-live server source must stop the active gesture and
+    # preserve the exact durable cut and the later unsent sweep separately.
+    cut_base = await recover(pool, board)
+    assert cut_base.get(target) is not None
+    await a.evaluate("window.networkInk.cut(2)")
+    await a.mouse.move(150, 390); await a.mouse.down()
+    assert await a.evaluate("window.networkInk.status().pointer") == "cut"
+    await a.evaluate("window.networkInk.pauseReconnect()")
+    await a.wait_for_function("window.networkInk.status().state!=='online'", timeout=15000)
+    await a.mouse.move(150, 370)
+    await a.wait_for_function("async()=> (await window.networkInk.durableRows()).length===1", timeout=15000, polling=100)
+    cut_rows = await rows(a)
+    cut_ops = json.loads(cut_rows[0]["wire"])["operations"]
+    assert len(cut_ops) == 1 and cut_ops[0]["type"] == "cut_sweep" and cut_ops[0]["stroke_id"] == target
+    assert cut_ops[0]["children"]
+    await a.mouse.move(151, 370)
+    assert await a.evaluate("window.networkInk.status().pointer") == "cut"
+    await guard(target, "lock_ink", other)
+    await a.evaluate("window.networkInk.resume()")
+    await blocked(a)
+    assert await rows(a) == cut_rows
+    await a.mouse.up()
+    saved_cut = await a.evaluate("window.networkInk.close(true)")
+    assert saved_cut["erase"]["flight"] == cut_ops
+    assert saved_cut["erase"]["invalid"] and saved_cut["erase"]["pending"]
+    assert (await recover(pool, board)).sequence == cut_base.sequence
+    await guard(target, "unlock_ink", other)
+    await open_page(a, configs[0])
+    await converge()
+    cut_final = await recover(pool, board)
+    assert cut_final.sequence == cut_base.sequence + 1 and cut_final.get(target) is None
+    assert all(cut_final.get(key) is not None for key in cut_ops[0]["children"])
+    assert await rows(a) == []
+    async with pool.acquire() as conn:
+        count = await conn.fetchval("""SELECT count(*) FROM ink_vnext_receipts
+            WHERE board_id=$1 AND actor=$2 AND op_id=$3""", board,
+            UUID(configs[0]["author"]), cut_ops[0]["op_id"])
+    assert count == 1
     return {"guard_mutations": timings, "student_lock_denied": True,
             "locked_group_and_erase_denied": True, "undo_redo_after_unlock": True,
             "held_draw_conflict_and_independent_peer": True,
-            "immutable_fifo_reopen": True, "replayed_operations": len(ops)}
+            "immutable_fifo_reopen": True, "held_cut_conflict_and_recovery": True,
+            "replayed_operations": len(ops) + len(cut_ops)}
