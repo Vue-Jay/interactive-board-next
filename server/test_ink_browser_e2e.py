@@ -765,7 +765,8 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
                 str(Path(__file__).with_name("ink_test_socket_crash_worker.py")),
                 stdin=asyncio.subprocess.PIPE,stdout=log,stderr=asyncio.subprocess.STDOUT)
             processes.append(process)
-            config={"board":str(board),"victim":str(STUDENT),"origin":origin,"port":port,"crash":crash}
+            config={"board":str(board),"victim":str(STUDENT),"origin":origin,"port":port,"crash":crash,
+                    "browser_crash":crash_target=="browser"}
             process.stdin.write((json.dumps(config)+"\n").encode())
             await process.stdin.drain()
             process.stdin.close()
@@ -1015,6 +1016,11 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
             await kill_chromium(old)
             assert old.returncode==-signal.SIGKILL
         assert first.returncode is None
+        # The dead browser cannot receive this ACK. Let the server reader
+        # leave the artificial test-only barrier and observe the closed
+        # socket; otherwise it might wait indefinitely inside our wrapper.
+        response=await http.post(health_url.removesuffix("/health")+"/release-dead-browser-ack")
+        assert response.status_code==200 and response.json()=={"released":True}
         for _ in range(150):
             if (await http.get(health_url)).json()["connections"]==1:
                 break

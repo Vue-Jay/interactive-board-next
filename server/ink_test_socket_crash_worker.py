@@ -23,6 +23,7 @@ async def main(config):
     board=UUID(config["board"])
     victim=UUID(config["victim"])
     armed=config["crash"]
+    release_after_death=asyncio.Event()
     async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=5) as pool:
         registry=InkRoomRegistry(pool,max_rooms=1,max_connections=3,max_room_connections=3,
                                  room_options={"poll_seconds":.05,"send_timeout":3})
@@ -52,7 +53,11 @@ async def main(config):
                 # therefore cannot emit its ACK. Other delivery tasks may run.
                 marker({"point":"committed_before_ack","frames":frames,
                         "sequences":[r.sequence for r in receipts]})
-                await asyncio.Event().wait()
+                await release_after_death.wait()
+                # Only the browser-death scenario can release this test
+                # barrier, after the parent has verified SIGKILL. This is
+                # the original receipt, not a replay observation.
+                return receipts
             if not armed and actor==victim:
                 marker({"point":"replayed","frames":frames,
                         "receipts":[{"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
@@ -62,6 +67,11 @@ async def main(config):
         @isolated.get("/health")
         async def health():
             return {"pid":os.getpid(),**gateway.stats()}
+        if config.get("browser_crash"):
+            @isolated.post("/release-dead-browser-ack")
+            async def release():
+                release_after_death.set()
+                return {"released":True}
         @isolated.websocket("/ink")
         async def route(ws:WebSocket):
             await gateway.serve(ws,board)
