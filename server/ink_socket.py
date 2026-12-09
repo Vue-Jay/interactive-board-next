@@ -326,7 +326,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         state.lifecycle="live"
                     await room.deliver(actor,cursor,authorize=identity.read,send=forward,caught_up=caught_up)
                     return
-                except Resnapshot:
+                except Resnapshot as exc:
+                    # Fixed internal reason labels only, no object or actor IDs.
+                    room._resnapshot_reasons[exc.reason]=room._resnapshot_reasons.get(exc.reason,0)+1
                     with room._diagnostics.context("resnapshot",diagnostic):
                         cursor=await snapshot()
 

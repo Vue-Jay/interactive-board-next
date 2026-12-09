@@ -77,6 +77,7 @@ class InkRoom:
         self._counters={"authorized_reads":0,"idle_pages":0,"cache_hits":0,"page_fetches":0,
                         "covered_wakeups":0}
         self._diagnostics=InkDiagnostics()
+        self._resnapshot_reasons: dict[str,int]={}
 
     def _observe(self,phase,seconds,failed=False,*,error=None):
         self._diagnostics.observe(phase,seconds,failed,error=error)
@@ -148,7 +149,7 @@ class InkRoom:
 
     def metrics(self):
         """Bounded process-local diagnostics; not public wire telemetry."""
-        return {**self._counters,"pool_admission":{"read_limit":self._pool_admission.read_limit,
+        return {**self._counters,"resnapshot_reasons":dict(self._resnapshot_reasons),"pool_admission":{"read_limit":self._pool_admission.read_limit,
             "delivery_limit":self._pool_admission.delivery_limit},**self._diagnostics.metrics()}
 
     def _invalidate(self,head=None):

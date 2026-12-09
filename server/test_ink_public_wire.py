@@ -88,3 +88,31 @@ def test_both_views_preserve_resnapshot(data):
     for convert in (wire.public_page,wire.encoded_public_page):
         with pytest.raises(wire.Resnapshot):
             convert(data,B)
+
+
+@pytest.mark.parametrize("data,reason",[
+    (page(snapshot_required=True),"page_requires_snapshot"),
+    (page((record(1,A,{"type":"restore","op_id":"private"}),)),"missing_effect"),
+    (page((record(1,A,{"type":"undo_cut_tree","op_id":"private"},{"type":"resnapshot"}),)),"public_effect_limit"),
+    (page((record(1,A,{"type":"cut_sweep","op_id":"private"},{"type":"resnapshot"}),)),"public_effect_limit"),
+    (page((record(1,A,{"type":"cut_circle","op_id":"private"},{"type":"restore_stroke"}),)),"effect_mismatch"),
+    (page((record(1,A,{"type":"translate","op_id":"private"},{"type":"replace_fragments"}),)),"effect_mismatch"),
+    (page((record(1,A,{"type":"unsupported","op_id":"private"}),)),"unsupported_operation"),
+])
+def test_resnapshot_reason_has_bounded_internal_label(data,reason):
+    for convert in (wire.public_page,wire.encoded_public_page):
+        with pytest.raises(wire.Resnapshot) as exc:
+            convert(data,B)
+        assert exc.value.reason==reason
+        assert reason in wire.RESNAPSHOT_REASONS
+        assert "private" not in str(exc.value)
+
+
+def test_wire_size_reason_and_unknown_label_rejected(monkeypatch):
+    data=page((record(1,A,{"type":"begin","op_id":"private","stroke_id":"a"}),))
+    monkeypatch.setattr(wire,"MAX_WIRE_BYTES",1)
+    with pytest.raises(wire.Resnapshot) as exc:
+        wire.encoded_public_page(data,B)
+    assert exc.value.reason=="wire_limit"
+    with pytest.raises(ValueError,match="invalid_resnapshot_reason"):
+        wire.Resnapshot("private")

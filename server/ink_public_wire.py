@@ -13,8 +13,16 @@ if TYPE_CHECKING:
 MAX_WIRE_BYTES=1024*1024
 
 
+RESNAPSHOT_REASONS=frozenset({"unspecified","page_requires_snapshot","missing_effect",
+    "public_effect_limit","effect_mismatch","unsupported_operation","wire_limit"})
+
+
 class Resnapshot(SnapshotRequested):
-    pass
+    def __init__(self,reason="unspecified"):
+        if reason not in RESNAPSHOT_REASONS:
+            raise ValueError("invalid_resnapshot_reason")
+        self.reason=reason
+        super().__init__(reason)
 
 
 def encode(value):
@@ -23,7 +31,7 @@ def encode(value):
 
 def _public_page(page: JournalPage, actor: UUID):
     if page.snapshot_required:
-        raise Resnapshot()
+        raise Resnapshot("page_requires_snapshot")
     batches=[]
     for group in page.batches:
         effects=[]
@@ -32,15 +40,17 @@ def _public_page(page: JournalPage, actor: UUID):
             kind=payload["type"]
             if kind in ("restore","undo_cut","undo_cut_tree","cut_circle","cut_sweep","split"):
                 if record.public_effect_json is None:
-                    raise Resnapshot()
+                    raise Resnapshot("missing_effect")
                 effect=json.loads(record.public_effect_json)
                 expected="restore_stroke" if kind in ("restore","undo_cut","undo_cut_tree") else "replace_fragments"
+                if effect["type"]=="resnapshot":
+                    raise Resnapshot("public_effect_limit")
                 if effect["type"]!=expected:
-                    raise Resnapshot()
+                    raise Resnapshot("effect_mismatch")
             elif kind in ("translate","rotate") and record.public_effect_json is not None:
                 effect=json.loads(record.public_effect_json)
                 if effect["type"]!="transform_stroke":
-                    raise Resnapshot()
+                    raise Resnapshot("effect_mismatch")
             elif kind=="discard_undo":
                 # Advance sequence, but disclose no private undo information.
                 effect={"type":"noop"}
@@ -49,7 +59,7 @@ def _public_page(page: JournalPage, actor: UUID):
                 if kind=="begin":
                     effect["author"]=str(record.actor)
             else:
-                raise Resnapshot()
+                raise Resnapshot("unsupported_operation")
             if record.actor==actor:
                 effect["own_op_id"]=payload["op_id"]
             effects.append({"sequence":record.sequence,"effect":effect})
@@ -57,7 +67,7 @@ def _public_page(page: JournalPage, actor: UUID):
     packet={"type":"operations","head":page.head,"through":page.next_sequence,"batches":batches}
     encoded=encode(packet)
     if len(encoded.encode("utf-8"))>MAX_WIRE_BYTES:
-        raise Resnapshot()
+        raise Resnapshot("wire_limit")
     return packet,encoded
 
 
