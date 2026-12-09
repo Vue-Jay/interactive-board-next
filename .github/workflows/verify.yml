@@ -39,6 +39,7 @@ jobs:
           node scripts/test-ink-vnext-store.mjs
           node scripts/test-ink-vnext-renderer-snapshot.mjs
           node scripts/test-ink-vnext-mixed-order.mjs
+          node scripts/test-ink-vnext-mixed-live-order.mjs
           node scripts/test-ink-vnext-retry-budget.mjs
           node scripts/test-ink-vnext-transport.mjs
           node scripts/test-ink-vnext-guards.mjs
