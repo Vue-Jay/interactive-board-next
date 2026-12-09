@@ -80,11 +80,15 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   }
   function fail(reason:string){
     if(closed||blocked)return;
+    // Capture the displayed IDs BEFORE projections invalidate predictions.
+    // In particular, an in-flight eraser owns temporary fragment identities
+    // that disappear from erase.getIds() when onBlocked invalidates the cut.
+    const visible=new Set(erase.getIds());
     blocked=true;blockedReason=reason;pointer=null;
     local.onBlocked();move.onBlocked(reason);erase.onBlocked(reason);history.onBlocked(reason);
     // Session boundary hides all private geometry, including optimistic
     // drawing. Keep pending samples/IDB for explicit recovery, not display.
-    publish(new Set(erase.getIds()),true);
+    publish(visible,true);
     transport.close();notify();
   }
   function onApplied(batch:QueuedInkBatch){

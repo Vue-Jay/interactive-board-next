@@ -82,6 +82,28 @@ try{
   check(fragment.firstElementChild.getAttribute("d")==="M1 2 L1 2","snapshot geometry replaced");
   renderer.dispose();
   check(world.childElementCount===0,"dispose removes owned nodes");
+  // A composed projection can invalidate its optimistic fragments before
+  // emitting the snapshot hint. Verify actual SVG cleanup even when those
+  // formerly rendered IDs are not supplied in the hint.
+  const projected=id=>({id,...meta("pen",2,true),tail:{previous:null,points:[[0,0],[10,10]]}});
+  let visible=new Map([["source",projected("source")],["unrelated",projected("unrelated")]]);
+  let notify;
+  const replacement=mountInkRenderer(world,{
+    get:id=>visible.get(id),getIds:()=>[...visible.keys()],
+    subscribeChanges:fn=>{notify=fn;return()=>{}}
+  });
+  await nextFrame();
+  visible.delete("source");visible.set("left",projected("left"));visible.set("right",projected("right"));
+  notify(new Set(["source","left","right"]),false);
+  await nextFrame();
+  check(world.childElementCount===3&&world.querySelector('[data-ink-id="left"]'),"predicted fragments rendered");
+  visible.clear();notify(new Set(["source","unrelated"]),true);
+  await nextFrame();
+  check(world.childElementCount===0&&replacement.metrics().strokes===0,"blocked snapshot clears every optimistic SVG fragment");
+  visible.set("fresh",projected("fresh"));notify(new Set(),true);
+  await nextFrame();
+  check(world.childElementCount===1&&world.firstElementChild.getAttribute("data-ink-id")==="fresh","empty hint reconciles new snapshot");
+  replacement.dispose();
   window.result={ok:true,packets:200,initialStrokes:10000,idbReopen:true,metrics:renderer.metrics()};
 }catch(error){window.result={error:String(error?.stack??error)}}
 </script></body></html>

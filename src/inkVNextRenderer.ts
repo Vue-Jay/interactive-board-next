@@ -92,6 +92,14 @@ export function mountInkRenderer(world:SVGGElement,store:Pick<ConfirmedInkStore,
   function flush(){
     scheduled=undefined;
     if(disposed)return;
+    // Snapshot means the complete visible projection was replaced. Its dirty
+    // hints may omit optimistic fragments removed during conflict handling.
+    // Reconcile both the owned nodes and current IDs once, only on snapshots.
+    const order=reorder?store.getIds():null;
+    if(order){
+      for(const key of nodes.keys())dirty.add(key);
+      for(const key of order)dirty.add(key);
+    }
     const keys=[...dirty];dirty.clear();
     for(const key of keys){
       const stroke=store.get(key);
@@ -105,10 +113,10 @@ export function mountInkRenderer(world:SVGGElement,store:Pick<ConfirmedInkStore,
       }
       syncStroke(doc,node,stroke);updates++;
     }
-    if(reorder){
+    if(order){
       // A replacement snapshot may have a different authoritative order.
       // Move only during replacement/initial mount, not on normal appends.
-      for(const key of store.getIds()){
+      for(const key of order){
         const node=nodes.get(key);
         if(node)world.appendChild(node.group);
       }
