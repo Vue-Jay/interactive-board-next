@@ -233,7 +233,7 @@ jobs:
         if: matrix.shard == 'capacity'
         run: |
           node tests/fixtures/test-ink-phase-trace.mjs
-          python -m pytest -q server/test_ink_browser_ci.py server/test_ink_test_guard_browser.py server/test_ink_test_chromium_process.py tests/test_legacy_ink_tail_trace.py
+          python -m pytest -q server/test_ink_browser_ci.py server/test_ink_test_guard_browser.py server/test_ink_test_durable_rows.py server/test_ink_test_chromium_process.py tests/test_legacy_ink_tail_trace.py
       - name: Integration tests against disposable PostgreSQL
         env:
           LEKTRUS_RUN_BROWSER_SYNC: '1'

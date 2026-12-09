@@ -417,6 +417,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             if guarded:
                                 guard_evidence={"unchanged_refresh_window":guard_window(
                                     guard_before,[m.snapshot() for m in guard_metrics],elapsed)}
+                                print("guarded unchanged refresh window:",json.dumps(guard_evidence),flush=True)
                             if classroom is not None:
                                 # Snapshot only twice, outside the timed input
                                 # checkpoints. Cumulative maxima are not window
