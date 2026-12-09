@@ -19,6 +19,7 @@ from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperati
                             MAX_UNDO_TREE_NODES,
                             parse_ink_operation, circle_children, world_points)
 import ink_geometry as geometry
+from ink_object_guards import affected_ink_ids, require_unprotected
 
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 
@@ -111,13 +112,14 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     committed = []
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
-            """SELECT head,checkpoint_sequence,point_count,stroke_count,archived_points
+            """SELECT head,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count
                FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
         head = stream["head"]
         points, strokes = stream["point_count"], stream["stroke_count"]
         archived = stream["archived_points"]
+        guarded = stream["guard_count"] > 0
         for op, encoded, digest in prepared:
             receipt = await conn.fetchrow(
                 """SELECT sequence,digest FROM ink_vnext_receipts
@@ -130,6 +132,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             # Authorization is not bypassed by idempotence; an old receipt
             # must not reveal a board to a revoked participant.
             await authorize(conn, board_id, actor, op, current, receipt is not None)
+            if guarded:
+                await require_unprotected(conn,board_id,affected_ink_ids(op))
             if receipt is not None:
                 if receipt["digest"] != digest:
                     raise InkJournalError("operation_id_conflict")
@@ -191,6 +195,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                             if child["erased"]:
                                 raise InvalidInkOperation("cut_descendant_changed")
                             await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"erase"),child,False)
+                            if guarded:
+                                await require_unprotected(conn,board_id,[key])
                             children.append((key,child["point_count"]))
                             continue
                         if not child["erased"]:
@@ -204,6 +210,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         # Every consumed archive and every live leaf must be
                         # admitted by the same transactional board policy.
                         await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"discard_undo"),child,False)
+                        if guarded:
+                            await require_unprotected(conn,board_id,[key])
                         consumed.append((key,child["point_count"]))
                         todo.extend(reversed(geometry.decode(branch_row["cut_children"])))
                     if {key for key,_ in consumed}!=requested:
@@ -428,7 +436,7 @@ async def audit_index(pool,board_id: UUID) -> None:
     """
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
         stream=await conn.fetchrow(
-            """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points
+            """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points,guard_count
                FROM ink_vnext_streams WHERE board_id=$1""",board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -450,6 +458,15 @@ async def audit_index(pool,board_id: UUID) -> None:
                WHERE s.board_id=$1""",board_id)
         if {r["stroke_id"] for r in projected}!=set(room._strokes)|set(room._tombstones):
             raise InkJournalError("indexed_identity_mismatch")
+        guards=await conn.fetch(
+            "SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board_id)
+        if len(guards)!=stream["guard_count"]:
+            raise InkJournalError("object_guard_count_mismatch")
+        for guard in guards:
+            key=guard["object_id"]
+            if (guard["guard_type"]=="locked_ink" and room.get(key) is None
+                    or guard["guard_type"]=="nonink" and (room.get(key) is not None or key in room._tombstones)):
+                raise InkJournalError("object_guard_identity_mismatch")
         for r in projected:
             key=r["stroke_id"]
             live=room.get(key)

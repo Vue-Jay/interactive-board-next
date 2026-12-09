@@ -12,6 +12,16 @@ CREATE TABLE IF NOT EXISTS ink_vnext_streams (
 -- Experimental schema can be reinstalled in disposable integration databases.
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS archived_points integer NOT NULL DEFAULT 0
     CHECK(archived_points BETWEEN 0 AND 500000);
+-- Transactional protection boundary. A count on the stream row allows
+-- ordinary unguarded ink batches to avoid extra round trips.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS guard_count integer NOT NULL DEFAULT 0
+    CHECK(guard_count BETWEEN 0 AND 10000);
+CREATE TABLE IF NOT EXISTS ink_vnext_object_guards (
+    board_id uuid NOT NULL REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
+    object_id text NOT NULL CHECK(object_id ~ '^[A-Za-z0-9_-]{1,128}$'),
+    guard_type text NOT NULL CHECK(guard_type IN ('locked_ink','nonink')),
+    PRIMARY KEY(board_id,object_id)
+);
 -- Constant-sized indexed admission projection. Geometry uses bounded
 -- immutable chunks and a separate transform; journal/checkpoints independently
 -- retain the authoritative replay chain.

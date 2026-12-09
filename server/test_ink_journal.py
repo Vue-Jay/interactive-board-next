@@ -1998,3 +1998,87 @@ async def test_real_ink_gateway_unique_seats_plan_downgrade_and_release(client):
                 await asyncio.wait_for(task,10)
             finally:
                 await gateway.aclose()
+
+
+@pytest.mark.asyncio
+async def test_transactional_object_guards_lock_active_ink_and_reserve_nonink(client):
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
+    from ink_object_guards import set_object_guard
+    from ink_journal import audit_index
+    from test_ink_operations import translate, rotate, cut_sweep, undo_cut
+
+    board=await fixture(client)
+    pool=app.state.pool
+    teacher,_=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    factory=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink)
+    owner=await factory(board,teacher["access_token"])
+    pupil=await factory(board,student["access_token"])
+    async def write(who,frames):
+        return await append_batch(pool,board,who.actor,frames,authorize=who.write)
+    async def guard(object_id,mode,session=teacher):
+        return await set_object_guard(pool,board,session["access_token"],object_id,mode)
+    async def state():
+        await audit_index(pool,board)
+        return (await recover(pool,board)).snapshot()
+    async def denied(who,frames,expected):
+        before=await state()
+        with pytest.raises(PermissionError,match=expected):
+            await write(who,frames)
+        assert await state()==before
+
+    first=begin("active","active-b",[[10,10]])
+    await write(pupil,[first])
+    with pytest.raises(PermissionError,match="teacher_guard_required"):
+        await guard("active","lock_ink",student)
+    assert await guard("active","lock_ink")
+    assert not await guard("active","lock_ink")
+    await denied(pupil,[append("active","active-a",1,[[20,20]])],"protected_object")
+    await denied(pupil,[finish("active","active-f",1)],"protected_object")
+    await denied(pupil,[first],"protected_object")
+    await denied(owner,[erase("active","locked-erase")],"protected_object")
+    with pytest.raises(PermissionError,match="teacher_guard_required"):
+        await guard("active","unlock_ink",student)
+    assert await guard("active","unlock_ink")
+    assert not await guard("active","unlock_ink")
+    await write(pupil,[append("active","active-a",1,[[20,20]]),finish("active","active-f",2)])
+    assert await guard("active","lock_ink")
+    await write(owner,[begin("free","free-b",[[-10,0],[10,0]]),finish("free","free-f",2)])
+    await denied(pupil,[translate("free","free-m"),translate("active","active-m")],"protected_object")
+    await denied(pupil,[rotate("active","active-r")],"protected_object")
+    await denied(pupil,[cut_sweep("active","active-cut",children=["locked-l","locked-r"])],"protected_object")
+    assert await guard("active","unlock_ink")
+
+    assert await guard("quiz","reserve_nonink")
+    assert not await guard("quiz","reserve_nonink")
+    with pytest.raises(PermissionError,match="live_ink_required"):
+        await guard("quiz","unlock_ink")
+    with pytest.raises(PermissionError,match="ink_identity_reserved"):
+        await guard("active","reserve_nonink")
+    await denied(owner,[begin("quiz","collision")],"protected_object")
+    await denied(pupil,[cut_sweep("free","collision-cut",children=["quiz","new-right"])],"protected_object")
+    await denied(pupil,[begin("prefix","prefix-b"),begin("quiz","bad-suffix")],"protected_object")
+    cut=cut_sweep("free","valid-cut",children=["left-guard","right-guard"])
+    await write(pupil,[cut])
+    assert await guard("left-guard","lock_ink")
+    await denied(pupil,[undo_cut("free","undo-guard")],"protected_object")
+    await compact(pool,board)
+    await denied(pupil,[undo_cut("free","undo-guard")],"protected_object")
+    assert await guard("left-guard","unlock_ink")
+    await write(pupil,[undo_cut("free","undo-guard")])
+    final=await recover(pool,board)
+    assert final.get("free").all_points()==[(-10,0),(10,0)]
+    assert final.get("active").all_points()==[(10,10),(20,20)]
+    with pytest.raises(PermissionError,match="ink_identity_reserved"):
+        await guard("left-guard","reserve_nonink")
+    await denied(pupil,[begin("quiz","post-compact-collision")],"protected_object")
+    await audit_index(pool,board)
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT guard_count FROM ink_vnext_streams WHERE board_id=$1",board)==1
+        await conn.execute("UPDATE ink_vnext_streams SET guard_count=0 WHERE board_id=$1",board)
+    with pytest.raises(InkJournalError,match="object_guard_count_mismatch"):
+        await audit_index(pool,board)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET guard_count=1 WHERE board_id=$1",board)
+    await audit_index(pool,board)
