@@ -19,7 +19,9 @@ export function createMixedLiveOrder(){
   let current:MixedOrderFrame|null=null;
   let owners=new Map<string,MixedOwner>();
   let ink=new Set<string>(),legacy=new Set<string>();
-  function install(frame:MixedOrderFrame,inventory:MixedInventory):MixedOrderFrame{
+  let preparing=false;
+  function install(frame:MixedOrderFrame,inventory:MixedInventory,beforePublish?:(next:MixedOrderFrame)=>void):MixedOrderFrame{
+    check(!preparing,"mixed_order_reentrant");
     check(version(frame.revision,1)&&version(frame.inkSequence,0)&&version(frame.legacyVersion,1),"mixed_invalid_fence");
     check(frame.inkSequence===inventory.inkSequence&&frame.legacyVersion===inventory.legacyVersion,"mixed_inventory_fence");
     check(Array.isArray(frame.entries)&&Array.isArray(inventory.inkIds)&&Array.isArray(inventory.legacyIds)&&
@@ -49,6 +51,8 @@ export function createMixedLiveOrder(){
     const next=Object.freeze({revision:frame.revision,inkSequence:frame.inkSequence,legacyVersion:frame.legacyVersion,
       entries:current&&sameEntries(current.entries,entries)?current.entries:Object.freeze(entries)});
     // Publish only after validating the entire candidate; a rejected page changes nothing.
+    preparing=true;
+    try{beforePublish?.(next)}finally{preparing=false}
     current=next;owners=nextOwners;ink=nextInk;legacy=nextLegacy;return next;
   }
   return {install,get:()=>current};

@@ -80,6 +80,7 @@ try{
   assert.equal(result.initialStrokes,10000);
   assert.equal(result.idbReopen,true);
   assert.equal(result.mixedBaseline,true);
+  assert.equal(result.mixedSlots,true);
   console.log('Ink vNext real Chromium:',JSON.stringify(result));
   // Real trusted mouse/touch input on a separately mounted composed session.
   // Network authority is controlled in-process; actual IndexedDB, Web Locks,

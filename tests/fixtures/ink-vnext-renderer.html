@@ -3,7 +3,8 @@
 <body><svg width="800" height="600" viewBox="0 0 800 600"><g id="world"></g></svg>
 <script type="module">
 import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
-import {mountInkRenderer} from "/src/inkVNextRenderer.ts";
+import {mountInkRenderer,createFrozenInkNode} from "/src/inkVNextRenderer.ts";
+import {runMixedSlotsRegression} from "./ink-vnext-mixed-slots.js";
 import {mountFrozenMixedBaseline} from "/src/inkVNextMixedBaseline.ts";
 import {openInkOutbox} from "/src/inkVNextOutbox.ts";
 const check=(condition,message)=>{if(!condition)throw Error(message)};
@@ -148,6 +149,7 @@ try{
   check(rejected,"old source version refused");
   mixed.dispose();
   check(world.childElementCount===0,"mixed adapter removes owned root");
-  window.result={ok:true,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
+  const mixedSlots=runMixedSlotsRegression(world,createFrozenInkNode);
+  window.result={ok:true,mixedSlots,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
 }catch(error){window.result={error:String(error?.stack??error)}}
 </script></body></html>
