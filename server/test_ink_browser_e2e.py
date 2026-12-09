@@ -27,6 +27,7 @@ from ink_test_netem import kernel_netem
 from ink_test_phase_trace import PhaseTrace, calibrate_clock
 from ink_test_classroom import seed_browser_students
 from ink_test_guard_browser import GuardWireMetrics, guard_window, guarded_gestures
+from ink_test_guard_roles import guarded_role_transitions
 import ink_room
 from ink_pilot_gateway import InkPilotGateway
 from ink_operations import InvalidInkOperation, MAX_LIVE_STROKES
@@ -678,7 +679,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             network["kernel"]["after_comparison"]=netem.snapshot()
                         assert "initial" in room_metrics["contexts"] and "live" in room_metrics["contexts"]
                         assert "resume" in room_metrics["contexts"]
-                        await asyncio.gather(*(page.evaluate("window.networkInk.close()") for page in pages))
+                        if guarded:
+                            guard_evidence["roles"]=await guarded_role_transitions(pool,board,gateway,registry,pages,configs,
+                                open_page,settled,matching,all_peers)
+                            print("ink-vnext real browser role evidence:",json.dumps(guard_evidence["roles"]),flush=True)
+                        await asyncio.gather(*(page.evaluate("window.networkInk.close(true)") for page in pages))
                         for _ in range(1500):
                             if gateway.stats()["connections"]==0:
                                 break
