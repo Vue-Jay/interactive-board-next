@@ -104,12 +104,17 @@ jobs:
           LEKTRUS_JWT_SECRET: ci-only-secret-not-for-production-1234567890
         run: |
           set -euo pipefail
-          compose=(docker compose -f deploy/selfhost/compose.yaml)
+          docker compose -f deploy/selfhost/compose.yaml config -q
+          compose=(docker compose -p "lektrus-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" -f deploy/selfhost/compose.yaml -f deploy/selfhost/compose.ci.yaml)
           trap '"${compose[@]}" logs; "${compose[@]}" down -v' EXIT
-          "${compose[@]}" config -q
+          # Validate that the override really replaced public fixed ports.
+          "${compose[@]}" config --format json | python -c 'import json,sys; p=json.load(sys.stdin)["services"]["web"]["ports"]; assert len(p)==2 and {v["target"] for v in p}=={80,443} and all(v.get("host_ip")=="127.0.0.1" and v.get("published") in (None,"0",0) and v.get("protocol","tcp")=="tcp" for v in p),p'
           "${compose[@]}" up --build --wait --wait-timeout 120
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -H 'Host: lektrus.example' http://127.0.0.1/app | grep '/assets/' >/dev/null
-          curl -fsS -H 'Host: lektrus.example' http://127.0.0.1/api/v1/health | grep '"ok":true' >/dev/null
+          endpoint=$("${compose[@]}" port web 80)
+          [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          echo "VPS smoke HTTP endpoint: $endpoint"
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -H 'Host: lektrus.example' "http://$endpoint/app" | grep '/assets/' >/dev/null
+          curl -fsS -H 'Host: lektrus.example' "http://$endpoint/api/v1/health" | grep '"ok":true' >/dev/null
           expected_migrations=$(find server/sql -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | LC_ALL=C sort)
           applied_migrations=$("${compose[@]}" exec -T db psql -U lektrus -d lektrus -Atc \
             "SELECT filename FROM lektrus_schema_versions ORDER BY filename;" | LC_ALL=C sort)
@@ -228,7 +233,7 @@ jobs:
         if: matrix.shard == 'capacity'
         run: |
           node tests/fixtures/test-ink-phase-trace.mjs
-          python -m pytest -q server/test_ink_browser_ci.py server/test_ink_test_chromium_process.py
+          python -m pytest -q server/test_ink_browser_ci.py server/test_ink_test_chromium_process.py tests/test_legacy_ink_tail_trace.py
       - name: Integration tests against disposable PostgreSQL
         env:
           LEKTRUS_RUN_BROWSER_SYNC: '1'

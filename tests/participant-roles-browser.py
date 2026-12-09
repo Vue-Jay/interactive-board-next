@@ -434,14 +434,18 @@ def check_shared_eraser_sync(browser):
     pattern=re.compile(re.escape(API+url)+r"(?:\?.*)?$")
     contexts=[browser.new_context(viewport={"width":1440,"height":900},service_workers="block") for _ in range(2)]
     teacher,pupil=[ctx.new_page() for ctx in contexts]
+    from legacy_ink_tail_trace import LegacyInkTailTrace
+    tail_trace=LegacyInkTailTrace()
+    sides={teacher:0,pupil:1}
     # Intercept the actual durable websocket path as well as legacy HTTP.
     # Never simulate loss by disabling the new protocol under test.
     controls={page:{"hold":None,"hold_all":False,"held":[],"commits":[],"motion":[],"revisions":[],"impair":False,"delayed":[],"dropped":0,"motion_seen":0,"revision_seen":0} for page in (teacher,pupil)}
     for page,control in controls.items():
-        def route_ws(route,control=control):
+        def route_ws(route,control=control,side=sides[page]):
             upstream=route.connect_to_server()
             def outgoing(message):
                 frame=json.loads(message)
+                tail_trace.event(side,"outgoing",frame)
                 if frame.get("type")=="ink_motion":
                     control["motion"].append(frame)
                 if frame.get("type")=="ink_commit":
@@ -454,6 +458,7 @@ def check_shared_eraser_sync(browser):
                 upstream.send(message)
             def incoming(message):
                 event=json.loads(message)
+                tail_trace.event(side,"received",event)
                 if event.get("type")=="document_changed":control["revisions"].append(event["version"])
                 if control["impair"] and event.get("type") in ("ink_motion","document_changed"):
                     key="motion_seen" if event["type"]=="ink_motion" else "revision_seen"
@@ -463,8 +468,12 @@ def check_shared_eraser_sync(browser):
                     # discard authoritative commit acknowledgements.
                     divisor=5 if key=="motion_seen" else 4
                     if control[key]%divisor==0:
-                        control["dropped"]+=1;return
-                    control["delayed"].append((time.monotonic()+.12,route,message));return
+                        control["dropped"]+=1
+                        tail_trace.event(side,"dropped",event)
+                        return
+                    meta={k:event[k] for k in ("type","version") if k in event}
+                    control["delayed"].append((time.monotonic()+.12,route,message,meta));return
+                tail_trace.event(side,"forwarded",event)
                 route.send(message)
             route.on_message(outgoing)
             upstream.on_message(incoming)
@@ -1147,13 +1156,16 @@ def check_shared_eraser_sync(browser):
             relay_lateness=[]
             def pump_impairment(force=False):
                 now=time.monotonic()
-                for state in controls.values():
+                for peer,state in controls.items():
                     pending=state["delayed"];state["delayed"]=[]
-                    for due,route,message in pending:
+                    for due,route,message,meta in pending:
                         if force or due<=now:
-                            relay_lateness.append(max(0,(time.monotonic()-due)*1000))
+                            late=time.monotonic()-due
+                            relay_lateness.append(max(0,late*1000))
+                            tail_trace.relay(late)
+                            tail_trace.event(sides[peer],"forwarded",meta)
                             route.send(message)
-                        else:state["delayed"].append((due,route,message))
+                        else:state["delayed"].append((due,route,message,meta))
             samples=[];dispatch_samples=[];post_dispatch_samples=[];expected_ids=set()
             for state in controls.values():state["impair"]=True
             started=time.monotonic()
@@ -1172,6 +1184,7 @@ def check_shared_eraser_sync(browser):
                         assert ink_pixels(receiver,[point])==[False],("Test location already painted",round_index,side)
                         writer.mouse.move(x,y)
                         pointer_start=time.monotonic()
+                        tail_trace.begin(round_index,side)
                         writer.mouse.down()
                         try:
                             # Measure a single extension event to the chosen
@@ -1182,12 +1195,19 @@ def check_shared_eraser_sync(browser):
                             deadline=pointer_start+5
                             while time.monotonic()<deadline:
                                 pump_impairment()
-                                if ink_pixels(receiver,[point])==[True]:break
+                                probe_started=time.monotonic()
+                                painted=ink_pixels(receiver,[point])==[True]
+                                tail_trace.probe(time.monotonic()-probe_started)
+                                if painted:break
                                 writer.wait_for_timeout(15)
-                            else:raise AssertionError(("Sustained peer raster deadline exceeded",round_index,side))
+                            else:
+                                tail_trace.end(round((time.monotonic()-pointer_start)*1000,1),dispatch_samples[-1])
+                                print("Legacy raster deadline trace:",json.dumps(tail_trace.slowest),flush=True)
+                                raise AssertionError(("Sustained peer raster deadline exceeded",round_index,side))
                             observed=time.monotonic()
                             samples.append(round((observed-pointer_start)*1000,1))
                             post_dispatch_samples.append(round((observed-dispatched)*1000,1))
+                            tail_trace.end(samples[-1],dispatch_samples[-1])
                         finally:writer.mouse.up()
                         deadline=time.monotonic()+12
                         while time.monotonic()<deadline:
@@ -1230,6 +1250,7 @@ def check_shared_eraser_sync(browser):
                 "proxy_extra_delay_p95_ms":round(sorted(relay_lateness)[int((len(relay_lateness)-1)*.95)],1),
                 "slow_frames":[{"round":i//2,"side":i%2,"total":v,"dispatch":dispatch_samples[i],"post_dispatch":post_dispatch_samples[i]} for i,v in enumerate(samples) if v>=1000]
             }),flush=True)
+            print("Legacy raster slowest sample traces:",json.dumps(tail_trace.slowest),flush=True)
             assert ordered[45]<1000 and ordered[-1]<1500,("Impaired peer raster tail regression",ordered[45],ordered[-1])
     finally:
         for ctx in contexts: ctx.close()
