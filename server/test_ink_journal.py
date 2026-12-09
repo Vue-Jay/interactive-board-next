@@ -717,6 +717,31 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                     assert len(batch["batches"])==1 and batch["through"]==2
                     assert batch["batches"][0][0]["effect"]["points"]==[[-10,0],[10,0]]
                     assert "own_op_id" not in batch["batches"][0][0]["effect"]
+                    from ink_object_guards import set_object_guard
+                    async def guard_query(ws,request,revision=None,after=None):
+                        await ws.send(json.dumps({"type":"guard_page","request_id":request,
+                                                  "revision":revision,"after":after}))
+                        page=await until(ws,"guard_page")
+                        assert page["request_id"]==request
+                        return page
+                    initial=await guard_query(b,"guards-initial")
+                    assert initial["revision"]==0 and initial["head"]==2
+                    assert initial["status"]=="page" and initial["locked_ids"]==[]
+                    assert await set_object_guard(pool,target,teacher["access_token"],"a","lock_ink")
+                    locked=await guard_query(b,"guards-lock",0)
+                    assert locked["revision"]==1 and locked["head"]==2
+                    assert locked["status"]=="page" and locked["locked_ids"]==["a"]
+                    assert locked["next_after"] is None
+                    assert not await set_object_guard(pool,target,teacher["access_token"],"a","lock_ink")
+                    unchanged=await guard_query(b,"guards-unchanged",1)
+                    assert unchanged["status"]=="unchanged" and unchanged["locked_ids"]==[]
+                    assert await set_object_guard(pool,target,teacher["access_token"],"private-reservation","reserve_nonink")
+                    reserved=await guard_query(b,"guards-reserve",1)
+                    assert reserved["revision"]==2 and reserved["locked_ids"]==["a"]
+                    assert await set_object_guard(pool,target,teacher["access_token"],"a","unlock_ink")
+                    unlocked=await guard_query(b,"guards-unlock",2)
+                    assert unlocked["revision"]==3 and unlocked["head"]==2
+                    assert unlocked["status"]=="page" and unlocked["locked_ids"]==[]
                     ack=await submit(b,"cut",[cut_circle()])
                     assert ack["receipts"][0]["sequence"]==3
                     # Fanout may combine our earlier draw and the cut in one
@@ -740,6 +765,10 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 assert {r["id"] for r in parts["records"]}=={"left","right"}
                 assert (await until(b,"snapshot_end"))["sequence"]==3
                 assert (await until(b,"caught_up"))["sequence"]==3
+                # An explicit metadata refresh works after compaction and reconnect.
+                resumed_guards=await guard_query(b,"guards-resume")
+                assert resumed_guards["revision"]==3 and resumed_guards["head"]==3
+                assert resumed_guards["locked_ids"]==[]
                 # Both ACK and incremental effect can arrive in either order.
                 # Neither a full snapshot nor the private archive is needed.
                 await b.send(json.dumps({"type":"submit","request_id":"undo","operations":[undo_cut()]}))
@@ -2137,3 +2166,63 @@ async def test_object_guard_holds_stream_lock_before_concurrent_append(client,mo
     await append_batch(pool,board,STUDENT,[append(),finish()],authorize=pupil.write)
     assert (await recover(pool,board)).get("a").all_points()==[(0,0),(2,3)]
     await audit_index(pool,board)
+
+
+@pytest.mark.asyncio
+async def test_guard_revision_paging_same_count_and_revocation(client):
+    from fastapi import HTTPException
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
+    from ink_object_guards import GUARD_PAGE_SIZE, read_locked_ink_page, set_object_guard
+    from ink_journal import audit_index
+    board=await fixture(client)
+    pool=app.state.pool
+    teacher,_=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    factory=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink)
+    owner=await factory(board,teacher["access_token"])
+    pupil=await factory(board,student["access_token"])
+    ids=[f"ink-{i:04d}" for i in range(GUARD_PAGE_SIZE+1)]
+    # Actual indexed rows, actual lock mutations and a real page boundary.
+    for i in range(0,len(ids)+1,16):
+        keys=(ids+["replacement"])[i:i+16]
+        await append_batch(pool,board,owner.actor,
+                           [begin(key,key+"-b") for key in keys],authorize=owner.write)
+    async def guard(key,mode):
+        return await set_object_guard(pool,board,teacher["access_token"],key,mode)
+    for key in ids:
+        assert await guard(key,"lock_ink")
+    assert await guard("private-nonink","reserve_nonink")
+    revision=len(ids)+1
+    async def read(rev=None,after=None):
+        async with pool.acquire() as conn:
+            return await read_locked_ink_page(conn,board,pupil.actor,
+                authorize=pupil.read,revision=rev,after=after)
+    first=await read()
+    assert first["revision"]==revision and first["head"]==len(ids)+1
+    assert first["locked_ids"]==ids[:-1] and first["next_after"]==ids[-2]
+    tail=await read(revision,first["next_after"])
+    assert tail["locked_ids"]==ids[-1:] and tail["next_after"] is None
+    assert (await read(revision))["status"]=="unchanged"
+    assert not await guard(ids[0],"lock_ink")
+    assert (await read(revision))["status"]=="unchanged"
+    assert await guard(ids[0],"unlock_ink")
+    assert await guard("replacement","lock_ink")
+    restart=await read(revision,first["next_after"])
+    assert restart["status"]=="restart" and restart["revision"]==revision+2
+    assert restart["locked_ids"]==[] and restart["next_after"] is None
+    changed=await read(revision)
+    assert changed["status"]=="page" and changed["locked_ids"]==ids[1:]
+    assert changed["next_after"]==ids[-1]
+    assert (await read(revision+2,changed["next_after"]))["locked_ids"]==["replacement"]
+    assert changed["head"]==first["head"]
+    await compact(pool,board)
+    await audit_index(pool,board)
+    assert (await read(revision+2))["status"]=="unchanged"
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT guard_count FROM ink_vnext_streams WHERE board_id=$1",board)==revision
+        await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",board,pupil.actor)
+    with pytest.raises(HTTPException):
+        await read(revision+2)
+    with pytest.raises(HTTPException):
+        await read(revision+2,changed["next_after"])

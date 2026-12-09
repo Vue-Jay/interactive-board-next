@@ -7,9 +7,54 @@ can prove the corresponding object is gone. Never mount this on legacy boards.
 """
 from uuid import UUID
 
-from ink_operations import _identifier
+from ink_operations import MAX_SEQUENCE, _identifier
 
 MAX_OBJECT_GUARDS = 10000
+GUARD_PAGE_SIZE = 256
+
+
+class InvalidGuardCursor(ValueError):
+    pass
+
+
+def valid_guard_cursor(revision, after):
+    return ((revision is None or type(revision) is int and 0 <= revision <= MAX_SEQUENCE)
+            and (after is None or revision is not None and _identifier(after)))
+
+
+async def read_locked_ink_page(conn, board, actor, *, authorize, revision=None, after=None):
+    """One authorized, bounded, consistent page of visible lock metadata.
+
+    None revision starts a snapshot. A known revision with no cursor is a
+    conditional refresh. Continuations must use the exact same revision;
+    any effective lock or reservation change invalidates partial snapshots.
+    Only locked live ink IDs are public, not internal non-ink reservations.
+    The caller must not publish a partial snapshot or hold conn across send.
+    """
+    if (not isinstance(board, UUID) or not isinstance(actor, UUID)
+            or not callable(authorize) or not valid_guard_cursor(revision, after)):
+        raise InvalidGuardCursor("invalid_guard_cursor")
+    async with conn.transaction(isolation="repeatable_read", readonly=True):
+        await authorize(conn, board, actor)
+        stream = await conn.fetchrow(
+            "SELECT head,guard_revision FROM ink_vnext_streams WHERE board_id=$1", board)
+        if stream is None:
+            raise InvalidGuardCursor("stream_not_initialized")
+        current = stream["guard_revision"]
+        if revision is not None and revision > current:
+            raise InvalidGuardCursor("future_guard_revision")
+        result = {"revision": current, "head": stream["head"], "locked_ids": [], "next_after": None}
+        if revision is not None and after is not None and revision != current:
+            return {**result, "status": "restart"}
+        if revision == current and after is None:
+            return {**result, "status": "unchanged"}
+        rows = await conn.fetch(
+            """SELECT object_id FROM ink_vnext_object_guards
+               WHERE board_id=$1 AND guard_type='locked_ink' AND object_id>$2
+               ORDER BY object_id LIMIT $3""", board, after or "", GUARD_PAGE_SIZE + 1)
+        ids = [row["object_id"] for row in rows[:GUARD_PAGE_SIZE]]
+        return {**result, "status": "page", "locked_ids": ids,
+                "next_after": ids[-1] if len(rows) > GUARD_PAGE_SIZE else None}
 
 
 def affected_ink_ids(op):
@@ -81,5 +126,5 @@ async def set_object_guard(pool, board, token, object_id, mode):
                 board, object_id, kind)
             change = 1
         await conn.execute(
-            "UPDATE ink_vnext_streams SET guard_count=guard_count+$2 WHERE board_id=$1", board, change)
+            "UPDATE ink_vnext_streams SET guard_count=guard_count+$2,guard_revision=guard_revision+1 WHERE board_id=$1", board, change)
         return True

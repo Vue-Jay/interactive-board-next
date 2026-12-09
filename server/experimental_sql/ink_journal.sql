@@ -16,6 +16,10 @@ ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS archived_points integer N
 -- ordinary unguarded ink batches to avoid extra round trips.
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS guard_count integer NOT NULL DEFAULT 0
     CHECK(guard_count BETWEEN 0 AND 10000);
+-- Separate monotonic metadata watermark; no ink sequence advance on locks.
+-- No production migration or old-pilot client activation is implied.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS guard_revision bigint NOT NULL DEFAULT 0
+    CHECK(guard_revision BETWEEN 0 AND 9007199254740991);
 CREATE TABLE IF NOT EXISTS ink_vnext_object_guards (
     board_id uuid NOT NULL REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
     object_id text NOT NULL CHECK(object_id ~ '^[A-Za-z0-9_-]{1,128}$'),

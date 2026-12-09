@@ -20,6 +20,7 @@ from ink_journal import (Authorize, AuthorizeRead, InkJournalError,
                          MAX_BATCH_BYTES, recover)
 from ink_batch_limits import valid_batch_shape
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
+from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_guard_cursor
 from ink_room import InkRoom
 from ink_room_registry import InkRoomRegistry
 from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, encoded_public_page
@@ -290,6 +291,24 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 frame=await receive_frame(ws)
                 if frame=={"type":"ping"}:
                     await send({"type":"pong"})
+                    continue
+                # Explicit pull only: old v1 clients never receive unsolicited
+                # metadata and ordinary journal delivery gets no extra lookup.
+                if frame.get("type")=="guard_page":
+                    if (set(frame)!={"type","request_id","revision","after"}
+                            or not _identifier(frame["request_id"])
+                            or not valid_guard_cursor(frame["revision"],frame["after"])):
+                        raise BadFrame("invalid_guard_query")
+                    try:
+                        async with room._diagnostics.budget("read",room.send_timeout):
+                            async with room._connection("read") as conn:
+                                page=await read_locked_ink_page(
+                                    conn,board_id,actor,authorize=identity.read,
+                                    revision=frame["revision"],after=frame["after"])
+                    except InvalidGuardCursor as exc:
+                        raise BadFrame("invalid_guard_query") from exc
+                    # Reauthorize via send() after the read lease is released.
+                    await send({"type":"guard_page","request_id":frame["request_id"],**page})
                     continue
                 if (set(frame)!={"type","request_id","operations"} or frame["type"]!="submit"
                         or not _identifier(frame["request_id"])
