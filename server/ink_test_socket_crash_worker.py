@@ -8,11 +8,11 @@ from uuid import UUID
 import asyncpg
 import uvicorn
 from fastapi import FastAPI, WebSocket
-from app import lookup_board_session, lookup_board_session_on_connection, board_access
+from ink_board_identity import create_ink_authenticator
+from ink_test_role_policy import allow_unlocked_test_ink
 from ink_pilot_gateway import InkPilotGateway
 from ink_room_registry import InkRoomRegistry
 from ink_room import InkRoom
-from ink_socket import SocketIdentity
 
 
 def marker(data):
@@ -27,20 +27,7 @@ async def main(config):
     async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=5) as pool:
         registry=InkRoomRegistry(pool,max_rooms=1,max_connections=3,max_room_connections=3,
                                  room_options={"poll_seconds":.05,"send_timeout":3})
-        async def authenticate(target,token):
-            row=await lookup_board_session(pool,target,token)
-            async def read(conn,b,actor):
-                fresh=await lookup_board_session_on_connection(conn,b,token)
-                if b!=target or fresh["id"]!=actor:
-                    raise PermissionError("session_mismatch")
-            async def write(conn,b,actor,op,current,duplicate):
-                fresh=await lookup_board_session_on_connection(conn,b,token)
-                if b!=target or fresh["id"]!=actor or fresh["role"] not in ("owner","editor"):
-                    raise PermissionError("read_only")
-                _,role=await board_access(conn,b,actor,lock=True)
-                if role not in ("owner","editor"):
-                    raise PermissionError("read_only")
-            return SocketIdentity(row["id"],read,write)
+        authenticate=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink)
         gateway=InkPilotGateway(registry,boards=frozenset({board}),
             allowed_origins=frozenset({config["origin"]}),authenticate=authenticate)
         original=InkRoom.submit

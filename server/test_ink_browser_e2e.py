@@ -17,7 +17,9 @@ import httpx
 import pytest
 import uvicorn
 
-from app import app, lookup_board_session, lookup_board_session_on_connection
+from app import app
+from ink_board_identity import create_ink_authenticator
+from ink_test_role_policy import allow_unlocked_test_ink
 from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_test_network import calibrate, delayed_port
@@ -26,7 +28,6 @@ from ink_test_phase_trace import PhaseTrace, calibrate_clock
 from ink_test_classroom import seed_browser_students
 import ink_room
 from ink_pilot_gateway import InkPilotGateway
-from ink_socket import SocketIdentity
 from ink_operations import InvalidInkOperation, MAX_LIVE_STROKES
 from test_api import client, sign_in, TEACHER, STUDENT
 from test_ink_journal import fixture, authorize
@@ -102,18 +103,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
     registry=InkRoomRegistry(pool,max_rooms=1,max_connections=participant_count+1,max_room_connections=participant_count+1,
                              room_options={"poll_seconds":.05,"send_timeout":3})
 
-    async def authenticate(target,token):
-        row=await lookup_board_session(pool,target,token)
-        async def read(conn,b,actor):
-            current=await lookup_board_session_on_connection(conn,b,token)
-            if b!=target or current["id"]!=actor:
-                raise PermissionError("session_mismatch")
-        async def write(conn,b,actor,op,current,duplicate):
-            fresh=await lookup_board_session_on_connection(conn,b,token)
-            if b!=target or fresh["id"]!=actor or fresh["role"] not in ("owner","editor"):
-                raise PermissionError("read_only")
-            await authorize(conn,b,actor,op,current,duplicate)
-        return SocketIdentity(row["id"],read,write)
+    authenticate=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink)
 
     gateway=InkPilotGateway(registry,boards=frozenset({board}),allowed_origins=frozenset({origin}),
                             authenticate=authenticate)

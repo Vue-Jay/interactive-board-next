@@ -1681,3 +1681,161 @@ async def test_real_ink_process_kill_and_restart(client,phase):
     final=await _ink_crash_state(pool,board)
     assert final[:2]==((7,6),(1,7,2))
     assert (await recover(pool,board)).get("a") is None
+
+
+@pytest.mark.asyncio
+async def test_ink_identity_shared_eraser_roles_and_personal_undo(client):
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
+    from test_ink_operations import cut_sweep,undo_cut,restore
+    board=await fixture(client)
+    pool=app.state.pool
+    owner,headers=await sign_in(client,"teacher@example.test")
+    pupil,_=await sign_in(client,"student@example.test")
+    colleague,colleague_headers=await sign_in(client,"outsider@example.test")
+    root=f"/api/v1/boards/{board}"
+    assert (await client.post("/api/v1/account/role/teacher",headers=colleague_headers)).status_code==200
+    assert (await client.post(root+"/invitations",headers=headers,json={
+        "email":"outsider@example.test","role":"editor","participant_role":"co_teacher"})).status_code==200
+    link=await client.post(root+"/share-links",headers=headers,json={"role":"editor","participant_role":"student"})
+    assert link.status_code==200,link.text
+    guest=await client.post("/api/v1/auth/guest",json={"token":link.json()["token"],"name":"Guest Learner"})
+    assert guest.status_code==200,guest.text
+    sessions=[owner,pupil,colleague,guest.json()]
+    factory=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink)
+    identities=[await factory(board,s["access_token"]) for s in sessions]
+    assert len({identity.actor for identity in identities})==4
+    expected_roles=["owner","student","co_teacher","student"]
+    from app import lookup_board_session
+    for session,role in zip(sessions,expected_roles):
+        assert (await lookup_board_session(pool,board,session["access_token"]))["participant_role"]==role
+
+    async def submit(identity,frames):
+        return await append_batch(pool,board,identity.actor,frames,authorize=identity.write)
+
+    n=0
+    for writer in identities:
+        for eraser in identities:
+            for kind in ("pen","marker"):
+                n+=1
+                key=f"matrix-{n}"
+                first={**begin(key,key+"-b",[[-10,0],[10,0]]),"kind":kind}
+                await submit(writer,[first,finish(key,key+"-f",2)])
+                cut=cut_sweep(key,key+"-cut",children=[key+"-left",key+"-right"])
+                await submit(eraser,[cut])
+                state=await recover(pool,board)
+                assert state.get(key) is None
+                assert state.get(key+"-left").author==str(writer.actor)
+                assert state.get(key+"-right").all_points()==[(2,0),(10,0)]
+                other=next(i for i in identities if i.actor!=eraser.actor)
+                old=state.snapshot()
+                with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+                    await submit(other,[undo_cut(key,key+"-foreign-undo")])
+                assert (await recover(pool,board)).snapshot()==old
+                await submit(eraser,[undo_cut(key,key+"-undo")])
+                restored=await recover(pool,board)
+                assert restored.get(key).author==str(writer.actor)
+                assert restored.get(key).all_points()==[(-10,0),(10,0)]
+                # Whole-erase permissions are also shared; only the actor
+                # who erased this generation can restore the archive.
+                whole={**erase(key,key+"-erase"),"generation":2}
+                await submit(eraser,[whole])
+                with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+                    await submit(other,[restore(key,key+"-foreign-restore",3)])
+                await submit(eraser,[restore(key,key+"-restore",3)])
+    assert n==32
+    await submit(identities[0],[begin("unfinished","unfinished-b")])
+    before=(await recover(pool,board)).snapshot()
+    with pytest.raises(InvalidInkOperation,match="wrong_stroke_author"):
+        await submit(identities[1],[append("unfinished","foreign-append")])
+    with pytest.raises(InvalidInkOperation,match="wrong_stroke_author"):
+        await submit(identities[2],[finish("unfinished","foreign-finish",1)])
+    assert (await recover(pool,board)).snapshot()==before
+    from ink_journal import audit_index
+    await audit_index(pool,board)
+    await compact(pool,board)
+    await audit_index(pool,board)
+    assert (await recover(pool,board)).snapshot()==before
+
+
+@pytest.mark.asyncio
+async def test_ink_identity_fresh_scope_role_and_revoked_duplicate(client):
+    from fastapi import HTTPException
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
+    from ink_journal import read_page
+    board=await fixture(client)
+    pool=app.state.pool
+    owner,headers=await sign_in(client,"teacher@example.test")
+    pupil,pupil_headers=await sign_in(client,"student@example.test")
+    outsider,_=await sign_in(client,"outsider@example.test")
+    root=f"/api/v1/boards/{board}"
+    seen=[]
+    async def checked(conn,target,identity,op,current,duplicate):
+        await allow_unlocked_test_ink(conn,target,identity,op,current,duplicate)
+        seen.append((identity["id"],op.kind,duplicate))
+        if op.stroke_id=="blocked-object":
+            raise PermissionError("object_policy_denied")
+    factory=create_ink_authenticator(pool,authorize_object=checked)
+    with pytest.raises(ValueError,match="object_policy_required"):
+        create_ink_authenticator(pool,authorize_object=None)
+    with pytest.raises(HTTPException) as denied:
+        await factory(board,outsider["access_token"])
+    assert denied.value.status_code==404
+    teacher=await factory(board,owner["access_token"])
+    student=await factory(board,pupil["access_token"])
+    async with pool.acquire() as conn:
+        with pytest.raises(PermissionError,match="session_mismatch"):
+            await student.read(conn,board,TEACHER)
+        with pytest.raises(PermissionError,match="session_mismatch"):
+            await student.read(conn,uuid4(),STUDENT)
+    frames=[begin("own","own-b"),finish("own","own-f",1)]
+    await append_batch(pool,board,STUDENT,frames,authorize=student.write)
+    assert all(r.duplicate for r in await append_batch(pool,board,STUDENT,frames,authorize=student.write))
+    assert seen[-2:]==[(STUDENT,"begin",True),(STUDENT,"finish",True)]
+    before=(await recover(pool,board)).snapshot()
+    with pytest.raises(PermissionError,match="object_policy_denied"):
+        await append_batch(pool,board,TEACHER,[begin("prefix","prefix-b"),begin("blocked-object","blocked-b")],authorize=teacher.write)
+    assert (await recover(pool,board)).snapshot()==before
+
+    # Change an already-admitted editor to a viewer. Fresh delivery still
+    # works; both a new write and a replay of an old receipt are denied.
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+    assert (await read_page(pool,board,STUDENT,0,authorize=student.read)).next_sequence==2
+    for batch in (frames,[begin("denied","denied-b")]):
+        with pytest.raises(PermissionError,match="read_only"):
+            await append_batch(pool,board,STUDENT,batch,authorize=student.write)
+    # Removal from the board invalidates both read and write on the old identity.
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+    with pytest.raises(HTTPException):
+        await read_page(pool,board,STUDENT,0,authorize=student.read)
+    with pytest.raises(HTTPException):
+        await append_batch(pool,board,STUDENT,frames,authorize=student.write)
+    # Non-owner administrators have observer access on the live WS path,
+    # not automatic write admission. The legacy HTTP admin path is separate.
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",OUTSIDER)
+    admin=await factory(board,outsider["access_token"])
+    assert (await read_page(pool,board,OUTSIDER,0,authorize=admin.read)).next_sequence==2
+    with pytest.raises(PermissionError,match="read_only"):
+        await append_batch(pool,board,OUTSIDER,[begin("admin","admin-b")],authorize=admin.write)
+    # A guest session expires on this board even with a retained membership.
+    link=await client.post(root+"/share-links",headers=headers,json={"role":"editor","participant_role":"student"})
+    assert link.status_code==200,link.text
+    response=await client.post("/api/v1/auth/guest",json={"token":link.json()["token"],"name":"Guest Learner"})
+    assert response.status_code==200,response.text
+    guest=await factory(board,response.json()["access_token"])
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE account_users SET guest_expires_at=now()-interval '1 second' WHERE id=$1",guest.actor)
+    with pytest.raises(HTTPException):
+        await read_page(pool,board,guest.actor,0,authorize=guest.read)
+    with pytest.raises(HTTPException):
+        await append_batch(pool,board,guest.actor,[begin("guest","guest-b")],authorize=guest.write)
+    assert (await client.post("/api/v1/auth/logout",headers=headers)).status_code==200
+    with pytest.raises(HTTPException):
+        await read_page(pool,board,TEACHER,0,authorize=teacher.read)
+    with pytest.raises(HTTPException):
+        await append_batch(pool,board,TEACHER,[begin("logout","logout-b")],authorize=teacher.write)
+    assert (await recover(pool,board)).snapshot()==before
