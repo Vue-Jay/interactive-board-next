@@ -116,3 +116,14 @@ CREATE TABLE IF NOT EXISTS ink_vnext_imports (
 -- Existing baseline imports had no retained ink; an empty default is exact.
 ALTER TABLE ink_vnext_imports ADD COLUMN IF NOT EXISTS retained_ink_ids jsonb NOT NULL DEFAULT '[]'
     CHECK(jsonb_typeof(retained_ink_ids)='array' AND jsonb_array_length(retained_ink_ids)<=10000);
+
+-- Explicit committed order metadata for disposable isolated streams only.
+-- No trigger, public route or production migration. The publisher holds the
+-- existing stream and legacy document locks before updating these fences.
+CREATE TABLE IF NOT EXISTS ink_vnext_mixed_orders (
+    board_id uuid PRIMARY KEY REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
+    revision bigint NOT NULL CHECK(revision BETWEEN 1 AND 9007199254740991),
+    ink_head bigint NOT NULL CHECK(ink_head BETWEEN 0 AND 9007199254740991),
+    legacy_version bigint NOT NULL CHECK(legacy_version BETWEEN 1 AND 9007199254740991),
+    object_order jsonb NOT NULL CHECK(jsonb_typeof(object_order)='array' AND jsonb_array_length(object_order)<=10000)
+);
