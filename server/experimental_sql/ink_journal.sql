@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS ink_vnext_strokes (
     erased boolean NOT NULL DEFAULT false,
     PRIMARY KEY(board_id,stroke_id)
 );
+-- Only completed imported legacy strokes may have no known author. All
+-- begin/append/finish operation actors and receipt actors remain non-null.
+ALTER TABLE ink_vnext_strokes ALTER COLUMN author DROP NOT NULL;
+ALTER TABLE ink_vnext_strokes DROP CONSTRAINT IF EXISTS ink_vnext_stroke_author_or_finished;
+ALTER TABLE ink_vnext_strokes ADD CONSTRAINT ink_vnext_stroke_author_or_finished
+    CHECK(author IS NOT NULL OR finished);
 -- No runtime migration of prior experimental streams is supported yet:
 -- disposable integration fixtures create empty streams. A nonempty stream
 -- without geometry is rejected by the indexed writer/auditor.

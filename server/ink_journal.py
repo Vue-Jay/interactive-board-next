@@ -21,6 +21,7 @@ from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperati
 import ink_geometry as geometry
 from ink_object_guards import affected_ink_ids, require_unprotected
 from ink_protocol_fence import require_experimental_writer
+from ink_legacy_author import indexed_author
 
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 
@@ -62,7 +63,7 @@ def _fragment_effect(source,author,style,fragments):
     if sum(len(run) for _,run in fragments)>400:
         return _encode({"type":"resnapshot"})
     effect={"type":"replace_fragments","stroke_id":source,
-            "children":[{"id":key,"generation":1,"author":str(author),
+            "children":[{"id":key,"generation":1,"author":indexed_author(author),
                          "kind":style.kind,"color":style.color,"weight":style.weight,
                          "points":run,"finished":True} for key,run in fragments]}
     encoded=_encode(effect)
@@ -77,7 +78,7 @@ async def _restore_effect(conn,board_id,op,current,children):
         return _encode({"type":"resnapshot"})
     row=await geometry.geometry_row(conn,board_id,op.stroke_id)
     raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
-    restored={"id":op.stroke_id,"generation":op.generation,"author":str(current["author"]),
+    restored={"id":op.stroke_id,"generation":op.generation,"author":indexed_author(current["author"]),
               **geometry.decode(row["style"]),"points":raw,"finished":True,
               "translation":geometry.decode(row["translation"]),"rotation":row["rotation"]}
     effect=_encode({"type":"restore_stroke","stroke_id":op.stroke_id,
@@ -485,7 +486,7 @@ async def audit_index(pool,board_id: UUID) -> None:
                     raise InkJournalError("unexpected_tombstone_geometry")
                 continue
             if (r["style"] is None or r["point_count"]!=expected.count
-                    or str(r["author"])!=expected.author or r["finished"]!=expected.finished
+                    or indexed_author(r["author"])!=expected.author or r["finished"]!=expected.finished
                     or geometry.decode(r["style"])!={"kind":expected.style.kind,"color":expected.style.color,"weight":expected.style.weight}
                     or tuple(geometry.decode(r["translation"]))!=expected.translation
                     or r["rotation"]!=expected.rotation

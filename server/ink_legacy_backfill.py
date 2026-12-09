@@ -11,6 +11,7 @@ from ink_mixed_manifest import mixed_manifest, INK_KINDS, MAX_DOCUMENT_BYTES
 from ink_operations import (InkReplay, MAX_BOARD_POINTS, MAX_COORDINATE,
                             MAX_PACKET_POINTS, MAX_SEQUENCE, _ink_style)
 from ink_legacy_geometry import legacy_world_points
+from ink_legacy_author import legacy_ink_author
 
 
 def encode(value):
@@ -21,8 +22,8 @@ def encode(value):
 def legacy_checkpoint(document, *, normalized_order=None):
     """Preserve the visible legacy path in world coordinates, without rounding.
 
-    The current renderer cannot represent hidden/grouped ink or unknown
-    authors. Refuse these rather than silently alter the drawing or ownership.
+    Absent author stays null; a noncanonical identity and unsupported
+    hidden/grouped metadata still fail closed rather than alter ownership.
     """
     if isinstance(document, str):
         if len(document.encode("utf-8")) > MAX_DOCUMENT_BYTES:
@@ -40,11 +41,7 @@ def legacy_checkpoint(document, *, normalized_order=None):
         if identity.kind not in INK_KINDS:
             continue
         item = by_id[identity.id]
-        try:
-            if identity.author is None or str(UUID(identity.author)) != identity.author:
-                raise ValueError("noncanonical author")
-        except (ValueError, AttributeError) as exc:
-            raise ValueError("legacy_ink_author_unresolved") from exc
+        author = legacy_ink_author(identity.author)
         if item.get("hidden", False) is not False or item.get("groupId") not in (None, "") or identity.asset_id is not None:
             raise ValueError("legacy_ink_metadata_unsupported")
         style = _ink_style(identity.kind, item.get("color"), item.get("weight"))
@@ -53,7 +50,7 @@ def legacy_checkpoint(document, *, normalized_order=None):
         count += len(points)
         bounds = [min(p[0] for p in points), min(p[1] for p in points),
                   max(p[0] for p in points), max(p[1] for p in points)]
-        strokes.append({"id":identity.id,"generation":1,"author":identity.author,
+        strokes.append({"id":identity.id,"generation":1,"author":author,
             "kind":style.kind,"color":style.color,"weight":style.weight,"points":points,
             "bounds":bounds,"finished":True,"translation":[0,0],"rotation":0})
     # One baseline watermark, even for an empty ink layer. No receipt is
@@ -67,7 +64,7 @@ def prepare_import(board, document, normalized_order):
     strokes, geometry, chunks = [], [], []
     for key in manifest.ink_ids:
         stroke = replay.get(key)
-        strokes.append((board,key,UUID(stroke.author),stroke.count))
+        strokes.append((board,key,UUID(stroke.author) if stroke.author is not None else None,stroke.count))
         geometry.append((board,key,encode({"kind":stroke.style.kind,"color":stroke.style.color,
                         "weight":stroke.style.weight}),encode(stroke.bounds)))
         points=stroke.raw_points()

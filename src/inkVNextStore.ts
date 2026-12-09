@@ -9,7 +9,7 @@ const MAX_POINTS=500_000, MAX_STROKES=10_000, MAX_CHUNK=200, MAX_COORD=10_000_00
 export type InkPoint=readonly [number,number];
 export type InkChunk=Readonly<{previous:InkChunk|null;points:readonly InkPoint[]}>;
 export type ConfirmedStroke=Readonly<{
-  id:string;generation:number;author:string;kind:"pen"|"marker";color:string;weight:number;
+  id:string;generation:number;author:string|null;kind:"pen"|"marker";color:string;weight:number;
   count:number;finished:boolean;translation:InkPoint;rotation:number;tail:InkChunk;
 }>;
 type Json=Record<string,unknown>;
@@ -52,7 +52,7 @@ function style(raw:Json){
 }
 function stroke(raw:Json,key:string,p:readonly InkPoint[],finished:boolean):ConfirmedStroke {
   return Object.freeze({id:key,generation:integer(raw.generation,1,Number.MAX_SAFE_INTEGER),
-    author:id(raw.author),...style(raw),count:p.length,finished,
+    author:raw.author===null&&finished?null:id(raw.author),...style(raw),count:p.length,finished,
     translation:pair([0,0]),rotation:0,tail:chunk(null,p)});
 }
 export function rawInkPoints(s:ConfirmedStroke):InkPoint[]{

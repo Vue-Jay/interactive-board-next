@@ -218,7 +218,7 @@ def _bounds(points: tuple[Point, ...]) -> Bounds:
 class InkStroke:
     stroke_id: str
     generation: int
-    author: str
+    author: str | None
     style: InkStyle
     tail: PointChunk
     count: int
@@ -563,7 +563,8 @@ class InkReplay:
                     {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished"},
                     {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished", "translation"},
                     {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished", "translation","rotation"})
-                    or not _identifier(item["id"]) or not _identifier(item["author"])
+                    or not _identifier(item["id"])
+                    or not (_identifier(item["author"]) or item["author"] is None and item["finished"] is True)
                     or not _integer(item["generation"], 1, MAX_SEQUENCE)
                     or item["id"] in room._strokes or item["id"] in room._tombstones
                     or type(item["finished"]) is not bool

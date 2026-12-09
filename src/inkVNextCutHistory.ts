@@ -18,7 +18,7 @@ export type RetiredInkCut=Readonly<{
 }>;
 type Token=object;
 type Root=Readonly<{
-  id:string;generation:number;author:string;kind:ConfirmedStroke["kind"];color:string;
+  id:string;generation:number;author:ConfirmedStroke["author"];kind:ConfirmedStroke["kind"];color:string;
   weight:number;count:number;translation:InkPoint;rotation:number;
 }>;
 type Tree={root:Root;branches:string[];leaves:string[]};

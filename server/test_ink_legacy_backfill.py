@@ -54,7 +54,6 @@ def test_interleaved_marker_dot_and_long_path_chunks():
 
 
 @pytest.mark.parametrize("fields,reason",[
-    ({"createdBy":None},"legacy_ink_author_unresolved"),
     ({"createdBy":"unknown"},"legacy_ink_author_unresolved"),
     ({"hidden":True},"legacy_ink_metadata_unsupported"),
     ({"groupId":"group"},"legacy_ink_metadata_unsupported"),
@@ -75,3 +74,16 @@ def test_empty_baseline_and_source_fingerprint():
     assert replay.sequence==1 and replay.point_count==0 and not manifest.objects
     assert legacy_checkpoint({"items":[],"version":1})[2]==digest
     assert legacy_checkpoint({**doc([]),"title":"different"})[2]!=digest
+
+
+def test_missing_author_survives_import_and_index_preparation():
+    data=doc([stroke("unowned",createdBy=None),stroke("known")])
+    del data["items"][0]["createdBy"]
+    manifest,count,checkpoint,digest,strokes,geometry,chunks=prepare_import(BOARD,data,None)
+    import json
+    from ink_operations import InkReplay
+    restored=InkReplay.from_snapshot(json.loads(checkpoint))
+    assert count==4 and restored.get("unowned").author is None
+    assert strokes[0][2] is None and strokes[1][2]==UUID(AUTHOR)
+    assert restored.get("known").author==AUTHOR
+    assert "createdBy" not in data["items"][0]
