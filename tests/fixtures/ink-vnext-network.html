@@ -11,6 +11,15 @@ import {watchErasedIds} from "./ink-erase-watch.mjs";
 let eraseWatch=null;
 const errors=[];
 const admissions=[];
+// Count actual IndexedDB prefix reads in this isolated browser fixture.
+// No payload, IDs, timings or database contents are captured.
+let outboxReads=0;
+const originalGetAll=IDBIndex.prototype.getAll;
+IDBIndex.prototype.getAll=function(...args){
+  if(this.name==="scope"&&this.objectStore.name==="queue"&&
+      this.objectStore.transaction.db.name==="lektrus-ink-vnext-outbox")outboxReads++;
+  return Reflect.apply(originalGetAll,this,args);
+};
 let session,adapter,socket,tool,gate=null;
 const world=document.getElementById("world"),surface=document.getElementById("surface");
 surface.addEventListener("pointerdown",()=>{
@@ -44,6 +53,7 @@ window.networkInk={
     session.start();
   },
   status:()=>session?.status(),
+  outboxReads:()=>outboxReads,
   size:()=>session.getIds().length,
   view:(includeBackground=true)=>session.getIds().filter(id=>includeBackground||!id.startsWith("load-base-")).map(id=>{
     const s=session.get(id);

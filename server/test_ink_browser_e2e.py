@@ -373,6 +373,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 phase_trace.active=True
                             if classroom is not None:
                                 classroom["before_sustain"]=await assert_classroom_online()
+                                reads_before=await asyncio.gather(*(page.evaluate("window.networkInk.outboxReads()") for page in pages))
+                                assert all(n>0 for n in reads_before),reads_before # probe sees actual initial IDB reads
                                 classroom_before=registry._entries[board].room.metrics()
                             started=perf_counter()
                             next_progress=started+30
@@ -452,6 +454,14 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             if classroom is not None:
                                 classroom["after_sustain"]=await assert_classroom_online()
                                 assert classroom["online_checkpoints"]==len(checkpoints)
+                                reads_after=await asyncio.gather(*(page.evaluate("window.networkInk.outboxReads()") for page in pages))
+                                read_deltas=[after-before for before,after in zip(reads_before,reads_after)]
+                                assert all(n>0 for n in read_deltas[:2]),read_deltas
+                                # Passive observers must not scan local durable
+                                # queues in response to foreign drawing.
+                                assert read_deltas[2:]==[0]*(participant_count-2),read_deltas
+                                classroom["outbox_prefix_reads"]={"writers":read_deltas[:2],
+                                    "passive_contexts":participant_count-2,"passive_total":sum(read_deltas[2:])}
                             if phase_trace:
                                 phase_trace.active=False
                                 captures=await asyncio.gather(*(page.evaluate("window.networkInk.phaseEnd()") for page in pages))
