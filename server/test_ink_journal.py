@@ -2262,11 +2262,15 @@ async def test_shared_snapshot_real_pg_fanout_fresh_authorization_and_external_c
         packets=[json.loads(frame) for frame in first.frames]
         assert packets[0]["type"]=="snapshot_begin" and packets[-1]["type"]=="snapshot_end"
         assert "private-b" not in "".join(first.frames) and "private-f" not in "".join(first.frames)
-        async def revoked(conn,target,actor):
-            raise PermissionError("revoked")
-        with pytest.raises(PermissionError,match="revoked"):
-            await shared_snapshot(room,STUDENT,revoked)
-        assert len(builds)==1
+        # Revoke the actual membership while the cache is hot. No cached
+        # bytes may be returned on the former member's next request.
+        from fastapi import HTTPException
+        async with pool.acquire() as conn:
+            assert await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",
+                                      board,STUDENT)=="DELETE 1"
+        with pytest.raises(HTTPException) as denied:
+            await shared_snapshot(room,STUDENT,read)
+        assert denied.value.status_code==404 and len(builds)==1
         # A commit outside this room must invalidate the cache by watermark,
         # not rely on the local room's wakeup notification.
         await append_batch(pool,board,TEACHER,[begin("newer","new-b",[[30,40]])],authorize=authorize)
