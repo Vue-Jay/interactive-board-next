@@ -24,7 +24,8 @@ SHARDS = {
     'sustained': [(ink('loaded-five-5min'), '15m'),
                   (ink('loaded-2700-thirty-1min'), '15m')],
     'erase': [(ink('loaded-2700-erase-five-5min'), '15m'),
-              (INK + '::test_real_browser_recovers_after_gateway_process_death', '5m')],
+              (INK + '::test_real_browser_recovers_after_gateway_process_death[gateway]', '5m'),
+              (INK + '::test_real_browser_recovers_after_gateway_process_death[browser]', '5m')],
     'network': [(ink(case), '10m') for case in ('loaded-2700-rtt80', 'loaded-2700-rtt150-jitter15',
                                                 'loaded-2700-kernel-rtt80-loss1')],
 }

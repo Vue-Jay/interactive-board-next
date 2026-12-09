@@ -53,7 +53,7 @@ async def main(config):
                 marker({"point":"committed_before_ack","frames":frames,
                         "sequences":[r.sequence for r in receipts]})
                 await asyncio.Event().wait()
-            if not config["crash"] and actor==victim:
+            if not armed and actor==victim:
                 marker({"point":"replayed","frames":frames,
                         "receipts":[{"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
             return receipts

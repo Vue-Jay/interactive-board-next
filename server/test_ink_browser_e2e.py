@@ -730,8 +730,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
 
 
 @pytest.mark.asyncio
-async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path):
-    """Real server SIGKILL after COMMIT, no reload of either browser."""
+@pytest.mark.parametrize("crash_target",["gateway","browser"])
+async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path,crash_target):
+    """SIGKILL after COMMIT; either gateway or persistent student browser dies."""
     import signal
     import sys
     from playwright.async_api import async_playwright
@@ -810,6 +811,10 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
             else:
                 pytest.fail("Vite startup timed out")
             async with async_playwright() as pw:
+                if crash_target=="browser":
+                    await _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student,url,
+                        f"ws://127.0.0.1:{port}/ink",first,first_log,markers,http,health_url)
+                    return
                 browser=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
                     "--disable-background-timer-throttling","--disable-renderer-backgrounding",
                     "--disable-backgrounding-occluded-windows"])
@@ -930,3 +935,153 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
                 await stop(process)
             for log in logs:
                 log.close()
+
+async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student,url,ws_url,first,first_log,markers,http,health_url):
+    """Kill a real browser process only after its local queue is durable."""
+    import signal
+    from ink_test_chromium_process import launch_chromium, kill_chromium
+
+    read_queue="""()=>new Promise((resolve,reject)=>{
+        const r=indexedDB.open('lektrus-ink-vnext-outbox',1);
+        r.onerror=()=>reject(r.error);
+        r.onsuccess=()=>{const db=r.result;
+            const tx=db.transaction(['queue','meta'],'readonly');
+            const q=tx.objectStore('queue').getAll(),m=tx.objectStore('meta').getAll();
+            tx.oncomplete=()=>{db.close();resolve({rows:q.result,meta:m.result})};
+            tx.onabort=()=>{db.close();reject(tx.error)};
+        };
+    })"""
+    configs=[{"author":str(uid),"board":str(board),"writer":"crash-writer",
+        "url":ws_url,"token":auth["access_token"],"color":color}
+        for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300")]]
+    async def open_fixture(page):
+        await page.set_viewport_size({"width":800,"height":600})
+        await page.goto(url)
+        await page.wait_for_function("window.networkInk")
+    async def online(page,config):
+        await page.evaluate("config=>window.networkInk.open(config)",config)
+        await page.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
+    profile=tmp_path/"persistent-student-profile"
+    teacher_browser=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
+        "--disable-background-timer-throttling","--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows"])
+    try:
+        a=await teacher_browser.new_page(viewport={"width":800,"height":600})
+        teacher_sockets=[]
+        a.on("websocket",lambda ws:teacher_sockets.append(ws.url) if ws.url==ws_url else None)
+        await open_fixture(a);await online(a,configs[0])
+        await a.evaluate("window.restartSentinel=crypto.randomUUID()")
+        sentinel=await a.evaluate("window.restartSentinel")
+        async with launch_chromium(pw.chromium,profile,tmp_path/"student-first.log") as (old,context):
+            b=await context.new_page()
+            await open_fixture(b);await online(b,configs[1])
+            await b.mouse.move(100,100);await b.mouse.down()
+            await a.wait_for_function("window.networkInk.view(false).length===1",timeout=15000)
+            await b.wait_for_function("window.networkInk.status().inFlight===0",timeout=15000)
+            key=await a.evaluate("window.networkInk.view(false)[0].id")
+            await b.mouse.move(120,100)
+            barrier=(await markers(first_log,"committed_before_ack"))[0]
+            assert len(barrier["frames"])==1 and barrier["frames"][0]["type"]=="append"
+            assert barrier["frames"][0]["stroke_id"]==key
+            assert await b.evaluate("window.networkInk.status().inFlight")>=1
+            original=await b.evaluate(read_queue)
+            assert len(original["rows"])==1
+            assert json.loads(original["rows"][0]["wire"])["operations"]==barrier["frames"]
+            # Keep the server running; cancel this connection while the
+            # lost-ACK batch remains durable, and finish the held gesture.
+            await b.evaluate("window.networkInk.pauseReconnect()")
+            await b.wait_for_function("!window.networkInk.status().writable",timeout=15000)
+            assert await b.evaluate("window.networkInk.status().pointer")=="draw"
+            await b.mouse.move(140,100);await b.mouse.up()
+            for _ in range(150):
+                queued=await b.evaluate(read_queue)
+                if any(op["type"]=="finish" for row in queued["rows"] for op in json.loads(row["wire"])["operations"]):
+                    break
+                await asyncio.sleep(.05)
+            else:
+                pytest.fail("offline finish not persisted")
+            assert queued["rows"][0]==original["rows"][0]
+            assert len(queued["meta"])==1
+            assert queued["meta"][0]["count"]==len(queued["rows"])
+            assert queued["meta"][0]["bytes"]==sum(row["bytes"] for row in queued["rows"])
+            frames=[op for row in queued["rows"] for op in json.loads(row["wire"])["operations"]]
+            assert [op["type"] for op in frames]==["append","append","finish"]
+            assert all(op["stroke_id"]==key for op in frames)
+            before=await recover(pool,board)
+            assert before.sequence==2 and before.get(key).all_points()==[(100,100),(120,100)]
+            assert not before.get(key).finished
+            assert not await b.evaluate("window.networkInk.errors()")
+            old_pid=old.pid
+            await kill_chromium(old)
+            assert old.returncode==-signal.SIGKILL
+        assert first.returncode is None
+        for _ in range(150):
+            if (await http.get(health_url)).json()["connections"]==1:
+                break
+            await asyncio.sleep(.05)
+        else:
+            pytest.fail("dead browser connection was not released")
+        # No graceful session close, profile copy, or queue reconstruction.
+        # The next OS process must read the same persistent profile's rows.
+        started=perf_counter()
+        async with launch_chromium(pw.chromium,profile,tmp_path/"student-restarted.log") as (new,context):
+            assert new.pid!=old_pid
+            b=await context.new_page()
+            await open_fixture(b)
+            assert await b.evaluate(read_queue)==queued
+            sent=[]
+            def capture_submit(payload):
+                if isinstance(payload,str) and json.loads(payload).get("type")=="submit":
+                    sent.append(payload)
+            b.on("websocket",lambda ws:ws.on("framesent",capture_submit))
+            initial=await b.evaluate("""async config=>{
+                await window.networkInk.open(config);
+                return window.networkInk.status();
+            }""",configs[1])
+            assert not initial["recovered"] and not initial["writable"]
+            await asyncio.gather(*(page.wait_for_function("""id=>{
+                const s=window.networkInk.status(),v=window.networkInk.view(false);
+                return s.writable&&s.inFlight===0&&s.pendingDraw===0&&v.length===1&&
+                    v[0].id===id&&v[0].finished&&JSON.stringify(v[0].points)===JSON.stringify([[100,100],[120,100],[140,100]])&&
+                    window.networkInk.probe([id])[0]?.drawn;
+            }""",arg=key,timeout=20000) for page in [a,b]))
+            recovery_ms=(perf_counter()-started)*1000
+            assert sent==[row["wire"] for row in queued["rows"]]
+            empty=await b.evaluate(read_queue)
+            assert empty["rows"]==[] and len(empty["meta"])==1
+            assert empty["meta"][0]["count"]==empty["meta"][0]["bytes"]==0
+            replayed=await markers(first_log,"replayed")
+            assert replayed[0]["receipts"]==[{"sequence":n,"duplicate":True} for n in barrier["sequences"]]
+            assert [op for record in replayed for op in record["frames"]]==frames
+            final=await recover(pool,board)
+            assert final.sequence==4 and final.get(key).finished
+            assert final.get(key).all_points()==[(100,100),(120,100),(140,100)]
+            await audit_index(pool,board)
+            # Teacher never reloaded or reconnected; recovered student can
+            # create another stroke through the normal live pipeline.
+            assert await a.evaluate("window.restartSentinel")==sentinel
+            assert teacher_sockets==[ws_url]
+            assert first.returncode is None
+            await b.mouse.move(200,200);await b.mouse.down();await b.mouse.move(220,200);await b.mouse.up()
+            await asyncio.gather(*(page.wait_for_function("""()=>{
+                const s=window.networkInk.status(),v=window.networkInk.view(false);
+                return s.writable&&s.inFlight===0&&s.pendingDraw===0&&v.length===2&&v.every(x=>x.finished);
+            }""",timeout=15000) for page in [a,b]))
+            assert await a.evaluate("window.networkInk.view()")==await b.evaluate("window.networkInk.view()")
+            assert all(not e for e in await asyncio.gather(*(p.evaluate("window.networkInk.errors()") for p in [a,b])))
+            assert (await b.evaluate(read_queue))["rows"]==[]
+            await audit_index(pool,board)
+            await asyncio.gather(*(p.evaluate("window.networkInk.close()") for p in [a,b]))
+            for _ in range(150):
+                if (await http.get(health_url)).json()["connections"]==0:
+                    break
+                await asyncio.sleep(.05)
+            else:
+                pytest.fail("gateway leaked connections")
+            print("ink browser process restart evidence",json.dumps({"sigkill":True,"new_browser_pid":True,
+                "same_profile":True,"same_gateway":True,"teacher_socket_unchanged":True,
+                "recovery_ms":round(recovery_ms,1),"durable_batches":len(queued["rows"]),
+                "duplicate_receipts":len(barrier["sequences"]),"exact_wire_replay":True,
+                "original_stroke_points":3,"resumed_editing":True}),flush=True)
+    finally:
+        await teacher_browser.close()
