@@ -126,3 +126,56 @@ def test_legacy_participant_role_fallback(monkeypatch,role,participant,allowed):
         assert observed==([(expected,False),(expected,True)] if allowed else [])
         assert row["participant_role"]==participant
     asyncio.run(run())
+
+
+def test_bound_socket_checks_fresh_seats_for_reads_and_writes(monkeypatch):
+    from contextlib import ExitStack
+    from uuid import uuid4
+    from ink_participant_seats import InkParticipantSeats
+
+    async def run():
+        pool,conn=object(),object()
+        board,owner,actor=uuid4(),uuid4(),uuid4()
+        row={"id":actor,"owner_id":owner,"unlimited":True,"role":"editor","participant_role":"student"}
+        calls=[]
+        async def admission(p,b,token):
+            assert (p,b,token)==(pool,board,"token")
+            return dict(row)
+        async def fresh(c,b,token):
+            assert (c,b,token)==(conn,board,"token")
+            calls.append("fresh")
+            return dict(row)
+        async def lock(c,b,uid,*,lock):
+            assert (c,b,uid,lock)==(conn,board,actor,True)
+            return {}, "editor"
+        async def object_policy(*args):
+            calls.append("object")
+        monkeypatch.setattr(policy,"lookup_board_session",admission)
+        monkeypatch.setattr(policy,"lookup_board_session_on_connection",fresh)
+        monkeypatch.setattr(policy,"board_access",lock)
+        identity=await policy.create_ink_authenticator(pool,authorize_object=object_policy)(board,"token")
+        seats=InkParticipantSeats()
+        with ExitStack() as stack:
+            for _ in range(5):
+                stack.enter_context(seats.lease(board,uuid4(),owner,False))
+            async with identity.seat_lease(conn,seats):
+                assert calls==["fresh"]
+                await identity.read(conn,board,actor)
+                await identity.write(conn,board,actor,"op",None,False)
+                assert calls==["fresh","fresh","fresh","object"]
+                row["unlimited"]=False
+                with pytest.raises(PermissionError,match="participant_seat_limit"):
+                    await identity.read(conn,board,actor)
+                for duplicate in (False,True):
+                    with pytest.raises(PermissionError,match="participant_seat_limit"):
+                        await identity.write(conn,board,actor,"op",None,duplicate)
+                assert calls==["fresh","fresh","fresh","object","fresh","fresh","fresh"]
+            assert actor not in seats._boards[board]
+            with pytest.raises(PermissionError,match="participant_seat_limit"):
+                async with identity.seat_lease(conn,seats):
+                    pytest.fail("over-limit socket admitted")
+        assert seats._boards=={}
+        async with identity.seat_lease(conn,seats):
+            await identity.read(conn,board,actor)
+        assert seats._boards=={}
+    asyncio.run(run())
