@@ -101,3 +101,5 @@ rollbackResult={version:9};await assert.rejects(rollback.save(3,{}),/invalid_ack
 rollbackStatus=409;await assert.rejects(rollback.save(3,{}),/rollback_http_409/);
 assert.equal(rollbackCalls.length,5);
 console.log("Fresh legacy rollback: 21 scope, admission, transport and fail-closed assertions passed");
+
+await import("./test-controlled-writer-entry.mjs");

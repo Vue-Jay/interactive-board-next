@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+const exports={};
+new Function("exports",ts.transpileModule(readFileSync(new URL("../src/controlledWriterEntry.ts",import.meta.url),"utf8"),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports);
+const {classifyControlledEntry:select,controlledAdmissionUrl:url,readControlledEntry:read}=exports;
+const scope={board:"b",author:"a",pilotEpoch:3,legacyVersion:2};
+const source={epoch:3,version:2,document:{items:[]},importedInkIds:["s"],sourceDigest:"a".repeat(64)};
+const good={board:"b",account:"a",protocol:1,admission:{state:"pilot",epoch:3,version:2},canWrite:true,source};
+assert.deepEqual(select(good,scope),{kind:"pilot",source});
+for(const state of ["legacy","preparing","suspended","rollback_staged","rollback_grant_required","blocked","unknown"]){
+  const d=select({...good,admission:{...good.admission,state}},scope);
+  assert.equal(d.kind,"recovery");assert.equal(d.authenticated,true);
+}
+for(const bad of [{...good,account:"other"},{...good,board:"other"},null]){
+  assert.equal(select(bad,scope).authenticated,false);
+}
+for(const bad of [{protocol:2},{canWrite:false},{admission:{...good.admission,epoch:2}},
+  {admission:{...good.admission,version:3}},{source:{...source,epoch:4}},
+  {source:{...source,importedInkIds:["s","s"]}},{source:{...source,document:null}},
+  {source:{...source,sourceDigest:"bad"}},{source:null}]){
+  assert.equal(select({...good,...bad},scope).kind,"recovery");
+}
+assert.equal(url("ws://127.0.0.1:8080/ink","localhost"),"http://127.0.0.1:8080/test/writer-admission");
+for(const v of ["ws://example.com/ink","ws://localhost/other","ws://localhost/ink?token=x","ws://a:b@localhost/ink"]){
+  assert.throws(()=>url(v,"localhost"),/loopback_only/);
+}
+let calls=0;
+const signal=new AbortController().signal;
+const fetcher=async (target,init)=>{
+  calls++;assert.equal(target,"http://127.0.0.1:8080/test/writer-admission");
+  assert.equal(init.headers.Authorization,"Bearer test");assert.equal(init.redirect,"error");
+  assert.equal(init.credentials,"omit");assert.equal(init.cache,"no-store");
+  return {ok:true,json:async()=>good};
+};
+assert.equal((await read(scope,"ws://127.0.0.1:8080/ink","localhost",async()=>"test",signal,fetcher)).kind,"pilot");
+assert.equal((await read(scope,"ws://127.0.0.1:8080/ink","example.com",async()=>"test",signal,fetcher)).authenticated,false);
+const aborted=new AbortController();aborted.abort();
+assert.equal((await read(scope,"ws://127.0.0.1:8080/ink","localhost",async()=>"test",aborted.signal,fetcher)).kind,"recovery");
+assert.equal(calls,1);
+assert.equal((await read(scope,"ws://127.0.0.1:8080/ink","localhost",async()=>"test",signal,async()=>({ok:false}))).authenticated,false);
+assert.equal((await read(scope,"ws://127.0.0.1:8080/ink","localhost",async()=>"test",signal,async()=>{throw Error("network")})).kind,"recovery");
+console.log("Controlled writer entry: strict state, scope, epoch, capability and loopback transport PASS");

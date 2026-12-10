@@ -4,7 +4,7 @@ import {inspectLegacyRetainedRecovery,type LegacyRetainedRecovery} from "./legac
 const labels={indexedWorkingCopy:"Рабочая копия IndexedDB",localWorkingCopy:"Рабочая копия localStorage",
   attachmentPending:"Заявки на вложения",attachmentDecisions:"Решения по вложениям"} as const;
 
-// Only mounted in the explicitly isolated fresh rollback editor.
+// Mounted only in the isolated fresh rollback editor or authenticated recovery entry.
 export default function LegacyRetainedRecoveryMenu({board,account}:{board:string;account:string}){
   const [report,setReport]=useState<LegacyRetainedRecovery|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(false);

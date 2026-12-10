@@ -194,6 +194,18 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         await gateway.serve(ws,board)
     if mixed:
         # Test-only mount: actual legacy HTTP routes, same disposable DB.
+        from fastapi import Header, HTTPException
+        from fastapi.responses import JSONResponse
+        from ink_pilot_source_grant import read_controlled_writer_entry
+        @isolated.get("/test/writer-admission")
+        async def controlled_admission(authorization: str = Header(default="")):
+            if not authorization.startswith("Bearer "):
+                raise HTTPException(401,"Admission denied")
+            try:
+                entry=await read_controlled_writer_entry(pool,board,authorization[7:])
+            except (ValueError, PermissionError):
+                raise HTTPException(409,"Admission unavailable")
+            return JSONResponse(entry,headers={"Cache-Control":"no-store"})
         from fastapi.middleware.cors import CORSMiddleware
         isolated.add_middleware(CORSMiddleware,allow_origins=[origin],
             allow_methods=["GET","PUT","OPTIONS"],allow_headers=["Authorization","Content-Type","X-Lektrus-Rollback-Grant"])
@@ -843,14 +855,14 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             # Exercise the actual BoardApp component entry, not
                             # merely the imperative network fixture. The legacy
                             # component tree must not mount in pilot mode.
-                            await a.evaluate("config=>window.networkInk.openBoardAppPilot(config)",configs[0])
+                            await a.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[0])
                             pilot=a.locator('[data-board-ink-pilot="true"]')
                             await pilot.wait_for(timeout=60000)
                             await a.get_by_role("button",name="Карандаш",exact=True).wait_for(timeout=30000)
                             await a.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
                             assert await pilot.locator('[data-board-pilot-object="mixed-back"] .text-list-line').count()==2
                             assert await pilot.locator('[data-board-pilot-object="mixed-front"] .shape-vector path').count()==1
-                            await b.evaluate("config=>window.networkInk.openBoardAppPilot(config)",configs[1])
+                            await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[1])
                             peer=b.locator('[data-board-ink-pilot="true"]')
                             await peer.wait_for(timeout=60000)
                             await b.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
@@ -950,6 +962,14 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             from ink_pilot_lifecycle import suspend_imported_pilot, resume_imported_pilot
                             epoch_head=(await recover(pool,board)).sequence
                             assert await suspend_imported_pilot(pool,board,teacher["access_token"],expected_epoch=1)=={"epoch":2,"head":epoch_head}
+                            await a.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[0])
+                            recovery=a.locator('[data-controlled-entry="recovery"]')
+                            await recovery.wait_for(timeout=15000)
+                            assert await a.locator('[data-board-ink-pilot],section[aria-label="Доска"]').count()==0
+                            assert await recovery.get_by_label("Старые черновики",exact=True).count()==1
+                            await recovery.get_by_role("button",name="Выйти",exact=True).click()
+                            await recovery.wait_for(state="detached",timeout=15000)
+                            assert (await recover(pool,board)).sequence==epoch_head
                             await a.evaluate("config=>window.networkInk.open(config)",configs[0])
                             await a.wait_for_function("window.networkInk.status()?.state==='blocked'",timeout=15000)
                             assert await a.evaluate("window.networkInk.durableRows()")==[seeded["previous"]]
@@ -960,6 +980,20 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             fresh_grant=await read_imported_pilot_config(pool,board,teacher["access_token"])
                             assert fresh_grant=={**mixed_config,"epoch":3}
                             fresh_config={**configs[0],"mixedOrder":fresh_grant}
+                            # Old epoch cannot open either editor even when the new epoch is active.
+                            await a.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[0])
+                            await recovery.wait_for(timeout=15000)
+                            assert await a.locator('[data-board-ink-pilot],section[aria-label="Доска"]').count()==0
+                            await recovery.get_by_role("button",name="Выйти",exact=True).click()
+                            await recovery.wait_for(state="detached",timeout=15000)
+                            # Rejected credentials must not expose local recovery.
+                            await a.evaluate("config=>window.networkInk.openControlledBoardApp(config)",{**fresh_config,"token":"invalid"})
+                            await recovery.wait_for(timeout=15000)
+                            assert await recovery.get_by_label("Старые черновики",exact=True).count()==0
+                            await recovery.get_by_role("button",name="Выйти",exact=True).click()
+                            await recovery.wait_for(state="detached",timeout=15000)
+                            assert (await recover(pool,board)).sequence==epoch_head
+                            print("Controlled entry: authenticated suspended/stale recovery and denied credentials never mount a writer PASS",flush=True)
                             await a.evaluate("config=>window.networkInk.open(config)",fresh_config)
                             await a.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
                             assert await a.evaluate("window.networkInk.durableRows()")==[]

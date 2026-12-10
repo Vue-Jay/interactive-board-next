@@ -47,10 +47,33 @@ async def read_imported_pilot_config(pool, board, token):
         if admission["state"] != "pilot":
             raise PermissionError("pilot_legacy_not_frozen")
         epoch = admission["epoch"]
-        row = await conn.fetchrow("""SELECT d.version,d.item_order,lektrus_board_document(d) AS document,
-            i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,s.requires_pilot_epoch
-            FROM ink_vnext_imports i JOIN board_documents d ON d.board_id=i.board_id
-            JOIN ink_vnext_streams s ON s.board_id=i.board_id WHERE i.board_id=$1""", board)
-        if row is None:
-            raise ValueError("pilot_import_required")
-        return await asyncio.to_thread(imported_source_config,row,epoch)
+        return await read_source_on_connection(conn, board, epoch)
+
+
+async def read_source_on_connection(conn, board, epoch):
+    row = await conn.fetchrow("""SELECT d.version,d.item_order,lektrus_board_document(d) AS document,
+        i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,s.requires_pilot_epoch
+        FROM ink_vnext_imports i JOIN board_documents d ON d.board_id=i.board_id
+        JOIN ink_vnext_streams s ON s.board_id=i.board_id WHERE i.board_id=$1""", board)
+    if row is None:
+        raise ValueError("pilot_import_required")
+    return await asyncio.to_thread(imported_source_config,row,epoch)
+
+
+async def read_controlled_writer_entry(pool, board, token):
+    """Single authenticated snapshot for the disposable client entry."""
+    if not isinstance(board, UUID):
+        raise ValueError("invalid_pilot_board")
+    from app import lookup_board_session_on_connection
+    async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        identity = await lookup_board_session_on_connection(conn, board, token)
+        admission = await read_admission_on_connection(conn, board)
+        role = identity["participant_role"]
+        if role is None:
+            role = "owner" if identity["role"] == "owner" else "student"
+        can_write = identity["role"] in ("owner","editor") and role in ("owner","co_teacher","student")
+        config = None
+        if admission["state"] == "pilot" and can_write:
+            config = await read_source_on_connection(conn, board, admission["epoch"])
+        return {"protocol":1,"board":str(board),"account":str(identity["id"]),
+                "admission":admission,"canWrite":can_write,"source":config}

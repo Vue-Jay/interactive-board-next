@@ -23,6 +23,7 @@ import {Shape,BoardTextDisplay} from "./BoardObjectVisuals";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {prepareLegacyRollback,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
+const ControlledWriterEntry=lazy(()=>import("./ControlledWriterEntry"));
 import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
 import { resizedRect, resizedImageRect, initialImageSize, preserveRotatedAnchor } from "./lektrusRotateResize";
 import LektrusBoardGeometryPanel, { type BoardGeometryMode } from "./LektrusBoardGeometryPanel";
@@ -12505,7 +12506,8 @@ function FreshRollbackBoard({rollbackGrant,editor}:RollbackProps){
  * A rollback editor mounts fresh state and a unique storage namespace, never
  * restores a previous draft or adopts a shared socket/pipeline capability.
  */
-export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotProps}|RollbackProps){
+export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotProps}|{controlledInkPilot:BoardInkPilotProps}|RollbackProps){
+  if("controlledInkPilot" in props)return <Suspense fallback={<div role="status">Проверка допуска…</div>}><ControlledWriterEntry config={props.controlledInkPilot}/></Suspense>;
   if("inkPilot" in props)return <Suspense fallback={<div role="status">Загружаем тестовую доску…</div>}><BoardInkPilotApp config={props.inkPilot}/></Suspense>;
   if("rollbackGrant" in props)return <FreshRollbackBoard key={props.rollbackGrant.grant} {...props}/>;
   return <LegacyBoardApp {...props}/>;

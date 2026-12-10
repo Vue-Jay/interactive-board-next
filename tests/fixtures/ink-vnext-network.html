@@ -78,6 +78,20 @@ window.networkInk={
     }else adapter=mountInkSurface(surface,world,session,{tool:()=>tool,onError:e=>errors.push(String(e))});
     session.start();
   },
+  async openControlledBoardApp(config){
+    if(session||pilotRoot)throw Error("pilot_already_open");
+    const [{default:BoardApp},{createRoot},React]=await Promise.all([
+      import("/src/BoardApp.tsx"),import("react-dom/client"),import("react")]);
+    surface.style.display="none";
+    const mount=document.createElement("div");document.body.appendChild(mount);
+    pilotRoot=createRoot(mount);
+    const exit=()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display=""};
+    pilotRoot.render(React.createElement(BoardApp,{controlledInkPilot:{
+      author:config.author,board:config.board,writer:config.writer,url:config.url,
+      token:async()=>config.token,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
+      legacyDocument:null,canWrite:true,onExit:exit,
+    }}));
+  },
   async openBoardAppPilot(config){
     if(session||pilotRoot)throw Error("pilot_already_open");
     const [{default:BoardApp},{createRoot},React]=await Promise.all([
