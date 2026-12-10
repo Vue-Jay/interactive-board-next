@@ -153,3 +153,51 @@ def test_invalid_lifecycle_board_flag():
         require_lifecycle_state(stream,dict(frozen=False,epoch=3),3,suspended=True)
     with pytest.raises(PermissionError,match="pilot_epoch_changed"):
         require_lifecycle_state(stream,dict(frozen=True,epoch=4),3,suspended=True)
+
+
+from ink_legacy_rollback import close_points, legacy_stroke_body
+
+@pytest.mark.parametrize("a,b,expected",[
+    ([(0,0)],[(0,0)],True), ([(1e7,0)],[(1e7-1e-9,0)],True),
+    ([(1e7,0)],[(1e7-1e-6,0)],False), ([(0,0)],[],False),
+    ([(0,0)],[(0,1e-7)],False)])
+def test_rollback_absolute_geometry_tolerance(a,b,expected):
+    assert close_points(a,b) is expected
+
+@pytest.mark.parametrize("points",[
+    [[0,0]], [[-3.5,4.125],[10.75,-1.25]], [[-9999999,0],[9999999,0]],
+    [[0.000000001,-0.000000002],[0.2,0.3]]])
+def test_rollback_body_world_roundtrip(points):
+    from ink_operations import InkReplay
+    from ink_legacy_geometry import legacy_world_points
+    from test_ink_operations import checkpoint_with_points
+    snapshot=checkpoint_with_points(points)
+    snapshot["strokes"][0]["author"]=None
+    room=InkReplay.from_snapshot(snapshot)
+    body=legacy_stroke_body(room.get("a"))
+    assert body["width"]>0 and body["height"]>0 and "createdBy" not in body
+    assert close_points(points,legacy_world_points(body,remaining_points=500000,max_coordinate=10000000))
+
+def test_rollback_unfinished_refused():
+    from ink_operations import InkReplay
+    from test_ink_operations import begin, apply
+    room=InkReplay()
+    apply(room,1,str(uuid4()),begin())
+    with pytest.raises(ValueError,match="rollback_unfinished_stroke"):
+        legacy_stroke_body(room.get("a"))
+
+
+def test_rollback_keep_original_and_move():
+    from ink_legacy_backfill import legacy_checkpoint
+    from ink_legacy_geometry import legacy_world_points
+    from test_ink_operations import apply, translate
+    prior=dict(id="a",kind="pen",x=10,y=20,width=8,height=8,rotation=90,color="#123456",weight=3,text="",
+        points=[dict(x=0,y=0),dict(x=8,y=8)])
+    _,room,_=legacy_checkpoint({"version":1,"items":[prior]})
+    body=legacy_stroke_body(room.get("a"),prior)
+    assert body==prior and body is not prior
+    apply(room,2,str(uuid4()),translate("a","move",dx=5,dy=-3))
+    moved=room.get("a")
+    body=legacy_stroke_body(moved,prior)
+    assert body["rotation"]==0 and close_points(moved.all_points(),
+        legacy_world_points(body,remaining_points=500000,max_coordinate=10000000))

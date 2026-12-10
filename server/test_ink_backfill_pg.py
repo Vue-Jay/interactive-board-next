@@ -205,6 +205,9 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     with pytest.raises(ValueError,match="pilot_head_changed"):
         await recovery(head=before_pause.sequence-1)
     bundle=await recovery()
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    with pytest.raises(ValueError,match="rollback_unfinished_stroke"):
+        await read_legacy_rollback_candidate(pool,board,token,expected_epoch=3,expected_head=before_pause.sequence)
     assert bundle["snapshot"]==before_pause.snapshot()
     assert bundle["source"]=={**source_grant,"epoch":3}
     assert [e["id"] for e in bundle["order"]["entries"]]==["old-pen","note","new-pen"]
@@ -234,6 +237,33 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         final_order=await read_mixed_wire_order(conn,board,STUDENT,authorize=read)
     assert [e["id"] for e in final_order["order"]["entries"]]==["old-pen","note","old-marker","new-pen"]
     assert (await recover(pool,board)).get("old-marker").author==str(TEACHER)
+    from test_ink_operations import translate, rotate
+    await append_batch(pool,board,STUDENT,[translate("old-pen","move-for-rollback",generation=2,dx=30,dy=-10),
+        rotate("old-pen","rotate-for-rollback",generation=2,x=3,y=4,millidegrees=37000)],authorize=authorize,pilot_epoch=4)
+    await append_batch(pool,board,STUDENT,[erase("new-pen","erase-for-rollback")],authorize=authorize,pilot_epoch=4)
+    final=await recover(pool,board)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=4)=={"epoch":5,"head":final.sequence}
+    async def candidate(actor=token):
+        return await read_legacy_rollback_candidate(pool,board,actor,expected_epoch=5,expected_head=final.sequence)
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await candidate(student["access_token"])
+    export=await candidate()
+    assert export["readyForLegacyActivation"] is False and export["historyPolicy"]=="retained_in_vnext_not_legacy"
+    assert export["archivedStrokeCount"]==1 and export["tombstoneCount"]==1
+    assert export["sourceDigest"]==digest and export["head"]==final.sequence
+    assert [i["id"] for i in export["document"]["items"]]==["old-pen","note","old-marker"]
+    assert export["document"]["items"][1]==next(i for i in before["document"]["items"] if i["id"]=="note")
+    manifest,roundtrip,export_digest=importer.legacy_checkpoint(export["document"])
+    assert export["documentDigest"]==export_digest
+    for key in ("old-pen","old-marker"):
+        assert roundtrip.get(key).author==final.get(key).author
+        assert roundtrip.get(key).style==final.get(key).style
+        for got,want in zip(roundtrip.get(key).all_points(),final.get(key).all_points()):
+            assert got==pytest.approx(want,rel=0,abs=1e-8)
+    assert roundtrip.get("new-pen") is None
+    await compact(pool,board)
+    assert await candidate()==export
+    assert (await recover(pool,board)).snapshot()==final.snapshot()
     await audit_index(pool,board)
     assert (await client.get(url,headers=owner)).json()==before
     async with pool.acquire() as conn:

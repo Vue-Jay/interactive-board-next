@@ -1,0 +1,126 @@
+"""Read-only reverse projection from an audited, suspended imported pilot.
+
+This is a candidate document, not a cutover. Legacy cannot represent the
+vNext operation history, generation fences, receipts or unfinished strokes.
+Never overwrite the original document or automatically replay old outboxes.
+"""
+import asyncio
+import copy
+import hashlib
+import math
+
+# Absolute world-coordinate tolerance in board units, not a relative tolerance.
+# Re-encoding local offsets can introduce floating-point cancellation.
+ROUNDTRIP_TOLERANCE = 1e-8
+
+
+def close_points(a, b):
+    return len(a) == len(b) and all(
+        math.isclose(x,u,rel_tol=0,abs_tol=ROUNDTRIP_TOLERANCE)
+        and math.isclose(y,v,rel_tol=0,abs_tol=ROUNDTRIP_TOLERANCE)
+        for (x,y),(u,v) in zip(a,b))
+
+
+def legacy_stroke_body(stroke, prior=None):
+    """Bake the committed world transform into an axis-aligned local body."""
+    if not stroke.finished:
+        raise ValueError("rollback_unfinished_stroke")
+    from ink_legacy_author import legacy_ink_author
+    from ink_legacy_geometry import legacy_world_points
+    from ink_operations import MAX_BOARD_POINTS, MAX_COORDINATE
+    points = stroke.all_points()
+    author = legacy_ink_author(stroke.author)
+    if prior is not None:
+        # Keep the entire original body when geometry/style/provenance match.
+        original = legacy_world_points(prior,remaining_points=MAX_BOARD_POINTS,max_coordinate=MAX_COORDINATE)
+        if (prior["kind"] == stroke.style.kind and prior["color"] == stroke.style.color
+                and prior["weight"] == stroke.style.weight and prior.get("createdBy") == author
+                and [tuple(p) for p in original] == [tuple(p) for p in points]):
+            return copy.deepcopy(prior)
+    left,top = min(p[0] for p in points),min(p[1] for p in points)
+    right,bottom = max(p[0] for p in points),max(p[1] for p in points)
+    pad = stroke.style.weight/2
+    x,y = left-pad,top-pad
+    body = copy.deepcopy(prior) if prior is not None else {"text":""}
+    body.update(id=stroke.stroke_id,kind=stroke.style.kind,x=x,y=y,
+        width=right-left+2*pad,height=bottom-top+2*pad,
+        color=stroke.style.color,weight=stroke.style.weight,rotation=0,
+        points=[{"x":px-x,"y":py-y} for px,py in points])
+    if author is None:
+        body.pop("createdBy",None)
+    else:
+        body["createdBy"] = author
+    # Never publish a geometrically invalid or silently rounded candidate.
+    restored = legacy_world_points(body,remaining_points=MAX_BOARD_POINTS,max_coordinate=MAX_COORDINATE)
+    if not close_points(points,restored):
+        raise ValueError("rollback_geometry_mismatch")
+    return body
+
+
+def project_legacy_candidate(bundle):
+    """Consume only a trusted audited recovery bundle; independently roundtrip."""
+    from ink_legacy_backfill import encode, legacy_checkpoint
+    from ink_mixed_manifest import mixed_manifest
+    from ink_mixed_order import make_order_frame
+    from ink_operations import InkReplay
+
+    source = bundle["source"]
+    original = source["document"]
+    if hashlib.sha256(encode(original).encode("utf-8")).hexdigest() != source["sourceDigest"]:
+        raise ValueError("rollback_source_mismatch")
+    manifest = mixed_manifest(original)
+    if list(manifest.stream_ink_ids) != source["importedInkIds"]:
+        raise ValueError("rollback_source_mismatch")
+    if manifest.retained_ink_ids or manifest.asset_ids:
+        raise ValueError("rollback_unsupported_source")
+    if any(obj.kind not in ("text","shape","pen","marker") or obj.hidden or obj.group_id
+            for obj in manifest.objects):
+        raise ValueError("rollback_unsupported_source")
+    room = InkReplay.from_snapshot(bundle["snapshot"])
+    frame = bundle["order"]
+    if room.sequence != bundle["head"] or frame["inkSequence"] != room.sequence or frame["legacyVersion"] != source["version"]:
+        raise ValueError("rollback_head_mismatch")
+    if any(g["guard_type"] != "nonink" for g in bundle["guards"]):
+        raise ValueError("rollback_unsupported_guard")
+    if {g["object_id"] for g in bundle["guards"]} != set(manifest.reserved_ids):
+        raise ValueError("rollback_guard_mismatch")
+    expected = make_order_frame([e["id"] for e in frame["entries"]],room._strokes,
+        manifest.reserved_ids,head=room.sequence,version=source["version"],revision=frame["revision"])
+    if frame != expected:
+        raise ValueError("rollback_order_mismatch")
+    bodies = {item["id"]:item for item in original["items"]}
+    bodies.update((e["stroke"]["id"],e["stroke"]) for e in original.get("ink",[]))
+    imported = set(source["importedInkIds"])
+    items = []
+    for entry in frame["entries"]:
+        key = entry["id"]
+        if entry["layer"] == "legacy":
+            items.append(copy.deepcopy(bodies[key]))
+        else:
+            items.append(legacy_stroke_body(room.get(key),bodies[key] if key in imported else None))
+    document = copy.deepcopy(original)
+    document.pop("ink",None)
+    document["items"] = items
+    # Validate size, identities, total points and world geometry using the
+    # existing forward importer, not just the reverse encoder's own math.
+    check_manifest,check_room,digest = legacy_checkpoint(document)
+    if ([o.id for o in check_manifest.objects] != [e["id"] for e in frame["entries"]]
+            or set(check_room._strokes) != set(room._strokes) or check_room.point_count != room.point_count):
+        raise ValueError("rollback_inventory_mismatch")
+    for key,stroke in room._strokes.items():
+        check = check_room.get(key)
+        if (check.author != stroke.author or check.style != stroke.style
+                or not close_points(stroke.all_points(),check.all_points())):
+            raise ValueError("rollback_geometry_mismatch")
+    return {"document":document,"documentDigest":digest,"sourceDigest":source["sourceDigest"],
+        "sourceVersion":source["version"],"epoch":source["epoch"],"head":room.sequence,
+        "historyPolicy":"retained_in_vnext_not_legacy","archivedStrokeCount":len(room._archive),
+        "tombstoneCount":len(room._tombstones),"readyForLegacyActivation":False}
+
+
+async def read_legacy_rollback_candidate(pool, board, token, *, expected_epoch, expected_head):
+    """Owner-only read; returned fence must be rechecked by any future cutover."""
+    from ink_pilot_lifecycle import read_suspended_recovery
+    bundle = await read_suspended_recovery(pool,board,token,
+        expected_epoch=expected_epoch,expected_head=expected_head)
+    return await asyncio.to_thread(project_legacy_candidate,bundle)

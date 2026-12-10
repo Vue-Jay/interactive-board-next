@@ -940,6 +940,25 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert await suspend_imported_pilot(pool,board,teacher["access_token"],expected_epoch=3)=={"epoch":4,"head":live_head}
                             await a.wait_for_function("window.networkInk.status()?.state==='blocked'",timeout=15000)
                             await a.evaluate("window.networkInk.close(true)")
+                            from ink_legacy_rollback import read_legacy_rollback_candidate
+                            candidate=await read_legacy_rollback_candidate(pool,board,teacher["access_token"],
+                                expected_epoch=4,expected_head=live_head)
+                            # The real legacy document parser must accept the
+                            # reverse projection; compare all point coordinates.
+                            parsed=await a.evaluate("""async raw=>{
+                                const {parseDocument}=await import("/src/boardModel.ts");
+                                return JSON.stringify(parseDocument(raw).items.map(i=>({
+                                    id:i.id,kind:i.kind,createdBy:i.createdBy??null,
+                                    points:i.points??null,x:i.x,y:i.y,rotation:i.rotation??0
+                                })));
+                            }""",json.dumps(candidate["document"]))
+                            expected=[dict(id=i["id"],kind=i["kind"],createdBy=i.get("createdBy"),
+                                points=i.get("points"),x=i["x"],y=i["y"],rotation=i.get("rotation",0))
+                                for i in candidate["document"]["items"]]
+                            assert json.loads(parsed)==expected
+                            assert candidate["readyForLegacyActivation"] is False
+                            assert (await client.get(f"/api/v1/boards/{board}/document",headers=owner)).json()==saved
+                            print("Reverse legacy candidate: real document parser, exact item order and local points PASS",flush=True)
                             assert await resume_imported_pilot(pool,board,teacher["access_token"],expected_epoch=4,expected_head=live_head)=={"epoch":5,"head":live_head}
                             await audit_index(pool,board)
                             print("Pilot suspension/resume: stale and live sockets denied, real IndexedDB old queues retained, fresh input committed PASS",flush=True)
