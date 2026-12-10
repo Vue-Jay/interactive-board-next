@@ -1599,8 +1599,9 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                         await asyncio.sleep(.05)
                                     pytest.fail(f"{mode}: both authors' strokes did not converge after round {round_number}")
                                 result=await paired_draws(mode,pages,counters,settled)
-                                async def read_geometry():
+                                async def read_geometry(*,include_finished=False):
                                     if mode=="legacy":
+                                        assert not include_finished
                                         row=(await read(legacy))["document"]
                                         items=row["items"]+[entry["stroke"] for entry in row.get("ink",[])]
                                         assert len({i["id"] for i in items})==len(items),"duplicate durable legacy ID"
@@ -1608,8 +1609,9 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                             tuple(map(tuple,legacy_world_points(i,remaining_points=MAX_BOARD_POINTS,max_coordinate=MAX_COORDINATE))))
                                             for i in items}
                                     room=await recover(pool,pilot)
-                                    return {key:((stroke.author,stroke.style.kind,stroke.style.color,stroke.style.weight),
+                                    geometry={key:((stroke.author,stroke.style.kind,stroke.style.color,stroke.style.weight),
                                             tuple(map(tuple,stroke.all_points()))) for key,stroke in room._strokes.items()}
+                                    return (geometry,{key for key,stroke in room._strokes.items() if stroke.finished}) if include_finished else geometry
                                 before_edits=await read_geometry()
                                 assert [before_edits[key][0][0] for key,*_ in mixed_turns()]==[str(STUDENT),str(TEACHER)]*(len(mixed_turns())//2)
                                 await configure_matched_erasers(mode,pages)

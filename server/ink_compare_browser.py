@@ -7,6 +7,7 @@ physical display FPS. No speculative state or HTTP ACK substitutes for pixels.
 import asyncio
 from statistics import median
 from time import perf_counter
+from ink_compare_phases import mixed_status, WirePhases
 from ink_compare_brush import set_legacy_brush, require_legacy_brush
 from ink_compare_sustain import (HOLD_SECONDS, EXTRA_CUT_OFFSETS, pass_path, needs_pass,
                                  DRAW_PROGRESS, POINTER_WATCH, POINTER_HELD)
@@ -85,15 +86,21 @@ class WireCounter:
     def reset(self):
         self.ws_sent=self.ws_received=self.http_response_encoded=self.http_request_body=0
         self.http_requests=0
+        self.trace=None
 
     async def attach(self,page):
         def count_socket(ws):
             def size(payload):
                 return len(payload.encode("utf-8")) if isinstance(payload,str) else len(payload)
+            ink_socket=ws.url.split("?",1)[0].endswith("/ink")
             def sent(payload):
                 self.ws_sent+=size(payload)
+                if ink_socket and self.trace is not None:
+                    self.trace.sent(payload,perf_counter())
             def received(payload):
                 self.ws_received+=size(payload)
+                if ink_socket and self.trace is not None:
+                    self.trace.received(payload,perf_counter())
             ws.on("framesent",sent)
             ws.on("framereceived",received)
         page.on("websocket",count_socket)
@@ -254,6 +261,8 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             assert all(0<x<size["width"] and 0<y<size["height"] for x,y in (first,last)),(mode,kind,"offscreen gesture",first,last)
         for counter in counters:
             counter.reset()
+            if sustained:
+                counter.trace=WirePhases()
         metrics_before=await asyncio.gather(*(c.metrics() for c in counters))
         await asyncio.gather(*(page.mouse.move(*first) for page,first,_ in paths))
         try:
@@ -312,9 +321,25 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             await asyncio.gather(*(page.mouse.up() for page,_,_ in paths))
             await asyncio.gather(*(page.evaluate("window.__pairedProbe?.stop()") for page,_,_ in observations))
         held,evidence=held_flags[0],probes[0]
+        first_edit_ms=first_draw_ms=None
+        snapshot_times=[]
         for poll_count in range(1,201):
-            actual=await read_geometry()
-            if match(before,actual):
+            independent=True
+            if sustained:
+                read_started=perf_counter()
+                actual,finished=await read_geometry(include_finished=True)
+                observed=perf_counter()
+                snapshot_times.append((observed-read_started)*1000)
+                edit_done,draw_done=mixed_status(before,actual,finished,edit_match,
+                    author=draw_author,y=y,min_length=(MIXED_DRAW_X[1]-MIXED_DRAW_X[0])*passes*.95)
+                if edit_done and first_edit_ms is None:
+                    first_edit_ms=(observed-released_at)*1000
+                if draw_done and first_draw_ms is None:
+                    first_draw_ms=(observed-released_at)*1000
+                independent=edit_done and draw_done and finished==set(actual)
+            else:
+                actual=await read_geometry()
+            if independent and match(before,actual):
                 durable_ms=(perf_counter()-released_at)*1000
                 break
             await asyncio.sleep(.05)
@@ -337,6 +362,18 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             assert (await page.evaluate(PROBE,{"mode":mode,"start":False,"checks":final_checks}))["initial"], (mode,kind,"post-commit render")
         both_render_ms=(perf_counter()-released_at)*1000
         metrics_after=await asyncio.gather(*(c.metrics() for c in counters))
+        phases=None
+        if sustained:
+            actor_wire,draw_wire=[c.trace.summary(released_at) for c in counters]
+            expected_kind="translate" if kind=="group_move" else "cut_sweep"
+            assert expected_kind in actor_wire and draw_wire.get("finish",{}).get("ops")==1, (
+                mode,kind,"missing wire phase evidence",actor_wire,draw_wire)
+            phases={"edit_observed_ms":round(first_edit_ms,2),
+                    "draw_finished_observed_ms":round(first_draw_ms,2),
+                    "snapshot_read_ms":timing_summary(snapshot_times),
+                    "editor_wire":actor_wire,"drawer_wire":draw_wire}
+            for counter in counters:
+                counter.trace=None
         if mode=="vnext":
             assert all(held_flags),(mode,kind,"not visible while held",held_flags,probes)
         print(f"Matched BoardApp edit PASS: {mode} {kind} mixed={mixed} held={held_flags} peer_frame_ms={evidence['frameOpportunity']:.2f}",flush=True)
@@ -350,6 +387,7 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
                 "geometry_poll_count":poll_count,
                 "gesture_elapsed_ms":round((perf_counter()-gesture_started)*1000,2),
                 "held_seconds":held_seconds,"passes":passes,
+                "durable_phases":phases,
                 "concurrent_draw":({"author":draw_author,"held":held_flags[1],"probe":probes[1],
                                    "frame_opportunity_ms":probes[1]["frameOpportunity"]} if mixed else None),
                 "wire":[c.wire() for c in counters],
@@ -459,6 +497,11 @@ async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student
                                       "gesture_elapsed_ms","geometry_poll_count")}
         summary[kind]["concurrent_draw_frame_ms"]=timing_summary([row["concurrent_draw"]["frame_opportunity_ms"] for row in rows])
         summary[kind]["held_both_count"]=sum(row["held"] and row["concurrent_draw"]["held"] for row in rows)
+        if sustained:
+            summary[kind]["independent_durable"]={key:timing_summary([row["durable_phases"][key] for row in rows])
+                for key in ("edit_observed_ms","draw_finished_observed_ms")}
+            summary[kind]["snapshot_read_medians_ms"]=timing_summary(
+                [row["durable_phases"]["snapshot_read_ms"]["median"] for row in rows])
         summary[kind]["first_half_peer_frame_ms"]=timing_summary([row["peer_frame_opportunity_ms"] for row in rows[:len(rows)//2]])
         summary[kind]["last_half_peer_frame_ms"]=timing_summary([row["peer_frame_opportunity_ms"] for row in rows[len(rows)//2:]])
     held_total=sum(row["held_seconds"] for row in results)

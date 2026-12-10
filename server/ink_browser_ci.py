@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 LEGACY = 'server/test_ws_e2e.py'
 INK = 'server/test_ink_browser_e2e.py'
-HELPERS = ('server/test_ink_test_netem.py', 'server/test_ink_test_phase_trace.py', 'server/test_ink_compare_geometry.py', 'server/test_ink_compare_brush.py', 'server/test_ink_compare_sustain.py')
+HELPERS = ('server/test_ink_test_netem.py', 'server/test_ink_test_phase_trace.py', 'server/test_ink_compare_geometry.py', 'server/test_ink_compare_brush.py', 'server/test_ink_compare_sustain.py', 'server/test_ink_compare_phases.py')
 PREFIX = INK + '::test_two_real_ink_browser_sessions'
 COMPARISON = INK + '::test_full_boardapp_paired_draw_comparison'
 

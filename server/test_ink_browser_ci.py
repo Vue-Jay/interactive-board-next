@@ -12,14 +12,14 @@ def nodes():
 
 def test_exact_partition():
     actual = nodes()
-    assert len(actual) == 26
+    assert len(actual) == 27
     comparison = 'server/test_ink_browser_e2e.py::test_full_boardapp_paired_draw_comparison'
     for case, _, rtt, _ in COMPARISON_PROFILES:
         target = f'{comparison}[{case}]'
         assert [shard for shard, entries in SHARDS.items() if any(node == target for node, _ in entries)] == ['network' if rtt else 'capacity']
     mixed = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[mixed-1k-two]'
     assert [shard for shard, entries in SHARDS.items() if any(node == mixed for node, _ in entries)] == ['capacity']
-    assert len(validate_collection(actual)) == 5
+    assert len(validate_collection(actual)) == 6
     sustained = f'{comparison}[{SUSTAINED_PROFILE[0]}]'
     assert [shard for shard, entries in SHARDS.items() if any(node == sustained for node, _ in entries)] == ['sustained']
     classroom = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[loaded-2700-thirty-1min]'
