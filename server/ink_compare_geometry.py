@@ -32,7 +32,7 @@ def matches_move(before, after, *, dy=MOVE_DY):
     return True
 
 
-def matches_cut(before, after, *, cut_id=CUT_ID, cut_y=CUT_Y):
+def matches_cut(before, after, *, cut_id=CUT_ID, cut_y=CUT_Y, cut_x=CUT_X):
     if cut_id not in before:
         return False
     unaffected = before.keys() - {cut_id}
@@ -48,9 +48,9 @@ def matches_cut(before, after, *, cut_id=CUT_ID, cut_y=CUT_Y):
             return False
         # No surviving segment may cross the erased center. Do not demand
         # identical fragment IDs or widths from two different cut algorithms.
-        if all(x < CUT_X-2 for x,_ in actual):
+        if all(x < cut_x-2 for x,_ in actual):
             left.extend(actual)
-        elif all(x > CUT_X+2 for x,_ in actual):
+        elif all(x > cut_x+2 for x,_ in actual):
             right.extend(actual)
         else:
             return False
@@ -117,3 +117,31 @@ def matches_with_draw(before, after, edit_match, *, author, y):
     if len(candidates) != 1:
         return False
     return edit_match(before, {k: v for k, v in after.items() if k != candidates[0]})
+
+
+# Extra repeated turns use a separate right-hand column of cut targets;
+# their sweep is bounded so neither adjacent ink nor the group can be cut.
+REPEAT_CUT_X = 850
+REPEAT_CUT_SWEEP = 24
+REPEAT_DRAW_YS = ((125, 140), (155, 170), (185, 225), (240, 255),
+                  (270, 285), (325, 340), (355, 370), (385, 425))
+
+
+def mixed_turns():
+    first = [(key, CUT_X, y, 24, ys) for (key, y), ys in zip(MIXED_CUTS, MIXED_DRAW_YS)]
+    extra = [(f"comparison-target-repeat-{i}", REPEAT_CUT_X, 100+40*i,
+              REPEAT_CUT_SWEEP, ys) for i, ys in enumerate(REPEAT_DRAW_YS)]
+    return first + extra
+
+
+def repeated_cut_items(teacher, student):
+    return [{**target_items(student if index % 2 == 0 else teacher)[-1],
+             "id": key, "x": x-90, "y": y-3}
+            for index, (key, x, y, _, _) in enumerate(mixed_turns())]
+
+
+def group_returns_to_initial(before, after):
+    if not all(key in before and key in after for key in MOVE_IDS):
+        return False
+    return matches_move({k: before[k] for k in MOVE_IDS},
+                        {k: after[k] for k in MOVE_IDS}, dy=0)

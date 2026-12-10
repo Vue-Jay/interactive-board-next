@@ -1465,7 +1465,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
     from ink_frozen_activation import activate_frozen_import
     from ink_pilot_source_grant import read_imported_pilot_config
     from ink_compare_browser import paired_draws,paired_edits,paired_mixed_edits,configure_matched_erasers,WireCounter
-    from ink_compare_geometry import target_items,mixed_cut_items,MIXED_CUTS
+    from ink_compare_geometry import target_items,repeated_cut_items,mixed_turns
     from ink_legacy_geometry import legacy_world_points
     from ink_operations import MAX_BOARD_POINTS,MAX_COORDINATE
     from collections import Counter
@@ -1476,10 +1476,12 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
     student,_=await sign_in(client,"student@example.test")
     legacy=await fixture(client,writer_mode=None)
     pilot=await fixture(client,writer_mode=None)
+    targets=target_items(str(TEACHER))+repeated_cut_items(str(TEACHER),str(STUDENT))
+    background_count=1000-len(targets)
     items=[{"id":f"comparison-base-{i}","kind":"pen","createdBy":str(TEACHER),
         "x":10+(i%90)*8,"y":460+(i//90)*4,"width":5,"height":3,
         "color":"#123456","weight":4,"text":"","points":[{"x":j/4,"y":j%2} for j in range(20)]}
-        for i in range(995)]+target_items(str(TEACHER))+mixed_cut_items(str(TEACHER),str(STUDENT))
+        for i in range(background_count)]+targets
     source={"version":1,"title":"Paired comparison","view":{"x":0,"y":0,"zoom":1},"items":items}
     base_ids={i["id"] for i in items}
     async def read(board):
@@ -1574,8 +1576,8 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                             "board":str(pilot),"author":str(actor),"writer":"paired-comparison",
                                             "url":f"ws://127.0.0.1:{port}/ink","token":auth["access_token"],"mixedOrder":config})
                                         await page.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=60000)
-                                        assert await page.locator('[data-ink-id^="comparison-base-"]').count()==995
-                                        assert await page.locator('[data-ink-id^="comparison-target-"]').count()==5
+                                        assert await page.locator('[data-ink-id^="comparison-base-"]').count()==background_count
+                                        assert await page.locator('[data-ink-id^="comparison-target-"]').count()==len(targets)
                                 await asyncio.sleep(1)
                                 async def settled(round_number):
                                     for _ in range(200):
@@ -1608,10 +1610,10 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                     return {key:((stroke.author,stroke.style.kind,stroke.style.color,stroke.style.weight),
                                             tuple(map(tuple,stroke.all_points()))) for key,stroke in room._strokes.items()}
                                 before_edits=await read_geometry()
-                                assert [before_edits[key][0][0] for key,_ in MIXED_CUTS]==[str(STUDENT),str(TEACHER)]
+                                assert [before_edits[key][0][0] for key,*_ in mixed_turns()]==[str(STUDENT),str(TEACHER)]*(len(mixed_turns())//2)
                                 await configure_matched_erasers(mode,pages)
                                 result["edit_gestures"]=await paired_edits(mode,pages,counters,read_geometry)
-                                result["mixed_gestures"]=await paired_mixed_edits(mode,pages,counters,read_geometry,
+                                result["mixed_gestures"],result["mixed_session"]=await paired_mixed_edits(mode,pages,counters,read_geometry,
                                     teacher=str(TEACHER),student=str(STUDENT))
                                 result["transport_routes"]=[route.verified() for route in routes]
                                 evidence.append(result)
@@ -1627,7 +1629,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                             "scene_points":20000,"participants":2,"configured_rtt_ms":rtt_ms,
                             "one_way_jitter_ms":jitter_ms,"echo_rtt_ms":echo_rtt_ms,"viewport":[1200,840],
                             "profile":profile_id,"order":mode_order,"results":evidence,
-                            "edit_limits":"one isolated owner and two mixed role-swapped gestures per kind/profile; matched 16 world-unit diameter at unit zoom; no identical fragment boundary claim; short mixed sequence, not sustained session",
+                            "edit_limits":"one isolated owner and ten mixed role-swapped gestures per kind/profile; matched 16 world-unit diameter at unit zoom; fixed repeated count, elapsed time reported, not fixed-duration five-minute test; no identical fragment boundary claim",
                             "limitations":"rAF/probe and automation overhead; task time is not CPU utilization; payload bytes exclude framing; no physical FPS; per-profile sequential order; TCP stream relay, not packet-loss emulation"}),flush=True)
                     finally:
                         await chromium.close()

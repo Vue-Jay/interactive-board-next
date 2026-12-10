@@ -120,3 +120,50 @@ def test_compound_edit_requires_exact_independent_draw(bad):
     elif bad=='lost_edit': after[MOVE_IDS[0]]=before[MOVE_IDS[0]]
     elif bad=='changed_background': del after[CUT_ID]
     assert matches_with_draw(before,after,matches_move,author='student',y=110)==(bad is None)
+
+
+
+def test_repeated_turns_keep_all_reserved_lanes_and_owners():
+    from ink_compare_geometry import mixed_turns, repeated_cut_items, MOVE_RECT, MIXED_DRAW_X
+    turns=mixed_turns(); items=repeated_cut_items('teacher','student')
+    assert len(turns)==len(items)==10 and len({t[0] for t in turns})==10
+    assert len(turns)%2==0
+    assert [i['createdBy'] for i in items]==['student','teacher']*5
+    lanes=sorted(y for *_,ys in turns for y in ys)
+    assert len(lanes)==20 and min(b-a for a,b in zip(lanes,lanes[1:]))>=15
+    assert min(lanes)>=100 and max(lanes)<460-15
+    assert MIXED_DRAW_X[1]<MOVE_RECT[0][0]-10
+    all_targets=target_items('teacher')+items
+    for (key,x,y,sweep,_),item in zip(turns,items):
+        assert item['id']==key and item['x']<x<item['x']+item['width']
+        assert len(item['points'])==20 and item['y']+3==y
+        assert y+sweep+10<460
+        for other in all_targets:
+            if other['id']==key: continue
+            if other['id'] in MOVE_IDS:
+                rows=(other['y']+3,other['y']+3+MOVE_DY)
+            else: rows=(other['y']+3,)
+            if other['x']-10<=x<=other['x']+other['width']+10:
+                assert all(abs(row-y)>sweep+10 for row in rows)
+        if x!=CUT_X:
+            assert item['x']>MOVE_RECT[1][0]+10
+
+
+def test_shifted_cut_center_and_group_drift():
+    from ink_compare_geometry import repeated_cut_items, mixed_turns, group_returns_to_initial
+    before=scene(); original=moved(before)
+    assert group_returns_to_initial(original,original)
+    assert not group_returns_to_initial(original,before)
+    broken=original.copy(); del broken[MOVE_IDS[0]]
+    assert not group_returns_to_initial(original,broken)
+    key,x,y,_,_=mixed_turns()[2]; item=repeated_cut_items('teacher','student')[2]
+    style=('student','pen','#123456',4)
+    pts=tuple((item['x']+p['x'],item['y']+p['y']) for p in item['points'])
+    before[key]=(style,pts)
+    after={k:v for k,v in before.items() if k!=key}
+    after['left']=(style,tuple(p for p in pts if p[0]<x-8))
+    after['right']=(style,tuple(p for p in pts if p[0]>x+8))
+    assert matches_cut(before,after,cut_id=key,cut_y=y,cut_x=x)
+    assert not matches_cut(before,after,cut_id=key,cut_y=y)
+    after['bridge']=(style,((x-20,y),(x+20,y)))
+    assert not matches_cut(before,after,cut_id=key,cut_y=y,cut_x=x)
