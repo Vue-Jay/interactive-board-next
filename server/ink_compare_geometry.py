@@ -66,3 +66,25 @@ MOVE_RECT = ((475, 75), (715, 150))
 def require_move_selection(ids):
     assert len(ids) == len(MOVE_IDS) and set(ids) == set(MOVE_IDS), (
         'wrong comparison move selection', ids, MOVE_IDS)
+
+
+# Hit a real stroke, not a selection handle or an obstructed bounding box.
+STROKE_HIT = r"""({mode,id})=>{
+    const pilot=mode==='vnext';
+    const owner=pilot?'[data-ink-id]':'.board-object.selected[data-object]';
+    const selector=pilot?`[data-ink-id="${CSS.escape(id)}"] path`:
+        `.board-object.selected[data-object="${CSS.escape(id)}"] svg polyline`;
+    const attr=pilot?'data-ink-id':'data-object';
+    const path=document.querySelector(selector),attempts=[];
+    if(!path||!path.getScreenCTM())return {point:null,attempts,reason:'stroke_geometry_missing'};
+    for(const fraction of [.25,.7,.5,.35,.65]){
+        const p=path.getPointAtLength(path.getTotalLength()*fraction);
+        const q=new DOMPoint(p.x,p.y).matrixTransform(path.getScreenCTM());
+        const el=document.elementFromPoint(q.x,q.y);
+        const actual=el?.closest(owner)?.getAttribute(attr)??null;
+        const blocked=!!el?.closest('button,input,select,textarea,[role="button"],[data-transform-handle],[data-group-transform-handle],.selection-toolbar-screen');
+        attempts.push({fraction,point:[q.x,q.y],actual,blocked,tag:el?.tagName,cls:el?.getAttribute('class')});
+        if(actual===id&&!blocked)return {point:[q.x,q.y],attempts};
+    }
+    return {point:null,attempts,reason:'stroke_obstructed'};
+}"""

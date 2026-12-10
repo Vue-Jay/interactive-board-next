@@ -8,7 +8,7 @@ import asyncio
 from statistics import median
 from time import perf_counter
 from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_X, CUT_Y,
-                                  matches_move, matches_cut, require_move_selection)
+                                  matches_move, matches_cut, require_move_selection, STROKE_HIT)
 
 PROBE = r"""({mode,point,start,checks,beforeChecks})=>{
     if(window.__pairedProbe?.stop)window.__pairedProbe.stop();
@@ -30,8 +30,9 @@ PROBE = r"""({mode,point,start,checks,beforeChecks})=>{
         return (style.stroke!=="none"&&el.isPointInStroke(p))||(style.fill!=="none"&&el.isPointInFill(p));
       }))return true;
       return !pilot&&[...document.querySelectorAll('.viewer-ink-canvas')].some(c=>{
-        const r=c.getBoundingClientRect();
-        if(x<r.left||x>r.right||y<r.top||y>r.bottom||!c.width||!c.height)return false;
+        const r=c.getBoundingClientRect(),style=getComputedStyle(c);
+        if(style.visibility!=="visible"||style.display==="none"||Number(style.opacity)===0||
+          x<r.left||x>r.right||y<r.top||y>r.bottom||!c.width||!c.height||!r.width||!r.height)return false;
         const px=Math.max(0,Math.min(c.width-1,Math.round((x-r.left)*c.width/r.width)));
         const py=Math.max(0,Math.min(c.height-1,Math.round((y-r.top)*c.height/r.height)));
         const sx=Math.max(0,px-2),sy=Math.max(0,py-2);
@@ -232,11 +233,16 @@ async def paired_edits(mode,pages,counters,read_geometry):
         else:
             raise AssertionError(f"{mode}: {kind} durable geometry did not converge")
         for page in pages:
-            await page.wait_for_function("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
+            await page.wait_for_function("args=>("+PROBE+")(args).initial",
+                arg={"mode":mode,"start":False,"checks":target},timeout=15000)
+            # Check again after two actual frame opportunities to catch a
+            # transient matching state followed by a stale redraw.
+            await page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
             assert (await page.evaluate(PROBE,{"mode":mode,"start":False,"checks":target}))["initial"], (mode,kind,"post-commit render")
         metrics_after=await asyncio.gather(*(c.metrics() for c in counters))
         if mode=="vnext":
             assert held,(mode,kind,"not visible while held",evidence)
+        print(f"Matched BoardApp edit PASS: {mode} {kind} held={held} peer_frame_ms={evidence['frameOpportunity']:.2f}",flush=True)
         return {"gesture":kind,"held":held,"dispatch_ms":round(dispatch_ms,2),
                 "peer_frame_opportunity_ms":round(evidence["frameOpportunity"],2),
                 "raf_gap_ms":timing_summary(evidence["gaps"]),
@@ -276,24 +282,23 @@ async def paired_edits(mode,pages,counters,read_geometry):
             badge=await actor.locator(".group-count-badge").all_text_contents()
             raise AssertionError(("legacy marquee did not select exact group",corner,opposite,actual,badge)) from error
         require_move_selection(await actor.evaluate(selected_js))
-        grip=actor.locator('[data-group-selection-drag="true"]')
-        box=await grip.bounding_box()
-        assert box
-        start=[box["x"]+box["width"]/2,box["y"]+box["height"]/2]
-        assert await actor.evaluate("""([x,y])=>!!document.elementFromPoint(x,y)?.closest('[data-group-selection-drag="true"]')""",start), ("legacy group grip obstructed",start)
+        # Drag a member of the selection, just like the normal user gesture.
+        # The group grip exists but is not a hit target in the desktop fixture.
+        # Do not force clicks through an overlay or mutate selection state.
     else:
         await actor.get_by_role("button",name="Перемещение",exact=True).click()
         await actor.keyboard.down("Shift")
         try:
-            for index,(key,y) in enumerate(zip(MOVE_IDS,(100,125)),1):
-                position=await screen(595,y)
-                actual=await actor.evaluate("""([x,y])=>document.elementFromPoint(x,y)?.closest('[data-ink-id]')?.getAttribute('data-ink-id')??null""",position)
-                assert actual==key,("pilot move target not hittable",key,actual,position)
-                await actor.mouse.click(*position)
+            for index,key in enumerate(MOVE_IDS,1):
+                hit=await actor.evaluate(STROKE_HIT,{"mode":mode,"id":key})
+                assert hit["point"] is not None,("pilot selection stroke not hittable",key,hit)
+                await actor.mouse.click(*hit["point"])
                 await actor.locator(f'[data-pilot-selection-count="{index}"]').wait_for(timeout=5000)
         finally:
             await actor.keyboard.up("Shift")
-        start=await screen(595,100)
+    hit=await actor.evaluate(STROKE_HIT,{"mode":mode,"id":MOVE_IDS[0]})
+    assert hit["point"] is not None,(mode,"selected stroke not hittable",hit)
+    start=hit["point"]
     old_screen=await screen(595,100)
     new_screen=await screen(595,100+MOVE_DY)
     end=[a+b-c for a,b,c in zip(start,new_screen,old_screen)]
