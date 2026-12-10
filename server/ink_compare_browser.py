@@ -8,6 +8,8 @@ import asyncio
 from statistics import median
 from time import perf_counter
 from ink_compare_brush import set_legacy_brush, require_legacy_brush
+from ink_compare_sustain import (HOLD_SECONDS, EXTRA_CUT_OFFSETS, pass_path, needs_pass,
+                                 DRAW_PROGRESS, POINTER_WATCH, POINTER_HELD)
 from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_ID, CUT_X, CUT_Y,
                                   MIXED_DRAW_X, mixed_turns, group_returns_to_initial,
                                   matches_move, matches_cut, matches_with_draw,
@@ -61,7 +63,7 @@ PROBE = r"""({mode,point,start,checks,beforeChecks})=>{
       frame=requestAnimationFrame(tick);
     };
     frame=requestAnimationFrame(tick);
-    window.__pairedProbe={state,stop:()=>cancelAnimationFrame(frame)};
+    window.__pairedProbe={state,matches,stop:()=>cancelAnimationFrame(frame)};
     return {initial,screen:screen(point??target[0])};
 }"""
 
@@ -204,7 +206,7 @@ async def configure_matched_erasers(mode,pages):
 
 async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE_DY,
                        cut_id=CUT_ID,cut_y=CUT_Y,cut_x=CUT_X,cut_sweep=30,
-                       draw_author=None,draw_ys=None):
+                       draw_author=None,draw_ys=None,sustained=False):
     """Group move and partial cut; optionally a simultaneous independent pen.
 
     Both brushes have diameter 16 at the asserted 1:1 camera scale.
@@ -213,6 +215,7 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
     actor,peer=pages
     mixed=draw_author is not None
     assert mixed == (draw_ys is not None)
+    assert not sustained or (mode=="vnext" and mixed)
 
     async def screen(x,y):
         return await actor.evaluate(SCREEN,{"mode":mode,"x":x,"y":y})
@@ -235,6 +238,7 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             left,right=MIXED_DRAW_X
             draw_start,draw_end=[await peer.evaluate(SCREEN,{"mode":mode,"x":x,"y":y}) for x in (left,right)]
             paths.append((peer,draw_start,draw_end))
+            observer_draw_start=await screen(left,y)
             draw_check=check((left+right)/2,y,True)
             observations.append((actor,[{**draw_check,"visible":False}],[draw_check]))
             final_checks.append(draw_check)
@@ -256,13 +260,46 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             await asyncio.gather(*(page.evaluate(PROBE,{"mode":mode,"start":True,"checks":checks,"beforeChecks":initial})
                                    for page,initial,checks in observations))
             started=perf_counter()
+            if sustained:
+                await asyncio.gather(*(page.evaluate(POINTER_WATCH) for page,_,_ in paths))
             await asyncio.gather(*(page.mouse.down() for page,_,_ in paths))
-            for step in range(1,13):
-                await asyncio.gather(*(page.mouse.move(*(a+(b-a)*step/12 for a,b in zip(first,last)))
-                                       for page,first,last in paths))
-                await asyncio.sleep(.016)
+            held_started=perf_counter()
+            async def dispatch(segments):
+                for step in range(1,13):
+                    await asyncio.gather(*(page.mouse.move(*(a+(b-a)*step/12 for a,b in zip(first,last)))
+                                           for page,first,last in segments))
+                    await asyncio.sleep(.016)
+            await dispatch(paths)
             dispatch_ms=(perf_counter()-started)*1000
             await asyncio.sleep(.4)
+            passes=1
+            if sustained:
+                async def checkpoint():
+                    expected=(baseline if kind=="group_move" and passes%2==0 else target)
+                    if kind=="partial_erase":
+                        offsets=EXTRA_CUT_OFFSETS[:min(2,passes-1)]
+                        expected=target+[check(cut_x+offset,cut_y,False) for offset in offsets]
+                        expected.extend(check(cut_x+offset/2,cut_y,True) for offset in offsets)
+                    await asyncio.gather(
+                        peer.wait_for_function("rows=>window.__pairedProbe.matches(rows)",arg=expected,timeout=10000),
+                        actor.wait_for_function(DRAW_PROGRESS,arg={"start":observer_draw_start,
+                            "length":(MIXED_DRAW_X[1]-MIXED_DRAW_X[0])*passes*.95},timeout=10000))
+                    assert all(await asyncio.gather(*(page.evaluate(POINTER_HELD) for page,_,_ in paths))), (
+                        mode,kind,"sustained pointer lost or pilot error",passes)
+                await checkpoint()
+                while needs_pass(perf_counter()-held_started,passes):
+                    passes+=1
+                    segments=[(page,*pass_path(first,last,passes,erase=kind=="partial_erase" and page is actor))
+                              for page,first,last in paths]
+                    # Changing cut x occurs at the outer end of the sweep,
+                    # outside every seeded stroke. Both pointers stay held.
+                    await asyncio.gather(*(page.mouse.move(*first) for page,first,_ in segments))
+                    await dispatch(segments)
+                    await checkpoint()
+                if kind=="partial_erase":
+                    final_checks.extend(check(cut_x+offset,cut_y,False) for offset in EXTRA_CUT_OFFSETS)
+                    final_checks.extend(check(cut_x+offset/2,cut_y,True) for offset in EXTRA_CUT_OFFSETS)
+            held_seconds=perf_counter()-held_started
             held_flags=await asyncio.gather(*(page.evaluate("window.__pairedProbe.state.first!==null") for page,_,_ in observations))
             await asyncio.gather(*(page.evaluate("window.__pairedProbe.state.released=true") for page,_,_ in observations))
             released_at=perf_counter()
@@ -312,6 +349,7 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
                 "release_to_both_render_observed_ms":round(both_render_ms,2),
                 "geometry_poll_count":poll_count,
                 "gesture_elapsed_ms":round((perf_counter()-gesture_started)*1000,2),
+                "held_seconds":held_seconds,"passes":passes,
                 "concurrent_draw":({"author":draw_author,"held":held_flags[1],"probe":probes[1],
                                    "frame_opportunity_ms":probes[1]["frameOpportunity"]} if mixed else None),
                 "wire":[c.wire() for c in counters],
@@ -383,11 +421,12 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
     center=check(cut_x,cut_y,True)
     cut=await edit("partial_erase",await screen(cut_x,cut_y-cut_sweep),await screen(cut_x,cut_y+cut_sweep),
                    ends+[center],ends+[{**center,"visible":False}],
-                   lambda a,b:matches_cut(a,b,cut_id=cut_id,cut_y=cut_y,cut_x=cut_x))
+                   lambda a,b:matches_cut(a,b,cut_id=cut_id,cut_y=cut_y,cut_x=cut_x,
+                                          extra_centers=tuple(cut_x+x for x in EXTRA_CUT_OFFSETS) if sustained else ()))
     return [move,cut]
 
 
-async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student):
+async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student,sustained=False):
     """Five repeated role swaps; no reconnect, reset, or cleared board.
 
     Every compound gesture must retain all unaffected durable ink, including
@@ -402,7 +441,7 @@ async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student
         order=(actor_index,1-actor_index)
         rows=await paired_edits(mode,[pages[i] for i in order],[counters[i] for i in order],read_geometry,
                                move_from=move_from,dy=dy,cut_id=cut_id,cut_y=cut_y,cut_x=cut_x,cut_sweep=sweep,
-                               draw_author=draw_author,draw_ys=ys)
+                               draw_author=draw_author,draw_ys=ys,sustained=sustained)
         results.extend({**row,"actor":"student" if actor_index else "teacher","turn":index+1,
                         "draw_y":ys[j],"cut_target":cut_id if j else None,
                         "cut_center":[cut_x,cut_y] if j else None,"cut_sweep":sweep if j else None}
@@ -422,7 +461,14 @@ async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student
         summary[kind]["held_both_count"]=sum(row["held"] and row["concurrent_draw"]["held"] for row in rows)
         summary[kind]["first_half_peer_frame_ms"]=timing_summary([row["peer_frame_opportunity_ms"] for row in rows[:len(rows)//2]])
         summary[kind]["last_half_peer_frame_ms"]=timing_summary([row["peer_frame_opportunity_ms"] for row in rows[len(rows)//2:]])
+    held_total=sum(row["held_seconds"] for row in results)
+    if sustained:
+        assert all(row["held_seconds"]>=HOLD_SECONDS and row["passes"]>=3 and row["passes"]%2==1
+                   for row in results)
+        assert held_total>=HOLD_SECONDS*len(results)
     return results,{"turns":len(mixed_turns()),"gestures":len(results),
+                    "sustained":sustained,"held_seconds":round(held_total,3),
+                    "passes":sum(row["passes"] for row in results),
                     "elapsed_ms":round((perf_counter()-started)*1000,2),
                     "group_no_accumulated_drift":True,"summary":summary,
                     "timing_note":"release-to-durable observation includes peer probe completion and polling; not isolated DB latency"}

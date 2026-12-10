@@ -167,3 +167,20 @@ def test_shifted_cut_center_and_group_drift():
     assert not matches_cut(before,after,cut_id=key,cut_y=y)
     after['bridge']=(style,((x-20,y),(x+20,y)))
     assert not matches_cut(before,after,cut_id=key,cut_y=y,cut_x=x)
+
+
+
+@pytest.mark.parametrize('bad',[None,'bridge','lost_middle','changed_background'])
+def test_three_cut_centers_preserve_intervening_ink(bad):
+    before=scene()
+    style,pts=before[CUT_ID]
+    centers=(CUT_X-30,CUT_X,CUT_X+30)
+    intervals=((pts[0][0],centers[0]-10),(centers[0]+10,centers[1]-10),
+               (centers[1]+10,centers[2]-10),(centers[2]+10,pts[-1][0]))
+    after={k:v for k,v in before.items() if k!=CUT_ID}
+    for i,(a,b) in enumerate(intervals):
+        after[f'part-{i}']=(style,((a,CUT_Y),(b,CUT_Y)))
+    if bad=='bridge': after['part-1']=(style,((centers[0]-10,CUT_Y),(centers[1]-10,CUT_Y)))
+    elif bad=='lost_middle': del after['part-2']
+    elif bad=='changed_background': del after[MOVE_IDS[0]]
+    assert matches_cut(before,after,extra_centers=(CUT_X-30,CUT_X+30))==(bad is None)

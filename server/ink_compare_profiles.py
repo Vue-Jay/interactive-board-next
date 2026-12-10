@@ -9,6 +9,9 @@ COMPARISON_PROFILES = (
 )
 
 
+SUSTAINED_PROFILE = ("vnext-sustained-rtt150-jitter15", ("vnext",), 150, 15)
+
+
 class ComparisonRoutes:
     """Record only origin and counts; never persist query strings or tokens."""
     def __init__(self, mode, api_origin):

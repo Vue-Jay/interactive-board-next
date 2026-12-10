@@ -32,7 +32,7 @@ def matches_move(before, after, *, dy=MOVE_DY):
     return True
 
 
-def matches_cut(before, after, *, cut_id=CUT_ID, cut_y=CUT_Y, cut_x=CUT_X):
+def matches_cut(before, after, *, cut_id=CUT_ID, cut_y=CUT_Y, cut_x=CUT_X, extra_centers=()):
     if cut_id not in before:
         return False
     unaffected = before.keys() - {cut_id}
@@ -46,6 +46,9 @@ def matches_cut(before, after, *, cut_id=CUT_ID, cut_y=CUT_Y, cut_x=CUT_X):
             return False
         if any(abs(y-cut_y)>1 or x<points[0][0]-1 or x>points[-1][0]+1 for x,y in actual):
             return False
+        if any(not (all(x < center-2 for x,_ in actual) or all(x > center+2 for x,_ in actual))
+               for center in extra_centers):
+            return False
         # No surviving segment may cross the erased center. Do not demand
         # identical fragment IDs or widths from two different cut algorithms.
         if all(x < cut_x-2 for x,_ in actual):
@@ -53,6 +56,12 @@ def matches_cut(before, after, *, cut_id=CUT_ID, cut_y=CUT_Y, cut_x=CUT_X):
         elif all(x > cut_x+2 for x,_ in actual):
             right.extend(actual)
         else:
+            return False
+    centers=sorted((cut_x,*extra_centers))
+    for a,b in zip(centers,centers[1:]):
+        midpoint=(a+b)/2
+        if not any(min(x for x,_ in pts)<=midpoint<=max(x for x,_ in pts)
+                   for _,pts in pieces):
             return False
     return bool(left and right and min(x for x,_ in left)<=points[0][0]+1
                 and max(x for x,_ in right)>=points[-1][0]-1)

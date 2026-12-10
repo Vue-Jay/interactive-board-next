@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 LEGACY = 'server/test_ws_e2e.py'
 INK = 'server/test_ink_browser_e2e.py'
-HELPERS = ('server/test_ink_test_netem.py', 'server/test_ink_test_phase_trace.py', 'server/test_ink_compare_geometry.py', 'server/test_ink_compare_brush.py')
+HELPERS = ('server/test_ink_test_netem.py', 'server/test_ink_test_phase_trace.py', 'server/test_ink_compare_geometry.py', 'server/test_ink_compare_brush.py', 'server/test_ink_compare_sustain.py')
 PREFIX = INK + '::test_two_real_ink_browser_sessions'
 COMPARISON = INK + '::test_full_boardapp_paired_draw_comparison'
 
@@ -25,7 +25,8 @@ SHARDS = {
                 + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-local', 'vnext-first-local')],
     'sustained': [(ink('loaded-five-5min'), '15m'),
                   (ink('loaded-2700-thirty-1min'), '15m'),
-                  (ink('guarded-2700-thirty-1min'), '10m')],
+                  (ink('guarded-2700-thirty-1min'), '10m'),
+                  (f'{COMPARISON}[vnext-sustained-rtt150-jitter15]', '12m')],
     'erase': [(ink('loaded-2700-erase-five-5min'), '15m'),
               (INK + '::test_real_browser_recovers_after_gateway_process_death[gateway]', '5m'),
               (INK + '::test_real_browser_recovers_after_gateway_process_death[browser]', '5m')],

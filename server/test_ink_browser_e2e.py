@@ -24,7 +24,7 @@ from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_test_network import calibrate, delayed_port
 from ink_test_netem import kernel_netem
-from ink_compare_profiles import COMPARISON_PROFILES, ComparisonRoutes
+from ink_compare_profiles import COMPARISON_PROFILES, SUSTAINED_PROFILE, ComparisonRoutes
 from ink_test_phase_trace import PhaseTrace, calibrate_clock
 from ink_test_classroom import seed_browser_students
 from ink_test_guard_browser import GuardWireMetrics, guard_window, guarded_gestures
@@ -1453,8 +1453,8 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("profile_id,mode_order,rtt_ms,jitter_ms", COMPARISON_PROFILES,
-                         ids=[profile[0] for profile in COMPARISON_PROFILES])
+@pytest.mark.parametrize("profile_id,mode_order,rtt_ms,jitter_ms", (*COMPARISON_PROFILES,SUSTAINED_PROFILE),
+                         ids=[profile[0] for profile in (*COMPARISON_PROFILES,SUSTAINED_PROFILE)])
 async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,profile_id,mode_order,rtt_ms,jitter_ms):
     """Fresh matched scenes, counterbalanced writer order at each network profile."""
     from fastapi import FastAPI,WebSocket
@@ -1470,6 +1470,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
     from ink_operations import MAX_BOARD_POINTS,MAX_COORDINATE
     from collections import Counter
 
+    sustained=profile_id==SUSTAINED_PROFILE[0]
     echo_rtt_ms=await calibrate(rtt_ms,jitter_ms) if rtt_ms else None
     pool=app.state.pool
     teacher,owner=await sign_in(client,"teacher@example.test")
@@ -1614,8 +1615,21 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                 await configure_matched_erasers(mode,pages)
                                 result["edit_gestures"]=await paired_edits(mode,pages,counters,read_geometry)
                                 result["mixed_gestures"],result["mixed_session"]=await paired_mixed_edits(mode,pages,counters,read_geometry,
-                                    teacher=str(TEACHER),student=str(STUDENT))
+                                    teacher=str(TEACHER),student=str(STUDENT),sustained=sustained)
                                 result["transport_routes"]=[route.verified() for route in routes]
+                                if sustained:
+                                    assert all(route["board_websockets"]==1 for route in result["transport_routes"])
+                                    assert all(stroke.finished for stroke in (await recover(pool,pilot))._strokes.values())
+                                    for page in pages:
+                                        assert await page.locator('[data-board-ink-pilot] [role="alert"]').count()==0
+                                    # Keep bounded log output: preserve timing/count summaries,
+                                    # not thousands of raw frame gap values in a single line.
+                                    for gesture in result["mixed_gestures"]:
+                                        gesture.pop("probe")
+                                        draw=gesture["concurrent_draw"]
+                                        gaps=draw.pop("probe")["gaps"]
+                                        draw["raf_gaps_over_33ms"]=sum(v>33.34 for v in gaps)
+                                        draw["raf_gap_count"]=len(gaps)
                                 evidence.append(result)
                                 # The legacy writer is the baseline; vNext must
                                 # actually deliver each peer sample while held.
@@ -1625,11 +1639,11 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                 await asyncio.gather(*(c.close() for c in contexts))
                         assert (await read(pilot))["document"]==original["document"]
                         await audit_index(pool,pilot)
-                        print("Actual BoardApp paired comparison:",json.dumps({"scene_strokes":1000,
+                        print("Actual BoardApp sustained mixed:" if sustained else "Actual BoardApp paired comparison:",json.dumps({"scene_strokes":1000,
                             "scene_points":20000,"participants":2,"configured_rtt_ms":rtt_ms,
                             "one_way_jitter_ms":jitter_ms,"echo_rtt_ms":echo_rtt_ms,"viewport":[1200,840],
                             "profile":profile_id,"order":mode_order,"results":evidence,
-                            "edit_limits":"one isolated owner and ten mixed role-swapped gestures per kind/profile; matched 16 world-unit diameter at unit zoom; fixed repeated count, elapsed time reported, not fixed-duration five-minute test; no identical fragment boundary claim",
+                            "edit_limits":("vNext only, ten alternating turns, at least 300 seconds cumulative active held input; three separate cut centers per erase gesture; no legacy performance comparison" if sustained else "one isolated owner and ten mixed role-swapped gestures per kind/profile; matched 16 world-unit diameter at unit zoom; fixed repeated count, elapsed time reported, not fixed-duration five-minute test; no identical fragment boundary claim"),
                             "limitations":"rAF/probe and automation overhead; task time is not CPU utilization; payload bytes exclude framing; no physical FPS; per-profile sequential order; TCP stream relay, not packet-loss emulation"}),flush=True)
                     finally:
                         await chromium.close()
