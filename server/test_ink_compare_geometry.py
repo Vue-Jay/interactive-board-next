@@ -184,3 +184,27 @@ def test_three_cut_centers_preserve_intervening_ink(bad):
     elif bad=='lost_middle': del after['part-2']
     elif bad=='changed_background': del after[MOVE_IDS[0]]
     assert matches_cut(before,after,extra_centers=(CUT_X-30,CUT_X+30))==(bad is None)
+
+
+def test_observer_cut_reserved_lane_excludes_original_translated_peer():
+    from ink_test_observer_geometry import (OBSERVER_LINE_X, OBSERVER_LINE_Y, OBSERVER_CUT_X,
+        OBSERVER_CUT_SWEEP, OBSERVER_ERASER_RADIUS, OBSERVER_PROBE_XS, observer_cut_candidates)
+    # Exact original paired student samples and subsequent +30,+30 move
+    # from test_two_real_ink_browser_sessions.
+    raw=[(50,240),(80,240)]+[(80+i*20,240) for i in range(1,9)]+[(260+i,240+i%2) for i in range(64)]
+    peer=[(x+30,y+30) for x,y in raw]
+    old_target=[(260+10*i,300) for i in range(15)]
+    assert observer_cut_candidates({"peer":(peer,4),"target":(old_target,4)},
+        (330,280),(330,320),8)=={"peer":5,"target":2}
+    left,right=OBSERVER_LINE_X
+    target=[(x,OBSERVER_LINE_Y) for x in range(left,right+1,10)]
+    scene={"peer":(peer,4),"target":(target,4),
+        "other":([(400,400),(420,420),(440,440)],4),
+        "background":([(520,460),(525,461)],4)}
+    start=(OBSERVER_CUT_X,OBSERVER_LINE_Y-OBSERVER_CUT_SWEEP)
+    end=(OBSERVER_CUT_X,OBSERVER_LINE_Y+OBSERVER_CUT_SWEEP)
+    assert observer_cut_candidates(scene,start,end,OBSERVER_ERASER_RADIUS)=={"target":2}
+    assert observer_cut_candidates(scene,start,end,OBSERVER_ERASER_RADIUS,margin=1)=={"target":2}
+    assert left<OBSERVER_PROBE_XS[0]<OBSERVER_CUT_X-10
+    assert OBSERVER_PROBE_XS[1]==OBSERVER_CUT_X
+    assert OBSERVER_CUT_X+10<OBSERVER_PROBE_XS[2]<right

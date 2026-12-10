@@ -38,3 +38,28 @@ OBSERVER_STROKE_COVERAGE = r"""({ids,xs,y,expected})=>{
     });
     return coverage.length===expected.length&&coverage.every((value,i)=>value===expected[i]);
 }"""
+
+
+# Reserved isolated horizontal lane: the original paired student stroke was
+# moved +30,+30 and can reach x=353, y=271. Do not cut its upper edge.
+OBSERVER_LINE_X = (450, 590)
+OBSERVER_LINE_Y = 300
+OBSERVER_CUT_X = 520
+OBSERVER_CUT_SWEEP = 20
+OBSERVER_ERASER_RADIUS = 8
+OBSERVER_PROBE_XS = (465, 520, 575)
+
+
+def observer_cut_candidates(strokes, start, end, radius, *, margin=0):
+    """Use the actual durable world-space scene, including translations.
+
+    Values are (world polyline, stroke weight). A widened sweep is useful
+    for preflight only; the actual brush radius is unchanged.
+    """
+    from ink_clipping import clip_capsule
+    result = {}
+    for key, (points, weight) in strokes.items():
+        parts = clip_capsule(points, start, end, radius + weight / 2 + margin)
+        if parts is not None:
+            result[key] = len(parts)
+    return result

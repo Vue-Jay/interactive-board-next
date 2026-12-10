@@ -20,7 +20,8 @@ import uvicorn
 from app import app
 from ink_board_identity import create_ink_authenticator
 from ink_test_role_policy import allow_unlocked_test_ink
-from ink_test_observer_geometry import OBSERVER_STROKE_COVERAGE
+from ink_test_observer_geometry import (OBSERVER_STROKE_COVERAGE, OBSERVER_LINE_X, OBSERVER_LINE_Y,
+    OBSERVER_CUT_X, OBSERVER_CUT_SWEEP, OBSERVER_ERASER_RADIUS, OBSERVER_PROBE_XS, observer_cut_candidates)
 from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_test_network import calibrate, delayed_port
@@ -1086,9 +1087,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert await viewer.locator('svg[aria-label="Тестовая доска"] > g').evaluate("g=>getComputedStyle(g).visibility")=="hidden"
                             await a.get_by_role("button",name="Карандаш",exact=True).click()
                             bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
-                            sx,sy=bounds["x"]+260,bounds["y"]+300
+                            assert bounds["width"]>OBSERVER_LINE_X[1]+20 and bounds["height"]>OBSERVER_LINE_Y+40
+                            sx,sy=bounds["x"]+OBSERVER_LINE_X[0],bounds["y"]+OBSERVER_LINE_Y
                             before_offline=await recover(pool,board)
-                            await a.mouse.move(sx,sy);await a.mouse.down();await a.mouse.move(sx+140,sy,steps=14);await a.mouse.up()
+                            await a.mouse.move(sx,sy);await a.mouse.down()
+                            await a.mouse.move(bounds["x"]+OBSERVER_LINE_X[1],sy,steps=14);await a.mouse.up()
                             for _ in range(200):
                                 after_offline=await recover(pool,board)
                                 new=set(after_offline._strokes)-set(before_offline._strokes)
@@ -1104,7 +1107,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             # reliable test of its rendered stroke.
                             await viewer.locator(f'[data-ink-id="{offline_key}"]').wait_for(state="attached",timeout=15000)
                             await b.wait_for_function(OBSERVER_STROKE_COVERAGE,arg={
-                                "ids":[offline_key],"xs":[275,330,385],"y":300,
+                                "ids":[offline_key],"xs":OBSERVER_PROBE_XS,"y":OBSERVER_LINE_Y,
                                 "expected":[True,True,True]},timeout=15000)
                             hello_after=await b.evaluate("window.__observerWire.hellos")
                             assert len(hello_after)==2 and hello_after[0] is None
@@ -1114,30 +1117,57 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             # source or a duplicate slot on observer DOM.
                             await a.get_by_role("button",name="Ластик",exact=True).click()
                             bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
-                            cx,cy=bounds["x"]+330,bounds["y"]+300
-                            await a.mouse.move(cx,cy-20);await a.mouse.down()
+                            cx,cy=bounds["x"]+OBSERVER_CUT_X,bounds["y"]+OBSERVER_LINE_Y
+                            # Validate the swept area against ALL actual live
+                            # strokes, not an assumed empty region of the fixture.
+                            scene={ident:(stroke.all_points(),stroke.style.weight)
+                                for ident,stroke in after_offline._strokes.items()}
+                            start=(OBSERVER_CUT_X,OBSERVER_LINE_Y-OBSERVER_CUT_SWEEP)
+                            end=(OBSERVER_CUT_X,OBSERVER_LINE_Y+OBSERVER_CUT_SWEEP)
+                            expected=observer_cut_candidates(scene,start,end,OBSERVER_ERASER_RADIUS)
+                            envelope=observer_cut_candidates(scene,start,end,OBSERVER_ERASER_RADIUS,margin=1)
+                            assert expected=={offline_key:2},("observer_cut_fixture_overlap",expected)
+                            assert set(envelope)=={offline_key},("observer_cut_fixture_margin",envelope)
+                            await a.mouse.move(cx,cy-OBSERVER_CUT_SWEEP);await a.mouse.down()
                             # One complete swept segment across the stroke;
                             # avoid successive overlapping subcuts in this
                             # exact two-fragment acceptance case.
-                            await a.mouse.move(cx,cy+20)
+                            await a.mouse.move(cx,cy+OBSERVER_CUT_SWEEP)
                             try:
                                 await viewer.locator(f'[data-ink-id="{offline_key}"]').wait_for(state="detached",timeout=15000)
                                 for _ in range(200):
                                     cut=await recover(pool,board)
                                     added=set(cut._strokes)-set(after_offline._strokes)
-                                    if cut.get(offline_key) is None and len(added)==2:
+                                    if cut.get(offline_key) is None:
+                                        removed=set(after_offline._strokes)-set(cut._strokes)
+                                        lineage=set(cut._cut_children.get(offline_key,()))
+                                        assert removed=={offline_key} and len(added)==2 and lineage==added, (
+                                            "observer cut durable membership",{"removed":sorted(removed),
+                                            "added_count":len(added),"lineage_count":len(lineage),
+                                            "head_before":after_offline.sequence,"head_after":cut.sequence,
+                                            "new_bounds":[cut.get(ident).bounds for ident in sorted(added)[:8]]})
                                         break
                                     await asyncio.sleep(.05)
                                 else:
-                                    pytest.fail("observer cut did not commit exactly two fragments")
+                                    pytest.fail("observer cut not committed: "
+                                        +str({"head_before":after_offline.sequence,"head_after":cut.sequence,
+                                              "added_count":len(added),"writer_alert":await pilot.get_by_role("alert").all_text_contents()}))
                                 for ident in added:
                                     await viewer.locator(f'[data-ink-id="{ident}"]').wait_for(state="attached",timeout=15000)
                                 assert set(cut._strokes)==(set(after_offline._strokes)-{offline_key})|added
+                                for ident,old in after_offline._strokes.items():
+                                    if ident==offline_key:
+                                        continue
+                                    current=cut.get(ident)
+                                    assert (current.author,current.style,current.generation,current.finished,
+                                        current.translation,current.rotation,current.raw_points())==(
+                                        old.author,old.style,old.generation,old.finished,
+                                        old.translation,old.rotation,old.raw_points()),("observer cut unrelated stroke changed",ident)
                                 assert await viewer.locator('[data-ink-id]').count()==len(cut._strokes)
                                 # Same painted coverage oracle before and after
                                 # the cut, with exact source/fragment membership.
                                 await b.wait_for_function(OBSERVER_STROKE_COVERAGE,arg={
-                                    "ids":sorted(added),"xs":[275,330,385],"y":300,
+                                    "ids":sorted(added),"xs":OBSERVER_PROBE_XS,"y":OBSERVER_LINE_Y,
                                     "expected":[True,False,True]},timeout=15000)
                             finally:
                                 await a.mouse.up()
