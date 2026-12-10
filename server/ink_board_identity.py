@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 from app import board_access, lookup_board_session, lookup_board_session_on_connection
 from ink_socket import SocketIdentity
+from ink_role_policy import ink_participant_capabilities
 
 
 def create_ink_authenticator(pool, *, authorize_object):
@@ -61,14 +62,14 @@ def create_ink_authenticator(pool, *, authorize_object):
             if fresh["id"] != actor:
                 raise PermissionError("session_mismatch")
             check_seat(fresh)
-            if role not in ("owner", "editor") or fresh["role"] not in ("owner", "editor"):
+            participant, can_write, _ = ink_participant_capabilities(fresh["role"], fresh["participant_role"])
+            if role not in ("owner", "editor") or not can_write:
                 raise PermissionError("read_only")
-            # Existing memberships may predate participant_role. Match the
-            # live board's fallback only after both write-role checks pass.
-            # Never elevate an explicit observer or an unknown role.
+            # An embedding object's policy may narrow these capabilities,
+            # never grant writes to explicit observer/unknown participants.
             if fresh["participant_role"] is None:
                 fresh = dict(fresh)
-                fresh["participant_role"] = "owner" if fresh["role"] == "owner" else "student"
+                fresh["participant_role"] = participant
             await authorize_object(conn, target, fresh, op, current, duplicate)
 
         return SocketIdentity(actor, read, write, seat_lease)

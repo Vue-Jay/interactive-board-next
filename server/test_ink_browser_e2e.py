@@ -1030,11 +1030,138 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert await peer.get_by_role("alert").count()==0
                             await b.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
                             await peer.wait_for(state="detached",timeout=15000)
+                            print("Two actual BoardApp pilots on imported source: unique ink, live peer drawing, group move, disposal PASS",flush=True)
+                            # Reopen the same real student as an observer. The
+                            # previous editor group-move acceptance stays intact.
+                            async with pool.acquire() as conn:
+                                assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+                            await b.evaluate("""url=>{
+                                const original=WebSocket.prototype.send;
+                                window.__observerWire={socket:null,hellos:[],kinds:[],restore:()=>{WebSocket.prototype.send=original}};
+                                WebSocket.prototype.send=function(data){
+                                    if(this.url===url&&typeof data==="string"){
+                                        const frame=JSON.parse(data),state=window.__observerWire;
+                                        state.kinds.push(frame.type);
+                                        if(frame.type==="hello"){state.socket=this;state.hellos.push(frame.after)}
+                                    }
+                                    return Reflect.apply(original,this,[data]);
+                                };
+                            }""",observer_config["url"])
+                            await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",{**observer_config,"holdReconnect":True})
+                            viewer=b.locator('[data-board-ink-observer="true"]')
+                            await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
+                            # The teacher's original selected imported stroke
+                            # must not accidentally join this two-stroke move.
+                            await a.get_by_role("button",name="Карандаш",exact=True).click()
+                            await a.get_by_role("button",name="Перемещение",exact=True).click()
+                            await a.keyboard.down("Shift")
+                            try:
+                                for ident in (key,second_key):
+                                    await a.mouse.click(*await pilot_hit(ident))
+                            finally:
+                                await a.keyboard.up("Shift")
+                            await pilot.locator('[data-pilot-selection-count="2"]').wait_for(timeout=5000)
+                            mx,my=await pilot_hit(key)
+                            await a.mouse.move(mx,my);await a.mouse.down()
+                            await a.mouse.move(mx+20,my+20)
+                            try:
+                                await viewer.wait_for(state="visible")
+                                await b.wait_for_function("""ids=>ids.every(id=>document.querySelector(
+                                    '[data-board-ink-observer] [data-ink-id="'+CSS.escape(id)+'"]')?.getAttribute("transform")==="translate(40 40) rotate(0)")""",
+                                    arg=[key,second_key],timeout=15000)
+                            finally:
+                                await a.mouse.up()
+                            for _ in range(200):
+                                moved=await recover(pool,board)
+                                if all(tuple(moved.get(ident).translation)==(40,40) for ident in (key,second_key)):
+                                    break
+                                await asyncio.sleep(.05)
+                            else:
+                                pytest.fail("observer group move not committed")
+                            # A real socket disconnect, deterministic pause of
+                            # next token callback only. No fake geometry.
+                            await b.evaluate("window.__observerWire.socket.close(4000)")
+                            await b.wait_for_function("typeof window.__releaseControlledReconnect==='function'",timeout=10000)
+                            assert await viewer.locator('svg[aria-label="Тестовая доска"] > g').evaluate("g=>getComputedStyle(g).visibility")=="hidden"
+                            await a.get_by_role("button",name="Карандаш",exact=True).click()
+                            bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
+                            sx,sy=bounds["x"]+260,bounds["y"]+300
+                            before_offline=await recover(pool,board)
+                            await a.mouse.move(sx,sy);await a.mouse.down();await a.mouse.move(sx+140,sy,steps=14);await a.mouse.up()
+                            for _ in range(200):
+                                after_offline=await recover(pool,board)
+                                new=set(after_offline._strokes)-set(before_offline._strokes)
+                                if len(new)==1 and after_offline.get(next(iter(new))).finished:
+                                    offline_key=next(iter(new));break
+                                await asyncio.sleep(.05)
+                            else:
+                                pytest.fail("offline observer fixture stroke not committed")
+                            await b.evaluate("()=>{window.__releaseControlledReconnect();delete window.__releaseControlledReconnect}")
+                            await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
+                            await viewer.locator(f'[data-ink-id="{offline_key}"]').wait_for(timeout=15000)
+                            hello_after=await b.evaluate("window.__observerWire.hellos")
+                            assert len(hello_after)==2 and hello_after[0] is None
+                            assert isinstance(hello_after[1],int) and 0<=hello_after[1]<=before_offline.sequence
+                            # Cut the new horizontal stroke at its center while
+                            # held. Require actual confirmed fragments, no stale
+                            # source or a duplicate slot on observer DOM.
+                            await a.get_by_role("button",name="Ластик",exact=True).click()
+                            bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
+                            cx,cy=bounds["x"]+330,bounds["y"]+300
+                            await a.mouse.move(cx,cy-20);await a.mouse.down()
+                            # One complete swept segment across the stroke;
+                            # avoid successive overlapping subcuts in this
+                            # exact two-fragment acceptance case.
+                            await a.mouse.move(cx,cy+20)
+                            try:
+                                await viewer.locator(f'[data-ink-id="{offline_key}"]').wait_for(state="detached",timeout=15000)
+                                for _ in range(200):
+                                    cut=await recover(pool,board)
+                                    added=set(cut._strokes)-set(after_offline._strokes)
+                                    if cut.get(offline_key) is None and len(added)==2:
+                                        break
+                                    await asyncio.sleep(.05)
+                                else:
+                                    pytest.fail("observer cut did not commit exactly two fragments")
+                                for ident in added:
+                                    await viewer.locator(f'[data-ink-id="{ident}"]').wait_for(timeout=15000)
+                                assert set(cut._strokes)==(set(after_offline._strokes)-{offline_key})|added
+                                assert await viewer.locator('[data-ink-id]').count()==len(cut._strokes)
+                                # Probe the actual rendered SVG stroke geometry
+                                # in world coordinates, not just slot membership.
+                                coverage=await viewer.evaluate("""(root,ids)=>{
+                                    const world=root.querySelector('svg[aria-label="Тестовая доска"] > g');
+                                    const paths=ids.flatMap(id=>Array.from(world.querySelectorAll(
+                                        '[data-ink-id="'+CSS.escape(id)+'"] path')));
+                                    return [275,330,385].map(x=>{
+                                        const point=new DOMPoint(x,300).matrixTransform(world.getScreenCTM());
+                                        return paths.some(path=>path.isPointInStroke(point.matrixTransform(path.getScreenCTM().inverse())));
+                                    });
+                                }""",list(added))
+                                assert coverage==[True,False,True],coverage
+                            finally:
+                                await a.mouse.up()
+                            from playwright.async_api import expect
+                            await expect(pilot.get_by_role("button",name="Выйти",exact=True)).to_be_enabled(timeout=15000)
+                            observer_promotion_head=(await recover(pool,board)).sequence
+                            # Promotion on the server is not permission to
+                            # turn an existing receive-only client into writer.
+                            async with pool.acquire() as conn:
+                                assert await conn.execute("UPDATE board_members SET role='editor',participant_role='student' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+                            assert await viewer.get_by_role("button").count()==1
+                            await b.mouse.move(150,200);await b.mouse.down();await b.mouse.move(250,220);await b.mouse.up()
+                            await b.keyboard.press("Control+z")
+                            assert set(await b.evaluate("window.__observerWire.kinds"))<={"hello","mixed_order","ping"}
+                            assert (await recover(pool,board)).sequence==observer_promotion_head
+                            await viewer.get_by_role("button",name="Выйти",exact=True).click()
+                            await viewer.wait_for(state="detached",timeout=15000)
+                            await b.evaluate("window.__observerWire.restore()")
+                            assert await b.evaluate("config=>window.networkInk.durableRows(config)",observer_config)==[observer_seed["previous"]]
+                            print("Actual BoardApp observer: held group move and cut, hidden offline catch-up, promotion never opens writer, FIFO unchanged PASS",flush=True)
                             await a.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
                             await pilot.wait_for(state="detached",timeout=15000)
                             await audit_index(pool,board)
                             assert (await client.get(f"/api/v1/boards/{board}/document",headers=owner)).json()==saved
-                            print("Two actual BoardApp pilots on imported source: unique ink, live peer drawing, group move, disposal PASS",flush=True)
                             # Seed exact durable old queues after the real pilot
                             # releases its writer lock, then suspend the pilot.
                             seeded=await a.evaluate("config=>window.networkInk.seedRetainedEpochs(config)",configs[0])

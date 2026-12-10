@@ -179,3 +179,38 @@ def test_bound_socket_checks_fresh_seats_for_reads_and_writes(monkeypatch):
             await identity.read(conn,board,actor)
         assert seats._boards=={}
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("role,participant,expected",[
+    ("owner",None,("owner",True,False)),
+    ("editor",None,("student",True,False)),
+    ("viewer",None,("observer",False,True)),
+    ("editor","student",("student",True,False)),
+    ("editor","co_teacher",("co_teacher",True,False)),
+    ("editor","observer",("observer",False,True)),
+    ("viewer","observer",("observer",False,True)),
+    ("viewer","student",("student",False,False)),
+    ("owner","observer",("observer",False,False)),
+    ("editor","unknown",("unknown",False,False)),
+    ("unknown",None,(None,False,False)),
+])
+def test_shared_participant_capabilities(role,participant,expected):
+    from ink_role_policy import ink_participant_capabilities
+    assert ink_participant_capabilities(role,participant)==expected
+
+
+@pytest.mark.parametrize("participant",["observer","unexpected"])
+def test_adapter_denies_nonwriters_before_even_permissive_object_policy(monkeypatch,participant):
+    async def run():
+        called=[]
+        async def allow(*args):
+            called.append(args)
+        factory,board,actor,conn,row,locked_role,events=setup_policy(monkeypatch,object_callback=allow)
+        identity=await factory(board,"token")
+        row["participant_role"]=participant
+        await identity.read(conn,board,actor)
+        for duplicate in (False,True):
+            with pytest.raises(PermissionError,match="read_only"):
+                await identity.write(conn,board,actor,"op",None,duplicate)
+        assert called==[]
+    asyncio.run(run())

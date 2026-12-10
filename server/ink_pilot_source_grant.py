@@ -12,6 +12,7 @@ from ink_mixed_manifest import mixed_manifest
 from ink_legacy_backfill import encode
 from ink_order_slots import decode
 from ink_writer_admission import read_admission_on_connection
+from ink_role_policy import ink_participant_capabilities
 
 
 def imported_source_config(row, epoch):
@@ -68,14 +69,7 @@ async def read_controlled_writer_entry(pool, board, token):
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
         identity = await lookup_board_session_on_connection(conn, board, token)
         admission = await read_admission_on_connection(conn, board)
-        role = identity["participant_role"]
-        if role is None:
-            role = "owner" if identity["role"] == "owner" else "student"
-        can_write = identity["role"] in ("owner","editor") and role in ("owner","co_teacher","student")
-        can_observe = identity["role"] in ("viewer","editor") and role == "observer"
-        # Older viewer memberships with no participant_role are read-only.
-        if identity["role"] == "viewer" and identity["participant_role"] is None:
-            can_observe = True
+        _, can_write, can_observe = ink_participant_capabilities(identity["role"], identity["participant_role"])
         config = None
         if admission["state"] == "pilot" and (can_write or can_observe):
             config = await read_source_on_connection(conn, board, admission["epoch"])
