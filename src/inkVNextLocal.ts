@@ -7,7 +7,7 @@
 import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 const LIMIT_POINTS=500_000, LIMIT_LOCAL_STROKES=2048, PACKET=200;
-const DRAW_IDLE_MS=8, DRAW_CADENCE_MS=25;
+const DRAW_IDLE_MS=8, DRAW_CADENCE_MS=25, DRAW_PRESSURE_MS=64, DRAW_PRESSURE_FLIGHTS=2;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 type Style={id:string;kind:"pen"|"marker";color:string;weight:number};
 type Local={
@@ -30,6 +30,7 @@ type Options={
   store:ConfirmedInkStore;author:string;
   enqueue:(operations:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
+  inFlightCount?:()=>number;
   onCompleted?:(stroke:ConfirmedStroke)=>void;
 };
 export function createLocalInkProjection(options:Options){
@@ -117,7 +118,14 @@ export function createLocalInkProjection(options:Options){
       // Sparse input should not pay a full 25 ms coalescing interval.
       // Keep the existing dense-input cadence between timer-driven dispatches;
       // finish and an already-running durable flush still drain immediately.
-      const delay=now()-lastDispatch>=DRAW_CADENCE_MS?DRAW_IDLE_MS:DRAW_CADENCE_MS;
+      // When the durable transport is already carrying multiple batches,
+      // coalesce subsequent samples for a bounded 64ms window. Sparse
+      // starts keep the quick path; all points still paint locally at once.
+      // Never postpone an existing timer or the explicit finish/flush.
+      const pressured=locals.get(key)?.queuedBegin&&
+        (options.inFlightCount?.()??0)>=DRAW_PRESSURE_FLIGHTS;
+      const delay=pressured?DRAW_PRESSURE_MS:
+        now()-lastDispatch>=DRAW_CADENCE_MS?DRAW_IDLE_MS:DRAW_CADENCE_MS;
       timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
     }
   }

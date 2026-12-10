@@ -8,14 +8,20 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextLocal
 const {createLocalInkProjection}=exports;
 const style={id:"stroke",kind:"pen",color:"#123456",weight:3};
 async function settle(){for(let i=0;i<12;i++)await Promise.resolve()}
-function harness({hold=false}={}){
+function harness({hold=false,pressure=false,ackMs=200}={}){
   let time=0,id=0,timerId=0,release;
-  const queue=[],timers=new Map();
+  const queue=[],timers=new Map(),flights=[];
+  const inFlightCount=()=>flights.filter(f=>f.sent<=time&&f.ack>time).length;
   const clock={now:()=>time,set:(fn,ms)=>{timers.set(++timerId,{fn,at:time+ms});return timerId},clear:id=>timers.delete(id)};
   const store={get:()=>undefined,getIds:()=>[],subscribeChanges:()=>()=>{}};
-  const local=createLocalInkProjection({store,author:"teacher",clock,newId:()=>"op"+(++id),enqueue:async ops=>{
+  const local=createLocalInkProjection({store,author:"teacher",clock,newId:()=>"op"+(++id),
+    inFlightCount:pressure?inFlightCount:undefined,enqueue:async ops=>{
     const batch={wire:JSON.stringify({operations:ops})};
     queue.push({time,ops:JSON.parse(batch.wire).operations});
+    // Simulate the unchanged four-batch FIFO window with a fixed retirement
+    // delay. This is a deterministic pressure model, not a network benchmark.
+    const sent=Math.max(time,flights.at(-4)?.ack??0);
+    flights.push({sent,ack:sent+ackMs});
     if(hold&&queue.length===1)await new Promise(resolve=>{release=resolve});
     return batch;
   }});
@@ -28,7 +34,7 @@ function harness({hold=false}={}){
     }
     time=target;await settle();
   }
-  return {local,queue,timers,advance,release:()=>release()};
+  return {local,queue,timers,flights,advance,release:()=>release()};
 }
 function exact(h,points){
   const ops=h.queue.flatMap(batch=>batch.ops);
@@ -79,3 +85,52 @@ await held.advance(100);assert.equal(held.queue.length,2);exact(held,[[0,0],[1,1
 const disposed=harness();disposed.local.start(style,[0,0]);disposed.local.dispose();await disposed.advance(100);
 assert.equal(disposed.queue.length,0);assert.equal(disposed.timers.size,0);
 console.log("Ink vNext draw cadence: sparse 8 ms, dense coalescing, immediate finish and in-flight sample recovery verified");
+
+
+// Under sustained input and delayed retirement, bounded coalescing keeps the
+// existing FIFO from accumulating a tail. Every sampled point is preserved.
+async function delayed(pressure){
+  const h=harness({pressure,ackMs:200}),points=[[0,0]];
+  h.local.start(style,points[0]);await h.advance(8);
+  assert.equal(h.queue[0].time,8,"first point retains quick cadence");
+  for(let i=1;i<=324;i++){
+    await h.advance(i*48);points.push([i,i%2]);h.local.append(style.id,[points.at(-1)]);
+    assert.equal(h.local.get(style.id).count,points.length,"local paint does not wait");
+  }
+  const released=324*48;
+  await h.local.finish(style.id);await h.advance(released+100);
+  assert.equal(h.queue.at(-1).time,released,"finish persists immediately");
+  assert.equal(h.timers.size,0);
+  exact(h,points);h.local.dispose();
+  return {batches:h.queue.length,finishSendLag:h.flights.at(-1).sent-released};
+}
+const baseline=await delayed(false),adaptive=await delayed(true);
+assert.ok(adaptive.batches<baseline.batches*.8,JSON.stringify({baseline,adaptive}));
+assert.ok(adaptive.finishSendLag<baseline.finishSendLag,JSON.stringify({baseline,adaptive}));
+
+// A pressure window is bounded and subsequent samples do not move its
+// deadline. Once the network drains, isolated points use the 8ms path again.
+const recovering=harness({pressure:true});
+recovering.local.start(style,[0,0]);await recovering.advance(8);
+await recovering.advance(48);recovering.local.append(style.id,[[1,1]]);
+await recovering.advance(56);assert.equal(recovering.queue.length,2);
+await recovering.advance(96);recovering.local.append(style.id,[[2,2]]);
+await recovering.advance(120);recovering.local.append(style.id,[[3,3]]);
+await recovering.advance(159);assert.equal(recovering.queue.length,2);
+await recovering.advance(160);assert.equal(recovering.queue.length,3);
+assert.deepEqual(recovering.queue.at(-1).ops[0].points,[[2,2],[3,3]]);
+await recovering.advance(400);recovering.local.append(style.id,[[4,4]]);
+await recovering.advance(408);assert.equal(recovering.queue.at(-1).time,408);
+await recovering.local.finish(style.id);exact(recovering,[[0,0],[1,1],[2,2],[3,3],[4,4]]);
+recovering.local.dispose();
+
+// A release in the middle of a pressure window bypasses the timer.
+const quickFinish=harness({pressure:true});
+quickFinish.local.start(style,[0,0]);await quickFinish.advance(8);
+await quickFinish.advance(48);quickFinish.local.append(style.id,[[1,1]]);
+await quickFinish.advance(56);await quickFinish.advance(96);
+quickFinish.local.append(style.id,[[2,2]]);
+await quickFinish.advance(97);await quickFinish.local.finish(style.id);
+assert.equal(quickFinish.queue.at(-1).time,97);assert.equal(quickFinish.timers.size,0);
+exact(quickFinish,[[0,0],[1,1],[2,2]]);quickFinish.local.dispose();
+console.log("Ink vNext pressure cadence: delayed FIFO model",JSON.stringify({baseline,adaptive}));

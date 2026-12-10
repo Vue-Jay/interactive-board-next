@@ -111,6 +111,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   const history=createInkUnifiedHistory({store,author:options.author,enqueue,newId:uid,
     canEdit,canRun:()=>writable()&&idle(),onChange:notify,onError:report});
   const local=createLocalInkProjection({store,author:options.author,enqueue,newId:uid,clock,
+    inFlightCount:()=>state==="online"?transport.getInFlightCount():0,
     onCompleted:history.recordDraw,onError:report});
   const move=createStreamingInkMove({confirmed:store,base:local,enqueue,newId:uid,clock,
     canEdit:s=>canEdit(s,"move"),onCompleted:history.recordMove,onError:report});
