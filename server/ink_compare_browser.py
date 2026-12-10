@@ -7,8 +7,10 @@ physical display FPS. No speculative state or HTTP ACK substitutes for pixels.
 import asyncio
 from statistics import median
 from time import perf_counter
-from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_X, CUT_Y,
-                                  matches_move, matches_cut, require_move_selection, STROKE_HIT)
+from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_ID, CUT_X, CUT_Y,
+                                  MIXED_CUTS, MIXED_DRAW_X, MIXED_DRAW_YS,
+                                  matches_move, matches_cut, matches_with_draw,
+                                  require_move_selection, STROKE_HIT)
 
 PROBE = r"""({mode,point,start,checks,beforeChecks})=>{
     if(window.__pairedProbe?.stop)window.__pairedProbe.stop();
@@ -185,14 +187,32 @@ SCREEN = r"""({mode,x,y})=>{
 }"""
 
 
-async def paired_edits(mode,pages,counters,read_geometry):
-    """Owner group move and partial cut, student observing the actual render.
+async def configure_matched_erasers(mode,pages):
+    """Match the actual UI brush width, without private state mutation."""
+    for page in pages:
+        a=await page.evaluate(SCREEN,{"mode":mode,"x":500,"y":100})
+        b=await page.evaluate(SCREEN,{"mode":mode,"x":600,"y":200})
+        assert all(abs((v-u)-100)<.1 for u,v in zip(a,b)), (mode,"nonunit comparison scale",a,b)
+        if mode=="legacy":
+            await page.locator('[data-interface-control="eraser"]:visible').first.click()
+            width=page.locator(".lectris-quick-properties").get_by_role("button",name="Тонко: 16 пикселей",exact=True)
+            await width.click()
+            assert await width.get_attribute("aria-pressed")=="true"
+        else:
+            # Pilot's cut tool is a fixed 8-world-unit radius.
+            await page.get_by_role("button",name="Ластик",exact=True).click()
 
-    Same world geometry and 12 paced moves per gesture. Legacy partial eraser
-    uses its default 22px diameter, vNext radius 8 world units; compare the
-    center gap and preserved endpoints, not identical boundary pixels.
+
+async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE_DY,
+                       cut_id=CUT_ID,cut_y=CUT_Y,draw_author=None,draw_ys=None):
+    """Group move and partial cut; optionally a simultaneous independent pen.
+
+    Both brushes have diameter 16 at the asserted 1:1 camera scale.
+    Keep the matched center/endpoint checks; do not require equal cut IDs.
     """
     actor,peer=pages
+    mixed=draw_author is not None
+    assert mixed == (draw_ys is not None)
 
     async def screen(x,y):
         return await actor.evaluate(SCREEN,{"mode":mode,"x":x,"y":y})
@@ -202,52 +222,82 @@ async def paired_edits(mode,pages,counters,read_geometry):
 
     async def edit(kind,start,end,baseline,target,match):
         before=await read_geometry()
+        paths=[(actor,start,end)]
+        observations=[(peer,baseline,target)]
+        final_checks=list(target)
+        if mixed:
+            y=draw_ys[0 if kind=="group_move" else 1]
+            if mode=="legacy":
+                await peer.locator('[data-interface-control="pen"]:visible').first.click()
+            else:
+                await peer.get_by_role("button",name="Карандаш",exact=True).click()
+            left,right=MIXED_DRAW_X
+            draw_start,draw_end=[await peer.evaluate(SCREEN,{"mode":mode,"x":x,"y":y}) for x in (left,right)]
+            paths.append((peer,draw_start,draw_end))
+            draw_check=check((left+right)/2,y,True)
+            observations.append((actor,[{**draw_check,"visible":False}],[draw_check]))
+            final_checks.append(draw_check)
+            edit_match=match
+            match=lambda before,after:matches_with_draw(before,after,edit_match,author=draw_author,y=y)
         for page in pages:
             probe=await page.evaluate(PROBE,{"mode":mode,"start":False,"checks":target,"beforeChecks":baseline})
             assert not probe["initial"], (kind,"already satisfied",mode)
+            if mixed:
+                assert not (await page.evaluate(PROBE,{"mode":mode,"start":False,"checks":[draw_check]}))["initial"], (mode,kind,"draw lane occupied")
+        for page,first,last in paths:
+            size=page.viewport_size
+            assert all(0<x<size["width"] and 0<y<size["height"] for x,y in (first,last)),(mode,kind,"offscreen gesture",first,last)
         for counter in counters:
             counter.reset()
         metrics_before=await asyncio.gather(*(c.metrics() for c in counters))
-        await actor.mouse.move(*start)
+        await asyncio.gather(*(page.mouse.move(*first) for page,first,_ in paths))
         try:
-            await peer.evaluate(PROBE,{"mode":mode,"start":True,"checks":target,"beforeChecks":baseline})
+            await asyncio.gather(*(page.evaluate(PROBE,{"mode":mode,"start":True,"checks":checks,"beforeChecks":initial})
+                                   for page,initial,checks in observations))
             started=perf_counter()
-            await actor.mouse.down()
+            await asyncio.gather(*(page.mouse.down() for page,_,_ in paths))
             for step in range(1,13):
-                await actor.mouse.move(*(a+(b-a)*step/12 for a,b in zip(start,end)))
+                await asyncio.gather(*(page.mouse.move(*(a+(b-a)*step/12 for a,b in zip(first,last)))
+                                       for page,first,last in paths))
                 await asyncio.sleep(.016)
             dispatch_ms=(perf_counter()-started)*1000
             await asyncio.sleep(.4)
-            held=await peer.evaluate("window.__pairedProbe.state.first!==null")
-            await peer.evaluate("window.__pairedProbe.state.released=true")
-            await actor.mouse.up()
-            await peer.wait_for_function("window.__pairedProbe.state.frameOpportunity!==null",timeout=15000)
-            evidence=await peer.evaluate("()=>{window.__pairedProbe.stop();return window.__pairedProbe.state}")
+            held_flags=await asyncio.gather(*(page.evaluate("window.__pairedProbe.state.first!==null") for page,_,_ in observations))
+            await asyncio.gather(*(page.evaluate("window.__pairedProbe.state.released=true") for page,_,_ in observations))
+            await asyncio.gather(*(page.mouse.up() for page,_,_ in paths))
+            await asyncio.gather(*(page.wait_for_function("window.__pairedProbe.state.frameOpportunity!==null",timeout=15000)
+                                   for page,_,_ in observations))
+            probes=await asyncio.gather(*(page.evaluate("()=>{window.__pairedProbe.stop();return window.__pairedProbe.state}")
+                                          for page,_,_ in observations))
         finally:
-            await actor.mouse.up()
-            await peer.evaluate("window.__pairedProbe?.stop()")
+            await asyncio.gather(*(page.mouse.up() for page,_,_ in paths))
+            await asyncio.gather(*(page.evaluate("window.__pairedProbe?.stop()") for page,_,_ in observations))
+        held,evidence=held_flags[0],probes[0]
         for _ in range(200):
             if match(before,await read_geometry()):
                 break
             await asyncio.sleep(.05)
         else:
-            raise AssertionError(f"{mode}: {kind} durable geometry did not converge")
+            raise AssertionError(f"{mode}: {kind} mixed={mixed} durable geometry did not converge")
         for page in pages:
             await page.wait_for_function("args=>("+PROBE+")(args).initial",
-                arg={"mode":mode,"start":False,"checks":target},timeout=15000)
+                arg={"mode":mode,"start":False,"checks":final_checks},timeout=15000)
             # Check again after two actual frame opportunities to catch a
             # transient matching state followed by a stale redraw.
             await page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
-            assert (await page.evaluate(PROBE,{"mode":mode,"start":False,"checks":target}))["initial"], (mode,kind,"post-commit render")
+            assert (await page.evaluate(PROBE,{"mode":mode,"start":False,"checks":final_checks}))["initial"], (mode,kind,"post-commit render")
         metrics_after=await asyncio.gather(*(c.metrics() for c in counters))
         if mode=="vnext":
-            assert held,(mode,kind,"not visible while held",evidence)
-        print(f"Matched BoardApp edit PASS: {mode} {kind} held={held} peer_frame_ms={evidence['frameOpportunity']:.2f}",flush=True)
+            assert all(held_flags),(mode,kind,"not visible while held",held_flags,probes)
+        print(f"Matched BoardApp edit PASS: {mode} {kind} mixed={mixed} held={held_flags} peer_frame_ms={evidence['frameOpportunity']:.2f}",flush=True)
         return {"gesture":kind,"held":held,"dispatch_ms":round(dispatch_ms,2),
                 "peer_frame_opportunity_ms":round(evidence["frameOpportunity"],2),
                 "raf_gap_ms":timing_summary(evidence["gaps"]),
                 "raf_gaps_over_33ms":sum(g>33.34 for g in evidence["gaps"]),
-                "probe":evidence,"durable_geometry_checked":True,"wire":[c.wire() for c in counters],
+                "probe":evidence,"durable_geometry_checked":True,
+                "concurrent_draw":({"author":draw_author,"held":held_flags[1],"probe":probes[1],
+                                   "frame_opportunity_ms":probes[1]["frameOpportunity"]} if mixed else None),
+                "wire":[c.wire() for c in counters],
                 "page_metrics":[{"task_ms":round((a["TaskDuration"]-b["TaskDuration"])*1000,2),
                     "js_heap_start":b["JSHeapUsedSize"],"js_heap_end":a["JSHeapUsedSize"]} for b,a in zip(metrics_before,metrics_after)]}
 
@@ -256,7 +306,7 @@ async def paired_edits(mode,pages,counters,read_geometry):
         # The selection toolbar can cover a second Shift-click on nearby
         # strokes. Use the actual empty-canvas marquee instead; its setup
         # is deliberately outside the measured move gesture.
-        corner,opposite=[await screen(*xy) for xy in MOVE_RECT]
+        corner,opposite=[await screen(x,y+move_from-100) for x,y in MOVE_RECT]
         hit=await actor.evaluate("""([x,y])=>{
             const el=document.elementFromPoint(x,y);
             return {inside:!!el?.closest('section.board'),
@@ -299,20 +349,40 @@ async def paired_edits(mode,pages,counters,read_geometry):
     hit=await actor.evaluate(STROKE_HIT,{"mode":mode,"id":MOVE_IDS[0]})
     assert hit["point"] is not None,(mode,"selected stroke not hittable",hit)
     start=hit["point"]
-    old_screen=await screen(595,100)
-    new_screen=await screen(595,100+MOVE_DY)
+    old_screen=await screen(595,move_from)
+    new_screen=await screen(595,move_from+dy)
     end=[a+b-c for a,b,c in zip(start,new_screen,old_screen)]
-    old=[check(550,y,True) for y in (100,125)]
-    new=[check(550,y+MOVE_DY,False) for y in (100,125)]
+    old=[check(550,y,True) for y in (move_from,move_from+25)]
+    new=[check(550,y+dy,False) for y in (move_from,move_from+25)]
     target=[{**p,"visible":not p["visible"]} for p in old+new]
-    move=await edit("group_move",start,end,old+new,target,matches_move)
+    move=await edit("group_move",start,end,old+new,target,lambda a,b:matches_move(a,b,dy=dy))
 
     if mode=="legacy":
         await actor.locator('[data-interface-control="eraser"]:visible').first.click()
     else:
         await actor.get_by_role("button",name="Ластик",exact=True).click()
-    ends=[check(x,CUT_Y,True) for x in (520,670)]
-    center=check(CUT_X,CUT_Y,True)
-    cut=await edit("partial_erase",await screen(CUT_X,CUT_Y-30),await screen(CUT_X,CUT_Y+30),
-                   ends+[center],ends+[{**center,"visible":False}],matches_cut)
+    ends=[check(x,cut_y,True) for x in (520,670)]
+    center=check(CUT_X,cut_y,True)
+    # Leave additional clearance above the packed background for the lower
+    # mixed target, including the brush and ink stroke radii.
+    sweep=24 if mixed else 30
+    cut=await edit("partial_erase",await screen(CUT_X,cut_y-sweep),await screen(CUT_X,cut_y+sweep),
+                   ends+[center],ends+[{**center,"visible":False}],lambda a,b:matches_cut(a,b,cut_id=cut_id,cut_y=cut_y))
     return [move,cut]
+
+
+async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student):
+    """Student then teacher edit while the other participant draws.
+
+    Reverse then reapply the baseline move. Use separate owned cut targets
+    so attribution and exact unaffected geometry remain testable.
+    """
+    results=[]
+    for index,(actor_index,draw_author,move_from,dy) in enumerate(((1,teacher,160,-MOVE_DY),(0,student,100,MOVE_DY))):
+        cut_id,cut_y=MIXED_CUTS[index]
+        order=(actor_index,1-actor_index)
+        rows=await paired_edits(mode,[pages[i] for i in order],[counters[i] for i in order],read_geometry,
+                               move_from=move_from,dy=dy,cut_id=cut_id,cut_y=cut_y,
+                               draw_author=draw_author,draw_ys=MIXED_DRAW_YS[index])
+        results.extend({**row,"actor":"student" if actor_index else "teacher"} for row in rows)
+    return results

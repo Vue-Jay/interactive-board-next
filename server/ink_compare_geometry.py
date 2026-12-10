@@ -16,7 +16,7 @@ def target_items(author):
             for key, y in zip((*MOVE_IDS, CUT_ID), (100, 125, CUT_Y))]
 
 
-def matches_move(before, after):
+def matches_move(before, after, *, dy=MOVE_DY):
     if before.keys() != after.keys() or not all(key in before for key in MOVE_IDS):
         return False
     for key, (style, points) in before.items():
@@ -27,24 +27,24 @@ def matches_move(before, after):
         actual_style, actual = after[key]
         if actual_style != style or len(actual) != len(points):
             return False
-        if not all(hypot(a-x, b-y-MOVE_DY) <= 1 for (x,y),(a,b) in zip(points,actual)):
+        if not all(hypot(a-x, b-y-dy) <= 1 for (x,y),(a,b) in zip(points,actual)):
             return False
     return True
 
 
-def matches_cut(before, after):
-    if CUT_ID not in before:
+def matches_cut(before, after, *, cut_id=CUT_ID, cut_y=CUT_Y):
+    if cut_id not in before:
         return False
-    unaffected = before.keys() - {CUT_ID}
+    unaffected = before.keys() - {cut_id}
     if not unaffected <= after.keys() or any(before[k] != after[k] for k in unaffected):
         return False
-    style, points = before[CUT_ID]
+    style, points = before[cut_id]
     pieces = [after[k] for k in after.keys() - unaffected]
     left, right = [], []
     for actual_style, actual in pieces:
         if actual_style != style or not actual:
             return False
-        if any(abs(y-CUT_Y)>1 or x<points[0][0]-1 or x>points[-1][0]+1 for x,y in actual):
+        if any(abs(y-cut_y)>1 or x<points[0][0]-1 or x>points[-1][0]+1 for x,y in actual):
             return False
         # No surviving segment may cross the erased center. Do not demand
         # identical fragment IDs or widths from two different cut algorithms.
@@ -88,3 +88,32 @@ STROKE_HIT = r"""({mode,id})=>{
     }
     return {point:null,attempts,reason:'stroke_obstructed'};
 }"""
+
+
+# Two extra targets have the actual cutting participant as their author.
+# Retain the original group and cut scenario before mixed edits.
+MIXED_CUTS = (("comparison-target-cut-student", 245), ("comparison-target-cut-owner", 420))
+MIXED_DRAW_X = (360, 440)
+MIXED_DRAW_YS = ((110, 210), (310, 410))
+
+
+def mixed_cut_items(teacher, student):
+    return [{**target_items(author)[-1], "id": key, "y": y-3}
+            for (key, y), author in zip(MIXED_CUTS, (student, teacher))]
+
+
+def matches_with_draw(before, after, edit_match, *, author, y):
+    # The independent draw must be exactly one fresh pen stroke, covering
+    # the scheduled lane. Do not mask an extra ID, a lost fragment, or an
+    # edit that changed existing ink when checking the compound result.
+    left, right = MIXED_DRAW_X
+    candidates = []
+    for key in after.keys() - before.keys():
+        style, points = after[key]
+        if (style[:2] == (author, "pen") and len(points) >= 2
+                and abs(points[0][0]-left) <= 3 and abs(points[-1][0]-right) <= 3
+                and all(left-3 <= x <= right+3 and abs(py-y) <= 3 for x, py in points)):
+            candidates.append(key)
+    if len(candidates) != 1:
+        return False
+    return edit_match(before, {k: v for k, v in after.items() if k != candidates[0]})

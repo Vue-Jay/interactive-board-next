@@ -72,3 +72,51 @@ def test_move_selection_rejects_missing_extra_duplicate_or_wrong_ids(ids):
     from ink_compare_geometry import require_move_selection
     with pytest.raises(AssertionError, match='wrong comparison move selection'):
         require_move_selection(ids)
+
+
+
+def test_mixed_seed_keeps_distinct_authors_and_safe_lanes():
+    from ink_compare_geometry import mixed_cut_items, MIXED_CUTS, MIXED_DRAW_X, MIXED_DRAW_YS
+    items=mixed_cut_items('teacher','student')
+    assert [(i['id'],i['createdBy'],i['y']+3) for i in items] == [
+        (MIXED_CUTS[0][0],'student',245),(MIXED_CUTS[1][0],'teacher',420)]
+    assert all(len(i['points'])==20 for i in items)
+    assert 340 < MIXED_DRAW_X[0] < MIXED_DRAW_X[1] < 475-10
+    assert len({y for pair in MIXED_DRAW_YS for y in pair})==4
+    assert all(abs(y-CUT_Y)>30+11 for _,y in MIXED_CUTS)
+    assert max(y for _,y in MIXED_CUTS)+30+8<460
+
+
+def test_reverse_move_and_parameterized_cut():
+    from ink_compare_geometry import mixed_cut_items, MIXED_CUTS
+    before=scene(); after=moved(before)
+    assert matches_move(after,before,dy=-MOVE_DY)
+    assert not matches_move(after,before)
+    item=mixed_cut_items('teacher','student')[0]
+    key,y=MIXED_CUTS[0]
+    style=('student','pen','#123456',4)
+    pts=tuple((item['x']+p['x'],item['y']+p['y']) for p in item['points'])
+    before[key]=(style,pts)
+    after={k:v for k,v in before.items() if k!=key}
+    after['l']=(style,tuple(p for p in pts if p[0]<CUT_X-8))
+    after['r']=(style,tuple(p for p in pts if p[0]>CUT_X+8))
+    assert matches_cut(before,after,cut_id=key,cut_y=y)
+    assert not matches_cut(before,after)
+
+
+@pytest.mark.parametrize('bad',[None,'missing','wrong_author','wrong_kind','short','off_lane','duplicate','extra','lost_edit','changed_background'])
+def test_compound_edit_requires_exact_independent_draw(bad):
+    from ink_compare_geometry import matches_with_draw
+    before=scene(); after=moved(before)
+    row=(('student','pen','#000000',3),((360,110),(400,110),(440,110)))
+    after['draw']=row
+    if bad=='missing': del after['draw']
+    elif bad=='wrong_author': after['draw']=(('teacher',*row[0][1:]),row[1])
+    elif bad=='wrong_kind': after['draw']=(('student','marker',*row[0][2:]),row[1])
+    elif bad=='short': after['draw']=(row[0],row[1][:-1])
+    elif bad=='off_lane': after['draw']=(row[0],((360,110),(400,120),(440,110)))
+    elif bad=='duplicate': after['draw2']=row
+    elif bad=='extra': after['extra']=(row[0],((1,1),(2,2)))
+    elif bad=='lost_edit': after[MOVE_IDS[0]]=before[MOVE_IDS[0]]
+    elif bad=='changed_background': del after[CUT_ID]
+    assert matches_with_draw(before,after,matches_move,author='student',y=110)==(bad is None)
