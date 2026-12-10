@@ -7,7 +7,8 @@ physical display FPS. No speculative state or HTTP ACK substitutes for pixels.
 import asyncio
 from statistics import median
 from time import perf_counter
-from ink_compare_geometry import MOVE_IDS, MOVE_DY, CUT_X, CUT_Y, matches_move, matches_cut
+from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_X, CUT_Y,
+                                  matches_move, matches_cut, require_move_selection)
 
 PROBE = r"""({mode,point,start,checks,beforeChecks})=>{
     if(window.__pairedProbe?.stop)window.__pairedProbe.stop();
@@ -246,21 +247,52 @@ async def paired_edits(mode,pages,counters,read_geometry):
 
     if mode=="legacy":
         await actor.locator('[data-interface-control="select"]:visible').first.click()
-    else:
-        await actor.get_by_role("button",name="Перемещение",exact=True).click()
-    await actor.keyboard.down("Shift")
-    try:
-        for y in (100,125):
-            await actor.mouse.click(*await screen(595,y))
-    finally:
-        await actor.keyboard.up("Shift")
-    if mode=="legacy":
-        await actor.wait_for_function("()=>document.querySelector('.group-count-badge')?.textContent==='2'",timeout=5000)
-        box=await actor.locator('[data-group-selection-drag="true"]').bounding_box()
+        # The selection toolbar can cover a second Shift-click on nearby
+        # strokes. Use the actual empty-canvas marquee instead; its setup
+        # is deliberately outside the measured move gesture.
+        corner,opposite=[await screen(*xy) for xy in MOVE_RECT]
+        hit=await actor.evaluate("""([x,y])=>{
+            const el=document.elementFromPoint(x,y);
+            return {inside:!!el?.closest('section.board'),
+                    blocked:!!el?.closest('button,input,select,textarea,[role="button"],.selection-toolbar-screen,[data-object],[data-board-interactive]'),
+                    tag:el?.tagName,cls:el?.getAttribute('class')};
+        }""",corner)
+        assert hit["inside"] and not hit["blocked"], ("legacy marquee start obstructed",corner,hit)
+        await actor.mouse.move(*corner)
+        await actor.mouse.down()
+        try:
+            await actor.mouse.move(*opposite,steps=8)
+        finally:
+            await actor.mouse.up()
+        selected_js="""()=>Array.from(document.querySelectorAll('.board-object.selected[data-object]'),el=>el.dataset.object)"""
+        try:
+            await actor.wait_for_function("""ids=>{
+                const selected=Array.from(document.querySelectorAll('.board-object.selected[data-object]'),el=>el.dataset.object);
+                return selected.length===ids.length&&ids.every(id=>selected.includes(id))&&
+                       document.querySelector('.group-count-badge')?.textContent==='2';
+            }""",arg=list(MOVE_IDS),timeout=5000)
+        except Exception as error:
+            actual=await actor.evaluate(selected_js)
+            badge=await actor.locator(".group-count-badge").all_text_contents()
+            raise AssertionError(("legacy marquee did not select exact group",corner,opposite,actual,badge)) from error
+        require_move_selection(await actor.evaluate(selected_js))
+        grip=actor.locator('[data-group-selection-drag="true"]')
+        box=await grip.bounding_box()
         assert box
         start=[box["x"]+box["width"]/2,box["y"]+box["height"]/2]
+        assert await actor.evaluate("""([x,y])=>!!document.elementFromPoint(x,y)?.closest('[data-group-selection-drag="true"]')""",start), ("legacy group grip obstructed",start)
     else:
-        await actor.locator('[data-pilot-selection-count="2"]').wait_for(timeout=5000)
+        await actor.get_by_role("button",name="Перемещение",exact=True).click()
+        await actor.keyboard.down("Shift")
+        try:
+            for index,(key,y) in enumerate(zip(MOVE_IDS,(100,125)),1):
+                position=await screen(595,y)
+                actual=await actor.evaluate("""([x,y])=>document.elementFromPoint(x,y)?.closest('[data-ink-id]')?.getAttribute('data-ink-id')??null""",position)
+                assert actual==key,("pilot move target not hittable",key,actual,position)
+                await actor.mouse.click(*position)
+                await actor.locator(f'[data-pilot-selection-count="{index}"]').wait_for(timeout=5000)
+        finally:
+            await actor.keyboard.up("Shift")
         start=await screen(595,100)
     old_screen=await screen(595,100)
     new_screen=await screen(595,100+MOVE_DY)

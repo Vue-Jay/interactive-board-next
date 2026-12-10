@@ -56,3 +56,13 @@ def matches_cut(before, after):
             return False
     return bool(left and right and min(x for x,_ in left)<=points[0][0]+1
                 and max(x for x,_ in right)>=points[-1][0]-1)
+
+
+# Start on empty canvas, far beyond the ink hit-test tolerance. Avoid the
+# contextual toolbar that can cover a second closely spaced Shift-click.
+MOVE_RECT = ((475, 75), (715, 150))
+
+
+def require_move_selection(ids):
+    assert len(ids) == len(MOVE_IDS) and set(ids) == set(MOVE_IDS), (
+        'wrong comparison move selection', ids, MOVE_IDS)

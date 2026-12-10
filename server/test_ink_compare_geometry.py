@@ -45,3 +45,30 @@ def test_cut_rejects_bad_geometry(bad):
     elif bad=='changed_unrelated': del after[MOVE_IDS[0]]
     else: after['right']=(('student','pen','#123456',4),after['right'][1])
     assert not matches_cut(before,after)
+
+
+def test_move_marquee_encloses_only_reserved_move_targets():
+    from ink_compare_geometry import MOVE_RECT
+    (left, top), (right, bottom) = MOVE_RECT
+    for item in target_items('teacher'):
+        inside = (left < item['x'] and item['x']+item['width'] < right
+                  and top < item['y'] and item['y']+item['height'] < bottom)
+        assert inside == (item['id'] in MOVE_IDS)
+        if inside:
+            assert item['x']-left > 10 and item['y']-top > 10
+    # All paired drawing paths end at x=340; background begins at y=460.
+    assert left > 340+10 and bottom < 460-10
+
+
+@pytest.mark.parametrize('ids', [list(reversed(MOVE_IDS)), list(MOVE_IDS)])
+def test_move_selection_accepts_exact_ids(ids):
+    from ink_compare_geometry import require_move_selection
+    require_move_selection(ids)
+
+
+@pytest.mark.parametrize('ids', [[], [MOVE_IDS[0]], [MOVE_IDS[0], MOVE_IDS[0]],
+                                 [MOVE_IDS[0], CUT_ID], [*MOVE_IDS, CUT_ID]])
+def test_move_selection_rejects_missing_extra_duplicate_or_wrong_ids(ids):
+    from ink_compare_geometry import require_move_selection
+    with pytest.raises(AssertionError, match='wrong comparison move selection'):
+        require_move_selection(ids)
