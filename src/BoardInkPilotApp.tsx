@@ -34,6 +34,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   const sessionRef=useRef<Owned|null>(null);
   const toolRef=useRef<InkSurfaceTool>({kind:"draw",style:{kind:"pen",color:"#123456",weight:4}});
   const selected=useRef(new Set<string>());
+  const handRef=useRef(false);
+  const [hand,setHand]=useState(false);
   const [selectionCount,setSelectionCount]=useState(0);
   const [tool,setTool]=useState("pen"),[status,setStatus]=useState("connecting"),[writable,setWritable]=useState(false);
   const [retained,setRetained]=useState<readonly RetainedInkOutbox[]>([]);
@@ -70,7 +72,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         setRetained(previous);
         host=mountBoardInkPilotSurface(svg.current!,world.current!,opened,legacy,
           event=>{
-            if(!opened.status().writable||!config.canWrite||camera?.panning())return null;
+            if(!opened.status().writable||!config.canWrite||camera?.panning()||(event.pointerType==="touch"&&handRef.current))return null;
             if(toolRef.current.kind!=="move")return toolRef.current;
             const target=event.target instanceof Element?event.target.closest("[data-ink-id]"):null;
             const id=target?.getAttribute("data-ink-id");
@@ -87,6 +89,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
           },report);
         camera=mountInkPilotCamera(svg.current!,world.current!,legacy.view,{
           canNavigate:()=>!!host&&!host.adapter.pointerActive()&&opened.status().state!=="blocked",
+          touchNavigate:()=>handRef.current,
           apply:v=>host!.adapter.setCamera(v.x,v.y,v.zoom),onError:report});
         opened.start();update();
       }catch(reason){
@@ -138,6 +141,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       <span role="status">{writable?"Готово":status==="blocked"?"Доступ закрыт":!config.canWrite&&status==="online"?"Только просмотр":"Ожидание синхронизации"}</span>
       {(["pen","marker","cut","move"] as const).map((kind,i)=><button type="button" key={kind} aria-pressed={tool===kind}
         disabled={!writable} onClick={()=>choose(kind)}>{["Карандаш","Маркер","Ластик","Перемещение"][i]}</button>)}
+      <button type="button" aria-pressed={hand} disabled={!writable||!exitReady}
+        onClick={()=>{handRef.current=!handRef.current;setHand(handRef.current)}}>Рука (касания)</button>
       {tool==="move"&&<span data-pilot-selection-count={selectionCount}>Выбрано: {selectionCount}. Shift + щелчок для группы</span>}
       <button type="button" disabled={!writable||!history.undo} onClick={()=>historyAction(false)}>Отменить</button>
       <button type="button" disabled={!writable||!history.redo} onClick={()=>historyAction(true)}>Повторить</button>

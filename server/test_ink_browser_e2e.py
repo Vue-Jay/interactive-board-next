@@ -1216,6 +1216,52 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await b_svg.focus()
                             await b.keyboard.press("Home")
                             assert await b_world.get_attribute("transform")==home
+                            # Actual Chromium touch injection, not synthetic DOM
+                            # pointer events (pointer capture must really work).
+                            async def touch_navigation(page,svg,world):
+                                cdp=await page.context.new_cdp_session(page)
+                                rect=await svg.bounding_box()
+                                def pt(i,x,y):
+                                    return {"id":i,"x":rect["x"]+x,"y":rect["y"]+y}
+                                async def touch(kind,points):
+                                    await cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":points})
+                                async def matrix():
+                                    return await world.evaluate("g=>{const m=g.transform.baseVal.consolidate().matrix;return [m.a,m.e,m.f]}")
+                                try:
+                                    await cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":True,"maxTouchPoints":2})
+                                    await touch("touchStart",[pt(1,200,150)])
+                                    await touch("touchMove",[pt(1,240,170)])
+                                    await page.wait_for_function("""()=>Array.from(document.querySelectorAll('svg[aria-label="Тестовая доска"] > g')).some(g=>g.getAttribute("transform")==="translate(40 20) scale(1)")""")
+                                    assert await matrix()==[1,40,20]
+                                    await touch("touchStart",[pt(1,240,170),pt(2,340,170)])
+                                    await touch("touchMove",[pt(1,190,170),pt(2,390,170)])
+                                    await page.wait_for_function("""()=>Array.from(document.querySelectorAll('svg[aria-label="Тестовая доска"] > g')).some(g=>Math.abs(g.transform.baseVal.consolidate()?.matrix.a-2)<.01)""")
+                                    zoomed=await matrix()
+                                    assert all(abs(a-b)<.01 for a,b in zip(zoomed,[2,-210,-130])),zoomed
+                                    # CDP touchEnd lists the RELEASED contact.
+                                    await touch("touchEnd",[pt(1,190,170)])
+                                    await touch("touchMove",[pt(2,410,180)])
+                                    await page.wait_for_function("""()=>Array.from(document.querySelectorAll('svg[aria-label="Тестовая доска"] > g')).some(g=>Math.abs(g.transform.baseVal.consolidate()?.matrix.e+190)<.01)""")
+                                    assert all(abs(a-b)<.01 for a,b in zip(await matrix(),[2,-190,-120]))
+                                    await touch("touchCancel",[])
+                                    await svg.focus()
+                                    await page.keyboard.press("Home")
+                                    assert await world.get_attribute("transform")==home
+                                finally:
+                                    await touch("touchCancel",[])
+                                    await cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
+                                    await cdp.detach()
+                            await touch_navigation(b,b_svg,b_world)
+                            hand=pilot.get_by_role("button",name="Рука (касания)",exact=True)
+                            await hand.click()
+                            assert await hand.get_attribute("aria-pressed")=="true"
+                            await touch_navigation(a,a_svg,a_world)
+                            await hand.click()
+                            assert await hand.get_attribute("aria-pressed")=="false"
+                            assert await a_world.get_attribute("transform")==home
+                            assert await b_world.get_attribute("transform")==home
+                            assert (await recover(pool,board)).sequence==camera_head
+                            print("Actual BoardApp touch camera: captured one-finger pan, two-finger pinch, rebase, cancellation, no navigation writes PASS",flush=True)
                             # Zoom writer about a fixed anchor. Use real CTM to
                             # dispatch exact world-space points on transformed SVG.
                             await a.get_by_role("button",name="Карандаш",exact=True).click()
@@ -1225,16 +1271,16 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await a.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] svg > g')?.getAttribute("transform")!=="translate(0 0) scale(1)" """)
                             assert await b_world.get_attribute("transform")==home
                             assert (await recover(pool,board)).sequence==camera_head
-                            samples=await a_world.evaluate("""g=>[[350,210],[390,230]].map(([x,y])=>{
+                            camera_points=await a_world.evaluate("""g=>[[350,210],[390,230]].map(([x,y])=>{
                                 const p=new DOMPoint(x,y).matrixTransform(g.getScreenCTM());return [p.x,p.y]})""")
                             held_view=await a_world.get_attribute("transform")
                             before_camera_draw=await recover(pool,board)
-                            await a.mouse.move(*samples[0]);await a.mouse.down()
+                            await a.mouse.move(*camera_points[0]);await a.mouse.down()
                             try:
                                 # Wheel during active ink must not change its
                                 # camera coordinate system or interrupt input.
                                 await a.mouse.wheel(0,200)
-                                await a.mouse.move(*samples[1])
+                                await a.mouse.move(*camera_points[1])
                                 await b.wait_for_function("""previous=>{
                                     const root=document.querySelector('[data-board-ink-observer]');
                                     const world=root?.querySelector('svg[aria-label="Тестовая доска"] > g');
