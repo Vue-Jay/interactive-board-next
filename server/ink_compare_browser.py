@@ -7,8 +7,9 @@ physical display FPS. No speculative state or HTTP ACK substitutes for pixels.
 import asyncio
 from statistics import median
 from time import perf_counter
+from ink_compare_geometry import MOVE_IDS, MOVE_DY, CUT_X, CUT_Y, matches_move, matches_cut
 
-PROBE = r"""({mode,point,start})=>{
+PROBE = r"""({mode,point,start,checks,beforeChecks})=>{
     if(window.__pairedProbe?.stop)window.__pairedProbe.stop();
     const pilot=mode==="vnext",root=()=>document.querySelector(pilot?'[data-board-ink-pilot] svg[aria-label="Тестовая доска"] > g':'.world');
     const screen=p=>{
@@ -17,7 +18,7 @@ PROBE = r"""({mode,point,start})=>{
       const r=w.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(w).transform).a;
       return {x:r.left+p.x*s,y:r.top+p.y*s}
     };
-    const seen=()=>{
+    const seen=point=>{
       const {x,y}=screen(point);
       const selector=pilot?'[data-ink-id]:not([data-ink-id^="comparison-base-"]) path,[data-ink-id]:not([data-ink-id^="comparison-base-"]) circle':
         '.board-object.object-pen:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-marker:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-pen:not([data-object^="comparison-base-"]) svg circle,.board-object.object-marker:not([data-object^="comparison-base-"]) svg circle';
@@ -36,15 +37,18 @@ PROBE = r"""({mode,point,start})=>{
         return c.getContext('2d').getImageData(sx,sy,Math.min(5,c.width-sx),Math.min(5,c.height-sy)).data.some((v,i)=>i%4===3&&v>25);
       });
     };
-    const initial=seen();
-    if(!start)return {initial,screen:screen(point)};
-    if(initial)throw Error("comparison_probe_already_inked");
+    const matches=rows=>rows.every(({x,y,visible})=>seen({x,y})===visible);
+    const target=checks??[{...point,visible:true}];
+    const initial=matches(target);
+    if(beforeChecks&&!matches(beforeChecks))throw Error("comparison_probe_wrong_initial_geometry");
+    if(!start)return {initial,screen:screen(point??target[0])};
+    if(initial)throw Error("comparison_probe_already_satisfied");
     const state={first:null,frameOpportunity:null,gaps:[],released:false,beforeRelease:null};
     const t=performance.now();let previous=null,frame=0,paintFrames=0;
     const tick=now=>{
       if(previous!==null&&state.gaps.length<2000)state.gaps.push(now-previous);
       previous=now;
-      if(state.first===null&&seen()){
+      if(state.first===null&&matches(target)){
         state.first=performance.now()-t;state.beforeRelease=!state.released;
       }
       if(state.first!==null&&state.frameOpportunity===null&&++paintFrames>=3)
@@ -53,7 +57,7 @@ PROBE = r"""({mode,point,start})=>{
     };
     frame=requestAnimationFrame(tick);
     window.__pairedProbe={state,stop:()=>cancelAnimationFrame(frame)};
-    return {initial,screen:screen(point)};
+    return {initial,screen:screen(point??target[0])};
 }"""
 
 
@@ -167,3 +171,111 @@ async def paired_draws(mode,pages,counters,settled,rounds=3):
             "wire":[c.wire() for c in counters],
             "page_metrics":[{"task_ms":round((a["TaskDuration"]-b["TaskDuration"])*1000,2),
                 "js_heap_start":b["JSHeapUsedSize"],"js_heap_end":a["JSHeapUsedSize"]} for b,a in zip(before,after)]}
+
+
+SCREEN = r"""({mode,x,y})=>{
+    if(mode==="vnext"){
+        const g=document.querySelector('[data-board-ink-pilot] svg[aria-label="Тестовая доска"] > g');
+        const q=new DOMPoint(x,y).matrixTransform(g.getScreenCTM());return [q.x,q.y];
+    }
+    const w=document.querySelector('.world'),r=w.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(w).transform).a;
+    return [r.left+x*s,r.top+y*s];
+}"""
+
+
+async def paired_edits(mode,pages,counters,read_geometry):
+    """Owner group move and partial cut, student observing the actual render.
+
+    Same world geometry and 12 paced moves per gesture. Legacy partial eraser
+    uses its default 22px diameter, vNext radius 8 world units; compare the
+    center gap and preserved endpoints, not identical boundary pixels.
+    """
+    actor,peer=pages
+
+    async def screen(x,y):
+        return await actor.evaluate(SCREEN,{"mode":mode,"x":x,"y":y})
+
+    def check(x,y,visible):
+        return {"x":x,"y":y,"visible":visible}
+
+    async def edit(kind,start,end,baseline,target,match):
+        before=await read_geometry()
+        for page in pages:
+            probe=await page.evaluate(PROBE,{"mode":mode,"start":False,"checks":target,"beforeChecks":baseline})
+            assert not probe["initial"], (kind,"already satisfied",mode)
+        for counter in counters:
+            counter.reset()
+        metrics_before=await asyncio.gather(*(c.metrics() for c in counters))
+        await actor.mouse.move(*start)
+        try:
+            await peer.evaluate(PROBE,{"mode":mode,"start":True,"checks":target,"beforeChecks":baseline})
+            started=perf_counter()
+            await actor.mouse.down()
+            for step in range(1,13):
+                await actor.mouse.move(*(a+(b-a)*step/12 for a,b in zip(start,end)))
+                await asyncio.sleep(.016)
+            dispatch_ms=(perf_counter()-started)*1000
+            await asyncio.sleep(.4)
+            held=await peer.evaluate("window.__pairedProbe.state.first!==null")
+            await peer.evaluate("window.__pairedProbe.state.released=true")
+            await actor.mouse.up()
+            await peer.wait_for_function("window.__pairedProbe.state.frameOpportunity!==null",timeout=15000)
+            evidence=await peer.evaluate("()=>{window.__pairedProbe.stop();return window.__pairedProbe.state}")
+        finally:
+            await actor.mouse.up()
+            await peer.evaluate("window.__pairedProbe?.stop()")
+        for _ in range(200):
+            if match(before,await read_geometry()):
+                break
+            await asyncio.sleep(.05)
+        else:
+            raise AssertionError(f"{mode}: {kind} durable geometry did not converge")
+        for page in pages:
+            await page.wait_for_function("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
+            assert (await page.evaluate(PROBE,{"mode":mode,"start":False,"checks":target}))["initial"], (mode,kind,"post-commit render")
+        metrics_after=await asyncio.gather(*(c.metrics() for c in counters))
+        if mode=="vnext":
+            assert held,(mode,kind,"not visible while held",evidence)
+        return {"gesture":kind,"held":held,"dispatch_ms":round(dispatch_ms,2),
+                "peer_frame_opportunity_ms":round(evidence["frameOpportunity"],2),
+                "raf_gap_ms":timing_summary(evidence["gaps"]),
+                "raf_gaps_over_33ms":sum(g>33.34 for g in evidence["gaps"]),
+                "probe":evidence,"durable_geometry_checked":True,"wire":[c.wire() for c in counters],
+                "page_metrics":[{"task_ms":round((a["TaskDuration"]-b["TaskDuration"])*1000,2),
+                    "js_heap_start":b["JSHeapUsedSize"],"js_heap_end":a["JSHeapUsedSize"]} for b,a in zip(metrics_before,metrics_after)]}
+
+    if mode=="legacy":
+        await actor.locator('[data-interface-control="select"]:visible').first.click()
+    else:
+        await actor.get_by_role("button",name="Перемещение",exact=True).click()
+    await actor.keyboard.down("Shift")
+    try:
+        for y in (100,125):
+            await actor.mouse.click(*await screen(595,y))
+    finally:
+        await actor.keyboard.up("Shift")
+    if mode=="legacy":
+        await actor.wait_for_function("()=>document.querySelector('.group-count-badge')?.textContent==='2'",timeout=5000)
+        box=await actor.locator('[data-group-selection-drag="true"]').bounding_box()
+        assert box
+        start=[box["x"]+box["width"]/2,box["y"]+box["height"]/2]
+    else:
+        await actor.locator('[data-pilot-selection-count="2"]').wait_for(timeout=5000)
+        start=await screen(595,100)
+    old_screen=await screen(595,100)
+    new_screen=await screen(595,100+MOVE_DY)
+    end=[a+b-c for a,b,c in zip(start,new_screen,old_screen)]
+    old=[check(550,y,True) for y in (100,125)]
+    new=[check(550,y+MOVE_DY,False) for y in (100,125)]
+    target=[{**p,"visible":not p["visible"]} for p in old+new]
+    move=await edit("group_move",start,end,old+new,target,matches_move)
+
+    if mode=="legacy":
+        await actor.locator('[data-interface-control="eraser"]:visible').first.click()
+    else:
+        await actor.get_by_role("button",name="Ластик",exact=True).click()
+    ends=[check(x,CUT_Y,True) for x in (520,670)]
+    center=check(CUT_X,CUT_Y,True)
+    cut=await edit("partial_erase",await screen(CUT_X,CUT_Y-30),await screen(CUT_X,CUT_Y+30),
+                   ends+[center],ends+[{**center,"visible":False}],matches_cut)
+    return [move,cut]

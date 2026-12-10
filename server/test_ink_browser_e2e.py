@@ -1464,7 +1464,10 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
     from ink_legacy_backfill import backfill_frozen_ink,read_frozen_mixed_projection
     from ink_frozen_activation import activate_frozen_import
     from ink_pilot_source_grant import read_imported_pilot_config
-    from ink_compare_browser import paired_draws,WireCounter
+    from ink_compare_browser import paired_draws,paired_edits,WireCounter
+    from ink_compare_geometry import target_items
+    from ink_legacy_geometry import legacy_world_points
+    from ink_operations import MAX_BOARD_POINTS,MAX_COORDINATE
     from collections import Counter
 
     echo_rtt_ms=await calibrate(rtt_ms,jitter_ms) if rtt_ms else None
@@ -1476,7 +1479,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
     items=[{"id":f"comparison-base-{i}","kind":"pen","createdBy":str(TEACHER),
         "x":10+(i%90)*8,"y":460+(i//90)*4,"width":5,"height":3,
         "color":"#123456","weight":4,"text":"","points":[{"x":j/4,"y":j%2} for j in range(20)]}
-        for i in range(1000)]
+        for i in range(997)]+target_items(str(TEACHER))
     source={"version":1,"title":"Paired comparison","view":{"x":0,"y":0,"zoom":1},"items":items}
     base_ids={i["id"] for i in items}
     async def read(board):
@@ -1571,7 +1574,8 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                             "board":str(pilot),"author":str(actor),"writer":"paired-comparison",
                                             "url":f"ws://127.0.0.1:{port}/ink","token":auth["access_token"],"mixedOrder":config})
                                         await page.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=60000)
-                                        assert await page.locator('[data-ink-id^="comparison-base-"]').count()==1000
+                                        assert await page.locator('[data-ink-id^="comparison-base-"]').count()==997
+                                        assert await page.locator('[data-ink-id^="comparison-target-"]').count()==3
                                 await asyncio.sleep(1)
                                 async def settled(round_number):
                                     for _ in range(200):
@@ -1592,6 +1596,18 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                         await asyncio.sleep(.05)
                                     pytest.fail(f"{mode}: both authors' strokes did not converge after round {round_number}")
                                 result=await paired_draws(mode,pages,counters,settled)
+                                async def read_geometry():
+                                    if mode=="legacy":
+                                        row=(await read(legacy))["document"]
+                                        items=row["items"]+[entry["stroke"] for entry in row.get("ink",[])]
+                                        assert len({i["id"] for i in items})==len(items),"duplicate durable legacy ID"
+                                        return {i["id"]:((i.get("createdBy"),i["kind"],i["color"],i["weight"]),
+                                            tuple(map(tuple,legacy_world_points(i,remaining_points=MAX_BOARD_POINTS,max_coordinate=MAX_COORDINATE))))
+                                            for i in items}
+                                    room=await recover(pool,pilot)
+                                    return {key:((stroke.author,stroke.style.kind,stroke.style.color,stroke.style.weight),
+                                            tuple(map(tuple,stroke.all_points()))) for key,stroke in room._strokes.items()}
+                                result["edit_gestures"]=await paired_edits(mode,pages,counters,read_geometry)
                                 result["transport_routes"]=[route.verified() for route in routes]
                                 evidence.append(result)
                                 # The legacy writer is the baseline; vNext must
@@ -1606,6 +1622,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                             "scene_points":20000,"participants":2,"configured_rtt_ms":rtt_ms,
                             "one_way_jitter_ms":jitter_ms,"echo_rtt_ms":echo_rtt_ms,"viewport":[1200,840],
                             "profile":profile_id,"order":mode_order,"results":evidence,
+                            "edit_limits":"one owner gesture per kind/profile; legacy default brush diameter 22 vs vNext radius 8; no identical fragment boundary claim",
                             "limitations":"rAF/probe and automation overhead; task time is not CPU utilization; payload bytes exclude framing; no physical FPS; per-profile sequential order; TCP stream relay, not packet-loss emulation"}),flush=True)
                     finally:
                         await chromium.close()
