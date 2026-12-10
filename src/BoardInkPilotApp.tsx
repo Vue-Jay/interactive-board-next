@@ -95,14 +95,28 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
     if(kind!=="move"){selected.current.clear();setSelectionCount(0)}
     toolRef.current=kind==="move"?{kind:"move",ids:[]}:kind==="cut"?{kind:"cut",radius:8}:{kind:"draw",style:{kind,color:"#123456",weight:kind==="marker"?12:4}};
   }
+  function downloadRecovery(data:unknown,filename:string){
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+    const link=document.createElement("a");link.href=url;link.download=filename;
+    try{link.click()}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
+  }
+  async function exportBlocked(){
+    const session=sessionRef.current;if(!session)return;
+    try{
+      const data=await session.exportBlockedRecovery();
+      if(sessionRef.current!==session)return;
+      downloadRecovery(data,"lektrus-recovery-blocked-"+data.epoch+".json");
+      if(data.durable.status==="unavailable")
+        setError("Выгружены данные из памяти; локальная очередь недоступна.");
+    }catch(error){if(sessionRef.current===session)setError(String(error))}
+  }
   async function exportRetained(epoch:number|null){
     const session=sessionRef.current;if(!session)return;
     try{
       const data=await session.readRetainedOutbox(epoch);
-      const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
-      const link=document.createElement("a");link.href=url;link.download="lektrus-recovery-"+(epoch??"unversioned")+".json";
-      link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    }catch(error){setError(String(error))}
+      if(sessionRef.current!==session)return;
+      downloadRecovery(data,"lektrus-recovery-"+(epoch??"unversioned")+".json");
+    }catch(error){if(sessionRef.current===session)setError(String(error))}
   }
   function historyAction(redo:boolean){
     const session=sessionRef.current;if(!session)return;
@@ -118,6 +132,7 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
       <button type="button" disabled={!writable||!history.undo} onClick={()=>historyAction(false)}>Отменить</button>
       <button type="button" disabled={!writable||!history.redo} onClick={()=>historyAction(true)}>Повторить</button>
       <button type="button" disabled={!exitReady} onClick={config.onExit}>Выйти</button>
+      {status==="blocked"&&sessionRef.current&&<button type="button" onClick={()=>void exportBlocked()}>Выгрузить несохранённые операции</button>}
       {retained.map(row=><span key={row.epoch??"unversioned"}>Сохранены операции другой версии: {row.count}. <button type="button" onClick={()=>void exportRetained(row.epoch)}>Выгрузить JSON</button></span>)}
       {error&&<span role="alert">{error}</span>}
     </header>

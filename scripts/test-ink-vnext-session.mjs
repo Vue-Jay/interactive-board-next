@@ -54,6 +54,7 @@ function commit(batch){
 }
 commit(old);await tick();assert.equal(session.status().recovered,true);
 assert.equal(session.status().history.undo,0);
+await assert.rejects(session.readBlockedRecovery(),/ink_recovery_requires_blocked_session/);
 const a=session.startDraw(style,[0,0]);session.appendDraw([[1,1]]);
 assert.ok(session.get(a));assert.throws(()=>session.beginMove([a]),/busy/);
 await session.finishDraw();await tick();
@@ -74,7 +75,15 @@ ws.message({type:"rejected",request_id:rejected.requestId,reason:"forbidden"});a
 assert.equal(session.status().state,"blocked");
 assert.equal(session.get(a),undefined);assert.equal(session.get(b),undefined);
 assert.equal(session.getIds().length,0);assert.equal(queue.length,1);
+const exported=await session.readBlockedRecovery();
+assert.equal(exported.blockedReason,"forbidden");
+const exportedDraw=exported.draw.find(e=>e.stroke.id===b);
+assert.ok(exportedDraw);
+assert.equal("tail" in exportedDraw.stroke,false);
+assert.deepEqual(JSON.parse(JSON.stringify(exportedDraw.points)),[[4,4]]);
+assert.equal(queue[0].wire,rejected.wire,"export must not mutate or retire the queue");
 const saved=await session.close();
+await assert.rejects(session.readBlockedRecovery(),/ink_recovery_requires_blocked_session/);
 assert.ok(saved.draw.some(e=>e.stroke.id===b));
 assert.equal(session.status().state,"closed");
 assert.equal(queue.length,1);
@@ -178,6 +187,10 @@ fireTimer(1000);lockReply(gws,7,5,["locked",drawing]);await tick();
 assert.equal(gs.status().state,"blocked");assert.equal(queue.length,0);
 assert.equal(gws.sent.length,sentBeforeLock+1,"only the metadata refresh, no append or synthetic finish");
 assert.equal(timers.size,0);
+const blockedSamples=await gs.readBlockedRecovery();
+assert.deepEqual(JSON.parse(JSON.stringify(blockedSamples.draw[0].points)),[[3,3],[4,4],[5,5]]);
+assert.equal(blockedSamples.draw[0].queued,1);
+assert.equal(queue.length,0);
 const samples=await gs.close();
 assert.equal(samples.draw[0].stroke.id,drawing);assert.equal(samples.draw[0].points.length,3);
 assert.equal(samples.draw[0].queued,1);
@@ -192,7 +205,24 @@ const stopHint=gs.subscribeChanges((keys,snapshot)=>{if(snapshot&&gs.status().st
 fireTimer(1000);lockReply(gws,8,4,["free","locked"]);await tick();
 assert.equal(gs.status().state,"blocked");assert.equal(queue[0].wire,pendingCut.wire);
 assert.ok(blockedHint&&displayedBeforeBlock.every(id=>blockedHint.has(id)),"snapshot invalidates displayed IDs");stopHint();
+const exportedCut=await gs.readBlockedRecovery();
+assert.ok(exportedCut.erase.flight);assert.equal(exportedCut.erase.pending.length,1);
+assert.equal(queue[0].wire,pendingCut.wire);
 const erased=await gs.close();assert.ok(erased.erase.flight);
 assert.equal(erased.erase.pending.length,1);assert.equal(erased.erase.invalid,true);
 assert.equal(timers.size,0);
 console.log("Ink vNext guarded active drawing and erasing: retained samples/trajectory and stopped further writes");
+
+
+// A very long immutable point chain must not enter the JSON export.
+const {flattenRecoveryDraw}=load("inkVNextRecoveryExport");
+let tail=null;const longPoints=[];
+for(let i=0;i<50000;i++){const point=[i,i%2];longPoints.push(point);tail={previous:tail,points:[point]}}
+const longExport=flattenRecoveryDraw([{stroke:{id:"long",count:longPoints.length,tail},points:longPoints,queued:49999,hidden:true}]);
+const roundTrip=JSON.parse(JSON.stringify(longExport));
+assert.equal(roundTrip[0].points.length,50000);
+assert.equal(roundTrip[0].queued,49999);
+assert.equal(roundTrip[0].hidden,true);
+assert.equal("tail" in roundTrip[0].stroke,false);
+assert.deepEqual(roundTrip[0].points.at(-1),[49999,1]);
+console.log("Ink vNext recovery export: blocked-only, original samples, immutable FIFO and bounded-depth long stroke");

@@ -14,6 +14,7 @@ import {createLocalInkProjection} from "./inkVNextLocal";
 import {createStreamingInkMove} from "./inkVNextStreamMove";
 import {createStreamingInkErase} from "./inkVNextStreamErase";
 import {createInkUnifiedHistory} from "./inkVNextUnifiedHistory";
+import {flattenRecoveryDraw} from "./inkVNextRecoveryExport";
 type Kind="draw"|"move"|"cut";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={
@@ -150,6 +151,15 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   function finishErase(){requirePointer("cut");pointer=null;erase.finish();notify()}
   function recovery(){return {draw:local.recovery(),move:move.recovery(),moveIntent:move.recoveryIntent(),
     erase:erase.recovery(),history:history.recovery(),blockedReason}}
+  async function readBlockedRecovery(){
+    if(!blocked||closed)throw new Error("ink_recovery_requires_blocked_session");
+    // All producers have been stopped by fail(). Wait for writes/removals
+    // already started before taking the memory snapshot.
+    while(storage.size)await Promise.allSettled([...storage]);
+    if(closed)throw new Error("ink_recovery_session_closed");
+    const memory=recovery();
+    return {...memory,draw:flattenRecoveryDraw(memory.draw),sequence:store.getSequence()};
+  }
   async function close(force=false){
     if(closing)return closing;
     if(!force&&!blocked&&!idle())throw new Error("ink_session_unfinished_gesture");
@@ -201,7 +211,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
       pointer:pointer?.kind??null,pendingDraw:local.pendingCount(),move:move.isBusy(),erase:erase.isBusy(),
       history:history.stats(),inFlight:transport.getInFlightCount(),writable:writable(),
       guards:transport.getGuardState(),blockedReason}),
-    recovery,close,
+    recovery,readBlockedRecovery,close,
   };
 }
 /** Web Locks provide one writer per account/board/writer across tabs, even
@@ -227,7 +237,18 @@ export async function openOwnedInkSession(options:OwnedOptions){
   try{
     db=await openInkOutbox(options.author,options.board,options.writer,options.factory,options.pilotEpoch);
     const session=createInkSession(options,db);
-    return {...session,listRetainedOutboxes:db.listRetained,readRetainedOutbox:db.readRetained,async close(force=false){
+    return {...session,listRetainedOutboxes:db.listRetained,readRetainedOutbox:db.readRetained,
+      async exportBlockedRecovery(){
+        const memory=await session.readBlockedRecovery();
+        // A storage error can be the reason we are blocked. Preserve the
+        // in-memory evidence even if IndexedDB itself cannot be read.
+        const durable=await db!.readCurrent().then(data=>({status:"read" as const,data}),
+          ()=>({status:"unavailable" as const}));
+        if(session.status().state!=="blocked")throw new Error("ink_recovery_session_closed");
+        return {format:"lektrus-ink-blocked-recovery-v1",account:options.author,board:options.board,
+          writer:options.writer,epoch:options.pilotEpoch??null,memory,durable};
+      },
+      async close(force=false){
       const recovery=await session.close(force);
       db!.close();release();await lease;return recovery;
     }};

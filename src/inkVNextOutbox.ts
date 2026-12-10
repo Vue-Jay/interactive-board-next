@@ -125,6 +125,9 @@ export async function openInkOutbox(account:string,board:string,writer:string,
   }
   async function readRetained(old:number|null){
     if(epoch===undefined||old===epoch)throw Error("outbox_recovery_scope_mismatch");
+    return readScope(old);
+  }
+  async function readScope(old:number|null){
     const target=inkOutboxScope(account,board,writer,old===null?undefined:old);
     const tx=db.transaction(["queue","meta"],"readonly"),finished=done(tx);void finished.catch(()=>{});
     const [rows,meta]=await Promise.all([
@@ -139,7 +142,7 @@ export async function openInkOutbox(account:string,board:string,writer:string,
     return {account,board,writer,epoch:old,batches};
   }
   return {
-    listRetained,readRetained,
+    listRetained,readRetained,readCurrent:()=>readScope(epoch??null),
     async enqueue(operations:readonly Record<string,unknown>[]){
       const batch=makeInkBatch(scope,crypto.randomUUID(),operations);
       return write(async(q,m)=>{

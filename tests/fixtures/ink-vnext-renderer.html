@@ -24,10 +24,20 @@ try{
   const second=await first.enqueue([{type:"finish",op_id:"two",stroke_id:"a",generation:1,offset:1}]);
   first.close();
   const foreign=await openInkOutbox("student","board","writer");
-  check(!await foreign.first(),"other account must not read pending batch");foreign.close();
+  check(!await foreign.first(),"other account must not read pending batch");
+  check((await foreign.readCurrent()).batches.length===0,"current export excludes other accounts");
+  foreign.close();
   const reopened=await openInkOutbox("teacher","board","writer");
   check((await reopened.first()).wire===queued.wire,"persisted bytes survive reopen");
   check((await reopened.peek(2)).map(b=>b.wire).join("|")===[queued.wire,second.wire].join("|"),"bounded FIFO read in primary key order");
+  const exportedCurrent=await reopened.readCurrent();
+  check(exportedCurrent.epoch===null&&exportedCurrent.account==="teacher"&&
+    exportedCurrent.batches.map(b=>b.wire).join("|")===[queued.wire,second.wire].join("|"),"current export exact bytes and order");
+  check((await reopened.first()).wire===queued.wire,"export is read-only");
+  const otherEpoch=await openInkOutbox("teacher","board","writer",1);
+  check((await otherEpoch.readCurrent()).batches.length===0,"current export excludes retained epoch");
+  check((await otherEpoch.readRetained(null)).batches.length===2,"retained export unchanged");
+  otherEpoch.close();
   await reopened.remove(queued);
   check((await reopened.first()).wire===second.wire,"FIFO after first removal");
   await reopened.remove(second);
