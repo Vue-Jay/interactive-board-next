@@ -267,7 +267,7 @@ class InkRoom:
         finally:
             self._maintenance=None
 
-    async def submit(self,actor: UUID,frames,*,authorize: Authorize,authorize_batch=None):
+    async def submit(self,actor: UUID,frames,*,authorize: Authorize,authorize_batch=None,pilot_epoch=None):
         if self._closed:
             raise InkJournalError("room_closed")
         if self._writers>=self.max_writers:
@@ -279,7 +279,8 @@ class InkRoom:
                     raise InkJournalError("room_closed")
                 try:
                     receipts=await append_batch(self.pool,self.board_id,actor,frames,authorize=authorize,
-                        **({"authorize_batch":authorize_batch} if authorize_batch is not None else {}))
+                        **({"authorize_batch":authorize_batch} if authorize_batch is not None else {}),
+                        **({"pilot_epoch":pilot_epoch} if pilot_epoch is not None else {}))
                 except InkJournalError as exc:
                     if str(exc)=="checkpoint_required":
                         self._request_maintenance(urgent=True)

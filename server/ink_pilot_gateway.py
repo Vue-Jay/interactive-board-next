@@ -14,7 +14,7 @@ from uuid import UUID
 from fastapi import WebSocket
 from ink_socket import SocketIdentity, _serve_ink_socket
 from ink_room_registry import InkRoomRegistry
-from ink_protocol_fence import read_pilot_epoch, require_pilot_epoch
+from ink_protocol_fence import read_pilot_epoch, require_pilot_epoch, require_unversioned_stream
 
 
 class InkPilotGateway:
@@ -65,9 +65,18 @@ class InkPilotGateway:
                 async def authorize_batch(conn,target,actor):
                     if target!=board_id or actor!=identity.actor:
                         raise PermissionError("pilot_scope_mismatch")
-                    await require_pilot_epoch(conn,target,epoch,lock=True)
+                    # The journal itself checks the bound epoch while holding
+                    # the stream lock, before receipts, without a second query.
+                    if identity.authorize_batch is not None:
+                        await identity.authorize_batch(conn,target,actor)
                 return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch,epoch)
-            return identity
+            async with self.registry.pool.acquire() as conn:
+                await require_unversioned_stream(conn,board_id)
+            async def read_unversioned(conn,target,actor):
+                await identity.read(conn,target,actor)
+                await require_unversioned_stream(conn,target)
+            return SocketIdentity(identity.actor,read_unversioned,identity.write,
+                identity.seat_lease,identity.authorize_batch)
         try:
             await _serve_ink_socket(ws,pool=self.registry.pool,board_id=board_id,
                 acquire_room=lambda:self.registry.lease(board_id),

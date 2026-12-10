@@ -82,3 +82,43 @@ def test_frozen_bad_flags(frozen,epoch):
 
 def test_frozen_valid_baseline():
     require_frozen_baseline(frozen_baseline(),True,0)
+
+
+from ink_protocol_fence import require_stream_epoch, require_unversioned_stream
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("required,epoch,current,error,queries",[
+    (False,None,None,None,0),(True,None,None,"pilot_epoch_required",0),
+    (True,True,1,"invalid_pilot_epoch",0),(True,0,1,"invalid_pilot_epoch",0),
+    (True,1,1,None,1),(True,1,2,"pilot_epoch_changed",1),
+    (True,1,None,"pilot_legacy_not_frozen",1),(False,2,2,None,1),
+])
+async def test_mandatory_journal_epoch(required,epoch,current,error,queries):
+    board=uuid4()
+    class Connection:
+        calls=0
+        async def fetchval(self,query,target):
+            assert target==board and "FOR UPDATE OF b" in query
+            self.calls+=1
+            return current
+    conn=Connection()
+    if error:
+        with pytest.raises(PermissionError,match=error):
+            await require_stream_epoch(conn,board,required,epoch)
+    else:
+        await require_stream_epoch(conn,board,required,epoch)
+    assert conn.calls==queries
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("required",[True,None,False])
+async def test_unversioned_gate(required):
+    board=uuid4()
+    class Connection:
+        async def fetchval(self,query,target):
+            assert target==board and "requires_pilot_epoch" in query
+            return required
+    if required is False:
+        await require_unversioned_stream(Connection(),board)
+    else:
+        with pytest.raises(PermissionError,match="pilot_epoch_required"):
+            await require_unversioned_stream(Connection(),board)

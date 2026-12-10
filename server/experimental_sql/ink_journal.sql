@@ -139,3 +139,10 @@ ALTER TABLE ink_vnext_mixed_orders ADD COLUMN IF NOT EXISTS membership_head bigi
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS mixed_order_auto boolean NOT NULL DEFAULT false;
 ALTER TABLE ink_vnext_mixed_orders ADD COLUMN IF NOT EXISTS order_slots jsonb
     CHECK(jsonb_typeof(order_slots)='array' AND jsonb_array_length(order_slots)<=20000);
+
+-- Imported streams require epoch-bound admission even through internal writes.
+-- Reinstallation only repairs the experimental flag; no production migration.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS requires_pilot_epoch boolean NOT NULL DEFAULT false;
+UPDATE ink_vnext_streams s SET requires_pilot_epoch=TRUE
+    WHERE NOT s.requires_pilot_epoch AND EXISTS (
+        SELECT 1 FROM ink_vnext_imports i WHERE i.board_id=s.board_id);

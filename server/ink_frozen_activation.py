@@ -1,6 +1,6 @@
 """Explicit frozen-import activation for disposable pilots, never production.
 
-The caller must keep non-strict experimental gateways closed. No old history
+Imported streams require an epoch-bound journal write. No old history
 is converted into user operations, and no legacy document is rewritten.
 """
 import asyncio
@@ -42,7 +42,7 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
 
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow("""SELECT writer_mode,head,membership_head,checkpoint_sequence,
-            checkpoint,archived_points,point_count,stroke_count,guard_count,mixed_order_auto
+            checkpoint,archived_points,point_count,stroke_count,guard_count,mixed_order_auto,requires_pilot_epoch
             FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board)
         initial = await lookup_board_session_on_connection(conn, board, token)
         _, role = await board_access(conn, board, initial["id"], lock=True)
@@ -52,6 +52,8 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
         flags = await conn.fetchrow("""SELECT ink_vnext_legacy_frozen AS frozen,
             ink_vnext_pilot_epoch AS epoch FROM boards WHERE id=$1 FOR UPDATE""", board)
         require_frozen_baseline(stream, flags["frozen"], flags["epoch"])
+        if stream["requires_pilot_epoch"] is not True:
+            raise ValueError("pilot_epoch_required")
         source = await conn.fetchrow("""SELECT version,item_order,lektrus_board_document(d) AS document
             FROM board_documents d WHERE board_id=$1 FOR UPDATE""", board)
         if source is None or source["version"] != expected_version:

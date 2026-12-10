@@ -116,3 +116,22 @@ async def rotate_pilot_epoch(pool, board, token, *, expected_epoch):
         await require_pilot_epoch(conn, board, expected_epoch, lock=True)
         await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=$2 WHERE id=$1", board, expected_epoch+1)
         return expected_epoch+1
+
+
+async def require_unversioned_stream(conn, board):
+    """Ordinary test sockets must never access a managed imported stream."""
+    required = await conn.fetchval(
+        "SELECT requires_pilot_epoch FROM ink_vnext_streams WHERE board_id=$1", board)
+    if required is not False:
+        raise PermissionError("pilot_epoch_required")
+
+
+async def require_stream_epoch(conn, board, required, epoch):
+    """Called under the journal stream lock, before even receipt replay."""
+    if epoch is None:
+        if required is not False:
+            raise PermissionError("pilot_epoch_required")
+        return
+    if type(epoch) is not int or not 1 <= epoch <= MAX_SEQUENCE:
+        raise PermissionError("invalid_pilot_epoch")
+    await require_pilot_epoch(conn, board, epoch, lock=True)

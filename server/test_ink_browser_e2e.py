@@ -134,7 +134,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         async with pool.acquire() as conn:
             with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
                 await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
-        mixed_config={"version":saved["version"],"document":saved["document"],"epoch":grant["epoch"],"importedInkIds":imported}
+        from ink_pilot_source_grant import read_imported_pilot_config
+        mixed_config=await read_imported_pilot_config(pool,board,token)
+        assert mixed_config==await read_imported_pilot_config(pool,board,student["access_token"])
+        assert mixed_config["document"]==saved["document"] and mixed_config["importedInkIds"]==imported
+        assert mixed_config["epoch"]==grant["epoch"]
         print("Frozen legacy source imported and activated: exact identities, order, original document retained",flush=True)
     print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
@@ -912,7 +916,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert await a.evaluate("window.networkInk.size()")==0
                             assert (await recover(pool,board)).sequence==epoch_head
                             await a.evaluate("window.networkInk.close(true)")
-                            fresh_config={**configs[0],"mixedOrder":{**mixed_config,"epoch":2}}
+                            fresh_grant=await read_imported_pilot_config(pool,board,teacher["access_token"])
+                            assert fresh_grant=={**mixed_config,"epoch":2}
+                            fresh_config={**configs[0],"mixedOrder":fresh_grant}
                             await a.evaluate("config=>window.networkInk.open(config)",fresh_config)
                             await a.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
                             assert await a.evaluate("window.networkInk.durableRows()")==[]

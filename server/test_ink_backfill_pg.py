@@ -96,7 +96,8 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     assert await counts()==(1,1,403,2,1,1,"frozen")
 
     from ink_frozen_activation import activate_frozen_import
-    from ink_protocol_fence import read_pilot_epoch, require_pilot_epoch
+    from ink_protocol_fence import read_pilot_epoch, require_unversioned_stream, rotate_pilot_epoch
+    from ink_pilot_source_grant import read_imported_pilot_config
     from ink_mixed_order import read_mixed_wire_order
     from test_ink_operations import erase, restore
     digest=record["source_digest"]
@@ -133,17 +134,47 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
             result=await read_mixed_wire_order(conn,board,STUDENT,authorize=read)
             assert result["status"]=="ready"
             return [entry["id"] for entry in result["order"]["entries"]]
-    async def batch_gate(conn,target,actor):
-        await require_pilot_epoch(conn,target,1,lock=True)
+    source_grant=await read_imported_pilot_config(pool,board,teacher["access_token"])
+    assert source_grant==await read_imported_pilot_config(pool,board,student["access_token"])
+    assert source_grant["document"]==before["document"]
+    assert source_grant["importedInkIds"]==["old-pen","old-marker"]
+    assert source_grant["epoch"]==1 and source_grant["sourceDigest"]==digest
+    outsider,_=await sign_in(client,"outsider@example.test")
+    with pytest.raises(Exception) as denied:
+        await read_imported_pilot_config(pool,board,outsider["access_token"])
+    assert isinstance(denied.value,PermissionError) or getattr(denied.value,"status_code",None) in (403,404)
+    async with pool.acquire() as conn:
+        with pytest.raises(PermissionError,match="pilot_epoch_required"):
+            await require_unversioned_stream(conn,board)
     assert await wire_order()==["old-pen","note","old-marker"]
     command=erase("old-pen","erase-imported")
-    await append_batch(pool,board,STUDENT,[command],authorize=authorize,authorize_batch=batch_gate)
+    with pytest.raises(PermissionError,match="pilot_epoch_required"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize)
+    with pytest.raises(PermissionError,match="invalid_pilot_epoch"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=True)
+    await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=1)
     assert await wire_order()==["note","old-marker"]
-    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize,authorize_batch=batch_gate))[0].duplicate
-    await append_batch(pool,board,STUDENT,[restore("old-pen","restore-imported",generation=2)],authorize=authorize,authorize_batch=batch_gate)
+    assert await read_imported_pilot_config(pool,board,student["access_token"])==source_grant
+    with pytest.raises(PermissionError,match="pilot_epoch_required"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize)
+    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=1))[0].duplicate
+    await append_batch(pool,board,STUDENT,[restore("old-pen","restore-imported",generation=2)],authorize=authorize,pilot_epoch=1)
     assert await wire_order()==["old-pen","note","old-marker"]
-    await append_batch(pool,board,STUDENT,[begin("new-pen","new-after-import")],authorize=authorize,authorize_batch=batch_gate)
+    await append_batch(pool,board,STUDENT,[begin("new-pen","new-after-import")],authorize=authorize,pilot_epoch=1)
     assert await wire_order()==["old-pen","note","old-marker","new-pen"]
+    assert await rotate_pilot_epoch(pool,board,teacher["access_token"],expected_epoch=1)==2
+    assert await read_imported_pilot_config(pool,board,student["access_token"])=={**source_grant,"epoch":2}
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=1)
+    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=2))[0].duplicate
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_imports SET source_digest=$2 WHERE board_id=$1",board,"0"*64)
+    try:
+        with pytest.raises(ValueError,match="pilot_source_mismatch"):
+            await read_imported_pilot_config(pool,board,teacher["access_token"])
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE ink_vnext_imports SET source_digest=$2 WHERE board_id=$1",board,digest)
     await compact(pool,board)
     await audit_index(pool,board)
     assert (await client.get(url,headers=owner)).json()==before

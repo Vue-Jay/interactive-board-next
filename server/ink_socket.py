@@ -399,7 +399,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 request=frame["request_id"]
                 try:
                     receipts=await room.submit(actor,frame["operations"],authorize=identity.write,
-                        **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}))
+                        **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}),
+                        **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}))
                 except (InvalidInkOperation,InkJournalError) as exc:
                     await send({"type":"rejected","request_id":request,"reason":str(exc)})
                     # A dependent submit may already be buffered by WebSocket.

@@ -20,7 +20,7 @@ from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperati
                             parse_ink_operation, circle_children, world_points)
 import ink_geometry as geometry
 from ink_object_guards import affected_ink_ids, require_unprotected
-from ink_protocol_fence import require_experimental_writer
+from ink_protocol_fence import require_experimental_writer, require_stream_epoch
 from ink_legacy_author import indexed_author
 from ink_membership_fence import membership_head_after
 from ink_order_slots import advance_order
@@ -89,7 +89,7 @@ async def _restore_effect(conn,board_id,op,current,children):
 
 
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
-                       *, authorize: Authorize, authorize_batch=None) -> list[InkReceipt]:
+                       *, authorize: Authorize, authorize_batch=None, pilot_epoch=None) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
 
     No operation replays a board or scans its other strokes. Translation
@@ -116,7 +116,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     committed = []
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
-            """SELECT head,membership_head,mixed_order_auto,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode
+            """SELECT head,membership_head,mixed_order_auto,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode,requires_pilot_epoch
                FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -124,6 +124,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             require_experimental_writer(stream["writer_mode"])
         except ValueError as exc:
             raise InkJournalError(str(exc)) from exc
+        await require_stream_epoch(conn,board_id,stream["requires_pilot_epoch"],pilot_epoch)
         if authorize_batch is not None:
             await authorize_batch(conn,board_id,actor)
         head = stream["head"]

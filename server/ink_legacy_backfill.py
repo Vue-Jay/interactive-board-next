@@ -154,7 +154,7 @@ async def backfill_frozen_ink(pool, board, token, *, expected_version):
         await conn.execute("""INSERT INTO ink_vnext_imports(board_id,source_version,source_digest,object_order,retained_ink_ids)
             VALUES($1,$2,$3,$4::jsonb,$5::jsonb)""",board,expected_version,digest,order,retained)
         await conn.execute("""UPDATE ink_vnext_streams SET head=1,membership_head=1,checkpoint_sequence=1,checkpoint=$2::jsonb,
-            point_count=$3,stroke_count=$4,guard_count=guard_count+$5,
+            point_count=$3,stroke_count=$4,requires_pilot_epoch=TRUE,guard_count=guard_count+$5,
             guard_revision=guard_revision+$6 WHERE board_id=$1""",
             board,checkpoint,count,len(strokes),len(new),int(bool(new)))
         return True
