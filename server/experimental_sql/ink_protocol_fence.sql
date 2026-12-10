@@ -52,3 +52,19 @@ FOR EACH ROW EXECUTE FUNCTION ink_vnext_fence_legacy_row();
 DROP TRIGGER IF EXISTS ink_vnext_legacy_write_fence ON board_attachment_approvals;
 CREATE TRIGGER ink_vnext_legacy_write_fence BEFORE INSERT OR UPDATE OR DELETE ON board_attachment_approvals
 FOR EACH ROW EXECUTE FUNCTION ink_vnext_fence_legacy_row();
+
+
+-- Explicit reverse-cutover staging, not a legacy writer activation. Keep the
+-- exact frozen source and bind the installed document to a terminal ink head.
+CREATE TABLE IF NOT EXISTS ink_vnext_rollback_stages (
+    board_id uuid PRIMARY KEY REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
+    source_version bigint NOT NULL CHECK(source_version BETWEEN 1 AND 9007199254740990),
+    installed_version bigint NOT NULL CHECK(installed_version=source_version+1),
+    source_digest text NOT NULL CHECK(source_digest ~ '^[0-9a-f]{64}$'),
+    document_digest text NOT NULL CHECK(document_digest ~ '^[0-9a-f]{64}$'),
+    epoch bigint NOT NULL CHECK(epoch BETWEEN 1 AND 9007199254740991),
+    ink_head bigint NOT NULL CHECK(ink_head BETWEEN 1 AND 9007199254740991),
+    source_document jsonb NOT NULL CHECK(jsonb_typeof(source_document)='object'),
+    staged_by uuid NOT NULL,
+    staged_at timestamptz NOT NULL DEFAULT now()
+);

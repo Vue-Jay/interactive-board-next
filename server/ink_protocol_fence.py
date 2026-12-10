@@ -57,6 +57,8 @@ async def set_legacy_freeze(pool, board, token, *, expected_version, freeze):
         version = await conn.fetchval("SELECT version FROM board_documents WHERE board_id=$1 FOR UPDATE", board)
         if version != expected_version:
             raise ValueError("mixed_document_changed")
+        if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_rollback_stages WHERE board_id=$1)",board):
+            raise ValueError("pilot_rollback_staged")
         if not changed:
             return False
         # Never roll a partially imported or previously used stream back to

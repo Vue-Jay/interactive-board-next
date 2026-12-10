@@ -19,7 +19,7 @@ def require_lifecycle_state(stream, flags, expected_epoch, *, suspended):
     mode = "frozen" if suspended else "isolated_test"
     if (stream is None or flags is None or stream["writer_mode"] != mode
             or stream["requires_pilot_epoch"] is not True or stream["mixed_order_auto"] is not True
-            or flags["frozen"] is not True):
+            or flags["frozen"] is not True or stream.get("rollback_staged",False)):
         raise ValueError("pilot_lifecycle_state")
     if type(flags["epoch"]) is not int or flags["epoch"] != expected_epoch:
         raise PermissionError("pilot_epoch_changed")
@@ -27,15 +27,22 @@ def require_lifecycle_state(stream, flags, expected_epoch, *, suspended):
 
 async def _locked_state(conn, board, token):
     from app import board_access, lookup_board_session_on_connection
-    stream = await conn.fetchrow("""SELECT writer_mode,head,membership_head,mixed_order_auto,
-        requires_pilot_epoch,guard_count FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board)
+    stream = await conn.fetchrow("""SELECT s.writer_mode,s.head,s.membership_head,s.mixed_order_auto,
+        s.requires_pilot_epoch,s.guard_count
+        FROM ink_vnext_streams s WHERE s.board_id=$1 FOR UPDATE""", board)
+    if stream is not None:
+        # Separate statement after acquiring the row lock: a concurrent stage
+        # can commit while the locking SELECT is waiting.
+        stream = dict(stream)
+        stream["rollback_staged"] = await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM ink_vnext_rollback_stages WHERE board_id=$1)",board)
     initial = await lookup_board_session_on_connection(conn, board, token)
     _, role = await board_access(conn, board, initial["id"], lock=True)
     fresh = await lookup_board_session_on_connection(conn, board, token)
     if initial["id"] != fresh["id"] or not (role == fresh["role"] == fresh["participant_role"] == "owner"):
         raise PermissionError("protocol_owner_required")
     flags = await conn.fetchrow("""SELECT ink_vnext_legacy_frozen AS frozen,
-        ink_vnext_pilot_epoch AS epoch FROM boards WHERE id=$1 FOR UPDATE""", board)
+        ink_vnext_pilot_epoch AS epoch,owner_id FROM boards WHERE id=$1 FOR UPDATE""", board)
     return stream, flags
 
 

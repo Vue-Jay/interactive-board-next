@@ -962,6 +962,27 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert await resume_imported_pilot(pool,board,teacher["access_token"],expected_epoch=4,expected_head=live_head)=={"epoch":5,"head":live_head}
                             await audit_index(pool,board)
                             print("Pilot suspension/resume: stale and live sockets denied, real IndexedDB old queues retained, fresh input committed PASS",flush=True)
+                            # Install the exact reviewed candidate without
+                            # opening either writer. Real legacy HTTP reads
+                            # from both participants must see the new version.
+                            from ink_legacy_rollback_stage import stage_legacy_rollback
+                            assert await suspend_imported_pilot(pool,board,teacher["access_token"],
+                                expected_epoch=5)=={"epoch":6,"head":live_head}
+                            installed=await stage_legacy_rollback(pool,board,teacher["access_token"],
+                                expected_epoch=6,expected_head=live_head,expected_source_version=saved["version"],
+                                expected_document_digest=candidate["documentDigest"])
+                            assert installed["version"]==saved["version"]+1 and installed["epoch"]==7
+                            assert installed["readyForLegacyActivation"] is False
+                            legacy_url=f"/api/v1/boards/{board}/document"
+                            restored=(await client.get(legacy_url,headers=owner)).json()
+                            assert restored["version"]==installed["version"] and restored["document"]==candidate["document"]
+                            peer_document=(await client.get(legacy_url,headers=student_headers)).json()
+                            assert peer_document["version"]==restored["version"] and peer_document["document"]==restored["document"]
+                            stale=await client.put(legacy_url,headers=owner,json={
+                                "expected_version":saved["version"],"document":saved["document"]})
+                            assert stale.status_code==409,stale.text
+                            assert (await recover(pool,board)).sequence==live_head
+                            print("Reverse legacy stage: installed exact reviewed document, stale save rejected, both writers closed PASS",flush=True)
                         for _ in range(1500):
                             if gateway.stats()["connections"]==0:
                                 break

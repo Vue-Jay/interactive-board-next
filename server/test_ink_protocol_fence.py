@@ -201,3 +201,25 @@ def test_rollback_keep_original_and_move():
     body=legacy_stroke_body(moved,prior)
     assert body["rotation"]==0 and close_points(moved.all_points(),
         legacy_world_points(body,remaining_points=500000,max_coordinate=10000000))
+
+
+from ink_legacy_rollback_stage import validate_stage_request
+
+@pytest.mark.parametrize("epoch,head,version,digest",[
+    (1,1,1,"a"*64), (2,9,(1<<53)-2,"0"*64),
+])
+def test_valid_rollback_stage_fence(epoch,head,version,digest):
+    validate_stage_request(uuid4(),epoch,head,version,digest)
+
+@pytest.mark.parametrize("epoch,head,version,digest",[
+    (0,1,1,"a"*64),(1,None,1,"a"*64),(1,True,1,"a"*64),
+    (1,1,True,"a"*64),(1,1,(1<<53)-1,"a"*64),(1,1,1,"A"*64),(1,1,1,"a"*63),
+])
+def test_invalid_rollback_stage_fence(epoch,head,version,digest):
+    with pytest.raises(ValueError):
+        validate_stage_request(uuid4(),epoch,head,version,digest)
+
+def test_staged_lifecycle_cannot_resume():
+    stream=dict(writer_mode="frozen",requires_pilot_epoch=True,mixed_order_auto=True,rollback_staged=True)
+    with pytest.raises(ValueError,match="pilot_lifecycle_state"):
+        require_lifecycle_state(stream,dict(frozen=True,epoch=6),6,suspended=True)

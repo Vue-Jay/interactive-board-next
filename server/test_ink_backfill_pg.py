@@ -239,7 +239,7 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     assert (await recover(pool,board)).get("old-marker").author==str(TEACHER)
     from test_ink_operations import translate, rotate
     await append_batch(pool,board,STUDENT,[translate("old-pen","move-for-rollback",generation=2,dx=30,dy=-10),
-        rotate("old-pen","rotate-for-rollback",generation=2,x=3,y=4,millidegrees=37000)],authorize=authorize,pilot_epoch=4)
+        rotate("old-pen","rotate-for-rollback",generation=3,x=3,y=4,millidegrees=37000)],authorize=authorize,pilot_epoch=4)
     await append_batch(pool,board,STUDENT,[erase("new-pen","erase-for-rollback")],authorize=authorize,pilot_epoch=4)
     final=await recover(pool,board)
     assert await suspend_imported_pilot(pool,board,token,expected_epoch=4)=={"epoch":5,"head":final.sequence}
@@ -269,6 +269,62 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     async with pool.acquire() as conn:
         with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
             await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    import board_history
+    async def stage(actor=token,version=1,head=final.sequence,epoch=5,document_digest=export["documentDigest"]):
+        return await stage_legacy_rollback(pool,board,actor,expected_epoch=epoch,expected_head=head,
+            expected_source_version=version,expected_document_digest=document_digest)
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await stage(student["access_token"])
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await stage(version=2)
+    with pytest.raises(ValueError,match="pilot_head_changed"):
+        await stage(head=final.sequence-1)
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await stage(epoch=4)
+    with pytest.raises(ValueError,match="rollback_candidate_changed"):
+        await stage(document_digest="0"*64)
+    async def abort_history(*args,**kwargs):
+        raise RuntimeError("injected_stage_failure")
+    with monkeypatch.context() as patch:
+        patch.setattr(board_history,"record_revision",abort_history)
+        with pytest.raises(RuntimeError,match="injected_stage_failure"):
+            await stage()
+    assert (await client.get(url,headers=owner)).json()==before
+    assert await candidate()==export
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_rollback_stages WHERE board_id=$1)",board)
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_history WHERE board_id=$1 AND version=2)",board)
+        receipts=await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)
+    installed={"version":2,"epoch":6,"head":final.sequence,"documentDigest":export["documentDigest"],
+        "state":"staged","readyForLegacyActivation":False}
+    results=await asyncio.gather(stage(),stage(),return_exceptions=True)
+    assert results.count(installed)==1
+    assert sum(isinstance(x,ValueError) and str(x)=="pilot_lifecycle_state" for x in results)==1
+    saved=(await client.get(url,headers=owner)).json()
+    assert saved["version"]==2 and saved["document"]==export["document"]
+    assert (await recover(pool,board)).snapshot()==final.snapshot()
+    async with pool.acquire() as conn:
+        row=await conn.fetchrow("SELECT * FROM ink_vnext_rollback_stages WHERE board_id=$1",board)
+        assert json.loads(row["source_document"])==before["document"]
+        assert row["source_digest"]==digest and row["document_digest"]==export["documentDigest"]
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==receipts
+        assert await conn.fetchval("SELECT ink_vnext_legacy_frozen FROM boards WHERE id=$1",board)
+        assert await conn.fetchval("SELECT ink_vnext_pilot_epoch FROM boards WHERE id=$1",board)==6
+        assert await board_history.load_history_document(conn,board,1)==before["document"]
+        assert await board_history.load_history_document(conn,board,2)==saved["document"]
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="pilot_rollback_staged"):
+        await set_legacy_freeze(pool,board,token,expected_version=2,freeze=False)
+    with pytest.raises(ValueError,match="pilot_lifecycle_state"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=6,expected_head=final.sequence)
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=6)
+    stale=await client.put(url,headers=owner,json={"expected_version":1,"document":before["document"]})
+    assert stale.status_code==409,stale.text
+    assert (await client.get(url,headers=owner)).json()==saved
 
 
 @pytest.mark.asyncio
