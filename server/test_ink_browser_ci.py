@@ -3,6 +3,7 @@ import sys
 
 import pytest
 from ink_browser_ci import SHARDS, HELPERS, execute, validate_collection, verify_report
+from ink_compare_profiles import COMPARISON_PROFILES, ComparisonRoutes
 
 
 def nodes():
@@ -11,9 +12,11 @@ def nodes():
 
 def test_exact_partition():
     actual = nodes()
-    assert len(actual) == 19
+    assert len(actual) == 22
     comparison = 'server/test_ink_browser_e2e.py::test_full_boardapp_paired_draw_comparison'
-    assert [shard for shard, entries in SHARDS.items() if any(node == comparison for node, _ in entries)] == ['capacity']
+    for case, _, rtt, _ in COMPARISON_PROFILES:
+        target = f'{comparison}[{case}]'
+        assert [shard for shard, entries in SHARDS.items() if any(node == target for node, _ in entries)] == ['network' if rtt else 'capacity']
     mixed = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[mixed-1k-two]'
     assert [shard for shard, entries in SHARDS.items() if any(node == mixed for node, _ in entries)] == ['capacity']
     assert len(validate_collection(actual)) == 2
@@ -55,3 +58,41 @@ def test_paired_timing_summary():
     assert timing_summary([]) is None
     assert timing_summary([4,1,3,2])=={"count":4,"median":2.5,"p95_nearest_rank":4,"max":4}
     assert timing_summary(list(range(1,101)))["p95_nearest_rank"]==95
+
+
+def test_profiles_cross_order_and_network():
+    assert len({p[0] for p in COMPARISON_PROFILES}) == 4
+    assert {(order, rtt, jitter) for _, order, rtt, jitter in COMPARISON_PROFILES} == {
+        (order, rtt, jitter)
+        for order in (("legacy", "vnext"), ("vnext", "legacy"))
+        for rtt, jitter in ((0, 0), (150, 15))
+    }
+
+
+@pytest.mark.parametrize("mode,path", [("legacy", "/api/v1/boards/b/events"), ("vnext", "/ink")])
+def test_routes_require_actual_board_socket(mode, path):
+    routes = ComparisonRoutes(mode, "http://127.0.0.1:8001")
+    routes.observe("ws://127.0.0.1:5173/?token=dev", websocket=True)
+    routes.observe("http://127.0.0.1:5173/src/BoardApp.tsx")
+    with pytest.raises(AssertionError, match="no observed board WebSocket"):
+        routes.verified()
+    routes.observe("ws://127.0.0.1:8001" + path + "?token=secret", websocket=True)
+    if mode == "legacy":
+        with pytest.raises(AssertionError, match="no observed legacy HTTP"):
+            routes.verified()
+        routes.observe("http://127.0.0.1:8001/api/v1/boards/b/document")
+    assert routes.verified() == {"http_requests": int(mode == "legacy"), "board_websockets": 1}
+
+
+@pytest.mark.parametrize("url,websocket", [
+    ("ws://127.0.0.1:8000/ink?token=secret", True),
+    ("ws://127.0.0.1:8001/api/v1/boards/b/events", True),
+    ("http://127.0.0.1:8000/api/v1/boards/b/document", False),
+])
+def test_routes_reject_bypass_or_wrong_writer(url, websocket):
+    routes = ComparisonRoutes("vnext", "http://127.0.0.1:8001")
+    routes.observe("ws://127.0.0.1:8001/ink", websocket=True)
+    routes.observe(url, websocket=websocket)
+    with pytest.raises(AssertionError, match="unexpected board transport") as exc:
+        routes.verified()
+    assert "secret" not in str(exc.value)

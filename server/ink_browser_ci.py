@@ -9,6 +9,7 @@ LEGACY = 'server/test_ws_e2e.py'
 INK = 'server/test_ink_browser_e2e.py'
 HELPERS = ('server/test_ink_test_netem.py', 'server/test_ink_test_phase_trace.py')
 PREFIX = INK + '::test_two_real_ink_browser_sessions'
+COMPARISON = INK + '::test_full_boardapp_paired_draw_comparison'
 
 
 def ink(case):
@@ -21,7 +22,7 @@ SHARDS = {
                (LEGACY + '::test_thirty_socket_sustained_classroom_load', '8m')],
     'capacity': [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-1k-five-1min',
                                               'loaded-5k-five-1min', 'loaded-10k-total-five-1min')]
-                + [(INK + '::test_full_boardapp_paired_draw_comparison', '8m')],
+                + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-local', 'vnext-first-local')],
     'sustained': [(ink('loaded-five-5min'), '15m'),
                   (ink('loaded-2700-thirty-1min'), '15m'),
                   (ink('guarded-2700-thirty-1min'), '10m')],
@@ -29,7 +30,8 @@ SHARDS = {
               (INK + '::test_real_browser_recovers_after_gateway_process_death[gateway]', '5m'),
               (INK + '::test_real_browser_recovers_after_gateway_process_death[browser]', '5m')],
     'network': [(ink(case), '10m') for case in ('loaded-2700-rtt80', 'loaded-2700-rtt150-jitter15',
-                                                'loaded-2700-kernel-rtt80-loss1')],
+                                                'loaded-2700-kernel-rtt80-loss1')]
+               + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-rtt150-jitter15', 'vnext-first-rtt150-jitter15')],
 }
 
 

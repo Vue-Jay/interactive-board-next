@@ -24,6 +24,7 @@ from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_test_network import calibrate, delayed_port
 from ink_test_netem import kernel_netem
+from ink_compare_profiles import COMPARISON_PROFILES, ComparisonRoutes
 from ink_test_phase_trace import PhaseTrace, calibrate_clock
 from ink_test_classroom import seed_browser_students
 from ink_test_guard_browser import GuardWireMetrics, guard_window, guarded_gestures
@@ -1452,8 +1453,10 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
 
 
 @pytest.mark.asyncio
-async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch):
-    """Same 1000-stroke input scene, actual standard vs actual vNext BoardApp."""
+@pytest.mark.parametrize("profile_id,mode_order,rtt_ms,jitter_ms", COMPARISON_PROFILES,
+                         ids=[profile[0] for profile in COMPARISON_PROFILES])
+async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,profile_id,mode_order,rtt_ms,jitter_ms):
+    """Fresh matched scenes, counterbalanced writer order at each network profile."""
     from fastapi import FastAPI,WebSocket
     from fastapi.middleware.cors import CORSMiddleware
     from playwright.async_api import async_playwright
@@ -1464,6 +1467,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch)
     from ink_compare_browser import paired_draws,WireCounter
     from collections import Counter
 
+    echo_rtt_ms=await calibrate(rtt_ms,jitter_ms) if rtt_ms else None
     pool=app.state.pool
     teacher,owner=await sign_in(client,"teacher@example.test")
     student,_=await sign_in(client,"student@example.test")
@@ -1509,9 +1513,12 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch)
         await gateway.serve(ws,pilot)
     isolated.add_middleware(CORSMiddleware,allow_origins=[origin],allow_methods=["*"],allow_headers=["*"])
     isolated.mount("/",app)
-    with socket.socket() as listener:
+    async with AsyncExitStack() as resources:
+        listener=resources.enter_context(socket.socket())
         listener.bind(("127.0.0.1",0));listener.listen(128)
-        port=listener.getsockname()[1]
+        # Both ordinary HTTP/legacy WS and vNext WS share the same delayed
+        # TCP port. Do not compare impaired ink against direct legacy HTTP.
+        port=await resources.enter_async_context(delayed_port(listener.getsockname()[1],rtt_ms,jitter_ms))
         api_origin=f"http://127.0.0.1:{port}"
         server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
         server.install_signal_handlers=lambda:None
@@ -1538,11 +1545,15 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch)
                         "--disable-backgrounding-occluded-windows"])
                     try:
                         evidence=[]
-                        for mode in ("legacy","vnext"):
+                        for mode in mode_order:
                             contexts=[await chromium.new_context(viewport={"width":1200,"height":840},service_workers="block") for _ in range(2)]
                             try:
                                 pages=[await c.new_page() for c in contexts]
                                 counters=[WireCounter() for _ in pages]
+                                routes=[ComparisonRoutes(mode,api_origin) for _ in pages]
+                                for page,route in zip(pages,routes):
+                                    page.on("request",lambda request,route=route:route.observe(request.url))
+                                    page.on("websocket",lambda ws,route=route:route.observe(ws.url,websocket=True))
                                 await asyncio.gather(*(c.attach(p) for c,p in zip(counters,pages)))
                                 for page,actor,auth,role in zip(pages,(TEACHER,STUDENT),(teacher,student),("owner","editor")):
                                     await page.goto(url)
@@ -1580,15 +1591,22 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch)
                                                 return
                                         await asyncio.sleep(.05)
                                     pytest.fail(f"{mode}: both authors' strokes did not converge after round {round_number}")
-                                evidence.append(await paired_draws(mode,pages,counters,settled))
+                                result=await paired_draws(mode,pages,counters,settled)
+                                result["transport_routes"]=[route.verified() for route in routes]
+                                evidence.append(result)
+                                # The legacy writer is the baseline; vNext must
+                                # actually deliver each peer sample while held.
+                                if mode=="vnext":
+                                    assert result["seen_while_both_held"]==2*result["rounds"],result
                             finally:
                                 await asyncio.gather(*(c.close() for c in contexts))
                         assert (await read(pilot))["document"]==original["document"]
                         await audit_index(pool,pilot)
                         print("Actual BoardApp paired comparison:",json.dumps({"scene_strokes":1000,
-                            "scene_points":20000,"participants":2,"configured_rtt_ms":0,"viewport":[1200,840],
-                            "order":["legacy","vnext"],"results":evidence,
-                            "limitations":"rAF/probe and automation overhead; task time is not CPU utilization; payload bytes exclude framing; no physical FPS; one sequential order"}),flush=True)
+                            "scene_points":20000,"participants":2,"configured_rtt_ms":rtt_ms,
+                            "one_way_jitter_ms":jitter_ms,"echo_rtt_ms":echo_rtt_ms,"viewport":[1200,840],
+                            "profile":profile_id,"order":mode_order,"results":evidence,
+                            "limitations":"rAF/probe and automation overhead; task time is not CPU utilization; payload bytes exclude framing; no physical FPS; per-profile sequential order; TCP stream relay, not packet-loss emulation"}),flush=True)
                     finally:
                         await chromium.close()
         finally:
