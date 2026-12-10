@@ -8,7 +8,7 @@ import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
-type Clock={set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void};
+type Clock={set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void;now?:()=>number};
 const defaultClock:Clock={set:(fn,ms)=>window.setTimeout(fn,ms),clear:id=>window.clearTimeout(id)};
 const MAX_COORD=10_000_000, MAX_GROUP=32, INTERVAL=40;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
@@ -22,6 +22,7 @@ type Gesture={
   current:Map<string,ConfirmedStroke>;
   projected:Map<string,ConfirmedStroke>;
   target:InkPoint;
+  lastSentAt:number|null;
   flight:Flight|null;
   ending:boolean;
   invalid:boolean;
@@ -46,6 +47,7 @@ export function createStreamingInkMove(options:Options){
   const {base,confirmed}=options;
   const uid=options.newId??(()=>crypto.randomUUID());
   const clock=options.clock??defaultClock;
+  const now=clock.now??(()=>globalThis.performance?.now()??Date.now());
   const listeners=new Set<Changes>();
   let active:Gesture|null=null,timer:number|undefined,disposed=false,blocked=false;
   let blockedIntent:{ids:readonly string[];target:InkPoint}|null=null;
@@ -99,11 +101,23 @@ export function createStreamingInkMove(options:Options){
       origin.set(key,s);
     }
     active={origin,current:new Map(origin),projected:new Map(origin),
-      target:[0,0],flight:null,ending:false,invalid:false};
+      target:[0,0],lastSentAt:null,flight:null,ending:false,invalid:false};
   }
   function schedule(g:Gesture){
     if(disposed||blocked||g.invalid||g.flight||active!==g||timer!==undefined)return;
-    timer=clock.set(()=>{timer=undefined;void flush(g)},INTERVAL);
+    // No pending delta means no timer and no needless durable transaction.
+    const pending=[...g.current].some(([key,s])=>{
+      const target=g.projected.get(key)!;
+      return target.translation[0]!==s.translation[0]||target.translation[1]!==s.translation[1];
+    });
+    if(!pending)return;
+    // The throttle is measured from the preceding send, not its retirement.
+    // A slow ACK already consumed the interval. Keep the one-flight gate and
+    // initial coalescing window; do not add another 40ms on a delayed link.
+    const elapsed=g.lastSentAt===null?0:Math.max(0,now()-g.lastSentAt);
+    const delay=Math.max(0,INTERVAL-elapsed);
+    if(delay===0){void flush(g);return}
+    timer=clock.set(()=>{timer=undefined;void flush(g)},delay);
   }
   function update(dx:number,dy:number){
     const g=active;
@@ -151,6 +165,7 @@ export function createStreamingInkMove(options:Options){
       }
       const flight:Flight={operations:Object.freeze(operations),expected,queued:false};
       g.flight=flight; // register before asynchronous durable enqueue
+      g.lastSentAt=now();
       await options.enqueue(flight.operations);
       flight.queued=true;
     }catch(error){

@@ -23,10 +23,10 @@ for(const view of [store,peer]){
   }))});
   view.apply({type:"snapshot_end",sequence:0});
 }
-let n=0,timer=0;const batches=[],timers=new Map(),errors=[];
-const clock={set:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},clear:id=>timers.delete(id)};
+let n=0,timer=0,now=0;const batches=[],timers=new Map(),errors=[];
+const clock={now:()=>now,set:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},clear:id=>timers.delete(id)};
 const tick=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
-const fire=async()=>{const item=[...timers][0];assert.ok(item);timers.delete(item[0]);item[1].fn();await tick()};
+const fire=async()=>{const item=[...timers][0];assert.ok(item);timers.delete(item[0]);now+=item[1].ms;item[1].fn();await tick()};
 const motion=createStreamingInkMove({confirmed:store,base:store,clock,canEdit:s=>s.id!=="c",newId:()=>"g"+(++n),
   enqueue:async ops=>{const batch={...makeInkBatch("test","req"+n,ops),key:n};batches.push(batch);return batch},
   onError:e=>errors.push(String(e))});
@@ -38,6 +38,7 @@ assert.equal(motion.get("a").tail,a.tail);
 assert.equal(motion.get("b").tail,b.tail);
 assert.equal(motion.get("a").translation[0],12);
 assert.equal(timers.size,1);
+assert.equal([...timers.values()][0].ms,40,"initial coalescing interval");
 await fire();
 assert.equal(batches.length,1);
 const effect=(batch,view)=>JSON.parse(batch.wire).operations.map(op=>{
@@ -56,9 +57,10 @@ apply(batches[0]);
 assert.equal(peer.get("a").translation[0],12,"peer receives movement before release");
 assert.equal(motion.get("a").translation[0],30,"local newest position not snapped backwards");
 assert.equal(batches.length,1,"echo alone cannot advance durable group");
-motion.appliedBatch(batches[0]);
-await fire();
-assert.equal(batches.length,2);
+now+=150;
+motion.appliedBatch(batches[0]);await tick();
+assert.equal(timers.size,0,"slow retirement consumes throttle interval");
+assert.equal(batches.length,2,"newest target sent immediately after slow ACK");
 assert.ok(JSON.parse(batches[1].wire).operations.every(op=>op.generation===2&&op.dx===18&&op.dy===19));
 motion.update(35,45);motion.finish();
 apply(batches[1]);motion.appliedBatch(batches[1]);await tick();
@@ -71,7 +73,8 @@ assert.equal(store.get("c"),c);
 assert.equal(store.get("a").tail,a.tail);
 // A foreign removal cancels the entire group and never resurrects it.
 motion.begin(["a","b"]);motion.update(2,2);
-store.apply(page(seq++,{type:"erase",stroke_id:"a",generation:4}));
+const removal=page(seq++,{type:"erase",stroke_id:"a",generation:4});
+store.apply(removal);peer.apply(removal);
 assert.equal(motion.get("a"),undefined);
 assert.equal(motion.get("b"),store.get("b"));
 assert.equal(motion.isBusy(),false);assert.equal(timers.size,0);
@@ -83,4 +86,24 @@ motion.onBlocked("forbidden");
 assert.equal(motion.get("b"),store.get("b"));
 assert.ok(motion.recovery().operations.length===1);
 motion.dispose();
-console.log("Ink vNext streaming group: peer movement before release, coalescing, ACK gate, final flush and conflict protection");
+
+// A quick ACK must wait only the remaining cadence, while idle ACKs must
+// not create recurring timers. Fresh gesture retains its initial window.
+const fast=createStreamingInkMove({confirmed:store,base:store,clock,canEdit:()=>true,newId:()=>"g"+(++n),
+  enqueue:async ops=>{const batch={...makeInkBatch("test","req"+n,ops),key:n};batches.push(batch);return batch}});
+fast.begin(["b"]);fast.update(1,2);await fire();
+const quick=batches.at(-1),count=batches.length;
+fast.update(2,3);now+=12;apply(quick);fast.appliedBatch(quick);await tick();
+assert.equal(batches.length,count);
+assert.equal([...timers.values()][0].ms,28,"quick ACK waits only remaining 28ms");
+await fire();assert.equal(batches.length,count+1);
+const idle=batches.at(-1);apply(idle);fast.appliedBatch(idle);await tick();
+assert.equal(timers.size,0,"no extra timer with no unsent delta");
+fast.update(3,4);assert.equal([...timers.values()][0].ms,40);
+now+=10;fast.finish();await tick();
+assert.equal(timers.size,0,"release bypasses remaining throttle");
+assert.equal(batches.length,count+2);
+apply(batches.at(-1));fast.appliedBatch(batches.at(-1));await tick();
+assert.equal(fast.isBusy(),false);
+fast.dispose();
+console.log("Ink vNext streaming group: peer movement before release, coalescing, ACK gate, remaining cadence, final flush and conflict protection");
