@@ -34,6 +34,11 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     assert result.status_code==200,result.text
     async with pool.acquire() as conn:
         await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+    from ink_writer_admission import read_board_writer_admission
+    async def admission(state,epoch,version=1,session=teacher):
+        assert await read_board_writer_admission(pool,board,session["access_token"])==dict(
+            state=state,epoch=epoch,version=version)
+    await admission("legacy",0)
     async def backfill(session=teacher,version=1):
         return await backfill_frozen_ink(pool,board,session["access_token"],expected_version=version)
     async def counts():
@@ -43,6 +48,7 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     with pytest.raises(ValueError,match="mixed_protocol_not_frozen"):
         await backfill()
     assert await set_legacy_freeze(pool,board,teacher["access_token"],expected_version=1,freeze=True)
+    await admission("preparing",0)
     before=(await client.get(url,headers=owner)).json()
     with pytest.raises(PermissionError,match="mixed_owner_required"):
         await backfill(student)
@@ -68,6 +74,7 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_guards WHERE board_id=$1",board)==0
         assert await conn.fetchval("SELECT count(*) FROM ink_vnext_imports WHERE board_id=$1",board)==0
     assert sorted(await asyncio.gather(backfill(),backfill()))==[False,True]
+    await admission("preparing",0)
     assert await counts()==(1,1,403,2,1,1,"frozen")
     assert not await backfill()
     assert (await client.get(url,headers=owner)).json()==before
@@ -134,12 +141,17 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
             result=await read_mixed_wire_order(conn,board,STUDENT,authorize=read)
             assert result["status"]=="ready"
             return [entry["id"] for entry in result["order"]["entries"]]
+    await admission("pilot",1)
+    await admission("pilot",1,session=student)
     source_grant=await read_imported_pilot_config(pool,board,teacher["access_token"])
     assert source_grant==await read_imported_pilot_config(pool,board,student["access_token"])
     assert source_grant["document"]==before["document"]
     assert source_grant["importedInkIds"]==["old-pen","old-marker"]
     assert source_grant["epoch"]==1 and source_grant["sourceDigest"]==digest
     outsider,_=await sign_in(client,"outsider@example.test")
+    with pytest.raises(Exception) as no_admission:
+        await read_board_writer_admission(pool,board,outsider["access_token"])
+    assert isinstance(no_admission.value,PermissionError) or getattr(no_admission.value,"status_code",None) in (403,404)
     with pytest.raises(Exception) as denied:
         await read_imported_pilot_config(pool,board,outsider["access_token"])
     assert isinstance(denied.value,PermissionError) or getattr(denied.value,"status_code",None) in (403,404)
@@ -191,6 +203,7 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     paused=await asyncio.gather(*(suspend_imported_pilot(pool,board,token,expected_epoch=2) for _ in range(2)),return_exceptions=True)
     expected={"epoch":3,"head":before_pause.sequence}
     assert paused.count(expected)==1
+    await admission("suspended",3)
     assert sum(isinstance(x,ValueError) and str(x)=="pilot_lifecycle_state" for x in paused)==1
     with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
         await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=2)
@@ -225,6 +238,7 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     async with pool.acquire() as conn:
         await conn.execute("UPDATE ink_vnext_mixed_orders SET order_slots=$2::jsonb WHERE board_id=$1",board,json.dumps(bundle["slots"]))
     assert await resume()=={"epoch":4,"head":before_pause.sequence}
+    await admission("pilot",4)
     assert (await recover(pool,board)).snapshot()==before_pause.snapshot()
     assert await read_imported_pilot_config(pool,board,token)=={**source_grant,"epoch":4}
     with pytest.raises(PermissionError,match="pilot_epoch_changed"):
@@ -304,6 +318,7 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     assert sum(isinstance(x,ValueError) and str(x)=="pilot_lifecycle_state" for x in results)==1
     saved=(await client.get(url,headers=owner)).json()
     assert saved["version"]==2 and saved["document"]==export["document"]
+    await admission("rollback_staged",6,2)
     assert (await recover(pool,board)).snapshot()==final.snapshot()
     async with pool.acquire() as conn:
         row=await conn.fetchrow("SELECT * FROM ink_vnext_rollback_stages WHERE board_id=$1",board)
@@ -339,6 +354,7 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         await release(epoch=5)
     results=await asyncio.gather(release(),release(),return_exceptions=True)
     assert results.count(dict(epoch=7,version=2,head=final.sequence,state="grant_required"))==1
+    await admission("rollback_grant_required",7,2)
     assert sum(isinstance(x,ValueError) and str(x)=="legacy_rollback_not_staged" for x in results)==1
     async def grant(actor=token,version=2,digest=export["documentDigest"]):
         return await issue_legacy_editor_grant(pool,board,actor,expected_epoch=7,expected_version=version,

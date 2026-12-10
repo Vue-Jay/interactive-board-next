@@ -11,7 +11,7 @@ from uuid import UUID
 from ink_mixed_manifest import mixed_manifest
 from ink_legacy_backfill import encode
 from ink_order_slots import decode
-from ink_protocol_fence import read_pilot_epoch
+from ink_writer_admission import read_admission_on_connection
 
 
 def imported_source_config(row, epoch):
@@ -43,7 +43,10 @@ async def read_imported_pilot_config(pool, board, token):
     from app import lookup_board_session_on_connection
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
         await lookup_board_session_on_connection(conn, board, token)
-        epoch = await read_pilot_epoch(conn, board)
+        admission = await read_admission_on_connection(conn, board)
+        if admission["state"] != "pilot":
+            raise PermissionError("pilot_legacy_not_frozen")
+        epoch = admission["epoch"]
         row = await conn.fetchrow("""SELECT d.version,d.item_order,lektrus_board_document(d) AS document,
             i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,s.requires_pilot_epoch
             FROM ink_vnext_imports i JOIN board_documents d ON d.board_id=i.board_id
