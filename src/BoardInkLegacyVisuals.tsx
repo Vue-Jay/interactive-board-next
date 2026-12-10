@@ -6,6 +6,7 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {Shape,BoardTextDisplay} from "./BoardObjectVisuals";
 import {parseDocument,type Item} from "./boardModel";
 import type {MixedSlotBody} from "./inkVNextMixedSlots";
+import {checkedPilotView} from "./inkPilotCamera";
 import {partitionPilotSource} from "./inkPilotSourcePartition";
 const NS="http://www.w3.org/2000/svg";
 export function prepareBoardInkLegacy(version:number,raw:unknown,importedIds:readonly string[]=[]){
@@ -15,7 +16,7 @@ export function prepareBoardInkLegacy(version:number,raw:unknown,importedIds:rea
   for(const item of partitionPilotSource(document.items,importedIds)){
     items.set(item.id,Object.freeze({body:Object.freeze(item),hidden:false,groupId:null}));
   }
-  return {version,items};
+  return {version,items,view:checkedPilotView(document.view)};
 }
 export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document):SVGElement{
   const item=body as Item;

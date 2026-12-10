@@ -1188,6 +1188,90 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await b.evaluate("window.__observerWire.restore()")
                             assert await b.evaluate("config=>window.networkInk.durableRows(config)",observer_config)==[observer_seed["previous"]]
                             print("Actual BoardApp observer: held group move and cut, hidden offline catch-up, promotion never opens writer, FIFO unchanged PASS",flush=True)
+                            # Reopen the receive-only client with its server
+                            # membership changed back to viewer. Both cameras
+                            # are local even while sharing the same live scene.
+                            async with pool.acquire() as conn:
+                                assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+                            await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",observer_config)
+                            await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
+                            camera_head=(await recover(pool,board)).sequence
+                            a_svg=pilot.get_by_label("Тестовая доска")
+                            b_svg=viewer.get_by_label("Тестовая доска")
+                            a_world=a_svg.locator(":scope > g")
+                            b_world=b_svg.locator(":scope > g")
+                            home="translate(0 0) scale(1)"
+                            assert await a_world.get_attribute("transform")==home
+                            assert await b_world.get_attribute("transform")==home
+                            b_box=await b_svg.bounding_box()
+                            await b.mouse.move(b_box["x"]+200,b_box["y"]+150)
+                            await b.mouse.wheel(0,-200)
+                            await b.wait_for_function("""()=>document.querySelector('[data-board-ink-observer] svg > g')?.getAttribute("transform")!=="translate(0 0) scale(1)" """)
+                            assert await a_world.get_attribute("transform")==home
+                            before_pan=await b_world.get_attribute("transform")
+                            await b.mouse.down(button="middle")
+                            await b.mouse.move(b_box["x"]+240,b_box["y"]+170)
+                            await b.mouse.up(button="middle")
+                            assert await b_world.get_attribute("transform")!=before_pan
+                            await b_svg.focus()
+                            await b.keyboard.press("Home")
+                            assert await b_world.get_attribute("transform")==home
+                            # Zoom writer about a fixed anchor. Use real CTM to
+                            # dispatch exact world-space points on transformed SVG.
+                            await a.get_by_role("button",name="Карандаш",exact=True).click()
+                            a_box=await a_svg.bounding_box()
+                            await a.mouse.move(a_box["x"]+360,a_box["y"]+210)
+                            await a.mouse.wheel(0,-200)
+                            await a.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] svg > g')?.getAttribute("transform")!=="translate(0 0) scale(1)" """)
+                            assert await b_world.get_attribute("transform")==home
+                            assert (await recover(pool,board)).sequence==camera_head
+                            samples=await a_world.evaluate("""g=>[[350,210],[390,230]].map(([x,y])=>{
+                                const p=new DOMPoint(x,y).matrixTransform(g.getScreenCTM());return [p.x,p.y]})""")
+                            held_view=await a_world.get_attribute("transform")
+                            before_camera_draw=await recover(pool,board)
+                            await a.mouse.move(*samples[0]);await a.mouse.down()
+                            try:
+                                # Wheel during active ink must not change its
+                                # camera coordinate system or interrupt input.
+                                await a.mouse.wheel(0,200)
+                                await a.mouse.move(*samples[1])
+                                await b.wait_for_function("""previous=>{
+                                    const root=document.querySelector('[data-board-ink-observer]');
+                                    const world=root?.querySelector('svg[aria-label="Тестовая доска"] > g');
+                                    if(root?.dataset.inkObserverState!=="online"||!world)return false;
+                                    const known=new Set(previous),nodes=Array.from(world.querySelectorAll('[data-ink-id]'));
+                                    const added=nodes.filter(n=>!known.has(n.getAttribute('data-ink-id')));
+                                    if(nodes.length!==known.size+1||added.length!==1)return false;
+                                    return [[350,210],[390,230]].every(([x,y])=>{
+                                        const point=new DOMPoint(x,y).matrixTransform(world.getScreenCTM());
+                                        return Array.from(added[0].querySelectorAll('path')).some(path=>{
+                                            const matrix=path.getScreenCTM();
+                                            return matrix&&getComputedStyle(path).visibility==="visible"&&
+                                                path.isPointInStroke(point.matrixTransform(matrix.inverse()));
+                                        });
+                                    });
+                                }""",arg=list(before_camera_draw._strokes),timeout=15000)
+                                assert await a_world.get_attribute("transform")==held_view
+                            finally:
+                                await a.mouse.up()
+                            for _ in range(200):
+                                camera_draw=await recover(pool,board)
+                                ids=set(camera_draw._strokes)-set(before_camera_draw._strokes)
+                                if len(ids)==1 and camera_draw.get(next(iter(ids))).finished:
+                                    actual=camera_draw.get(next(iter(ids))).raw_points();break
+                                await asyncio.sleep(.05)
+                            else:
+                                pytest.fail("zoomed writer stroke not committed")
+                            assert len(actual)==2 and all(abs(x-ex)<=1 and abs(y-ey)<=1
+                                for (x,y),(ex,ey) in zip(actual,[(350,210),(390,230)])),actual
+                            await a_svg.focus()
+                            await a.keyboard.press("Home")
+                            assert await a_world.get_attribute("transform")==home
+                            await viewer.get_by_role("button",name="Выйти",exact=True).click()
+                            await viewer.wait_for(state="detached",timeout=15000)
+                            async with pool.acquire() as conn:
+                                assert await conn.execute("UPDATE board_members SET role='editor',participant_role='student' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+                            print("Actual BoardApp camera: independent pan/zoom, no navigation writes, held gesture stable, exact world points PASS",flush=True)
                             await a.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
                             await pilot.wait_for(state="detached",timeout=15000)
                             await audit_index(pool,board)

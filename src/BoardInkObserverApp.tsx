@@ -8,10 +8,11 @@ import {createConfirmedInkStore} from "./inkVNextStore";
 import {mountMixedInkRenderer} from "./inkVNextMixedRenderer";
 import {prepareBoardInkLegacy,renderBoardInkLegacy} from "./BoardInkLegacyVisuals";
 import {controlledAdmissionUrl} from "./controlledWriterEntry";
+import {mountInkPilotCamera} from "./inkPilotCamera";
 import "./App.css";
 
 export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}){
-  const world=useRef<SVGGElement>(null);
+  const world=useRef<SVGGElement>(null),svg=useRef<SVGSVGElement>(null);
   const [status,setStatus]=useState("connecting");
   useEffect(()=>{
     let cancelled=false,failed=false;
@@ -19,10 +20,12 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
     target.style.visibility="hidden";
     let renderer:ReturnType<typeof mountMixedInkRenderer>|undefined;
     let transport:ReturnType<typeof createInkTransport>|undefined;
+    let camera:ReturnType<typeof mountInkPilotCamera>|undefined;
     function fail(){
       if(cancelled||failed)return;
       failed=true;
       target.style.visibility="hidden";
+      camera?.dispose();camera=undefined;
       renderer?.dispose();renderer=undefined;
       setStatus("blocked");
       transport?.close();
@@ -33,6 +36,7 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
       const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
       const store=createConfirmedInkStore(fail);
       renderer=mountMixedInkRenderer(target,store,{renderLegacy:renderBoardInkLegacy,onError:fail});
+      camera=mountInkPilotCamera(svg.current!,target,legacy.view,{canNavigate:()=>!failed&&!cancelled,onError:fail});
       transport=createInkTransport({url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,store,
         mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{
           if(cancelled||failed||!renderer)return false;
@@ -47,7 +51,7 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
         }});
       transport.start();
     }catch{fail()}
-    return ()=>{cancelled=true;transport?.close();renderer?.dispose();target.style.visibility="hidden"};
+    return ()=>{cancelled=true;camera?.dispose();transport?.close();renderer?.dispose();target.style.visibility="hidden"};
   },[config]);
   return <main data-board-ink-observer="true" data-ink-observer-state={status}
     style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>
@@ -56,6 +60,6 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
       <span role="status">{status==="online"?"Только просмотр":status==="blocked"?"Доступ закрыт":"Ожидание синхронизации"}</span>
       <button type="button" onClick={config.onExit}>Выйти</button>
     </header>
-    <svg aria-label="Тестовая доска" style={{width:"100%",flex:1,minHeight:0,background:"#fff"}}><g ref={world}/></svg>
+    <svg ref={svg} aria-label="Тестовая доска" style={{width:"100%",flex:1,minHeight:0,background:"#fff"}}><g ref={world}/></svg>
   </main>;
 }

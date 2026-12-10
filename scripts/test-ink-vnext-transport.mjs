@@ -363,3 +363,5 @@ console.log("Ink vNext fixed epoch negotiation and durable scope regression pass
   observer.close();assert.equal(observerTimers.size,0);
   console.log("Receive-only transport: catch-up, live operations, resume, no submit or queue, revocation PASS");
 }
+
+await import("./test-ink-pilot-camera.mjs");

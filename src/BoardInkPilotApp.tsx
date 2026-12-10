@@ -7,6 +7,7 @@ import {openOwnedInkSession} from "./inkVNextSession";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy} from "./BoardInkLegacyVisuals";
+import {mountInkPilotCamera} from "./inkPilotCamera";
 import type {InkSurfaceTool} from "./inkVNextSurface";
 import type {RetainedInkOutbox} from "./inkVNextOutbox";
 import "./App.css";
@@ -39,6 +40,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   const [error,setError]=useState(""),[history,setHistory]=useState({undo:false,redo:false}),[exitReady,setExitReady]=useState(false);
   useEffect(()=>{
     let cancelled=false,session:Owned|null=null,host:Host|null=null;
+    let camera:ReturnType<typeof mountInkPilotCamera>|null=null;
+    function disposeSurface(){camera?.dispose();camera=null;host?.dispose();host=null}
     const report=(reason:unknown)=>{if(!cancelled)setError(String(reason))};
     const update=()=>{
       if(cancelled||!session)return;
@@ -47,7 +50,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       const undo=session.canUndo(),redo=session.canRedo();
       setHistory(old=>old.undo===undo&&old.redo===redo?old:{undo,redo});
       setExitReady(!s.pointer&&!s.pendingDraw&&!s.move&&!s.erase&&!s.history.pending&&!s.inFlight);
-      if(s.state==="blocked"||s.state==="closed"){host?.dispose();host=null}
+      if(s.state==="blocked"||s.state==="closed")disposeSurface();
     };
     void (async()=>{
       try{
@@ -67,7 +70,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         setRetained(previous);
         host=mountBoardInkPilotSurface(svg.current!,world.current!,opened,legacy,
           event=>{
-            if(!opened.status().writable||!config.canWrite)return null;
+            if(!opened.status().writable||!config.canWrite||camera?.panning())return null;
             if(toolRef.current.kind!=="move")return toolRef.current;
             const target=event.target instanceof Element?event.target.closest("[data-ink-id]"):null;
             const id=target?.getAttribute("data-ink-id");
@@ -82,15 +85,18 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
             selected.current=new Set(ids);setSelectionCount(ids.length);
             return ids.length?{kind:"move",ids}:null;
           },report);
+        camera=mountInkPilotCamera(svg.current!,world.current!,legacy.view,{
+          canNavigate:()=>!!host&&!host.adapter.pointerActive()&&opened.status().state!=="blocked",
+          apply:v=>host!.adapter.setCamera(v.x,v.y,v.zoom),onError:report});
         opened.start();update();
       }catch(reason){
-        report(reason);host?.dispose();host=null;
+        report(reason);disposeSurface();
         if(session){try{await session.close(true)}catch(closeError){report(closeError)}}
         if(!cancelled){sessionRef.current=null;setStatus("blocked");setWritable(false)}
       }
     })();
     return ()=>{
-      cancelled=true;sessionRef.current=null;host?.dispose();host=null;
+      cancelled=true;sessionRef.current=null;disposeSurface();
       if(session)void session.close(true).catch(()=>{/* persistent outbox remains */});
     };
   },[config]);

@@ -120,6 +120,7 @@ export function mountInkSurface(surface:SVGSVGElement,world:SVGGElement,session:
       if(active)throw new Error("ink_surface_camera_during_gesture");
       renderer.setCamera(x,y,zoom);
     },
+    pointerActive:()=>!!active,
     metrics:renderer.metrics,
     dispose(){
       if(disposed)return;
