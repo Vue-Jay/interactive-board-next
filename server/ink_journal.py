@@ -464,61 +464,66 @@ async def audit_index(pool,board_id: UUID) -> None:
     not merely total object/point counts.
     """
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
-        stream=await conn.fetchrow(
-            """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points,guard_count
-               FROM ink_vnext_streams WHERE board_id=$1""",board_id)
-        if stream is None:
-            raise InkJournalError("stream_not_initialized")
-        if stream["head"]-stream["checkpoint_sequence"]>MAX_TAIL:
-            raise InkJournalError("oversized_journal_tail")
-        rows=await conn.fetch(
-            """SELECT sequence,actor,payload FROM ink_vnext_operations
-               WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
-            board_id,stream["checkpoint_sequence"],stream["head"])
-        room=await asyncio.to_thread(_replay,stream["checkpoint"],stream["head"],rows,
-                                     stream["point_count"],stream["stroke_count"],stream["checkpoint_sequence"])
-        if room.archived_points!=stream["archived_points"]:
-            raise InkJournalError("inconsistent_archive")
-        projected=await conn.fetch(
-            """SELECT s.stroke_id,s.generation,s.author,s.point_count,s.finished,s.erased,
-                      g.style,g.raw_bounds,g.translation,g.erased_by,g.cut_children,g.rotation
-               FROM ink_vnext_strokes s LEFT JOIN ink_vnext_geometry g
-                 ON g.board_id=s.board_id AND g.stroke_id=s.stroke_id
-               WHERE s.board_id=$1""",board_id)
-        if {r["stroke_id"] for r in projected}!=set(room._strokes)|set(room._tombstones):
-            raise InkJournalError("indexed_identity_mismatch")
-        guards=await conn.fetch(
-            "SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board_id)
-        if len(guards)!=stream["guard_count"]:
-            raise InkJournalError("object_guard_count_mismatch")
-        for guard in guards:
-            key=guard["object_id"]
-            if (guard["guard_type"]=="locked_ink" and room.get(key) is None
-                    or guard["guard_type"]=="nonink" and (room.get(key) is not None or key in room._tombstones)):
-                raise InkJournalError("object_guard_identity_mismatch")
-        for r in projected:
-            key=r["stroke_id"]
-            live=room.get(key)
-            archive=room._archive.get(key)
-            expected=live if live is not None else archive[1] if archive else None
-            if (r["erased"]!=(live is None) or r["generation"]!=(
-                    live.generation if live is not None else room._tombstones[key])):
-                raise InkJournalError("indexed_generation_mismatch")
-            if expected is None:
-                if r["style"] is not None:
-                    raise InkJournalError("unexpected_tombstone_geometry")
-                continue
-            if (r["style"] is None or r["point_count"]!=expected.count
-                    or indexed_author(r["author"])!=expected.author or r["finished"]!=expected.finished
-                    or geometry.decode(r["style"])!={"kind":expected.style.kind,"color":expected.style.color,"weight":expected.style.weight}
-                    or tuple(geometry.decode(r["translation"]))!=expected.translation
-                    or r["rotation"]!=expected.rotation
-                    or (str(r["erased_by"]) if r["erased_by"] is not None else None)!=(archive[0] if archive else None)
-                    or geometry.decode(r["cut_children"])!=(list(room._cut_children[key]) if key in room._cut_children else None)):
-                raise InkJournalError("indexed_metadata_mismatch")
-            raw=await geometry.load_raw_points(conn,board_id,key,expected.count,r)
-            if raw!=expected.raw_points() or tuple(geometry.decode(r["raw_bounds"]))!=expected.bounds:
-                raise InkJournalError("indexed_geometry_mismatch")
+        await audit_index_on_connection(conn,board_id)
+
+
+async def audit_index_on_connection(conn,board_id: UUID) -> None:
+    """Caller holds stream lock or a consistent repeatable-read snapshot."""
+    stream=await conn.fetchrow(
+        """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points,guard_count
+           FROM ink_vnext_streams WHERE board_id=$1""",board_id)
+    if stream is None:
+        raise InkJournalError("stream_not_initialized")
+    if stream["head"]-stream["checkpoint_sequence"]>MAX_TAIL:
+        raise InkJournalError("oversized_journal_tail")
+    rows=await conn.fetch(
+        """SELECT sequence,actor,payload FROM ink_vnext_operations
+           WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
+        board_id,stream["checkpoint_sequence"],stream["head"])
+    room=await asyncio.to_thread(_replay,stream["checkpoint"],stream["head"],rows,
+                                 stream["point_count"],stream["stroke_count"],stream["checkpoint_sequence"])
+    if room.archived_points!=stream["archived_points"]:
+        raise InkJournalError("inconsistent_archive")
+    projected=await conn.fetch(
+        """SELECT s.stroke_id,s.generation,s.author,s.point_count,s.finished,s.erased,
+                  g.style,g.raw_bounds,g.translation,g.erased_by,g.cut_children,g.rotation
+           FROM ink_vnext_strokes s LEFT JOIN ink_vnext_geometry g
+             ON g.board_id=s.board_id AND g.stroke_id=s.stroke_id
+           WHERE s.board_id=$1""",board_id)
+    if {r["stroke_id"] for r in projected}!=set(room._strokes)|set(room._tombstones):
+        raise InkJournalError("indexed_identity_mismatch")
+    guards=await conn.fetch(
+        "SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board_id)
+    if len(guards)!=stream["guard_count"]:
+        raise InkJournalError("object_guard_count_mismatch")
+    for guard in guards:
+        key=guard["object_id"]
+        if (guard["guard_type"]=="locked_ink" and room.get(key) is None
+                or guard["guard_type"]=="nonink" and (room.get(key) is not None or key in room._tombstones)):
+            raise InkJournalError("object_guard_identity_mismatch")
+    for r in projected:
+        key=r["stroke_id"]
+        live=room.get(key)
+        archive=room._archive.get(key)
+        expected=live if live is not None else archive[1] if archive else None
+        if (r["erased"]!=(live is None) or r["generation"]!=(
+                live.generation if live is not None else room._tombstones[key])):
+            raise InkJournalError("indexed_generation_mismatch")
+        if expected is None:
+            if r["style"] is not None:
+                raise InkJournalError("unexpected_tombstone_geometry")
+            continue
+        if (r["style"] is None or r["point_count"]!=expected.count
+                or indexed_author(r["author"])!=expected.author or r["finished"]!=expected.finished
+                or geometry.decode(r["style"])!={"kind":expected.style.kind,"color":expected.style.color,"weight":expected.style.weight}
+                or tuple(geometry.decode(r["translation"]))!=expected.translation
+                or r["rotation"]!=expected.rotation
+                or (str(r["erased_by"]) if r["erased_by"] is not None else None)!=(archive[0] if archive else None)
+                or geometry.decode(r["cut_children"])!=(list(room._cut_children[key]) if key in room._cut_children else None)):
+            raise InkJournalError("indexed_metadata_mismatch")
+        raw=await geometry.load_raw_points(conn,board_id,key,expected.count,r)
+        if raw!=expected.raw_points() or tuple(geometry.decode(r["raw_bounds"]))!=expected.bounds:
+            raise InkJournalError("indexed_geometry_mismatch")
 
 
 @dataclass(frozen=True, slots=True)

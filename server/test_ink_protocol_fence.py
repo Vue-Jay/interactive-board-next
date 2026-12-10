@@ -53,3 +53,32 @@ def test_invalid_activation_flags(frozen,epoch,auto):
 
 def test_inactive_pilot_flags():
     require_inactive_pilot(False,0,True)
+
+
+from ink_frozen_activation import validate_frozen_request, require_frozen_baseline
+
+@pytest.mark.parametrize('version,digest',[(1,'a'*64),((1<<53)-1,'0'*64)])
+def test_frozen_valid_request(version,digest):
+    validate_frozen_request(uuid4(),version,digest)
+
+@pytest.mark.parametrize('version,digest',[(True,'a'*64),(0,'a'*64),(1<<53,'a'*64),(1,'A'*64),(1,'a'*63),(1,None)])
+def test_frozen_invalid_request(version,digest):
+    with pytest.raises(ValueError,match='invalid_frozen_activation_fence'):
+        validate_frozen_request(uuid4(),version,digest)
+
+def frozen_baseline():
+    return dict(writer_mode='frozen',head=1,membership_head=1,checkpoint_sequence=1,archived_points=0,mixed_order_auto=False)
+
+@pytest.mark.parametrize('key,value',[('writer_mode','isolated_test'),('head',2),('membership_head',0),('checkpoint_sequence',0),('archived_points',1),('mixed_order_auto',True)])
+def test_frozen_bad_baseline(key,value):
+    stream=frozen_baseline();stream[key]=value
+    with pytest.raises(ValueError):
+        require_frozen_baseline(stream,True,0)
+
+@pytest.mark.parametrize('frozen,epoch',[(False,0),(True,1),(None,0)])
+def test_frozen_bad_flags(frozen,epoch):
+    with pytest.raises(ValueError,match='mixed_protocol_not_frozen'):
+        require_frozen_baseline(frozen_baseline(),frozen,epoch)
+
+def test_frozen_valid_baseline():
+    require_frozen_baseline(frozen_baseline(),True,0)

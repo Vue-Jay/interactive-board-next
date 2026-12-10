@@ -95,6 +95,62 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         await set_legacy_freeze(pool,board,teacher["access_token"],expected_version=1,freeze=False)
     assert await counts()==(1,1,403,2,1,1,"frozen")
 
+    from ink_frozen_activation import activate_frozen_import
+    from ink_protocol_fence import read_pilot_epoch, require_pilot_epoch
+    from ink_mixed_order import read_mixed_wire_order
+    from test_ink_operations import erase, restore
+    digest=record["source_digest"]
+    async def activate(token=teacher["access_token"],version=1,source_digest=digest):
+        return await activate_frozen_import(pool,board,token,expected_version=version,expected_digest=source_digest)
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await activate(student["access_token"])
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await activate(version=2)
+    with pytest.raises(ValueError,match="legacy_import_mismatch"):
+        await activate(source_digest="0"*64)
+    # Valid JSON with damaged geometry must fail the independent locked audit.
+    async with pool.acquire() as conn:
+        old_bounds=await conn.fetchval("SELECT raw_bounds FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id='old-pen'",board)
+        await conn.execute("UPDATE ink_vnext_geometry SET raw_bounds='[0,0,0,0]'::jsonb WHERE board_id=$1 AND stroke_id='old-pen'",board)
+    from ink_geometry import InkGeometryError
+    with pytest.raises(InkGeometryError,match="geometry_bounds"):
+        await activate()
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)",board)
+        with pytest.raises(PermissionError):
+            await read_pilot_epoch(conn,board)
+        await conn.execute("UPDATE ink_vnext_geometry SET raw_bounds=$2::jsonb WHERE board_id=$1 AND stroke_id='old-pen'",board,old_bounds)
+    assert await counts()==(1,1,403,2,1,1,"frozen")
+    results=await asyncio.gather(activate(),activate(),return_exceptions=True)
+    successes=[x for x in results if isinstance(x,dict)]
+    assert len(successes)==1 and successes[0]["epoch"]==1
+    assert sum(isinstance(x,ValueError) and str(x)=="mixed_protocol_not_frozen" for x in results)==1
+    assert successes[0]["order"]["entries"]==[{"id":"old-pen","layer":"ink"},
+        {"id":"note","layer":"legacy"},{"id":"old-marker","layer":"ink"}]
+    async def wire_order():
+        async with pool.acquire() as conn:
+            assert await read_pilot_epoch(conn,board)==1
+            result=await read_mixed_wire_order(conn,board,STUDENT,authorize=read)
+            assert result["status"]=="ready"
+            return [entry["id"] for entry in result["order"]["entries"]]
+    async def batch_gate(conn,target,actor):
+        await require_pilot_epoch(conn,target,1,lock=True)
+    assert await wire_order()==["old-pen","note","old-marker"]
+    command=erase("old-pen","erase-imported")
+    await append_batch(pool,board,STUDENT,[command],authorize=authorize,authorize_batch=batch_gate)
+    assert await wire_order()==["note","old-marker"]
+    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize,authorize_batch=batch_gate))[0].duplicate
+    await append_batch(pool,board,STUDENT,[restore("old-pen","restore-imported",generation=2)],authorize=authorize,authorize_batch=batch_gate)
+    assert await wire_order()==["old-pen","note","old-marker"]
+    await append_batch(pool,board,STUDENT,[begin("new-pen","new-after-import")],authorize=authorize,authorize_batch=batch_gate)
+    assert await wire_order()==["old-pen","note","old-marker","new-pen"]
+    await compact(pool,board)
+    await audit_index(pool,board)
+    assert (await client.get(url,headers=owner)).json()==before
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+
 
 @pytest.mark.asyncio
 async def test_frozen_backfill_preserves_absent_author(client):
@@ -248,6 +304,9 @@ async def test_frozen_mixed_projection_retains_hidden_and_grouped_ink(client):
             await conn.execute("UPDATE ink_vnext_imports SET retained_ink_ids=$2::jsonb WHERE board_id=$1",
                                board,json.dumps(["hidden","grouped"]))
     assert await read_frozen_mixed_projection(pool,board,token,expected_version=1)==projection
+    from ink_frozen_activation import activate_frozen_import
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
     with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
         await append_batch(pool,board,TEACHER,[begin("no-write","no-write-b")],authorize=authorize)
     assert (await client.get(url,headers=owner)).json()==before
