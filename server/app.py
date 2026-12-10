@@ -486,7 +486,7 @@ app.add_middleware(
     allow_origins=allowed_origins(),
     allow_credentials=False,
     allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "X-File-Name", "X-Material-Title", "X-Material-Folder"],
+    allow_headers=["Authorization", "Content-Type", "X-File-Name", "X-Material-Title", "X-Material-Folder", "X-Lektrus-Rollback-Grant"],
 )
 
 
@@ -1174,7 +1174,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
                            approval_request_id: str | None = None, timings: dict | None = None, diagnostics: dict | None = None,
-                           allow_disjoint_rebase: bool = False):
+                           allow_disjoint_rebase: bool = False, rollback_grant=None, rollback_token=None):
     phase_started = time.monotonic()
     def mark(phase):
         nonlocal phase_started
@@ -1204,6 +1204,14 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             board, role = await board_access(conn, board_id, user["id"], lock=True)
             if role not in ("owner", "editor") and not user["is_admin"]:
                 error(403, "Недостаточно прав для изменения доски.")
+            if rollback_grant is not None:
+                from ink_legacy_writer_release import permit_legacy_rollback_write
+                try:
+                    await permit_legacy_rollback_write(conn,board_id,user["id"],rollback_token,rollback_grant,expected_version)
+                except (PermissionError,ValueError):
+                    error(409,"legacy_rollback_grant_invalid")
+                # No automatic rebase across the explicit recovery boundary.
+                allow_disjoint_rebase=False
             participant = await board_participant(conn, board_id, user, role)
             if diagnostics is not None:
                 diagnostics["role"] = participant
@@ -1520,7 +1528,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
 async def persist_document(board_id: UUID, expected_version: int, request: Request | WebSocket,
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
-                           approval_request_id: str | None = None, allow_disjoint_rebase: bool = False):
+                           approval_request_id: str | None = None, allow_disjoint_rebase: bool = False,
+                           rollback_grant=None, rollback_token=None):
     started = time.monotonic()
     occurred_at = round(time.time()*1000)
     transport = "socket" if isinstance(request, WebSocket) else "http"
@@ -1533,7 +1542,8 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
             "timings_ms":timings, "ink":bool(ink_gesture), **diagnostics, **fields})
     try:
         result = await _persist_document(board_id, expected_version, request, user, version_only,
-                                        document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics, allow_disjoint_rebase)
+                                        document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics,
+                                        allow_disjoint_rebase,rollback_grant,rollback_token)
     except HTTPException as exc:
         reason = None
         if exc.status_code == 403:
@@ -1544,6 +1554,12 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
             else:
                 reason = "access_denied"
         log_event("save_error",status=exc.status_code,**({"denial_reason":reason} if reason else {}))
+        raise
+    except asyncpg.PostgresError as exc:
+        if exc.sqlstate=="55000" and exc.message=="legacy_protocol_frozen":
+            log_event("save_error",status=409)
+            error(409,"legacy_protocol_frozen")
+        log_event("save_error",status=500)
         raise
     except Exception:
         log_event("save_error",status=500)
@@ -1593,7 +1609,9 @@ async def get_board_sync_journal(board_id: UUID, request: Request, user=Depends(
 async def save_document(board_id: UUID, data: SaveDocumentInput, request: Request,
                         version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128), user=Depends(current_user)):
     return await persist_document(board_id, data.expected_version, request, user, version_only,
-                                  document=data.document,ink_gesture=ink_gesture)
+                                  document=data.document,ink_gesture=ink_gesture,
+                                  rollback_grant=request.headers.get("X-Lektrus-Rollback-Grant"),
+                                  rollback_token=request.headers.get("Authorization","")[7:])
 
 
 @app.patch("/api/v1/boards/{board_id}/document")
@@ -1601,7 +1619,9 @@ async def patch_document(board_id: UUID, data: PatchDocumentInput, request: Requ
                          version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128),
                          disjoint_ink_rebase: bool = False, user=Depends(current_user)):
     return await persist_document(board_id, data.expected_version, request, user, version_only,
-                                  delta=data.delta,ink_gesture=ink_gesture,allow_disjoint_rebase=disjoint_ink_rebase)
+                                  delta=data.delta,ink_gesture=ink_gesture,allow_disjoint_rebase=disjoint_ink_rebase,
+                                  rollback_grant=request.headers.get("X-Lektrus-Rollback-Grant"),
+                                  rollback_token=request.headers.get("Authorization","")[7:])
 
 class AttachmentDecisionInput(BaseModel):
     approved: bool = Field(strict=True)
@@ -1823,8 +1843,11 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     error(403, "Недостаточно прав для изменения доски.")
                 if not isinstance(request_id, str) or not 1 <= len(request_id) <= 96:
                     error(422, "Некорректный идентификатор запроса.")
-                if set(message) - {"type","request_id","expected_version","delta","ink_gesture","cursor","after_request_id"}:
+                if set(message) - {"type","request_id","expected_version","delta","ink_gesture","cursor","after_request_id","rollback_grant"}:
                     error(422, "Некорректный запрос.")
+                rollback_grant=message.get("rollback_grant")
+                if "rollback_grant" in message and (not isinstance(rollback_grant,str) or "after_request_id" in message):
+                    error(422,"legacy_rollback_grant_invalid")
                 version, delta, gesture = message.get("expected_version"), message.get("delta"), message.get("ink_gesture")
                 if type(version) is not int or not 1 <= version <= 2**63-1 or not isinstance(delta,dict):
                     error(422, "Некорректные изменения.")
@@ -1869,7 +1892,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 try:
                     saved = await persist_document(board_id, base_version, websocket, refreshed_user, True,
                         delta=delta, ink_gesture=gesture, ink_cursor=cursor,
-                        allow_disjoint_rebase=disjoint_ink_rebase)
+                        allow_disjoint_rebase=disjoint_ink_rebase,
+                        rollback_grant=rollback_grant,rollback_token=token)
                 except (HTTPException, *DATABASE_UNAVAILABLE_ERRORS):
                     raise
                 except Exception:

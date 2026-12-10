@@ -326,6 +326,93 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     assert stale.status_code==409,stale.text
     assert (await client.get(url,headers=owner)).json()==saved
 
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY,document_digest
+    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+    async def release(actor=token,epoch=6,**overrides):
+        return await release_staged_legacy(pool,board,actor,expected_epoch=epoch,expected_head=final.sequence,
+            expected_version=2,expected_digest=export["documentDigest"],**{**policy,**overrides})
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await release(student["access_token"])
+    with pytest.raises(ValueError,match="legacy_rollback_policy_required"):
+        await release(pending_policy="replay")
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await release(epoch=5)
+    results=await asyncio.gather(release(),release(),return_exceptions=True)
+    assert results.count(dict(epoch=7,version=2,head=final.sequence,state="grant_required"))==1
+    assert sum(isinstance(x,ValueError) and str(x)=="legacy_rollback_not_staged" for x in results)==1
+    async def grant(actor=token,version=2,digest=export["documentDigest"]):
+        return await issue_legacy_editor_grant(pool,board,actor,expected_epoch=7,expected_version=version,
+            expected_digest=digest,**policy)
+    with pytest.raises(ValueError,match="legacy_rollback_snapshot_changed"):
+        await grant(version=1)
+    first=await grant()
+    fresh=await grant()
+    assert first["grant"]!=fresh["grant"] and fresh["document"]==saved["document"]
+    # A stale application can learn version 2 but cannot acquire the new
+    # grant via GET, retry or a normal legacy write.
+    attempt={"expected_version":2,"document":before["document"]}
+    for headers in (owner,{**owner,"X-Lektrus-Rollback-Grant":first["grant"]},
+                    {**owner,"X-Lektrus-Rollback-Grant":"0"*64}):
+        denied=await client.put(url,headers=headers,json=attempt)
+        assert denied.status_code==409,denied.text
+    _,second_session=await sign_in(client,"teacher@example.test")
+    denied=await client.put(url,headers={**second_session,"X-Lektrus-Rollback-Grant":fresh["grant"]},json=attempt)
+    assert denied.status_code==409,denied.text
+    assert (await client.get(url,headers=owner)).json()==saved
+    new_document={**fresh["document"],"items":[*fresh["document"]["items"],
+        {**pen,"id":"fresh-legacy","createdBy":str(TEACHER)}]}
+    accepted=await client.put(url,headers={**owner,"X-Lektrus-Rollback-Grant":fresh["grant"]},
+        json={"expected_version":2,"document":new_document})
+    assert accepted.status_code==200,accepted.text
+    current=(await client.get(url,headers=owner)).json()
+    assert current["version"]==3 and current["document"]==new_document
+    # Real legacy websocket, with the same actual DB and authenticated
+    # persistence path (ASGI transport, not a mocked save).
+    incoming,outgoing=asyncio.Queue(),asyncio.Queue()
+    path=f"/api/v1/boards/{board}/events"
+    scope={"type":"websocket","path":path,"root_path":"","query_string":b"",
+        "headers":[(b"origin",b"https://localhost")],"scheme":"ws",
+        "client":("127.0.0.1",1),"server":("local",8000),"subprotocols":[]}
+    task=asyncio.create_task(app(scope,incoming.get,outgoing.put))
+    def send(frame):
+        incoming.put_nowait({"type":"websocket.receive","text":json.dumps(frame)})
+    async def receive(kind):
+        while True:
+            message=await asyncio.wait_for(outgoing.get(),10)
+            assert message["type"]=="websocket.send",message
+            frame=json.loads(message["text"])
+            if frame["type"]==kind:
+                return frame
+    try:
+        incoming.put_nowait({"type":"websocket.connect"})
+        send({"type":"auth","token":token,"durable_ink_commits":True,"durable_object_commits":True})
+        assert (await asyncio.wait_for(outgoing.get(),10))["type"]=="websocket.accept"
+        assert (await receive("ready"))["version"]==3
+        ws_item={**pen,"id":"fresh-ws","createdBy":str(TEACHER)}
+        frame={"type":"ink_commit","expected_version":3,"delta":{"items":{"upsert":[ws_item]}}}
+        send({**frame,"request_id":"stale-no-grant"})
+        assert (await receive("ink_commit_ack"))["status"]==409
+        send({**frame,"request_id":"old-grant","rollback_grant":first["grant"]})
+        assert (await receive("ink_commit_ack"))["status"]==409
+        send({**frame,"request_id":"fresh-grant","rollback_grant":fresh["grant"]})
+        ack=await receive("ink_commit_ack")
+        assert ack.get("version")==4,ack
+    finally:
+        incoming.put_nowait({"type":"websocket.disconnect","code":1000})
+        await asyncio.wait_for(task,10)
+    current=(await client.get(url,headers=owner)).json()
+    assert current["version"]==4 and current["document"]["items"][-1]==ws_item
+    # Permission must not leak into a later pooled transaction or other table.
+    denied=await client.put(url,headers=owner,json={"expected_version":4,"document":before["document"]})
+    assert denied.status_code==409,denied.text
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=7)
+    assert (await recover(pool,board)).snapshot()==final.snapshot()
+    assert (await client.get(url,headers=owner)).json()==current
+
 
 @pytest.mark.asyncio
 async def test_frozen_backfill_preserves_absent_author(client):

@@ -68,3 +68,69 @@ CREATE TABLE IF NOT EXISTS ink_vnext_rollback_stages (
     staged_by uuid NOT NULL,
     staged_at timestamptz NOT NULL DEFAULT now()
 );
+
+
+-- Explicit release remains closed to every old writer. Only a transaction
+-- carrying a freshly validated, board-specific capability may write items.
+ALTER TABLE ink_vnext_rollback_stages ADD COLUMN IF NOT EXISTS released_epoch bigint
+    CHECK(released_epoch>epoch AND released_epoch<=9007199254740991);
+CREATE TABLE IF NOT EXISTS ink_vnext_legacy_grants (
+    board_id uuid NOT NULL REFERENCES ink_vnext_rollback_stages(board_id) ON DELETE CASCADE,
+    actor uuid NOT NULL,
+    session_id uuid NOT NULL,
+    epoch bigint NOT NULL CHECK(epoch BETWEEN 1 AND 9007199254740991),
+    base_version bigint NOT NULL CHECK(base_version BETWEEN 1 AND 9007199254740991),
+    secret_digest text NOT NULL CHECK(secret_digest ~ '^[0-9a-f]{64}$'),
+    PRIMARY KEY(board_id,actor)
+);
+
+CREATE OR REPLACE FUNCTION ink_vnext_assert_legacy_document_writable(target uuid)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    frozen boolean;
+    active_epoch bigint;
+BEGIN
+    SELECT ink_vnext_legacy_frozen,ink_vnext_pilot_epoch INTO frozen,active_epoch
+        FROM boards WHERE id=target FOR UPDATE;
+    IF frozen IS TRUE AND NOT (
+        COALESCE(current_setting('lektrus.legacy_rollback_write',true),'')=target::text||':'||active_epoch::text
+        AND EXISTS(SELECT 1 FROM ink_vnext_rollback_stages s
+            WHERE s.board_id=target AND s.released_epoch=active_epoch)
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='legacy_protocol_frozen';
+    END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION ink_vnext_fence_legacy_row()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_TABLE_NAME IN ('board_documents','board_document_items') THEN
+        IF TG_OP='INSERT' THEN
+            PERFORM ink_vnext_assert_legacy_document_writable(NEW.board_id);
+            RETURN NEW;
+        END IF;
+        PERFORM ink_vnext_assert_legacy_document_writable(OLD.board_id);
+        IF TG_OP='DELETE' THEN
+            RETURN OLD;
+        END IF;
+        IF NEW.board_id IS DISTINCT FROM OLD.board_id THEN
+            PERFORM ink_vnext_assert_legacy_document_writable(NEW.board_id);
+        END IF;
+        RETURN NEW;
+    END IF;
+    -- Asset/approval writes do not inherit a document-only capability.
+    IF TG_OP='INSERT' THEN
+        PERFORM ink_vnext_assert_legacy_writable(NEW.board_id);
+        RETURN NEW;
+    END IF;
+    PERFORM ink_vnext_assert_legacy_writable(OLD.board_id);
+    IF TG_OP='DELETE' THEN
+        RETURN OLD;
+    END IF;
+    IF NEW.board_id IS DISTINCT FROM OLD.board_id THEN
+        PERFORM ink_vnext_assert_legacy_writable(NEW.board_id);
+    END IF;
+    RETURN NEW;
+END;
+$$;

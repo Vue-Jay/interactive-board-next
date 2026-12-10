@@ -223,3 +223,28 @@ def test_staged_lifecycle_cannot_resume():
     stream=dict(writer_mode="frozen",requires_pilot_epoch=True,mixed_order_auto=True,rollback_staged=True)
     with pytest.raises(ValueError,match="pilot_lifecycle_state"):
         require_lifecycle_state(stream,dict(frozen=True,epoch=6),6,suspended=True)
+
+
+from ink_legacy_writer_release import digest_secret,validate_release_ack,validate_revision,HISTORY_POLICY,PENDING_POLICY
+
+def test_legacy_grant_digest():
+    import hashlib
+    assert digest_secret("a"*64)==hashlib.sha256(("a"*64).encode("ascii")).hexdigest()
+
+@pytest.mark.parametrize("secret",[None,True,"a"*63,"A"*64,"g"*64,"a"*65])
+def test_bad_legacy_grant(secret):
+    with pytest.raises(PermissionError,match="legacy_rollback_grant_invalid"):
+        digest_secret(secret)
+
+@pytest.mark.parametrize("history,pending",[(None,PENDING_POLICY),(HISTORY_POLICY,None),("convert",PENDING_POLICY),(HISTORY_POLICY,"replay")])
+def test_bad_legacy_release_policy(history,pending):
+    with pytest.raises(ValueError,match="legacy_rollback_policy_required"):
+        validate_release_ack(history,pending)
+
+def test_legacy_release_policy():
+    validate_release_ack(HISTORY_POLICY,PENDING_POLICY)
+
+@pytest.mark.parametrize("revision",[0,True,None,1<<53,-1])
+def test_bad_legacy_revision(revision):
+    with pytest.raises(ValueError,match="legacy_rollback_invalid_revision"):
+        validate_revision(revision)
