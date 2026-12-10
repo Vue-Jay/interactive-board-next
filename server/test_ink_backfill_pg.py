@@ -175,7 +175,65 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     finally:
         async with pool.acquire() as conn:
             await conn.execute("UPDATE ink_vnext_imports SET source_digest=$2 WHERE board_id=$1",board,digest)
+    # The new stroke is deliberately unfinished: suspension must not drop
+    # it, invent a finish receipt, or reset the original document.
+    from ink_pilot_lifecycle import suspend_imported_pilot, read_suspended_recovery, resume_imported_pilot
+    from test_ink_operations import finish
+    token=teacher["access_token"]
+    await append_batch(pool,board,STUDENT,[erase("old-marker","archive-before-pause")],authorize=authorize,pilot_epoch=2)
+    before_pause=await recover(pool,board)
+    assert not before_pause.get("new-pen").finished
+    assert before_pause.get("old-marker") is None and "old-marker" in before_pause.snapshot()["archive"]
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await suspend_imported_pilot(pool,board,student["access_token"],expected_epoch=2)
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await suspend_imported_pilot(pool,board,token,expected_epoch=1)
+    paused=await asyncio.gather(*(suspend_imported_pilot(pool,board,token,expected_epoch=2) for _ in range(2)),return_exceptions=True)
+    expected={"epoch":3,"head":before_pause.sequence}
+    assert paused.count(expected)==1
+    assert sum(isinstance(x,ValueError) and str(x)=="pilot_lifecycle_state" for x in paused)==1
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=2)
+    with pytest.raises(PermissionError):
+        await read_imported_pilot_config(pool,board,token)
+    with pytest.raises(ValueError,match="protocol_stream_not_pristine"):
+        await set_legacy_freeze(pool,board,token,expected_version=1,freeze=False)
+    async def recovery(actor=token,head=before_pause.sequence):
+        return await read_suspended_recovery(pool,board,actor,expected_epoch=3,expected_head=head)
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await recovery(student["access_token"])
+    with pytest.raises(ValueError,match="pilot_head_changed"):
+        await recovery(head=before_pause.sequence-1)
+    bundle=await recovery()
+    assert bundle["snapshot"]==before_pause.snapshot()
+    assert bundle["source"]=={**source_grant,"epoch":3}
+    assert [e["id"] for e in bundle["order"]["entries"]]==["old-pen","note","new-pen"]
+    assert ["old-marker",False] in bundle["slots"]
     await compact(pool,board)
+    assert await recovery()==bundle
+    async def resume(head=before_pause.sequence):
+        return await resume_imported_pilot(pool,board,token,expected_epoch=3,expected_head=head)
+    with pytest.raises(ValueError,match="pilot_head_changed"):
+        await resume(before_pause.sequence-1)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_mixed_orders SET order_slots='[]'::jsonb WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="mixed_order_slots_corrupt"):
+        await resume()
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_mixed_orders SET order_slots=$2::jsonb WHERE board_id=$1",board,json.dumps(bundle["slots"]))
+    assert await resume()=={"epoch":4,"head":before_pause.sequence}
+    assert (await recover(pool,board)).snapshot()==before_pause.snapshot()
+    assert await read_imported_pilot_config(pool,board,token)=={**source_grant,"epoch":4}
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=2)
+    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=4))[0].duplicate
+    await append_batch(pool,board,STUDENT,[finish("new-pen","finish-after-resume",offset=1)],authorize=authorize,pilot_epoch=4)
+    assert (await recover(pool,board)).get("new-pen").finished
+    await append_batch(pool,board,STUDENT,[restore("old-marker","restore-after-resume",generation=2)],authorize=authorize,pilot_epoch=4)
+    async with pool.acquire() as conn:
+        final_order=await read_mixed_wire_order(conn,board,STUDENT,authorize=read)
+    assert [e["id"] for e in final_order["order"]["entries"]]==["old-pen","note","old-marker","new-pen"]
+    assert (await recover(pool,board)).get("old-marker").author==str(TEACHER)
     await audit_index(pool,board)
     assert (await client.get(url,headers=owner)).json()==before
     async with pool.acquire() as conn:

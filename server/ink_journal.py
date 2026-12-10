@@ -468,7 +468,7 @@ async def audit_index(pool,board_id: UUID) -> None:
         await audit_index_on_connection(conn,board_id)
 
 
-async def audit_index_on_connection(conn,board_id: UUID) -> None:
+async def audit_index_on_connection(conn,board_id: UUID) -> InkReplay:
     """Caller holds stream lock or a consistent repeatable-read snapshot."""
     stream=await conn.fetchrow(
         """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points,guard_count
@@ -525,6 +525,7 @@ async def audit_index_on_connection(conn,board_id: UUID) -> None:
         raw=await geometry.load_raw_points(conn,board_id,key,expected.count,r)
         if raw!=expected.raw_points() or tuple(geometry.decode(r["raw_bounds"]))!=expected.bounds:
             raise InkJournalError("indexed_geometry_mismatch")
+    return room
 
 
 @dataclass(frozen=True, slots=True)

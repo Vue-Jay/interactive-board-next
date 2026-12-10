@@ -122,3 +122,34 @@ async def test_unversioned_gate(required):
     else:
         with pytest.raises(PermissionError,match="pilot_epoch_required"):
             await require_unversioned_stream(Connection(),board)
+
+
+from ink_pilot_lifecycle import validate_lifecycle_request, require_lifecycle_state
+
+@pytest.mark.parametrize("epoch,head",[(1,None),(3,1),((1<<53)-2,(1<<53)-1)])
+def test_valid_lifecycle_fences(epoch,head):
+    validate_lifecycle_request(uuid4(),epoch,head)
+
+@pytest.mark.parametrize("epoch,head",[(0,None),(True,1),(1<<53,1),((1<<53)-1,1),(1,0),(1,True),(1,1<<53)])
+def test_invalid_lifecycle_fences(epoch,head):
+    with pytest.raises(ValueError,match="invalid_pilot_lifecycle_fence"):
+        validate_lifecycle_request(uuid4(),epoch,head)
+
+@pytest.mark.parametrize("suspended",[False,True])
+def test_valid_lifecycle_state(suspended):
+    stream=dict(writer_mode="frozen" if suspended else "isolated_test",requires_pilot_epoch=True,mixed_order_auto=True)
+    require_lifecycle_state(stream,dict(frozen=True,epoch=3),3,suspended=suspended)
+
+@pytest.mark.parametrize("key,value",[("writer_mode","legacy"),("requires_pilot_epoch",False),("mixed_order_auto",False)])
+def test_invalid_lifecycle_stream(key,value):
+    stream=dict(writer_mode="frozen",requires_pilot_epoch=True,mixed_order_auto=True)
+    stream[key]=value
+    with pytest.raises(ValueError,match="pilot_lifecycle_state"):
+        require_lifecycle_state(stream,dict(frozen=True,epoch=3),3,suspended=True)
+
+def test_invalid_lifecycle_board_flag():
+    stream=dict(writer_mode="frozen",requires_pilot_epoch=True,mixed_order_auto=True)
+    with pytest.raises(ValueError,match="pilot_lifecycle_state"):
+        require_lifecycle_state(stream,dict(frozen=False,epoch=3),3,suspended=True)
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        require_lifecycle_state(stream,dict(frozen=True,epoch=4),3,suspended=True)

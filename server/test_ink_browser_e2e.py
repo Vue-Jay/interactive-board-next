@@ -905,19 +905,20 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert (await client.get(f"/api/v1/boards/{board}/document",headers=owner)).json()==saved
                             print("Two actual BoardApp pilots on imported source: unique ink, live peer drawing, group move, disposal PASS",flush=True)
                             # Seed exact durable old queues after the real pilot
-                            # releases its writer lock, then rotate the DB epoch.
+                            # releases its writer lock, then suspend the pilot.
                             seeded=await a.evaluate("config=>window.networkInk.seedRetainedEpochs(config)",configs[0])
-                            from ink_protocol_fence import rotate_pilot_epoch
+                            from ink_pilot_lifecycle import suspend_imported_pilot, resume_imported_pilot
                             epoch_head=(await recover(pool,board)).sequence
-                            assert await rotate_pilot_epoch(pool,board,teacher["access_token"],expected_epoch=1)==2
+                            assert await suspend_imported_pilot(pool,board,teacher["access_token"],expected_epoch=1)=={"epoch":2,"head":epoch_head}
                             await a.evaluate("config=>window.networkInk.open(config)",configs[0])
                             await a.wait_for_function("window.networkInk.status()?.state==='blocked'",timeout=15000)
                             assert await a.evaluate("window.networkInk.durableRows()")==[seeded["previous"]]
                             assert await a.evaluate("window.networkInk.size()")==0
                             assert (await recover(pool,board)).sequence==epoch_head
                             await a.evaluate("window.networkInk.close(true)")
+                            assert await resume_imported_pilot(pool,board,teacher["access_token"],expected_epoch=2,expected_head=epoch_head)=={"epoch":3,"head":epoch_head}
                             fresh_grant=await read_imported_pilot_config(pool,board,teacher["access_token"])
-                            assert fresh_grant=={**mixed_config,"epoch":2}
+                            assert fresh_grant=={**mixed_config,"epoch":3}
                             fresh_config={**configs[0],"mixedOrder":fresh_grant}
                             await a.evaluate("config=>window.networkInk.open(config)",fresh_config)
                             await a.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
@@ -933,9 +934,15 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert (await recover(pool,board)).sequence>epoch_head
                             assert await a.evaluate("window.networkInk.durableRows()")==[]
                             assert (await a.evaluate("window.networkInk.readRetainedEpoch(1)"))["batches"]==[seeded["previous"]]
-                            await a.evaluate("window.networkInk.close()")
+                            # An already admitted, idle socket must also be
+                            # invalidated without waiting for a client gesture.
+                            live_head=(await recover(pool,board)).sequence
+                            assert await suspend_imported_pilot(pool,board,teacher["access_token"],expected_epoch=3)=={"epoch":4,"head":live_head}
+                            await a.wait_for_function("window.networkInk.status()?.state==='blocked'",timeout=15000)
+                            await a.evaluate("window.networkInk.close(true)")
+                            assert await resume_imported_pilot(pool,board,teacher["access_token"],expected_epoch=4,expected_head=live_head)=={"epoch":5,"head":live_head}
                             await audit_index(pool,board)
-                            print("Pilot epoch negotiation: stale connection denied, real IndexedDB old queues retained, fresh input committed PASS",flush=True)
+                            print("Pilot suspension/resume: stale and live sockets denied, real IndexedDB old queues retained, fresh input committed PASS",flush=True)
                         for _ in range(1500):
                             if gateway.stats()["connections"]==0:
                                 break
