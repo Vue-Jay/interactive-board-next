@@ -20,6 +20,7 @@ import uvicorn
 from app import app
 from ink_board_identity import create_ink_authenticator
 from ink_test_role_policy import allow_unlocked_test_ink
+from ink_test_observer_geometry import OBSERVER_STROKE_COVERAGE
 from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
 from ink_room_registry import InkRoomRegistry
 from ink_test_network import calibrate, delayed_port
@@ -1098,7 +1099,13 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 pytest.fail("offline observer fixture stroke not committed")
                             await b.evaluate("()=>{window.__releaseControlledReconnect();delete window.__releaseControlledReconnect}")
                             await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
-                            await viewer.locator(f'[data-ink-id="{offline_key}"]').wait_for(timeout=15000)
+                            # A painted horizontal line can have a zero-height
+                            # SVG bounding box; locator visibility is not a
+                            # reliable test of its rendered stroke.
+                            await viewer.locator(f'[data-ink-id="{offline_key}"]').wait_for(state="attached",timeout=15000)
+                            await b.wait_for_function(OBSERVER_STROKE_COVERAGE,arg={
+                                "ids":[offline_key],"xs":[275,330,385],"y":300,
+                                "expected":[True,True,True]},timeout=15000)
                             hello_after=await b.evaluate("window.__observerWire.hellos")
                             assert len(hello_after)==2 and hello_after[0] is None
                             assert isinstance(hello_after[1],int) and 0<=hello_after[1]<=before_offline.sequence
@@ -1124,21 +1131,14 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 else:
                                     pytest.fail("observer cut did not commit exactly two fragments")
                                 for ident in added:
-                                    await viewer.locator(f'[data-ink-id="{ident}"]').wait_for(timeout=15000)
+                                    await viewer.locator(f'[data-ink-id="{ident}"]').wait_for(state="attached",timeout=15000)
                                 assert set(cut._strokes)==(set(after_offline._strokes)-{offline_key})|added
                                 assert await viewer.locator('[data-ink-id]').count()==len(cut._strokes)
-                                # Probe the actual rendered SVG stroke geometry
-                                # in world coordinates, not just slot membership.
-                                coverage=await viewer.evaluate("""(root,ids)=>{
-                                    const world=root.querySelector('svg[aria-label="Тестовая доска"] > g');
-                                    const paths=ids.flatMap(id=>Array.from(world.querySelectorAll(
-                                        '[data-ink-id="'+CSS.escape(id)+'"] path')));
-                                    return [275,330,385].map(x=>{
-                                        const point=new DOMPoint(x,300).matrixTransform(world.getScreenCTM());
-                                        return paths.some(path=>path.isPointInStroke(point.matrixTransform(path.getScreenCTM().inverse())));
-                                    });
-                                }""",list(added))
-                                assert coverage==[True,False,True],coverage
+                                # Same painted coverage oracle before and after
+                                # the cut, with exact source/fragment membership.
+                                await b.wait_for_function(OBSERVER_STROKE_COVERAGE,arg={
+                                    "ids":sorted(added),"xs":[275,330,385],"y":300,
+                                    "expected":[True,False,True]},timeout=15000)
                             finally:
                                 await a.mouse.up()
                             from playwright.async_api import expect

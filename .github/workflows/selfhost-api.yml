@@ -188,7 +188,9 @@ jobs:
 
   realtime-browser-shard:
     name: realtime-browser / ${{ matrix.shard }}
-    runs-on: ubuntu-latest
+    # Pin the tested browser OS family: ubuntu-latest moved to 26.04,
+    # whose dependency bootstrap intermittently loses required font packages.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
