@@ -195,14 +195,15 @@ window.networkInk={
   isLockedInk:id=>session.isLockedInk(id),
   // Read only, in the disposable fixture, outside the timed load window.
   // Inspect the actual durable rows, not a local imitation of the FIFO.
-  durableRows(){
+  durableRows(config){
+    const target=config?JSON.stringify([config.author,config.board,config.writer,config.mixedOrder.epoch]):scope;
     return new Promise((resolve,reject)=>{
       const req=indexedDB.open("lektrus-ink-vnext-outbox",1);
       req.onupgradeneeded=()=>req.transaction.abort();
       req.onerror=()=>reject(req.error);
       req.onsuccess=()=>{
         const db=req.result,tx=db.transaction("queue","readonly");
-        const rows=tx.objectStore("queue").index("scope").getAll(IDBKeyRange.only(scope));
+        const rows=tx.objectStore("queue").index("scope").getAll(IDBKeyRange.only(target));
         tx.oncomplete=()=>{db.close();resolve(rows.result)};
         tx.onabort=()=>{db.close();reject(tx.error??Error("outbox_probe_aborted"))};
       };

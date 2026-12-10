@@ -41,6 +41,39 @@ pytestmark=pytest.mark.skipif(os.environ.get("LEKTRUS_RUN_BROWSER_SYNC")!="1",
 ROOT=Path(__file__).resolve().parent.parent
 
 
+async def assert_blocked_boardapp_download(page, config, rows, expected_head):
+    """Actual browser download; compare memory and untouched IndexedDB bytes."""
+    button=page.get_by_role("button",name="Выгрузить несохранённые операции",exact=True)
+    async with page.expect_download(timeout=15000) as event:
+        await button.click()
+    download=await event.value
+    assert download.suggested_filename==f"lektrus-recovery-blocked-{config['mixedOrder']['epoch']}.json"
+    data=json.loads((await download.path()).read_text(encoding="utf-8"))
+    scope={"account":config["author"],"board":config["board"],"writer":config["writer"],
+           "epoch":config["mixedOrder"]["epoch"]}
+    assert data["format"]=="lektrus-ink-blocked-recovery-v1"
+    assert all(data[k]==v for k,v in scope.items())
+    assert data["durable"]=={"status":"read","data":{**scope,"batches":rows}}
+    memory=data["memory"]
+    assert memory["blockedReason"] and memory["sequence"]==expected_head
+    assert len(memory["draw"])==1
+    draw=memory["draw"][0]
+    ops=[op for row in rows for op in json.loads(row["wire"])["operations"]]
+    assert ops[0]["type"]=="begin" and ops[-1]["type"]=="finish"
+    assert all(op["stroke_id"]==draw["stroke"]["id"] for op in ops)
+    assert all(op["type"]=="append" for op in ops[1:-1])
+    points=list(ops[0]["points"])
+    for op in ops[1:-1]:
+        assert op["offset"]==len(points)
+        points.extend(op["points"])
+    assert len(points)>=2 and len({tuple(p) for p in points})>=2
+    assert ops[-1]["offset"]==len(points)==draw["queued"]==draw["stroke"]["count"]
+    assert draw["points"]==points and draw["stroke"]["finished"] is True
+    assert draw["stroke"]["author"]==config["author"] and "tail" not in draw["stroke"]
+    assert config["token"] not in json.dumps(data) and config["url"] not in json.dumps(data)
+    assert await page.evaluate("config=>window.networkInk.durableRows(config)",config)==rows
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("background_count,participant_count,sustain_seconds,rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded,mixed",
                          [(*case,False) for case in [(0,2,0,0,0,0,0,False),(1000,5,60,0,0,0,0,False),(2700,5,300,0,0,0,0,False),
@@ -941,11 +974,64 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert (await recover(pool,board)).sequence>epoch_head
                             assert await a.evaluate("window.networkInk.durableRows()")==[]
                             assert (await a.evaluate("window.networkInk.readRetainedEpoch(1)"))["batches"]==[seeded["previous"]]
-                            # An already admitted, idle socket must also be
-                            # invalidated without waiting for a client gesture.
+                            # Keep the original admitted idle teacher socket.
+                            # Independently mount the real student BoardApp and
+                            # hold ONLY its submit frames after admission. The
+                            # actual local IndexedDB commit still runs; this is
+                            # deterministic fault injection, not network timing.
+                            recovery_config={**configs[1],"mixedOrder":fresh_grant}
+                            await b.evaluate("config=>window.networkInk.openBoardAppPilot(config)",recovery_config)
+                            recovery_pilot=b.locator('[data-board-ink-pilot="true"]')
+                            await recovery_pilot.wait_for(timeout=30000)
+                            await b.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
+                            export_button=recovery_pilot.get_by_role("button",name="Выгрузить несохранённые операции",exact=True)
+                            assert await export_button.count()==0
+                            assert await b.evaluate("config=>window.networkInk.durableRows(config)",recovery_config)==[]
+                            await b.evaluate("""url=>{
+                                const original=WebSocket.prototype.send;
+                                window.__heldRecoverySubmits=[];
+                                WebSocket.prototype.send=function(data){
+                                    if(this.url===url&&typeof data==="string"&&JSON.parse(data).type==="submit"){
+                                        if(window.__heldRecoverySubmits.length>=8)throw Error("recovery_submit_limit");
+                                        window.__heldRecoverySubmits.push(data);return;
+                                    }
+                                    return Reflect.apply(original,this,[data]);
+                                };
+                            }""",recovery_config["url"])
+                            bounds=await recovery_pilot.get_by_label("Тестовая доска").bounding_box()
+                            assert bounds and bounds["width"]>200 and bounds["height"]>200
+                            rx,ry=bounds["x"]+50,bounds["y"]+80
+                            await b.mouse.move(rx,ry)
+                            await b.mouse.down()
+                            await b.mouse.move(rx+80,ry+40,steps=8)
+                            await b.mouse.up()
+                            # The four-batch transport window may be full.
+                            # Require durable finish, not its actual submission.
+                            await b.wait_for_function("""async config=>
+                                (await window.networkInk.durableRows(config)).some(row=>
+                                    JSON.parse(row.wire).operations.some(op=>op.type==="finish"))""",
+                                arg=recovery_config,timeout=10000)
+                            pending=await b.evaluate("config=>window.networkInk.durableRows(config)",recovery_config)
+                            held=await b.evaluate("window.__heldRecoverySubmits")
+                            assert pending and held and held==[row["wire"] for row in pending[:len(held)]]
                             live_head=(await recover(pool,board)).sequence
+                            assert live_head>epoch_head
+                            pending_id=json.loads(pending[0]["wire"])["operations"][0]["stroke_id"]
+                            assert (await recover(pool,board)).get(pending_id) is None
                             assert await suspend_imported_pilot(pool,board,teacher["access_token"],expected_epoch=3)=={"epoch":4,"head":live_head}
                             await a.wait_for_function("window.networkInk.status()?.state==='blocked'",timeout=15000)
+                            await b.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Доступ закрыт" """,timeout=15000)
+                            assert await recovery_pilot.get_by_role("button",name="Карандаш",exact=True).is_disabled()
+                            assert await recovery_pilot.locator('[data-ink-id]').count()==0
+                            await assert_blocked_boardapp_download(b,recovery_config,pending,live_head)
+                            # Re-read after the document is destroyed: neither
+                            # the download nor teardown may delete pending rows.
+                            await b.reload()
+                            await b.wait_for_function("!!window.networkInk",timeout=30000)
+                            assert await b.evaluate("config=>window.networkInk.durableRows(config)",recovery_config)==pending
+                            after_block=await recover(pool,board)
+                            assert after_block.sequence==live_head and after_block.get(pending_id) is None
+                            print("Actual BoardApp blocked recovery download: complete memory, exact current epoch FIFO, no replay, reload preservation PASS",flush=True)
                             await a.evaluate("window.networkInk.close(true)")
                             from ink_legacy_rollback import read_legacy_rollback_candidate
                             candidate=await read_legacy_rollback_candidate(pool,board,teacher["access_token"],
