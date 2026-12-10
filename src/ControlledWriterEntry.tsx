@@ -13,7 +13,7 @@ export default function ControlledWriterEntry({config}:{config:BoardInkPilotProp
     const controller=new AbortController();
     void readControlledEntry(config,config.url,window.location.hostname,config.token,controller.signal).then(decision=>{
       if(controller.signal.aborted)return;
-      const pilot=decision.kind==="pilot"?{...config,pilotEpoch:decision.source.epoch,
+      const pilot=decision.kind!=="recovery"?{...config,canWrite:config.canWrite&&decision.kind==="pilot",pilotEpoch:decision.source.epoch,
         legacyVersion:decision.source.version,legacyDocument:decision.source.document,
         importedInkIds:decision.source.importedInkIds}:undefined;
       setResolved({config,decision,pilot});

@@ -4,7 +4,7 @@ const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeIntege
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 export type EntryScope={board:string;author:string;pilotEpoch:number;legacyVersion:number};
 export type PilotSource={epoch:number;version:number;document:Record<string,unknown>;importedInkIds:string[];sourceDigest:string};
-export type EntryDecision={kind:"pilot";source:PilotSource}|{kind:"recovery";reason:string;authenticated:boolean};
+export type EntryDecision={kind:"pilot"|"observer";source:PilotSource}|{kind:"recovery";reason:string;authenticated:boolean};
 const recovery=(reason:string,authenticated=false):EntryDecision=>({kind:"recovery",reason,authenticated});
 export function classifyControlledEntry(raw:unknown,scope:EntryScope):EntryDecision{
   if(!record(raw)||raw.board!==scope.board||raw.account!==scope.author)
@@ -15,14 +15,14 @@ export function classifyControlledEntry(raw:unknown,scope:EntryScope):EntryDecis
   if(a.state!=="pilot")return recovery("unavailable",true);
   if(!positive(a.epoch)||!positive(a.version)||a.epoch!==scope.pilotEpoch||a.version!==scope.legacyVersion)
     return recovery("stale",true);
-  if(raw.canWrite!==true)return recovery("read_only",true);
+  if(raw.canWrite!==true&&!(raw.canWrite===false&&raw.canObserve===true))return recovery("read_only",true);
   const s=raw.source;
   if(!record(s)||s.epoch!==a.epoch||s.version!==a.version||!record(s.document)||
     typeof s.sourceDigest!=="string"||!(/^[a-f0-9]{64}$/).test(s.sourceDigest)||
     !Array.isArray(s.importedInkIds)||!s.importedInkIds.every(id=>typeof id==="string"&&id.length>0)||
     new Set(s.importedInkIds).size!==s.importedInkIds.length)
     return recovery("invalid",true);
-  return {kind:"pilot",source:{epoch:a.epoch,version:a.version,document:s.document,
+  return {kind:raw.canWrite===true?"pilot":"observer",source:{epoch:a.epoch,version:a.version,document:s.document,
     importedInkIds:[...s.importedInkIds],sourceDigest:s.sourceDigest}};
 }
 export function controlledAdmissionUrl(socketUrl:string,pageHost:string){

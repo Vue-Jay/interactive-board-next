@@ -337,3 +337,29 @@ assert.equal(scope("a","b","c"),'["a","b","c"]');
 assert.equal(scope("a","b","c",1),'["a","b","c",1]');
 assert.notEqual(scope("a","b","c",1),scope("a","b","c",2));
 console.log("Ink vNext fixed epoch negotiation and durable scope regression passed");
+
+
+// No outbox at all: observer still receives catch-up and live geometry,
+// but no persisted work can be read or sent, even through enqueue().
+{
+  const observerTimers=new Map();let serial=0;
+  const observer=createInkTransport({url:"wss://example.test/ink",token:async()=>"observer-token",
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{observerTimers.set(++serial,{fn,ms});return serial},
+    cancel:id=>observerTimers.delete(id)});
+  await assert.rejects(observer.enqueue([op]),/transport_read_only/);
+  observer.start();await tick();let s=sockets.at(-1);s.open();ready(s);snapshot(s,0);caught(s,0);await tick();
+  assert.equal(observer.getState(),"online");assert.equal(observer.getInFlightCount(),0);
+  assert.equal(s.sent.length,1);
+  s.message({type:"operations",head:1,through:1,batches:[[{sequence:1,effect:{
+    type:"begin",stroke_id:"observed",generation:1,kind:"pen",color:"#123456",weight:3,points:[[3,4]],author:"teacher"}}]]});
+  assert.ok(observer.store.get("observed"));
+  s.disconnect();await tick();
+  const task=[...observerTimers].find(([,v])=>v.ms===250);assert.ok(task);
+  observerTimers.delete(task[0]);task[1].fn();await tick();s=sockets.at(-1);s.open();
+  assert.equal(JSON.parse(s.sent[0]).after,1);ready(s);caught(s,1);await tick();
+  await assert.rejects(observer.enqueue([op]),/transport_read_only/);
+  assert.equal(s.sent.length,1);assert.equal(observer.getInFlightCount(),0);
+  s.onclose?.({code:4403});assert.equal(observer.getState(),"blocked");
+  observer.close();assert.equal(observerTimers.size,0);
+  console.log("Receive-only transport: catch-up, live operations, resume, no submit or queue, revocation PASS");
+}

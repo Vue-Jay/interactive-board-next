@@ -889,10 +889,33 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             print("Actual BoardApp mixed-order transient unavailable: delayed authorized retry, same socket, unchanged durable head PASS",flush=True)
                             assert await pilot.locator('[data-board-pilot-object="mixed-back"] .text-list-line').count()==2
                             assert await pilot.locator('[data-board-pilot-object="mixed-front"] .shape-vector path').count()==1
-                            await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[1])
-                            peer=b.locator('[data-board-ink-pilot="true"]')
+                            observer_config={**configs[1],"writer":"observer-retained-test"}
+                            observer_seed=await b.evaluate("config=>window.networkInk.seedRetainedEpochs(config)",observer_config)
+                            async with pool.acquire() as conn:
+                                assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+                            # Fail if the observer touches a writer database or lock.
+                            await b.evaluate("""()=>{
+                                const open=IDBFactory.prototype.open,lock=LockManager.prototype.request;
+                                window.__observerStorage={opens:0,locks:0,restore:()=>{
+                                    IDBFactory.prototype.open=open;LockManager.prototype.request=lock}};
+                                IDBFactory.prototype.open=function(name,...args){
+                                    if(name==="lektrus-ink-vnext-outbox"){window.__observerStorage.opens++;throw Error("observer_opened_outbox")}
+                                    return open.call(this,name,...args)};
+                                LockManager.prototype.request=function(name,...args){
+                                    if(name.startsWith("lektrus-ink-writer:")){window.__observerStorage.locks++;throw Error("observer_requested_lock")}
+                                    return lock.call(this,name,...args)};
+                            }""")
+                            observer_frames=[]
+                            def observe_viewer_socket(ws):
+                                if ws.url==observer_config["url"]:
+                                    ws.on("framesent",lambda raw:observer_frames.append(json.loads(raw)["type"]))
+                            b.on("websocket",observe_viewer_socket)
+                            await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",observer_config)
+                            peer=b.locator('[data-board-ink-observer="true"]')
                             await peer.wait_for(timeout=60000)
-                            await b.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
+                            await peer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
+                            assert await peer.get_by_role("button").count()==1
+                            assert await b.locator('[data-board-ink-pilot]').count()==0
                             for surface in (pilot,peer):
                                 assert await surface.locator('[data-mixed-layer="ink"] [data-ink-id^="load-base-"]').count()==background_count
                                 assert await surface.locator('[data-mixed-layer="legacy"]').count()==2
@@ -920,6 +943,35 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                     await asyncio.sleep(.05)
                                 pytest.fail("BoardApp pilot drawing not committed")
                             key,first_pilot=await pilot_draw(x,y,before_pilot)
+                            await peer.locator(f'[data-ink-id="{key}"]').wait_for(timeout=15000)
+                            observer_head=(await recover(pool,board)).sequence
+                            # Real pointer and keyboard input must not create edits.
+                            box=await peer.get_by_label("Тестовая доска").bounding_box()
+                            await b.mouse.move(box["x"]+50,box["y"]+80)
+                            await b.mouse.down();await b.mouse.move(box["x"]+100,box["y"]+100);await b.mouse.up()
+                            await b.keyboard.press("Control+z")
+                            assert (await recover(pool,board)).sequence==observer_head
+                            assert "hello" in observer_frames and "mixed_order" in observer_frames
+                            assert set(observer_frames)<={"hello","mixed_order","ping"}
+                            assert await b.evaluate("window.__observerStorage.opens===0&&window.__observerStorage.locks===0")
+                            # Revoke membership while connected; the read surface must clear.
+                            async with pool.acquire() as conn:
+                                assert await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="DELETE 1"
+                            await peer.get_by_text("Доступ закрыт",exact=True).wait_for(timeout=30000)
+                            assert await peer.locator('[data-mixed-id]').count()==0
+                            await peer.get_by_role("button",name="Выйти",exact=True).click()
+                            await peer.wait_for(state="detached",timeout=15000)
+                            b.remove_listener("websocket",observe_viewer_socket)
+                            await b.evaluate("window.__observerStorage.restore()")
+                            assert await b.evaluate("config=>window.networkInk.durableRows(config)",observer_config)==[observer_seed["previous"]]
+                            assert (await recover(pool,board)).sequence==observer_head
+                            async with pool.acquire() as conn:
+                                await conn.execute("INSERT INTO board_members(board_id,user_id,role,participant_role) VALUES($1,$2,'editor','student')",board,STUDENT)
+                            print("Actual BoardApp observer: live held stroke, no writer DB/lock/submit, revocation clears view, retained FIFO unchanged PASS",flush=True)
+                            await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[1])
+                            peer=b.locator('[data-board-ink-pilot="true"]')
+                            await peer.wait_for(timeout=60000)
+                            await b.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
                             second_key,_=await pilot_draw(x,y+100,first_pilot)
                             await a.get_by_role("button",name="Перемещение",exact=True).click()
                             async def pilot_hit(id):

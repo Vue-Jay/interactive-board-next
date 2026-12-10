@@ -72,8 +72,12 @@ async def read_controlled_writer_entry(pool, board, token):
         if role is None:
             role = "owner" if identity["role"] == "owner" else "student"
         can_write = identity["role"] in ("owner","editor") and role in ("owner","co_teacher","student")
+        can_observe = identity["role"] in ("viewer","editor") and role == "observer"
+        # Older viewer memberships with no participant_role are read-only.
+        if identity["role"] == "viewer" and identity["participant_role"] is None:
+            can_observe = True
         config = None
-        if admission["state"] == "pilot" and can_write:
+        if admission["state"] == "pilot" and (can_write or can_observe):
             config = await read_source_on_connection(conn, board, admission["epoch"])
         return {"protocol":1,"board":str(board),"account":str(identity["id"]),
-                "admission":admission,"canWrite":can_write,"source":config}
+                "admission":admission,"canWrite":can_write,"canObserve":can_observe,"source":config}

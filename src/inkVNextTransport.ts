@@ -13,7 +13,7 @@ import {createInkRejectionBudget,isRetryableInkRejection} from "./inkVNextRetryB
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 type Options={
-  url:string;token:()=>Promise<string>;outbox:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;
+  url:string;token:()=>Promise<string>;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
@@ -45,6 +45,8 @@ function ackWatermark(frame:Record<string,unknown>,batch:QueuedInkBatch):number{
 }
 export function createInkTransport(options:Options){
   const store=options.store??createConfirmedInkStore();
+  // No queue means a receive-only transport, including catch-up/reconnect.
+  const outbox=options.outbox;
   const socket=options.socket??(url=>new WebSocket(url));
   const schedule=options.schedule??((fn,ms)=>window.setTimeout(fn,ms));
   const cancel=options.cancel??(id=>window.clearTimeout(id));
@@ -140,6 +142,7 @@ export function createInkTransport(options:Options){
     bufferRetry=bufferDeadline=undefined;
   }
   async function pump(){
+    if(!outbox)return;
     if(pumping){repump=true;return}
     if(!caught||!ready||!ws||stopped||blocked)return;
     pumping=true;
@@ -150,7 +153,7 @@ export function createInkTransport(options:Options){
       for(const entry of pending.values()){
         if(entry.ack===undefined||store.getSequence()<entry.ack)break;
         const batch=entry.batch,applied=entry.ack;
-        await options.outbox.remove(batch);
+        await outbox.remove(batch);
         // Only actual durable prefix progress resets the explicit-rejection
         // budget. A fresh socket/caught_up, ACK alone or peer echo cannot.
         rejectionBudget.progress();
@@ -166,7 +169,7 @@ export function createInkTransport(options:Options){
       if(guard&&!guard.status().ready){guardDeferred=true;clearBufferWait();return}
       guardDeferred=false;
       if(!mixedAdmitted){clearBufferWait();return}
-      const batches=await options.outbox.peek(windowSize);
+      const batches=await outbox.peek(windowSize);
       if(generation!==epoch||!caught||!ready||!ws||stopped||blocked)return;
       if(guard&&!guard.status().ready){guardDeferred=true;clearBufferWait();return}
       if(!mixedAdmitted)return;
@@ -310,9 +313,10 @@ export function createInkTransport(options:Options){
     isLockedInk:(id:string)=>guard?.isLocked(id)??false,
     start:()=>{if(!stopped&&!blocked&&!ws&&retry===undefined&&state!=="connecting")void connect()},
     async enqueue(operations:readonly Record<string,unknown>[]){
+      if(!outbox)throw new Error("transport_read_only");
       if(stopped||blocked)throw new Error("transport_not_writable");
       try{
-        const batch=await options.outbox.enqueue(operations);
+        const batch=await outbox.enqueue(operations);
         void pump();return batch;
       }catch(error){block("outbox_storage_error");throw error}
     },

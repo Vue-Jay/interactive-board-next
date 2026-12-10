@@ -9,6 +9,10 @@ const scope={board:"b",author:"a",pilotEpoch:3,legacyVersion:2};
 const source={epoch:3,version:2,document:{items:[]},importedInkIds:["s"],sourceDigest:"a".repeat(64)};
 const good={board:"b",account:"a",protocol:1,admission:{state:"pilot",epoch:3,version:2},canWrite:true,source};
 assert.deepEqual(select(good,scope),{kind:"pilot",source});
+assert.deepEqual(select({...good,canWrite:false,canObserve:true},scope),{kind:"observer",source});
+assert.equal(select({...good,canWrite:false,canObserve:true,source:null},scope).kind,"recovery");
+assert.equal(select({...good,canWrite:false,canObserve:true,admission:{...good.admission,epoch:2}},scope).kind,"recovery");
+assert.equal(select({...good,canWrite:"false",canObserve:true},scope).kind,"recovery");
 for(const state of ["legacy","preparing","suspended","rollback_staged","rollback_grant_required","blocked","unknown"]){
   const d=select({...good,admission:{...good.admission,state}},scope);
   assert.equal(d.kind,"recovery");assert.equal(d.authenticated,true);

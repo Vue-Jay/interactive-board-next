@@ -4,6 +4,7 @@
  */
 import {useEffect,useRef,useState} from "react";
 import {openOwnedInkSession} from "./inkVNextSession";
+import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy} from "./BoardInkLegacyVisuals";
 import type {InkSurfaceTool} from "./inkVNextSurface";
@@ -25,6 +26,9 @@ function requireIsolatedEndpoint(url:string){
 }
 
 export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
+  return config.canWrite?<BoardInkPilotWriter config={config}/>:<BoardInkObserverApp config={config}/>;
+}
+function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   const svg=useRef<SVGSVGElement>(null),world=useRef<SVGGElement>(null);
   const sessionRef=useRef<Owned|null>(null);
   const toolRef=useRef<InkSurfaceTool>({kind:"draw",style:{kind:"pen",color:"#123456",weight:4}});
