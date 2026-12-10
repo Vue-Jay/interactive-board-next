@@ -6,14 +6,13 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {Shape,BoardTextDisplay} from "./BoardObjectVisuals";
 import {parseDocument,type Item} from "./boardModel";
 import type {MixedSlotBody} from "./inkVNextMixedSlots";
+import {partitionPilotSource} from "./inkPilotSourcePartition";
 const NS="http://www.w3.org/2000/svg";
-export function prepareBoardInkLegacy(version:number,raw:unknown){
+export function prepareBoardInkLegacy(version:number,raw:unknown,importedIds:readonly string[]=[]){
   if(!Number.isSafeInteger(version)||version<1)throw Error("pilot_document_version");
   const document=parseDocument(JSON.stringify(raw));
   const items=new Map<string,MixedSlotBody>();
-  for(const item of document.items){
-    if(item.kind!=="text"&&item.kind!=="shape")throw Error("pilot_unsupported_legacy_object");
-    if(item.points||item.groupId||item.hidden||item.assetId)throw Error("pilot_unsupported_legacy_metadata");
+  for(const item of partitionPilotSource(document.items,importedIds)){
     items.set(item.id,Object.freeze({body:Object.freeze(item),hidden:false,groupId:null}));
   }
   return {version,items};

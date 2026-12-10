@@ -50,7 +50,7 @@ window.networkInk={
     tool={kind:"draw",style:{kind:"pen",color:config.color,weight:4}};
     const shared=config.mixedOrder?await import("/src/BoardInkLegacyVisuals.tsx"):null;
     const pilotSurface=shared?await import("/src/BoardInkPilotSurface.ts"):null;
-    const legacy=shared?shared.prepareBoardInkLegacy(config.mixedOrder.version,config.mixedOrder.document):null;
+    const legacy=shared?shared.prepareBoardInkLegacy(config.mixedOrder.version,config.mixedOrder.document,config.mixedOrder.importedInkIds):null;
     if(legacy)await import("/src/App.css");
     session=await openOwnedInkSession({
       author:config.author,board:config.board,writer:config.writer,url:config.url,pilotEpoch:config.mixedOrder?.epoch,
@@ -88,7 +88,7 @@ window.networkInk={
     pilotRoot.render(React.createElement(BoardApp,{inkPilot:{
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>config.token,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
-      legacyDocument:config.mixedOrder.document,canWrite:true,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
+      legacyDocument:config.mixedOrder.document,importedInkIds:config.mixedOrder.importedInkIds,canWrite:true,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
     }}));
   },
   async seedRetainedEpochs(config){

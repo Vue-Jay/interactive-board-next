@@ -12,7 +12,7 @@ import "./App.css";
 
 export type BoardInkPilotProps={
   board:string;author:string;writer:string;url:string;token:()=>Promise<string>;
-  legacyVersion:number;legacyDocument:unknown;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
+  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];pilotEpoch:number;canWrite:boolean;onExit:()=>void;
 };
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Host=ReturnType<typeof mountBoardInkPilotSurface>;
@@ -49,7 +49,7 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
       try{
         requireIsolatedEndpoint(config.url);
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
-        const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument);
+        const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
         const opened=await openOwnedInkSession({
           author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,
           canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},

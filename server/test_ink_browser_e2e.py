@@ -67,7 +67,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
     phase_trace=PhaseTrace() if rtt_ms==80 and jitter_ms==0 and not loss_percent else None
     if phase_trace:
         phase_trace.install(monkeypatch,ink_room)
-    board=await fixture(client)
+    board=await fixture(client,writer_mode=None if mixed else "isolated_test")
     pool=app.state.pool
     teacher,owner=await sign_in(client,"teacher@example.test")
     student,student_headers=await sign_in(client,"student@example.test")
@@ -80,7 +80,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
     # Real indexed geometry, journal and SVG nodes, with 20 points each.
     # Background rows start below the gesture area; many are off viewport.
     seed_tail=0
-    for start in range(0,background_count,16):
+    for start in range(0,0 if mixed else background_count,16):
         operations=[]
         for i in range(start,min(start+16,background_count)):
             key=f"load-base-{i}"
@@ -94,43 +94,48 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         if seed_tail>=MAX_TAIL//2:
             await compact(pool,board)
             seed_tail=0
-    if background_count:
+    if background_count and not mixed:
         await compact(pool,board)
     mixed_config=None
     if mixed:
-        from ink_mixed_manifest import reserve_legacy_nonink
-        from ink_mixed_order import publish_mixed_order
+        from ink_protocol_fence import set_legacy_freeze
+        from ink_legacy_backfill import backfill_frozen_ink, read_frozen_mixed_projection
+        from ink_frozen_activation import activate_frozen_import
         legacy_items=[{"id":"mixed-back","kind":"text","text":"Back\nsecond","x":20,"y":30,"width":200,"height":60,"fontSize":18,"textList":"bullet"},
                       {"id":"mixed-front","kind":"shape","shapeType":"triangle","color":"#6064d4","text":"","x":100,"y":30,"width":100,"height":80}]
+        old_ink=[]
+        for i in range(background_count):
+            key=f"load-base-{i}"
+            x,y=10+(i%90)*8,460+(i//90)*4
+            old_ink.append({"after":1,"stroke":{"id":key,"kind":"pen","createdBy":str(TEACHER),
+                "x":x,"y":y,"width":5,"height":2,"weight":4,"color":"#123456","text":"",
+                "points":[{"x":j/4,"y":j%2} for j in range(20)]}})
         response=await client.put(f"/api/v1/boards/{board}/document",headers=owner,
-            json={"expected_version":0,"document":{"version":1,"title":"Mixed acceptance","view":{"x":0,"y":0,"zoom":1},"items":legacy_items}})
+            json={"expected_version":0,"document":{"version":1,"title":"Mixed acceptance",
+                "view":{"x":0,"y":0,"zoom":1},"items":legacy_items,"ink":old_ink}})
         assert response.status_code==200,response.text
-        head=(await recover(pool,board)).sequence
-        await reserve_legacy_nonink(pool,board,teacher["access_token"],expected_version=1,expected_head=head)
-        order=["mixed-back",*[f"load-base-{i}" for i in range(background_count)],"mixed-front"]
-        await publish_mixed_order(pool,board,teacher["access_token"],order,expected_head=head,
-                                  expected_version=1,expected_revision=0,automatic=True)
-        # Both participants must see the actual committed legacy document.
-        # The fixture renders those bodies; it does not invent the inventory.
         owner_doc=await client.get(f"/api/v1/boards/{board}/document",headers=owner)
         student_doc=await client.get(f"/api/v1/boards/{board}/document",headers=student_headers)
         assert owner_doc.status_code==student_doc.status_code==200
         saved=owner_doc.json()
         assert saved["version"]==1 and saved["document"]==student_doc.json()["document"]
-        assert [item["id"] for item in saved["document"]["items"]]==["mixed-back","mixed-front"]
-        # The test is intentionally on a disposable board. Install the same
-        # legacy persistence fence used by the offline migration tests, then
-        # activate it under the stream lock. No production migration is used.
         import asyncpg
-        async with pool.acquire() as conn, conn.transaction():
+        async with pool.acquire() as conn:
             await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
-        from ink_pilot_activation import activate_prepared_pilot
-        epoch=await activate_prepared_pilot(pool,board,teacher["access_token"],
-            expected_head=head,expected_version=saved["version"],expected_revision=1)
+        token=teacher["access_token"]
+        assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+        assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+        projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+        grant=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+        imported=[entry["id"] for entry in grant["order"]["entries"] if entry["layer"]=="ink"]
+        assert imported==[f"load-base-{i}" for i in range(background_count)]
+        assert [e["id"] for e in grant["order"]["entries"]]==["mixed-back",*imported,"mixed-front"]
+        assert (await recover(pool,board)).point_count==background_count*20
         async with pool.acquire() as conn:
             with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
                 await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
-        mixed_config={"version":saved["version"],"document":saved["document"],"epoch":epoch}
+        mixed_config={"version":saved["version"],"document":saved["document"],"epoch":grant["epoch"],"importedInkIds":imported}
+        print("Frozen legacy source imported and activated: exact identities, order, original document retained",flush=True)
     print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
     with socket.socket() as reservation:
@@ -264,8 +269,14 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         async def assert_mixed():
                             if not mixed:
                                 return None
-                            from ink_mixed_order import read_mixed_order
-                            committed=await read_mixed_order(pool,board,teacher["access_token"])
+                            from ink_mixed_order import read_mixed_wire_order
+                            from app import board_access
+                            async def read_access(conn,target,actor):
+                                await board_access(conn,target,actor)
+                            async with pool.acquire() as conn:
+                                result=await read_mixed_wire_order(conn,board,TEACHER,authorize=read_access)
+                            assert result["status"]=="ready"
+                            committed=result["order"]
                             for page in pages:
                                 await page.wait_for_function("""expected=>window.networkInk.mixedReady()&&
                                     window.networkInk.mixedOrder()?.revision===expected.revision&&
@@ -779,6 +790,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             print("ink-vnext real browser role evidence:",json.dumps(guard_evidence["roles"]),flush=True)
                         await asyncio.gather(*(page.evaluate("force=>window.networkInk.close(force)",guarded) for page in pages))
                         if mixed:
+                            for _ in range(500):
+                                if gateway.stats()["connections"]==0:
+                                    break
+                                await asyncio.sleep(.01)
+                            else:
+                                pytest.fail("fixture sockets did not release before BoardApp admission")
                             # Exercise the actual BoardApp component entry, not
                             # merely the imperative network fixture. The legacy
                             # component tree must not mount in pilot mode.
@@ -789,13 +806,26 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await a.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
                             assert await pilot.locator('[data-board-pilot-object="mixed-back"] .text-list-line').count()==2
                             assert await pilot.locator('[data-board-pilot-object="mixed-front"] .shape-vector path').count()==1
+                            await b.evaluate("config=>window.networkInk.openBoardAppPilot(config)",configs[1])
+                            peer=b.locator('[data-board-ink-pilot="true"]')
+                            await peer.wait_for(timeout=60000)
+                            await b.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
+                            for surface in (pilot,peer):
+                                assert await surface.locator('[data-mixed-layer="ink"] [data-ink-id^="load-base-"]').count()==background_count
+                                assert await surface.locator('[data-mixed-layer="legacy"]').count()==2
+                                assert await surface.locator('[data-ink-id="load-base-0"]').count()==1
                             before_pilot=await recover(pool,board)
                             bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
                             assert bounds and bounds["width"]>200 and bounds["height"]>200
                             x,y=bounds["x"]+50,bounds["y"]+80
                             async def pilot_draw(start_x,start_y,previous):
                                 await a.mouse.move(start_x,start_y);await a.mouse.down()
-                                await a.mouse.move(start_x+50,start_y+30);await a.mouse.up()
+                                await a.mouse.move(start_x+50,start_y+30)
+                                # The peer must see the real new stroke while
+                                # the local pointer is still held.
+                                await peer.locator('[data-ink-id]').nth(len(previous._strokes)).wait_for(timeout=15000)
+                                assert await peer.locator('[data-ink-id]').count()==len(previous._strokes)+1
+                                await a.mouse.up()
                                 for _ in range(200):
                                     after=await recover(pool,board)
                                     added=set(after._strokes)-set(previous._strokes)
@@ -829,7 +859,10 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await pilot.locator('[data-pilot-selection-count="2"]').wait_for(timeout=5000)
                             mx,my=await pilot_hit(key)
                             await a.mouse.move(mx,my);await a.mouse.down()
-                            await a.mouse.move(mx+20,my+20);await a.mouse.up()
+                            await a.mouse.move(mx+20,my+20)
+                            for id in (key,second_key):
+                                await peer.locator(f'[data-ink-id="{id}"][transform="translate(20 20) rotate(0)"]').wait_for(timeout=15000)
+                            await a.mouse.up()
                             for _ in range(200):
                                 moved=await recover(pool,board)
                                 if all(tuple(moved.get(id).translation)==(20,20) for id in (key,second_key)):
@@ -839,11 +872,34 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 pytest.fail("BoardApp pilot group move not committed")
                             for id in (key,second_key):
                                 await pilot.locator(f'[data-ink-id="{id}"][transform="translate(20 20) rotate(0)"]').wait_for(timeout=15000)
+                            for id in (key,second_key):
+                                await peer.locator(f'[data-ink-id="{id}"][transform="translate(20 20) rotate(0)"]').wait_for(timeout=15000)
+                            # Exercise the imported identity itself, not only
+                            # strokes created after the new protocol started.
+                            # Move the first bottom-row source stroke upward.
+                            imported_key="load-base-0"
+                            mx,my=await pilot_hit(imported_key)
+                            await a.mouse.move(mx,my);await a.mouse.down()
+                            await a.mouse.move(mx+20,my-30)
+                            await peer.locator(f'[data-ink-id="{imported_key}"][transform="translate(20 -30) rotate(0)"]').wait_for(timeout=15000)
+                            await a.mouse.up()
+                            for _ in range(200):
+                                if tuple((await recover(pool,board)).get(imported_key).translation)==(20,-30):
+                                    break
+                                await asyncio.sleep(.05)
+                            else:
+                                pytest.fail("imported stroke move not committed")
+                            for surface in (pilot,peer):
+                                assert await surface.locator(f'[data-ink-id="{imported_key}"]').count()==1
                             assert await pilot.get_by_role("alert").count()==0
+                            assert await peer.get_by_role("alert").count()==0
+                            await b.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
+                            await peer.wait_for(state="detached",timeout=15000)
                             await a.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
                             await pilot.wait_for(state="detached",timeout=15000)
                             await audit_index(pool,board)
-                            print("BoardApp mixed pilot entry: actual shared text/shape, guarded input, durable drawing, group move, disposal PASS",flush=True)
+                            assert (await client.get(f"/api/v1/boards/{board}/document",headers=owner)).json()==saved
+                            print("Two actual BoardApp pilots on imported source: unique ink, live peer drawing, group move, disposal PASS",flush=True)
                             # Seed exact durable old queues after the real pilot
                             # releases its writer lock, then rotate the DB epoch.
                             seeded=await a.evaluate("config=>window.networkInk.seedRetainedEpochs(config)",configs[0])

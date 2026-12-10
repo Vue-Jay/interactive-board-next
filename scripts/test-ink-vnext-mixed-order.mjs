@@ -38,3 +38,22 @@ rejects(b=>b.entries[3].item=b.entries[3].stroke,"mixed_duplicate_body");
 rejects(b=>b.entries[3].stroke.points=[],"invalid_mixed_points");
 rejects(b=>b.entries[3].stroke.points=Array(500000).fill([0,0]),"mixed_point_capacity");
 console.log("Ink vNext mixed order: detached metadata, disjoint ownership and malformed baseline rejection passed");
+
+const partitionExports={};
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotSourcePartition.ts",import.meta.url),"utf8"),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:partitionExports});
+const {partitionPilotSource}=partitionExports;
+const source=[{id:"a",kind:"text"},{id:"old",kind:"pen",points:[{x:1,y:2}]},{id:"b",kind:"shape"}];
+assert.equal(partitionPilotSource(source,["old"]).map(x=>x.id).join(","),"a,b");
+assert.equal(partitionPilotSource(source,["old"]).map(x=>x.id).join(","),"a,b"); // reconnect after erase
+assert.equal(source.length,3);
+assert.throws(()=>partitionPilotSource(source),/pilot_unowned_source_ink/);
+assert.throws(()=>partitionPilotSource(source,["old","old"]),/pilot_import_identity/);
+assert.throws(()=>partitionPilotSource(source,["a","old"]),/pilot_import_identity/);
+assert.throws(()=>partitionPilotSource(source,["old","missing"]),/pilot_import_identity/);
+assert.throws(()=>partitionPilotSource([...source,source[0]],["old"]),/pilot_import_identity/);
+assert.throws(()=>partitionPilotSource(source.map(x=>x.id==="old"?{...x,hidden:true}:x),["old"]),/pilot_unowned_source_ink/);
+assert.throws(()=>partitionPilotSource(source.map(x=>x.id==="old"?{...x,groupId:"g"}:x),["old"]),/pilot_unowned_source_ink/);
+assert.throws(()=>partitionPilotSource(source.map(x=>x.id==="b"?{...x,kind:"image"}:x),["old"]),/pilot_unsupported_legacy_object/);
+assert.equal(partitionPilotSource([source[0],source[2]]).length,2);
+console.log("Pilot frozen source partition: no duplicate body or unsupported ownership transfer");
