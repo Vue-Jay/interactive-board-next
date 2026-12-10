@@ -16,7 +16,7 @@ from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_ID, CUT_X, C
                                   matches_move, matches_cut, matches_with_draw,
                                   require_move_selection, STROKE_HIT)
 
-PROBE = r"""({mode,point,start,checks,beforeChecks})=>{
+PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
     if(window.__pairedProbe?.stop)window.__pairedProbe.stop();
     const pilot=mode==="vnext",root=()=>document.querySelector(pilot?'[data-board-ink-pilot] svg[aria-label="Тестовая доска"] > g':'.world');
     const screen=p=>{
@@ -51,11 +51,34 @@ PROBE = r"""({mode,point,start,checks,beforeChecks})=>{
     if(beforeChecks&&!matches(beforeChecks))throw Error("comparison_probe_wrong_initial_geometry");
     if(!start)return {initial,screen:screen(point??target[0])};
     if(initial)throw Error("comparison_probe_already_satisfied");
-    const state={first:null,frameOpportunity:null,gaps:[],released:false,beforeRelease:null};
+    // Independent observation of an actual atomic intermediate translation.
+    // The existing endpoint geometry gate remains unchanged.
+    const translations=()=>moveIds?.map(id=>{
+      const g=root()?.querySelector('[data-ink-id="'+CSS.escape(id)+'"]');
+      const list=g?.transform?.baseVal;
+      if(!list?.numberOfItems)return null;
+      const m=list.getItem(0).matrix;
+      return [m.e,m.f];
+    });
+    const origin=translations();
+    const state={first:null,frameOpportunity:null,gaps:[],released:false,beforeRelease:null,
+      firstAtomicMove:null,atomicMoveBeforeRelease:null};
+    if(moveIds&&(!origin?.length||origin.some(p=>!p)))throw Error("comparison_move_probe_missing");
     const t=performance.now();let previous=null,frame=0,paintFrames=0;
     const tick=now=>{
       if(previous!==null&&state.gaps.length<2000)state.gaps.push(now-previous);
       previous=now;
+      if(origin&&state.firstAtomicMove===null){
+        const current=translations();
+        if(current.every(p=>p)){
+          const deltas=current.map((p,i)=>[p[0]-origin[i][0],p[1]-origin[i][1]]);
+          const [dx,dy]=deltas[0];
+          if(Math.hypot(dx,dy)>0.01&&deltas.every(([x,y])=>Math.abs(x-dx)<0.001&&Math.abs(y-dy)<0.001)){
+            state.firstAtomicMove=performance.now()-t;
+            state.atomicMoveBeforeRelease=!state.released;
+          }
+        }
+      }
       if(state.first===null&&matches(target)){
         state.first=performance.now()-t;state.beforeRelease=!state.released;
       }
@@ -261,12 +284,13 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             assert all(0<x<size["width"] and 0<y<size["height"] for x,y in (first,last)),(mode,kind,"offscreen gesture",first,last)
         for counter in counters:
             counter.reset()
-            if sustained:
+            if mode=="vnext":
                 counter.trace=WirePhases()
         metrics_before=await asyncio.gather(*(c.metrics() for c in counters))
         await asyncio.gather(*(page.mouse.move(*first) for page,first,_ in paths))
         try:
-            await asyncio.gather(*(page.evaluate(PROBE,{"mode":mode,"start":True,"checks":checks,"beforeChecks":initial})
+            await asyncio.gather(*(page.evaluate(PROBE,{"mode":mode,"start":True,"checks":checks,"beforeChecks":initial,
+                "moveIds":list(MOVE_IDS) if mode=="vnext" and kind=="group_move" and page is peer else None})
                                    for page,initial,checks in observations))
             started=perf_counter()
             if sustained:
@@ -363,8 +387,13 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
         both_render_ms=(perf_counter()-released_at)*1000
         metrics_after=await asyncio.gather(*(c.metrics() for c in counters))
         phases=None
+        wire_phases=None
+        if mode=="vnext":
+            actor_wire,draw_wire=[c.trace.summary(released_at,counters[1-i].trace) for i,c in enumerate(counters)]
+            wire_phases={"editor":actor_wire,"peer":draw_wire}
+            for counter in counters:
+                counter.trace=None
         if sustained:
-            actor_wire,draw_wire=[c.trace.summary(released_at) for c in counters]
             expected_kind="translate" if kind=="group_move" else "cut_sweep"
             assert expected_kind in actor_wire and draw_wire.get("finish",{}).get("ops")==1, (
                 mode,kind,"missing wire phase evidence",actor_wire,draw_wire)
@@ -372,10 +401,8 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
                     "draw_finished_observed_ms":round(first_draw_ms,2),
                     "snapshot_read_ms":timing_summary(snapshot_times),
                     "editor_wire":actor_wire,"drawer_wire":draw_wire}
-            for counter in counters:
-                counter.trace=None
         if mode=="vnext":
-            assert all(held_flags),(mode,kind,"not visible while held",held_flags,probes)
+            assert all(held_flags),(mode,kind,"not visible while held",held_flags,probes,wire_phases)
         print(f"Matched BoardApp edit PASS: {mode} {kind} mixed={mixed} held={held_flags} peer_frame_ms={evidence['frameOpportunity']:.2f}",flush=True)
         return {"gesture":kind,"held":held,"dispatch_ms":round(dispatch_ms,2),
                 "peer_frame_opportunity_ms":round(evidence["frameOpportunity"],2),
@@ -387,7 +414,7 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
                 "geometry_poll_count":poll_count,
                 "gesture_elapsed_ms":round((perf_counter()-gesture_started)*1000,2),
                 "held_seconds":held_seconds,"passes":passes,
-                "durable_phases":phases,
+                "durable_phases":phases,"wire_phases":wire_phases,
                 "concurrent_draw":({"author":draw_author,"held":held_flags[1],"probe":probes[1],
                                    "frame_opportunity_ms":probes[1]["frameOpportunity"]} if mixed else None),
                 "wire":[c.wire() for c in counters],

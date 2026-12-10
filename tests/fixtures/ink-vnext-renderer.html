@@ -34,9 +34,18 @@ try{
   check(exportedCurrent.epoch===null&&exportedCurrent.account==="teacher"&&
     exportedCurrent.batches.map(b=>b.wire).join("|")===[queued.wire,second.wire].join("|"),"current export exact bytes and order");
   check((await reopened.first()).wire===queued.wire,"export is read-only");
-  const otherEpoch=await openInkOutbox("teacher","board","writer",1);
+  const otherEpoch=await openInkOutbox("teacher","board","writer",indexedDB,1);
   check((await otherEpoch.readCurrent()).batches.length===0,"current export excludes retained epoch");
   check((await otherEpoch.readRetained(null)).batches.length===2,"retained export unchanged");
+  const versioned=await otherEpoch.enqueue([{type:"begin",op_id:"epoch-one",stroke_id:"epoch-stroke",generation:1,kind:"pen",color:"#123456",weight:3,points:[[1,1]]}]);
+  const versionedExport=await otherEpoch.readCurrent();
+  check(versionedExport.epoch===1&&versionedExport.batches.length===1&&
+    versionedExport.batches[0].wire===versioned.wire,"versioned export keeps exact own epoch bytes");
+  check((await reopened.readCurrent()).batches.length===2,"unversioned export excludes new epoch");
+  let sameEpochRejected=false;
+  try{await otherEpoch.readRetained(1)}catch(error){sameEpochRejected=error.message==="outbox_recovery_scope_mismatch"}
+  check(sameEpochRejected,"retained export rejects current epoch");
+  await otherEpoch.remove(versioned);
   otherEpoch.close();
   await reopened.remove(queued);
   check((await reopened.first()).wire===second.wire,"FIFO after first removal");

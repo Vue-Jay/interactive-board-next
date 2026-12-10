@@ -1,4 +1,4 @@
-"""Bounded diagnostics for the sustained mixed BoardApp acceptance only."""
+"""Bounded diagnostics for mixed BoardApp acceptance."""
 import json
 from math import hypot
 from ink_compare_geometry import MIXED_DRAW_X
@@ -93,8 +93,8 @@ class WirePhases:
         row['ack'] = at
         row['seq'] = max(r['sequence'] for r in receipts)
 
-    def summary(self, release):
-        assert not self.overflow, 'mixed wire phase observation overflow'
+    def summary(self, release, peer=None):
+        assert not self.overflow and (peer is None or not peer.overflow), 'mixed wire phase observation overflow'
         def delta(at):
             return round((at-release)*1000, 2) if at is not None else None
         result = {}
@@ -112,7 +112,18 @@ class WirePhases:
                                 (r['ack'] is None or r['ack'] > release) for r in rows),
                             'unacked_at_sample': len(rows)-len(acked),
                             'echo_unobserved_at_sample': len(rows)-len(observed),
+                            'first_submit_ms': delta(min(r['sent'] for r in rows)),
+                            'first_ack_ms': delta(min((r['ack'] for r in acked), default=None)),
                             'last_submit_ms': delta(max(r['sent'] for r in rows)),
                             'last_ack_ms': delta(max((r['ack'] for r in acked), default=None)),
                             'last_echo_ms': delta(max(observed, default=None))}
+            if peer is not None:
+                peer_echoes = [next((at for seq, at in peer.pages if seq >= r['seq']), None)
+                               for r in acked]
+                observed_peer = [at for at in peer_echoes if at is not None]
+                result[kind].update({
+                    'peer_echo_unobserved_at_sample': len(rows)-len(observed_peer),
+                    'first_peer_echo_ms': delta(min(observed_peer, default=None)),
+                    'last_peer_echo_ms': delta(max(observed_peer, default=None)),
+                })
         return result

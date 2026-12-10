@@ -95,3 +95,24 @@ def test_trace_is_bounded_and_fails_closed():
     t = WirePhases(); t.LIMIT = 1
     echo(t, 1, 1); echo(t, 2, 2)
     with pytest.raises(AssertionError, match='overflow'): t.summary(3)
+
+
+def test_peer_watermark_observation_is_separate_from_local_ack():
+    actor, peer = WirePhases(), WirePhases()
+    send(actor, 'private-one', ['translate', 'translate'], 8)
+    send(actor, 'private-two', ['translate'], 9)
+    echo(actor, 4, 8.3)
+    ack(actor, 'private-one', 4, 8.4)
+    echo(peer, 4, 8.6)
+    ack(actor, 'private-two', 6, 9.5)
+    echo(actor, 6, 9.6)
+    row = actor.summary(10, peer)['translate']
+    assert row['first_submit_ms'] == -2000
+    assert row['first_ack_ms'] == -1600
+    assert row['last_echo_ms'] == -400
+    assert row['first_peer_echo_ms'] == row['last_peer_echo_ms'] == -1400
+    assert row['peer_echo_unobserved_at_sample'] == 1
+    assert 'private' not in json.dumps(row)
+    peer.overflow = True
+    with pytest.raises(AssertionError, match='overflow'):
+        actor.summary(10, peer)
