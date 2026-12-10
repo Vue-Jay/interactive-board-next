@@ -7,6 +7,7 @@ physical display FPS. No speculative state or HTTP ACK substitutes for pixels.
 import asyncio
 from statistics import median
 from time import perf_counter
+from ink_compare_brush import set_legacy_brush, require_legacy_brush
 from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_ID, CUT_X, CUT_Y,
                                   MIXED_CUTS, MIXED_DRAW_X, MIXED_DRAW_YS,
                                   matches_move, matches_cut, matches_with_draw,
@@ -195,9 +196,7 @@ async def configure_matched_erasers(mode,pages):
         assert all(abs((v-u)-100)<.1 for u,v in zip(a,b)), (mode,"nonunit comparison scale",a,b)
         if mode=="legacy":
             await page.locator('[data-interface-control="eraser"]:visible').first.click()
-            width=page.locator(".lectris-quick-properties").get_by_role("button",name="Тонко: 16 пикселей",exact=True)
-            await width.click()
-            assert await width.get_attribute("aria-pressed")=="true"
+            await set_legacy_brush(page)
         else:
             # Pilot's cut tool is a fixed 8-world-unit radius.
             await page.get_by_role("button",name="Ластик",exact=True).click()
@@ -274,11 +273,20 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             await asyncio.gather(*(page.evaluate("window.__pairedProbe?.stop()") for page,_,_ in observations))
         held,evidence=held_flags[0],probes[0]
         for _ in range(200):
-            if match(before,await read_geometry()):
+            actual=await read_geometry()
+            if match(before,actual):
                 break
             await asyncio.sleep(.05)
         else:
-            raise AssertionError(f"{mode}: {kind} mixed={mixed} durable geometry did not converge")
+            def describe(key):
+                style,points=actual[key]
+                return (key,style,len(points),points[0] if points else None,points[-1] if points else None)
+            changed=sorted(k for k in before.keys() & actual.keys() if before[k]!=actual[k])
+            added=sorted(actual.keys()-before.keys())
+            removed=sorted(before.keys()-actual.keys())
+            raise AssertionError((mode,kind,"mixed",mixed,"durable geometry did not converge",
+                "counts",(len(changed),len(added),len(removed)),
+                "changed",[describe(k) for k in changed[:8]],"added",[describe(k) for k in added[:8]],"removed",removed[:8]))
         for page in pages:
             await page.wait_for_function("args=>("+PROBE+")(args).initial",
                 arg={"mode":mode,"start":False,"checks":final_checks},timeout=15000)
@@ -359,6 +367,7 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
 
     if mode=="legacy":
         await actor.locator('[data-interface-control="eraser"]:visible').first.click()
+        await require_legacy_brush(actor)
     else:
         await actor.get_by_role("button",name="Ластик",exact=True).click()
     ends=[check(x,cut_y,True) for x in (520,670)]
