@@ -62,10 +62,11 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
     });
     const origin=translations();
     const state={first:null,frameOpportunity:null,gaps:[],released:false,beforeRelease:null,
-      firstAtomicMove:null,atomicMoveBeforeRelease:null};
+      firstAtomicMove:null,atomicMoveBeforeRelease:null,probeError:false};
     if(moveIds&&(!origin?.length||origin.some(p=>!p)))throw Error("comparison_move_probe_missing");
     const t=performance.now();let previous=null,frame=0,paintFrames=0;
     const tick=now=>{
+      try{
       if(previous!==null&&state.gaps.length<2000)state.gaps.push(now-previous);
       previous=now;
       if(origin&&state.firstAtomicMove===null){
@@ -85,9 +86,13 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
       if(state.first!==null&&state.frameOpportunity===null&&++paintFrames>=3)
         state.frameOpportunity=performance.now()-t;
       frame=requestAnimationFrame(tick);
+      }catch{state.probeError=true}
     };
     frame=requestAnimationFrame(tick);
-    window.__pairedProbe={state,matches,stop:()=>cancelAnimationFrame(frame)};
+    window.__pairedProbe={state,matches,inspect:()=>({
+      state,expected:target.map(p=>({x:p.x,y:p.y,visible:p.visible,actual:seen(p)})),
+      translations:translations()??null
+    }),stop:()=>cancelAnimationFrame(frame)};
     return {initial,screen:screen(point??target[0])};
 }"""
 
@@ -293,9 +298,13 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
                 "moveIds":list(MOVE_IDS) if mode=="vnext" and kind=="group_move" and page is peer else None})
                                    for page,initial,checks in observations))
             started=perf_counter()
-            if sustained:
+            if mode=="vnext":
                 await asyncio.gather(*(page.evaluate(POINTER_WATCH) for page,_,_ in paths))
             await asyncio.gather(*(page.mouse.down() for page,_,_ in paths))
+            if mode=="vnext":
+                initial_capture=await asyncio.gather(*(page.evaluate(POINTER_HELD) for page,_,_ in paths))
+            else:
+                initial_capture=None
             held_started=perf_counter()
             async def dispatch(segments):
                 for step in range(1,13):
@@ -337,10 +346,41 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             await asyncio.gather(*(page.evaluate("window.__pairedProbe.state.released=true") for page,_,_ in observations))
             released_at=perf_counter()
             await asyncio.gather(*(page.mouse.up() for page,_,_ in paths))
-            await asyncio.gather(*(page.wait_for_function("window.__pairedProbe.state.frameOpportunity!==null",timeout=15000)
-                                   for page,_,_ in observations))
-            probes=await asyncio.gather(*(page.evaluate("()=>{window.__pairedProbe.stop();return window.__pairedProbe.state}")
-                                          for page,_,_ in observations))
+            try:
+                await asyncio.gather(*(page.wait_for_function(
+                    "window.__pairedProbe.state.frameOpportunity!==null||window.__pairedProbe.state.probeError",
+                    timeout=15000) for page,_,_ in observations))
+                probes=await asyncio.gather(*(page.evaluate("()=>{window.__pairedProbe.stop();return window.__pairedProbe.state}")
+                                              for page,_,_ in observations))
+                assert not any(probe["probeError"] for probe in probes),"render probe failed"
+            except Exception:
+                # The previous timeout discarded every observation before
+                # wire/geometry diagnostics. Capture them before cleanup.
+                if mode=="vnext":
+                    diagnostics=await asyncio.gather(*(page.evaluate("""()=>{
+                        const pilot=document.querySelector('[data-board-ink-pilot]');
+                        let probe=null;try{probe=window.__pairedProbe.inspect()}catch{probe={inspectFailed:true}}
+                        const alert=pilot?.querySelector('[role="alert"]');
+                        return {probe,state:pilot?.dataset.inkPilotState,alert:!!alert,
+                          alertCode: /^Error: [a-z_]+$/.test(alert?.textContent??"")?alert.textContent:null,
+                          pointerCaptured:!!pilot?.querySelector('svg')?.hasPointerCapture(window.__sustainedPointer),
+                          disabledPen:pilot?.querySelector('button[aria-pressed]')?.disabled};
+                    }""") for page,_,_ in observations),return_exceptions=True)
+                    phase_evidence=[c.trace.summary(released_at,counters[1-i].trace)
+                                    if c.trace else None for i,c in enumerate(counters)]
+                    actual=await read_geometry()
+                    changed=sorted(k for k in before.keys() & actual.keys() if before[k]!=actual[k])
+                    added=sorted(actual.keys()-before.keys())
+                    removed=sorted(before.keys()-actual.keys())
+                    print("Mixed render timeout evidence",{"gesture":kind,"mixed":mixed,
+                        "initial_capture":initial_capture,"held":held_flags,
+                        "observations":diagnostics,"wire_phases":phase_evidence,
+                        "wire_control":[dict(c.trace.control) if c.trace else None for c in counters],
+                        "durable_counts":[len(changed),len(added),len(removed)],
+                        "group_endpoints":[(key,actual[key][1][0],actual[key][1][-1])
+                            for key in MOVE_IDS if key in actual and actual[key][1]],
+                        "durable_matches":match(before,actual)},flush=True)
+                raise
         finally:
             await asyncio.gather(*(page.mouse.up() for page,_,_ in paths))
             await asyncio.gather(*(page.evaluate("window.__pairedProbe?.stop()") for page,_,_ in observations))
@@ -390,7 +430,8 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
         wire_phases=None
         if mode=="vnext":
             actor_wire,draw_wire=[c.trace.summary(released_at,counters[1-i].trace) for i,c in enumerate(counters)]
-            wire_phases={"editor":actor_wire,"peer":draw_wire}
+            wire_phases={"editor":actor_wire,"peer":draw_wire,
+                         "control":[dict(c.trace.control) for c in counters]}
             for counter in counters:
                 counter.trace=None
         if sustained:

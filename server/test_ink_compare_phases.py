@@ -116,3 +116,18 @@ def test_peer_watermark_observation_is_separate_from_local_ack():
     peer.overflow = True
     with pytest.raises(AssertionError, match='overflow'):
         actor.summary(10, peer)
+
+
+def test_control_counts_are_independent_and_contain_no_private_fields():
+    t = WirePhases()
+    t.sent('{"type":"mixed_order","request_id":"private-order"}', 1)
+    t.received('{"type":"mixed_order","status":"unavailable","request_id":"private-order"}', 2)
+    t.sent('{"type":"mixed_order","request_id":"private-retry"}', 3)
+    t.received('{"type":"mixed_order","status":"ready","order":{"entries":[{"id":"private"}]}}', 4)
+    t.received('{"type":"rejected","reason":"private-reason"}', 5)
+    t.received('{"type":"snapshot_begin","sequence":5}', 6)
+    t.received('{"type":"ready"}', 7)
+    t.received('{"type":"caught_up"}', 8)
+    assert t.control == dict(mixed_requests=2, mixed_ready=1, mixed_unavailable=1,
+                             rejected=1, ready=1, caught_up=1, snapshots=1)
+    assert t.summary(0) == {} and 'private' not in json.dumps(t.control)

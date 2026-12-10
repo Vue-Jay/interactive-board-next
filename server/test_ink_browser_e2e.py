@@ -855,11 +855,38 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             # Exercise the actual BoardApp component entry, not
                             # merely the imperative network fixture. The legacy
                             # component tree must not mount in pilot mode.
-                            await a.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[0])
-                            pilot=a.locator('[data-board-ink-pilot="true"]')
-                            await pilot.wait_for(timeout=60000)
-                            await a.get_by_role("button",name="Карандаш",exact=True).wait_for(timeout=30000)
-                            await a.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
+                            # After a real authorized order lookup, inject a single
+                            # unavailable control response. No operation, token,
+                            # DB state or authorization is changed by the fault.
+                            import ink_socket
+                            read_real_order=ink_socket.read_mixed_wire_order
+                            order_reads=[]
+                            async def unavailable_once(conn,target,actor,*,authorize):
+                                result=await read_real_order(conn,target,actor,authorize=authorize)
+                                if target==board and actor==TEACHER:
+                                    order_reads.append((perf_counter(),result["status"]))
+                                    if len(order_reads)==1:
+                                        assert result["status"]=="ready"
+                                        return {"status":"unavailable","order":None}
+                                return result
+                            sockets=[]
+                            def observed_order_socket(ws):
+                                if ws.url==configs[0]["url"]:
+                                    sockets.append(ws.url)
+                            a.on("websocket",observed_order_socket)
+                            order_head=(await recover(pool,board)).sequence
+                            with monkeypatch.context() as patch:
+                                patch.setattr(ink_socket,"read_mixed_wire_order",unavailable_once)
+                                await a.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[0])
+                                pilot=a.locator('[data-board-ink-pilot="true"]')
+                                await pilot.wait_for(timeout=60000)
+                                await a.get_by_role("button",name="Карандаш",exact=True).wait_for(timeout=30000)
+                                await a.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=30000)
+                            a.remove_listener("websocket",observed_order_socket)
+                            assert len(order_reads)==2 and all(status=="ready" for _,status in order_reads)
+                            assert order_reads[1][0]-order_reads[0][0]>=.20
+                            assert len(sockets)==1 and (await recover(pool,board)).sequence==order_head
+                            print("Actual BoardApp mixed-order transient unavailable: delayed authorized retry, same socket, unchanged durable head PASS",flush=True)
                             assert await pilot.locator('[data-board-pilot-object="mixed-back"] .text-list-line').count()==2
                             assert await pilot.locator('[data-board-pilot-object="mixed-front"] .shape-vector path').count()==1
                             await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[1])

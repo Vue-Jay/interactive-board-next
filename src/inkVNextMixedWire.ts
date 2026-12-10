@@ -7,6 +7,7 @@ type Options={sequence:()=>number;canSend:()=>boolean;send:(frame:Record<string,
   onFrame:(frame:MixedOrderFrame|null)=>void;onFailure:(reason:string)=>void};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const MAX=10000;
+const UNAVAILABLE_RETRIES=[250,500,1000] as const;
 function check(ok:unknown,reason:string):asserts ok {if(!ok)throw new Error(reason)}
 function record(value:unknown){check(value&&typeof value==="object"&&!Array.isArray(value),"mixed_wire_object");return value as Record<string,unknown>}
 function version(value:unknown,min:number):number{check(typeof value==="number"&&Number.isSafeInteger(value)&&value>=min,"mixed_wire_fence");return value}
@@ -25,17 +26,22 @@ export function decodeMixedOrderFrame(raw:unknown):MixedOrderFrame{
 export function createInkMixedOrderSync(options:Options){
   let nonce=0,flight:string|null=null,timer:number|undefined,retry:number|undefined;
   let active=false,wanted=false,ignoreFlight=false,floor=0,staged:MixedOrderFrame|null=null;
+  let unavailableRetry:number|undefined,unavailableAttempts=0;
   function notify(frame:MixedOrderFrame|null){try{options.onFrame(frame)}catch{/* observer only */}}
   function clear(){if(timer!==undefined)options.cancel(timer);if(retry!==undefined)options.cancel(retry);timer=retry=undefined}
-  function reset(){clear();flight=null;active=wanted=ignoreFlight=false;staged=null;floor=options.sequence();notify(null)}
+  function clearUnavailable(){
+    if(unavailableRetry!==undefined)options.cancel(unavailableRetry);
+    unavailableRetry=undefined;unavailableAttempts=0;
+  }
+  function reset(){clear();clearUnavailable();flight=null;active=wanted=ignoreFlight=false;staged=null;floor=options.sequence();notify(null)}
   function suspend(){
     // Snapshot frames and control replies can interleave on the same socket.
     // Consume an outstanding old reply without publishing it or reconnecting.
-    active=wanted=false;staged=null;ignoreFlight=flight!==null;
+    active=wanted=false;staged=null;ignoreFlight=flight!==null;clearUnavailable();
     if(retry!==undefined)options.cancel(retry);retry=undefined;notify(null);
   }
   function pump(){
-    if(!active||!wanted||flight)return;
+    if(!active||!wanted||flight||unavailableRetry!==undefined)return;
     if(!options.canSend()){
       if(retry===undefined)retry=options.schedule(()=>{retry=undefined;pump()},50);
       return;
@@ -49,10 +55,10 @@ export function createInkMixedOrderSync(options:Options){
     if(!active||!staged)return;
     if(staged.inkSequence<floor){staged=null;wanted=true;return}
     if(staged.inkSequence<=options.sequence()){
-      const frame=staged;staged=null;notify(frame);
+      const frame=staged;staged=null;clearUnavailable();notify(frame);
     }
   }
-  function request(){wanted=true;pump()}
+  function request(){clearUnavailable();wanted=true;pump()}
   function caughtUp(){active=true;floor=options.sequence();request()}
   function geometryAdvanced(membershipChanged:boolean){
     if(membershipChanged){floor=options.sequence();wanted=true}
@@ -69,7 +75,17 @@ export function createInkMixedOrderSync(options:Options){
     if(frame){
       staged=frame;
       publish();
-    }else{staged=null;notify(null)}
+    }else{
+      staged=null;notify(null);
+      // A transient unavailable response closes admission but must not
+      // strand a quiet board until another membership-changing operation.
+      // Keep at most three delayed retries per unsuccessful episode.
+      if(unavailableAttempts<UNAVAILABLE_RETRIES.length){
+        wanted=true;
+        const delay=UNAVAILABLE_RETRIES[unavailableAttempts++];
+        unavailableRetry=options.schedule(()=>{unavailableRetry=undefined;pump()},delay);
+      }else wanted=false;
+    }
     pump();
   }
   return {caughtUp,request,geometryAdvanced,receive,reset,suspend};

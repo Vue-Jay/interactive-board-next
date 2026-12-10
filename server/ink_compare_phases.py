@@ -45,6 +45,8 @@ class WirePhases:
         self.requests = {}
         self.pages = []
         self.overflow = False
+        self.control = dict(mixed_requests=0, mixed_ready=0, mixed_unavailable=0,
+                            rejected=0, ready=0, caught_up=0, snapshots=0)
 
     @staticmethod
     def frame(payload):
@@ -56,6 +58,8 @@ class WirePhases:
 
     def sent(self, payload, at):
         frame = self.frame(payload)
+        if frame.get('type') == 'mixed_order':
+            self.control['mixed_requests'] += 1
         key = frame.get('request_id')
         if frame.get('type') != 'submit' or not isinstance(key, str):
             return
@@ -76,7 +80,14 @@ class WirePhases:
 
     def received(self, payload, at):
         frame = self.frame(payload)
-        if frame.get('type') == 'operations' and type(frame.get('through')) is int:
+        kind = frame.get('type')
+        if kind == 'mixed_order' and frame.get('status') in ('ready','unavailable'):
+            self.control['mixed_'+frame['status']] += 1
+        elif kind in ('rejected','ready','caught_up'):
+            self.control[kind] += 1
+        elif kind == 'snapshot_begin':
+            self.control['snapshots'] += 1
+        if kind == 'operations' and type(frame.get('through')) is int:
             if len(self.pages) >= self.LIMIT:
                 self.overflow = True
             else:

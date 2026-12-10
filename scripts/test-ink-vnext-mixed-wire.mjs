@@ -29,7 +29,30 @@ sync.suspend();assert.equal(frames.at(-1),null);sequence+=10;sync.caughtUp();ass
 reply(old,sequence);const fresh=query();assert.notEqual(fresh.request_id,old.request_id);assert.equal(frames.at(-1),null);
 reply(fresh,sequence,2);assert.equal(frames.at(-1).revision,2);
 sync.request();const explicit=query();sync.request();reply(explicit,sequence,2);assert.notEqual(query(),explicit,"explicit refresh preserved");
-sync.receive({type:"mixed_order",request_id:query().request_id,status:"unavailable",order:null});assert.equal(frames.at(-1),null);
+const unavailable=()=>sync.receive({type:"mixed_order",request_id:query().request_id,status:"unavailable",order:null});
+const fire=ms=>{
+  const task=[...timers].find(([,v])=>v.ms===ms);assert.ok(task,"timer "+ms);
+  timers.delete(task[0]);task[1].fn();
+};
+unavailable();assert.equal(frames.at(-1),null);
+let sentBefore=sent.length;
+for(let i=0;i<100;i++){sequence++;sync.geometryAdvanced(false)}
+assert.equal(sent.length,sentBefore,"point traffic cannot bypass unavailable backoff");
+fire(250);assert.equal(sent.length,sentBefore+1);reply(query(),sequence,2);
+assert.equal(frames.at(-1).revision,2,"quiet board recovers without membership change");
+sync.request();unavailable();
+for(const delay of [250,500,1000]){
+  sentBefore=sent.length;
+  sync.geometryAdvanced(true);assert.equal(sent.length,sentBefore,"membership must respect backoff");
+  fire(delay);assert.equal(sent.length,sentBefore+1);unavailable();
+}
+assert.equal(timers.size,0,"permanent unavailable stops automatic retries");
+assert.equal(frames.at(-1),null,"exhaustion stays closed");
+sentBefore=sent.length;sync.geometryAdvanced(false);assert.equal(sent.length,sentBefore);
+sync.request();unavailable();sync.suspend();assert.equal(timers.size,0,"suspension cancels unavailable retry");
+sync.caughtUp();reply(query(),sequence,2);
+sync.request();unavailable();sync.reset();assert.equal(timers.size,0,"reset cancels unavailable retry");
+sync.caughtUp();reply(query(),sequence,2);
 canSend=false;sync.request();const waiting=[...timers].find(([,v])=>v.ms===50);assert.ok(waiting);canSend=true;
 timers.delete(waiting[0]);waiting[1].fn();const delayed=query();assert.equal(delayed.type,"mixed_order");reply(delayed,sequence);
 assert.throws(()=>sync.receive({type:"mixed_order",request_id:delayed.request_id,status:"ready",order:order(sequence)}),/response_mismatch/);
