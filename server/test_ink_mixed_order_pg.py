@@ -376,7 +376,26 @@ async def test_pilot_epoch_rotation_fences_old_batches_and_receipt_replays(clien
         await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
         with pytest.raises(PermissionError,match="pilot_legacy_not_frozen"):
             await read_pilot_epoch(conn,board)
-        await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=TRUE,ink_vnext_pilot_epoch=1 WHERE id=$1",board)
+    from ink_pilot_activation import activate_prepared_pilot
+    async def activate(token=token,head=0,version=1,revision=1):
+        return await activate_prepared_pilot(pool,board,token,expected_head=head,
+            expected_version=version,expected_revision=revision)
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await activate(student["access_token"])
+    for args,reason in [({"head":1},"mixed_inventory_fence"),
+                        ({"version":2},"mixed_inventory_fence"),
+                        ({"revision":2},"mixed_order_revision_changed")]:
+        with pytest.raises(ValueError,match=reason):
+            await activate(**args)
+    async with pool.acquire() as conn:
+        with pytest.raises(PermissionError,match="pilot_legacy_not_frozen"):
+            await read_pilot_epoch(conn,board)
+        # Rejected activation must not freeze the old writer.
+        await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+    activated=await asyncio.gather(activate(),activate(),return_exceptions=True)
+    assert activated.count(1)==1
+    assert sum(isinstance(x,ValueError) and str(x)=="pilot_already_activated_or_frozen" for x in activated)==1
+    async with pool.acquire() as conn:
         assert await read_pilot_epoch(conn,board)==1
 
     def batch_gate(epoch):

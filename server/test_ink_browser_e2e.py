@@ -124,13 +124,13 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         import asyncpg
         async with pool.acquire() as conn, conn.transaction():
             await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
-            stream=await conn.fetchrow("SELECT writer_mode,mixed_order_auto FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE",board)
-            assert stream["writer_mode"]=="isolated_test" and stream["mixed_order_auto"]
-            await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=TRUE,ink_vnext_pilot_epoch=1 WHERE id=$1",board)
+        from ink_pilot_activation import activate_prepared_pilot
+        epoch=await activate_prepared_pilot(pool,board,teacher["access_token"],
+            expected_head=head,expected_version=saved["version"],expected_revision=1)
+        async with pool.acquire() as conn:
             with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
-                async with conn.transaction():
-                    await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
-        mixed_config={"version":saved["version"],"document":saved["document"],"epoch":1}
+                await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+        mixed_config={"version":saved["version"],"document":saved["document"],"epoch":epoch}
     print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
     with socket.socket() as reservation:
