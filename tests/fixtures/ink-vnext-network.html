@@ -126,8 +126,13 @@ window.networkInk={
     const oldKey=accountBoardStorageKey(boardStorageKey(config.board),config.actor);
     const stale=JSON.stringify({...config.document,items:[{id:"stale-draft-object",kind:"text",x:10,y:10,width:100,height:40,text:"OLD DRAFT"}],ink:[]});
     if(!await writeScopedBoardCache(oldKey,stale))throw Error("fixture_cache_seed_failed");
-    localStorage.setItem("lektrus.attachment.pending."+config.board+"."+config.actor,
-      JSON.stringify([{requestId:"stale-attachment",studentId:config.actor,assetId:"stale-asset",sentAt:Date.now()}]));
+    const fallback="{damaged legacy copy";
+    const pending=JSON.stringify([{requestId:"stale-attachment",studentId:config.actor,assetId:"stale-asset",sentAt:Date.now()}]);
+    const decisions=JSON.stringify([["stale-decision",{requestId:"stale-decision",studentId:config.actor,approved:false,name:"old.png"}]]);
+    localStorage.setItem(oldKey,fallback);
+    localStorage.setItem("lektrus.attachment.pending."+config.board+"."+config.actor,pending);
+    localStorage.setItem("lektrus.attachment.decisions."+config.board+"."+config.actor,decisions);
+    localStorage.setItem("lektrus.attachment.pending."+config.board+".foreign-account","FOREIGN");
     surface.style.display="none";
     const mount=document.createElement("div");document.body.appendChild(mount);
     pilotRoot=createRoot(mount);
@@ -139,7 +144,7 @@ window.networkInk={
         title:config.document.title,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()},
       accountRole:"teacher",onBackToBoards:exit,onLogout:exit,onBoardChanged:()=>{}
     }}));
-    return {oldKey,stale};
+    return {oldKey,stale,fallback,pending,decisions};
   },
   async seedRetainedEpochs(config){
     if(session||pilotRoot)throw Error("fixture_session_open");

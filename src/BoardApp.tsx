@@ -111,6 +111,7 @@ import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeScopedBoardCache} from "./boardDraftStorage";
+import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
 import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
@@ -9683,6 +9684,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
         </div>
         <div className="topbar-right">
+          {rollbackEditor&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>}
           {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label="Только просмотр" title={boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>Только просмотр</span></span>}
           {!layoutEditing&&canEdit&&adminMaintenance&&rolePreview==="actual"&&<span className="board-access-status is-admin" role="status" title="Изменения сохраняются от вашего имени"><Icon name="settings" size={16}/><span>Администратор</span></span>}
           <details className="lectris-layout-picker" data-dismiss-outside>

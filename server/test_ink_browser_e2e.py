@@ -1089,6 +1089,22 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             old_cache=await a.evaluate("config=>window.networkInk.openRollbackEditor(config)",config)
                             await a.locator('section[aria-label="Доска"]').wait_for(timeout=30000)
                             assert await a.locator('[data-object="stale-draft-object"]').count()==0
+                            await a.get_by_label("Старые черновики",exact=True).click()
+                            await a.get_by_role("button",name="Проверить черновики",exact=True).click()
+                            export=a.get_by_role("button",name="Выгрузить старые черновики JSON",exact=True)
+                            async with a.expect_download(timeout=15000) as downloaded:
+                                await export.click()
+                            download=await downloaded.value
+                            assert download.suggested_filename==f"lektrus-legacy-retained-{board}.json"
+                            retained_file=json.loads((await download.path()).read_text(encoding="utf-8"))
+                            assert retained_file=={"format":"lektrus-legacy-retained-recovery-v1",
+                                "board":str(board),"account":str(TEACHER),"records":{
+                                    "indexedWorkingCopy":{"status":"present","raw":old_cache["stale"]},
+                                    "localWorkingCopy":{"status":"present","raw":old_cache["fallback"]},
+                                    "attachmentPending":{"status":"present","raw":old_cache["pending"]},
+                                    "attachmentDecisions":{"status":"present","raw":old_cache["decisions"]}}}
+                            await a.get_by_label("Старые черновики",exact=True).click()
+                            assert await a.locator('[data-object="stale-draft-object"]').count()==0
                             await a.locator('[data-interface-control="pen"]:visible').first.click()
                             canvas=a.locator('section[aria-label="Доска"]')
                             rect=await canvas.bounding_box()
@@ -1113,7 +1129,13 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             }""",old_cache)
                             assert await a.evaluate("""config=>JSON.parse(localStorage.getItem(
                                 "lektrus.attachment.pending."+config.board+"."+config.actor))[0].requestId==="stale-attachment" """,config)
+                            assert await a.evaluate("""({config,old})=>
+                                localStorage.getItem(old.oldKey)===old.fallback&&
+                                localStorage.getItem("lektrus.attachment.pending."+config.board+"."+config.actor)===old.pending&&
+                                localStorage.getItem("lektrus.attachment.decisions."+config.board+"."+config.actor)===old.decisions
+                            """,{"config":config,"old":old_cache})
                             assert (await recover(pool,board)).sequence==live_head
+                            print("Fresh rollback legacy recovery download: exact four old records, independent divergent copies, no adoption or deletion PASS",flush=True)
                             await a.evaluate("window.rollbackTestExit()")
                             print("Fresh legacy BoardApp: old draft and attachment queue retained, new drawing committed with scoped grant PASS",flush=True)
                         for _ in range(1500):
