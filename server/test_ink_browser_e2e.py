@@ -158,6 +158,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
     @isolated.websocket("/ink")
     async def route(ws: WebSocket):
         await gateway.serve(ws,board)
+    if mixed:
+        # Test-only mount: actual legacy HTTP routes, same disposable DB.
+        from fastapi.middleware.cors import CORSMiddleware
+        isolated.add_middleware(CORSMiddleware,allow_origins=[origin],
+            allow_methods=["GET","PUT","OPTIONS"],allow_headers=["Authorization","Content-Type","X-Lektrus-Rollback-Grant"])
+        isolated.mount("/",app)
 
     async with AsyncExitStack() as resources:
         listener=resources.enter_context(socket.socket())
@@ -983,6 +989,46 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert stale.status_code==409,stale.text
                             assert (await recover(pool,board)).sequence==live_head
                             print("Reverse legacy stage: installed exact reviewed document, stale save rejected, both writers closed PASS",flush=True)
+                            from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+                            policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+                            released=await release_staged_legacy(pool,board,teacher["access_token"],
+                                expected_epoch=installed["epoch"],expected_head=live_head,expected_version=installed["version"],
+                                expected_digest=installed["documentDigest"],**policy)
+                            grant=await issue_legacy_editor_grant(pool,board,teacher["access_token"],
+                                expected_epoch=released["epoch"],expected_version=installed["version"],
+                                expected_digest=installed["documentDigest"],**policy)
+                            config=dict(**grant,board=str(board),actor=str(TEACHER),token=teacher["access_token"],
+                                apiOrigin=f"http://127.0.0.1:{port}")
+                            old_cache=await a.evaluate("config=>window.networkInk.openRollbackEditor(config)",config)
+                            await a.locator('section[aria-label="Доска"]').wait_for(timeout=30000)
+                            assert await a.locator('[data-object="stale-draft-object"]').count()==0
+                            await a.locator('[data-interface-control="pen"]:visible').first.click()
+                            canvas=a.locator('section[aria-label="Доска"]')
+                            rect=await canvas.bounding_box()
+                            await a.mouse.move(rect["x"]+rect["width"]*.65,rect["y"]+rect["height"]*.55)
+                            await a.mouse.down()
+                            await a.mouse.move(rect["x"]+rect["width"]*.75,rect["y"]+rect["height"]*.65,steps=8)
+                            await a.mouse.up()
+                            for _ in range(150):
+                                row=(await client.get(legacy_url,headers=owner)).json()
+                                if row["version"]>installed["version"] and len(row["document"]["items"])+len(row["document"].get("ink",[]))>len(candidate["document"]["items"]):
+                                    break
+                                await asyncio.sleep(.1)
+                            else:
+                                pytest.fail("fresh rollback BoardApp drawing not committed")
+                            ids={i["id"] for i in row["document"]["items"]}
+                            ids.update(e["stroke"]["id"] for e in row["document"].get("ink",[]))
+                            assert "stale-draft-object" not in ids
+                            assert set(i["id"] for i in candidate["document"]["items"])<ids
+                            assert await a.evaluate("""async ({oldKey,stale})=>{
+                                const {readScopedBoardCache}=await import("/src/boardDraftStorage.ts");
+                                return await readScopedBoardCache(oldKey)===stale;
+                            }""",old_cache)
+                            assert await a.evaluate("""config=>JSON.parse(localStorage.getItem(
+                                "lektrus.attachment.pending."+config.board+"."+config.actor))[0].requestId==="stale-attachment" """,config)
+                            assert (await recover(pool,board)).sequence==live_head
+                            await a.evaluate("window.rollbackTestExit()")
+                            print("Fresh legacy BoardApp: old draft and attachment queue retained, new drawing committed with scoped grant PASS",flush=True)
                         for _ in range(1500):
                             if gateway.stats()["connections"]==0:
                                 break

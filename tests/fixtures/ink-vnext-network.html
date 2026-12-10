@@ -91,6 +91,29 @@ window.networkInk={
       legacyDocument:config.mixedOrder.document,importedInkIds:config.mixedOrder.importedInkIds,canWrite:true,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
     }}));
   },
+  async openRollbackEditor(config){
+    if(session||pilotRoot)throw Error("fixture_session_open");
+    const [{default:BoardApp},{createRoot},React,{boardStorageKey},{accountBoardStorageKey,writeScopedBoardCache}]=await Promise.all([
+      import("/src/BoardApp.tsx"),import("react-dom/client"),import("react"),
+      import("/src/boardStore.ts"),import("/src/boardDraftStorage.ts")]);
+    const oldKey=accountBoardStorageKey(boardStorageKey(config.board),config.actor);
+    const stale=JSON.stringify({...config.document,items:[{id:"stale-draft-object",kind:"text",x:10,y:10,width:100,height:40,text:"OLD DRAFT"}],ink:[]});
+    if(!await writeScopedBoardCache(oldKey,stale))throw Error("fixture_cache_seed_failed");
+    localStorage.setItem("lektrus.attachment.pending."+config.board+"."+config.actor,
+      JSON.stringify([{requestId:"stale-attachment",studentId:config.actor,assetId:"stale-asset",sentAt:Date.now()}]));
+    surface.style.display="none";
+    const mount=document.createElement("div");document.body.appendChild(mount);
+    pilotRoot=createRoot(mount);
+    const exit=()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display=""};
+    window.rollbackTestExit=exit;
+    pilotRoot.render(React.createElement(BoardApp,{rollbackGrant:config,editor:{
+      authUser:{id:config.actor,name:"Teacher",email:"teacher@example.test",createdAt:new Date().toISOString()},
+      boardSummary:{id:config.board,ownerId:config.actor,role:"owner",participantRole:"owner",
+        title:config.document.title,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()},
+      accountRole:"teacher",onBackToBoards:exit,onLogout:exit,onBoardChanged:()=>{}
+    }}));
+    return {oldKey,stale};
+  },
   async seedRetainedEpochs(config){
     if(session||pilotRoot)throw Error("fixture_session_open");
     const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");

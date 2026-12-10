@@ -810,11 +810,12 @@ async def fetch_live_authorization_rows(pool: asyncpg.Pool, query: str, *args):
 BOARD_SESSION_AUTH_SQL = """WITH board_context AS MATERIALIZED (
                     SELECT b.id,b.is_pilot,b.owner_id,
                            billing_unlimited(b.owner_id) AS unlimited,
-                           billing_readonly(b.id) AS readonly
+                           billing_readonly(b.id) AS readonly,
+                           COALESCE((to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean,false) AS legacy_frozen
                     FROM boards b WHERE b.id=$1 AND b.deleted_at IS NULL
                  )
                  SELECT u.id, s.id AS session_id, u.display_name, u.is_admin, u.account_role, u.teacher_status,
-                      b.is_pilot, b.owner_id, b.unlimited, COALESCE(d.version, 0) AS version,
+                      b.is_pilot, b.owner_id, b.unlimited, b.legacy_frozen, COALESCE(d.version, 0) AS version,
                       CASE WHEN b.id IS NULL THEN NULL
                            WHEN b.readonly AND NOT u.is_admin AND (b.owner_id=u.id OR m.user_id IS NOT NULL) THEN 'viewer'
                            WHEN b.owner_id = u.id THEN 'owner'
@@ -2072,6 +2073,14 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     continue
                 if refreshed_user["participant_role"] == "student" and message.get("type") in ("focus_view", "teacher_view", "guided_follow", "attachment_result"):
                     await websocket.send_json({"type": "event_error", "reason": "teacher_participant_required"})
+                    continue
+                # Frozen/released recovery boards only accept committed
+                # document revisions through the explicit grant writer.
+                # No old transient geometry/attachment events may reach peers.
+                if refreshed_user.get("legacy_frozen") and message.get("type") in (
+                    "live_ink","live_erase","ink_motion","ink_motion_ack","object_transform",
+                    "object_preview","editor_mutation","work_state","attachment_request","attachment_result"):
+                    await websocket.send_json({"type":"event_error","reason":"legacy_protocol_frozen"})
                     continue
                 if message.get("type") in ("ink_motion", "ink_motion_ack") and not (ink_motion and durable_ink_commits):
                     await websocket.send_json({"type":"event_error","reason":"ink_motion_not_negotiated"})

@@ -388,6 +388,9 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         send({"type":"auth","token":token,"durable_ink_commits":True,"durable_object_commits":True})
         assert (await asyncio.wait_for(outgoing.get(),10))["type"]=="websocket.accept"
         assert (await receive("ready"))["version"]==3
+        send({"type":"live_ink","client_id":"stale","stroke_id":"stale-visual",
+              "kind":"pen","color":"#123456","weight":3,"offset":0,"points":[{"x":1,"y":1}],"finished":True})
+        assert (await receive("event_error"))["reason"]=="legacy_protocol_frozen"
         ws_item={**pen,"id":"fresh-ws","createdBy":str(TEACHER)}
         frame={"type":"ink_commit","expected_version":3,"delta":{"items":{"upsert":[ws_item]}}}
         send({**frame,"request_id":"stale-no-grant"})

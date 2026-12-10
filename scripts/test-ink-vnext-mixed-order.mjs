@@ -57,3 +57,47 @@ assert.throws(()=>partitionPilotSource(source.map(x=>x.id==="old"?{...x,groupId:
 assert.throws(()=>partitionPilotSource(source.map(x=>x.id==="b"?{...x,kind:"image"}:x),["old"]),/pilot_unsupported_legacy_object/);
 assert.equal(partitionPilotSource([source[0],source[2]]).length,2);
 console.log("Pilot frozen source partition: no duplicate body or unsupported ownership transfer");
+
+
+// Fresh rollback admission never restores the old board cache or carries
+// its capability into the normal socket. Test the actual isolated helper.
+const rollbackExports={};
+const rollbackCalls=[];
+let rollbackResult={version:3},rollbackStatus=200;
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/legacyRollbackEditor.ts",import.meta.url),"utf8"),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
+    exports:rollbackExports,URL,AbortController,setTimeout,clearTimeout,
+    fetch:async(url,init)=>{rollbackCalls.push({url,init});return {
+      ok:rollbackStatus===200,status:rollbackStatus,json:async()=>rollbackResult};}
+  });
+const {prepareLegacyRollback,rollbackStorageScope}=rollbackExports;
+const boardId="00000000-0000-4000-8000-000000000001",actorId="00000000-0000-4000-8000-000000000002",
+  instanceId="00000000-0000-4000-8000-000000000003";
+const grant={board:boardId,actor:actorId,epoch:8,version:2,document:{items:[]},
+  grant:"a".repeat(64),token:"test-token",apiOrigin:"http://127.0.0.1:8080"};
+const makeRollback=(overrides={},host="localhost")=>prepareLegacyRollback({...grant,...overrides},boardId,actorId,host,instanceId);
+assert.equal(rollbackStorageScope("old",8,instanceId),"old.rollback.8."+instanceId);
+assert.notEqual(rollbackStorageScope("old",8,instanceId),rollbackStorageScope("old",9,instanceId));
+assert.throws(()=>rollbackStorageScope("old",0,instanceId),/invalid_scope/);
+assert.throws(()=>makeRollback({},"example.com"),/loopback_only/);
+assert.throws(()=>makeRollback({apiOrigin:"https://example.com"}),/loopback_only/);
+assert.throws(()=>makeRollback({apiOrigin:"http://localhost/redirect"}),/loopback_only/);
+assert.throws(()=>makeRollback({board:actorId}),/invalid_grant/);
+assert.throws(()=>makeRollback({actor:boardId}),/invalid_grant/);
+assert.throws(()=>makeRollback({grant:"bad"}),/invalid_grant/);
+const rollback=makeRollback();
+await assert.rejects(rollback.save(1,{}),/invalid_revision/);
+assert.equal(rollbackCalls.length,0);
+assert.deepEqual(await rollback.save(2,{items:[]}),{version:3});
+assert.equal(rollbackCalls[0].init.headers["X-Lektrus-Rollback-Grant"],grant.grant);
+assert.equal(rollbackCalls[0].init.headers.Authorization,"Bearer test-token");
+assert.equal(rollbackCalls[0].init.redirect,"error");
+rollbackResult={board_id:boardId,version:3,document:{items:[]}};
+assert.equal((await rollback.read()).version,3);
+assert.equal(rollbackCalls[1].init.headers["X-Lektrus-Rollback-Grant"],undefined);
+rollbackResult={board_id:actorId,version:3,document:{items:[]}};
+await assert.rejects(rollback.read(),/invalid_snapshot/);
+rollbackResult={version:9};await assert.rejects(rollback.save(3,{}),/invalid_ack/);
+rollbackStatus=409;await assert.rejects(rollback.save(3,{}),/rollback_http_409/);
+assert.equal(rollbackCalls.length,5);
+console.log("Fresh legacy rollback: 21 scope, admission, transport and fail-closed assertions passed");

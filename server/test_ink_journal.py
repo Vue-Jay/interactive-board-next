@@ -2478,9 +2478,9 @@ async def test_experimental_protocol_fence_freeze_race_and_pristine_abort(client
                 await conn.execute(query,board)
             assert denied.value.sqlstate=="55000"
     # Actual legacy HTTP writer must also fail without advancing revision.
-    with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
-        await client.patch(url,headers=owner,json={"expected_version":3,
-            "delta":{"items":{"upsert":[{"id":"note","kind":"text","text":"blocked"}]}}})
+    denied=await client.patch(url,headers=owner,json={"expected_version":3,
+        "delta":{"items":{"upsert":[{"id":"note","kind":"text","text":"blocked"}]}}})
+    assert denied.status_code==409 and denied.json()["detail"]=="legacy_protocol_frozen",denied.text
     assert (await client.get(url,headers=owner)).json()==before
     assert (await client.get(asset_url,headers=owner)).content==body
 

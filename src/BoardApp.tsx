@@ -21,6 +21,7 @@ import { applyBoardSelectionCursor, clearBoardSelectionCursor, selectionCursorFo
 import "./App.css";
 import {Shape,BoardTextDisplay} from "./BoardObjectVisuals";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
+import {prepareLegacyRollback,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
 import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
 import { resizedRect, resizedImageRect, initialImageSize, preserveRotatedAnchor } from "./lektrusRotateResize";
@@ -2183,7 +2184,7 @@ const itemIconName = (item: Item): IconName => {
   return "marker";
 };
 
-function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false }: {
+function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false, rollbackEditor }: {
   authUser: AuthUser;
   boardSummary: BoardSummary;
   accountRole: AccountRole;
@@ -2200,23 +2201,27 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   demoMode?: boolean;
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
+  rollbackEditor?:LegacyRollbackEditor;
 }) {
-  const remoteEnabled=!demoMode&&isRemoteBackendEnabled();
-  const discussionEnabled=!demoMode&&(remoteEnabled||selfhostMode);
+  const remoteEnabled=!rollbackEditor&&!demoMode&&isRemoteBackendEnabled();
+  const discussionEnabled=!rollbackEditor&&!demoMode&&(remoteEnabled||selfhostMode);
   const documentSyncEnabled=!demoMode&&(remoteEnabled||selfhostMode);
-  const historyEnabled=documentSyncEnabled&&!authUser.isGuest;
+  const historyEnabled=documentSyncEnabled&&!authUser.isGuest&&!rollbackEditor;
   useEffect(()=>{
     setSelfhostBoardMode(boardSummary.id,selfhostMode);
     return()=>setSelfhostBoardMode(boardSummary.id,false);
   },[boardSummary.id,selfhostMode]);
-  const layoutEditing=!demoMode&&new URLSearchParams(window.location.search).get("layout-editor")==="1";
+  const layoutEditing=!rollbackEditor&&!demoMode&&new URLSearchParams(window.location.search).get("layout-editor")==="1";
   const [rolePreview,setRolePreview]=useState<BoardRolePreview>(globalRolePreview);
   useEffect(()=>setRolePreview(globalRolePreview),[boardSummary.id,globalRolePreview]);
   const roleCapabilities=boardRoleCapabilities({
     preview:rolePreview,boardRole:boardSummary.role,accountRole,participantRole:boardSummary.participantRole,
     isAppAdmin,adminMaintenance:rolePreview==="actual"&&adminMaintenance,isGuest:authUser.isGuest===true
   });
-  const {canEdit,isStudent,canManageBoard,canCreateAssignments}=roleCapabilities;
+  const [rollbackDenied,setRollbackDenied]=useState(false);
+  const rollbackWriteBlocked=useRef(false);
+  const {isStudent,canManageBoard,canCreateAssignments}=roleCapabilities;
+  const canEdit=roleCapabilities.canEdit&&!rollbackDenied;
   const showAdminControls=isAppAdmin&&rolePreview==="actual";
   const canChangeBoardMetadata=canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance);
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
@@ -2237,8 +2242,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const attachmentApprovalRef=useRef<AttachmentApprovalChannel|null>(null);
   const [attachmentRequests,setAttachmentRequests]=useState<AttachmentApprovalRequest[]>([]);
-  const attachmentPendingKey="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
-  const attachmentDecisionKey="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
+  const attachmentPendingBase="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
+  const attachmentDecisionBase="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
+  const attachmentPendingKey=rollbackEditor?.scope(attachmentPendingBase)??attachmentPendingBase;
+  const attachmentDecisionKey=rollbackEditor?.scope(attachmentDecisionBase)??attachmentDecisionBase;
   const [pendingAttachmentRequests,setPendingAttachmentRequests]=useState<AttachmentApprovalRequest[]>(()=>{
     try{
       const rows=JSON.parse(localStorage.getItem(attachmentPendingKey)??"[]");
@@ -2446,7 +2453,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     keyDown:(event:KeyboardEvent)=>void; keyUp:(event:KeyboardEvent)=>void; blur:()=>void;
     pointerUp:()=>void; pointerCancel:()=>void; closeContextMenu:(event:PointerEvent)=>void; pasteFromSystem:(event:ClipboardEvent)=>void;
   } | null>(null);
-  const storageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
+  const baseStorageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
+  const storageKey=rollbackEditor?.scope(baseStorageKey)??baseStorageKey;
   const viewStorageKey = `${storageKey}.view`;
   const [initial] = useState(() => layoutEditing?
     {data:{version:1 as const,title:"Новая доска",view:{x:0,y:0,zoom:1},items:[] as Item[]},error:""}:
@@ -3481,7 +3489,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   }, [presentation, presentationTimerRunning, presentationTimerMode]);
 
   const pushRemoteSnapshot = useCallback(async (data: DocumentData, knownFingerprint?: string) => {
-    if (layoutEditing || !documentSyncEnabled || !canEdit || !boardMounted.current || pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current) return;
+    if (rollbackWriteBlocked.current || layoutEditing || !documentSyncEnabled || !canEdit || !boardMounted.current || pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current) return;
     // Every save entry point (pointer, autosave, rebase, visibility) shares
     // the same retry gate. Local snapshots and live motion keep advancing.
     // The timer retries snapshot.current, not a stale captured document.
@@ -3538,6 +3546,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         (item.kind === "image" || item.kind === "pdf") &&
         item.assetId && !trustedAssetIds.current.has(item.assetId));
       if (unsyncedAssets.length) {
+        if(rollbackEditor)throw Error("rollback_assets_not_supported");
         saveStep.current = "проверка новых вложений";
         await ensureBoardAssets(boardSummary.id,{...data,items:unsyncedAssets});
         for(const item of unsyncedAssets)if(item.assetId)trustedAssetIds.current.add(item.assetId);
@@ -3569,7 +3578,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             if(waiting&&inkPipeline.current?.offer(waiting))queuedRemoteSnapshot.current=null;
           };
           const initial=data;
-          const stream=inkGesture?selfhostStartInkPipeline(
+          const stream=inkGesture&&!rollbackEditor?selfhostStartInkPipeline(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture,inkCursor,
             version=>acknowledge(initial,version),
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,
@@ -3585,12 +3594,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 version=>acknowledge(next,version));
             }};
           }
-          const saved=stream?await stream.done:await selfhostSaveDocument(
+          const saved=rollbackEditor?await rollbackEditor.save(expectedVersion,payload):stream?await stream.done:await selfhostSaveDocument(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture??undefined,inkCursor,
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined
           );
           result={conflict:false,version:saved.version};
         }catch(error){
+          if(rollbackEditor)throw error;
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
             if(error.code==="ink_rebased"){
               // Non-pipelined socket writes have one accepted candidate.
@@ -3710,6 +3720,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(!selfhostMode)scheduleBackgroundBoardPreview(boardSummary.id,data,result.version);
     } catch (error) {
       retryAfterFailure=true;
+      if(rollbackEditor){
+        // No automatic rebase/retry of a rejected or ambiguous recovery write.
+        // Preserve the scoped draft; a new explicit admission is required.
+        rollbackWriteBlocked.current=true;
+        const latest=snapshot.current;
+        if(latest)try{writeLocalWorkingCopy(localDraftSerializer.draft(latest,acknowledgedBoardData.current,remoteVersion.current));}catch{}
+        setRollbackDenied(true);
+        setSaveStatus("Запись остановлена · требуется новый допуск");
+        setNotice("Изменения оставлены в отдельной локальной копии. Автоматический повтор отключён.");
+        return;
+      }
       if(selfhostMode)selfhostLogBoardSync(boardSummary.id,{event:"save_error",version:remoteVersion.current??0,status:error instanceof SelfhostHttpError?error.status:0,elapsed_ms:Date.now()-startedAt});
       const message=error instanceof Error?error.message:String(error);
       // A stale local draft can contain a foreign/deleted ID that the server
@@ -3788,7 +3809,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
       }
     }
-  }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner]);
+  }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner,rollbackEditor]);
 
   const flushSave = useCallback(() => {
     if (!canEdit || layoutEditing || demoMode) return;
@@ -4952,7 +4973,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       : [item.id];
 
   useEffect(()=>{
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel=connectAttachmentApprovalChannel(
       boardSummary.id,
       {userId:authUser.id,name:authUser.name},
@@ -9014,7 +9035,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         // A short authenticated version probe avoids re-downloading unchanged
         // boards after ten minutes; a changed board still needs full rebase.
         let unchanged=false;
-        if(selfhostMode&&acknowledgedBoardData.current&&remoteVersion.current!==null){
+        if(selfhostMode&&!rollbackEditor&&acknowledgedBoardData.current&&remoteVersion.current!==null){
           try{
             const head=await selfhostReadDocumentVersion(boardSummary.id,controller.signal);
             if(Number.isSafeInteger(head.version)&&head.version===remoteVersion.current)
@@ -9025,7 +9046,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }
         }
         if(!unchanged){
-          const row=selfhostMode
+          const row=rollbackEditor?await rollbackEditor.read(controller.signal):selfhostMode
             ? await selfhostReadDocument(boardSummary.id,controller.signal)
             : await getRemoteBoardDocument(boardSummary.id);
           if(cancelled)return;
@@ -9057,7 +9078,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     };
     void refresh();
     return()=>{cancelled=true;controller.abort();clearTimeout(retry);boardResumeRequestRunning.current=false};
-  },[boardRealtimeAwake,boardResumePending,boardResumeAttempt,selfhostMode,boardSummary.id,demoMode,layoutEditing,flushSave]);
+  },[boardRealtimeAwake,boardResumePending,boardResumeAttempt,selfhostMode,boardSummary.id,demoMode,layoutEditing,flushSave,rollbackEditor]);
   // Sample the local model and acknowledged content only off active gestures.
   // No polling, additional document reads, or raw lesson content.
   const journalSnapshot=useRef<()=>void>(()=>{});
@@ -9106,7 +9127,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       deferred_version:deferredRemote.current?.version,visibility:document.hidden?"hidden":"visible"});
   };
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing)return;
     const finish=selfhostStartBoardJournal(boardSummary.id,isBoardOwner?"owner":isStudent?"student":canEdit?"co_teacher":"observer");
     let firstFrame=0,paintFrame=0,startupFrame=0;
     let startupTimer:ReturnType<typeof setTimeout>|undefined;
@@ -9181,6 +9202,23 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor){
+      const controller=new AbortController();
+      let timer:ReturnType<typeof setTimeout>;
+      const poll=async()=>{
+        try{
+          const row=await rollbackEditor.read(controller.signal);
+          if(controller.signal.aborted)return;
+          if(row.version>(remoteVersion.current??-1)&&!rollbackWriteBlocked.current)
+            receiveRemote.current({board_id:row.board_id,version:row.version,document:row.document,
+              updated_at:row.updated_at??"",updated_by:row.updated_by});
+          setRealtimeStatus("online");
+        }catch{if(!controller.signal.aborted)setRealtimeStatus("reconnecting")}
+        finally{if(!controller.signal.aborted)timer=setTimeout(poll,700)}
+      };
+      void poll();
+      return()=>{controller.abort();clearTimeout(timer)};
+    }
     if(selfhostMode){
       return selfhostWatchDocument(boardSummary.id,()=>remoteVersion.current??-1,latest=>{
         if(!latest.document)return;
@@ -9197,12 +9235,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return subscribeBoardDocument(
       boardSummary.id,row=>receiveRemote.current(row),setRealtimeStatus
     );
-  },[boardSummary.id,layoutEditing,selfhostMode,demoMode,boardRealtimeAwake]);
+  },[boardSummary.id,layoutEditing,selfhostMode,demoMode,boardRealtimeAwake,rollbackEditor]);
 
-  useEffect(() => layoutEditing||!documentSyncEnabled||adminInvisible||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,adminInvisible,boardRealtimeAwake]);
+  useEffect(() => rollbackEditor||layoutEditing||!documentSyncEnabled||adminInvisible||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,adminInvisible,boardRealtimeAwake]);
 
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
     let active=true,seq=0,pendingVersion=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const clientId=createId();
@@ -9232,7 +9270,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);
 
-  useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
+  useEffect(() => rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
     boardSummary.id,
     { userId: authUser.id, name: authUser.name, role: boardSummary.role },
     setPresenceUsers,
@@ -9240,7 +9278,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   ), [boardSummary.id, boardSummary.role, authUser.id, authUser.name, adminHidden,demoMode,boardRealtimeAwake]);
 
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     let active=true;
     const channel = connectBoardCursorChannel(
       boardSummary.id,
@@ -9261,7 +9299,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   }, [boardSummary.id, boardSummary.role, authUser.id, authUser.name, layoutEditing, remoteCursorStore, setInkDiagnostics,demoMode,boardRealtimeAwake]);
 
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel = connectBoardViewControl(
       boardSummary.id,
       { userId: authUser.id, name: authUser.name },
@@ -9318,7 +9356,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     });
   },[itemById]);
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel = connectBoardWorkChannel(
       boardSummary.id,
       { userId: authUser.id, name: authUser.name, role: boardSummary.role },
@@ -12446,10 +12484,27 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 }
 
 
-export type LegacyBoardProps=Parameters<typeof LegacyBoardApp>[0];
+export type LegacyBoardProps=Omit<Parameters<typeof LegacyBoardApp>[0],"rollbackEditor">;
+type RollbackProps={rollbackGrant:LegacyRollbackGrant;editor:LegacyBoardProps};
 
-/** Separate component trees: a pilot never mounts legacy persistence effects. */
-export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotProps}){
+function FreshRollbackBoard({rollbackGrant,editor}:RollbackProps){
+  const [prepared]=useState(()=>{
+    const startedAt=performance.now();
+    const transport=prepareLegacyRollback(rollbackGrant,editor.boardSummary.id,editor.authUser.id,
+      window.location.hostname,crypto.randomUUID());
+    const document=parseDocument(JSON.stringify(rollbackGrant.document));
+    return {transport,initial:{document,acknowledged:document,startedAt,documentReadyAt:performance.now()}};
+  });
+  return <LegacyBoardApp {...editor} demoMode={false} demoInitialDocument={undefined} selfhostMode={true}
+    initialRemoteVersion={prepared.transport.version} initialPrepared={prepared.initial} rollbackEditor={prepared.transport}/>;
+}
+
+/** Separate component trees: a pilot never mounts legacy persistence effects.
+ * A rollback editor mounts fresh state and a unique storage namespace, never
+ * restores a previous draft or adopts a shared socket/pipeline capability.
+ */
+export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotProps}|RollbackProps){
   if("inkPilot" in props)return <Suspense fallback={<div role="status">Загружаем тестовую доску…</div>}><BoardInkPilotApp config={props.inkPilot}/></Suspense>;
+  if("rollbackGrant" in props)return <FreshRollbackBoard key={props.rollbackGrant.grant} {...props}/>;
   return <LegacyBoardApp {...props}/>;
 }
