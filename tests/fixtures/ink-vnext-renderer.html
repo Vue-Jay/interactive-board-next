@@ -9,7 +9,7 @@ import {runMixedStreamingRegression} from "./ink-vnext-mixed-stream.js";
 import {runMixedLocalRegression} from "./ink-vnext-mixed-local.js";
 import {runMixedGestureSlotsRegression,runMixedGestureRendererRegression} from "./ink-vnext-mixed-gesture.js";
 import {mountFrozenMixedBaseline} from "/src/inkVNextMixedBaseline.ts";
-import {openInkOutbox} from "/src/inkVNextOutbox.ts";
+import {openInkOutbox,openInkRecovery} from "/src/inkVNextOutbox.ts";
 const check=(condition,message)=>{if(!condition)throw Error(message)};
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const store=createConfirmedInkStore();
@@ -45,6 +45,31 @@ try{
   let sameEpochRejected=false;
   try{await otherEpoch.readRetained(1)}catch(error){sameEpochRejected=error.message==="outbox_recovery_scope_mismatch"}
   check(sameEpochRejected,"retained export rejects current epoch");
+  // Read-only recovery includes all epochs without acquiring a writer or
+  // sending data. Verify actual IndexedDB transaction modes, isolation and FIFO.
+  const foreignWriter=await openInkOutbox("teacher","board","foreign",indexedDB,1);
+  const foreignBoard=await openInkOutbox("teacher","other-board","writer",indexedDB,1);
+  const foreignAccount=await openInkOutbox("other-account","board","writer",indexedDB,1);
+  const isolationOp=[{type:"begin",op_id:"foreign",stroke_id:"foreign",generation:1,kind:"pen",color:"#123456",weight:3,points:[[3,3]]}];
+  for(const scope of [foreignWriter,foreignBoard,foreignAccount])await scope.enqueue(isolationOp);
+  const txModes=[],originalTransaction=IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction=function(stores,mode,...rest){
+    if(this.name==="lektrus-ink-vnext-outbox")txModes.push(mode);
+    return originalTransaction.call(this,stores,mode,...rest);
+  };
+  let recovery;
+  try{
+    recovery=await openInkRecovery("teacher","board","writer");
+    check(Object.keys(recovery).sort().join(",")==="close,list,read","no write methods on recovery reader");
+    const rows=await recovery.list();
+    check(rows.length===2&&rows.some(r=>r.epoch===null&&r.count===2)&&
+      rows.some(r=>r.epoch===1&&r.count===1),"all exact-scope epochs, foreign scopes excluded");
+    check(JSON.stringify((await recovery.read(null)).batches)===JSON.stringify([queued,second]),"exact old queue FIFO");
+    check(JSON.stringify((await recovery.read(1)).batches)===JSON.stringify([versioned]),"exact current queue");
+    check((await recovery.read(2)).batches.length===0,"missing epoch is empty");
+    check(txModes.length===4&&txModes.every(m=>m==="readonly"),"recovery uses only readonly transactions");
+  }finally{recovery?.close();IDBDatabase.prototype.transaction=originalTransaction}
+  for(const scope of [foreignWriter,foreignBoard,foreignAccount])scope.close();
   await otherEpoch.remove(versioned);
   otherEpoch.close();
   await reopened.remove(queued);

@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import BoardInkPilotApp,{type BoardInkPilotProps} from "./BoardInkPilotApp";
 import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
+import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
 import {readControlledEntry,type EntryDecision} from "./controlledWriterEntry";
 
 type Resolved={config:BoardInkPilotProps;decision:EntryDecision;pilot?:BoardInkPilotProps};
@@ -25,8 +26,11 @@ export default function ControlledWriterEntry({config}:{config:BoardInkPilotProp
   return <main data-controlled-entry="recovery" style={{padding:16}}>
     <h2>Редактор не открыт</h2>
     <p role="status">Доступ к записи не подтверждён. Повторно откройте доску.</p>
-    {d.kind==="recovery"&&d.authenticated&&<LegacyRetainedRecoveryMenu key={config.board+":"+config.author}
-      board={config.board} account={config.author}/>}
+    {d.kind==="recovery"&&d.authenticated&&<>
+      <LegacyRetainedRecoveryMenu key={config.board+":"+config.author} board={config.board} account={config.author}/>
+      <InkRetainedRecoveryMenu key={JSON.stringify([config.author,config.board,config.writer])}
+        account={config.author} board={config.board} writer={config.writer}/>
+    </>}
     <button type="button" onClick={config.onExit}>Выйти</button>
   </main>;
 }

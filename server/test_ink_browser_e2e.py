@@ -962,11 +962,30 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             from ink_pilot_lifecycle import suspend_imported_pilot, resume_imported_pilot
                             epoch_head=(await recover(pool,board)).sequence
                             assert await suspend_imported_pilot(pool,board,teacher["access_token"],expected_epoch=1)=={"epoch":2,"head":epoch_head}
+                            recovery_sockets=[]
+                            def observed_recovery_socket(ws):
+                                if ws.url==configs[0]["url"]:
+                                    recovery_sockets.append(ws.url)
+                            a.on("websocket",observed_recovery_socket)
                             await a.evaluate("config=>window.networkInk.openControlledBoardApp(config)",configs[0])
                             recovery=a.locator('[data-controlled-entry="recovery"]')
                             await recovery.wait_for(timeout=15000)
                             assert await a.locator('[data-board-ink-pilot],section[aria-label="Доска"]').count()==0
                             assert await recovery.get_by_label("Старые черновики",exact=True).count()==1
+                            await recovery.get_by_label("Несохранённые операции нового движка",exact=True).click()
+                            await recovery.get_by_role("button",name="Проверить очереди операций",exact=True).click()
+                            for epoch,expected,label in [(None,seeded["legacy"],"Выгрузить очередь без эпохи"),
+                                    (1,seeded["previous"],"Выгрузить очередь эпохи 1")]:
+                                async with a.expect_download(timeout=15000) as downloaded:
+                                    await recovery.get_by_role("button",name=label,exact=True).click()
+                                file=await downloaded.value
+                                assert file.suggested_filename==f"lektrus-recovery-{epoch if epoch is not None else 'unversioned'}.json"
+                                payload=json.loads((await file.path()).read_text(encoding="utf-8"))
+                                assert payload==dict(account=configs[0]["author"],board=configs[0]["board"],
+                                    writer=configs[0]["writer"],epoch=epoch,batches=[expected])
+                            assert await recovery.locator('[data-ink-retained-recovery] button').count()==3
+                            assert recovery_sockets==[]
+                            a.remove_listener("websocket",observed_recovery_socket)
                             await recovery.get_by_role("button",name="Выйти",exact=True).click()
                             await recovery.wait_for(state="detached",timeout=15000)
                             assert (await recover(pool,board)).sequence==epoch_head
@@ -990,10 +1009,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             await a.evaluate("config=>window.networkInk.openControlledBoardApp(config)",{**fresh_config,"token":"invalid"})
                             await recovery.wait_for(timeout=15000)
                             assert await recovery.get_by_label("Старые черновики",exact=True).count()==0
+                            assert await recovery.get_by_label("Несохранённые операции нового движка",exact=True).count()==0
                             await recovery.get_by_role("button",name="Выйти",exact=True).click()
                             await recovery.wait_for(state="detached",timeout=15000)
                             assert (await recover(pool,board)).sequence==epoch_head
                             print("Controlled entry: authenticated suspended/stale recovery and denied credentials never mount a writer PASS",flush=True)
+                            print("Recovery-only entry: exact unversioned/epoch FIFO downloads, no socket or foreign writer, denied credentials hidden PASS",flush=True)
                             await a.evaluate("config=>window.networkInk.open(config)",fresh_config)
                             await a.wait_for_function("window.networkInk.status()?.writable",timeout=15000)
                             assert await a.evaluate("window.networkInk.durableRows()")==[]
