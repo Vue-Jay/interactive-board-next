@@ -20,7 +20,8 @@ SHARDS = {
     'legacy': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke', '18m'),
                (LEGACY + '::test_thirty_socket_sustained_classroom_load', '8m')],
     'capacity': [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-1k-five-1min',
-                                              'loaded-5k-five-1min', 'loaded-10k-total-five-1min')],
+                                              'loaded-5k-five-1min', 'loaded-10k-total-five-1min')]
+                + [(INK + '::test_full_boardapp_paired_draw_comparison', '8m')],
     'sustained': [(ink('loaded-five-5min'), '15m'),
                   (ink('loaded-2700-thirty-1min'), '15m'),
                   (ink('guarded-2700-thirty-1min'), '10m')],

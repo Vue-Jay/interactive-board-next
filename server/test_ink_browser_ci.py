@@ -11,7 +11,9 @@ def nodes():
 
 def test_exact_partition():
     actual = nodes()
-    assert len(actual) == 18
+    assert len(actual) == 19
+    comparison = 'server/test_ink_browser_e2e.py::test_full_boardapp_paired_draw_comparison'
+    assert [shard for shard, entries in SHARDS.items() if any(node == comparison for node, _ in entries)] == ['capacity']
     mixed = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[mixed-1k-two]'
     assert [shard for shard, entries in SHARDS.items() if any(node == mixed for node, _ in entries)] == ['capacity']
     assert len(validate_collection(actual)) == 2
@@ -46,3 +48,10 @@ def test_actual_pytest_invocation(tmp_path):
     case = tmp_path / 'test_example.py'
     case.write_text('def test_ok():\n    assert 2 + 2 == 4\n')
     execute([str(case) + '::test_ok'], '20s', tmp_path / 'result.xml')
+
+
+def test_paired_timing_summary():
+    from ink_compare_browser import timing_summary
+    assert timing_summary([]) is None
+    assert timing_summary([4,1,3,2])=={"count":4,"median":2.5,"p95_nearest_rank":4,"max":4}
+    assert timing_summary(list(range(1,101)))["p95_nearest_rank"]==95

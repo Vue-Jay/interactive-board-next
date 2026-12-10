@@ -91,6 +91,33 @@ window.networkInk={
       legacyDocument:config.mixedOrder.document,importedInkIds:config.mixedOrder.importedInkIds,canWrite:true,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
     }}));
   },
+  async openNormalBoardApp(config){
+    if(session||pilotRoot)throw Error("fixture_session_open");
+    const [{default:BoardApp},{createRoot},React,{parseDocument}]=await Promise.all([
+      import("/src/BoardApp.tsx"),import("react-dom/client"),import("react"),import("/src/boardModel.ts")]);
+    // Standard selfhost authentication and persistence, not the recovery
+    // grant transport. These are disposable test accounts and loopback API.
+    const auth=config.auth;
+    localStorage.setItem("lektrus.selfhost.session.v1",JSON.stringify({
+      access_token:auth.access_token,refresh_token:auth.refresh_token,
+      expires_at:Math.floor(Date.now()/1000)+Number(auth.expires_in||900),user:auth.user
+    }));
+    const data=parseDocument(JSON.stringify(config.document)),startedAt=performance.now();
+    surface.style.display="none";
+    const mount=document.createElement("div");document.body.appendChild(mount);
+    pilotRoot=createRoot(mount);
+    const exit=()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display=""};
+    window.normalBoardTestExit=exit;
+    pilotRoot.render(React.createElement(BoardApp,{
+      authUser:{id:config.actor,name:auth.user.user_metadata?.display_name||"Test",email:auth.user.email,
+        accountRole:config.accountRole,createdAt:new Date().toISOString()},
+      boardSummary:{id:config.board,ownerId:config.owner,role:config.role,participantRole:config.role==="owner"?"owner":"student",
+        title:data.title,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()},
+      accountRole:config.accountRole,onBackToBoards:exit,onLogout:exit,onBoardChanged:()=>{},
+      selfhostMode:true,initialRemoteVersion:config.version,
+      initialPrepared:{document:data,acknowledged:data,startedAt,documentReadyAt:performance.now()}
+    }));
+  },
   async openRollbackEditor(config){
     if(session||pilotRoot)throw Error("fixture_session_open");
     const [{default:BoardApp},{createRoot},React,{boardStorageKey},{accountBoardStorageKey,writeScopedBoardCache}]=await Promise.all([

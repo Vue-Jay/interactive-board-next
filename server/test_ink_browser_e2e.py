@@ -1449,3 +1449,154 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
                 "original_stroke_points":3,"resumed_editing":True}),flush=True)
     finally:
         await teacher_browser.close()
+
+
+@pytest.mark.asyncio
+async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch):
+    """Same 1000-stroke input scene, actual standard vs actual vNext BoardApp."""
+    from fastapi import FastAPI,WebSocket
+    from fastapi.middleware.cors import CORSMiddleware
+    from playwright.async_api import async_playwright
+    from ink_protocol_fence import set_legacy_freeze
+    from ink_legacy_backfill import backfill_frozen_ink,read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_source_grant import read_imported_pilot_config
+    from ink_compare_browser import paired_draws,WireCounter
+    from collections import Counter
+
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    legacy=await fixture(client,writer_mode=None)
+    pilot=await fixture(client,writer_mode=None)
+    items=[{"id":f"comparison-base-{i}","kind":"pen","createdBy":str(TEACHER),
+        "x":10+(i%90)*8,"y":460+(i//90)*4,"width":5,"height":3,
+        "color":"#123456","weight":4,"text":"","points":[{"x":j/4,"y":j%2} for j in range(20)]}
+        for i in range(1000)]
+    source={"version":1,"title":"Paired comparison","view":{"x":0,"y":0,"zoom":1},"items":items}
+    base_ids={i["id"] for i in items}
+    async def read(board):
+        response=await client.get(f"/api/v1/boards/{board}/document",headers=owner)
+        assert response.status_code==200,response.text
+        return response.json()
+    for board in (legacy,pilot):
+        response=await client.put(f"/api/v1/boards/{board}/document",headers=owner,
+            json={"expected_version":0,"document":source})
+        assert response.status_code==200,response.text
+    original=await read(legacy)
+    assert original["document"]==(await read(pilot))["document"]
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    token=teacher["access_token"]
+    assert await set_legacy_freeze(pool,pilot,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,pilot,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,pilot,token,expected_version=1)
+    await activate_frozen_import(pool,pilot,token,expected_version=1,expected_digest=projection["source_digest"])
+    config=await read_imported_pilot_config(pool,pilot,token)
+    assert len(config["importedInkIds"])==1000
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1",0))
+        web_port=reservation.getsockname()[1]
+    origin=f"http://127.0.0.1:{web_port}"
+    monkeypatch.setenv("LEKTRUS_DEPLOYMENT_ORIGINS",origin)
+    registry=InkRoomRegistry(pool,max_rooms=1,max_connections=3,max_room_connections=3,
+                             room_options={"poll_seconds":.05,"send_timeout":3})
+    gateway=InkPilotGateway(registry,boards=frozenset({pilot}),allowed_origins=frozenset({origin}),
+        authenticate=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink),require_frozen_legacy=True)
+    isolated=FastAPI()
+    @isolated.websocket("/ink")
+    async def ink(ws:WebSocket):
+        await gateway.serve(ws,pilot)
+    isolated.add_middleware(CORSMiddleware,allow_origins=[origin],allow_methods=["*"],allow_headers=["*"])
+    isolated.mount("/",app)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0));listener.listen(128)
+        port=listener.getsockname()[1]
+        api_origin=f"http://127.0.0.1:{port}"
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        task=asyncio.create_task(server.serve(sockets=[listener]))
+        vite=None
+        try:
+            with (tmp_path/"paired-vite.log").open("wb") as log:
+                vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
+                    "--host","127.0.0.1","--port",str(web_port),"--strictPort",cwd=ROOT,
+                    env={**os.environ,"VITE_LEKTRUS_BACKEND":"selfhost","VITE_LEKTRUS_API_ORIGIN":api_origin},
+                    stdout=log,stderr=asyncio.subprocess.STDOUT)
+                url=origin+"/tests/fixtures/ink-vnext-network.html"
+                async with httpx.AsyncClient(timeout=2) as http:
+                    for _ in range(150):
+                        assert not task.done() and vite.returncode is None
+                        try:
+                            if server.started and (await http.get(url)).status_code==200:break
+                        except httpx.HTTPError:pass
+                        await asyncio.sleep(.1)
+                    else:pytest.fail("comparison server startup failed")
+                async with async_playwright() as pw:
+                    chromium=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
+                        "--disable-background-timer-throttling","--disable-renderer-backgrounding",
+                        "--disable-backgrounding-occluded-windows"])
+                    try:
+                        evidence=[]
+                        for mode in ("legacy","vnext"):
+                            contexts=[await chromium.new_context(viewport={"width":1200,"height":840},service_workers="block") for _ in range(2)]
+                            try:
+                                pages=[await c.new_page() for c in contexts]
+                                counters=[WireCounter() for _ in pages]
+                                await asyncio.gather(*(c.attach(p) for c,p in zip(counters,pages)))
+                                for page,actor,auth,role in zip(pages,(TEACHER,STUDENT),(teacher,student),("owner","editor")):
+                                    await page.goto(url)
+                                    await page.wait_for_function("window.networkInk")
+                                    if mode=="legacy":
+                                        await page.evaluate("config=>window.networkInk.openNormalBoardApp(config)",{
+                                            "board":str(legacy),"actor":str(actor),"owner":str(TEACHER),"auth":auth,
+                                            "role":role,"accountRole":"teacher" if role=="owner" else "student",
+                                            "version":original["version"],"document":original["document"]})
+                                        await page.locator("section.board").wait_for(timeout=60000)
+                                        await page.locator(".presence-live-dot.connection-online").wait_for(state="attached",timeout=30000)
+                                        await page.locator('[data-interface-control="pen"]:visible').first.click()
+                                    else:
+                                        await page.evaluate("config=>window.networkInk.openBoardAppPilot(config)",{
+                                            "board":str(pilot),"author":str(actor),"writer":"paired-comparison",
+                                            "url":f"ws://127.0.0.1:{port}/ink","token":auth["access_token"],"mixedOrder":config})
+                                        await page.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=60000)
+                                        assert await page.locator('[data-ink-id^="comparison-base-"]').count()==1000
+                                await asyncio.sleep(1)
+                                async def settled(round_number):
+                                    for _ in range(200):
+                                        if mode=="legacy":
+                                            row=(await read(legacy))["document"]
+                                            all_items=row["items"]+[e["stroke"] for e in row.get("ink",[])]
+                                            ids=[i["id"] for i in all_items]
+                                            new=[i for i in all_items if i["id"] not in base_ids]
+                                            counts=Counter(i.get("createdBy") for i in new)
+                                            if len(ids)==len(set(ids))==1000+2*round_number and base_ids<=set(ids) and counts=={str(TEACHER):round_number,str(STUDENT):round_number}:
+                                                return
+                                        else:
+                                            room=await recover(pool,pilot)
+                                            ids=set(room._strokes)
+                                            new=[room.get(i) for i in ids-base_ids]
+                                            if len(ids)==1000+2*round_number and base_ids<=ids and all(i.finished for i in new) and Counter(i.author for i in new)=={str(TEACHER):round_number,str(STUDENT):round_number}:
+                                                return
+                                        await asyncio.sleep(.05)
+                                    pytest.fail(f"{mode}: both authors' strokes did not converge after round {round_number}")
+                                evidence.append(await paired_draws(mode,pages,counters,settled))
+                            finally:
+                                await asyncio.gather(*(c.close() for c in contexts))
+                        assert (await read(pilot))["document"]==original["document"]
+                        await audit_index(pool,pilot)
+                        print("Actual BoardApp paired comparison:",json.dumps({"scene_strokes":1000,
+                            "scene_points":20000,"participants":2,"configured_rtt_ms":0,"viewport":[1200,840],
+                            "order":["legacy","vnext"],"results":evidence,
+                            "limitations":"rAF/probe and automation overhead; task time is not CPU utilization; payload bytes exclude framing; no physical FPS; one sequential order"}),flush=True)
+                    finally:
+                        await chromium.close()
+        finally:
+            await gateway.aclose()
+            server.should_exit=True
+            await asyncio.wait_for(task,10)
+            if vite is not None and vite.returncode is None:
+                vite.terminate()
+                try:await asyncio.wait_for(vite.wait(),5)
+                except asyncio.TimeoutError:
+                    vite.kill();await vite.wait()
