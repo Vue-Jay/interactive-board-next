@@ -36,7 +36,8 @@ export function BoardFrameTitle({item}:{item:Item}){
 /** Sticker paths remain in local normalized geometry and share the legacy
  * visual component; they are not editable standalone pilot ink. */
 export function BoardStickerInk({item}:{item:Item}){
-  return <svg className="sticker-ink-layer" viewBox={`0 0 ${item.width} ${item.height}`} aria-hidden="true">
+  return <svg className="sticker-ink-layer" viewBox={`0 0 ${item.width} ${item.height}`} aria-hidden="true"
+    style={{position:"absolute",inset:0,width:"100%",height:"100%",overflow:"visible",pointerEvents:"none"}}>
     {(item.stickerInk??[]).map(ink=>{
       const {points,weight}=stickerInkPixels(item,ink);
       return <g key={ink.id} data-sticker-ink={ink.id} opacity={ink.kind==="marker"?.32:1}>
