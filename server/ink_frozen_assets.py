@@ -79,8 +79,8 @@ def verify_asset_files(root, board, inventory):
                 raise ValueError("mixed_asset_path")
             flags=os.O_RDONLY|getattr(os,"O_NOFOLLOW",0)|getattr(os,"O_NONBLOCK",0)
             fd=os.open(path,flags)
-            with os.fdopen(fd,"rb") as stream:
-                info=os.fstat(stream.fileno())
+            try:
+                info=os.fstat(fd)
                 if not stat.S_ISREG(info.st_mode):
                     raise ValueError("mixed_asset_path")
                 if info.st_size!=entry["size"]:
@@ -88,15 +88,17 @@ def verify_asset_files(root, board, inventory):
                 digest=hashlib.sha256()
                 remaining=entry["size"]
                 while remaining:
-                    data=stream.read(min(CHUNK_BYTES,remaining))
+                    data=os.read(fd,min(CHUNK_BYTES,remaining))
                     if not data:
                         raise ValueError("mixed_asset_size")
                     digest.update(data)
                     remaining-=len(data)
-                if stream.read(1):
+                if os.read(fd,1):
                     raise ValueError("mixed_asset_size")
                 if digest.hexdigest()!=entry["sha256"]:
                     raise ValueError("mixed_asset_digest")
+            finally:
+                os.close(fd)
         except FileNotFoundError as exc:
             raise ValueError("mixed_asset_file_missing") from exc
         except OSError as exc:
