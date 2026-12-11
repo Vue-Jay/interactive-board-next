@@ -118,3 +118,48 @@ def test_wrong_board_is_refused(value):
     from ink_socket_scope import scoped_hello
     with pytest.raises(PermissionError,match="pilot_board_mismatch"):
         scoped_hello({"type":"hello","board_id":value},UUID(int=1))
+
+
+@pytest.mark.parametrize("raw",["*","all","bad",",","00000000-0000-0000-0000-000000000000",
+    "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000001"])
+def test_application_allowlist_rejects_wildcards_and_invalid_ids(raw):
+    from ink_application_gateway import parse_application_boards
+    with pytest.raises(ValueError,match="invalid_application_ink_boards"):
+        parse_application_boards(raw)
+
+
+def test_application_gateway_is_default_off():
+    from ink_application_gateway import parse_application_boards, create_application_gateway
+    assert parse_application_boards("")==frozenset()
+    assert create_application_gateway(None,frozenset(),[],legacy_busy=lambda _:False) is None
+    a,b=uuid4(),uuid4()
+    assert parse_application_boards(f"{a}, {b}")==frozenset({a,b})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role,participant,kind,own,duplicate,allowed",[
+    ("owner","owner","begin",True,False,True),
+    ("editor","student","append",True,False,True),
+    ("editor","student","append",False,False,False),
+    ("editor","student","finish",False,True,False),
+    ("editor","student","begin",False,True,False),
+    ("editor","student","cut_sweep",False,False,True),
+    ("editor","student","translate",False,False,True),
+    ("editor","student","undo_cut_tree",False,False,True),
+    ("editor","co_teacher","erase",False,False,True),
+    ("viewer","observer","erase",True,False,False),
+    ("editor","observer","begin",True,False,False),
+    ("editor","student","set_lock",True,False,False),
+    ("owner","owner","metadata",True,False,False),
+])
+async def test_application_ink_subset(role,participant,kind,own,duplicate,allowed):
+    from ink_application_gateway import authorize_application_ink
+    actor,board=uuid4(),uuid4()
+    identity=dict(id=actor,role=role,participant_role=participant)
+    op=SimpleNamespace(kind=kind)
+    current=dict(author=actor if own else uuid4())
+    if allowed:
+        await authorize_application_ink(None,board,identity,op,current,duplicate)
+    else:
+        with pytest.raises(PermissionError):
+            await authorize_application_ink(None,board,identity,op,current,duplicate)

@@ -2,6 +2,7 @@
 import asyncio
 import json
 from pathlib import Path
+from uuid import UUID
 
 import asyncpg
 import pytest
@@ -174,6 +175,36 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     assert source_grant["importedInkIds"]==["old-pen","old-marker"]
     assert source_grant["epoch"]==1 and source_grant["sourceDigest"]==digest
     assert source_grant["rasterAssets"]==[]
+    # Exercise the actual application entry (not the disposable fixture URL).
+    from ink_application_gateway import create_application_gateway
+    entry_url=f"/api/v1/boards/{board}/ink-vnext/entry"
+    assert (await client.get(entry_url,headers=owner)).status_code==404
+    gateway=create_application_gateway(pool,frozenset({board}),["http://localhost"],
+                                       legacy_busy=lambda _:False)
+    app.state.ink_vnext_gateway=gateway
+    try:
+        response=await client.get(entry_url,headers=owner)
+        assert response.status_code==200,response.text
+        assert response.headers["cache-control"]=="no-store"
+        assert response.json()==dict(protocol=1,board=str(board),account=str(TEACHER),
+            admission=dict(state="pilot",epoch=1,version=1),canWrite=True,canObserve=False,source=source_grant)
+        peer=await client.get(entry_url,headers={"Authorization":"Bearer "+student["access_token"]})
+        assert peer.status_code==200 and peer.json()["account"]==str(STUDENT) and peer.json()["canWrite"] is True
+        _,outside_headers=await sign_in(client,"outsider@example.test")
+        assert (await client.get(entry_url,headers=outside_headers)).status_code in (403,404)
+        assert (await client.get(entry_url.replace(str(board),str(UUID(int=999))),headers=owner)).status_code==404
+        assert (await client.get(entry_url)).status_code==401
+        # The actual authenticated gateway policy must not let a student
+        # append to a teacher stroke or introduce a reserved identity.
+        identity=await gateway.authenticate(board,student["access_token"])
+        from ink_operations import InkOperation
+        async with pool.acquire() as conn, conn.transaction():
+            with pytest.raises(PermissionError,match="wrong_stroke_author"):
+                await identity.write(conn,board,STUDENT,InkOperation("foreign","old-marker",1,"append"),
+                                     {"author":TEACHER},False)
+    finally:
+        app.state.ink_vnext_gateway=None
+        await gateway.aclose()
     await set_inventory(phantom)
     with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
         await read_imported_pilot_config(pool,board,student["access_token"])

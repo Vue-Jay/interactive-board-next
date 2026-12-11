@@ -95,7 +95,7 @@ async def read_source_on_connection(conn, board, epoch, *, allow_pdf=False, expe
     return await read_checked_source_config(conn,board,row,epoch,verify_files=False,allow_pdf=allow_pdf)
 
 
-async def read_controlled_writer_entry(pool, board, token):
+async def read_controlled_writer_entry(pool, board, token, *, allow_pdf=False):
     """Single authenticated snapshot for the disposable client entry."""
     if not isinstance(board, UUID):
         raise ValueError("invalid_pilot_board")
@@ -106,9 +106,15 @@ async def read_controlled_writer_entry(pool, board, token):
         _, can_write, can_observe = ink_participant_capabilities(identity["role"], identity["participant_role"])
         config = None
         if admission["state"] == "pilot" and (can_write or can_observe):
-            config = await read_source_on_connection(conn, board, admission["epoch"])
-        return {"protocol":1,"board":str(board),"account":str(identity["id"]),
-                "admission":admission,"canWrite":can_write,"canObserve":can_observe,"source":config}
+            config = await read_source_on_connection(conn, board, admission["epoch"], allow_pdf=allow_pdf)
+        result = {"protocol":1,"board":str(board),"account":str(identity["id"]),
+                  "admission":admission,"canWrite":can_write,"canObserve":can_observe,"source":config}
+        if config is not None and config.get("pdfEvidence"):
+            result["attachmentGrant"]={"board":str(board),"author":str(identity["id"]),
+                "pilotEpoch":admission["epoch"],"legacyVersion":admission["version"],
+                "sourceDigest":config["sourceDigest"],"assets":config["attachmentAssets"],
+                "pdfEvidence":config["pdfEvidence"]}
+        return result
 
 
 async def read_pdf_pilot_source_grant(pool, board, token, *, expected_epoch, expected_version, expected_digest):

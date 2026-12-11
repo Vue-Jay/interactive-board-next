@@ -13,12 +13,19 @@ from ink_socket import SocketIdentity
 from ink_role_policy import ink_participant_capabilities
 
 
-def create_ink_authenticator(pool, *, authorize_object):
-    if not callable(authorize_object):
+def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=False):
+    if not callable(authorize_object) or type(require_eligible_read) is not bool:
         raise ValueError("ink_object_policy_required")
+
+    def check_read_role(row):
+        if require_eligible_read:
+            _, can_write, can_observe = ink_participant_capabilities(row["role"], row["participant_role"])
+            if not (can_write or can_observe):
+                raise PermissionError("read_only")
 
     async def authenticate(board, token):
         row = await lookup_board_session(pool, board, token)
+        check_read_role(row)
         actor = row["id"]
         bound_seats = None
 
@@ -34,6 +41,7 @@ def create_ink_authenticator(pool, *, authorize_object):
             fresh = await lookup_board_session_on_connection(conn, board, token)
             if fresh["id"] != actor:
                 raise PermissionError("session_mismatch")
+            check_read_role(fresh)
             with seats.lease(board, actor, fresh["owner_id"], fresh["unlimited"]):
                 bound_seats = seats
                 try:
@@ -50,6 +58,7 @@ def create_ink_authenticator(pool, *, authorize_object):
             fresh = await lookup_board_session_on_connection(conn, target, token)
             if fresh["id"] != actor:
                 raise PermissionError("session_mismatch")
+            check_read_role(fresh)
             check_seat(fresh)
 
         async def write(conn, target, uid, op, current, duplicate):

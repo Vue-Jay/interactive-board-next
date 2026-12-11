@@ -135,12 +135,31 @@ async def lifespan(app: FastAPI):
     android_mirror_task = None
     guest_cleanup_task = None
     history_compactor_task = None
+    ink_reaper_task = None
+    app.state.ink_vnext_gateway = None
     try:
         async with app.state.pool.acquire() as conn:
             if os.getenv("LEKTRUS_APPLY_SCHEMA") == "true":
                 await apply_schema(conn)
             else:
                 await conn.fetchval("SELECT 1")
+        from ink_application_gateway import parse_application_boards, create_application_gateway
+        ink_boards = parse_application_boards(os.getenv("LEKTRUS_INK_VNEXT_BOARDS", ""))
+        if ink_boards:
+            # Never auto-install the experimental schema. A misconfigured
+            # enabled service must fail startup rather than select legacy.
+            async with app.state.pool.acquire() as conn:
+                await conn.fetchval("SELECT ink_vnext_pilot_epoch FROM boards LIMIT 1")
+                await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE FALSE")
+                await conn.fetchval("SELECT count(*) FROM ink_vnext_rollback_stages WHERE FALSE")
+            app.state.ink_vnext_gateway = create_application_gateway(
+                app.state.pool, ink_boards, allowed_origins(),
+                legacy_busy=lambda board: bool(_subscribers.get(board)))
+            async def reap_ink_rooms():
+                while True:
+                    await asyncio.sleep(30)
+                    await app.state.ink_vnext_gateway.reap_idle()
+            ink_reaper_task = asyncio.create_task(reap_ink_rooms())
         if os.getenv("LEKTRUS_SMTP_HOST", "").strip():
             mail_task = asyncio.create_task(run_feedback_mail(app.state.pool, app.state.feedback_mail_wakeup))
         if telegram_enabled():
@@ -154,6 +173,12 @@ async def lifespan(app: FastAPI):
         history_compactor_task = asyncio.create_task(run_history_compactor(app.state.pool))
         yield
     finally:
+        if ink_reaper_task:
+            ink_reaper_task.cancel()
+            await asyncio.gather(ink_reaper_task, return_exceptions=True)
+        if app.state.ink_vnext_gateway is not None:
+            await app.state.ink_vnext_gateway.aclose()
+            app.state.ink_vnext_gateway = None
         if history_compactor_task:
             history_compactor_task.cancel()
             await asyncio.gather(history_compactor_task, return_exceptions=True)
@@ -802,6 +827,35 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
         return document_view(row, board_id, {**initial_subject, **summary,
             **entry_state(row["version"] if row is not None else 0),
             **({"ink_point_deltas": True} if ink_point_deltas else {})})
+
+@app.get("/api/v1/boards/{board_id}/ink-vnext/entry")
+async def application_ink_entry(board_id: UUID, request: Request, authorization: str | None = Header(None)):
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    if gateway is None or board_id not in gateway.boards:
+        error(404, "Доска недоступна.")
+    if not authorization or not authorization.startswith("Bearer "):
+        error(401, "Требуется авторизация.")
+    from ink_pilot_source_grant import read_controlled_writer_entry
+    try:
+        result = await read_controlled_writer_entry(request.app.state.pool, board_id,
+                                                    authorization[7:], allow_pdf=True)
+    except PermissionError:
+        error(403, "Доступ к доске закрыт.")
+    except ValueError:
+        error(409, "Новый режим синхронизации недоступен.")
+    if result["admission"]["state"] != "pilot" or result["source"] is None or _subscribers.get(board_id):
+        error(409, "Новый режим синхронизации недоступен.")
+    return JSONResponse(result, headers={"Cache-Control":"no-store"})
+
+
+@app.websocket("/api/v1/boards/{board_id}/ink-vnext/events")
+async def application_ink_events(websocket: WebSocket, board_id: UUID):
+    gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
+    if gateway is None or board_id not in gateway.boards:
+        await websocket.close(code=4403)
+        return
+    await gateway.serve(websocket, board_id)
+
 
 _subscribers: dict[UUID, dict[WebSocket, str]] = defaultdict(dict)
 from board_presence_policy import TEACHER_COLOR, participant_color, valid_idle_age, idle_deadline, background_deadline
@@ -1782,6 +1836,12 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             return
         claims = jwt_claims(token)
         user = await lookup_board_session(websocket.app.state.pool, board_id, token, include_version=True)
+        gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
+        if gateway is not None and board_id in gateway.boards and user["legacy_frozen"]:
+            # An enabled frozen board cannot consume another set of seats or
+            # open an old editor socket alongside the new journal.
+            await websocket.close(code=4403)
+            return
         current_role = user["role"]
         current_version = user["version"]
         if len(_subscribers[board_id]) >= 100:
