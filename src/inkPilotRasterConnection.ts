@@ -46,7 +46,7 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
           const prior=expected.get(e.id);
           return !prior||prior.mime!==e.mime||prior.size!==e.size||prior.sha256!==e.sha256;
         }))throw Error("pilot_raster_connection_denied");
-      const fresh=createPilotRasterAssets({...config,token},pageHost,{...grant,assets:decision.source.rasterAssets});
+      const fresh=createPilotRasterAssets({...config,token},pageHost,{board:config.board,author:config.author,pilotEpoch:config.pilotEpoch,legacyVersion:config.legacyVersion,assets:decision.source.rasterAssets});
       assets=fresh;
       await fresh.prepare(ids);
       if(!valid())throw Error("pilot_raster_connection_cancelled");
