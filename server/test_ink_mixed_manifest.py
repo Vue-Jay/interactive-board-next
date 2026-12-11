@@ -65,13 +65,31 @@ def test_pilot_static_metadata_preserves_reserved_identity(kind,hidden,group,loc
     assert (manifest.objects[0].hidden,manifest.objects[0].group_id,manifest.objects[0].locked)==(hidden,group,locked)
 
 
-@pytest.mark.parametrize("kind",["image","pdf","quiz","instrument"])
+@pytest.mark.parametrize("kind",["pdf","quiz","instrument"])
 def test_hidden_unsupported_object_still_refused(kind):
     from ink_pilot_static_policy import require_pilot_static_legacy
-    asset={"assetId":"asset"} if kind in ("image","pdf") else {}
+    asset={"assetId":"asset"} if kind=="pdf" else {}
     manifest=mixed_manifest(document([item("x",kind,hidden=True,**asset)]))
     with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
         require_pilot_static_legacy(manifest)
+
+
+@pytest.mark.parametrize("hidden",[False,True])
+def test_raster_identity_reserved_but_source_grant_still_required(hidden):
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    from ink_pilot_asset_fence import require_raster_source
+    image=item("x","image",assetId="asset",hidden=hidden,groupId="g",locked=True,
+        x=10,y=20,width=40,height=50,name="photo.png",mime="image/png",text="")
+    data=document([image])
+    manifest=mixed_manifest(data)
+    require_pilot_static_legacy(manifest)
+    assert manifest.reserved_ids==("x",) and not manifest.stream_ink_ids
+    assert manifest.asset_ids==("asset",) and manifest.objects[0].hidden is hidden
+    entry=dict(id="asset",mime="image/png",size=10,sha256="a"*64)
+    require_raster_source(data,[entry])
+    for bad in ([],[dict(entry,mime="image/jpeg")],[entry,entry]):
+        with pytest.raises(ValueError,match="pilot_raster_source_mismatch"):
+            require_raster_source(data,bad)
 
 
 @pytest.mark.parametrize("kind",["text","shape","sticky","frame"])

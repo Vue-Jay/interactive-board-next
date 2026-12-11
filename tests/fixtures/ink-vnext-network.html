@@ -21,7 +21,7 @@ IDBIndex.prototype.getAll=function(...args){
       this.objectStore.transaction.db.name==="lektrus-ink-vnext-outbox")outboxReads++;
   return Reflect.apply(originalGetAll,this,args);
 };
-let session,adapter,socket,tool,scope,gate=null,mixedRenderer=null,pilotHost=null,pilotRoot=null;
+let session,adapter,socket,tool,scope,gate=null,mixedRenderer=null,pilotHost=null,pilotRoot=null,renderControlled=null;
 const inkNodes=()=>mixedRenderer?Array.from(world.querySelectorAll('[data-ink-id]')):Array.from(world.children);
 let mixedRequests=0,heldSubmits=null;
 const heldLimit=32;
@@ -93,8 +93,10 @@ window.networkInk={
     surface.style.display="none";
     const mount=document.createElement("div");document.body.appendChild(mount);
     pilotRoot=createRoot(mount);
-    const exit=()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display=""};
+    const exit=()=>{pilotRoot.unmount();pilotRoot=null;renderControlled=null;mount.remove();surface.style.display=""};
+    renderControlled=next=>{
     let tokenCalls=0;
+    const config=next;
     pilotRoot.render(React.createElement(BoardApp,{controlledInkPilot:{
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>{
@@ -104,6 +106,12 @@ window.networkInk={
       },pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
       legacyDocument:null,canWrite:true,onExit:exit,
     }}));
+    };
+    renderControlled(config);
+  },
+  switchControlledBoardApp(config){
+    if(!pilotRoot||!renderControlled)throw Error("controlled_pilot_not_open");
+    renderControlled(config);
   },
   async openBoardAppPilot(config){
     if(session||pilotRoot)throw Error("pilot_already_open");
