@@ -99,3 +99,22 @@ def test_negotiated_hello_preserves_strict_ordinary_protocol():
     assert "pilot_epoch" not in frame
     with pytest.raises(BadFrame):
         negotiated_hello({**frame,"pilot_epoch":7,"extra":True})
+
+
+def test_scoped_hello_is_detached_and_ordinary_unchanged():
+    from uuid import UUID
+    from ink_socket_scope import scoped_hello
+    a=UUID(int=1)
+    frame={"type":"hello","after":7,"pilot_epoch":3}
+    assert scoped_hello(frame,a)==(frame,False)
+    bound={**frame,"board_id":str(a)}
+    assert scoped_hello(bound,a)==(frame,True)
+    assert bound["board_id"]==str(a)
+
+
+@pytest.mark.parametrize("value",["00000000-0000-0000-0000-000000000002",None,False,1,{},[],"bad"])
+def test_wrong_board_is_refused(value):
+    from uuid import UUID
+    from ink_socket_scope import scoped_hello
+    with pytest.raises(PermissionError,match="pilot_board_mismatch"):
+        scoped_hello({"type":"hello","board_id":value},UUID(int=1))

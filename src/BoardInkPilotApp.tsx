@@ -8,6 +8,7 @@ import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy} from "./BoardInkLegacyVisuals";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
+import {inkPilotMountKey} from "./inkPilotBoardScope";
 import type {InkSurfaceTool} from "./inkVNextSurface";
 import type {RetainedInkOutbox} from "./inkVNextOutbox";
 import "./App.css";
@@ -27,7 +28,8 @@ function requireIsolatedEndpoint(url:string){
 }
 
 export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
-  return config.canWrite?<BoardInkPilotWriter config={config}/>:<BoardInkObserverApp config={config}/>;
+  const key=inkPilotMountKey(config);
+  return config.canWrite?<BoardInkPilotWriter key={key} config={config}/>:<BoardInkObserverApp key={key} config={config}/>;
 }
 function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   const svg=useRef<SVGSVGElement>(null),world=useRef<SVGGElement>(null);
@@ -60,7 +62,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
         const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
         const opened=await openOwnedInkSession({
-          author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,
+          author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
           canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
           mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{const accepted=host?.accept(frame)??false;return config.canWrite&&accepted}},
           onChange:update,onError:report

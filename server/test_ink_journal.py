@@ -610,7 +610,7 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
     from ink_room_registry import InkRoomRegistry
     from ink_pilot_gateway import InkPilotGateway
     from test_ink_operations import cut_circle,undo_cut
-    target=await fixture(client)
+    target,other=await fixture(client),await fixture(client)
     pool=app.state.pool
     teacher,_=await sign_in(client,"teacher@example.test")
     student,_=await sign_in(client,"student@example.test")
@@ -642,8 +642,9 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
         async def recv(ws):
             return json.loads(await asyncio.wait_for(ws.recv(),5))
         async def connect_hello(ws,session,after):
-            await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,"token":session["access_token"],"after":after}))
-            assert (await recv(ws))["type"]=="ready"
+            await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,"token":session["access_token"],"after":after,"board_id":str(target)}))
+            ready=await recv(ws)
+            assert ready["type"]=="ready" and ready["board_id"]==str(target)
         async def until(ws,kind):
             for _ in range(12):
                 frame=await recv(ws)
@@ -691,6 +692,17 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 raise AssertionError(gateway.stats())
             await wait_counts(0)
             assert gateway.stats()["rooms"]==0
+            # A teacher owns both documents. Matching authorization alone
+            # must not let a stale route bind a different document/queue.
+            async with websockets.connect(uri,origin="https://lektrus.example") as wrong:
+                await wrong.send(json.dumps({"type":"hello","protocol":PROTOCOL,
+                    "token":teacher["access_token"],"after":0,"board_id":str(other)}))
+                with pytest.raises(websockets.exceptions.ConnectionClosed) as mismatch:
+                    await recv(wrong)
+                assert mismatch.value.code==4403
+            await wait_counts(0)
+            assert gateway.stats()["rooms"]==0
+            assert (await recover(pool,target)).sequence==(await recover(pool,other)).sequence==0
             async with websockets.connect(uri,origin="https://lektrus.example") as a:
                 await connect_hello(a,teacher,None)
                 assert (await until(a,"snapshot_end"))["sequence"]==0
@@ -2509,3 +2521,30 @@ async def test_experimental_protocol_fence_freeze_race_and_pristine_abort(client
     assert result.status_code==200,result.text
     from ink_journal import audit_index
     await audit_index(pool,board)
+
+
+@pytest.mark.asyncio
+async def test_two_document_scoped_geometry_receipts_and_recovery(client):
+    a,b=await fixture(client),await fixture(client)
+    pool=app.state.pool
+    left=[begin(points=[[0,0],[10,0]]),finish()]
+    right=[begin(points=[[100,100],[110,100]]),finish()]
+    first,second=await asyncio.gather(
+        append_batch(pool,a,TEACHER,left,authorize=authorize),
+        append_batch(pool,b,TEACHER,right,authorize=authorize))
+    for receipts in (first,second):
+        assert [r.sequence for r in receipts]==[1,2]
+        assert not any(r.duplicate for r in receipts)
+    assert (await recover(pool,a)).get("a").raw_points()==[(0,0),(10,0)]
+    untouched=(await recover(pool,b)).snapshot()
+    assert (await recover(pool,b)).get("a").raw_points()==[(100,100),(110,100)]
+    assert all(r.duplicate for r in await append_batch(pool,b,TEACHER,right,authorize=authorize))
+    await append_batch(pool,a,TEACHER,[erase()],authorize=authorize)
+    assert await compact(pool,a)
+    assert await compact(pool,b)
+    assert (await recover(pool,a)).sequence==3
+    assert (await recover(pool,a)).get("a") is None
+    assert (await recover(pool,b)).snapshot()==untouched
+    assert all(r.duplicate for r in await append_batch(pool,a,TEACHER,left,authorize=authorize))
+    assert (await recover(pool,a)).get("a") is None
+    assert (await recover(pool,b)).snapshot()==untouched

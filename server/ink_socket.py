@@ -24,6 +24,7 @@ from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_gu
 from ink_mixed_order import read_mixed_wire_order
 from ink_room import InkRoom
 from ink_room_registry import InkRoomRegistry
+from ink_socket_scope import scoped_hello
 from ink_snapshot_cache import finish_started, pack_snapshot
 from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, encoded_public_page
 
@@ -263,7 +264,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
     leases=AsyncExitStack()
     diagnostic=None
     try:
-        token,after,requested_epoch=negotiated_hello(await asyncio.wait_for(receive_frame(ws,8192),timeout=5))
+        raw_hello=await asyncio.wait_for(receive_frame(ws,8192),timeout=5)
+        bound_hello,board_bound=scoped_hello(raw_hello,board_id)
+        token,after,requested_epoch=negotiated_hello(bound_hello)
         identity=await asyncio.wait_for(authenticate(token),timeout=5)
         if requested_epoch != identity.pilot_epoch:
             raise PermissionError("pilot_epoch_mismatch")
@@ -330,7 +333,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 room._observe("snapshot_total",clock()-started,error=failure)
 
         await send({"type":"ready","protocol":PROTOCOL,
-                    **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {})})
+                    **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
+                    **({"board_id":str(board_id)} if board_bound else {})})
         if after is None:
             after=await snapshot()
 

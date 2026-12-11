@@ -364,4 +364,56 @@ console.log("Ink vNext fixed epoch negotiation and durable scope regression pass
   console.log("Receive-only transport: catch-up, live operations, resume, no submit or queue, revocation PASS");
 }
 
+
+// Separate boards can have identical epochs, stroke IDs and operation IDs.
+// Never send a retained queue to a ready frame from the wrong document.
+{
+  const a="00000000-0000-0000-0000-000000000001",b="00000000-0000-0000-0000-000000000002";
+  const {checkedInkBoard,matchesInkBoard,inkPilotMountKey}=load("inkPilotBoardScope");
+  assert.equal(checkedInkBoard(a),a);
+  assert.equal(checkedInkBoard(undefined),undefined);
+  for(const v of [null,1,false,"","board",a+"\n"])assert.throws(()=>checkedInkBoard(v),/invalid_ink_board_scope/);
+  assert.equal(matchesInkBoard(a,a),true);
+  assert.equal(matchesInkBoard(a,b),false);
+  assert.equal(matchesInkBoard(a,undefined),false);
+  assert.equal(matchesInkBoard(undefined,b),true);
+  const base={board:a,author:"account",writer:"writer",pilotEpoch:1,legacyVersion:2,url:"ws://localhost/ink"};
+  for(const [k,v] of Object.entries({board:b,author:"other",writer:"other",pilotEpoch:2,legacyVersion:3,url:"ws://127.0.0.1/ink"}))
+    assert.notEqual(inkPilotMountKey(base),inkPilotMountKey({...base,[k]:v}));
+  assert.equal(inkPilotMountKey(base),inkPilotMountKey({...base}));
+  assert.notEqual(scope("a",a,"c",1),scope("a",b,"c",1));
+  queue.length=0;timers.clear();
+  const states=[];
+  const scoped=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,pilotEpoch:7,expectedBoard:a,
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+    onState:(state,reason)=>states.push({state,reason})});
+  const retained=await scoped.enqueue([{...op,op_id:"board-op"}]);
+  scoped.start();await tick();let s=sockets.at(-1);s.open();
+  assert.equal(JSON.parse(s.sent[0]).board_id,a);
+  s.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:7,board_id:a});
+  snapshot(s,0);caught(s,0);await tick();assert.equal(s.sent[1],retained.wire);
+  s.disconnect();await tick();
+  const task=[...timers].find(([,v])=>v.ms===250);assert.ok(task);
+  timers.delete(task[0]);task[1].fn();await tick();s=sockets.at(-1);s.open();
+  assert.equal(JSON.parse(s.sent[0]).board_id,a);
+  s.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:7,board_id:b});
+  snapshot(s,0);caught(s,0);await tick();
+  assert.equal(scoped.getState(),"blocked");
+  assert.equal(states.at(-1).reason,"pilot_board_mismatch");
+  assert.equal(s.sent.length,1);assert.equal(queue[0],retained);
+  scoped.close();assert.equal(timers.size,0);
+  for(const board_id of [undefined,b]){
+    const observer=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",pilotEpoch:7,expectedBoard:a,
+      socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+    observer.start();await tick();const o=sockets.at(-1);o.open();
+    o.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:7,board_id});
+    snapshot(o,0);caught(o,0);await tick();
+    assert.equal(observer.getState(),"blocked");
+    assert.equal(observer.store.hasSnapshot(),false);assert.equal(o.sent.length,1);
+    observer.close();
+  }
+  assert.equal(queue[0],retained);queue.length=0;
+  console.log("Board-scoped hello: reconnect, retained FIFO, missing/wrong observer scope and mount identity PASS");
+}
+
 await import("./test-ink-pilot-camera.mjs");

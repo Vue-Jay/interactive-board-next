@@ -18,7 +18,7 @@ import {flattenRecoveryDraw} from "./inkVNextRecoveryExport";
 type Kind="draw"|"move"|"cut";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={
-  author:string;url:string;token:()=>Promise<string>;pilotEpoch?:number;
+  author:string;url:string;token:()=>Promise<string>;pilotEpoch?:number;expectedBoard?:string;
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   guardMetadata?:{refreshMs?:number};
@@ -99,7 +99,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);history.appliedBatch(batch);
     void checkRecovered();notify();
   }
-  const transport=createInkTransport({url:options.url,token:options.token,pilotEpoch:options.pilotEpoch,store,outbox:trackedOutbox,
+  const transport=createInkTransport({url:options.url,token:options.token,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,store,outbox:trackedOutbox,
     socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
@@ -220,6 +220,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
 export async function openOwnedInkSession(options:OwnedOptions){
   if(![options.author,options.board,options.writer].every(v=>IDENT.test(v)))
     throw new Error("invalid_session_scope");
+  if(options.expectedBoard!==undefined&&options.expectedBoard!==options.board)throw Error("ink_session_board_mismatch");
   const locks=options.locks??navigator.locks;
   if(!locks)throw new Error("ink_writer_lock_unavailable");
   const name="lektrus-ink-writer:"+JSON.stringify([options.author,options.board,options.writer]);

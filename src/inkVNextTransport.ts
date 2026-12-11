@@ -10,10 +10,11 @@ import {createInkMixedOrderSync} from "./inkVNextMixedWire";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 import {createInkRejectionBudget,isRetryableInkRejection} from "./inkVNextRetryBudget";
+import {checkedInkBoard,matchesInkBoard} from "./inkPilotBoardScope";
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 type Options={
-  url:string;token:()=>Promise<string>;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;
+  url:string;token:()=>Promise<string>;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;expectedBoard?:string;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
@@ -53,6 +54,7 @@ export function createInkTransport(options:Options){
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
   const pilotEpoch=options.pilotEpoch;
+  const expectedBoard=checkedInkBoard(options.expectedBoard);
   if(pilotEpoch!==undefined&&(!Number.isSafeInteger(pilotEpoch)||pilotEpoch<1))throw new Error("invalid_pilot_epoch");
   const windowSize=options.windowSize??4;
   if(!Number.isInteger(windowSize)||windowSize<1||windowSize>8)throw new Error("invalid_pipeline_window");
@@ -218,6 +220,7 @@ export function createInkTransport(options:Options){
     if(frame.type==="ready"){
       if(ready||frame.protocol!==INK_PROTOCOL)throw new Error("protocol_mismatch");
       if(frame.pilot_epoch!==pilotEpoch){block("pilot_epoch_mismatch");return}
+      if(!matchesInkBoard(expectedBoard,frame.board_id)){block("pilot_board_mismatch");return}
       ready=true;setState("syncing");arm();return;
     }
     if(!ready)throw new Error("missing_ready");
@@ -289,7 +292,8 @@ export function createInkTransport(options:Options){
         if(generation!==epoch)return;
         try{
           send(JSON.stringify({type:"hello",protocol:INK_PROTOCOL,token,after:!forceSnapshot&&store.hasSnapshot()?store.getSequence():null,
-            ...(pilotEpoch===undefined?{}:{pilot_epoch:pilotEpoch})}));
+            ...(pilotEpoch===undefined?{}:{pilot_epoch:pilotEpoch}),
+            ...(expectedBoard===undefined?{}:{board_id:expectedBoard})}));
           arm();ping();
         }catch{reconnect("hello_failed")}
       };

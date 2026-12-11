@@ -37,7 +37,7 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
       const store=createConfirmedInkStore(fail);
       renderer=mountMixedInkRenderer(target,store,{renderLegacy:renderBoardInkLegacy,onError:fail});
       camera=mountInkPilotCamera(svg.current!,target,legacy.view,{canNavigate:()=>!failed&&!cancelled,touchNavigate:()=>true,controls:readInkPilotControls(config.author),onError:fail});
-      transport=createInkTransport({url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,store,
+      transport=createInkTransport({url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,store,
         mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{
           if(cancelled||failed||!renderer)return false;
           if(!frame){renderer.suspend();target.style.visibility="hidden";setStatus("syncing");return false}
