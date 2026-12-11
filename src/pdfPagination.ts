@@ -8,8 +8,10 @@ import workerUrl from "./pdfWorker.ts?worker&url";
 // receives the native Vite syntax target instead of being copied as raw JS.
 GlobalWorkerOptions.workerSrc = workerUrl;
 
+// Resolve from the app base, not the board URL or remote document origin.
+const standardFontDataUrl=()=>new URL("pdf-standard-fonts/",new URL(import.meta.env.BASE_URL,location.href)).href;
 export function openPdfDocument(data: Uint8Array) {
-  return getDocument({data, isEvalSupported:false});
+  return getDocument({data, isEvalSupported:false,standardFontDataUrl:standardFontDataUrl()});
 }
 
 // Mounted canvases of one source share a document and its worker. No
@@ -87,6 +89,7 @@ export async function getPdfPageCount(blob: Blob): Promise<number> {
  * The caller bounds page dimensions/output and owns cancellation. */
 export const openPilotPdfPreview:import("./inkPilotPdfPreview").PilotPdfBackend=data=>{
   const task=getDocument({data,isEvalSupported:false,stopAtErrors:true,disableFontFace:true,
+    standardFontDataUrl:standardFontDataUrl(),useWorkerFetch:false,
     useSystemFonts:false,disableAutoFetch:true,disableStream:true,disableRange:true,enableXfa:false});
   return {destroy:()=>task.destroy(),promise:task.promise.then(pdf=>({
     numPages:pdf.numPages,

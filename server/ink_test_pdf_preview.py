@@ -34,13 +34,20 @@ from test_ink_journal import fixture
 def two_page_pdf():
     def stream(body):
         return f"<< /Length {len(body)} >>\nstream\n{body}endstream"
+    # The page backgrounds stay independently identifiable. Add an ordinary
+    # non-embedded Base14 font and a real RGB image XObject, away from center.
+    resources="<< /Font << /F1 7 0 R >> /XObject << /Im1 8 0 R >> >>"
+    content="0 0 0 rg BT /F1 6 Tf 2 2 Td (QA) Tj ET\nq 6 0 0 6 30 22 cm /Im1 Do Q\n"
+    image="FF00FF"*4+">\n"
     objects=[
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 5 0 R >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Rotate 90 /Resources << >> /Contents 6 0 R >>",
-        stream("1 0 0 rg 0 0 40 30 re f\n"),
-        stream("0 0 1 rg 0 0 40 30 re f\n"),
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [-2 -2 42 32] /CropBox [0 0 40 30] /Resources {resources} /Contents 5 0 R >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [-2 -2 42 32] /CropBox [0 0 40 30] /Rotate 90 /Resources {resources} /Contents 6 0 R >>",
+        stream("1 0 0 rg 0 0 40 30 re f\n"+content),
+        stream("0 0 1 rg 0 0 40 30 re f\n"+content),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        f"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length {len(image)} >>\nstream\n{image}endstream",
     ]
     text="%PDF-1.4\n"
     offsets=[0]
@@ -297,7 +304,17 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                         await img.decode();const c=document.createElement("canvas");
                         c.width=img.naturalWidth;c.height=img.naturalHeight;
                         const ctx=c.getContext("2d");ctx.drawImage(img,0,0);
-                        return [c.width,c.height,...ctx.getImageData(c.width/2,c.height/2,1,1).data]
+                        const base=[c.width,c.height,...ctx.getImageData(c.width/2,c.height/2,1,1).data];
+                        if(img.hasAttribute("data-pilot-pdf-page")){
+                            const rotated=img.getAttribute("data-pilot-pdf-page")==="2";
+                            const image=ctx.getImageData(rotated?75:99,rotated?99:15,1,1).data;
+                            const text=ctx.getImageData(...(rotated?[3,3,24,39]:[3,63,39,24])).data;
+                            let black=0;for(let i=0;i<text.length;i+=4)
+                                if(text[i]<40&&text[i+1]<40&&text[i+2]<40&&text[i+3]===255)black++;
+                            if(image.join(",")!=="255,0,255,255"||black<10)
+                                throw Error("PDF page image/text pixels missing: "+image+" / "+black);
+                        }
+                        return base
                     }""")
                     assert pixels==expected,pixels
                     result.append(await img.get_attribute("src"))
@@ -441,7 +458,9 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             await a.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
             await a.wait_for(state="detached",timeout=15000)
             await audit_index(pool,board)
+            assert any("/pdf-standard-fonts/LiberationSans-Regular.ttf" in url for method,url in requests if method=="GET"),requests
             print("Actual PDF BoardApp: two held writers, held group move and observer cut, exact PDF/raster pixels and slot order, reconnect fresh URLs, observer revocation PASS",flush=True)
+            print("Actual PDF page fidelity: non-embedded Helvetica, embedded RGB image, crop box and rotated page pixels PASS",flush=True)
             await check_pdf_navigation(client,pool,browser,origin,page_url,first,owner,board,
                 before["document"],body,check_mount,gateway)
 
@@ -498,8 +517,16 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                 for ident,rgba in (("pdf-one",[255,0,0,255]),("pdf-two",[0,0,255,255])):
                     stage=restored_page.locator(f'[data-object="{ident}"] [data-pdf-status="ready"] canvas')
                     await stage.wait_for(timeout=30000)
-                    assert await stage.evaluate("""c=>Array.from(c.getContext("2d").getImageData(
-                        Math.floor(c.width/2),Math.floor(c.height/2),1,1).data)""")==rgba
+                    assert await stage.evaluate("""(c,rotated)=>{
+                        const ctx=c.getContext("2d");
+                        const image=ctx.getImageData(rotated?75:99,rotated?99:15,1,1).data;
+                        const text=ctx.getImageData(...(rotated?[3,3,24,39]:[3,63,39,24])).data;
+                        let black=0;for(let i=0;i<text.length;i+=4)
+                            if(text[i]<40&&text[i+1]<40&&text[i+2]<40&&text[i+3]===255)black++;
+                        if(image.join(",")!=="255,0,255,255"||black<10)
+                            throw Error("Restored PDF image/text pixels missing");
+                        return Array.from(ctx.getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data)
+                    }""",ident=="pdf-two")==rgba
                 image=restored_page.locator('[data-object="pdf-photo"] img.media-image')
                 assert await image.evaluate("""async img=>{
                     await img.decode();const c=document.createElement("canvas");c.width=4;c.height=2;

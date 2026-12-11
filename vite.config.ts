@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 
 
@@ -32,9 +32,37 @@ window.addEventListener('error',function(event){
 // This identifies the exact compiled bundle even on Amvera without GITHUB_SHA.
 const webBuild=randomUUID();
 const journalBuild=process.env.GITHUB_SHA || webBuild;
+// PDF.js ships its deterministic standard-font substitutes separately from
+// the worker. Keep them same-origin in dev and in the built web/native app.
+// Include the upstream font licenses; never resolve a request into a path.
+const pdfFontDirectory=new URL('./node_modules/pdfjs-dist/standard_fonts/',import.meta.url);
+const pdfFontFiles=new Map(readdirSync(pdfFontDirectory,{withFileTypes:true})
+  .filter(entry=>entry.isFile()&&(/^[A-Za-z0-9_-]+\.(?:pfb|ttf)$/.test(entry.name)||/^LICENSE(?:[_.-][A-Za-z0-9_.-]+)?$/.test(entry.name)))
+  .map(entry=>[entry.name,readFileSync(new URL(entry.name,pdfFontDirectory))]));
+if(!pdfFontFiles.has('LiberationSans-Regular.ttf')||!pdfFontFiles.has('FoxitFixed.pfb'))
+  throw new Error('Missing PDF.js standard fonts');
 export default defineConfig({
   define: {'import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD':JSON.stringify(journalBuild),'import.meta.env.VITE_LEKTRUS_WEB_BUILD':JSON.stringify(webBuild)},
   plugins: [react(), {
+    name: 'lektrus-pdf-standard-fonts',
+    configureServer(server){
+      server.middlewares.use((req,res,next)=>{
+        const path=req.url?.split('?')[0]??'';
+        const prefix='/pdf-standard-fonts/';
+        if(!path.startsWith(prefix)){next();return}
+        const name=path.slice(prefix.length),data=pdfFontFiles.get(name);
+        if(!data||(req.method!=='GET'&&req.method!=='HEAD')){res.statusCode=404;res.end();return}
+        res.setHeader('Content-Type','application/octet-stream');
+        res.setHeader('Content-Length',data.length);
+        res.setHeader('Cache-Control','no-store');
+        res.end(req.method==='HEAD'?undefined:data);
+      })
+    },
+    generateBundle(){
+      for(const [name,source] of pdfFontFiles)
+        this.emitFile({type:'asset',fileName:'pdf-standard-fonts/'+name,source});
+    }
+  }, {
     name: 'lektrus-service-recovery',
     transformIndexHtml: {order:'pre',handler(html){
       return html.replace('</head>',recoveryScript+initialModuleFallback+'</head>').replace('<div id="root"></div>','<div id="root"></div>'+recoveryTemplate)
