@@ -138,8 +138,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         from ink_protocol_fence import set_legacy_freeze
         from ink_legacy_backfill import backfill_frozen_ink, read_frozen_mixed_projection
         from ink_frozen_activation import activate_frozen_import
-        legacy_items=[{"id":"mixed-back","kind":"text","text":"Back\nsecond","x":20,"y":30,"width":200,"height":60,"fontSize":18,"textList":"bullet"},
-                      {"id":"mixed-front","kind":"shape","shapeType":"triangle","color":"#6064d4","text":"","x":100,"y":30,"width":100,"height":80}]
+        legacy_items=[{"id":"mixed-back","kind":"text","text":"Back\nsecond","x":20,"y":30,"width":200,"height":60,"fontSize":18,"textList":"bullet","groupId":"static-group","locked":True},
+                      {"id":"mixed-front","kind":"shape","shapeType":"triangle","color":"#6064d4","text":"","x":100,"y":30,"width":100,"height":80,"groupId":"static-group"},
+                      {"id":"mixed-hidden","kind":"text","text":"Hidden static fixture","x":300,"y":30,"width":100,"height":50,"hidden":True,"locked":True}]
         old_ink=[]
         for i in range(background_count):
             key=f"load-base-{i}"
@@ -166,7 +167,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         grant=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
         imported=[entry["id"] for entry in grant["order"]["entries"] if entry["layer"]=="ink"]
         assert imported==[f"load-base-{i}" for i in range(background_count)]
-        assert [e["id"] for e in grant["order"]["entries"]]==["mixed-back",*imported,"mixed-front"]
+        assert [e["id"] for e in grant["order"]["entries"]]==["mixed-back",*imported,"mixed-front","mixed-hidden"]
         assert (await recover(pool,board)).point_count==background_count*20
         async with pool.acquire() as conn:
             with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
@@ -176,6 +177,30 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         assert mixed_config==await read_imported_pilot_config(pool,board,student["access_token"])
         assert mixed_config["document"]==saved["document"] and mixed_config["importedInkIds"]==imported
         assert mixed_config["epoch"]==grant["epoch"]
+        # All three frozen objects retain reserved identity, even hidden ones.
+        # A forged begin cannot turn any of them into editable ink.
+        from test_ink_journal import authorize
+        protected_snapshot=(await recover(pool,board)).snapshot()
+        for key in ("mixed-back","mixed-front","mixed-hidden"):
+            with pytest.raises(PermissionError,match="protected_object"):
+                await append_batch(pool,board,TEACHER,[begin(key,"static-collision-"+key)],authorize=authorize,pilot_epoch=grant["epoch"])
+        assert (await recover(pool,board)).snapshot()==protected_snapshot
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==0
+            assert {row["object_id"]:row["guard_type"] for row in await conn.fetch(
+                "SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board)}=={
+                    key:"nonink" for key in ("mixed-back","mixed-front","mixed-hidden")}
+        async def assert_static_slots(surface):
+            assert await surface.locator('[data-mixed-layer="legacy"]').count()==3
+            for key in ("mixed-back","mixed-front"):
+                slot=surface.locator(f'[data-mixed-id="{key}"]')
+                assert await slot.get_attribute("data-mixed-group")=="static-group"
+                assert await slot.locator(f'[data-board-pilot-object="{key}"]').count()==1
+            hidden=surface.locator('[data-mixed-id="mixed-hidden"]')
+            assert await hidden.count()==1 and await hidden.get_attribute("display")=="none"
+            assert await hidden.locator("*").count()==0
+            assert await surface.locator('[data-board-pilot-object="mixed-back"] .object-lock-badge').count()==1
+            assert await surface.locator('[data-board-pilot-object="mixed-front"] .object-lock-badge').count()==0
         print("Frozen legacy source imported and activated: exact identities, order, original document retained",flush=True)
     print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
@@ -921,8 +946,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             assert await b.locator('[data-board-ink-pilot]').count()==0
                             for surface in (pilot,peer):
                                 assert await surface.locator('[data-mixed-layer="ink"] [data-ink-id^="load-base-"]').count()==background_count
-                                assert await surface.locator('[data-mixed-layer="legacy"]').count()==2
+                                await assert_static_slots(surface)
                                 assert await surface.locator('[data-ink-id="load-base-0"]').count()==1
+                            print("Actual BoardApp static legacy slots: grouped and locked visuals, hidden identity without content, reserved collisions rejected PASS",flush=True)
                             before_pilot=await recover(pool,board)
                             bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
                             assert bounds and bounds["width"]>200 and bounds["height"]>200
@@ -1393,6 +1419,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 await b.evaluate("([key,value])=>localStorage.setItem(key,value)",[controls_key,custom_controls])
                                 await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",observer_config)
                                 await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
+                                await assert_static_slots(viewer)
                                 rect=await b_svg.bounding_box()
                                 await b.mouse.move(rect["x"]+200,rect["y"]+150)
                                 await b.keyboard.down("Shift")

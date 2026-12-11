@@ -53,3 +53,34 @@ def test_normalized_order_missing_or_reordered_rows_refused():
     for order in (["a", "missing", "b"], ["b", "a"]):
         with pytest.raises(ValueError, match="inconsistent_normalized_order"):
             mixed_manifest(data, normalized_order=order)
+
+
+@pytest.mark.parametrize("kind",["text","shape"])
+@pytest.mark.parametrize("hidden,group,locked",[(False,None,False),(True,None,True),(False,"g",True),(True,"g",True)])
+def test_pilot_static_metadata_preserves_reserved_identity(kind,hidden,group,locked):
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    manifest=mixed_manifest(document([item("x",kind,hidden=hidden,groupId=group,locked=locked)]))
+    require_pilot_static_legacy(manifest)
+    assert manifest.reserved_ids==("x",) and not manifest.stream_ink_ids
+    assert (manifest.objects[0].hidden,manifest.objects[0].group_id,manifest.objects[0].locked)==(hidden,group,locked)
+
+
+@pytest.mark.parametrize("kind",["pen","marker","image","pdf","sticky","frame","quiz","instrument"])
+def test_hidden_unsupported_object_still_refused(kind):
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    asset={"assetId":"asset"} if kind in ("image","pdf") else {}
+    manifest=mixed_manifest(document([item("x",kind,hidden=True,**asset)]))
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        require_pilot_static_legacy(manifest)
+
+
+@pytest.mark.parametrize("kind",["text","shape"])
+def test_static_asset_refused(kind):
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        require_pilot_static_legacy(mixed_manifest(document([item("x",kind,assetId="asset")])))
+
+
+def test_pilot_stream_ink_still_allowed():
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    require_pilot_static_legacy(mixed_manifest(document([item("x","pen")])))

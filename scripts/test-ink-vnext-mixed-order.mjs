@@ -42,7 +42,7 @@ console.log("Ink vNext mixed order: detached metadata, disjoint ownership and ma
 const partitionExports={};
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotSourcePartition.ts",import.meta.url),"utf8"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:partitionExports});
-const {partitionPilotSource}=partitionExports;
+const {partitionPilotSource,pilotLegacyMetadata}=partitionExports;
 const source=[{id:"a",kind:"text"},{id:"old",kind:"pen",points:[{x:1,y:2}]},{id:"b",kind:"shape"}];
 assert.equal(partitionPilotSource(source,["old"]).map(x=>x.id).join(","),"a,b");
 assert.equal(partitionPilotSource(source,["old"]).map(x=>x.id).join(","),"a,b"); // reconnect after erase
@@ -56,7 +56,21 @@ assert.throws(()=>partitionPilotSource(source.map(x=>x.id==="old"?{...x,hidden:t
 assert.throws(()=>partitionPilotSource(source.map(x=>x.id==="old"?{...x,groupId:"g"}:x),["old"]),/pilot_unowned_source_ink/);
 assert.throws(()=>partitionPilotSource(source.map(x=>x.id==="b"?{...x,kind:"image"}:x),["old"]),/pilot_unsupported_legacy_object/);
 assert.equal(partitionPilotSource([source[0],source[2]]).length,2);
-console.log("Pilot frozen source partition: no duplicate body or unsupported ownership transfer");
+const grouped=[{id:"a",kind:"text",groupId:"g",locked:true},source[1],{id:"b",kind:"shape",groupId:"g",hidden:true}];
+const beforeGrouped=JSON.stringify(grouped);
+assert.equal(partitionPilotSource(grouped,["old"]).map(x=>x.id).join(","),"a,b");
+assert.deepEqual(clone(pilotLegacyMetadata(grouped[0])),{hidden:false,groupId:"g"});
+assert.deepEqual(clone(pilotLegacyMetadata(grouped[2])),{hidden:true,groupId:"g"});
+assert.equal(JSON.stringify(grouped),beforeGrouped);
+assert.deepEqual(clone(pilotLegacyMetadata({id:"c",kind:"text",groupId:""})),{hidden:false,groupId:null});
+for(const meta of [{hidden:"true"},{locked:1},{groupId:"a".repeat(129)},{groupId:42}])
+  assert.throws(()=>partitionPilotSource([{id:"x",kind:"text",...meta}]),/pilot_unsupported_legacy_metadata/);
+for(const kind of ["image","pdf","sticky","frame","quiz","instrument"])
+  assert.throws(()=>partitionPilotSource([{id:"x",kind,hidden:true}]),/pilot_unsupported_legacy_object/);
+assert.throws(()=>partitionPilotSource([{id:"a",kind:"shape",assetId:"asset"}]),/pilot_unsupported_legacy_metadata/);
+assert.throws(()=>partitionPilotSource([{id:"a",kind:"shape",points:[]}]),/pilot_unsupported_legacy_metadata/);
+assert.throws(()=>partitionPilotSource(grouped,["old","a"]),/pilot_import_identity/);
+console.log("Pilot frozen source partition: grouped/hidden/locked static slots, no duplicate body or unsupported ownership transfer");
 
 
 // Fresh rollback admission never restores the old board cache or carries

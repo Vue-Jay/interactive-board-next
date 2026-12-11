@@ -6,6 +6,7 @@ is converted into user operations, and no legacy document is rewritten.
 import asyncio
 import json
 from uuid import UUID
+from ink_pilot_static_policy import require_pilot_static_legacy
 
 MAX_SEQUENCE = (1 << 53) - 1
 
@@ -62,10 +63,7 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
             legacy_checkpoint, source["document"], normalized_order=source["item_order"])
         # The current actual BoardApp pilot cannot display arbitrary retained
         # legacy bodies. Do not silently drop them or grant write admission.
-        reserved = set(manifest.reserved_ids)
-        if any(o.id in reserved and (o.kind not in ("text", "shape")
-                or o.hidden or o.group_id or o.asset_id) for o in manifest.objects):
-            raise ValueError("pilot_unsupported_legacy_object")
+        require_pilot_static_legacy(manifest)
         prior = await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids
             FROM ink_vnext_imports WHERE board_id=$1""", board)
         order = [o.id for o in manifest.objects]

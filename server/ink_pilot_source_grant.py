@@ -9,6 +9,7 @@ import hashlib
 from uuid import UUID
 
 from ink_mixed_manifest import mixed_manifest
+from ink_pilot_static_policy import require_pilot_static_legacy
 from ink_legacy_backfill import encode
 from ink_order_slots import decode
 from ink_writer_admission import read_admission_on_connection
@@ -25,10 +26,7 @@ def imported_source_config(row, epoch):
             or decode(row["retained_ink_ids"]) != list(manifest.retained_ink_ids)
             or row["requires_pilot_epoch"] is not True):
         raise ValueError("pilot_source_mismatch")
-    reserved = set(manifest.reserved_ids)
-    if any(obj.id in reserved and (obj.kind not in ("text","shape")
-            or obj.hidden or obj.group_id or obj.asset_id) for obj in manifest.objects):
-        raise ValueError("pilot_unsupported_legacy_object")
+    require_pilot_static_legacy(manifest)
     return {"version":row["version"],"document":document,"epoch":epoch,
             "importedInkIds":list(manifest.stream_ink_ids),"sourceDigest":digest}
 
