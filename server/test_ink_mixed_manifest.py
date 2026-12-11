@@ -128,3 +128,30 @@ def test_valid_nested_geometry_is_reserved_by_parent_only():
     bad={**note,"stickerInk":[ink,ink]}
     with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
         require_pilot_static_legacy(mixed_manifest(document([bad])))
+
+
+@pytest.mark.parametrize("fields",[
+    {"x":True},{"width":0},{"rotation":36001},{"x":1e8},{"kind":"frame"},
+    {"stickerInk":{}},{"stickerInk":False},
+])
+def test_nested_geometry_invalid_parent_refused(fields):
+    from ink_sticker_geometry import sticker_point_count
+    ink={"id":"local","kind":"marker","color":"#123456","weight":0.04,
+         "points":[{"x":-0.1,"y":0.2},{"x":1.2,"y":0.7}]}
+    note=item("note","sticky",x=10,y=20,width=200,height=120,rotation=90,stickerInk=[ink])
+    with pytest.raises(ValueError,match="pilot_invalid_sticker_ink"):
+        sticker_point_count({**note,**fields})
+
+
+@pytest.mark.parametrize("fields",[
+    {"id":"bad:id"},{"kind":"text"},{"color":"red"},{"weight":0},{"weight":1e8},
+    {"points":[]},{"points":[{"x":True,"y":0}]},{"points":[{"x":1e8,"y":0}]},
+    {"points":[{"x":float("nan"),"y":0}]},
+])
+def test_nested_geometry_invalid_path_refused(fields):
+    from ink_sticker_geometry import sticker_point_count
+    ink={"id":"local","kind":"marker","color":"#123456","weight":0.04,
+         "points":[{"x":-0.1,"y":0.2},{"x":1.2,"y":0.7}],**fields}
+    note=item("note","sticky",x=10,y=20,width=200,height=120,rotation=90,stickerInk=[ink])
+    with pytest.raises(ValueError,match="pilot_invalid_sticker_ink"):
+        sticker_point_count(note)
