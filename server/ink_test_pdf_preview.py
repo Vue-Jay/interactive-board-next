@@ -328,7 +328,38 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                 await asyncio.sleep(.05)
             else:
                 raise AssertionError("PDF BoardApp held strokes did not finish")
-            final_snapshot=settled.snapshot()
+            # Group movement remains streamed while both legacy attachments
+            # retain their original slots and resource generation.
+            from playwright.async_api import expect
+            keys=sorted(settled._strokes)
+            await a.get_by_role("button",name="Перемещение",exact=True).click()
+            async def hit(key):
+                return await a.locator(f'[data-ink-id="{key}"] path').first.evaluate("""path=>{
+                    const p=path.getPointAtLength(path.getTotalLength()/2);
+                    const screen=new DOMPoint(p.x,p.y).matrixTransform(path.getScreenCTM());
+                    return [screen.x,screen.y];
+                }""")
+            await page.keyboard.down("Shift")
+            try:
+                for key in keys:
+                    await page.mouse.click(*await hit(key))
+            finally:
+                await page.keyboard.up("Shift")
+            await a.locator('[data-pilot-selection-count="2"]').wait_for(timeout=10000)
+            mx,my=await hit(keys[0])
+            await page.mouse.move(mx,my)
+            await page.mouse.down()
+            try:
+                await page.mouse.move(mx+20,my+20)
+                for key in keys:
+                    await b.locator(f'[data-ink-id="{key}"][transform="translate(20 20) rotate(0)"]').wait_for(timeout=15000)
+                assert await check_mount(a)==old_urls
+            finally:
+                await page.mouse.up()
+            await expect(a.get_by_role("button",name="Выйти",exact=True)).to_be_enabled(timeout=15000)
+            moved=await recover(pool,board)
+            assert all(tuple(moved.get(key).translation)==(20,20) for key in keys)
+            final_snapshot=moved.snapshot()
             # Real transport reconnect: retained slots must use fresh resource
             # URLs, with exact unchanged contents and no extra journal writes.
             await page.evaluate("window.__pdfWire.socket.close(1000)")
@@ -353,6 +384,44 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             viewer_urls=await check_mount(viewer)
             assert await viewer.locator('[data-mixed-layer="ink"] [data-ink-id]').count()==2
             assert await viewer.get_by_role("button").count()==1
+            # A separate horizontal ink line, then a single held sweep, away
+            # from the earlier strokes. Verify exact source/fragment identity.
+            await a.get_by_role("button",name="Карандаш",exact=True).click()
+            rect=await a.get_by_label("Тестовая доска").bounding_box()
+            assert rect and rect["width"]>400 and rect["height"]>300
+            left,y=rect["x"]+220,rect["y"]+260
+            await page.mouse.move(left,y)
+            await page.mouse.down()
+            try:
+                await page.mouse.move(left+120,y,steps=12)
+                await viewer.locator('[data-mixed-layer="ink"] [data-ink-id]').nth(2).wait_for(state="attached",timeout=15000)
+            finally:
+                await page.mouse.up()
+            await expect(a.get_by_role("button",name="Выйти",exact=True)).to_be_enabled(timeout=15000)
+            drawn=await recover(pool,board)
+            new=set(drawn._strokes)-set(keys)
+            assert len(new)==1
+            line=next(iter(new))
+            assert drawn.get(line).finished
+            await a.get_by_role("button",name="Ластик",exact=True).click()
+            rect=await a.get_by_label("Тестовая доска").bounding_box()
+            cx,cy=rect["x"]+280,rect["y"]+260
+            await page.mouse.move(cx,cy-24)
+            await page.mouse.down()
+            try:
+                await page.mouse.move(cx,cy+24)
+                await viewer.locator(f'[data-ink-id="{line}"]').wait_for(state="detached",timeout=15000)
+                cut=await recover(pool,board)
+                fragments=set(cut._strokes)-set(keys)
+                assert len(fragments)==2 and set(cut._cut_children.get(line,()))==fragments
+                assert cut.get(line) is None
+                for key in fragments:
+                    await viewer.locator(f'[data-ink-id="{key}"]').wait_for(state="attached",timeout=15000)
+                assert await check_mount(viewer)==viewer_urls
+            finally:
+                await page.mouse.up()
+            await expect(a.get_by_role("button",name="Выйти",exact=True)).to_be_enabled(timeout=15000)
+            final_snapshot=(await recover(pool,board)).snapshot()
             async with pool.acquire() as conn:
                 await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",board,UUID(student["author"]))
             await viewer.get_by_text("Доступ закрыт",exact=True).wait_for(timeout=30000)
@@ -365,7 +434,7 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             await a.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
             await a.wait_for(state="detached",timeout=15000)
             await audit_index(pool,board)
-            print("Actual PDF BoardApp: two held writers, exact PDF/raster pixels and slot order, reconnect fresh URLs, observer revocation, unchanged journal PASS",flush=True)
+            print("Actual PDF BoardApp: two held writers, held group move and observer cut, exact PDF/raster pixels and slot order, reconnect fresh URLs, observer revocation PASS",flush=True)
 
         finally:
             if peer_context is not None:
@@ -378,5 +447,33 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
     assert await read_board_writer_admission(pool,board,token)=={"state":"pilot","epoch":1,"version":1}
     assert (await recover(pool,board)).snapshot()==final_snapshot
     assert (await client.get(doc_url,headers=owner)).json()==before
+    from ink_pilot_lifecycle import suspend_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+    from ink_legacy_backfill import legacy_checkpoint
+    head=final_snapshot["sequence"]
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":head}
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=head,allow_pdf=True)
+    old_ids={item["id"] for item in before["document"]["items"]}
+    assert [item for item in candidate["document"]["items"] if item["id"] in old_ids]==before["document"]["items"]
+    _,replay,_=legacy_checkpoint(candidate["document"])
+    room=await recover(pool,board)
+    assert set(replay._strokes)==set(room._strokes)
+    from ink_legacy_rollback import close_points
+    for key in room._strokes:
+        assert close_points(replay.get(key).all_points(),room.get(key).all_points())
+        assert replay.get(key).author==room.get(key).author
+    staged=await stage_legacy_rollback(pool,board,token,expected_epoch=2,expected_head=head,
+        expected_source_version=1,expected_document_digest=candidate["documentDigest"],allow_pdf=True)
+    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+    released=await release_staged_legacy(pool,board,token,expected_epoch=staged["epoch"],expected_head=head,
+        expected_version=staged["version"],expected_digest=candidate["documentDigest"],allow_pdf=True,**policy)
+    editor=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],
+        expected_version=staged["version"],expected_digest=candidate["documentDigest"],allow_pdf=True,**policy)
+    assert editor["document"]==candidate["document"]
+    assert (await client.get(doc_url,headers=owner)).json()["document"]==candidate["document"]
+    assert (await recover(pool,board)).snapshot()==final_snapshot
     assert (await client.get(asset,headers=owner)).content==body
     assert (await client.get(raster_url,headers=owner)).content==raster_body
+    print("Actual PDF BoardApp gestures reverse cutover: original PDF/raster bodies and bytes, exact live ink and durable archive retained PASS",flush=True)
