@@ -20,6 +20,7 @@ import uvicorn
 from app import app
 from ink_board_identity import create_ink_authenticator
 from ink_test_role_policy import allow_unlocked_test_ink
+from ink_test_touch_dispatch import TouchDispatch
 from ink_test_observer_geometry import (OBSERVER_STROKE_COVERAGE, OBSERVER_LINE_X, OBSERVER_LINE_Y,
     OBSERVER_CUT_X, OBSERVER_CUT_SWEEP, OBSERVER_ERASER_RADIUS, OBSERVER_PROBE_XS, observer_cut_candidates)
 from ink_journal import audit_index, recover, compact, append_batch, MAX_TAIL
@@ -1226,8 +1227,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 def pt(i,x,y):
                                     a,b,c,d,e,f=screen
                                     return {"id":i,"x":a*x+c*y+e,"y":b*x+d*y+f}
-                                async def touch(kind,points):
-                                    await cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":points})
+                                dispatch=TouchDispatch(cdp)
+                                touch=dispatch.send
                                 async def matrix():
                                     return await world.evaluate("g=>{const m=g.transform.baseVal.consolidate().matrix;return [m.a,m.e,m.f]}")
                                 async def root_matrix():
@@ -1289,20 +1290,29 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                         await touch("touchMove",[pt(1,230,160)])
                                         await require_matrix([1,30,10],"layout_shift_while_held")
                                     finally:
-                                        await touch("touchCancel",[])
-                                        await svg.evaluate("(s,old)=>{s.style.marginTop=old}",old_margin)
+                                        try:
+                                            await dispatch.cancel_active()
+                                        finally:
+                                            await svg.evaluate("(s,old)=>{s.style.marginTop=old}",old_margin)
                                     await svg.focus()
                                     await page.keyboard.press("Home")
                                     assert await world.get_attribute("transform")==home
                                 finally:
-                                    await touch("touchCancel",[])
-                                    await cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
-                                    await svg.evaluate("""s=>{
-                                        if(s.__touchCameraTraceListener)for(const name of ["pointerdown","pointermove","pointerup","pointercancel"])
-                                            document.removeEventListener(name,s.__touchCameraTraceListener,true);
-                                        delete s.__touchCameraTrace;delete s.__touchCameraTraceListener;
-                                    }""")
-                                    await cdp.detach()
+                                    # CDP rejects cancellation after the final contact
+                                    # has already been released. Keep real gesture
+                                    # assertions strict; only cleanup is idempotent.
+                                    try:
+                                        await dispatch.cancel_active()
+                                    finally:
+                                        try:
+                                            await cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
+                                            await svg.evaluate("""s=>{
+                                                if(s.__touchCameraTraceListener)for(const name of ["pointerdown","pointermove","pointerup","pointercancel"])
+                                                    document.removeEventListener(name,s.__touchCameraTraceListener,true);
+                                                delete s.__touchCameraTrace;delete s.__touchCameraTraceListener;
+                                            }""")
+                                        finally:
+                                            await cdp.detach()
                             await touch_navigation(b,b_svg,b_world)
                             hand=pilot.get_by_role("button",name="Рука (касания)",exact=True)
                             await hand.click()

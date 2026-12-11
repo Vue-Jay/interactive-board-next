@@ -2,6 +2,7 @@ from pathlib import Path
 import sys
 
 import pytest
+from ink_test_touch_dispatch import TouchDispatch
 from ink_browser_ci import SHARDS, HELPERS, execute, validate_collection, verify_report
 from ink_compare_profiles import COMPARISON_PROFILES, SUSTAINED_PROFILE, ComparisonRoutes
 
@@ -98,3 +99,44 @@ def test_routes_reject_bypass_or_wrong_writer(url, websocket):
     with pytest.raises(AssertionError, match="unexpected board transport") as exc:
         routes.verified()
     assert "secret" not in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_touch_cleanup_tracks_only_accepted_contacts():
+    class StrictCDP:
+        def __init__(self):
+            self.calls = []
+            self.reject = False
+
+        async def send(self, method, params):
+            assert method == "Input.dispatchTouchEvent"
+            if self.reject:
+                raise RuntimeError("rejected CDP command")
+            self.calls.append(params)
+
+    cdp = StrictCDP()
+    touch = TouchDispatch(cdp)
+    p1, p2 = {"id": 1, "x": 10, "y": 20}, {"id": 2, "x": 30, "y": 40}
+    await touch.cancel_active()
+    assert cdp.calls == []
+    await touch.send("touchStart", [p1])
+    await touch.send("touchStart", [p1, p2])
+    await touch.send("touchEnd", [p1])
+    assert touch.active == {2}
+    cdp.reject = True
+    with pytest.raises(RuntimeError, match="rejected CDP command"):
+        await touch.cancel_active()
+    assert touch.active == {2}
+    cdp.reject = False
+    await touch.cancel_active()
+    await touch.cancel_active()
+    assert not touch.active
+    assert [c["type"] for c in cdp.calls] == ["touchStart", "touchStart", "touchEnd", "touchCancel"]
+    await touch.send("touchStart", [p1])
+    await touch.send("touchEnd", [])
+    await touch.cancel_active()
+    assert cdp.calls[-1]["type"] == "touchEnd"
+    await touch.send("touchStart", [p1])
+    await touch.send("touchCancel", [])
+    await touch.cancel_active()
+    assert sum(c["type"] == "touchCancel" for c in cdp.calls) == 2
