@@ -251,6 +251,6 @@ try{
   try{await renderPilotPdfPages(pdfBytes,[3],pdfSignal,openPilotPdfPreview,createPilotPdfBudget())}
   catch(e){wrongPage=e.message==="pilot_pdf_page_count"}
   check(wrongPage,"PDF page is refused instead of clamped");
-    window.result={ok:true,mixedSlots,mixedStreaming,mixedLocal,mixedGestureSlots,mixedGestureRenderer,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
+  window.result={ok:true,mixedSlots,mixedStreaming,mixedLocal,mixedGestureSlots,mixedGestureRenderer,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
 }catch(error){window.result={error:String(error?.stack??error)}}
 </script></body></html>

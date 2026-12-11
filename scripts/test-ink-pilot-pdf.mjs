@@ -30,9 +30,12 @@ const run=(f,pages,b=budget(),signal=new AbortController().signal,ms=30000)=>ren
 let f=fixture(),b=budget();const result=await run(f,[2,2,1],b);
 assert.deepEqual([...result.keys()],[2,1]);assert.deepEqual(f.calls,[2,1]);assert.equal(f.destroyed,1);assert.ok(f.canvases.every(c=>c.width===0&&c.height===0));
 assert.equal(b.pixels,16_000_000-2*300*600);assert.equal(b.bytes,32*1024*1024-6);
+assert.equal(b.inputBytes,32*1024*1024-bytes.length);assert.equal(b.files,7);assert.equal(b.pages,30);
+for(const limited of [{inputBytes:1},{files:0},{pages:0}]){f=fixture();await assert.rejects(run(f,[1],{...budget(),...limited}),/capacity/);assert.equal(f.destroyed,0)}
+assert.throws(()=>view(100,200,100),/pixel_capacity/);
 for(const [count,pages] of [[257,[1]],[1,[2]]]){f=fixture({count});await assert.rejects(run(f,pages),/page_count/);assert.deepEqual(f.calls,[]);assert.equal(f.destroyed,1)}
-f=fixture();await assert.rejects(run(f,[1],{pixels:0,bytes:1}),/viewport/);assert.equal(f.destroyed,1);
-f=fixture();await assert.rejects(run(f,[1],{pixels:1000000,bytes:1}),/output_capacity/);assert.equal(f.canvases[0].width,0);
+f=fixture();await assert.rejects(run(f,[1],{...budget(),pixels:0,bytes:1}),/viewport/);assert.equal(f.destroyed,1);
+f=fixture();await assert.rejects(run(f,[1],{...budget(),pixels:1000000,bytes:1}),/output_capacity/);assert.equal(f.canvases[0].width,0);
 let c=new AbortController();f=fixture({hold:true});let pending=run(f,[1,2],budget(),c.signal);
 while(!f.release)await Promise.resolve();c.abort();await assert.rejects(pending,/cancelled/);f.release();assert.equal(f.cancelled,1);assert.equal(f.destroyed,1);assert.deepEqual(f.calls,[1]);assert.equal(f.canvases[0].width,0);
 f=fixture({holdOpen:true});await assert.rejects(run(f,[1],budget(),new AbortController().signal,10),/cancelled/);f.releaseOpen();assert.equal(f.destroyed,1);assert.deepEqual(f.calls,[]);
