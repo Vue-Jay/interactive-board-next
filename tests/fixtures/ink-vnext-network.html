@@ -120,13 +120,15 @@ window.networkInk={
     surface.style.display="none";
     const mount=document.createElement("div");document.body.appendChild(mount);
     pilotRoot=createRoot(mount);
-    pilotRoot.render(React.createElement(BoardApp,{inkPilot:{
+    const exit=()=>{pilotRoot.unmount();pilotRoot=null;renderControlled=null;mount.remove();surface.style.display=""};
+    renderControlled=config=>pilotRoot.render(React.createElement(BoardApp,{inkPilot:{
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>config.token,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
       legacyDocument:config.mixedOrder.document,importedInkIds:config.mixedOrder.importedInkIds,sourceDigest:config.mixedOrder.sourceDigest,
       ...(config.pdfAttachmentGrant!==undefined?{pdfAttachmentGrant:config.pdfAttachmentGrant}:{rasterGrant:{board:config.board,author:config.author,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
-        assets:config.mixedOrder.rasterAssets??[]}}),canWrite:config.canWrite!==false,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
+        assets:config.mixedOrder.rasterAssets??[]}}),canWrite:config.canWrite!==false,onExit:exit,
     }}));
+    renderControlled(config);
   },
   async openNormalBoardApp(config){
     if(session||pilotRoot)throw Error("fixture_session_open");

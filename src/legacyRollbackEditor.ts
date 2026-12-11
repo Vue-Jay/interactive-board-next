@@ -45,8 +45,38 @@ export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,act
       return await response.json() as T;
     }finally{clearTimeout(timer);signal?.removeEventListener("abort",abort)}
   };
+  // Original attachments are read under this mounted account's session,
+  // never through the shared asset cache or the write capability header.
+  const allowedAssets=new Map<string,string>();
+  const source=grant.document as {items?:unknown[]}|null;
+  if(!source||!Array.isArray(source.items))throw Error("rollback_invalid_snapshot");
+  for(const entry of source.items){
+    const item=entry as {kind?:string;assetId?:string;mime?:string}|null;
+    if(!item||!(item.kind==="image"||item.kind==="pdf"))continue;
+    const id=item.assetId,mime=item.mime;
+    if(typeof id!=="string"||!(/^[A-Za-z0-9_-]{1,160}$/).test(id)||typeof mime!=="string"||
+      !(item.kind==="pdf"?mime==="application/pdf":["image/png","image/jpeg","image/webp"].includes(mime))||
+      (allowedAssets.has(id)&&allowedAssets.get(id)!==mime))throw Error("rollback_invalid_asset");
+    allowedAssets.set(id,mime);
+  }
+  async function readAsset(id:string,signal?:AbortSignal):Promise<Blob>{
+    const mime=allowedAssets.get(id);
+    if(!mime)throw Error("rollback_asset_outside_snapshot");
+    const controller=new AbortController(),abort=()=>controller.abort();
+    if(signal?.aborted)abort();else signal?.addEventListener("abort",abort,{once:true});
+    const timer=setTimeout(abort,30000);
+    try{
+      const response=await fetch(origin.origin+"/api/v1/boards/"+board+"/assets/"+encodeURIComponent(id),
+        {headers:{Authorization:"Bearer "+token},credentials:"omit",redirect:"error",cache:"no-store",signal:controller.signal});
+      if(!response.ok)throw Error("rollback_asset_http_"+response.status);
+      if(response.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!==mime)throw Error("rollback_asset_mime");
+      const blob=await response.blob();
+      if(controller.signal.aborted||blob.size<=0||blob.size>50*1024*1024)throw Error("rollback_asset_unavailable");
+      return blob;
+    }finally{clearTimeout(timer);signal?.removeEventListener("abort",abort)}
+  }
   return {
-    epoch,version,scope:(base:string)=>rollbackStorageScope(base,epoch,instance),
+    readAsset,epoch,version,scope:(base:string)=>rollbackStorageScope(base,epoch,instance),
     async read(signal?:AbortSignal){
       const row=await request<RollbackDocumentRow>({},signal);
       if(row.board_id!==board||!positive(row.version)||row.version<version||!row.document)

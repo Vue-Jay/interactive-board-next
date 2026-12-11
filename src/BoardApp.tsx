@@ -774,9 +774,10 @@ function AttachmentRequestPreview({request,boardId}:{request:AttachmentApprovalR
  return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:usesEmbeddedPdf()?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
 }
 
-const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit }: {
+const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit, rollbackAsset }: {
   item: Item; boardId: string; selected: boolean; autoFitEnabled: boolean;
   onAutoFit: (id:string,crop:Item["imageCrop"],sourceAspect:number)=>void;
+  rollbackAsset?:LegacyRollbackEditor["readAsset"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const measuredSource = useRef("");
@@ -804,19 +805,20 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
 
   useEffect(() => {
     let lease:ReturnType<typeof retainAssetObjectUrl>|undefined;
+    const controller=new AbortController();
     let alive = true;
     setLoadedSource(null);
     if (!nearViewport || !item.assetId) return;
-    void (item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
+    void (rollbackAsset?rollbackAsset(item.assetId,controller.signal):item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
       if (!blob || !alive) return;
       lease=retainAssetObjectUrl(blob);
       setLoadedSource({key:sourceKey,url:lease.url});
     }).catch(() => {});
     return () => {
-      alive = false;
+      alive = false;controller.abort();
       lease?.release();
     };
-  }, [nearViewport, item.assetId, item.kind, boardId, sourceKey]);
+  }, [nearViewport, item.assetId, item.kind, boardId, sourceKey, rollbackAsset]);
 
   // Existing boards can contain images that predate proportional insertion.
   // Correct their source aspect or substantial intrinsic white margins the
@@ -851,7 +853,7 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
         ? <div className="media-missing">Загрузка…</div>
         : item.kind === "image"
           ? <img className="media-image" style={imageStyle} src={src} alt={item.name??"Изображение"} loading="lazy" decoding="async"/>
-          : usesEmbeddedPdf()
+          : (rollbackAsset||usesEmbeddedPdf())
             ? <Suspense fallback={<div className="media-missing">Загрузка PDF…</div>}><PdfPageCanvas src={src} page={item.pdfPage??1} title={item.name}/></Suspense>
             : <iframe
               key={`${item.assetId}-${item.pdfPage ?? 1}`}
@@ -863,6 +865,7 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
   </div>;
 }, (previous, next) =>
   previous.boardId === next.boardId &&
+  previous.rollbackAsset===next.rollbackAsset &&
   previous.selected===next.selected &&
   previous.autoFitEnabled===next.autoFitEnabled &&
   previous.item.assetId === next.item.assetId &&
@@ -877,8 +880,8 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
 type CropRect = { x: number; y: number; width: number; height: number };
 type CropHandle = "move" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 
-function InlineImageCrop({ item, boardId, onApply, registerApply }: {
-  item: Item; boardId: string;
+function InlineImageCrop({ item, boardId, onApply, registerApply, rollbackAsset }: {
+  item: Item; boardId: string; rollbackAsset?:LegacyRollbackEditor["readAsset"];
   onApply: (crop: CropRect) => Promise<void> | void;
   registerApply: (apply: (() => Promise<void>) | null) => void;
 }) {
@@ -890,14 +893,15 @@ function InlineImageCrop({ item, boardId, onApply, registerApply }: {
   const dragRef=useRef<{mode:CropHandle;startX:number;startY:number;crop:CropRect;box:DOMRect}|null>(null);
   useEffect(()=>{
     let url="",alive=true;
+    const controller=new AbortController();
     if(!item.assetId)return;
-    void getAsset(item.assetId,boardId).then(blob=>{
+    void (rollbackAsset?rollbackAsset(item.assetId,controller.signal):getAsset(item.assetId,boardId)).then(blob=>{
       if(!blob||!alive)return;
       url=URL.createObjectURL(blob);
       setSrc(url);
     }).catch(()=>{});
-    return ()=>{alive=false;if(url)URL.revokeObjectURL(url)};
-  },[item.assetId,boardId]);
+    return ()=>{alive=false;controller.abort();if(url)URL.revokeObjectURL(url)};
+  },[item.assetId,boardId,rollbackAsset]);
   const begin=(mode:CropHandle)=>(event:React.PointerEvent<HTMLElement>)=>{
     const box=event.currentTarget.closest<HTMLElement>(".inline-image-crop")?.getBoundingClientRect();
     if(!box)return;
@@ -2205,6 +2209,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   selfhostMode?: boolean;
   rollbackEditor?:LegacyRollbackEditor;
 }) {
+  const readBoardAsset=(id:string)=>rollbackEditor?rollbackEditor.readAsset(id):getAsset(id,boardSummary.id);
   const remoteEnabled=!rollbackEditor&&!demoMode&&isRemoteBackendEnabled();
   const discussionEnabled=!rollbackEditor&&!demoMode&&(remoteEnabled||selfhostMode);
   const documentSyncEnabled=!demoMode&&(remoteEnabled||selfhostMode);
@@ -3340,7 +3345,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const journalLastInkSample=useRef(0);
   const pendingRemote = useRef<RemoteBoardDocument | null>(null);
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing||!isBoardOwner||!initialAcknowledged)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing||!isBoardOwner||!initialAcknowledged)return;
     const assets=[...new Map(initialAcknowledged.items.filter(item=>(item.kind==="image"||item.kind==="pdf")&&item.assetId)
       .map(item=>[item.assetId!,item])).values()];
     if(!assets.length)return;
@@ -3360,7 +3365,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     schedule(15000);
     return()=>{cancelled=true;clearTimeout(timer);document.removeEventListener("pointerdown",activity,true);
       document.removeEventListener("pointermove",activity,true);document.removeEventListener("keydown",activity,true);};
-  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,isBoardOwner,initialAcknowledged]);
+  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,isBoardOwner,initialAcknowledged,rollbackEditor]);
   const lastAttempt = useRef<{ version: number; fingerprint: string } | null>(null);
   const [, setRemoteConflict] = useState<RemoteBoardDocument | null>(null);
   const [, setConflictLocalBackup] = useState<DocumentData | null>(null);
@@ -4172,7 +4177,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       for (const item of media) {
         if (!item.assetId || seen.has(item.assetId)) continue;
         seen.add(item.assetId);
-        const blob = await getAsset(item.assetId, boardSummary.id);
+        const blob = await readBoardAsset(item.assetId);
         if (!blob) continue;
         assets.push({
           id: item.assetId,
@@ -5196,7 +5201,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const openAttachmentRequest=async(request:AttachmentApprovalRequest)=>{
     try {
-      const blob=await getAsset(request.assetId,boardSummary.id);
+      const blob=await readBoardAsset(request.assetId);
       if(!blob){setNotice("Не удалось загрузить вложение для предпросмотра");return}
       if(usesEmbeddedPdf()){setAttachmentPreview({blob,name:request.name,kind:request.kind});return;}
       const url=URL.createObjectURL(blob);window.open(request.kind==="pdf"?`${url}#page=1`:url,"_blank","noopener,noreferrer");window.setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -5206,7 +5211,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openMediaAsset = async (item: Item) => {
     if ((item.kind !== "image" && item.kind !== "pdf") || !item.assetId) return;
     try {
-      const blob = await getAsset(item.assetId, boardSummary.id);
+      const blob = await readBoardAsset(item.assetId);
       if (!blob) { setNotice("Исходный файл не найден в хранилище"); return; }
       if(usesEmbeddedPdf()){setAttachmentPreview({blob,name:item.name||(item.kind==="pdf"?"document.pdf":"Изображение"),kind:item.kind,page:item.pdfPage});return;}
       const url = URL.createObjectURL(blob);
@@ -5219,7 +5224,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const downloadMediaAsset = async (item: Item) => {
     if ((item.kind !== "image" && item.kind !== "pdf") || !item.assetId) return;
     try {
-      const blob = await getAsset(item.assetId, boardSummary.id);
+      const blob = await readBoardAsset(item.assetId);
       if (!blob) { setNotice("Исходный файл не найден в хранилище"); return; }
       const saved = await saveExport(blob, item.name || (item.kind === "pdf" ? "document.pdf" : "image"));
       setNotice(saved ? "Файл сохранён" : "Сохранение отменено");
@@ -6720,7 +6725,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     let active=true;
     void (async()=>{
       try{
-        const blob=await getAsset(selectedPdfAssetId,boardSummary.id);
+        const blob=await readBoardAsset(selectedPdfAssetId);
         if(!blob)throw new Error("PDF недоступен");
         const {getPdfPageCount}=await import("./pdfPagination");
         const count=await getPdfPageCount(blob);
@@ -6728,7 +6733,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }catch{if(active)setPdfPageInfo({assetId:selectedPdfAssetId,count:null});}
     })();
     return()=>{active=false};
-  },[selectedPdfAssetId,boardSummary.id]);
+  },[selectedPdfAssetId,boardSummary.id,rollbackEditor]);
   const selectionBounds = useMemo(() => boundsOf(selectedItems), [selectedItems]);
   const selectionLocked = useMemo(() => selectedItems.some((item) => isLockableBoardItem(item)&&item.locked), [selectedItems]);
   const selectionHasGroup = useMemo(() => selectedItems.some((item) => item.groupId), [selectedItems]);
@@ -6905,7 +6910,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       };
       const loadImage = async (item: Item) => {
         if (!item.assetId) return null;
-        const blob = await getAsset(item.assetId, boardSummary.id);
+        const blob = await readBoardAsset(item.assetId);
         if (!blob) return null;
         const url = URL.createObjectURL(blob);
         try {
@@ -7068,7 +7073,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           else { ctx.fillStyle = "#eef0f4"; roundedRect(item.x, item.y, item.width, item.height, 8); ctx.fill(); }
         } else if (item.kind === "pdf") {
           ctx.fillStyle = "#fff"; ctx.strokeStyle = "#d8dce5"; ctx.lineWidth = 1.5; roundedRect(item.x, item.y, item.width, item.height, 8); ctx.fill(); ctx.stroke();
-          const pdfBlob=item.assetId?await getAsset(item.assetId,boardSummary.id):null;
+          const pdfBlob=item.assetId?await readBoardAsset(item.assetId):null;
           if(!pdfBlob)throw new Error(`Не найден исходный PDF: ${item.name??"Документ"}`);
           const {renderPdfPageCanvas}=await import("./pdfPagination");
           const page=await renderPdfPageCanvas(pdfBlob,item.pdfPage??1);
@@ -11557,13 +11562,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {item.kind === "shape" && <Shape type={item.shapeType} color={item.color}/>}
                 {item.kind === "connector" && <Connector item={item}/>}
                 {(item.kind === "image" || item.kind === "pdf") && <Media
-                  item={item} boardId={boardSummary.id}
+                  item={item} boardId={boardSummary.id} rollbackAsset={rollbackEditor?.readAsset}
                   selected={selectedIds.has(item.id)}
                   autoFitEnabled={canCropImage(item)&&imageCropEditorId!==item.id}
                   onAutoFit={autoFitExistingImage}
                 />}
                 {item.kind === "image" && imageCropEditorId === item.id && canCropImage(item) && <InlineImageCrop
-                  item={item} boardId={boardSummary.id}
+                  item={item} boardId={boardSummary.id} rollbackAsset={rollbackEditor?.readAsset}
                   registerApply={apply=>{imageCropApplyRef.current=apply}}
                   onApply={async crop=>{
                     const current=itemsRef.current.find(candidate=>candidate.id===item.id&&candidate.kind==="image");
