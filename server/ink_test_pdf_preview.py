@@ -165,7 +165,9 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             assert evidence is True
             assert requests.count(("GET",api+asset))==2,requests
             assert requests.count(("GET",api+"/test/pdf-preview"))==4,requests
-            assert not sockets
+            # Vite's own HMR socket is unrelated to the candidate. No
+            # application socket may connect to the isolated PDF API.
+            assert not any(url.startswith(api.replace("http:","ws:")) for url in sockets),sockets
         finally:
             if context is not None:
                 await context.close()
