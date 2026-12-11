@@ -1014,7 +1014,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             def observe_denied_socket(ws):
                                 if ws.url==observer_config["url"]:
                                     denied_sockets.append(ws.url)
+                            denied_gets=[]
                             async def deny_asset(route):
+                                if route.request.method!="GET":
+                                    await route.continue_()
+                                    return
+                                denied_gets.append(route.request.url)
                                 await route.fulfill(status=403,headers={"Access-Control-Allow-Origin":origin})
                             await b.route("**"+raster_url,deny_asset)
                             b.on("websocket",observe_denied_socket)
@@ -1022,7 +1027,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",observer_config)
                                 denied_view=b.locator('[data-board-ink-observer="true"]')
                                 await denied_view.get_by_text("Доступ закрыт",exact=True).wait_for(timeout=30000)
-                                assert denied_sockets==[]
+                                assert denied_sockets==[] and len(denied_gets)==1
                                 assert await denied_view.locator("img[data-pilot-raster-id],[data-ink-id]").count()==0
                                 await denied_view.get_by_role("button",name="Выйти",exact=True).click()
                                 await denied_view.wait_for(state="detached",timeout=15000)
