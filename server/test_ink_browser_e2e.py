@@ -2510,6 +2510,20 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                     vite.kill();await vite.wait()
 
 
+async def wait_for_recovery_rows(page, read_rows, scope, predicate, *, timeout_ms, label):
+    # Playwright wait_for_function treats a returned Promise as truthy.
+    # Await each real IndexedDB read before deciding whether to stop polling.
+    try:
+        async with asyncio.timeout(timeout_ms / 1000):
+            while True:
+                rows = await page.evaluate(read_rows, scope)
+                if predicate(rows):
+                    return rows
+                await asyncio.sleep(.05)
+    except TimeoutError:
+        pytest.fail(f"application recovery outbox: {label} timed out")
+
+
 async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_origin,board,student):
     """Continue the already accepted sustained scenario, not a new job.
     Read the actual scoped outbox without deleting or rewriting any rows.
@@ -2522,7 +2536,8 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
         const box=await openInkOutbox(s.author,s.board,s.writer,indexedDB,s.epoch);
         try{return (await box.readCurrent()).batches}finally{box.close()}
     }"""
-    await peer.wait_for_function(f"async s=>(await ({read_rows})(s)).length===0",arg=scope,timeout=20000)
+    await wait_for_recovery_rows(peer,read_rows,scope,lambda rows:not rows,
+        timeout_ms=20000,label="initial empty queue")
     # Capture the actual connected socket on the next heartbeat, then retain
     # only student submits. Use its native close, not a synthetic transport.
     await peer.evaluate("""url=>{
@@ -2552,9 +2567,10 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
         await peer.mouse.down()
         await peer.mouse.move(x+90,bounds["y"]+y+20,steps=8)
         await peer.mouse.up()
-        await peer.wait_for_function(f"""async s=>(await ({read_rows})(s)).some(row=>
-            JSON.parse(row.wire).operations.some(op=>op.type==="finish"))""",arg=scope,timeout=15000)
-        rows=await peer.evaluate(read_rows,scope)
+        rows=await wait_for_recovery_rows(peer,read_rows,scope,
+            lambda rows:any(op["type"]=="finish" for row in rows
+                            for op in json.loads(row["wire"])["operations"]),
+            timeout_ms=15000,label="held finish committed to IndexedDB")
         held=await peer.evaluate("window.__appRecovery.held")
         assert held and held==[row["wire"] for row in rows[:len(held)]]
         ops=[op for row in rows for op in json.loads(row["wire"])["operations"]]
@@ -2564,22 +2580,38 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
     baseline=(await recover(pool,board)).sequence
     rows,stroke_id=await hold_stroke(65)
     assert (await recover(pool,board)).sequence==baseline
-    await peer.evaluate("""()=>{
-        const s=window.__appRecovery;s.hold=false;s.held=[];s.socket.close(4000,"test_reconnect");
-    }""")
-    await peer.wait_for_function(f"async s=>(await ({read_rows})(s)).length===0",arg=scope,timeout=30000)
+    ops=[op for row in rows for op in json.loads(row["wire"])["operations"]]
+    op_ids=[op["op_id"] for op in ops]
+    assert len(set(op_ids))==len(op_ids)
+    async def receipts(ids):
+        async with pool.acquire() as conn:
+            return [(row["op_id"],row["sequence"]) for row in await conn.fetch(
+                """SELECT op_id,sequence FROM ink_vnext_receipts
+                   WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[])
+                   ORDER BY sequence""",board,STUDENT,ids)]
+    assert await receipts(op_ids)==[]
+    async with peer.expect_websocket(predicate=lambda ws:ws.url==socket_url,timeout=30000) as event:
+        await peer.evaluate("""()=>{
+            const s=window.__appRecovery;s.hold=false;s.held=[];s.socket.close(4000,"test_reconnect");
+        }""")
+    assert (await event.value).url==socket_url
+    await wait_for_recovery_rows(peer,read_rows,scope,lambda rows:not rows,
+        timeout_ms=30000,label="reconnected FIFO drained")
     await mount.get_by_text("Готово",exact=True).wait_for(timeout=30000)
     live=await recover(pool,board)
-    ops=[op for row in rows for op in json.loads(row["wire"])["operations"]]
     assert live.sequence==baseline+len(ops) and live.get(stroke_id).finished
     assert live.get(stroke_id).author==str(STUDENT)
+    assert await receipts(op_ids)==[(op_id,baseline+i+1) for i,op_id in enumerate(op_ids)]
+    print("Normal App reconnect: new native socket, empty IndexedDB and exact durable receipt sequence PASS",flush=True)
     await teacher_page.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
     # Second unacknowledged gesture, then revoke the write role. The active
     # socket's fresh read/heartbeat check must invalidate its mounted
     # capability without requiring a manually forced disconnect.
     await peer.evaluate("window.__appRecovery.hold=true")
     pending,pending_id=await hold_stroke(110)
+    pending_ids=[op["op_id"] for row in pending for op in json.loads(row["wire"])["operations"]]
     assert (await recover(pool,board)).sequence==live.sequence
+    assert await receipts(pending_ids)==[]
     async with pool.acquire() as conn:
         assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
     await mount.get_by_text("Доступ закрыт",exact=True).wait_for(timeout=30000)
@@ -2649,6 +2681,7 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
         else:pytest.fail("teacher stroke not finished")
         assert await peer.evaluate(read_rows,scope)==pending
         assert (await recover(pool,board)).get(pending_id) is None
+        assert await receipts(pending_ids)==[]
     finally:
         await mobile.close()
     print("Normal App recovery and mobile: exact FIFO replay, role downgrade retains/export pending, desktop and rotated mobile observer receive held teacher stroke PASS",flush=True)

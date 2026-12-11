@@ -408,7 +408,7 @@ console.log("Ink motion: one item identity, early rendering, ordered ACK, erase 
 // Cold-open work must not run again on every React render or first stroke.
 const coldBoard=readFileSync("src/BoardApp.tsx","utf8");
 const coldApp=readFileSync("src/App.tsx","utf8");
-assert.match(coldApp,/void loadBoardApp\(\)\.catch\(\(\)=>\{\}\);\s*const selfhost=isSelfhostBackendEnabled\(\);\s*const entry=selfhost\?await readBoardWithRetry\(\(\)=>getSelfhostBoardEntry\(authUser,boardId,entryAbort\.signal\)/,
+assert.match(coldApp,/void loadBoardApp\(\)\.catch\(\(\)=>\{\}\);\s*const selfhost=isSelfhostBackendEnabled\(\);\s*let entry:Awaited<ReturnType<typeof getSelfhostBoardEntry>>=null;\s*if\(selfhost\)\{\s*try\{entry=await readBoardWithRetry\(\(\)=>getSelfhostBoardEntry\(authUser,boardId,entryAbort\.signal\),\(\)=>alive\)\}/,
  "Start loading the lazy board module before the authorized entry request");
 assert.match(coldApp,/await openBoard\(board, \(\) => alive,startedAt,entry\?\.document\)/);
 assert.match(coldApp,/const remote = selfhost \? prefetched\?\?await readBoardWithRetry/,"An authorized prefetched document must not be fetched twice");
