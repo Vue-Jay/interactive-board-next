@@ -66,3 +66,55 @@ await assert.rejects(downloading,/disposed/);assert.equal(root.style.visibility,
 const observer=create({...config,canWrite:false},root,["photo"],"localhost");
 decision={kind:"observer",source};await observer.prepare("reader",new AbortController().signal);observer.reveal();observer.revoke();
 console.log("Pilot raster reconnect: fresh identity and digest, role, revoke, stale completion and retained DOM PASS");
+
+
+// Run the actual classifier, loader and connection together on the same
+// simulated HTTP boundary, rather than relying on a mocked grant decision.
+const {webcrypto,createHash}=await import("node:crypto");
+const bytes=new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP8zwAFTDAGAwATKQED8NgHhAAAAABJRU5ErkJggg==","base64"));
+const realEntry={...entry,size:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")};
+const realConfig={...config,rasterGrant:{...config.rasterGrant,assets:[realEntry]}};
+const envelope={board,account:author,protocol:1,admission:{state:"pilot",epoch:1,version:2},canWrite:true,canObserve:true,
+  source:{...source,document:{items:[{id:"image",kind:"image",assetId:"photo"}]},importedInkIds:[],rasterAssets:[realEntry]}};
+let response=envelope,assetStatus=200,nextUrl=0;
+const http=[],revoked=[];
+class ScopedURL extends URL{
+  static createObjectURL(){return "blob:real-"+(++nextUrl)}
+  static revokeObjectURL(value){revoked.push(value)}
+}
+const modules=new Map();
+const context=vm.createContext({URL:ScopedURL,Blob,crypto:webcrypto,AbortController,setTimeout,clearTimeout,
+  createImageBitmap:async()=>({width:3,height:2,close(){}}),fetch:async(url,init)=>{
+    http.push({url,secret:init.headers.Authorization});
+    if(url.endsWith("/test/writer-admission"))return new Response(JSON.stringify(response));
+    assert.equal(url,"http://localhost/api/v1/boards/"+board+"/assets/photo");
+    return new Response(assetStatus===200?bytes:null,{status:assetStatus,headers:{"content-type":"image/png"}});
+  }});
+function actual(name){
+  if(modules.has(name))return modules.get(name);
+  const output={};modules.set(name,output);
+  const compiled=ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  vm.runInContext("(function(exports,require){"+compiled+"\n})",context)(output,p=>actual(p.slice(2)));
+  return output;
+}
+const real=actual("inkPilotRasterConnection").createPilotRasterConnection(realConfig,root,["photo"],"localhost");
+await real.prepare("session-one",new AbortController().signal);real.reveal();
+assert.equal(attributes.get("src"),"blob:real-1");
+assert.deepEqual(http.map(x=>x.secret),["Bearer session-one","Bearer session-one"]);
+real.revoke();assert.deepEqual(revoked,["blob:real-1"]);
+for(const bad of [{...envelope,account:board},{...envelope,board:author},
+  {...envelope,admission:{...envelope.admission,epoch:2}},
+  {...envelope,canWrite:false},
+  {...envelope,source:{...envelope.source,version:3}}]){
+  response=bad;const count=http.length;
+  await assert.rejects(real.prepare("session-two",new AbortController().signal),/denied/);
+  assert.equal(http.length,count+1);assert.equal(root.style.visibility,"hidden");
+}
+response=envelope;assetStatus=403;
+await assert.rejects(real.prepare("session-three",new AbortController().signal),/http_403/);
+assert.equal(nextUrl,1);assert.equal(attributes.has("src"),false);
+assetStatus=200;await real.prepare("session-four",new AbortController().signal);real.reveal();
+assert.equal(attributes.get("src"),"blob:real-2");real.revoke();
+assert.deepEqual(revoked,["blob:real-1","blob:real-2"]);
+console.log("Actual admission parser + raster loader: account, board, epoch, version, role, GET denial and fresh URL PASS");
