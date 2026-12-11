@@ -169,3 +169,15 @@ async def test_imported_pdf_candidate_exact_inventory_and_source(tmp_path,monkey
         await audit_imported_pdf_preflight(*args[:3],{"items":[dict(ITEM,assetId="other",hidden=True)]},args[-1])
     with pytest.raises(ValueError,match="pilot_pdf_inventory"):
         await audit_imported_pdf_preflight(None,board,SimpleNamespace(objects=[]),{"items":[ITEM]},[])
+
+
+def test_reverse_pdf_evidence_requires_exact_referenced_pages():
+    from ink_pilot_pdf_preflight import require_pdf_evidence
+    plan={"sheet":frozenset({1,2})}
+    good={"pageCount":2,"pages":{1:[40.,30.],2:[30.,40.]},"pixels":21600}
+    require_pdf_evidence(plan,{"sheet":good})
+    for bad in ({}, {"other":good}, {"sheet":dict(good,pageCount=1)},
+                {"sheet":dict(good,pages={1:[40.,30.]})}, {"sheet":dict(good,pixels=1)},
+                {"sheet":dict(good,pixels=True)}):
+        with pytest.raises(ValueError,match="pilot_pdf_evidence"):
+            require_pdf_evidence(plan,bad)

@@ -107,6 +107,29 @@ def preview_pixels(width, height):
     return w*h
 
 
+def require_pdf_evidence(plan,evidence):
+    """Validate an audited page projection before reusing it for reverse cutover."""
+    if not isinstance(evidence,dict) or set(evidence)!=set(plan) or not plan:
+        raise ValueError("pilot_pdf_evidence")
+    total=0
+    for key,pages in plan.items():
+        entry=evidence[key]
+        if (not isinstance(entry,dict) or set(entry)!={"pageCount","pages","pixels"}
+                or type(entry["pageCount"]) is not int or not max(pages)<=entry["pageCount"]<=MAX_PAGES
+                or not isinstance(entry["pages"],dict) or set(entry["pages"])!=set(pages)):
+            raise ValueError("pilot_pdf_evidence")
+        cost=0
+        for size in entry["pages"].values():
+            if not isinstance(size,list) or len(size)!=2:
+                raise ValueError("pilot_pdf_evidence")
+            cost+=preview_pixels(*size)
+        if type(entry["pixels"]) is not int or entry["pixels"]!=cost:
+            raise ValueError("pilot_pdf_evidence")
+        total+=cost
+    if total>MAX_PIXELS:
+        raise ValueError("pilot_pdf_pixel_capacity")
+
+
 def _inspect_pdf(data):
     """Worker-only structural checks. Does not execute actions or render streams."""
     import io

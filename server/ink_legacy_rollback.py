@@ -58,7 +58,7 @@ def legacy_stroke_body(stroke, prior=None):
     return body
 
 
-def project_legacy_candidate(bundle):
+def project_legacy_candidate(bundle, *, allow_pdf=False):
     """Consume only a trusted audited recovery bundle; independently roundtrip."""
     from ink_legacy_backfill import encode, legacy_checkpoint
     from ink_mixed_manifest import mixed_manifest
@@ -75,10 +75,22 @@ def project_legacy_candidate(bundle):
     # Only an audited suspended recovery bundle can carry a raster inventory.
     # Preserve the immutable image bodies and references exactly, never convert
     # them into strokes or rewrite physical assets.
-    require_pilot_static_legacy(manifest,reason="rollback_unsupported_source")
     from ink_pilot_asset_fence import require_raster_source
-    if manifest.asset_ids or source.get("rasterAssets"):
-        require_raster_source(original,source.get("rasterAssets"),reason="rollback_unsupported_source")
+    if type(allow_pdf) is not bool:
+        raise ValueError("invalid_pdf_pilot_opt_in")
+    if allow_pdf and source.get("pdfEvidence"):
+        from ink_pilot_static_policy import require_pdf_preview_static_legacy
+        from ink_pilot_pdf_preflight import plan_pdf_source,require_pdf_inventory,require_pdf_evidence
+        require_pdf_preview_static_legacy(manifest,reason="rollback_unsupported_source")
+        plan=plan_pdf_source(original)
+        assets=source["attachmentAssets"]
+        require_pdf_inventory(plan,assets)
+        require_pdf_evidence(plan,source["pdfEvidence"])
+        require_raster_source(original,[e for e in assets if e["mime"]!="application/pdf"],reason="rollback_unsupported_source")
+    else:
+        require_pilot_static_legacy(manifest,reason="rollback_unsupported_source")
+        if manifest.asset_ids or source.get("rasterAssets"):
+            require_raster_source(original,source.get("rasterAssets"),reason="rollback_unsupported_source")
     room = InkReplay.from_snapshot(bundle["snapshot"])
     frame = bundle["order"]
     if room.sequence != bundle["head"] or frame["inkSequence"] != room.sequence or frame["legacyVersion"] != source["version"]:
@@ -133,9 +145,9 @@ def project_legacy_candidate(bundle):
         "tombstoneCount":len(room._tombstones),"readyForLegacyActivation":False}
 
 
-async def read_legacy_rollback_candidate(pool, board, token, *, expected_epoch, expected_head):
+async def read_legacy_rollback_candidate(pool, board, token, *, expected_epoch, expected_head, allow_pdf=False):
     """Owner-only read; returned fence must be rechecked by any future cutover."""
     from ink_pilot_lifecycle import read_suspended_recovery
     bundle = await read_suspended_recovery(pool,board,token,
-        expected_epoch=expected_epoch,expected_head=expected_head)
-    return await asyncio.to_thread(project_legacy_candidate,bundle)
+        expected_epoch=expected_epoch,expected_head=expected_head,allow_pdf=allow_pdf)
+    return await asyncio.to_thread(project_legacy_candidate,bundle,allow_pdf=allow_pdf)

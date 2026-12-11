@@ -41,7 +41,7 @@ def document_digest(value):
     return hashlib.sha256(encode(value).encode("utf-8")).hexdigest()
 
 
-async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False):
+async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False,allow_pdf=False):
     """Check immutable imported bytes before release or a fresh editor grant."""
     from ink_mixed_manifest import mixed_manifest
     source = decode(stage["source_document"])
@@ -59,6 +59,23 @@ async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False)
             raise ValueError("legacy_rollback_asset_identity")
         return original
     manifest = await asyncio.to_thread(manifests)
+    if type(allow_pdf) is not bool:
+        raise ValueError("invalid_pdf_pilot_opt_in")
+    if allow_pdf:
+        from ink_pilot_pdf_preflight import plan_pdf_source,require_pdf_evidence
+        from ink_pilot_asset_fence import audit_imported_pdf_preflight
+        plan=await asyncio.to_thread(plan_pdf_source,source)
+        if plan:
+            _,evidence=await audit_imported_pdf_preflight(conn,board,manifest,source,prior["asset_inventory"],with_inventory=True)
+            require_pdf_evidence(plan,evidence)
+            current=await asyncio.to_thread(plan_pdf_source,document)
+            # Reverse cutover preserves exact source refs. Later clean legacy
+            # grants may remove pages, but not introduce unaudited page refs.
+            if any(not pages<=plan.get(key,frozenset()) for key,pages in current.items()):
+                raise ValueError("legacy_rollback_pdf_page_identity")
+            if not allow_removed and current!=plan:
+                raise ValueError("legacy_rollback_pdf_page_identity")
+            return
     actual=await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
     if manifest.asset_ids:
         from ink_pilot_asset_fence import require_raster_source,public_raster_inventory
@@ -66,7 +83,7 @@ async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False)
 
 
 async def release_staged_legacy(pool,board,token,*,expected_epoch,expected_head,expected_version,
-                                expected_digest,history_policy,pending_policy):
+                                expected_digest,history_policy,pending_policy,allow_pdf=False):
     """Owner CAS; never unfreeze the ordinary document or asset writer."""
     validate_release_ack(history_policy,pending_policy)
     for value in (expected_epoch,expected_head,expected_version):
@@ -92,7 +109,7 @@ async def release_staged_legacy(pool,board,token,*,expected_epoch,expected_head,
         if (row is None or row["version"]!=expected_version or
                 await asyncio.to_thread(document_digest,decode(row["document"]))!=expected_digest):
             raise ValueError("legacy_rollback_stage_changed")
-        await audit_rollback_assets(conn,board,stage,decode(row["document"]))
+        await audit_rollback_assets(conn,board,stage,decode(row["document"]),allow_pdf=allow_pdf)
         await audit_index_on_connection(conn,board)
         epoch=expected_epoch+1
         await conn.execute("UPDATE ink_vnext_rollback_stages SET released_epoch=$2 WHERE board_id=$1",board,epoch)
@@ -101,7 +118,7 @@ async def release_staged_legacy(pool,board,token,*,expected_epoch,expected_head,
 
 
 async def issue_legacy_editor_grant(pool,board,token,*,expected_epoch,expected_version,
-                                    expected_digest,history_policy,pending_policy):
+                                    expected_digest,history_policy,pending_policy,allow_pdf=False):
     """Explicit fresh snapshot admission; replacing a grant invalidates its predecessor."""
     validate_release_ack(history_policy,pending_policy)
     validate_revision(expected_epoch)
@@ -128,7 +145,7 @@ async def issue_legacy_editor_grant(pool,board,token,*,expected_epoch,expected_v
         document=decode(row["document"])
         if row["version"]!=expected_version or await asyncio.to_thread(document_digest,document)!=expected_digest:
             raise ValueError("legacy_rollback_snapshot_changed")
-        await audit_rollback_assets(conn,board,row,document,allow_removed=True)
+        await audit_rollback_assets(conn,board,row,document,allow_removed=True,allow_pdf=allow_pdf)
         secret=secrets.token_hex(32)
         await conn.execute("""INSERT INTO ink_vnext_legacy_grants(board_id,actor,session_id,epoch,base_version,secret_digest)
             VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(board_id,actor) DO UPDATE SET

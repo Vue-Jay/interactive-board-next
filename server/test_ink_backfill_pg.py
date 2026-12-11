@@ -1173,3 +1173,85 @@ async def test_frozen_pdf_preview_candidate_is_owner_scoped_and_never_activates(
         assert tuple(row)==(1,"frozen",False,0,0)
     assert (await client.get(doc_url,headers=owner)).json()==before
     assert path.read_bytes()==body
+
+
+    # Explicit isolated PDF lifecycle. Ordinary activation/entry remain denied.
+    from ink_pilot_source_grant import read_pdf_pilot_source_grant
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+    with pytest.raises(ValueError,match="pilot_pdf_page_count"):
+        await activate_frozen_import(pool,records[1][0],token,expected_version=1,
+            expected_digest=records[1][-1],allow_pdf=True)
+    assert await read_board_writer_admission(pool,records[1][0],token)==dict(state="preparing",epoch=0,version=1)
+    async def active(session=teacher,epoch=1,**changes):
+        return await read_pdf_pilot_source_grant(pool,board,session["access_token"],
+            **{**args,"expected_epoch":epoch,**changes})
+    with pytest.raises(PermissionError,match="pilot_pdf_epoch_changed"):
+        await active()
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await activate_frozen_import(pool,board,student["access_token"],**args,allow_pdf=True)
+    activated=await activate_frozen_import(pool,board,token,**args,allow_pdf=True)
+    assert activated["epoch"]==1
+    owner_grant=await active()
+    assert owner_grant["attachmentGrant"]==grant["candidate"]
+    assert owner_grant["canWrite"] is True
+    student_grant=await active(student)
+    assert student_grant["attachmentGrant"]=={**grant["candidate"],"author":student_grant["account"]}
+    assert student_grant["account"]!=str(TEACHER)
+    assert student_grant["attachmentGrant"]["author"]==student_grant["account"]
+    assert student_grant["canWrite"] is True
+    with pytest.raises(PermissionError):
+        await active(outsider)
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        await read_controlled_writer_entry(pool,board,token)
+    with pytest.raises(ValueError,match="pilot_pdf_source_mismatch"):
+        await active(expected_digest="a"*64)
+    path.write_bytes(b"x"*len(body))
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await active()
+    finally:
+        path.write_bytes(body)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":1}
+    with pytest.raises(PermissionError,match="pilot_pdf_epoch_changed"):
+        await active()
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=1)
+    path.write_bytes(b"x"*len(body))
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=1,allow_pdf=True)
+    finally:
+        path.write_bytes(body)
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=1,allow_pdf=True)=={"epoch":3,"head":1}
+    assert (await active(epoch=3))["attachmentGrant"]=={**grant["candidate"],"pilotEpoch":3}
+    with pytest.raises(PermissionError,match="pilot_pdf_epoch_changed"):
+        await active()
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"epoch":4,"head":1}
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=1,allow_pdf=True)
+    assert candidate["document"]==before["document"]
+    staged=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=1,
+        expected_source_version=1,expected_document_digest=candidate["documentDigest"],allow_pdf=True)
+    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+    release_args=dict(expected_epoch=staged["epoch"],expected_head=1,expected_version=staged["version"],
+        expected_digest=candidate["documentDigest"],**policy)
+    with pytest.raises(ValueError,match="pilot_raster_unsupported_mime"):
+        await release_staged_legacy(pool,board,token,**release_args)
+    path.write_bytes(b"x"*len(body))
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await release_staged_legacy(pool,board,token,**release_args,allow_pdf=True)
+    finally:
+        path.write_bytes(body)
+    released=await release_staged_legacy(pool,board,token,**release_args,allow_pdf=True)
+    editor_args=dict(expected_epoch=released["epoch"],expected_version=staged["version"],
+        expected_digest=candidate["documentDigest"],**policy)
+    with pytest.raises(ValueError,match="pilot_raster_unsupported_mime"):
+        await issue_legacy_editor_grant(pool,board,token,**editor_args)
+    editor=await issue_legacy_editor_grant(pool,board,token,**editor_args,allow_pdf=True)
+    assert editor["document"]==before["document"]
+    assert (await client.get(doc_url,headers=owner)).json()["document"]==before["document"]
+    assert (await client.get(url,headers=owner)).content==body
+    assert path.read_bytes()==body

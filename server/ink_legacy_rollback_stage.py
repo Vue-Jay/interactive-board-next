@@ -25,7 +25,7 @@ def validate_stage_request(board, epoch, head, version, digest):
 
 
 async def stage_legacy_rollback(pool, board, token, *, expected_epoch, expected_head,
-                                expected_source_version, expected_document_digest):
+                                expected_source_version, expected_document_digest, allow_pdf=False):
     """Owner CAS against the reviewed candidate; install without enabling either writer."""
     validate_stage_request(board,expected_epoch,expected_head,
                            expected_source_version,expected_document_digest)
@@ -37,8 +37,8 @@ async def stage_legacy_rollback(pool, board, token, *, expected_epoch, expected_
         require_lifecycle_state(stream,flags,expected_epoch,suspended=True)
         if stream["head"]!=expected_head:
             raise ValueError("pilot_head_changed")
-        bundle = await _audited_recovery(conn,board,stream,expected_epoch)
-        candidate = await asyncio.to_thread(project_legacy_candidate,bundle)
+        bundle = await _audited_recovery(conn,board,stream,expected_epoch,allow_pdf=allow_pdf)
+        candidate = await asyncio.to_thread(project_legacy_candidate,bundle,allow_pdf=allow_pdf)
         if candidate["sourceVersion"]!=expected_source_version:
             raise ValueError("mixed_document_changed")
         if candidate["documentDigest"]!=expected_document_digest:

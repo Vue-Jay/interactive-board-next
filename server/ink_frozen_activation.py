@@ -124,7 +124,7 @@ async def read_frozen_pdf_preview_candidate(pool, board, token, *, expected_vers
         return preview
 
 
-async def activate_frozen_import(pool, board, token, *, expected_version, expected_digest):
+async def activate_frozen_import(pool, board, token, *, expected_version, expected_digest, allow_pdf=False):
     """Audit and install the initial mixed order before granting epoch 1.
 
     All checks and the writer-mode transition share the stream/board/document
@@ -132,12 +132,14 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
     is granted, and the original source remains available for offline recovery.
     """
     validate_frozen_request(board, expected_version, expected_digest)
+    if type(allow_pdf) is not bool:
+        raise ValueError("invalid_pdf_pilot_opt_in")
     from ink_legacy_backfill import encode
     from ink_mixed_order import make_order_frame
 
     async with pool.acquire() as conn, conn.transaction():
         order,manifest,reserves,_=await _audit_frozen_candidate(conn,board,token,
-            expected_version=expected_version,expected_digest=expected_digest)
+            expected_version=expected_version,expected_digest=expected_digest,pdf_preview=allow_pdf)
         reserved_objects,reserved_points,reserved_bytes=reserves
         frame = make_order_frame(order, manifest.stream_ink_ids, manifest.reserved_ids,
                                  head=1, version=expected_version, revision=1)

@@ -18,7 +18,7 @@ from ink_writer_admission import read_admission_on_connection
 from ink_role_policy import ink_participant_capabilities
 
 
-def imported_source_config(row, epoch, *, with_manifest=False):
+def imported_source_config(row, epoch, *, with_manifest=False, allow_pdf=False):
     document = decode(row["document"])
     manifest = mixed_manifest(document, normalized_order=row["item_order"])
     order = [obj.id for obj in manifest.objects]
@@ -28,7 +28,13 @@ def imported_source_config(row, epoch, *, with_manifest=False):
             or decode(row["retained_ink_ids"]) != list(manifest.retained_ink_ids)
             or row["requires_pilot_epoch"] is not True):
         raise ValueError("pilot_source_mismatch")
-    require_pilot_static_legacy(manifest)
+    if type(allow_pdf) is not bool:
+        raise ValueError("invalid_pdf_pilot_opt_in")
+    if allow_pdf:
+        from ink_pilot_static_policy import require_pdf_preview_static_legacy
+        require_pdf_preview_static_legacy(manifest)
+    else:
+        require_pilot_static_legacy(manifest)
     if manifest.asset_ids:
         validate_raster_geometry(document)
     config = {"version":row["version"],"document":document,"epoch":epoch,
@@ -36,8 +42,19 @@ def imported_source_config(row, epoch, *, with_manifest=False):
     return (config, manifest) if with_manifest else config
 
 
-async def read_checked_source_config(conn, board, row, epoch, *, verify_files):
-    config, manifest = await asyncio.to_thread(imported_source_config,row,epoch,with_manifest=True)
+async def read_checked_source_config(conn, board, row, epoch, *, verify_files, allow_pdf=False):
+    config, manifest = await asyncio.to_thread(imported_source_config,row,epoch,with_manifest=True,allow_pdf=allow_pdf)
+    if allow_pdf:
+        from ink_pilot_pdf_preflight import plan_pdf_source
+        from ink_pilot_asset_fence import audit_imported_pdf_preflight
+        plan=await asyncio.to_thread(plan_pdf_source,config["document"])
+        if plan:
+            # Connection/recovery admission only, never on a journal operation.
+            # Recheck real bytes and combined budget on every explicit grant.
+            public,evidence=await audit_imported_pdf_preflight(conn,board,manifest,config["document"],row["asset_inventory"],with_inventory=True)
+            config["attachmentAssets"]=public
+            config["pdfEvidence"]=evidence
+            return config
     actual = await require_imported_asset_inventory(
         conn,board,manifest,row["asset_inventory"],verify_files=verify_files,validate_rasters=verify_files)
     # The account and board are bound by the authenticated outer envelope.
@@ -66,14 +83,14 @@ async def read_imported_pilot_config(pool, board, token):
         return await read_source_on_connection(conn, board, epoch)
 
 
-async def read_source_on_connection(conn, board, epoch):
+async def read_source_on_connection(conn, board, epoch, *, allow_pdf=False):
     row = await conn.fetchrow("""SELECT d.version,d.item_order,lektrus_board_document(d) AS document,
         i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,i.asset_inventory,s.requires_pilot_epoch
         FROM ink_vnext_imports i JOIN board_documents d ON d.board_id=i.board_id
         JOIN ink_vnext_streams s ON s.board_id=i.board_id WHERE i.board_id=$1""", board)
     if row is None:
         raise ValueError("pilot_import_required")
-    return await read_checked_source_config(conn,board,row,epoch,verify_files=False)
+    return await read_checked_source_config(conn,board,row,epoch,verify_files=False,allow_pdf=allow_pdf)
 
 
 async def read_controlled_writer_entry(pool, board, token):
@@ -90,3 +107,33 @@ async def read_controlled_writer_entry(pool, board, token):
             config = await read_source_on_connection(conn, board, admission["epoch"])
         return {"protocol":1,"board":str(board),"account":str(identity["id"]),
                 "admission":admission,"canWrite":can_write,"canObserve":can_observe,"source":config}
+
+
+async def read_pdf_pilot_source_grant(pool, board, token, *, expected_epoch, expected_version, expected_digest):
+    """Explicit isolated connection admission; no public route or default fallback.
+
+    Bind fresh role, actual active epoch and immutable source to the same
+    repeatable-read snapshot. The client must still use strict epoch socket
+    admission and authenticated asset GET. Never use preview epoch as a grant.
+    """
+    from ink_frozen_activation import validate_frozen_request
+    validate_frozen_request(board,expected_version,expected_digest)
+    if type(expected_epoch) is not int or not 1<=expected_epoch<=(1<<53)-1:
+        raise ValueError("invalid_pdf_pilot_epoch")
+    from app import lookup_board_session_on_connection
+    async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        identity=await lookup_board_session_on_connection(conn,board,token)
+        admission=await read_admission_on_connection(conn,board)
+        _,can_write,can_observe=ink_participant_capabilities(identity["role"],identity["participant_role"])
+        if not (can_write or can_observe):
+            raise PermissionError("pilot_pdf_role_denied")
+        if admission!={"state":"pilot","epoch":expected_epoch,"version":expected_version}:
+            raise PermissionError("pilot_pdf_epoch_changed")
+        source=await read_source_on_connection(conn,board,expected_epoch,allow_pdf=True)
+        if source["sourceDigest"]!=expected_digest or not source.get("pdfEvidence"):
+            raise ValueError("pilot_pdf_source_mismatch")
+        return {"protocol":1,"board":str(board),"account":str(identity["id"]),"admission":admission,
+                "canWrite":can_write,"canObserve":can_observe,"source":source,
+                "attachmentGrant":{"board":str(board),"author":str(identity["id"]),"pilotEpoch":expected_epoch,
+                    "legacyVersion":expected_version,"sourceDigest":expected_digest,
+                    "assets":source["attachmentAssets"],"pdfEvidence":source["pdfEvidence"]}}

@@ -57,7 +57,7 @@ async def suspend_imported_pilot(pool, board, token, *, expected_epoch):
         return {"epoch":expected_epoch+1,"head":stream["head"]}
 
 
-async def _audited_recovery(conn, board, stream, epoch):
+async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
     from ink_pilot_source_grant import read_checked_source_config
     from ink_journal import audit_index_on_connection
     from ink_membership_fence import order_is_current
@@ -70,7 +70,7 @@ async def _audited_recovery(conn, board, stream, epoch):
         JOIN ink_vnext_streams s ON s.board_id=i.board_id WHERE i.board_id=$1 FOR UPDATE OF d""", board)
     if source is None:
         raise ValueError("pilot_import_required")
-    config = await read_checked_source_config(conn,board,source,epoch,verify_files=True)
+    config = await read_checked_source_config(conn,board,source,epoch,verify_files=True,allow_pdf=allow_pdf)
     room = await audit_index_on_connection(conn,board)
     row = await conn.fetchrow("""SELECT revision,ink_head,membership_head,legacy_version,object_order,order_slots
         FROM ink_vnext_mixed_orders WHERE board_id=$1""", board)
@@ -92,7 +92,7 @@ async def _audited_recovery(conn, board, stream, epoch):
             "guards":[dict(g) for g in guards],"snapshot":await asyncio.to_thread(room.snapshot)}
 
 
-async def read_suspended_recovery(pool, board, token, *, expected_epoch, expected_head):
+async def read_suspended_recovery(pool, board, token, *, expected_epoch, expected_head, allow_pdf=False):
     """Exact owner-only recovery projection; keep receipts and journal in DB."""
     validate_lifecycle_request(board,expected_epoch,expected_head)
     if expected_head is None:
@@ -102,10 +102,10 @@ async def read_suspended_recovery(pool, board, token, *, expected_epoch, expecte
         require_lifecycle_state(stream,flags,expected_epoch,suspended=True)
         if stream["head"] != expected_head:
             raise ValueError("pilot_head_changed")
-        return await _audited_recovery(conn,board,stream,expected_epoch)
+        return await _audited_recovery(conn,board,stream,expected_epoch,allow_pdf=allow_pdf)
 
 
-async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_head):
+async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_head, allow_pdf=False):
     """Audit the preserved state before granting a fresh epoch. Never unfreeze legacy."""
     validate_lifecycle_request(board,expected_epoch,expected_head)
     if expected_head is None:
@@ -115,7 +115,7 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
         require_lifecycle_state(stream,flags,expected_epoch,suspended=True)
         if stream["head"] != expected_head:
             raise ValueError("pilot_head_changed")
-        bundle=await _audited_recovery(conn,board,stream,expected_epoch)
+        bundle=await _audited_recovery(conn,board,stream,expected_epoch,allow_pdf=allow_pdf)
         from ink_mixed_manifest import mixed_manifest,MAX_DOCUMENT_BYTES
         from ink_pilot_budget import frozen_pilot_reserves,pilot_live_limits,pilot_encoded_upper_bound
         def verify_reserve():
