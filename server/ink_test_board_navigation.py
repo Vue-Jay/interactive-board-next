@@ -161,8 +161,12 @@ async def check_board_navigation(client,pool,browser,origin,page_url,first,owner
             await page.wait_for_function("""config=>navigator.locks.query().then(s=>!s.held.some(l=>
                 l.name==="lektrus-ink-writer:"+JSON.stringify([config.author,config.board,config.writer])))""",
                 arg=b,timeout=10000)
-            await page.evaluate("()=>{WebSocket.prototype.send=window.__navigationOriginalSend}")
+            await page.evaluate("""()=>{
+                WebSocket.prototype.send=window.__navigationOriginalSend;
+                window.__navigationOldImage=document.querySelector('img[data-pilot-raster-id]');
+            }""")
             await page.evaluate("config=>window.networkInk.switchControlledBoardApp(config)",b)
+            await page.wait_for_function("()=>!window.__navigationOldImage.isConnected",timeout=15000)
             await ready()
             returned_url=await check_image([0,255,0])
             assert returned_url not in (old_url,new_url)
@@ -179,6 +183,7 @@ async def check_board_navigation(client,pool,browser,origin,page_url,first,owner
                 receipts=await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",other)
             assert receipts==len(ops)
             assert (await recover(pool,board)).snapshot()==first_before
+            await pilot.locator(f'[data-ink-id="{key}"]').wait_for(state="attached",timeout=15000)
             assert await pilot.locator(f'[data-ink-id="{key}"]').count()==1
             await audit_index(pool,other)
             await pilot.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
