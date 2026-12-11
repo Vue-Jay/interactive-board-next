@@ -493,7 +493,7 @@ export default function App() {
     try {
       if (isRemoteBackendEnabled() || isSelfhostBackendEnabled()) {
         const selfhost=isSelfhostBackendEnabled();
-        const remote = selfhost ? prefetched??await readBoardWithRetry(()=>selfhostReadDocument(board.id),isCurrent) : await readBoardWithRetry(()=>getRemoteBoardDocument(board.id),isCurrent);
+        const remote = selfhost ? prefetched??await readBoardWithRetry(()=>selfhostReadDocument(board.id,undefined,true,false,true),isCurrent) : await readBoardWithRetry(()=>getRemoteBoardDocument(board.id),isCurrent);
         const saveBoardDocument=async(document:DocumentData,expectedVersion:number|null)=>{
           if(!selfhost)return saveRemoteBoardDocument(board.id,document,expectedVersion);
           try{

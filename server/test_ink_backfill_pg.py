@@ -36,8 +36,22 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
     from ink_writer_admission import read_board_writer_admission
     async def admission(state,epoch,version=1,session=teacher):
-        assert await read_board_writer_admission(pool,board,session["access_token"])==dict(
-            state=state,epoch=epoch,version=version)
+        expected=dict(state=state,epoch=epoch,version=version)
+        assert await read_board_writer_admission(pool,board,session["access_token"])==expected
+        # The real normal-entry HTTP route must not supply a legacy snapshot
+        # or delta for any migrated/frozen state, even to the owner.
+        for query in ("entry_protocol=true&include_board=true",
+                      "entry_protocol=true&since_version=1"):
+            response=await client.get(url+"?"+query,headers={"Authorization":"Bearer "+session["access_token"]})
+            if state=="legacy":
+                assert response.status_code==200,response.text
+                assert response.json()["writer_admission"]==expected
+            else:
+                assert response.status_code==409,response.text
+                assert response.json()=={"detail":{"code":"ink_writer_admission_required",
+                    "message":"Доска переведена на другой режим синхронизации. Обычный редактор недоступен.",
+                    "admission":expected}}
+                assert response.headers["cache-control"]=="no-store"
     await admission("legacy",0)
     async def backfill(session=teacher,version=1):
         return await backfill_frozen_ink(pool,board,session["access_token"],expected_version=version)

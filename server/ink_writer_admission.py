@@ -12,12 +12,14 @@ def integer(value, minimum=0):
     return type(value) is int and minimum <= value <= MAX_SEQUENCE
 
 
-def writer_admission(row):
+def writer_admission(row, *, allow_empty_legacy=False):
     blocked = {"state": "blocked", "epoch": None, "version": None}
     if row is None:
         return blocked
     frozen, epoch, version = row["frozen"], row["epoch"], row["version"]
-    if type(frozen) is not bool or not integer(epoch) or not integer(version, 1):
+    if allow_empty_legacy and version is None:
+        version = 0
+    if type(frozen) is not bool or not integer(epoch) or not integer(version, 0 if allow_empty_legacy else 1):
         return blocked
     mode, head = row["mode"], row["head"]
     required, automatic = row["required"], row["automatic"]
@@ -43,7 +45,7 @@ def writer_admission(row):
         if not (required or automatic or imported or ordered or staged):
             return state("legacy")
         return blocked
-    if not frozen:
+    if version == 0 or not frozen:
         return blocked
     if mode == "frozen" and epoch == 0 and not staged:
         if (head == 0 and not (required or automatic or imported or ordered)
@@ -69,7 +71,7 @@ def writer_admission(row):
     return blocked
 
 
-async def read_admission_on_connection(conn, board):
+async def read_admission_on_connection(conn, board, *, allow_empty_legacy=False):
     # All fields from one MVCC snapshot. Do not recover from missing schema
     # by assuming that legacy is writable.
     row = await conn.fetchrow("""SELECT b.ink_vnext_legacy_frozen AS frozen,
@@ -84,7 +86,7 @@ async def read_admission_on_connection(conn, board):
         LEFT JOIN ink_vnext_mixed_orders o ON o.board_id=b.id
         LEFT JOIN ink_vnext_rollback_stages r ON r.board_id=b.id
         WHERE b.id=$1""", board)
-    return writer_admission(row)
+    return writer_admission(row, allow_empty_legacy=allow_empty_legacy)
 
 
 async def read_board_writer_admission(pool, board, token):

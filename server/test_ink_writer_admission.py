@@ -47,3 +47,19 @@ def test_writer_states(value, state):
 ])
 def test_unknown_or_inconsistent_never_selects_writer(value):
     assert writer_admission(value) == dict(state="blocked", epoch=None, version=None)
+
+
+@pytest.mark.parametrize("value",[
+    row(version=None),
+    row(version=None,mode=None,head=None,required=None,automatic=None),
+])
+def test_pristine_empty_board_can_enter_normal_editor(value):
+    assert writer_admission(value)==dict(state="blocked",epoch=None,version=None)
+    assert writer_admission(value,allow_empty_legacy=True)==dict(state="legacy",epoch=0,version=0)
+
+@pytest.mark.parametrize("value",[
+    row(version=None,frozen=True,mode="frozen"),pilot(version=None),
+    row(version=None,required=True),row(version=None,imported=True),
+])
+def test_empty_inconsistent_board_never_enters_normal_editor(value):
+    assert writer_admission(value,allow_empty_legacy=True)==dict(state="blocked",epoch=None,version=None)

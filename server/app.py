@@ -13,7 +13,7 @@ import os
 import secrets
 import time
 from collections import defaultdict, deque
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -505,12 +505,16 @@ def billing_seat_available(board_id: UUID, owner: UUID, actor: UUID) -> bool:
 
 
 async def board_access(conn: asyncpg.Connection, board_id: UUID, user_id: UUID,
-                       lock: bool = False):
+                       lock: bool = False, *, entry_protocol: bool = False):
     # Board row lock serializes the initial save against concurrent clients.
     suffix = " FOR UPDATE" if lock else ""
+    # Only ordinary board entry needs protocol discovery. Keep the existing
+    # per-operation authorization query unchanged and support pre-fence DBs.
+    protocol_columns = (",to_jsonb(boards) ? 'ink_vnext_legacy_frozen' AS has_ink_fence"
+                        ",to_jsonb(boards) ? 'ink_vnext_pilot_epoch' AS has_ink_epoch") if entry_protocol else ""
     board = await conn.fetchrow(
-        """SELECT id,owner_id,title,created_at,updated_at,deleted_at,is_pilot
-             FROM boards WHERE id=$1""" + suffix, board_id,
+        "SELECT id,owner_id,title,created_at,updated_at,deleted_at,is_pilot"
+        + protocol_columns + " FROM boards WHERE id=$1" + suffix, board_id,
     )
     if board is None or board["deleted_at"] is not None:
         error(404, "Доска не найдена.")
@@ -731,13 +735,37 @@ def document_view(row, board_id: UUID, extra=None):
 @app.get("/api/v1/boards/{board_id}/document")
 async def get_document(board_id: UUID, request: Request, version_only: bool = False,
                        since_version: int | None = None, ink_point_deltas: bool = False,
-                       include_board: bool = False, user=Depends(current_user)):
-    async with request.app.state.pool.acquire() as conn:
-        board, role = await board_access(conn, board_id, user["id"])
+                       include_board: bool = False, entry_protocol: bool = False, user=Depends(current_user)):
+    async with request.app.state.pool.acquire() as conn, (
+        conn.transaction(isolation="repeatable_read", readonly=True) if entry_protocol else nullcontext()
+    ):
+        board, role = await board_access(conn, board_id, user["id"], entry_protocol=entry_protocol)
+        admission = None
+        if entry_protocol:
+            # One snapshot for authorization, exclusive writer state, and
+            # document/version. Only a pristine legacy board may enter the
+            # normal legacy editor. No source body or patches on refusal.
+            if board["has_ink_fence"] or board["has_ink_epoch"]:
+                from ink_writer_admission import read_admission_on_connection
+                admission = (await read_admission_on_connection(conn, board_id, allow_empty_legacy=True)
+                    if board["has_ink_fence"] and board["has_ink_epoch"]
+                    else {"state":"blocked","epoch":None,"version":None})
+                if admission["state"] != "legacy":
+                    raise HTTPException(409, detail={"code":"ink_writer_admission_required",
+                        "message":"Доска переведена на другой режим синхронизации. Обычный редактор недоступен.",
+                        "admission":admission},headers={"Cache-Control":"no-store"})
+        def entry_state(version):
+            if not entry_protocol:
+                return {}
+            if admission is not None and admission != {"state":"legacy","epoch":0,"version":version}:
+                raise HTTPException(409, detail={"code":"ink_writer_admission_required",
+                    "message":"Режим синхронизации доски изменился. Откройте доску заново."})
+            return {"writer_admission":{"state":"legacy","epoch":0,"version":version}}
         if version_only:
-            return {"version": await conn.fetchval(
+            version = await conn.fetchval(
                 "SELECT version FROM board_documents WHERE board_id=$1", board_id
-            ) or 0}
+            ) or 0
+            return {"version":version, **entry_state(version)}
         # An authorized entry request can return exactly the same summary
         # as GET /boards/{id}, without repeating auth/board-access and a
         # second sequential network round trip. Old document clients retain
@@ -758,7 +786,8 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
                             "version": revision["version"], "base_version": since_version,
                             "updated_at": revision["updated_at"].isoformat(),
                             "updated_by": str(revision["updated_by"]) if revision["updated_by"] is not None else None,
-                            "patches": patches, **summary, **({"ink_point_deltas": True} if ink_point_deltas else {})}
+                            "patches": patches, **summary, **entry_state(revision["version"]),
+                            **({"ink_point_deltas": True} if ink_point_deltas else {})}
         row = await conn.fetchrow(
             "SELECT lektrus_board_document(d) AS document,version,updated_at,updated_by FROM board_documents d WHERE board_id=$1",
             board_id,
@@ -770,6 +799,7 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
             if subject is not None:
                 initial_subject["initial_subject"] = subject
         return document_view(row, board_id, {**initial_subject, **summary,
+            **entry_state(row["version"] if row is not None else 0),
             **({"ink_point_deltas": True} if ink_point_deltas else {})})
 
 _subscribers: dict[UUID, dict[WebSocket, str]] = defaultdict(dict)
