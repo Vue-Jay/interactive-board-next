@@ -139,3 +139,5 @@ console.log("Fresh legacy rollback: 21 scope, admission, transport and fail-clos
 await import("./test-controlled-writer-entry.mjs");
 
 await import("./test-ink-pilot-raster-assets.mjs");
+
+await import("./test-ink-pilot-raster-connection.mjs");

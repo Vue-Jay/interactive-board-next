@@ -7,7 +7,7 @@ import {createInkTransport} from "./inkVNextTransport";
 import {createConfirmedInkStore} from "./inkVNextStore";
 import {mountMixedInkRenderer} from "./inkVNextMixedRenderer";
 import {prepareBoardInkLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
-import {createPilotRasterAssets} from "./inkPilotRasterAssets";
+import {createPilotRasterConnection} from "./inkPilotRasterConnection";
 import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import "./App.css";
@@ -22,14 +22,14 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
     let renderer:ReturnType<typeof mountMixedInkRenderer>|undefined;
     let transport:ReturnType<typeof createInkTransport>|undefined;
     let camera:ReturnType<typeof mountInkPilotCamera>|undefined;
-    let raster:ReturnType<typeof createPilotRasterAssets>|undefined;
+    let raster:ReturnType<typeof createPilotRasterConnection>;
     function fail(){
       if(cancelled||failed)return;
       failed=true;
       target.style.visibility="hidden";
       camera?.dispose();camera=undefined;
       renderer?.dispose();renderer=undefined;
-      raster?.dispose();raster=undefined;
+      raster?.revoke();raster=undefined;
       setStatus("blocked");
       transport?.close();
     }
@@ -37,19 +37,16 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
       controlledAdmissionUrl(config.url,window.location.hostname);
       if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
       const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
-      // Controlled admission binds the public inventory to this mount.
-      // The source partition still refuses images until visual acceptance.
-      const assets=createPilotRasterAssets(config,window.location.hostname,config.rasterGrant);raster=assets;
-      await assets.prepare(visiblePilotRasterIds(legacy));
-      if(cancelled||failed)return;
+      const assets=createPilotRasterConnection(config,target,visiblePilotRasterIds(legacy),window.location.hostname);
+      raster=assets;
       const store=createConfirmedInkStore(fail);
-      renderer=mountMixedInkRenderer(target,store,{renderLegacy:(body,doc)=>renderBoardInkLegacy(body,doc,assets.url),onError:fail});
+      renderer=mountMixedInkRenderer(target,store,{renderLegacy:(body,doc)=>renderBoardInkLegacy(body,doc,assets?.url),onError:fail});
       camera=mountInkPilotCamera(svg.current!,target,legacy.view,{canNavigate:()=>!failed&&!cancelled,touchNavigate:()=>true,controls:readInkPilotControls(config.author),onError:fail});
-      transport=createInkTransport({url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,store,
+      transport=createInkTransport({url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,store,connectionAdmission:assets,
         mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{
           if(cancelled||failed||!renderer)return false;
           if(!frame){renderer.suspend();target.style.visibility="hidden";setStatus("syncing");return false}
-          try{renderer.install(frame,legacy);target.style.visibility="visible";setStatus("online");return true}
+          try{renderer.install(frame,legacy);assets?.reveal();target.style.visibility="visible";setStatus("online");return true}
           catch{fail();return false}
         }},
         onState(next){
@@ -59,7 +56,7 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
         }});
       transport.start();
     }catch{fail()}})();
-    return ()=>{cancelled=true;camera?.dispose();transport?.close();renderer?.dispose();raster?.dispose();target.style.visibility="hidden"};
+    return ()=>{cancelled=true;camera?.dispose();transport?.close();renderer?.dispose();raster?.revoke();target.style.visibility="hidden"};
   },[config]);
   return <main data-board-ink-observer="true" data-ink-observer-state={status}
     style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>

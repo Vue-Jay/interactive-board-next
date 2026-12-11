@@ -7,7 +7,8 @@ import {openOwnedInkSession} from "./inkVNextSession";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
-import {createPilotRasterAssets,type PilotRasterGrant} from "./inkPilotRasterAssets";
+import type {PilotRasterGrant} from "./inkPilotRasterAssets";
+import {createPilotRasterConnection} from "./inkPilotRasterConnection";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import {inkPilotMountKey} from "./inkPilotBoardScope";
 import type {InkSurfaceTool} from "./inkVNextSurface";
@@ -16,7 +17,7 @@ import "./App.css";
 
 export type BoardInkPilotProps={
   board:string;author:string;writer:string;url:string;token:()=>Promise<string>;
-  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];rasterGrant?:PilotRasterGrant;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
+  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:PilotRasterGrant;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
 };
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Host=ReturnType<typeof mountBoardInkPilotSurface>;
@@ -46,8 +47,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   useEffect(()=>{
     let cancelled=false,session:Owned|null=null,host:Host|null=null;
     let camera:ReturnType<typeof mountInkPilotCamera>|null=null;
-    let raster:ReturnType<typeof createPilotRasterAssets>|null=null;
-    function disposeSurface(){camera?.dispose();camera=null;host?.dispose();host=null;raster?.dispose();raster=null}
+    let raster:ReturnType<typeof createPilotRasterConnection>;
+    function disposeSurface(){camera?.dispose();camera=null;host?.dispose();host=null;raster?.revoke();raster=undefined}
     const report=(reason:unknown)=>{if(!cancelled)setError(String(reason))};
     const update=()=>{
       if(cancelled||!session)return;
@@ -63,15 +64,18 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         requireIsolatedEndpoint(config.url);
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
         const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
-        // Controlled admission binds the public inventory to this mount.
-        // The source partition still refuses images until visual acceptance.
-        const assets=createPilotRasterAssets(config,window.location.hostname,config.rasterGrant);raster=assets;
-        await assets.prepare(visiblePilotRasterIds(legacy));
-        if(cancelled)return;
+        // Only attachment-bearing mounts require the extra connection admission.
+        const assets=createPilotRasterConnection(config,world.current!,visiblePilotRasterIds(legacy),window.location.hostname);
+        raster=assets;
         const opened=await openOwnedInkSession({
           author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
           canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
-          mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{const accepted=host?.accept(frame)??false;return config.canWrite&&accepted}},
+          connectionAdmission:assets,
+          mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{
+            const accepted=host?.accept(frame)??false;
+            if(accepted&&frame)try{assets?.reveal()}catch(error){report(error);return false}
+            return config.canWrite&&accepted
+          }},
           onChange:update,onError:report
         });
         if(cancelled){await opened.close(true);return}
@@ -95,7 +99,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
             const ids=[...selected.current].filter(key=>!!view.get(key)&&!opened.isLockedInk(key));
             selected.current=new Set(ids);setSelectionCount(ids.length);
             return ids.length?{kind:"move",ids}:null;
-          },report,(body,doc)=>renderBoardInkLegacy(body,doc,assets.url));
+          },report,(body,doc)=>renderBoardInkLegacy(body,doc,assets?.url));
         camera=mountInkPilotCamera(svg.current!,world.current!,legacy.view,{
           canNavigate:()=>!!host&&!host.adapter.pointerActive()&&opened.status().state!=="blocked",
           touchNavigate:()=>handRef.current,controls:readInkPilotControls(config.author),

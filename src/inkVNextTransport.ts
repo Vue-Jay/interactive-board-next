@@ -13,16 +13,19 @@ import {createInkRejectionBudget,isRetryableInkRejection} from "./inkVNextRetryB
 import {checkedInkBoard,matchesInkBoard} from "./inkPilotBoardScope";
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
+export type InkConnectionAdmission={prepare:(token:string,signal:AbortSignal)=>Promise<void>;revoke:()=>void};
 type Options={
   url:string;token:()=>Promise<string>;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;expectedBoard?:string;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
+  connectionAdmission?:InkConnectionAdmission;
   guardMetadata?:{refreshMs?:number;onChange?:()=>void};
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean;onAdmissionChange?:()=>void};
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
 const ACK_TIMEOUT=15000, HEARTBEAT=10000, MAX_BUFFER=1024*1024;
+const CONNECTION_ADMISSION_TIMEOUT=120000;
 const MAX_IN_FLIGHT_BYTES=2*1024*1024;
 function record(x:unknown):Record<string,unknown>{
   if(!x||typeof x!=="object"||Array.isArray(x))throw new Error("invalid_socket_frame");
@@ -53,6 +56,7 @@ export function createInkTransport(options:Options){
   const cancel=options.cancel??(id=>window.clearTimeout(id));
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
+  let admissionAbort:AbortController|undefined;
   const pilotEpoch=options.pilotEpoch;
   const expectedBoard=checkedInkBoard(options.expectedBoard);
   if(pilotEpoch!==undefined&&(!Number.isSafeInteger(pilotEpoch)||pilotEpoch<1))throw new Error("invalid_pilot_epoch");
@@ -69,6 +73,8 @@ export function createInkTransport(options:Options){
   function clearTimer(timer:number|undefined){if(timer!==undefined)cancel(timer)}
   function reset(){
     epoch++;
+    admissionAbort?.abort();admissionAbort=undefined;
+    options.connectionAdmission?.revoke();
     clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);
     watch=heartbeat=retry=undefined;
     ready=caught=false;guardDeferred=false;
@@ -287,6 +293,14 @@ export function createInkTransport(options:Options){
     try{
       const token=await options.token();
       if(generation!==epoch||stopped||blocked)return;
+      if(options.connectionAdmission){
+        const controller=new AbortController();admissionAbort=controller;
+        clearTimer(watch);
+        watch=schedule(()=>block("connection_admission_timeout"),CONNECTION_ADMISSION_TIMEOUT);
+        try{await options.connectionAdmission.prepare(token,controller.signal)}
+        catch{if(generation===epoch&&!stopped&&!blocked)block("connection_admission_denied");return}
+        if(generation!==epoch||stopped||blocked||controller.signal.aborted)return;
+      }
       const next=socket(options.url);ws=next;arm();
       next.onopen=()=>{
         if(generation!==epoch)return;

@@ -15,7 +15,7 @@ export default function ControlledWriterEntry({config}:{config:BoardInkPilotProp
       if(controller.signal.aborted)return;
       const pilot=decision.kind!=="recovery"?{...config,canWrite:config.canWrite&&decision.kind==="pilot",pilotEpoch:decision.source.epoch,
         legacyVersion:decision.source.version,legacyDocument:decision.source.document,
-        importedInkIds:decision.source.importedInkIds,rasterGrant:{board:config.board,author:config.author,
+        importedInkIds:decision.source.importedInkIds,sourceDigest:decision.source.sourceDigest,rasterGrant:{board:config.board,author:config.author,
           pilotEpoch:decision.source.epoch,legacyVersion:decision.source.version,assets:decision.source.rasterAssets}}:undefined;
       setResolved({config,decision,pilot});
     });

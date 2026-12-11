@@ -7,7 +7,7 @@ import {createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedStroke,InkPoint,ConfirmedInkStore} from "./inkVNextStore";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {createInkTransport} from "./inkVNextTransport";
-import type {InkConnectionState} from "./inkVNextTransport";
+import type {InkConnectionState,InkConnectionAdmission} from "./inkVNextTransport";
 import {openInkOutbox} from "./inkVNextOutbox";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createLocalInkProjection} from "./inkVNextLocal";
@@ -22,6 +22,7 @@ type Options={
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   guardMetadata?:{refreshMs?:number};
+  connectionAdmission?:InkConnectionAdmission;
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean};
   newId?:()=>string;socket?:(url:string)=>WebSocket;
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
@@ -100,7 +101,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     void checkRecovered();notify();
   }
   const transport=createInkTransport({url:options.url,token:options.token,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,store,outbox:trackedOutbox,
-    socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,
+    socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,connectionAdmission:options.connectionAdmission,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
     onState(next,reason){

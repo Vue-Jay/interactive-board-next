@@ -8,7 +8,7 @@ function load(name){
   const exports={};modules.set(name,exports);
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
-    {exports,require:path=>load(path.slice(2)),TextEncoder});
+    {exports,require:path=>load(path.slice(2)),TextEncoder,AbortController});
   return exports;
 }
 const {createInkTransport}=load("inkVNextTransport"),{makeInkBatch}=load("inkVNextOutbox");
@@ -417,3 +417,37 @@ console.log("Ink vNext fixed epoch negotiation and durable scope regression pass
 }
 
 await import("./test-ink-pilot-camera.mjs");
+
+
+// Only explicit connection admission delays socket creation; the same token
+// must enter the gate and hello. Disconnect revokes before retry and denial
+// leaves the durable FIFO untouched.
+{
+  queue.length=0;timers.clear();
+  let resolveGate,signal,revocations=0,attempt=0;
+  const before=sockets.length;
+  const gated=createInkTransport({url:"ws://localhost/ink",token:async()=>"fresh-"+(++attempt),outbox,
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+    connectionAdmission:{prepare(token,s){assert.equal(token,"fresh-"+attempt);signal=s;return new Promise(resolve=>{resolveGate=resolve})},
+      revoke(){revocations++}}});
+  const retained=await gated.enqueue([{...op,op_id:"gated-op"}]);
+  gated.start();await tick();assert.equal(sockets.length,before);
+  assert.ok([...timers.values()].some(t=>t.ms===120000));resolveGate();await tick();
+  const first=sockets.at(-1);first.open();assert.equal(JSON.parse(first.sent[0]).token,"fresh-1");
+  ready(first);snapshot(first,0);caught(first,0);await tick();assert.equal(first.sent[1],retained.wire);
+  first.disconnect();assert.equal(signal.aborted,true);assert.equal(revocations,1);
+  const retry=[...timers].find(([,t])=>t.ms===250);assert.ok(retry);
+  timers.delete(retry[0]);retry[1].fn();await tick();assert.equal(sockets.length,before+1);
+  const stale=resolveGate,staleSignal=signal;
+  const deadline=[...timers].find(([,t])=>t.ms===120000);assert.ok(deadline);
+  timers.delete(deadline[0]);deadline[1].fn();await tick();
+  assert.equal(gated.getState(),"blocked");assert.equal(staleSignal.aborted,true);
+  stale();await tick();assert.equal(sockets.length,before+1);assert.equal(queue[0],retained);
+  gated.close();assert.equal(timers.size,0);
+  const denied=createInkTransport({url:"ws://localhost/ink",token:async()=>"denied",outbox,socket:()=>new FakeSocket(),
+    schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+    connectionAdmission:{prepare:async()=>{throw Error("denied")},revoke(){}}});
+  denied.start();await tick();assert.equal(denied.getState(),"blocked");assert.equal(sockets.length,before+1);
+  assert.equal(queue[0],retained);denied.close();queue.length=0;
+  console.log("Connection admission: same token, no early socket, revoke, timeout and retained FIFO PASS");
+}
