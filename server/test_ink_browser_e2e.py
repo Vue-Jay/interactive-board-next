@@ -2574,14 +2574,14 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
     assert live.sequence==baseline+len(ops) and live.get(stroke_id).finished
     assert live.get(stroke_id).author==str(STUDENT)
     await teacher_page.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
-    # Second unacknowledged gesture, then revoke the write role. Reconnect
-    # must perform fresh admission, refuse the writer and keep exact FIFO.
+    # Second unacknowledged gesture, then revoke the write role. The active
+    # socket's fresh read/heartbeat check must invalidate its mounted
+    # capability without requiring a manually forced disconnect.
     await peer.evaluate("window.__appRecovery.hold=true")
     pending,pending_id=await hold_stroke(110)
     assert (await recover(pool,board)).sequence==live.sequence
     async with pool.acquire() as conn:
         assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
-    await peer.evaluate("window.__appRecovery.socket.close(4000,'test_role_change')")
     await mount.get_by_text("Доступ закрыт",exact=True).wait_for(timeout=30000)
     assert await mount.get_by_role("button",name="Карандаш",exact=True).is_disabled()
     assert await mount.locator("[data-ink-id]").count()==0

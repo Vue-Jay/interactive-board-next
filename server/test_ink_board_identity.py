@@ -214,3 +214,44 @@ def test_adapter_denies_nonwriters_before_even_permissive_object_policy(monkeypa
                 await identity.write(conn,board,actor,"op",None,duplicate)
         assert called==[]
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("before,after",[
+    (("editor","student"),("viewer","observer")),
+    (("viewer","observer"),("editor","student")),
+    (("editor","co_teacher"),("editor","observer")),
+])
+def test_application_socket_capability_change_requires_new_admission(monkeypatch,before,after):
+    async def run():
+        called=[]
+        async def allow(*args):
+            called.append(args)
+        _,board,actor,conn,row,locked_role,events=setup_policy(monkeypatch,object_callback=allow)
+        factory=policy.create_ink_authenticator(None,authorize_object=allow,require_eligible_read=True)
+        # Reuse the fixture's actual pool identity, not a second fake pool.
+        # The admission stub checks that identity. Substitute just its lookup.
+        async def admission(pool,target,token):
+            assert target==board and token=="token"
+            return dict(row)
+        monkeypatch.setattr(policy,"lookup_board_session",admission)
+        row.update(role=before[0],participant_role=before[1])
+        locked_role[0]=before[0]
+        identity=await factory(board,"token")
+        await identity.read(conn,board,actor)
+        row.update(role=after[0],participant_role=after[1])
+        locked_role[0]=after[0]
+        with pytest.raises(PermissionError,match="ink_participant_capability_changed"):
+            await identity.read(conn,board,actor)
+        for duplicate in (False,True):
+            with pytest.raises(PermissionError,match="ink_participant_capability_changed"):
+                await identity.write(conn,board,actor,"op",None,duplicate)
+        assert not called
+        new_identity=await factory(board,"token")
+        await new_identity.read(conn,board,actor)
+        if after[1]=="student":
+            await new_identity.write(conn,board,actor,"op",None,False)
+            assert len(called)==1
+        else:
+            with pytest.raises(PermissionError,match="read_only"):
+                await new_identity.write(conn,board,actor,"op",None,False)
+    asyncio.run(run())

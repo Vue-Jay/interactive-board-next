@@ -22,12 +22,21 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             _, can_write, can_observe = ink_participant_capabilities(row["role"], row["participant_role"])
             if not (can_write or can_observe):
                 raise PermissionError("read_only")
+            return can_write, can_observe
+        return None
 
     async def authenticate(board, token):
         row = await lookup_board_session(pool, board, token)
-        check_read_role(row)
+        bound_capabilities = check_read_role(row)
         actor = row["id"]
         bound_seats = None
+
+        def check_bound_role(fresh):
+            # Application mounts are either writer or receive-only. A change
+            # invalidates the mounted capability even if read access survives.
+            # Existing fresh write authorization remains mandatory.
+            if check_read_role(fresh) != bound_capabilities:
+                raise PermissionError("ink_participant_capability_changed")
 
         def check_seat(fresh):
             if bound_seats is not None:
@@ -41,7 +50,7 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             fresh = await lookup_board_session_on_connection(conn, board, token)
             if fresh["id"] != actor:
                 raise PermissionError("session_mismatch")
-            check_read_role(fresh)
+            check_bound_role(fresh)
             with seats.lease(board, actor, fresh["owner_id"], fresh["unlimited"]):
                 bound_seats = seats
                 try:
@@ -58,7 +67,7 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             fresh = await lookup_board_session_on_connection(conn, target, token)
             if fresh["id"] != actor:
                 raise PermissionError("session_mismatch")
-            check_read_role(fresh)
+            check_bound_role(fresh)
             check_seat(fresh)
 
         async def write(conn, target, uid, op, current, duplicate):
@@ -70,6 +79,7 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             fresh = await lookup_board_session_on_connection(conn, target, token)
             if fresh["id"] != actor:
                 raise PermissionError("session_mismatch")
+            check_bound_role(fresh)
             check_seat(fresh)
             participant, can_write, _ = ink_participant_capabilities(fresh["role"], fresh["participant_role"])
             if role not in ("owner", "editor") or not can_write:
