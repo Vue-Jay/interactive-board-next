@@ -150,3 +150,17 @@ activeEnvelope=envelope;
 await assert.rejects(viewer.prepare("promoted",signal()),/pilot_pdf_connection_denied/);
 assert.ok(created.every(({url})=>revoked.includes(url)));
 console.log("Pilot active PDF connection: exact scope and role, fresh HTTP, no repeated slot scan, revocation PASS");
+
+const appOrigin="https://lektrus.test";
+const realConfig={...activeConfig,applicationOrigin:appOrigin,
+  url:modules["./controlledWriterEntry"].applicationSocketUrl(appOrigin,scope.board)};
+activeEnvelope=envelope;
+reply=(url,init)=>{
+  assert.ok(url.startsWith(appOrigin+"/api/v1/boards/"+scope.board+"/"),url);
+  if(url.endsWith("/ink-vnext/entry"))return new Response(JSON.stringify(activeEnvelope));
+  return url.endsWith("/photo")?response(png,"image/png"):response(pdf,"application/pdf");
+};
+const application=createPilotPdfConnection(realConfig,root,"lektrus.test");
+await application.prepare("application-secret",signal());application.reveal();
+assert.equal(root.style.visibility,"visible");
+application.revoke();assert.ok(created.every(({url})=>revoked.includes(url)));

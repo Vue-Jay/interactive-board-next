@@ -21,7 +21,7 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
   try{endpoint=new URL(controlledAdmissionUrl(scope.url,pageHost,board,scope.applicationOrigin))}
   catch{throw Error("pilot_raster_loopback_only")}
   if(!UUID.test(board)||!UUID.test(author)||!positive(pilotEpoch)||!positive(legacyVersion))throw Error("pilot_raster_scope");
-  endpoint.protocol=endpoint.protocol==="wss:"?"https:":"http:";
+  // controlledAdmissionUrl has already converted ws/wss to http/https.
   const origin=endpoint.origin;
   const entries=new Map<string,PilotRasterEntry>();let total=0;
   if(grant){

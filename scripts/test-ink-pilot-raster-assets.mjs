@@ -134,3 +134,12 @@ for(let i=0;i<100&&closed<budgetClosed+2;i++)await new Promise(resolve=>setTimeo
 assert.equal(closed,budgetClosed+2);assert.throws(()=>capped.url("large-a"),/pilot_raster_disposed/);
 assert.equal(revoked.at(-1),created.at(-1).url);
 console.log("Pilot raster scope: grant, exact bytes, fresh authorization, atomic preparation and disposal passed");
+
+const appOrigin="https://lektrus.test",appUrl=admission.applicationSocketUrl(appOrigin,scope.board);
+const appMount=make(grant,{...scope,url:appUrl,applicationOrigin:appOrigin},"lektrus.test");
+reply=()=>new Response(data,{headers:{"content-type":"image/png","content-length":String(data.length)}});
+decode=async()=>({width:3,height:2,close(){}});
+await appMount.prepare(["asset"]);
+assert.equal(calls.at(-1).url,appOrigin+"/api/v1/boards/"+scope.board+"/assets/asset");
+appMount.dispose();
+assert.throws(()=>make(grant,{...scope,url:appUrl.replace("lektrus.test","evil.test"),applicationOrigin:appOrigin},"lektrus.test"),/loopback_only/);
