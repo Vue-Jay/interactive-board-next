@@ -602,3 +602,47 @@ async def test_frozen_mixed_projection_retains_hidden_and_grouped_ink(client):
     candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=room.sequence)
     assert candidate["document"]["items"]==[hidden,note,grouped,pen]
     assert (await client.get(url,headers=owner)).json()==before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hidden",[False,True])
+async def test_nested_sticker_ink_keeps_both_writers_closed(client,hidden):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_source_grant import read_source_on_connection,read_imported_pilot_config
+    from ink_writer_admission import read_board_writer_admission
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"note","kind":"sticky","text":"Nested ink","x":10,"y":20,"width":200,"height":120,
+          "color":"#fff3a6","hidden":hidden,"stickerInk":[{"id":"nested","kind":"marker",
+          "color":"#123456","weight":0.04,"points":[{"x":0.1,"y":0.2},{"x":0.8,"y":0.7}]}]}
+    data={"version":1,"title":"Unsupported nested ink","view":{"x":0,"y":0,"zoom":1},"items":[note]}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":data})
+    assert response.status_code==200,response.text
+    before=(await client.get(url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert projection["entries"][0]["item"]==before["document"]["items"][0]
+    assert projection["entries"][0]["item"]["stickerInk"]==note["stickerInk"]
+    snapshot=(await recover(pool,board)).snapshot()
+    for _ in range(2):
+        with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+            await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+        assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)
+        with pytest.raises(PermissionError,match="pilot_legacy_not_frozen"):
+            await read_imported_pilot_config(pool,board,token)
+        async with pool.acquire() as conn:
+            # Even a direct reconstruction of the authenticated source cannot
+            # bypass the same policy by using the already installed baseline.
+            with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+                await read_source_on_connection(conn,board,0)
+            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)",board)
+            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_receipts WHERE board_id=$1)",board)
+        assert (await recover(pool,board)).snapshot()==snapshot
+        assert (await client.get(url,headers=owner)).json()==before
