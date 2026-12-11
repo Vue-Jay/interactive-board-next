@@ -56,7 +56,8 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
         x=10,y=20,width=200,height=120,text="",pdfPage=1)
     response=await client.put(doc_url,headers=owner,json=dict(expected_version=0,
         document=dict(version=1,title="Frozen PDF browser preview",view=dict(x=0,y=0,zoom=1),
-            items=[item,dict(item,id="pdf-two",pdfPage=2,rotation=90),
+            items=[item,dict(id="pdf-caption",kind="text",x=20,y=30,width=100,height=40,text="Caption"),
+                   dict(item,id="pdf-two",pdfPage=2,rotation=90),
                    dict(item,id="pdf-hidden",pdfPage=2,hidden=True)])))
     assert response.status_code==200,response.text
     before=(await client.get(doc_url,headers=owner)).json()
@@ -111,6 +112,9 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             evidence=await page.evaluate("""async ({api,token,student,asset,board,digest,author})=>{
                 const {createPilotMixedAssets}=await import("/src/inkPilotMixedAssets.ts");
                 const {openPilotPdfPreview}=await import("/src/pdfPagination.ts");
+                const {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy}=await import("/src/BoardInkLegacyVisuals.tsx");
+                const {mountMixedSlots}=await import("/src/inkVNextMixedSlots.ts");
+                const {createPilotPreviewSlotResources}=await import("/src/inkPilotPreviewSlotResources.ts");
                 const assert=(value,message)=>{if(!value)throw Error(message)};
                 async function fetchGrant(secret,signal){
                     const response=await fetch(api+"/test/pdf-preview",{headers:{Authorization:"Bearer "+secret},
@@ -126,6 +130,22 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                 const loader=createPilotMixedAssets(scope,location.hostname,initial.document,candidate,
                     async (_scope,secret,signal)=>(await fetchGrant(secret,signal)).candidate,openPilotPdfPreview);
                 const images=[];
+                const ns="http://www.w3.org/2000/svg",surface=document.createElementNS(ns,"svg"),world=document.createElementNS(ns,"g");
+                surface.setAttribute("width","600");surface.setAttribute("height","400");surface.appendChild(world);document.body.appendChild(surface);
+                const resources=createPilotPreviewSlotResources(world,loader);
+                let legacyDenied=false;try{prepareBoardInkLegacy(1,initial.document)}catch(e){legacyDenied=e.message==="pilot_unsupported_legacy_object"}
+                assert(legacyDenied,"ordinary entry must still reject PDF");
+                const legacy=prepareBoardInkPdfPreviewLegacy(1,initial.document);
+                const mounted=mountMixedSlots(world,(layer,body,doc)=>renderBoardInkLegacy(body,doc,resources.rasterUrl,resources.pdfUrl));
+                const slot=id=>world.querySelector('[data-mixed-id="'+id+'"]');
+                const checkSlots=()=>{
+                    assert([...world.firstElementChild.children].map(n=>n.getAttribute("data-mixed-id")).join(",")==="pdf-one,pdf-caption,pdf-two,pdf-hidden","exact frozen slot order");
+                    assert(slot("pdf-hidden").getAttribute("display")==="none"&&!slot("pdf-hidden").firstChild,"hidden PDF not mounted");
+                    assert(slot("pdf-two").firstElementChild.getAttribute("transform")==="translate(10 20) rotate(90 100 60)","board rotation preserved");
+                    const nodes=[...world.querySelectorAll("[data-pilot-pdf-id]")];
+                    assert(nodes.length===2&&nodes[0].getAttribute("data-pilot-pdf-page")==="1"&&nodes[1].getAttribute("data-pilot-pdf-page")==="2","exact page slots");
+                    return nodes;
+                };
                 async function pixel(url,w,h,rgb){
                     const img=document.createElement("img");img.src=url;document.body.appendChild(img);images.push(img);
                     await img.decode();
@@ -141,25 +161,35 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                     assert(failed,"old blob still readable");
                 }
                 try{
-                    await loader.prepare(token,new AbortController().signal);
-                    const red=loader.pdfUrl("sheet",1),blue=loader.pdfUrl("sheet",2);
+                    await resources.prepare(token,new AbortController().signal);
+                    const red=resources.pdfUrl("sheet",1),blue=resources.pdfUrl("sheet",2);
+                    const entries=[...legacy.items.keys()].map(id=>({id,layer:"legacy"}));
+                    mounted.reconcile({revision:1,inkSequence:1,legacyVersion:1,entries},
+                        {inkSequence:1,legacyVersion:1,ink:new Map(),legacy:legacy.items});
+                    const nodes=checkSlots();resources.reveal();
+                    await Promise.all(nodes.map(n=>n.decode()));
+                    assert(nodes[0].getAttribute("src")===red&&nodes[1].getAttribute("src")===blue&&nodes[0].naturalWidth===120&&nodes[1].naturalHeight===120,"actual slot images loaded");
                     await pixel(red,120,90,"255,0,0,255");await pixel(blue,90,120,"0,0,255,255");
                     for(const img of images.splice(0))img.remove();
-                    await loader.prepare(token,new AbortController().signal);
-                    const next=loader.pdfUrl("sheet",2);
+                    await resources.prepare(token,new AbortController().signal);
+                    assert(world.style.visibility==="hidden"&&nodes.every(n=>!n.hasAttribute("src")),"old slots hidden and cleared before reveal");
+                    const next=resources.pdfUrl("sheet",2);resources.reveal();
+                    assert(checkSlots().every((n,i)=>n===nodes[i])&&nodes[1].getAttribute("src")===next&&world.style.visibility==="visible","same slots rebound to new generation");
+                    await Promise.all(nodes.map(n=>n.decode()));
                     assert(next!==blue,"fresh generation");
                     await revoked(red);await revoked(blue);
                     await pixel(next,90,120,"0,0,255,255");
                     for(const img of images.splice(0))img.remove();
                     let denied=false;
-                    try{await loader.prepare(student,new AbortController().signal)}
+                    try{await resources.prepare(student,new AbortController().signal)}
                     catch(e){denied=e.message==="preview_http_403"}
                     assert(denied,"student candidate must be denied");
                     await revoked(next);
                     let unavailable=false;try{loader.pdfUrl("sheet",2)}catch{unavailable=true}
                     assert(unavailable,"failed generation exposed resource");
+                    assert(world.style.visibility==="hidden"&&nodes.every(n=>!n.hasAttribute("src")),"denied grant clears every mounted page");
                     return true;
-                }finally{for(const img of images)img.remove();loader.revoke()}
+                }finally{for(const img of images)img.remove();resources.revoke();mounted.dispose();surface.remove()}
             }""",dict(api=api,token=token,student=student["token"],asset=asset,
                        board=str(board),digest=projection["source_digest"],author=teacher["author"]))
             assert evidence is True
@@ -178,4 +208,4 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
     await audit_index(pool,board)
     assert (await client.get(doc_url,headers=owner)).json()==before
     assert (await client.get(asset,headers=owner)).content==body
-    print("Actual frozen PDF preview: real owner HTTP, exact rotated PDF.js pixels, revoked generations, student denied, no writer or source mutation PASS",flush=True)
+    print("Actual frozen PDF preview: real owner HTTP, exact rotated PDF.js pixels, revoked generations, student denied, immutable mixed slots, same-node rebinding, no writer or source mutation PASS",flush=True)

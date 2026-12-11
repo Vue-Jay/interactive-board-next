@@ -39,7 +39,7 @@ export function pilotLegacyMetadata(item:SourceItem){
     (item.groupId!=null&&(typeof item.groupId!=="string"||item.groupId.length>128)))throw Error("pilot_unsupported_legacy_metadata");
   return {hidden:item.hidden===true,groupId:item.groupId||null};
 }
-export function partitionPilotSource<T extends SourceItem>(items:readonly T[],importedIds:readonly string[]=[]):T[]{
+export function partitionPilotSource<T extends SourceItem>(items:readonly T[],importedIds:readonly string[]=[],pdfPreview=false):T[]{
   if(!Array.isArray(importedIds)||importedIds.length>10000||items.length>10000)throw Error("pilot_import_identity");
   const imported=new Set<string>();
   for(const id of importedIds){
@@ -68,6 +68,12 @@ export function partitionPilotSource<T extends SourceItem>(items:readonly T[],im
       if(typeof item.assetId!=="string"||!(/^[A-Za-z0-9_-]{1,160}$/).test(item.assetId)||
         typeof item.mime!=="string"||!["image/png","image/jpeg","image/webp"].includes(item.mime)||
         typeof item.name!=="string"||typeof item.text!=="string"||item.points!=null)
+        throw Error("pilot_unsupported_legacy_object");
+    }else if(item.kind==="pdf"&&pdfPreview){
+      // Only the explicit preactivation preview caller may reach this branch.
+      // Its raw source is checked by planPilotPdfSource before normalization.
+      if(typeof item.assetId!=="string"||!(/^[A-Za-z0-9_-]{1,160}$/).test(item.assetId)||
+        item.mime!=="application/pdf"||typeof item.name!=="string"||typeof item.text!=="string"||item.points!=null)
         throw Error("pilot_unsupported_legacy_object");
     }else{
       if(!["text","shape","sticky","frame"].includes(item.kind))throw Error("pilot_unsupported_legacy_object");
