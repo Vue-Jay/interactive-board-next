@@ -157,6 +157,10 @@ async def test_imported_pdf_candidate_exact_inventory_and_source(tmp_path,monkey
     source=SimpleNamespace(objects=[SimpleNamespace(asset_id="sheet",kind="pdf")])
     args=(Conn(),board,source,{"items":[ITEM]},[record])
     assert (await audit_imported_pdf_preflight(*args))["sheet"]["pageCount"]==2
+    public,evidence=await audit_imported_pdf_preflight(*args,with_inventory=True)
+    assert public==[{k:v for k,v in record.items() if k!="storage"}]
+    assert evidence["sheet"]["pages"]=={2:[40.,30.]}
+    assert record["storage"] not in str(public)
     assert hashlib.sha256(path.read_bytes()).hexdigest()==record["sha256"]
     monkeypatch.setattr(module,"inspect_pdf_bytes",lambda *args:pytest.fail("decoder must not run"))
     with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):

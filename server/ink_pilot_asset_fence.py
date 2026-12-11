@@ -80,7 +80,7 @@ def require_raster_source(document, inventory, *, reason="pilot_raster_source_mi
     validate_raster_geometry(document)
 
 
-async def audit_imported_pdf_preflight(conn, board, manifest, document, stored):
+async def audit_imported_pdf_preflight(conn, board, manifest, document, stored, *, with_inventory=False):
     """Offline candidate check only; caller holds source/frozen locks and
     has verified original document digest and manifest. No writer grant.
     Compare the stored private inventory before any decoder is invoked.
@@ -96,7 +96,12 @@ async def audit_imported_pdf_preflight(conn, board, manifest, document, stored):
     require_pdf_inventory(plan,actual)
     rasters=[entry for entry in actual if entry["mime"]!="application/pdf"]
     require_raster_source(document,public_raster_inventory(rasters))
-    if not actual:
-        return {}
-    return await asyncio.to_thread(verify_asset_files,assets_root(),board,actual,
-        validate_rasters=True,pdf_plan=plan)
+    evidence={}
+    if actual:
+        evidence=await asyncio.to_thread(verify_asset_files,assets_root(),board,actual,
+            validate_rasters=True,pdf_plan=plan)
+    if with_inventory:
+        # Exactly the audited metadata, with no private physical names.
+        public=[{key:entry[key] for key in ("id","mime","size","sha256")} for entry in actual]
+        return public,evidence
+    return evidence

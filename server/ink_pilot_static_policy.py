@@ -1,17 +1,24 @@
 """Frozen read-only visual compatibility, not permission to edit objects."""
 
+_STATIC_KINDS=frozenset(("text","shape","pen","marker","sticky","frame","image"))
+
+
+def _require_static(manifest,allowed,attachment_kinds,reason):
+    reserved=set(manifest.reserved_ids)
+    if any(obj.nested_points<0 or (obj.id in reserved
+            and (obj.kind not in allowed
+                 or (obj.kind in attachment_kinds)!=(obj.asset_id is not None)))
+           for obj in manifest.objects):
+        raise ValueError(reason)
+
 
 def require_pilot_static_legacy(manifest, *, reason="pilot_unsupported_legacy_object"):
-    reserved = set(manifest.reserved_ids)
-    # Text and shapes have independent world transforms. Hidden slots retain
-    # their identity but do not mount content; groups retain metadata only.
-    # Reserved pen/marker are exactly the hidden/grouped strokes, already
-    # geometry-validated by backfill. They never enter the editable stream.
-    # Sticker-local paths are validated and counted in the frozen reserve.
-    # Images are reserved immutable objects, not writable ink. Callers must
-    # additionally check exact raster inventory and original source geometry.
-    # PDF and all interactive types remain refused, including hidden slots.
-    if any(obj.nested_points<0 or (obj.id in reserved
-            and (obj.kind not in ("text", "shape", "pen", "marker", "sticky", "frame", "image")
-                 or (obj.kind == "image") != (obj.asset_id is not None))) for obj in manifest.objects):
-        raise ValueError(reason)
+    # Runtime activation/recovery/release continue to reject PDF and all
+    # interactive types, including hidden slots. No writer gate changed.
+    _require_static(manifest,_STATIC_KINDS,{"image"},reason)
+
+
+def require_pdf_preview_static_legacy(manifest, *, reason="pilot_unsupported_legacy_object"):
+    # ONLY for the owner-only preactivation audit. PDF objects are immutable
+    # reserved identities; source/asset/page validation is separately required.
+    _require_static(manifest,_STATIC_KINDS|{"pdf"},{"image","pdf"},reason)

@@ -30,6 +30,100 @@ def require_frozen_baseline(stream, frozen, epoch):
         raise ValueError("legacy_import_mismatch")
 
 
+async def _audit_frozen_candidate(conn, board, token, *, expected_version, expected_digest, pdf_preview=False):
+    """Common locked baseline audit; no state writes in either branch."""
+    from app import board_access, lookup_board_session_on_connection
+    from ink_legacy_backfill import legacy_checkpoint, encode
+    from ink_journal import audit_index_on_connection
+    from ink_order_slots import decode
+
+    stream = await conn.fetchrow("""SELECT writer_mode,head,membership_head,checkpoint_sequence,
+        checkpoint,archived_points,point_count,stroke_count,guard_count,mixed_order_auto,requires_pilot_epoch
+        FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board)
+    initial = await lookup_board_session_on_connection(conn, board, token)
+    _, role = await board_access(conn, board, initial["id"], lock=True)
+    fresh = await lookup_board_session_on_connection(conn, board, token)
+    if fresh["id"] != initial["id"] or not (role == fresh["role"] == fresh["participant_role"] == "owner"):
+        raise PermissionError("mixed_owner_required")
+    flags = await conn.fetchrow("""SELECT ink_vnext_legacy_frozen AS frozen,
+        ink_vnext_pilot_epoch AS epoch FROM boards WHERE id=$1 FOR UPDATE""", board)
+    require_frozen_baseline(stream, flags["frozen"], flags["epoch"])
+    if stream["requires_pilot_epoch"] is not True:
+        raise ValueError("pilot_epoch_required")
+    source = await conn.fetchrow("""SELECT version,item_order,lektrus_board_document(d) AS document
+        FROM board_documents d WHERE board_id=$1 FOR UPDATE""", board)
+    if source is None or source["version"] != expected_version:
+        raise ValueError("mixed_document_changed")
+    manifest, replay, digest = await asyncio.to_thread(
+        legacy_checkpoint, source["document"], normalized_order=source["item_order"])
+    prior = await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids,asset_inventory
+        FROM ink_vnext_imports WHERE board_id=$1""", board)
+    order = [o.id for o in manifest.objects]
+    if (prior is None or digest != expected_digest or prior["source_digest"] != digest
+            or prior["source_version"] != expected_version or decode(prior["object_order"]) != order
+            or decode(prior["retained_ink_ids"]) != list(manifest.retained_ink_ids)
+            or decode(stream["checkpoint"]) != json.loads(encode(replay.snapshot()))
+            or stream["point_count"] != replay.point_count
+            or stream["stroke_count"] != len(manifest.stream_ink_ids)):
+        raise ValueError("legacy_import_mismatch")
+    # Recheck the exact import inventory, actual bytes and decoder under
+    # the frozen locks before admitting the bounded immutable raster subset.
+    document=decode(source["document"])
+    preview=None
+    if pdf_preview:
+        from ink_pilot_static_policy import require_pdf_preview_static_legacy
+        from ink_pilot_asset_fence import audit_imported_pdf_preflight
+        from ink_pilot_pdf_preflight import plan_pdf_source
+        from ink_writer_admission import read_admission_on_connection
+        require_pdf_preview_static_legacy(manifest)
+        if not plan_pdf_source(document):
+            raise ValueError("pilot_pdf_required")
+        admission=await read_admission_on_connection(conn,board)
+        if admission!={"state":"preparing","epoch":0,"version":expected_version}:
+            raise ValueError("pilot_pdf_preview_state")
+        public,evidence=await audit_imported_pdf_preflight(conn,board,manifest,document,
+            prior["asset_inventory"],with_inventory=True)
+        preview={"state":"preparing","epoch":0,"canWrite":False,"document":document,
+            "candidate":{"board":str(board),"author":str(fresh["id"]),"pilotEpoch":1,
+                         "legacyVersion":expected_version,"sourceDigest":digest,
+                         "assets":public,"pdfEvidence":evidence}}
+    else:
+        actual = await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
+        require_pilot_static_legacy(manifest)
+        if manifest.asset_ids:
+            await asyncio.to_thread(require_raster_source,document,public_raster_inventory(actual))
+    reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
+        frozen_pilot_reserves,source["document"],manifest)
+    object_limit,point_limit=pilot_live_limits(reserved_objects,reserved_points)
+    if len(manifest.stream_ink_ids)>object_limit or replay.point_count>point_limit:
+        raise ValueError("pilot_resource_capacity")
+    if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
+        raise ValueError("pilot_encoded_capacity")
+    guards = await conn.fetch("SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1", board)
+    if (len(guards) != stream["guard_count"] or {g["object_id"]:g["guard_type"] for g in guards}
+            != {key:"nonink" for key in manifest.reserved_ids}):
+        raise ValueError("mixed_order_guard_mismatch")
+    if await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM ink_vnext_operations WHERE board_id=$1)
+        OR EXISTS(SELECT 1 FROM ink_vnext_receipts WHERE board_id=$1)
+        OR EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)""", board):
+        raise ValueError("legacy_import_mismatch")
+    await audit_index_on_connection(conn, board)
+    return order,manifest,(reserved_objects,reserved_points,reserved_bytes),preview
+
+
+async def read_frozen_pdf_preview_candidate(pool, board, token, *, expected_version, expected_digest):
+    """Owner-only offline evidence for epoch 1, while both writers remain closed.
+
+    The nested candidate has the client loader's expected shape, but is NOT
+    a live source grant. No route, epoch activation or writer lease exists.
+    """
+    validate_frozen_request(board,expected_version,expected_digest)
+    async with pool.acquire() as conn, conn.transaction():
+        _,_,_,preview=await _audit_frozen_candidate(conn,board,token,
+            expected_version=expected_version,expected_digest=expected_digest,pdf_preview=True)
+        return preview
+
+
 async def activate_frozen_import(pool, board, token, *, expected_version, expected_digest):
     """Audit and install the initial mixed order before granting epoch 1.
 
@@ -38,64 +132,13 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
     is granted, and the original source remains available for offline recovery.
     """
     validate_frozen_request(board, expected_version, expected_digest)
-    from app import board_access, lookup_board_session_on_connection
-    from ink_legacy_backfill import legacy_checkpoint, encode
-    from ink_journal import audit_index_on_connection
+    from ink_legacy_backfill import encode
     from ink_mixed_order import make_order_frame
-    from ink_order_slots import decode
 
     async with pool.acquire() as conn, conn.transaction():
-        stream = await conn.fetchrow("""SELECT writer_mode,head,membership_head,checkpoint_sequence,
-            checkpoint,archived_points,point_count,stroke_count,guard_count,mixed_order_auto,requires_pilot_epoch
-            FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board)
-        initial = await lookup_board_session_on_connection(conn, board, token)
-        _, role = await board_access(conn, board, initial["id"], lock=True)
-        fresh = await lookup_board_session_on_connection(conn, board, token)
-        if fresh["id"] != initial["id"] or not (role == fresh["role"] == fresh["participant_role"] == "owner"):
-            raise PermissionError("mixed_owner_required")
-        flags = await conn.fetchrow("""SELECT ink_vnext_legacy_frozen AS frozen,
-            ink_vnext_pilot_epoch AS epoch FROM boards WHERE id=$1 FOR UPDATE""", board)
-        require_frozen_baseline(stream, flags["frozen"], flags["epoch"])
-        if stream["requires_pilot_epoch"] is not True:
-            raise ValueError("pilot_epoch_required")
-        source = await conn.fetchrow("""SELECT version,item_order,lektrus_board_document(d) AS document
-            FROM board_documents d WHERE board_id=$1 FOR UPDATE""", board)
-        if source is None or source["version"] != expected_version:
-            raise ValueError("mixed_document_changed")
-        manifest, replay, digest = await asyncio.to_thread(
-            legacy_checkpoint, source["document"], normalized_order=source["item_order"])
-        prior = await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids,asset_inventory
-            FROM ink_vnext_imports WHERE board_id=$1""", board)
-        order = [o.id for o in manifest.objects]
-        if (prior is None or digest != expected_digest or prior["source_digest"] != digest
-                or prior["source_version"] != expected_version or decode(prior["object_order"]) != order
-                or decode(prior["retained_ink_ids"]) != list(manifest.retained_ink_ids)
-                or decode(stream["checkpoint"]) != json.loads(encode(replay.snapshot()))
-                or stream["point_count"] != replay.point_count
-                or stream["stroke_count"] != len(manifest.stream_ink_ids)):
-            raise ValueError("legacy_import_mismatch")
-        # Recheck the exact import inventory, actual bytes and decoder under
-        # the frozen locks before admitting the bounded immutable raster subset.
-        actual = await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
-        require_pilot_static_legacy(manifest)
-        if manifest.asset_ids:
-            await asyncio.to_thread(require_raster_source,decode(source["document"]),public_raster_inventory(actual))
-        reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
-            frozen_pilot_reserves,source["document"],manifest)
-        object_limit,point_limit=pilot_live_limits(reserved_objects,reserved_points)
-        if len(manifest.stream_ink_ids)>object_limit or replay.point_count>point_limit:
-            raise ValueError("pilot_resource_capacity")
-        if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
-            raise ValueError("pilot_encoded_capacity")
-        guards = await conn.fetch("SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1", board)
-        if (len(guards) != stream["guard_count"] or {g["object_id"]:g["guard_type"] for g in guards}
-                != {key:"nonink" for key in manifest.reserved_ids}):
-            raise ValueError("mixed_order_guard_mismatch")
-        if await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM ink_vnext_operations WHERE board_id=$1)
-            OR EXISTS(SELECT 1 FROM ink_vnext_receipts WHERE board_id=$1)
-            OR EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)""", board):
-            raise ValueError("legacy_import_mismatch")
-        await audit_index_on_connection(conn, board)
+        order,manifest,reserves,_=await _audit_frozen_candidate(conn,board,token,
+            expected_version=expected_version,expected_digest=expected_digest)
+        reserved_objects,reserved_points,reserved_bytes=reserves
         frame = make_order_frame(order, manifest.stream_ink_ids, manifest.reserved_ids,
                                  head=1, version=expected_version, revision=1)
         await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,

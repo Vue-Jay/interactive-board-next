@@ -1063,3 +1063,113 @@ async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(
     assert (await client.get(url,headers=outsider)).status_code==404
     assert (await client.get(doc_url,headers=owner)).json()["version"]==stage["version"]
     assert (await client.get(wrong,headers=owner)).content==other_body
+
+
+@pytest.mark.asyncio
+async def test_frozen_pdf_preview_candidate_is_owner_scoped_and_never_activates(client,tmp_path,monkeypatch):
+    import hashlib
+    import io
+    import assets
+    from pypdf import PdfWriter
+    from ink_frozen_activation import read_frozen_pdf_preview_candidate,activate_frozen_import
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_pilot_source_grant import read_controlled_writer_entry
+    from ink_writer_admission import read_board_writer_admission
+
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"private-pdf"))
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,student_headers=await sign_in(client,"student@example.test")
+    outsider,outsider_headers=await sign_in(client,"outsider@example.test")
+    token=teacher["access_token"]
+    def pdf(width):
+        writer=PdfWriter()
+        writer.add_blank_page(width=width,height=30)
+        writer.add_blank_page(width=40,height=30).rotate(90)
+        stream=io.BytesIO()
+        writer.write(stream)
+        return stream.getvalue()
+    body,other_body=pdf(40),pdf(50)
+    assert body!=other_body
+    item={"id":"pdf-one","kind":"pdf","assetId":"sheet","name":"sheet.pdf","mime":"application/pdf",
+          "x":10,"y":20,"width":200,"height":120,"text":"","pdfPage":1}
+    records=[]
+    for payload,last_page in ((body,2),(other_body,3)):
+        board=await fixture(client,writer_mode=None)
+        asset_url=f"/api/v1/boards/{board}/assets/sheet"
+        doc_url=f"/api/v1/boards/{board}/document"
+        result=await client.post(asset_url,content=payload,headers={**owner,"Content-Type":"application/pdf"})
+        assert result.status_code==201,result.text
+        result=await client.put(doc_url,headers=owner,json={"expected_version":0,"document":{
+            "version":1,"title":"Frozen PDF preview","view":{"x":0,"y":0,"zoom":1},
+            "items":[item,{**item,"id":"pdf-two","pdfPage":2},
+                     {**item,"id":"pdf-hidden","pdfPage":last_page,"hidden":True}]}})
+        assert result.status_code==200,result.text
+        before=(await client.get(doc_url,headers=owner)).json()
+        async with pool.acquire() as conn:
+            await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+            storage=await conn.fetchval("SELECT storage_name FROM board_assets WHERE board_id=$1 AND asset_id='sheet'",board)
+        path=assets.file_path(assets.assets_root(),board,storage)
+        assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+        assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+        projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+        records.append((board,asset_url,doc_url,before,path,storage,projection["source_digest"]))
+
+    board,url,doc_url,before,path,storage,digest=records[0]
+    args=dict(expected_version=1,expected_digest=digest)
+    async def preview(session=teacher,**changes):
+        return await read_frozen_pdf_preview_candidate(pool,board,session["access_token"],**{**args,**changes})
+    grant=await preview()
+    assert grant==await preview()
+    assert grant["state"]=="preparing" and grant["epoch"]==0 and grant["canWrite"] is False
+    assert grant["document"]==before["document"]
+    assert grant["candidate"]=={
+        "board":str(board),"author":str(TEACHER),"pilotEpoch":1,"legacyVersion":1,"sourceDigest":digest,
+        "assets":[{"id":"sheet","mime":"application/pdf","size":len(body),"sha256":hashlib.sha256(body).hexdigest()}],
+        "pdfEvidence":{"sheet":{"pageCount":2,"pages":{1:[40.,30.],2:[30.,40.]},"pixels":21600}}}
+    assert str(storage) not in json.dumps(grant)
+    assert (await client.get(url,headers=owner)).content==body
+    assert (await client.get(records[1][1],headers=owner)).content==other_body
+    assert (await client.get(url,headers=outsider_headers)).status_code in (403,404)
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await preview(student)
+    with pytest.raises(ValueError,match="legacy_import_mismatch"):
+        await preview(expected_digest="a"*64)
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await preview(expected_version=2)
+    with pytest.raises(ValueError,match="pilot_pdf_page_count"):
+        await read_frozen_pdf_preview_candidate(pool,records[1][0],token,
+            expected_version=1,expected_digest=records[1][-1])
+    path.write_bytes(b"x"*len(body))
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await preview()
+    finally:
+        path.write_bytes(body)
+    async with pool.acquire() as conn:
+        original=await conn.fetchval("SELECT asset_inventory FROM ink_vnext_imports WHERE board_id=$1",board)
+        await conn.execute("UPDATE ink_vnext_imports SET asset_inventory='[]'::jsonb WHERE board_id=$1",board)
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+            await preview()
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE ink_vnext_imports SET asset_inventory=$2::jsonb WHERE board_id=$1",board,original)
+    assert await preview()==grant
+    # Existing controlled entry remains closed. Preview evidence is not a
+    # capability, and ordinary activation still refuses even valid PDFs.
+    for session in (teacher,student):
+        entry=await read_controlled_writer_entry(pool,board,session["access_token"])
+        assert entry["admission"]=={"state":"preparing","epoch":0,"version":1}
+        assert entry["source"] is None
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        await activate_frozen_import(pool,board,token,**args)
+    assert await read_board_writer_admission(pool,board,token)=={"state":"preparing","epoch":0,"version":1}
+    async with pool.acquire() as conn:
+        row=await conn.fetchrow("""SELECT head,writer_mode,mixed_order_auto,
+            (SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1) AS operations,
+            (SELECT count(*) FROM ink_vnext_mixed_orders WHERE board_id=$1) AS orders
+            FROM ink_vnext_streams WHERE board_id=$1""",board)
+        assert tuple(row)==(1,"frozen",False,0,0)
+    assert (await client.get(doc_url,headers=owner)).json()==before
+    assert path.read_bytes()==body
