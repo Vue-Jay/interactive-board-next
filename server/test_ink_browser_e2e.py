@@ -145,6 +145,21 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                        "stickerInk":[{"id":"sticker-marker","kind":"marker","color":"#aa3300","weight":0.1,"points":[{"x":-0.2,"y":0.25},{"x":1.2,"y":0.75}]},
                                      {"id":"sticker-dot","kind":"pen","color":"#123456","weight":0.05,"points":[{"x":0.5,"y":0.5}]}]},
                       {"id":"mixed-frame","kind":"frame","text":"Lesson frame","color":"#396a90","x":560,"y":50,"width":190,"height":130,"notes":"Keep speaker notes","presentationOrder":2}]
+        import io
+        from PIL import Image
+        monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"mixed-assets"))
+        # Two visibly distinct halves: crop must paint only the blue half.
+        bitmap=Image.new("RGB",(4,2),(255,0,0))
+        bitmap.paste((0,0,255),(2,0,4,2))
+        raster_file=io.BytesIO();bitmap.save(raster_file,format="PNG")
+        raster_bytes=raster_file.getvalue()
+        raster_url=f"/api/v1/boards/{board}/assets/mixed-photo"
+        uploaded=await client.post(raster_url,headers={**owner,"Content-Type":"image/png"},content=raster_bytes)
+        assert uploaded.status_code==201,uploaded.text
+        raster={"id":"mixed-image","kind":"image","assetId":"mixed-photo","name":"fixture.png",
+            "mime":"image/png","text":"","x":320,"y":160,"width":72,"height":72,
+            "imageSourceAspect":2,"imageCrop":{"x":.5,"y":0,"width":.5,"height":1},"locked":True}
+        legacy_items.extend([raster,{**raster,"id":"mixed-hidden-image","hidden":True}])
         old_ink=[]
         for i in range(background_count):
             key=f"load-base-{i}"
@@ -258,6 +273,20 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                 return s.backgroundColor!=="rgb(255, 255, 255)"&&parseFloat(getComputedStyle(title).top)<0&&
                        getComputedStyle(e.parentElement).overflow==="visible"}""")
             assert await frame.locator("button,input,textarea").count()==0
+            hidden_image=surface.locator('[data-mixed-id="mixed-hidden-image"]')
+            assert await hidden_image.get_attribute("display")=="none" and await hidden_image.locator("*").count()==0
+            visible=surface.locator('[data-board-pilot-object="mixed-image"] img[data-pilot-raster-id="mixed-photo"]')
+            assert await visible.count()==1
+            pixels=await visible.evaluate("""async img=>{
+                await img.decode();const c=document.createElement("canvas");c.width=4;c.height=2;
+                const ctx=c.getContext("2d");ctx.drawImage(img,0,0);
+                return {src:img.getAttribute("src"),width:img.naturalWidth,height:img.naturalHeight,
+                    left:Array.from(ctx.getImageData(0,0,1,1).data),right:Array.from(ctx.getImageData(3,0,1,1).data),
+                    crop:[img.style.left,img.style.width]};
+            }""")
+            assert pixels["src"].startswith("blob:") and (pixels["width"],pixels["height"])==(4,2)
+            assert pixels["left"]==[255,0,0,255] and pixels["right"]==[0,0,255,255]
+            assert pixels["crop"]==["-100%","200%"]
         print("Frozen legacy source imported and activated: exact identities, order, original document retained",flush=True)
     print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
@@ -1006,7 +1035,13 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 assert await surface.locator('[data-mixed-layer="ink"] [data-ink-id^="load-base-"]').count()==background_count
                                 await assert_static_slots(surface)
                                 assert await surface.locator('[data-ink-id="load-base-0"]').count()==1
-                            print("Actual BoardApp static legacy slots: grouped and locked visuals, hidden identity without content, reserved collisions rejected PASS",flush=True)
+                            # Inspect painted, cropped pixels in both actual BoardApp surfaces.
+                            for surface in (pilot,peer):
+                                image=surface.locator('[data-board-pilot-object="mixed-image"] .media-host')
+                                screenshot=Image.open(io.BytesIO(await image.screenshot()))
+                                pixel=screenshot.convert("RGB").getpixel((screenshot.width//2,screenshot.height//2))
+                                assert pixel==(0,0,255),("cropped raster painted pixel",pixel)
+                            print("Actual BoardApp static legacy slots: raster bytes and painted crop, grouped and locked visuals, hidden identity without content, reserved collisions rejected PASS",flush=True)
                             before_pilot=await recover(pool,board)
                             bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
                             assert bounds and bounds["width"]>200 and bounds["height"]>200
@@ -1167,9 +1202,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 pytest.fail("observer group move not committed")
                             # A real socket disconnect, deterministic pause of
                             # next token callback only. No fake geometry.
+                            old_raster_url=await viewer.locator("img[data-pilot-raster-id]").get_attribute("src")
                             await b.evaluate("window.__observerWire.socket.close(4000)")
                             await b.wait_for_function("typeof window.__releaseControlledReconnect==='function'",timeout=10000)
                             assert await viewer.locator('svg[aria-label="Тестовая доска"] > g').evaluate("g=>getComputedStyle(g).visibility")=="hidden"
+                            assert await viewer.locator("img[data-pilot-raster-id]").get_attribute("src") is None
+                            assert await b.evaluate("async url=>{try{await fetch(url);return false}catch{return true}}",old_raster_url)
                             await a.get_by_role("button",name="Карандаш",exact=True).click()
                             bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
                             assert bounds["width"]>OBSERVER_LINE_X[1]+20 and bounds["height"]>OBSERVER_LINE_Y+40
@@ -1187,6 +1225,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 pytest.fail("offline observer fixture stroke not committed")
                             await b.evaluate("()=>{window.__releaseControlledReconnect();delete window.__releaseControlledReconnect}")
                             await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
+                            await assert_static_slots(viewer)
+                            assert await viewer.locator("img[data-pilot-raster-id]").get_attribute("src")!=old_raster_url
                             # A painted horizontal line can have a zero-height
                             # SVG bounding box; locator visibility is not a
                             # reliable test of its rendered stroke.
@@ -1691,7 +1731,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 "expected_version":saved["version"],"document":saved["document"]})
                             assert stale.status_code==409,stale.text
                             assert (await recover(pool,board)).sequence==live_head
-                            print("Reverse legacy stage: installed exact reviewed document, stale save rejected, both writers closed PASS",flush=True)
+                            assert (await client.get(raster_url,headers=owner)).content==raster_bytes
+                            assert (await client.get(raster_url,headers=student_headers)).content==raster_bytes
+                            print("Reverse legacy stage: installed exact reviewed document and raster bytes, stale save rejected, both writers closed PASS",flush=True)
                             from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
                             policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
                             released=await release_staged_legacy(pool,board,teacher["access_token"],
@@ -1747,6 +1789,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                     assert resumed_static[key].get(field)==item.get(field),(key,field)
                                 if item["kind"] in ("pen","marker"):
                                     for field in ("x","y","width","height","rotation","weight","color","points","createdBy"):
+                                        assert resumed_static[key].get(field)==item.get(field),(key,field)
+                                if item["kind"]=="image":
+                                    for field in ("assetId","mime","name","imageCrop","imageSourceAspect","x","y","width","height"):
                                         assert resumed_static[key].get(field)==item.get(field),(key,field)
                                 if item["kind"] in ("sticky","frame"):
                                     for field in ("text","color","notes","presentationOrder","stickerInk","rotation"):

@@ -53,7 +53,7 @@ def require_raster_source(document, inventory, *, reason="pilot_raster_source_mi
             continue
         key, mime = item.get("assetId"), item.get("mime")
         if (not isinstance(key,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}",key)
-                or mime not in RASTER_MIMES or not isinstance(item.get("name"),str)
+                or not isinstance(mime,str) or mime not in RASTER_MIMES or not isinstance(item.get("name"),str)
                 or not isinstance(item.get("text"),str) or item.get("points") is not None):
             raise ValueError(reason)
         aspect = item.get("imageSourceAspect")
@@ -67,7 +67,7 @@ def require_raster_source(document, inventory, *, reason="pilot_raster_source_mi
     for entry in inventory:
         if (not isinstance(entry,dict) or set(entry)!={"id","mime","size","sha256"}
                 or not isinstance(entry["id"],str) or entry["id"] in actual
-                or entry["mime"] != required.get(entry["id"]) or entry["mime"] not in RASTER_MIMES
+                or not isinstance(entry["mime"],str) or entry["mime"] != required.get(entry["id"]) or entry["mime"] not in RASTER_MIMES
                 or type(entry["size"]) is not int or not 1<=entry["size"]<=50*1024*1024
                 or not isinstance(entry["sha256"],str) or not re.fullmatch(r"[0-9a-f]{64}",entry["sha256"])):
             raise ValueError(reason)

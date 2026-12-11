@@ -939,9 +939,16 @@ async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(
     body=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
     url=f"/api/v1/boards/{board}/assets/photo"
     wrong=f"/api/v1/boards/{other}/assets/photo"
-    for endpoint in (url,wrong):
-        response=await client.post(endpoint,content=body,headers={**owner,"Content-Type":"image/png"})
+    import io
+    from PIL import Image
+    different=io.BytesIO()
+    Image.new("RGB",(2,1),"blue").save(different,format="PNG")
+    other_body=different.getvalue()
+    for endpoint,payload in ((url,body),(wrong,other_body)):
+        response=await client.post(endpoint,content=payload,headers={**owner,"Content-Type":"image/png"})
         assert response.status_code==201,response.text
+    assert (await client.get(wrong,headers=owner)).content==other_body
+    assert other_body!=body
     note={"id":"image","kind":"image","assetId":"photo","name":"pic.png","mime":"image/png",
           "x":10,"y":20,"width":200,"height":120,"text":"","hidden":True}
     doc_url=f"/api/v1/boards/{board}/document"
@@ -1055,3 +1062,4 @@ async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(
     assert (await client.get(url,headers=student_headers)).content==body
     assert (await client.get(url,headers=outsider)).status_code==404
     assert (await client.get(doc_url,headers=owner)).json()["version"]==stage["version"]
+    assert (await client.get(wrong,headers=owner)).content==other_body
