@@ -1,8 +1,13 @@
 /** Connection-scoped raster authorization. Never reuse a previous socket's URLs. */
-import {readControlledEntry,type EntryScope} from "./controlledWriterEntry";
+import {readControlledEntry,controlledAdmissionUrl,type EntryScope} from "./controlledWriterEntry";
 import {createPilotRasterAssets,type PilotRasterGrant} from "./inkPilotRasterAssets";
+import {checkedInkBoard} from "./inkPilotBoardScope";
 type Config=EntryScope&{url:string;sourceDigest?:string;rasterGrant?:PilotRasterGrant;canWrite:boolean};
 export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:readonly string[],pageHost:string){
+  controlledAdmissionUrl(config.url,pageHost);
+  if(!checkedInkBoard(config.board)||!checkedInkBoard(config.author)||
+    !Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1||
+    !Number.isSafeInteger(config.legacyVersion)||config.legacyVersion<1)throw Error("pilot_raster_connection_scope");
   const grant=config.rasterGrant;
   if(!grant?.assets.length&&!ids.length)return undefined;
   if(!grant||grant.board!==config.board||grant.author!==config.author||
@@ -17,8 +22,8 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
   function revoke(){
     ++generation;prepared=revealed=false;
     root.style.visibility="hidden";
-    for(const node of images())node.removeAttribute("src");
-    assets?.dispose();assets=undefined;
+    try{for(const node of Array.from(images()))node.removeAttribute("src")}
+    finally{assets?.dispose();assets=undefined}
   }
   function url(id:string){
     if(!prepared||!assets)throw Error("pilot_raster_connection_unavailable");
@@ -55,7 +60,7 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
       try{
         // Reused immutable mixed slots still point to the previous URL. Restore
         // their sources only after an accepted frame from the new socket.
-        const nodes=[...images()].map(node=>({node,src:url(node.getAttribute("data-pilot-raster-id")!)}));
+        const nodes=Array.from(images()).map(node=>({node,src:url(node.getAttribute("data-pilot-raster-id")!)}));
         for(const {node,src} of nodes)node.setAttribute("src",src);
         revealed=true;
       }catch(error){revoke();throw error}

@@ -74,7 +74,7 @@ export function createInkTransport(options:Options){
   function reset(){
     epoch++;
     admissionAbort?.abort();admissionAbort=undefined;
-    options.connectionAdmission?.revoke();
+    try{options.connectionAdmission?.revoke()}catch{/* continue closing the socket */}
     clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);
     watch=heartbeat=retry=undefined;
     ready=caught=false;guardDeferred=false;

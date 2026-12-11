@@ -67,6 +67,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         // Only attachment-bearing mounts require the extra connection admission.
         const assets=createPilotRasterConnection(config,world.current!,visiblePilotRasterIds(legacy),window.location.hostname);
         raster=assets;
+        if(!assets)world.current!.style.visibility="visible";
         const opened=await openOwnedInkSession({
           author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
           canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},

@@ -5,7 +5,8 @@ import vm from "node:vm";
 const exports={};
 let decision,readPending,loadPending,reads=[],loads=[],disposed=0,queries=0;
 const deps={
-  "./controlledWriterEntry":{readControlledEntry:async(scope,url,host,token,signal)=>{
+  "./inkPilotBoardScope":{checkedInkBoard:value=>{assert.match(value,/^[0-9a-f-]{36}$/);return value}},
+  "./controlledWriterEntry":{controlledAdmissionUrl:(url,host)=>{assert.equal(host,"localhost");assert.equal(url,"ws://localhost/ink")},readControlledEntry:async(scope,url,host,token,signal)=>{
     reads.push({scope,url,host,secret:await token(),signal});
     return readPending?await readPending:decision;
   }},
@@ -21,8 +22,9 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotRaste
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>deps[name]});
 const create=exports.createPilotRasterConnection;
 const entry={id:"photo",mime:"image/png",size:5,sha256:"a".repeat(64)};
-const config={board:"b",author:"a",pilotEpoch:1,legacyVersion:2,url:"ws://localhost/ink",sourceDigest:"b".repeat(64),canWrite:true,
-  rasterGrant:{board:"b",author:"a",pilotEpoch:1,legacyVersion:2,assets:[entry]}};
+const board="00000000-0000-0000-0000-000000000001",author="00000000-0000-0000-0000-000000000002";
+const config={board,author,pilotEpoch:1,legacyVersion:2,url:"ws://localhost/ink",sourceDigest:"b".repeat(64),canWrite:true,
+  rasterGrant:{board,author,pilotEpoch:1,legacyVersion:2,assets:[entry]}};
 const source={epoch:1,version:2,sourceDigest:config.sourceDigest,rasterAssets:[entry]};
 const good={kind:"pilot",source};decision=good;
 const attributes=new Map([["data-pilot-raster-id","photo"]]);
@@ -51,6 +53,8 @@ for(const bad of [{kind:"recovery",reason:"scope",authenticated:false},{kind:"ob
 decision=good;
 let release;readPending=new Promise(resolve=>{release=resolve});
 controller=new AbortController();const old=gate.prepare("old",controller.signal);
+const beforeOld=reads.length;for(let i=0;i<20&&reads.length===beforeOld;i++)await Promise.resolve();
+assert.equal(reads.length,beforeOld+1);
 controller.abort();readPending=undefined;await gate.prepare("new",new AbortController().signal);gate.reveal();
 release(good);await assert.rejects(old,/cancelled/);assert.equal(attributes.get("src"),"blob:3");
 gate.revoke();
