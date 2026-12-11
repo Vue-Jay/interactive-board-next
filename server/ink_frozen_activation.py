@@ -7,7 +7,8 @@ import asyncio
 import json
 from uuid import UUID
 from ink_pilot_static_policy import require_pilot_static_legacy
-from ink_pilot_budget import frozen_resource_reserve, pilot_live_limits
+from ink_pilot_budget import frozen_pilot_reserves, pilot_live_limits, pilot_encoded_upper_bound
+from ink_mixed_manifest import MAX_DOCUMENT_BYTES
 
 MAX_SEQUENCE = (1 << 53) - 1
 
@@ -65,11 +66,13 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
         # The current actual BoardApp pilot cannot display arbitrary retained
         # legacy bodies. Do not silently drop them or grant write admission.
         require_pilot_static_legacy(manifest)
-        reserved_objects,reserved_points = await asyncio.to_thread(
-            frozen_resource_reserve,decode(source["document"]),manifest)
+        reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
+            frozen_pilot_reserves,source["document"],manifest)
         object_limit,point_limit=pilot_live_limits(reserved_objects,reserved_points)
         if len(manifest.stream_ink_ids)>object_limit or replay.point_count>point_limit:
             raise ValueError("pilot_resource_capacity")
+        if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
+            raise ValueError("pilot_encoded_capacity")
         prior = await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids
             FROM ink_vnext_imports WHERE board_id=$1""", board)
         order = [o.id for o in manifest.objects]
@@ -95,7 +98,7 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
             object_order,membership_head,order_slots) VALUES($1,1,1,$2,$3::jsonb,1,$4::jsonb)""",
             board, expected_version, encode(order), encode([[key,True] for key in order]))
         await conn.execute("""UPDATE ink_vnext_streams SET writer_mode='isolated_test',mixed_order_auto=TRUE,
-            pilot_reserved_objects=$2,pilot_reserved_points=$3 WHERE board_id=$1""",
-            board,reserved_objects,reserved_points)
+            pilot_reserved_objects=$2,pilot_reserved_points=$3,pilot_reserved_bytes=$4 WHERE board_id=$1""",
+            board,reserved_objects,reserved_points,reserved_bytes)
         await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=1 WHERE id=$1", board)
         return {"epoch":1,"order":frame}

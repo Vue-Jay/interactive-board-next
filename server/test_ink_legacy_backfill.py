@@ -219,3 +219,59 @@ def test_invalid_pilot_reservation_fails_closed(objects,points):
     from ink_pilot_budget import pilot_live_limits
     with pytest.raises(ValueError,match="pilot_resource_reserve_invalid"):
         pilot_live_limits(objects,points)
+
+
+@pytest.mark.parametrize("changed",[False,True])
+def test_encoded_reserve_bounds_real_reverse_projection(changed):
+    import copy
+    from ink_legacy_backfill import encode
+    from ink_pilot_budget import frozen_pilot_reserves,pilot_encoded_upper_bound
+    from ink_legacy_rollback import project_legacy_candidate
+    from ink_operations import InkReplay,parse_ink_operation
+    from ink_mixed_order import make_order_frame
+    from ink_mixed_manifest import mixed_manifest
+    original=stroke("a"*128,rotation=37.123456,extra="ю"*1500,
+        points=[{"x":0.00000000001,"y":0,"metadata":"Ж"*1500},{"x":20,"y":10}])
+    hidden=stroke("hidden",hidden=True)
+    data={**doc([{"id":"note","kind":"sticky","text":"<é>📌"*100},hidden],
+                [{"after":1,"stroke":original}]),"title":"Школа","other":{"keep":"☃"}}
+    bundle=rollback_bundle(data)
+    before=copy.deepcopy(data)
+    manifest=mixed_manifest(data)
+    objects,points,reserve=frozen_pilot_reserves(data,manifest)
+    assert (objects,points)==(2,2)
+    if changed:
+        room=InkReplay.from_snapshot(bundle["snapshot"])
+        room.apply_confirmed(2,AUTHOR,parse_ink_operation({"type":"translate","op_id":"move",
+            "stroke_id":original["id"],"generation":1,"dx":1.123456789,"dy":-2.345678901}))
+        bundle.update(head=2,snapshot=room.snapshot(),order=make_order_frame(
+            [obj.id for obj in manifest.objects],manifest.stream_ink_ids,manifest.reserved_ids,
+            head=2,version=1,revision=1))
+    result=project_legacy_candidate(bundle)
+    assert len(encode(result["document"]).encode("utf-8"))<=pilot_encoded_upper_bound(reserve,1,2)
+    assert data==before
+    assert result["document"]["items"][1]["extra"]==original["extra"]
+
+
+@pytest.mark.parametrize("reserve,objects,points",[(None,0,0),(True,0,0),(-1,0,0),(1,False,0),(0,0,1.5)])
+def test_bad_encoded_reserve_is_not_a_zero_budget(reserve,objects,points):
+    from ink_pilot_budget import pilot_encoded_upper_bound
+    with pytest.raises(ValueError,match="pilot_encoded_reserve_invalid"):
+        pilot_encoded_upper_bound(reserve,objects,points)
+
+
+def test_generated_body_byte_bound_at_extreme_precision():
+    import math
+    from ink_operations import InkReplay
+    from ink_legacy_rollback import legacy_stroke_body
+    from ink_legacy_backfill import encode
+    from ink_pilot_budget import ROLLBACK_STROKE_BYTES,ROLLBACK_POINT_BYTES
+    # Max-length ASCII ID, UUID, exponent forms, subnormal and adjacent
+    # representable coordinates. Use the actual reverse body encoder.
+    points=[[-9999999.999999998,math.nextafter(0,1)],[9999999.999999998,-1.2345678901234567e-100]]
+    snapshot={"sequence":1,"strokes":[{"id":"z"*128,"generation":1,"author":AUTHOR,
+        "kind":"marker","color":"#abcdef","weight":99.99999999999999,"points":points,
+        "bounds":[points[0][0],points[1][1],points[1][0],points[0][1]],"finished":True}],"tombstones":{}}
+    room=InkReplay.from_snapshot(snapshot)
+    body=legacy_stroke_body(room.get("z"*128))
+    assert len(encode(body).encode("utf-8"))+1<=ROLLBACK_STROKE_BYTES+len(points)*ROLLBACK_POINT_BYTES

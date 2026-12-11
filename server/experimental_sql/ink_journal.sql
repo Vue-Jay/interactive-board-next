@@ -155,3 +155,9 @@ ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS pilot_reserved_objects in
     CHECK(pilot_reserved_objects BETWEEN 0 AND 10000);
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS pilot_reserved_points integer
     CHECK(pilot_reserved_points BETWEEN 0 AND 500000);
+
+
+-- Worst-case canonical legacy export bytes for frozen source and retained
+-- imported metadata; NULL deliberately closes older unaudited pilot writers.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS pilot_reserved_bytes integer
+    CHECK(pilot_reserved_bytes BETWEEN 0 AND 25165824);

@@ -24,7 +24,8 @@ from ink_protocol_fence import require_experimental_writer, require_stream_epoch
 from ink_legacy_author import indexed_author
 from ink_membership_fence import membership_head_after
 from ink_order_slots import advance_order
-from ink_pilot_budget import pilot_live_limits
+from ink_pilot_budget import pilot_live_limits, pilot_encoded_upper_bound
+from ink_mixed_manifest import MAX_DOCUMENT_BYTES
 
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 
@@ -118,7 +119,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
             """SELECT head,membership_head,mixed_order_auto,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode,requires_pilot_epoch,
-                      pilot_reserved_objects,pilot_reserved_points
+                      pilot_reserved_objects,pilot_reserved_points,pilot_reserved_bytes
                FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -133,15 +134,20 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         membership_head = stream["membership_head"]
         points, strokes = stream["point_count"], stream["stroke_count"]
         stroke_limit,point_limit=MAX_LIVE_STROKES,MAX_BOARD_POINTS
-        if stream["requires_pilot_epoch"]:
+        managed_pilot=stream["requires_pilot_epoch"]
+        if managed_pilot:
             try:
                 stroke_limit,point_limit=pilot_live_limits(
                     stream["pilot_reserved_objects"],stream["pilot_reserved_points"],
                     max_objects=MAX_LIVE_STROKES,max_points=MAX_BOARD_POINTS)
+                reserved_bytes=stream["pilot_reserved_bytes"]
+                encoded_bound=pilot_encoded_upper_bound(reserved_bytes,strokes,points)
             except ValueError as exc:
                 raise InkJournalError(str(exc)) from exc
             if strokes>stroke_limit or points>point_limit:
                 raise InkJournalError("pilot_resource_capacity")
+            if encoded_bound>MAX_DOCUMENT_BYTES:
+                raise InkJournalError("pilot_encoded_capacity")
         archived = stream["archived_points"]
         guarded = stream["guard_count"] > 0
         automatic_order = stream["mixed_order_auto"]
@@ -368,6 +374,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     strokes -= 1
                 else:
                     raise InvalidInkOperation("unsupported_operation")
+            # Same transaction as geometry and receipts: even a late
+            # over-budget operation rolls back the complete batch.
+            if managed_pilot and pilot_encoded_upper_bound(reserved_bytes,strokes,points)>MAX_DOCUMENT_BYTES:
+                raise InvalidInkOperation("pilot_encoded_capacity")
             if automatic_order:
                 if op.kind in ("begin", "erase"):
                     order_changes.append((op.kind, op.stroke_id, []))

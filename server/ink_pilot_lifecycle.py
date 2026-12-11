@@ -28,7 +28,7 @@ def require_lifecycle_state(stream, flags, expected_epoch, *, suspended):
 async def _locked_state(conn, board, token):
     from app import board_access, lookup_board_session_on_connection
     stream = await conn.fetchrow("""SELECT s.writer_mode,s.head,s.membership_head,s.mixed_order_auto,
-        s.requires_pilot_epoch,s.guard_count,s.pilot_reserved_objects,s.pilot_reserved_points
+        s.requires_pilot_epoch,s.guard_count,s.pilot_reserved_objects,s.pilot_reserved_points,s.pilot_reserved_bytes
         FROM ink_vnext_streams s WHERE s.board_id=$1 FOR UPDATE""", board)
     if stream is not None:
         # Separate statement after acquiring the row lock: a concurrent stage
@@ -116,20 +116,23 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
         if stream["head"] != expected_head:
             raise ValueError("pilot_head_changed")
         bundle=await _audited_recovery(conn,board,stream,expected_epoch)
-        from ink_mixed_manifest import mixed_manifest
-        from ink_pilot_budget import frozen_resource_reserve,pilot_live_limits
+        from ink_mixed_manifest import mixed_manifest,MAX_DOCUMENT_BYTES
+        from ink_pilot_budget import frozen_pilot_reserves,pilot_live_limits,pilot_encoded_upper_bound
         def verify_reserve():
             document=bundle["source"]["document"]
-            expected=frozen_resource_reserve(document,mixed_manifest(document))
-            stored=(stream["pilot_reserved_objects"],stream["pilot_reserved_points"])
+            expected=frozen_pilot_reserves(document,mixed_manifest(document))
+            stored=(stream["pilot_reserved_objects"],stream["pilot_reserved_points"],stream["pilot_reserved_bytes"])
             # Missing/changed reservations cannot open a writer. Read-only
             # export remains available even for a pre-reservation pilot.
             if expected!=stored:
                 raise ValueError("pilot_resource_reserve_mismatch")
-            objects,points=pilot_live_limits(*stored)
+            objects,points=pilot_live_limits(*stored[:2])
             live=bundle["snapshot"]["strokes"]
-            if len(live)>objects or sum(len(s["points"]) for s in live)>points:
+            live_points=sum(len(s["points"]) for s in live)
+            if len(live)>objects or live_points>points:
                 raise ValueError("pilot_resource_capacity")
+            if pilot_encoded_upper_bound(stored[2],len(live),live_points)>MAX_DOCUMENT_BYTES:
+                raise ValueError("pilot_encoded_capacity")
         await asyncio.to_thread(verify_reserve)
         await conn.execute("UPDATE ink_vnext_streams SET writer_mode='isolated_test' WHERE board_id=$1",board)
         await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=$2 WHERE id=$1",board,expected_epoch+1)
