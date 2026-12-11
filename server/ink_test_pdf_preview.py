@@ -809,11 +809,16 @@ async def check_application_pdf_gateway(client,pool,page,api,origin,board,first,
         legacy_url=api.replace("http:","ws:")+f"/api/v1/boards/{board}/events"
         # Confirm older clients cannot join the enabled frozen board's old
         # socket; this is also the shared-seat exclusivity boundary.
-        closed=await page.evaluate("""({url,token})=>new Promise((resolve,reject)=>{
-            const ws=new WebSocket(url),timer=setTimeout(()=>{ws.close();reject(Error("legacy socket deadline"))},10000);
-            ws.onopen=()=>ws.send(JSON.stringify({type:"auth",token,presence:true}));
-            ws.onclose=e=>{clearTimeout(timer);resolve(e.code)};
-        })""",dict(url=legacy_url,token=first["token"]))
+        # The disposable Vite origin uses a dynamic port; make sure the
+        # legacy origin check passes before testing the protocol fence.
+        from pytest import MonkeyPatch
+        with MonkeyPatch.context() as patch:
+            patch.setenv("LEKTRUS_DEPLOYMENT_ORIGINS",origin)
+            closed=await page.evaluate("""({url,token})=>new Promise((resolve,reject)=>{
+                const ws=new WebSocket(url),timer=setTimeout(()=>{ws.close();reject(Error("legacy socket deadline"))},10000);
+                ws.onopen=()=>ws.send(JSON.stringify({type:"auth",token,presence:true}));
+                ws.onclose=e=>{clearTimeout(timer);resolve(e.code)};
+            })""",dict(url=legacy_url,token=first["token"]))
         assert closed==4403
         # The actual scoped application socket serves the real snapshot and
         # refuses an attempted begin with an immutable reserved PDF object ID.
