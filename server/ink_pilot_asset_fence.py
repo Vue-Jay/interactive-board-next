@@ -28,10 +28,10 @@ def public_raster_inventory(actual):
     return [{key: entry[key] for key in ("id", "mime", "size", "sha256")} for entry in actual]
 
 
-async def require_imported_asset_inventory(conn, board, manifest, stored, *, verify_files):
+async def require_imported_asset_inventory(conn, board, manifest, stored, *, verify_files, validate_rasters=False):
     if not isinstance(board, UUID):
         raise ValueError("invalid_mixed_fence")
     from ink_frozen_assets import audit_frozen_assets
-    actual = await audit_frozen_assets(conn, board, manifest, verify_files=verify_files)
+    actual = await audit_frozen_assets(conn, board, manifest, verify_files=verify_files, validate_rasters=validate_rasters)
     require_exact_inventory(stored, actual)
     return actual

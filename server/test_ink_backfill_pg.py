@@ -936,7 +936,7 @@ async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(
     _,outsider=await sign_in(client,"outsider@example.test")
     token=teacher["access_token"]
     # Tiny valid raster image; use existing authenticated upload API.
-    body=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yQAAAAASUVORK5CYII=")
+    body=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
     url=f"/api/v1/boards/{board}/assets/photo"
     wrong=f"/api/v1/boards/{other}/assets/photo"
     for endpoint in (url,wrong):
@@ -1002,7 +1002,14 @@ async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(
     async with pool.acquire() as conn:
         await conn.execute("UPDATE ink_vnext_imports SET asset_inventory=$2::jsonb WHERE board_id=$1",board,json.dumps(inventory))
     assert await counts()==(1,2,1)
-    # Until decoded image and reconnect acceptance are complete, both writers remain closed.
+    # Decoder is part of the actual activation fence, not just a unit helper.
+    import ink_pilot_raster_policy
+    with monkeypatch.context() as patch:
+        patch.setattr(ink_pilot_raster_policy,"MAX_IMAGE_PIXELS",0)
+        with pytest.raises(ValueError,match="pilot_raster_pixel_capacity"):
+            await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert await counts()==(1,2,1)
+    # Until browser decoding and reconnect acceptance are complete, both writers remain closed.
     with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
         await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
     assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)

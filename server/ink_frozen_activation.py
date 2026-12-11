@@ -8,6 +8,7 @@ import json
 from uuid import UUID
 from ink_pilot_static_policy import require_pilot_static_legacy
 from ink_pilot_asset_fence import require_imported_asset_inventory
+from ink_pilot_raster_policy import validate_raster_geometry
 from ink_pilot_budget import frozen_pilot_reserves, pilot_live_limits, pilot_encoded_upper_bound
 from ink_mixed_manifest import MAX_DOCUMENT_BYTES
 
@@ -76,7 +77,9 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
             raise ValueError("legacy_import_mismatch")
         # Recheck the exact import inventory under the existing frozen locks.
         # An intact image is not sufficient to open the visual policy below.
-        await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True)
+        await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
+        if manifest.asset_ids:
+            await asyncio.to_thread(validate_raster_geometry,decode(source["document"]))
         # The current actual BoardApp pilot cannot display arbitrary retained
         # legacy bodies. Do not silently drop them or grant write admission.
         require_pilot_static_legacy(manifest)

@@ -11,6 +11,7 @@ from uuid import UUID
 from ink_mixed_manifest import mixed_manifest
 from ink_pilot_static_policy import require_pilot_static_legacy
 from ink_pilot_asset_fence import require_imported_asset_inventory, public_raster_inventory
+from ink_pilot_raster_policy import validate_raster_geometry
 from ink_legacy_backfill import encode
 from ink_order_slots import decode
 from ink_writer_admission import read_admission_on_connection
@@ -28,6 +29,8 @@ def imported_source_config(row, epoch, *, with_manifest=False):
             or row["requires_pilot_epoch"] is not True):
         raise ValueError("pilot_source_mismatch")
     require_pilot_static_legacy(manifest)
+    if manifest.asset_ids:
+        validate_raster_geometry(document)
     config = {"version":row["version"],"document":document,"epoch":epoch,
               "importedInkIds":list(manifest.stream_ink_ids),"sourceDigest":digest}
     return (config, manifest) if with_manifest else config
@@ -36,7 +39,7 @@ def imported_source_config(row, epoch, *, with_manifest=False):
 async def read_checked_source_config(conn, board, row, epoch, *, verify_files):
     config, manifest = await asyncio.to_thread(imported_source_config,row,epoch,with_manifest=True)
     actual = await require_imported_asset_inventory(
-        conn,board,manifest,row["asset_inventory"],verify_files=verify_files)
+        conn,board,manifest,row["asset_inventory"],verify_files=verify_files,validate_rasters=verify_files)
     # The account and board are bound by the authenticated outer envelope.
     # This public subset does not disclose physical filenames or permit GET.
     config["rasterAssets"] = public_raster_inventory(actual)

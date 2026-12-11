@@ -1,6 +1,7 @@
 """Offline integrity audit for frozen board attachments.
 
-No attachment admission, serving, decoding or new public route. The caller
+No attachment admission, serving or new public route. Optional offline raster
+preflight decodes only integrity-checked bytes. The caller
 holds the frozen board fence and has already authenticated its owner.
 Only board-scoped server-generated physical names are read. File contents
 are streamed, not loaded into RAM or the realtime journal.
@@ -65,11 +66,13 @@ def checked_asset_inventory(required, rows, *, max_total=None):
     return result
 
 
-def verify_asset_files(root, board, inventory):
+def verify_asset_files(root, board, inventory, *, validate_rasters=False):
     """Audit actual private file bytes, bounded even if a file grows."""
     if not isinstance(board,UUID):
         raise ValueError("invalid_mixed_fence")
     root=root.resolve(strict=True)
+    from ink_pilot_raster_policy import RASTER_FORMATS, MAX_BOARD_PIXELS, decode_static_raster
+    remaining_pixels=MAX_BOARD_PIXELS
     for entry in inventory:
         path=root/str(board)/UUID(entry["storage"]).hex
         try:
@@ -86,17 +89,24 @@ def verify_asset_files(root, board, inventory):
                 if info.st_size!=entry["size"]:
                     raise ValueError("mixed_asset_size")
                 digest=hashlib.sha256()
+                # Unsupported formats remain blocked by the separate static
+                # policy. Only supported raster bytes are buffered, one at a time.
+                raster=bytearray() if validate_rasters and entry["mime"] in RASTER_FORMATS else None
                 remaining=entry["size"]
                 while remaining:
                     data=os.read(fd,min(CHUNK_BYTES,remaining))
                     if not data:
                         raise ValueError("mixed_asset_size")
                     digest.update(data)
+                    if raster is not None:
+                        raster.extend(data)
                     remaining-=len(data)
                 if os.read(fd,1):
                     raise ValueError("mixed_asset_size")
                 if digest.hexdigest()!=entry["sha256"]:
                     raise ValueError("mixed_asset_digest")
+                if raster is not None:
+                    remaining_pixels-=decode_static_raster(raster,entry["mime"],remaining=remaining_pixels)
             finally:
                 os.close(fd)
         except FileNotFoundError as exc:
@@ -105,7 +115,9 @@ def verify_asset_files(root, board, inventory):
             raise ValueError("mixed_asset_file_unavailable") from exc
 
 
-async def audit_frozen_assets(conn, board, manifest, *, verify_files=True):
+async def audit_frozen_assets(conn, board, manifest, *, verify_files=True, validate_rasters=False):
+    if validate_rasters and not verify_files:
+        raise ValueError("pilot_raster_decoder_policy")
     required=attachment_requirements(manifest)
     if not required:
         return []
@@ -116,6 +128,6 @@ async def audit_frozen_assets(conn, board, manifest, *, verify_files=True):
     if verify_files:
         from assets import assets_root
         def verify():
-            verify_asset_files(assets_root(),board,inventory)
+            verify_asset_files(assets_root(),board,inventory,validate_rasters=validate_rasters)
         await asyncio.to_thread(verify)
     return inventory
