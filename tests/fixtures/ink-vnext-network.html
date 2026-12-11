@@ -124,8 +124,8 @@ window.networkInk={
       author:config.author,board:config.board,writer:config.writer,url:config.url,
       token:async()=>config.token,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
       legacyDocument:config.mixedOrder.document,importedInkIds:config.mixedOrder.importedInkIds,sourceDigest:config.mixedOrder.sourceDigest,
-      rasterGrant:{board:config.board,author:config.author,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
-        assets:config.mixedOrder.rasterAssets??[]},canWrite:true,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
+      ...(config.pdfAttachmentGrant!==undefined?{pdfAttachmentGrant:config.pdfAttachmentGrant}:{rasterGrant:{board:config.board,author:config.author,pilotEpoch:config.mixedOrder.epoch,legacyVersion:config.mixedOrder.version,
+        assets:config.mixedOrder.rasterAssets??[]}}),canWrite:config.canWrite!==false,onExit:()=>{pilotRoot.unmount();pilotRoot=null;mount.remove();surface.style.display="";},
     }}));
   },
   async openNormalBoardApp(config){

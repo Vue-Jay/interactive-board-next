@@ -2,10 +2,10 @@
 type Loader={prepare:(secret:string,signal:AbortSignal)=>Promise<void>;revoke:()=>void;
   rasterUrl:(id:string)=>string;pdfUrl:(id:string,page:number)=>string};
 export function createPilotPreviewSlotResources(root:SVGGElement,loader:Loader){
-  let generation=0,ready=false;
+  let generation=0,ready=false,revealed=false;
   const nodes=()=>Array.from(root.querySelectorAll("[data-pilot-raster-id],[data-pilot-pdf-id]"));
   function revoke(){
-    ++generation;ready=false;root.style.visibility="hidden";
+    ++generation;ready=revealed=false;root.style.visibility="hidden";
     try{for(const node of nodes())node.removeAttribute("src")}
     finally{loader.revoke()}
   }
@@ -28,6 +28,9 @@ export function createPilotPreviewSlotResources(root:SVGGElement,loader:Loader){
   function reveal(){
     if(!ready)throw Error("pilot_preview_slots_unavailable");
     try{
+      // Immutable slots do not change within a source generation. Avoid
+      // scanning/reassigning every attachment on each ink membership frame.
+      if(!revealed){
       const updates=nodes().map(node=>{
         const raster=node.getAttribute("data-pilot-raster-id"),pdf=node.getAttribute("data-pilot-pdf-id"),raw=node.getAttribute("data-pilot-pdf-page");
         if(node.localName!=="img"||node.namespaceURI!=="http://www.w3.org/1999/xhtml"||
@@ -38,6 +41,8 @@ export function createPilotPreviewSlotResources(root:SVGGElement,loader:Loader){
         return {node,src:pdfUrl(pdf!,Number(raw))};
       });
       for(const {node,src} of updates)node.setAttribute("src",src);
+      revealed=true;
+      }
       root.style.visibility="visible";
     }catch(error){revoke();throw error}
   }

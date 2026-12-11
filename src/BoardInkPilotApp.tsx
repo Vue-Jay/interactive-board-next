@@ -6,7 +6,8 @@ import {useEffect,useRef,useState} from "react";
 import {openOwnedInkSession} from "./inkVNextSession";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
-import {prepareBoardInkLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
+import {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
+import {createPilotPdfConnection} from "./inkPilotPdfConnection";
 import type {PilotRasterGrant} from "./inkPilotRasterAssets";
 import {createPilotRasterConnection} from "./inkPilotRasterConnection";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
@@ -17,7 +18,7 @@ import "./App.css";
 
 export type BoardInkPilotProps={
   board:string;author:string;writer:string;url:string;token:()=>Promise<string>;
-  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:PilotRasterGrant;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
+  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:PilotRasterGrant;pdfAttachmentGrant?:unknown;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
 };
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Host=ReturnType<typeof mountBoardInkPilotSurface>;
@@ -47,7 +48,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   useEffect(()=>{
     let cancelled=false,session:Owned|null=null,host:Host|null=null;
     let camera:ReturnType<typeof mountInkPilotCamera>|null=null;
-    let raster:ReturnType<typeof createPilotRasterConnection>;
+    let raster:ReturnType<typeof createPilotRasterConnection>|ReturnType<typeof createPilotPdfConnection>;
     function disposeSurface(){camera?.dispose();camera=null;host?.dispose();host=null;raster?.revoke();raster=undefined}
     const report=(reason:unknown)=>{if(!cancelled)setError(String(reason))};
     const update=()=>{
@@ -63,9 +64,10 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       try{
         requireIsolatedEndpoint(config.url);
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
-        const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
+        const pdf=config.pdfAttachmentGrant!==undefined;
+      const legacy=(pdf?prepareBoardInkPdfPreviewLegacy:prepareBoardInkLegacy)(config.legacyVersion,config.legacyDocument,config.importedInkIds);
         // Only attachment-bearing mounts require the extra connection admission.
-        const assets=createPilotRasterConnection(config,world.current!,visiblePilotRasterIds(legacy),window.location.hostname);
+        const assets=pdf?createPilotPdfConnection(config,world.current!,window.location.hostname):createPilotRasterConnection(config,world.current!,visiblePilotRasterIds(legacy),window.location.hostname);
         raster=assets;
         if(!assets)world.current!.style.visibility="visible";
         const opened=await openOwnedInkSession({
@@ -100,7 +102,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
             const ids=[...selected.current].filter(key=>!!view.get(key)&&!opened.isLockedInk(key));
             selected.current=new Set(ids);setSelectionCount(ids.length);
             return ids.length?{kind:"move",ids}:null;
-          },report,(body,doc)=>renderBoardInkLegacy(body,doc,assets?.url));
+          },report,(body,doc)=>renderBoardInkLegacy(body,doc,assets&&("rasterUrl" in assets?assets.rasterUrl:assets.url),assets&&"pdfUrl" in assets?assets.pdfUrl:undefined));
         camera=mountInkPilotCamera(svg.current!,world.current!,legacy.view,{
           canNavigate:()=>!!host&&!host.adapter.pointerActive()&&opened.status().state!=="blocked",
           touchNavigate:()=>handRef.current,controls:readInkPilotControls(config.author),
