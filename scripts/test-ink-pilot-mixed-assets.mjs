@@ -66,6 +66,17 @@ wrongView=true;await assert.rejects(make().prepare("token",signal()),/viewport_m
 let releaseGrant;refresh=()=>new Promise(r=>releaseGrant=r);const late=make(),n=calls.length,pending=late.prepare("old",signal());
 late.revoke();await assert.rejects(pending,/cancelled/);releaseGrant(grant);assert.equal(calls.length,n);
 refresh=async()=>grant;
+// Cancel while the authenticated body stream is incomplete. An ignored
+// transport abort must not let late bytes enter the PDF parser.
+let streamController,bodyCancelled=0;
+reply=url=>url.endsWith("/photo")?response(png,"image/png"):new Response(new ReadableStream({
+  start(controller){streamController=controller;controller.enqueue(pdf.slice(0,5))},cancel(){bodyCancelled++}
+}),{headers:{"content-type":"application/pdf"}});
+const streamMount=make(),streamPending=streamMount.prepare("stream",signal()),priorOpen=opened;
+for(let i=0;i<100&&!streamController;i++)await new Promise(r=>setTimeout(r,1));assert.ok(streamController);
+streamMount.revoke();await assert.rejects(streamPending,/cancelled/);assert.equal(bodyCancelled,1);assert.equal(opened,priorOpen);
+assert.throws(()=>streamMount.pdfUrl("sheet",1),/unavailable/);
+reply=url=>url.endsWith("/photo")?response(png,"image/png"):response(pdf,"application/pdf");
 // Cancel an active native render, then reconnect with the same scope.
 holdRender=true;const race=make(),running=race.prepare("old",signal());
 for(let i=0;i<100&&!releaseRender;i++)await new Promise(r=>setTimeout(r,1));assert.equal(typeof releaseRender,"function");
