@@ -34,13 +34,49 @@ export function touchPilotView(view:InkPilotView,before:readonly CameraPoint[],a
   const factor=before.length===2&&distance(before)>=2&&distance(after)>=2?distance(after)/distance(before):1;
   return panPilotView(zoomPilotView(view,a,factor),b.x-a.x,b.y-a.y);
 }
+/** Same account-scoped preferences and defaults as the legacy board.
+ * Read once at pilot entry; no settings writes or global storage scan.
+ */
+export type InkPilotControls=Readonly<{wheel:"scroll"|"zoom";zoomSpeed:number;panSpeed:number;invertZoom:boolean;horizontalShift:boolean}>;
+export const DEFAULT_PILOT_CONTROLS:InkPilotControls=Object.freeze({
+  wheel:"zoom",zoomSpeed:1,panSpeed:1,invertZoom:false,horizontalShift:true
+});
+export function readInkPilotControls(account:string,read?:(key:string)=>string|null):InkPilotControls{
+  try{
+    const key="lektrus.controls.v1."+account;
+    const value=JSON.parse((read?read(key):localStorage.getItem(key))||"null");
+    return Object.freeze({wheel:value?.wheel==="scroll"?"scroll":"zoom",
+      zoomSpeed:Math.max(.4,Math.min(3,Number(value?.zoomSpeed)||1)),
+      panSpeed:Math.max(.4,Math.min(3,Number(value?.panSpeed)||1)),
+      invertZoom:value?.invertZoom===true,horizontalShift:value?.horizontalShift!==false});
+  }catch{return DEFAULT_PILOT_CONTROLS}
+}
+export function wheelPilotView(view:InkPilotView,anchor:CameraPoint,settings:InkPilotControls,input:{
+  deltaX:number;deltaY:number;deltaMode:number;ctrlKey:boolean;metaKey:boolean;shiftKey:boolean;height:number;
+}):InkPilotView{
+  const unit=input.deltaMode===1?16:input.deltaMode===2?Math.max(1,input.height):1;
+  const ctrl=input.ctrlKey||input.metaKey;
+  const useZoom=ctrl?settings.wheel!=="zoom":settings.wheel==="zoom";
+  if(useZoom){
+    const direction=settings.invertZoom?-1:1;
+    const exponent=-input.deltaY*unit*.002*settings.zoomSpeed*direction;
+    // ±10 already saturates the full supported zoom range. Avoid exp overflow.
+    return zoomPilotView(view,anchor,Math.exp(Math.max(-10,Math.min(10,exponent))));
+  }
+  const dx=input.deltaX*unit*settings.panSpeed,dy=input.deltaY*unit*settings.panSpeed;
+  const horizontal=settings.horizontalShift&&input.shiftKey&&Math.abs(dx)<Math.abs(dy);
+  return panPilotView(view,-(horizontal?dy:dx),-(horizontal?0:dy));
+}
 export function mountInkPilotCamera(svg:SVGSVGElement,world:SVGGElement,initial:InkPilotView,options:{
-  canNavigate:()=>boolean;touchNavigate?:()=>boolean;apply?:(view:InkPilotView)=>void;onError?:(error:unknown)=>void;
+  canNavigate:()=>boolean;touchNavigate?:()=>boolean;controls?:InkPilotControls;
+  apply?:(view:InkPilotView)=>void;onError?:(error:unknown)=>void;
 }){
   if(!svg.contains(world))throw Error("pilot_camera_world_mismatch");
   const saved=checkedPilotView(initial);
   let view=saved,disposed=false;
-  let pan:{id:number;start:{x:number;y:number};view:InkPilotView}|null=null;
+  // Keep contact samples in client coordinates. A status/header/viewport
+  // layout change must not masquerade as finger motion between events.
+  let pan:{id:number;last:CameraPoint}|null=null;
   const touches=new Map<number,CameraPoint>();
   const oldTab=svg.getAttribute("tabindex"),oldLabel=svg.getAttribute("aria-description"),oldTouch=svg.style.touchAction;
   const navigating=()=>!!pan||touches.size>0;
@@ -51,21 +87,26 @@ export function mountInkPilotCamera(svg:SVGSVGElement,world:SVGGElement,initial:
     apply(next);view=next;
   }
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
-  function local(x:number,y:number){
+  function projection(){
     const matrix=svg.getScreenCTM();
     if(!matrix)throw Error("pilot_camera_matrix");
-    const p=new DOMPoint(x,y).matrixTransform(matrix.inverse());
-    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))throw Error("pilot_camera_point");
-    return {x:p.x,y:p.y};
+    const inverse=matrix.inverse();
+    return (point:CameraPoint):CameraPoint=>{
+      const p=new DOMPoint(point.x,point.y).matrixTransform(inverse);
+      if(!Number.isFinite(p.x)||!Number.isFinite(p.y))throw Error("pilot_camera_point");
+      return {x:p.x,y:p.y};
+    };
   }
+  const clientPoint=(e:PointerEvent|WheelEvent):CameraPoint=>({x:e.clientX,y:e.clientY});
+  function local(x:number,y:number){return projection()({x,y})}
   function wheel(e:WheelEvent){
     if(disposed)return;
     e.preventDefault();
     if(navigating()||!options.canNavigate())return;
     try{
-      const amount=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?Math.max(1,svg.clientHeight):1);
-      const factor=Math.exp(Math.max(-2,Math.min(2,-amount*.002)));
-      update(zoomPilotView(view,local(e.clientX,e.clientY),factor));
+      update(wheelPilotView(view,local(e.clientX,e.clientY),options.controls??DEFAULT_PILOT_CONTROLS,{
+        deltaX:e.deltaX,deltaY:e.deltaY,deltaMode:e.deltaMode,ctrlKey:e.ctrlKey,metaKey:e.metaKey,
+        shiftKey:e.shiftKey,height:svg.clientHeight}));
     }catch(error){report(error)}
   }
   function down(e:PointerEvent){
@@ -74,7 +115,7 @@ export function mountInkPilotCamera(svg:SVGSVGElement,world:SVGGElement,initial:
       consume(e);
       if(pan||!options.canNavigate()||touches.has(e.pointerId)||touches.size>=2)return;
       try{
-        const point=local(e.clientX,e.clientY);
+        const point=clientPoint(e);projection()(point);
         svg.setPointerCapture(e.pointerId);
         touches.set(e.pointerId,point);
         svg.focus({preventScroll:true});
@@ -86,9 +127,9 @@ export function mountInkPilotCamera(svg:SVGSVGElement,world:SVGGElement,initial:
     e.preventDefault();e.stopImmediatePropagation();
     if(!options.canNavigate())return;
     try{
-      const start=local(e.clientX,e.clientY);
+      const last=clientPoint(e);projection()(last);
       svg.setPointerCapture(e.pointerId);
-      pan={id:e.pointerId,start,view};
+      pan={id:e.pointerId,last};
       svg.focus({preventScroll:true});
     }catch(error){report(error)}
   }
@@ -97,16 +138,22 @@ export function mountInkPilotCamera(svg:SVGSVGElement,world:SVGGElement,initial:
       consume(e);
       try{
         const before=[...touches.values()];
-        touches.set(e.pointerId,local(e.clientX,e.clientY));
-        if(options.canNavigate())update(touchPilotView(view,before,[...touches.values()]));
+        touches.set(e.pointerId,clientPoint(e));
+        if(options.canNavigate()){
+          // Both sets of contacts use one CURRENT inverse matrix. Never
+          // mix a previous layout's local coordinates with today's.
+          const project=projection();
+          update(touchPilotView(view,before.map(project),[...touches.values()].map(project)));
+        }
       }catch(error){report(error);clearTouches()}
       return;
     }
     if(!pan||pan.id!==e.pointerId)return;
     e.preventDefault();e.stopImmediatePropagation();
     try{
-      const point=local(e.clientX,e.clientY);
-      update(panPilotView(pan.view,point.x-pan.start.x,point.y-pan.start.y));
+      const project=projection(),previous=project(pan.last),point=clientPoint(e),current=project(point);
+      pan.last=point;
+      if(options.canNavigate())update(panPilotView(view,current.x-previous.x,current.y-previous.y));
     }catch(error){report(error);end()}
   }
   function clearTouches(){

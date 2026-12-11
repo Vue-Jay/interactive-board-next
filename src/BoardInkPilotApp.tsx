@@ -7,7 +7,7 @@ import {openOwnedInkSession} from "./inkVNextSession";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy} from "./BoardInkLegacyVisuals";
-import {mountInkPilotCamera} from "./inkPilotCamera";
+import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import type {InkSurfaceTool} from "./inkVNextSurface";
 import type {RetainedInkOutbox} from "./inkVNextOutbox";
 import "./App.css";
@@ -89,7 +89,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
           },report);
         camera=mountInkPilotCamera(svg.current!,world.current!,legacy.view,{
           canNavigate:()=>!!host&&!host.adapter.pointerActive()&&opened.status().state!=="blocked",
-          touchNavigate:()=>handRef.current,
+          touchNavigate:()=>handRef.current,controls:readInkPilotControls(config.author),
           apply:v=>host!.adapter.setCamera(v.x,v.y,v.zoom),onError:report});
         opened.start();update();
       }catch(reason){

@@ -1220,36 +1220,88 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             # pointer events (pointer capture must really work).
                             async def touch_navigation(page,svg,world):
                                 cdp=await page.context.new_cdp_session(page)
-                                rect=await svg.bounding_box()
+                                # Read the actual root CTM AFTER enabling touch
+                                # emulation: browser viewport/layout may change.
+                                screen=None
                                 def pt(i,x,y):
-                                    return {"id":i,"x":rect["x"]+x,"y":rect["y"]+y}
+                                    a,b,c,d,e,f=screen
+                                    return {"id":i,"x":a*x+c*y+e,"y":b*x+d*y+f}
                                 async def touch(kind,points):
                                     await cdp.send("Input.dispatchTouchEvent",{"type":kind,"touchPoints":points})
                                 async def matrix():
                                     return await world.evaluate("g=>{const m=g.transform.baseVal.consolidate().matrix;return [m.a,m.e,m.f]}")
+                                async def root_matrix():
+                                    return await svg.evaluate("s=>{const m=s.getScreenCTM();return [m.a,m.b,m.c,m.d,m.e,m.f]}")
+                                async def require_matrix(expected,phase):
+                                    # Allow at most a CSS pixel of input quantization,
+                                    # never a multi-pixel anchor drift. Wait for ALL
+                                    # components, not only the scale of a split event.
+                                    try:
+                                        await page.wait_for_function("""({expected})=>{
+                                            const g=document.querySelector('[data-board-ink-pilot] svg[aria-label="Тестовая доска"] > g,[data-board-ink-observer] svg[aria-label="Тестовая доска"] > g');
+                                            const m=g?.transform.baseVal.consolidate()?.matrix;
+                                            return m&&Math.abs(m.a-expected[0])<.01&&Math.abs(m.e-expected[1])<=1&&Math.abs(m.f-expected[2])<=1;
+                                        }""",arg={"expected":expected},timeout=5000)
+                                    except Exception as exc:
+                                        raise AssertionError(("touch_camera",phase,{"expected":expected,
+                                            "actual":await matrix(),"root_before":screen,"root_after":await root_matrix(),
+                                            "events":await svg.evaluate("s=>s.__touchCameraTrace||[]")})) from exc
                                 try:
                                     await cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":True,"maxTouchPoints":2})
+                                    await page.evaluate("async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}")
+                                    screen=await root_matrix()
+                                    await svg.evaluate("""s=>{
+                                        s.__touchCameraTrace=[];
+                                        s.__touchCameraTraceListener=e=>{
+                                            if(e.pointerType!=="touch")return;
+                                            const m=s.getScreenCTM();
+                                            s.__touchCameraTrace.push([e.type,e.pointerId,e.clientX,e.clientY,m?.e,m?.f]);
+                                            if(s.__touchCameraTrace.length>24)s.__touchCameraTrace.shift();
+                                        };
+                                        for(const name of ["pointerdown","pointermove","pointerup","pointercancel"])
+                                            document.addEventListener(name,s.__touchCameraTraceListener,true);
+                                    }""")
                                     await touch("touchStart",[pt(1,200,150)])
                                     await touch("touchMove",[pt(1,240,170)])
-                                    await page.wait_for_function("""()=>Array.from(document.querySelectorAll('svg[aria-label="Тестовая доска"] > g')).some(g=>g.getAttribute("transform")==="translate(40 20) scale(1)")""")
-                                    assert await matrix()==[1,40,20]
+                                    await require_matrix([1,40,20],"one_finger_pan")
                                     await touch("touchStart",[pt(1,240,170),pt(2,340,170)])
                                     await touch("touchMove",[pt(1,190,170),pt(2,390,170)])
-                                    await page.wait_for_function("""()=>Array.from(document.querySelectorAll('svg[aria-label="Тестовая доска"] > g')).some(g=>Math.abs(g.transform.baseVal.consolidate()?.matrix.a-2)<.01)""")
-                                    zoomed=await matrix()
-                                    assert all(abs(a-b)<.01 for a,b in zip(zoomed,[2,-210,-130])),zoomed
+                                    await require_matrix([2,-210,-130],"pinch_anchor")
                                     # CDP touchEnd lists the RELEASED contact.
                                     await touch("touchEnd",[pt(1,190,170)])
                                     await touch("touchMove",[pt(2,410,180)])
-                                    await page.wait_for_function("""()=>Array.from(document.querySelectorAll('svg[aria-label="Тестовая доска"] > g')).some(g=>Math.abs(g.transform.baseVal.consolidate()?.matrix.e+190)<.01)""")
-                                    assert all(abs(a-b)<.01 for a,b in zip(await matrix(),[2,-190,-120]))
+                                    await require_matrix([2,-190,-120],"remaining_contact")
                                     await touch("touchCancel",[])
+                                    await svg.focus()
+                                    await page.keyboard.press("Home")
+                                    assert await world.get_attribute("transform")==home
+                                    # Force a real layout shift DURING a captured
+                                    # touch, without changing its screen position.
+                                    # The next delta must not include the new SVG
+                                    # offset. Restore the fixture style even on failure.
+                                    screen=await root_matrix()
+                                    old_margin=await svg.evaluate("s=>s.style.marginTop")
+                                    await touch("touchStart",[pt(1,200,150)])
+                                    try:
+                                        await svg.evaluate("s=>{s.style.marginTop='17.2px'}")
+                                        shifted=await root_matrix()
+                                        assert abs(shifted[5]-screen[5])>=16,("fixture_layout_not_shifted",screen,shifted)
+                                        await touch("touchMove",[pt(1,230,160)])
+                                        await require_matrix([1,30,10],"layout_shift_while_held")
+                                    finally:
+                                        await touch("touchCancel",[])
+                                        await svg.evaluate("(s,old)=>{s.style.marginTop=old}",old_margin)
                                     await svg.focus()
                                     await page.keyboard.press("Home")
                                     assert await world.get_attribute("transform")==home
                                 finally:
                                     await touch("touchCancel",[])
                                     await cdp.send("Emulation.setTouchEmulationEnabled",{"enabled":False})
+                                    await svg.evaluate("""s=>{
+                                        if(s.__touchCameraTraceListener)for(const name of ["pointerdown","pointermove","pointerup","pointercancel"])
+                                            document.removeEventListener(name,s.__touchCameraTraceListener,true);
+                                        delete s.__touchCameraTrace;delete s.__touchCameraTraceListener;
+                                    }""")
                                     await cdp.detach()
                             await touch_navigation(b,b_svg,b_world)
                             hand=pilot.get_by_role("button",name="Рука (касания)",exact=True)
@@ -1318,6 +1370,47 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             async with pool.acquire() as conn:
                                 assert await conn.execute("UPDATE board_members SET role='editor',participant_role='student' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
                             print("Actual BoardApp camera: independent pan/zoom, no navigation writes, held gesture stable, exact world points PASS",flush=True)
+                            # Reopen the same observer with the actual legacy
+                            # account-scoped control preference key.
+                            async with pool.acquire() as conn:
+                                assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+                            controls_key="lektrus.controls.v1."+observer_config["author"]
+                            old_controls=await b.evaluate("key=>localStorage.getItem(key)",controls_key)
+                            custom_controls=json.dumps({"wheel":"scroll","zoomSpeed":2,"panSpeed":2,
+                                "invertZoom":True,"horizontalShift":True})
+                            controls_head=(await recover(pool,board)).sequence
+                            try:
+                                await b.evaluate("([key,value])=>localStorage.setItem(key,value)",[controls_key,custom_controls])
+                                await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",observer_config)
+                                await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
+                                rect=await b_svg.bounding_box()
+                                await b.mouse.move(rect["x"]+200,rect["y"]+150)
+                                await b.keyboard.down("Shift")
+                                try:
+                                    await b.mouse.wheel(0,60)
+                                finally:
+                                    await b.keyboard.up("Shift")
+                                await b.wait_for_function("""()=>document.querySelector('[data-board-ink-observer] svg > g')?.getAttribute("transform")==="translate(-120 0) scale(1)" """,timeout=5000)
+                                assert await a_world.get_attribute("transform")==home
+                                await b_svg.focus()
+                                await b.keyboard.press("Home")
+                                await b.keyboard.down("Control")
+                                try:
+                                    await b.mouse.wheel(0,100)
+                                finally:
+                                    await b.keyboard.up("Control")
+                                await b.wait_for_function("""()=>{const m=document.querySelector('[data-board-ink-observer] svg > g')?.transform.baseVal.consolidate()?.matrix;
+                                    return m&&Math.abs(m.a-Math.exp(.4))<.001&&Math.abs((200-m.e)/m.a-200)<=1&&Math.abs((150-m.f)/m.a-150)<=1}""",timeout=5000)
+                                assert (await recover(pool,board)).sequence==controls_head
+                                assert await a_world.get_attribute("transform")==home
+                                assert await b.evaluate("key=>localStorage.getItem(key)",controls_key)==custom_controls
+                                await viewer.get_by_role("button",name="Выйти",exact=True).click()
+                                await viewer.wait_for(state="detached",timeout=15000)
+                            finally:
+                                await b.evaluate("([key,value])=>value===null?localStorage.removeItem(key):localStorage.setItem(key,value)",[controls_key,old_controls])
+                                async with pool.acquire() as conn:
+                                    assert await conn.execute("UPDATE board_members SET role='editor',participant_role='student' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+                            print("Actual BoardApp saved controls: account scroll/Shift, Ctrl inverted zoom, independent view, no durable writes PASS",flush=True)
                             await a.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
                             await pilot.wait_for(state="detached",timeout=15000)
                             await audit_index(pool,board)
