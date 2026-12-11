@@ -69,18 +69,18 @@ export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document,ras
       throw Error("pilot_raster_geometry");
     const crop=item.imageCrop;
     if(crop&&(![crop.x,crop.y,crop.width,crop.height].every(finite)||crop.x<0||crop.y<0||
-      Math.min(crop.width,crop.height)<=0||crop.x+crop.width>1.000000001||crop.y+crop.height>1.000000001))
+      Math.min(crop.width,crop.height)<1e-6||crop.x+crop.width>1.000000001||crop.y+crop.height>1.000000001))
       throw Error("pilot_raster_crop");
     const url=rasterUrl!(item.assetId!);
     if(!url.startsWith("blob:"))throw Error("pilot_raster_unavailable");
     const media=doc.createElementNS("http://www.w3.org/1999/xhtml","div");
     media.setAttribute("class","media-host");media.style.cssText="position:relative;width:100%;height:100%;overflow:hidden;pointer-events:none;";
     const image=doc.createElementNS("http://www.w3.org/1999/xhtml","img");
-    image.className="media-image";image.alt=item.name??"Изображение";image.draggable=false;image.decoding="async";
+    image.className="media-image";image.setAttribute("alt",item.name??"Изображение");image.draggable=false;image.setAttribute("decoding","async");
     image.style.cssText="position:absolute;object-fit:fill;pointer-events:none;";
     image.style.width=String(100/(crop?.width??1))+"%";image.style.height=String(100/(crop?.height??1))+"%";
     image.style.left=String(-100*(crop?.x??0)/(crop?.width??1))+"%";image.style.top=String(-100*(crop?.y??0)/(crop?.height??1))+"%";
-    image.src=url;media.appendChild(image);content.prepend(media);
+    image.setAttribute("src",url);media.appendChild(image);content.prepend(media);
   }
   foreign.appendChild(content);g.appendChild(foreign);return g;
 }
