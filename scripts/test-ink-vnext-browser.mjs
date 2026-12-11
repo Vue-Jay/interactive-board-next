@@ -80,6 +80,7 @@ try{
   assert.equal(result.initialStrokes,10000);
   assert.equal(result.idbReopen,true);
   assert.equal(result.mixedBaseline,true);
+  assert.equal(result.pdfPreview,true);
   assert.equal(result.mixedSlots,true);
   assert.equal(result.mixedStreaming.interleavedPackets,400);
   assert.equal(result.mixedStreaming.initialStrokes,1000);
