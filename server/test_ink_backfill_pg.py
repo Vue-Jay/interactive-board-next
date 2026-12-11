@@ -713,7 +713,7 @@ async def test_imported_pilot_combined_resource_limits_atomic(client,monkeypatch
     after=await state()
     # Restoring archived ink must consume the same combined object budget.
     with pytest.raises(InvalidInkOperation,match="ink_capacity"):
-        await send({"type":"restore","op_id":"restore-full","stroke_id":"new","generation":2})
+        await send({"type":"restore","op_id":"restore-full","stroke_id":"new","generation":2,"erased_generation":1})
     assert await state()==after
     with pytest.raises(PermissionError,match="pilot_frozen_inventory"):
         await set_object_guard(pool,board,token,"unseen","reserve_nonink")
