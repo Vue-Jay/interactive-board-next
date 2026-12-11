@@ -113,3 +113,37 @@ async def test_cancelled_context_releases_lock_and_resets_trace():
     assert trace.metrics()["slow"][0]["failed"]
     assert "room_lock_release" in trace.metrics()["slow"][0]["phases"]
     assert timing._active.get() is None
+
+
+def test_small_cut_finishes_while_default_executor_is_occupied():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    async def scenario():
+        loop=asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        started,release=Event(),Event()
+        def occupy():
+            started.set()
+            assert release.wait(5)
+        blocker=loop.run_in_executor(None,occupy)
+        pending=None
+        try:
+            for _ in range(1000):
+                if started.is_set():
+                    break
+                await asyncio.sleep(.001)
+            assert started.is_set()
+            small=[(0,0)]*INLINE_CUT_POINTS
+            large=small+[(1,0)]
+            pending=asyncio.create_task(compute_cut(large,len))
+            await asyncio.sleep(0)
+            assert not pending.done()
+            assert await asyncio.wait_for(compute_cut(small,len),timeout=.5)==len(small)
+            assert not pending.done()
+        finally:
+            release.set()
+            await blocker
+            if pending is not None:
+                assert await pending==len(large)
+    asyncio.run(scenario())
