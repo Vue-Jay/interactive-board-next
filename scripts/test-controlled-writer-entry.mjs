@@ -88,7 +88,7 @@ const endpoint="ws://127.0.0.1:8080/ink";
   for(let i=0;i<10&&!resolveBody;i++)await Promise.resolve();
   assert.equal(typeof resolveBody,"function");
   c.abort();
-  resolveBody(new Proxy(good,{get(target,key){classified++;return target[key]}}));
+  resolveBody(new Proxy(good,{get(target,key){if(key!=="then")classified++;return target[key]}}));
   assert.deepEqual(await pending,cancelled);assert.equal(classified,0);
 }
 {
