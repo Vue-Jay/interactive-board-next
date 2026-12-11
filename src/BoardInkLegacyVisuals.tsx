@@ -9,9 +9,11 @@ import type {MixedSlotBody} from "./inkVNextMixedSlots";
 import {checkedPilotView} from "./inkPilotCamera";
 import {partitionPilotSource,pilotLegacyMetadata,pilotStickerPointCount} from "./inkPilotSourcePartition";
 import {renderRetainedPilotInk} from "./inkPilotRetainedVisual";
+import {checkPilotRasterSource,checkPilotRasterGeometry} from "./inkPilotRasterPolicy";
 const NS="http://www.w3.org/2000/svg";
 export function prepareBoardInkLegacy(version:number,raw:unknown,importedIds:readonly string[]=[]){
   if(!Number.isSafeInteger(version)||version<1)throw Error("pilot_document_version");
+  checkPilotRasterSource(raw);
   const document=parseDocument(JSON.stringify(raw));
   const items=new Map<string,MixedSlotBody>();
   for(const item of partitionPilotSource(document.items,importedIds)){
@@ -64,13 +66,8 @@ export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document,ras
   </>);
   if(item.kind==="image"){
     // The source is frozen; never enable legacy auto-fit, editing, or a remote URL.
-    const finite=(n:number)=>Number.isFinite(n)&&Math.abs(n)<1e9;
-    if(![item.x,item.y,item.width,item.height,item.rotation??0].every(finite)||Math.min(item.width,item.height)<=0)
-      throw Error("pilot_raster_geometry");
+    checkPilotRasterGeometry(item);
     const crop=item.imageCrop;
-    if(crop&&(![crop.x,crop.y,crop.width,crop.height].every(finite)||crop.x<0||crop.y<0||
-      Math.min(crop.width,crop.height)<1e-6||crop.x+crop.width>1.000000001||crop.y+crop.height>1.000000001))
-      throw Error("pilot_raster_crop");
     const url=rasterUrl!(item.assetId!);
     if(!url.startsWith("blob:"))throw Error("pilot_raster_unavailable");
     const media=doc.createElementNS("http://www.w3.org/1999/xhtml","div");

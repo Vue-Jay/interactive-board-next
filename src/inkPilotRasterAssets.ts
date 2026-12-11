@@ -1,7 +1,8 @@
 /** Disposable raster resources for one authenticated, frozen pilot mount.
  * Do not use the normal asset store, local cache or any URL from an item body.
- * A future source grant must supply the public inventory; no grant means no assets.
+ * The source grant supplies the public inventory; no grant means no assets.
  */
+import {MAX_RASTER_BOARD_PIXELS,pilotRasterDimensions,verifyPilotRasterDecode} from "./inkPilotRasterPolicy";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ASSET=/^[A-Za-z0-9_-]{1,160}$/;
 const SHA=/^[a-f0-9]{64}$/;
@@ -35,7 +36,7 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
       entries.set(entry.id,Object.freeze({id:entry.id,mime:entry.mime,size:entry.size,sha256:entry.sha256}));
     }
   }
-  let disposed=false,started=false,ready=false;
+  let disposed=false,started=false,ready=false,remainingPixels=MAX_RASTER_BOARD_PIXELS;
   const pending=new Set<AbortController>(),urls=new Map<string,string>();
   function active(){if(disposed)throw Error("pilot_raster_disposed")}
   function dispose(){
@@ -75,7 +76,13 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
       const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes.buffer));
       active();if(controller.signal.aborted)throw Error("pilot_raster_timeout");
       if(Array.from(digest,v=>v.toString(16).padStart(2,"0")).join("")!==entry.sha256)throw Error("pilot_raster_digest");
-      urls.set(entry.id,URL.createObjectURL(new Blob([bytes],{type:entry.mime})));
+      const dimensions=pilotRasterDimensions(bytes,entry.mime,remainingPixels);
+      // Reserve synchronously before either worker starts a native decode.
+      remainingPixels-=dimensions.pixels;
+      const blob=new Blob([bytes],{type:entry.mime});
+      await verifyPilotRasterDecode(blob,dimensions.width,dimensions.height);
+      active();if(controller.signal.aborted)throw Error("pilot_raster_timeout");
+      urls.set(entry.id,URL.createObjectURL(blob));
     }finally{clearTimeout(timer);pending.delete(controller);controller.abort()}
   }
   return {

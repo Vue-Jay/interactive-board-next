@@ -8,15 +8,21 @@ class TestURL extends URL{
   static createObjectURL(blob){const url="blob:pilot-"+created.length;created.push({url,blob});return url}
   static revokeObjectURL(url){revoked.push(url)}
 }
-const data=new Uint8Array([1,2,3]),sha=createHash("sha256").update(data).digest("hex");
+const data=new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP8zwAFTDAGAwATKQED8NgHhAAAAABJRU5ErkJggg==","base64")),sha=createHash("sha256").update(data).digest("hex");
 const entry={id:"asset",mime:"image/png",size:data.length,sha256:sha};
 const scope={board:"00000000-0000-4000-8000-000000000001",author:"00000000-0000-4000-8000-000000000002",
   pilotEpoch:8,legacyVersion:2,url:"ws://127.0.0.1:8080/ink",token:async()=>"token-a"};
 const grant={board:scope.board,author:scope.author,pilotEpoch:8,legacyVersion:2,assets:[entry]};
-let reply=()=>new Response(data,{headers:{"content-type":"image/png","content-length":"3"}});
+let reply=()=>new Response(data,{headers:{"content-type":"image/png","content-length":String(data.length)}});
+let decode=async()=>({width:3,height:2,close(){closed++}}),closed=0;
+const policy={};
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotRasterPolicy.ts",import.meta.url),"utf8"),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
+    exports:policy,createImageBitmap:blob=>decode(blob)
+  });
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotRasterAssets.ts",import.meta.url),"utf8"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
-    exports,URL:TestURL,Blob,crypto:webcrypto,AbortController,setTimeout,clearTimeout,
+    exports,require:name=>{assert.equal(name,"./inkPilotRasterPolicy");return policy},URL:TestURL,Blob,crypto:webcrypto,AbortController,setTimeout,clearTimeout,
     fetch:async(url,init)=>{calls.push({url,init});return reply(url,init)}
   });
 const {createPilotRasterAssets:create}=exports;
@@ -48,10 +54,10 @@ for(const [response,error] of [
   [()=>new Response(null,{status:403}),/pilot_raster_http_403/],
   [()=>new Response(null,{status:404}),/pilot_raster_http_404/],
   [()=>new Response(data,{headers:{"content-type":"image/svg+xml"}}),/pilot_raster_mime/],
-  [()=>new Response(data,{headers:{"content-type":"image/png","content-length":"4"}}),/pilot_raster_size/],
-  [()=>new Response(new Uint8Array([1,2]),{headers:{"content-type":"image/png"}}),/pilot_raster_size/],
-  [()=>new Response(new Uint8Array([1,2,3,4]),{headers:{"content-type":"image/png"}}),/pilot_raster_size/],
-  [()=>new Response(new Uint8Array([3,2,1]),{headers:{"content-type":"image/png"}}),/pilot_raster_digest/]]){
+  [()=>new Response(data,{headers:{"content-type":"image/png","content-length":String(data.length+1)}}),/pilot_raster_size/],
+  [()=>new Response(data.slice(0,-1),{headers:{"content-type":"image/png"}}),/pilot_raster_size/],
+  [()=>new Response(new Uint8Array(data.length+1),{headers:{"content-type":"image/png"}}),/pilot_raster_size/],
+  [()=>new Response(new Uint8Array(data.length),{headers:{"content-type":"image/png"}}),/pilot_raster_digest/]]){
   reply=response;const failed=make();const count=created.length;await assert.rejects(failed.prepare(["asset"]),error);
   assert.equal(created.length,count);assert.throws(()=>failed.url("asset"),/pilot_raster_disposed/);
 }
@@ -72,4 +78,41 @@ for(let i=0;i<100&&created.length===count;i++)await new Promise(resolve=>setTime
 assert.equal(created.length,count+1);assert.throws(()=>both.url("asset"),/pilot_raster_unavailable/);
 releaseOther(new Response(null,{status:403}));await assert.rejects(running,/pilot_raster_http_403/);
 assert.equal(revoked.at(-1),created.at(-1).url);
+// Decode must complete before publication; failure/mismatch closes the temporary bitmap.
+reply=()=>new Response(data,{headers:{"content-type":"image/png"}});
+const beforeDecode=created.length,closedBefore=closed;
+decode=async()=>({width:4,height:2,close(){closed++}});
+await assert.rejects(make().prepare(["asset"]),/pilot_raster_decode_dimensions/);
+assert.equal(closed,closedBefore+1);assert.equal(created.length,beforeDecode);
+decode=async()=>{throw Error("native decoder")};
+await assert.rejects(make().prepare(["asset"]),/pilot_raster_decode$/);
+assert.equal(created.length,beforeDecode);
+let releaseDecode;
+decode=()=>new Promise(resolve=>{releaseDecode=resolve});
+const decoding=make(),decodePending=decoding.prepare(["asset"]);
+for(let i=0;i<100&&!releaseDecode;i++)await new Promise(resolve=>setTimeout(resolve,1));
+assert.equal(typeof releaseDecode,"function");decoding.dispose();
+releaseDecode({width:3,height:2,close(){closed++}});
+await assert.rejects(decodePending,/pilot_raster_disposed/);
+assert.equal(closed,closedBefore+2);assert.equal(created.length,beforeDecode);
+const dims=policy.pilotRasterDimensions;
+assert.equal(dims(data,"image/png").pixels,6);
+assert.throws(()=>dims(data,"image/png",5),/pixel_capacity/);
+const huge=data.slice();new DataView(huge.buffer).setUint32(16,8193);
+assert.throws(()=>dims(huge,"image/png"),/pixel_capacity/);
+const animated=data.slice();animated.set([97,99,84,76],37);
+assert.throws(()=>dims(animated,"image/png"),/animation/);
+assert.throws(()=>dims(data.slice(0,-1),"image/png"),/format/);
+assert.throws(()=>dims(data,"image/jpeg"),/format/);
+const webp=new Uint8Array(Buffer.from("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoDAAIAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=","base64"));
+assert.equal(dims(webp,"image/webp").pixels,6);
+const jpegHeader=new Uint8Array([255,216,255,192,0,8,8,0,2,0,3,1,255,218,0,2,255,217]);
+assert.equal(dims(jpegHeader,"image/jpeg").pixels,6); // header only; native decoder must still reject it
+const box={kind:"image",hidden:true,x:10,y:20,width:200,height:100,rotation:90};
+policy.checkPilotRasterSource({items:[box,{kind:"text"}]});
+for(const patch of [{width:0},{width:true},{x:NaN},{x:10_000_000},{rotation:null},{rotation:36001}])
+  assert.throws(()=>policy.checkPilotRasterSource({items:[{...box,...patch}]}),/geometry/);
+for(const imageCrop of [[],{x:0,y:0,width:1e-7,height:1},{x:.7,y:0,width:.4,height:1},{x:0,y:0,width:true,height:1}])
+  assert.throws(()=>policy.checkPilotRasterSource({items:[{...box,imageCrop}]}),/crop/);
+policy.checkPilotRasterSource({items:[{...box,imageCrop:{x:.1,y:.2,width:.9,height:.8}}]});
 console.log("Pilot raster scope: grant, exact bytes, fresh authorization, atomic preparation and disposal passed");
