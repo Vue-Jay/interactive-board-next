@@ -1593,13 +1593,18 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 const {parseDocument}=await import("/src/boardModel.ts");
                                 return JSON.stringify(parseDocument(raw).items.map(i=>({
                                     id:i.id,kind:i.kind,createdBy:i.createdBy??null,
-                                    points:i.points??null,x:i.x,y:i.y,rotation:i.rotation??0
+                                    points:i.points??null,x:i.x,y:i.y,rotation:i.rotation??0,
+                                    hidden:i.hidden===true,groupId:i.groupId??null,locked:i.locked===true
                                 })));
                             }""",json.dumps(candidate["document"]))
                             expected=[dict(id=i["id"],kind=i["kind"],createdBy=i.get("createdBy"),
-                                points=i.get("points"),x=i["x"],y=i["y"],rotation=i.get("rotation",0))
+                                points=i.get("points"),x=i["x"],y=i["y"],rotation=i.get("rotation",0),
+                                hidden=i.get("hidden",False),groupId=i.get("groupId") or None,
+                                locked=i.get("locked",False) if i["kind"] not in ("pen","marker") else False)
                                 for i in candidate["document"]["items"]]
                             assert json.loads(parsed)==expected
+                            frozen_static={i["id"]:i for i in saved["document"]["items"] if i["id"].startswith("mixed-")}
+                            assert {i["id"]:i for i in candidate["document"]["items"] if i["id"] in frozen_static}==frozen_static
                             assert candidate["readyForLegacyActivation"] is False
                             assert (await client.get(f"/api/v1/boards/{board}/document",headers=owner)).json()==saved
                             print("Reverse legacy candidate: real document parser, exact item order and local points PASS",flush=True)
@@ -1674,6 +1679,12 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             ids.update(e["stroke"]["id"] for e in row["document"].get("ink",[]))
                             assert "stale-draft-object" not in ids
                             assert set(i["id"] for i in candidate["document"]["items"])<ids
+                            resumed_static={i["id"]:i for i in row["document"]["items"] if i["id"] in frozen_static}
+                            assert set(resumed_static)==set(frozen_static)
+                            for key,item in frozen_static.items():
+                                for field in ("hidden","groupId","locked"):
+                                    assert resumed_static[key].get(field)==item.get(field),(key,field)
+                            print("Reverse legacy static metadata: exact source bodies, parser and fresh legacy save preserve group/visibility/lock PASS",flush=True)
                             assert await a.evaluate("""async ({oldKey,stale})=>{
                                 const {readScopedBoardCache}=await import("/src/boardDraftStorage.ts");
                                 return await readScopedBoardCache(oldKey)===stale;

@@ -114,3 +114,51 @@ def test_hidden_and_grouped_ink_remains_in_mixed_layer():
 def test_invalid_retained_geometry_is_not_silently_accepted():
     with pytest.raises(ValueError,match="invalid_legacy_ink_point"):
         legacy_checkpoint(doc([stroke("hidden",hidden=True,points=[{"x":True,"y":0}])]))
+
+
+def rollback_bundle(data):
+    from ink_mixed_order import make_order_frame
+    manifest,room,digest=legacy_checkpoint(data)
+    return dict(source=dict(document=data,sourceDigest=digest,version=1,epoch=2,
+                            importedInkIds=list(manifest.stream_ink_ids)),
+                head=room.sequence,snapshot=room.snapshot(),
+                order=make_order_frame([obj.id for obj in manifest.objects],manifest.stream_ink_ids,
+                                       manifest.reserved_ids,head=room.sequence,version=1,revision=1),
+                guards=[dict(object_id=key,guard_type="nonink") for key in manifest.reserved_ids])
+
+
+def test_rollback_static_visibility_group_lock_and_exact_bodies():
+    import copy
+    from ink_legacy_rollback import project_legacy_candidate
+    text={"id":"note","kind":"text","text":"protected","groupId":"g","locked":True,
+          "createdBy":AUTHOR,"rotation":37,"x":10,"y":20,"width":120,"height":40}
+    shape={"id":"shape","kind":"shape","shapeType":"triangle","groupId":"g","hidden":True,
+           "locked":True,"color":"#123456","x":40,"y":10,"width":20,"height":30}
+    data=doc([text,shape],[{"after":1,"stroke":stroke("live")}])
+    bundle=rollback_bundle(data)
+    before=copy.deepcopy(bundle)
+    result=project_legacy_candidate(bundle)
+    assert result["document"]["items"]==[text,stroke("live"),shape]
+    assert result["document"]["items"][0] is not text
+    assert result["document"]["items"][2] is not shape
+    assert "ink" not in result["document"]
+    assert bundle==before and result["readyForLegacyActivation"] is False
+    manifest,room,digest=legacy_checkpoint(result["document"])
+    assert manifest.reserved_ids==("note","shape") and manifest.stream_ink_ids==("live",)
+    assert room.point_count==2 and result["documentDigest"]==digest
+    assert project_legacy_candidate(bundle)==result
+    for guards in (bundle["guards"][:1],bundle["guards"]+[bundle["guards"][0]]):
+        with pytest.raises(ValueError,match="rollback_guard_mismatch"):
+            project_legacy_candidate({**bundle,"guards":guards})
+
+
+@pytest.mark.parametrize("item",[
+    {"id":"photo","kind":"image","assetId":"file","hidden":True},
+    {"id":"quiz","kind":"quiz","hidden":True},
+    stroke("retained",groupId="g"),
+    stroke("hidden",hidden=True),
+])
+def test_rollback_unsupported_legacy_still_refused(item):
+    from ink_legacy_rollback import project_legacy_candidate
+    with pytest.raises(ValueError,match="rollback_unsupported_source"):
+        project_legacy_candidate(rollback_bundle(doc([item,stroke("live")])))

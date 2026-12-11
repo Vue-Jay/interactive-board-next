@@ -8,6 +8,7 @@ import asyncio
 import copy
 import hashlib
 import math
+from ink_pilot_static_policy import require_pilot_static_legacy
 
 # Absolute world-coordinate tolerance in board units, not a relative tolerance.
 # Re-encoding local offsets can introduce floating-point cancellation.
@@ -71,18 +72,19 @@ def project_legacy_candidate(bundle):
     manifest = mixed_manifest(original)
     if list(manifest.stream_ink_ids) != source["importedInkIds"]:
         raise ValueError("rollback_source_mismatch")
-    if manifest.retained_ink_ids or manifest.asset_ids:
+    # The reverse path must accept every immutable static body admitted by
+    # the forward pilot. Retained ink/attachments remain unsupported.
+    if manifest.asset_ids:
         raise ValueError("rollback_unsupported_source")
-    if any(obj.kind not in ("text","shape","pen","marker") or obj.hidden or obj.group_id
-            for obj in manifest.objects):
-        raise ValueError("rollback_unsupported_source")
+    require_pilot_static_legacy(manifest,reason="rollback_unsupported_source")
     room = InkReplay.from_snapshot(bundle["snapshot"])
     frame = bundle["order"]
     if room.sequence != bundle["head"] or frame["inkSequence"] != room.sequence or frame["legacyVersion"] != source["version"]:
         raise ValueError("rollback_head_mismatch")
     if any(g["guard_type"] != "nonink" for g in bundle["guards"]):
         raise ValueError("rollback_unsupported_guard")
-    if {g["object_id"] for g in bundle["guards"]} != set(manifest.reserved_ids):
+    if (len(bundle["guards"]) != len(manifest.reserved_ids)
+            or {g["object_id"] for g in bundle["guards"]} != set(manifest.reserved_ids)):
         raise ValueError("rollback_guard_mismatch")
     expected = make_order_frame([e["id"] for e in frame["entries"]],room._strokes,
         manifest.reserved_ids,head=room.sequence,version=source["version"],revision=frame["revision"])
@@ -107,6 +109,13 @@ def project_legacy_candidate(bundle):
     if ([o.id for o in check_manifest.objects] != [e["id"] for e in frame["entries"]]
             or set(check_room._strokes) != set(room._strokes) or check_room.point_count != room.point_count):
         raise ValueError("rollback_inventory_mismatch")
+    # Reserved bodies must survive the reverse projection exactly, including
+    # visibility, group, lock, author and all unrecognized legacy fields.
+    reserved = set(manifest.reserved_ids)
+    if (set(check_manifest.reserved_ids) != reserved
+            or {item["id"]:item for item in document["items"] if item["id"] in reserved}
+                != {key:bodies[key] for key in reserved}):
+        raise ValueError("rollback_legacy_body_mismatch")
     for key,stroke in room._strokes.items():
         check = check_room.get(key)
         if (check.author != stroke.author or check.style != stroke.style
