@@ -115,7 +115,7 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             raise HTTPException(409,"Preview unavailable")
         return JSONResponse(result,headers={"Cache-Control":"no-store"})
     isolated.add_middleware(CORSMiddleware,allow_origins=[origin],
-        allow_methods=["GET","OPTIONS"],allow_headers=["Authorization"])
+        allow_methods=["GET","PUT","OPTIONS"],allow_headers=["Authorization","Content-Type","X-Lektrus-Rollback-Grant"])
     isolated.mount("/",app)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1",0));listener.listen(128)
@@ -282,16 +282,16 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                 mount=p.locator('[data-board-ink-pilot="true"]')
                 await mount.get_by_text("Готово",exact=True).wait_for(timeout=60000)
                 return mount
-            async def check_mount(mount):
+            async def check_mount(mount,colors=((255,0,0),(0,0,255),(0,255,0))):
                 order=await mount.locator('[data-mixed-live-slots] > [data-mixed-layer="legacy"]').evaluate_all(
                     "nodes=>nodes.map(n=>n.getAttribute('data-mixed-id'))")
                 assert order==["pdf-one","pdf-caption","pdf-two","pdf-hidden","pdf-photo"],order
                 assert await mount.locator('[data-mixed-id="pdf-hidden"] img').count()==0
                 assert await mount.locator('[data-board-pilot-object="pdf-caption"]').count()==1
                 result=[]
-                for selector,expected in (('[data-pilot-pdf-page="1"]',[120,90,255,0,0,255]),
-                    ('[data-pilot-pdf-page="2"]',[90,120,0,0,255,255]),
-                    ('[data-pilot-raster-id="photo"]',[4,2,0,255,0,255])):
+                for selector,expected in (('[data-pilot-pdf-page="1"]',[120,90,*colors[0],255]),
+                    ('[data-pilot-pdf-page="2"]',[90,120,*colors[1],255]),
+                    ('[data-pilot-raster-id="photo"]',[4,2,*colors[2],255])):
                     img=mount.locator(selector)
                     pixels=await img.evaluate("""async img=>{
                         await img.decode();const c=document.createElement("canvas");
@@ -442,7 +442,107 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             await a.wait_for(state="detached",timeout=15000)
             await audit_index(pool,board)
             print("Actual PDF BoardApp: two held writers, held group move and observer cut, exact PDF/raster pixels and slot order, reconnect fresh URLs, observer revocation PASS",flush=True)
+            await check_pdf_navigation(client,pool,browser,origin,page_url,first,owner,board,
+                before["document"],body,check_mount,gateway)
 
+
+            assert await read_board_writer_admission(pool,board,token)=={"state":"pilot","epoch":1,"version":1}
+            assert (await recover(pool,board)).snapshot()==final_snapshot
+            assert (await client.get(doc_url,headers=owner)).json()==before
+            from ink_pilot_lifecycle import suspend_imported_pilot
+            from ink_legacy_rollback import read_legacy_rollback_candidate
+            from ink_legacy_rollback_stage import stage_legacy_rollback
+            from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+            from ink_legacy_backfill import legacy_checkpoint
+            head=final_snapshot["sequence"]
+            assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":head}
+            candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=head,allow_pdf=True)
+            old_ids={item["id"] for item in before["document"]["items"]}
+            assert [item for item in candidate["document"]["items"] if item["id"] in old_ids]==before["document"]["items"]
+            _,replay,_=legacy_checkpoint(candidate["document"])
+            room=await recover(pool,board)
+            assert set(replay._strokes)==set(room._strokes)
+            from ink_legacy_rollback import close_points
+            for key in room._strokes:
+                assert close_points(replay.get(key).all_points(),room.get(key).all_points())
+                assert replay.get(key).author==room.get(key).author
+            staged=await stage_legacy_rollback(pool,board,token,expected_epoch=2,expected_head=head,
+                expected_source_version=1,expected_document_digest=candidate["documentDigest"],allow_pdf=True)
+            policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+            released=await release_staged_legacy(pool,board,token,expected_epoch=staged["epoch"],expected_head=head,
+                expected_version=staged["version"],expected_digest=candidate["documentDigest"],allow_pdf=True,**policy)
+            editor=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],
+                expected_version=staged["version"],expected_digest=candidate["documentDigest"],allow_pdf=True,**policy)
+            assert editor["document"]==candidate["document"]
+            assert (await client.get(doc_url,headers=owner)).json()["document"]==candidate["document"]
+            assert (await recover(pool,board)).snapshot()==final_snapshot
+            assert (await client.get(asset,headers=owner)).content==body
+            assert (await client.get(raster_url,headers=owner)).content==raster_body
+            print("Actual PDF BoardApp gestures reverse cutover: original PDF/raster bodies and bytes, exact live ink and durable archive retained PASS",flush=True)
+            # Open a completely fresh editor using the issued grant. No
+            # global selfhost session or preseeded asset cache is needed.
+            rollback_context=await browser.new_context(viewport={"width":1000,"height":700},service_workers="block")
+            try:
+                restored_page=await rollback_context.new_page()
+                await restored_page.goto(page_url)
+                await restored_page.wait_for_function("!!window.networkInk")
+                config=dict(**editor,board=str(board),actor=teacher["author"],token=token,apiOrigin=api)
+                gets=[]
+                restored_page.on("request",lambda req:gets.append((req.method,req.url,req.headers.get("authorization"),req.headers.get("x-lektrus-rollback-grant"))))
+                old=await restored_page.evaluate("config=>window.networkInk.openRollbackEditor(config)",config)
+                canvas=restored_page.locator('section[aria-label="Доска"]')
+                await canvas.wait_for(timeout=30000)
+                assert await restored_page.locator('[data-object="stale-draft-object"]').count()==0
+                # Both visible PDF pages must actually decode and paint,
+                # including the rotated second page, not merely exist in JSON.
+                for ident,rgba in (("pdf-one",[255,0,0,255]),("pdf-two",[0,0,255,255])):
+                    stage=restored_page.locator(f'[data-object="{ident}"] [data-pdf-status="ready"] canvas')
+                    await stage.wait_for(timeout=30000)
+                    assert await stage.evaluate("""c=>Array.from(c.getContext("2d").getImageData(
+                        Math.floor(c.width/2),Math.floor(c.height/2),1,1).data)""")==rgba
+                image=restored_page.locator('[data-object="pdf-photo"] img.media-image')
+                assert await image.evaluate("""async img=>{
+                    await img.decode();const c=document.createElement("canvas");c.width=4;c.height=2;
+                    const ctx=c.getContext("2d");ctx.drawImage(img,0,0);return [...ctx.getImageData(1,1,1,1).data]
+                }""")==[0,255,0,255]
+                for url in (api+asset,api+raster_url):
+                    matching=[r for r in gets if r[0]=="GET" and r[1]==url]
+                    assert matching and all(r[2]=="Bearer "+token and r[3] is None for r in matching)
+                await restored_page.locator('[data-interface-control="pen"]:visible').first.click()
+                rect=await canvas.bounding_box()
+                assert rect
+                await restored_page.mouse.move(rect["x"]+rect["width"]*.65,rect["y"]+rect["height"]*.55)
+                await restored_page.mouse.down()
+                await restored_page.mouse.move(rect["x"]+rect["width"]*.75,rect["y"]+rect["height"]*.65,steps=8)
+                await restored_page.mouse.up()
+                expected_ids={i["id"] for i in candidate["document"]["items"]}
+                for _ in range(150):
+                    saved=(await client.get(doc_url,headers=owner)).json()
+                    items=saved["document"]["items"]+[e["stroke"] for e in saved["document"].get("ink",[])]
+                    by_id={i["id"]:i for i in items}
+                    if saved["version"]>staged["version"] and expected_ids<set(by_id):
+                        break
+                    await asyncio.sleep(.1)
+                else:
+                    raise AssertionError("restored PDF editor drawing not committed")
+                assert len(set(by_id)-expected_ids)==1 and "stale-draft-object" not in by_id
+                for item in candidate["document"]["items"]:
+                    if item["id"] not in old_ids:
+                        continue
+                    actual=by_id[item["id"]]
+                    for field in ("assetId","mime","name","pdfPage","x","y","width","height","rotation","hidden","text"):
+                        assert actual.get(field)==item.get(field),(item["id"],field)
+                assert (await recover(pool,board)).snapshot()==final_snapshot
+                assert (await client.get(asset,headers=owner)).content==body
+                assert (await client.get(raster_url,headers=owner)).content==raster_body
+                assert await restored_page.evaluate("""async old=>{
+                    const {readScopedBoardCache}=await import("/src/boardDraftStorage.ts");
+                    return await readScopedBoardCache(old.oldKey)===old.stale&&localStorage.getItem(old.oldKey)===old.fallback
+                }""",old)
+                await restored_page.evaluate("window.rollbackTestExit()")
+                print("Fresh legacy PDF BoardApp: authenticated original attachment pixels, new scoped stroke, retained draft and unchanged durable archive PASS",flush=True)
+            finally:
+                await rollback_context.close()
         finally:
             if peer_context is not None:
                 await peer_context.close()
@@ -451,36 +551,200 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             await gateway.aclose()
             server.should_exit=True
             await asyncio.wait_for(task,10)
-    assert await read_board_writer_admission(pool,board,token)=={"state":"pilot","epoch":1,"version":1}
-    assert (await recover(pool,board)).snapshot()==final_snapshot
-    assert (await client.get(doc_url,headers=owner)).json()==before
-    from ink_pilot_lifecycle import suspend_imported_pilot
-    from ink_legacy_rollback import read_legacy_rollback_candidate
-    from ink_legacy_rollback_stage import stage_legacy_rollback
-    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
-    from ink_legacy_backfill import legacy_checkpoint
-    head=final_snapshot["sequence"]
-    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":head}
-    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=head,allow_pdf=True)
-    old_ids={item["id"] for item in before["document"]["items"]}
-    assert [item for item in candidate["document"]["items"] if item["id"] in old_ids]==before["document"]["items"]
-    _,replay,_=legacy_checkpoint(candidate["document"])
-    room=await recover(pool,board)
-    assert set(replay._strokes)==set(room._strokes)
-    from ink_legacy_rollback import close_points
-    for key in room._strokes:
-        assert close_points(replay.get(key).all_points(),room.get(key).all_points())
-        assert replay.get(key).author==room.get(key).author
-    staged=await stage_legacy_rollback(pool,board,token,expected_epoch=2,expected_head=head,
-        expected_source_version=1,expected_document_digest=candidate["documentDigest"],allow_pdf=True)
-    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
-    released=await release_staged_legacy(pool,board,token,expected_epoch=staged["epoch"],expected_head=head,
-        expected_version=staged["version"],expected_digest=candidate["documentDigest"],allow_pdf=True,**policy)
-    editor=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],
-        expected_version=staged["version"],expected_digest=candidate["documentDigest"],allow_pdf=True,**policy)
-    assert editor["document"]==candidate["document"]
-    assert (await client.get(doc_url,headers=owner)).json()["document"]==candidate["document"]
-    assert (await recover(pool,board)).snapshot()==final_snapshot
-    assert (await client.get(asset,headers=owner)).content==body
-    assert (await client.get(raster_url,headers=owner)).content==raster_body
-    print("Actual PDF BoardApp gestures reverse cutover: original PDF/raster bodies and bytes, exact live ink and durable archive retained PASS",flush=True)
+
+
+async def check_pdf_navigation(client,pool,browser,origin,page_url,first,owner,board,document,body,check_mount,first_gateway):
+    # Same IDs, owner, writer and version/epoch on two distinct active boards;
+    # only the actual board/digest/endpoint and original bytes differ.
+    other=await fixture(client,writer_mode=None)
+    other_pdf=body.replace(b"1 0 0 rg",b"0 1 0 rg").replace(b"0 0 1 rg",b"1 0 0 rg")
+    assert len(other_pdf)==len(body) and other_pdf!=body
+    buf=io.BytesIO()
+    Image.new("RGB",(4,2),(0,0,255)).save(buf,format="PNG")
+    for ident,mime,data in (("sheet","application/pdf",other_pdf),("photo","image/png",buf.getvalue())):
+        response=await client.post(f"/api/v1/boards/{other}/assets/{ident}",headers={**owner,"Content-Type":mime},content=data)
+        assert response.status_code==201,response.text
+    response=await client.put(f"/api/v1/boards/{other}/document",headers=owner,
+        json=dict(expected_version=0,document=document))
+    assert response.status_code==200,response.text
+    token=first["token"]
+    assert await set_legacy_freeze(pool,other,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,other,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,other,token,expected_version=1)
+    digest=projection["source_digest"]
+    await activate_frozen_import(pool,other,token,expected_version=1,expected_digest=digest,allow_pdf=True)
+    grant=await read_pdf_pilot_source_grant(pool,other,token,expected_epoch=1,expected_version=1,expected_digest=digest)
+    registry=InkRoomRegistry(pool,max_rooms=1,max_connections=2,max_room_connections=2,
+        room_options={"poll_seconds":.05,"send_timeout":3})
+    gateway=InkPilotGateway(registry,boards=frozenset({other}),allowed_origins=frozenset({origin}),
+        authenticate=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink),require_frozen_legacy=True)
+    isolated=FastAPI()
+    @isolated.websocket("/ink")
+    async def route(ws:WebSocket):
+        await gateway.serve(ws,other)
+    @isolated.get("/test/pdf-active")
+    async def active(epoch:int,version:int,digest:str,authorization:str=Header(default="")):
+        if not authorization.startswith("Bearer "):
+            raise HTTPException(401,"Admission denied")
+        try:
+            value=await read_pdf_pilot_source_grant(pool,other,authorization[7:],expected_epoch=epoch,
+                expected_version=version,expected_digest=digest)
+        except (ValueError,PermissionError):
+            raise HTTPException(409,"Admission unavailable")
+        return JSONResponse(value,headers={"Cache-Control":"no-store"})
+    isolated.add_middleware(CORSMiddleware,allow_origins=[origin],allow_methods=["GET","OPTIONS"],allow_headers=["Authorization"])
+    isolated.mount("/",app)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0));listener.listen(128)
+        port=listener.getsockname()[1]
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        task=asyncio.create_task(server.serve(sockets=[listener]))
+        context=None
+        try:
+            for _ in range(150):
+                if task.done():
+                    await task
+                    raise AssertionError("pdf_navigation_gateway_exited")
+                if server.started:
+                    break
+                await asyncio.sleep(.1)
+            else:
+                raise AssertionError("pdf_navigation_gateway_timeout")
+            a=dict(first,writer="pdf-navigation")
+            b=dict(a,board=str(other),url=f"ws://127.0.0.1:{port}/ink",mixedOrder=grant["source"],pdfAttachmentGrant=grant["attachmentGrant"])
+            assert a["mixedOrder"]["sourceDigest"]!=b["mixedOrder"]["sourceDigest"]
+            before_a=(await recover(pool,board)).snapshot()
+            before_b=(await recover(pool,other)).snapshot()
+            context=await browser.new_context(viewport={"width":800,"height":600},service_workers="block")
+            page=await context.new_page()
+            sockets=[];gets=[]
+            page.on("websocket",lambda ws:sockets.append(ws.url))
+            page.on("request",lambda req:gets.append(req.url) if req.method=="GET" else None)
+            await page.goto(page_url);await page.wait_for_function("!!window.networkInk")
+            mount=page.locator('[data-board-ink-pilot="true"]')
+            async def ready(colors=None):
+                await mount.get_by_text("Готово",exact=True).wait_for(timeout=60000)
+                return await check_mount(mount,colors) if colors else await check_mount(mount)
+            async def switch(config):
+                await page.evaluate("raw=>window.networkInk.switchControlledBoardApp(JSON.parse(raw))",json.dumps(config,allow_nan=False))
+            async def revoked(urls):
+                await page.wait_for_function("""async urls=>{
+                    for(const url of urls){try{await fetch(url);return false}catch{}}
+                    return true
+                }""",arg=urls,timeout=10000)
+            await page.evaluate("raw=>window.networkInk.openBoardAppPilot(JSON.parse(raw))",json.dumps(a,allow_nan=False))
+            old_a=await ready()
+            # Delay only the body parser of the genuine B grant. A cancelled
+            # response must not start a socket or fetch any B attachment.
+            endpoint=b["url"].replace("ws://","http://").replace("/ink","/test/pdf-active")
+            await page.evaluate("""endpoint=>{
+                const original=window.fetch;
+                window.__pdfNav={ready:false,delivered:false};
+                window.fetch=async function(input,init){
+                    const response=await original.call(window,input,init);
+                    if(String(input).startsWith(endpoint+"?")&&!window.__pdfNav.ready){
+                        if(!response.ok)throw Error("pdf_navigation_grant_http");
+                        const json=response.json.bind(response);
+                        response.json=async()=>{
+                            const value=await json(),state=window.__pdfNav;
+                            state.signal=init.signal;
+                            await new Promise(resolve=>{state.release=resolve;state.ready=true});
+                            state.delivered=true;return value
+                        };
+                    }
+                    return response;
+                };
+                window.__pdfNav.restore=()=>{window.fetch=original};
+            }""",endpoint)
+            await switch(b)
+            await page.wait_for_function("window.__pdfNav.ready",timeout=30000)
+            await revoked(old_a)
+            assert await mount.locator('img[data-pilot-pdf-id],[data-ink-id]').count()==0
+            assert await mount.locator("svg > g").evaluate("g=>getComputedStyle(g).visibility")=="hidden"
+            await page.wait_for_function("""c=>navigator.locks.query().then(s=>!s.held.some(l=>
+                l.name==="lektrus-ink-writer:"+JSON.stringify([c.author,c.board,c.writer])))""",
+                arg={k:a[k] for k in ("author","board","writer")},timeout=10000)
+            await switch(a)
+            next_a=await ready()
+            assert set(old_a).isdisjoint(next_a)
+            assert await page.evaluate("window.__pdfNav.signal.aborted") is True
+            await page.evaluate("""async()=>{
+                window.__pdfNav.release();
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            }""")
+            assert await page.evaluate("window.__pdfNav.delivered") is True
+            assert b["url"] not in sockets
+            assert not any(f"/api/v1/boards/{other}/assets/" in url for url in gets)
+            assert await ready()==next_a
+            await page.evaluate("window.__pdfNav.restore()")
+            await page.wait_for_function("""c=>navigator.locks.query().then(s=>!s.held.some(l=>
+                l.name==="lektrus-ink-writer:"+JSON.stringify([c.author,c.board,c.writer])))""",
+                arg={k:b[k] for k in ("author","board","writer")},timeout=10000)
+            await switch(b)
+            colors=((0,255,0),(255,0,0),(0,0,255))
+            b_urls=await ready(colors);await revoked(next_a)
+            assert set(b_urls).isdisjoint(next_a)
+            assert await mount.locator('[data-ink-id]').count()==0
+            await page.evaluate("""url=>{
+                const send=WebSocket.prototype.send;
+                window.__pdfNavHeld=[];
+                WebSocket.prototype.send=function(data){
+                    if(this.url===url&&typeof data==="string"&&JSON.parse(data).type==="submit"){
+                        if(window.__pdfNavHeld.length>=8)throw Error("pdf_navigation_submit_limit");
+                        window.__pdfNavHeld.push(data);return
+                    }
+                    return Reflect.apply(send,this,[data])
+                };
+                window.__pdfNavRestoreSend=()=>{WebSocket.prototype.send=send};
+            }""",b["url"])
+            rect=await mount.get_by_label("Тестовая доска").bounding_box()
+            assert rect
+            await page.mouse.move(rect["x"]+50,rect["y"]+220);await page.mouse.down()
+            await page.mouse.move(rect["x"]+130,rect["y"]+240,steps=8);await page.mouse.up()
+            scope=lambda c:{**{k:c[k] for k in ("author","board","writer")},"mixedOrder":{"epoch":1}}
+            await page.wait_for_function("""c=>window.networkInk.durableRows(c).then(rows=>rows.some(r=>
+                JSON.parse(r.wire).operations.some(op=>op.type==="finish")))""",arg=scope(b),timeout=10000)
+            queued=await page.evaluate("c=>window.networkInk.durableRows(c)",scope(b))
+            held=await page.evaluate("window.__pdfNavHeld")
+            assert queued and held==[r["wire"] for r in queued[:len(held)]] and held
+            key=json.loads(queued[0]["wire"])["operations"][0]["stroke_id"]
+            await switch(a)
+            final_a=await ready();await revoked(b_urls)
+            assert await mount.locator(f'[data-ink-id="{key}"]').count()==0
+            assert await page.evaluate("c=>window.networkInk.durableRows(c)",scope(a))==[]
+            assert await page.evaluate("c=>window.networkInk.durableRows(c)",scope(b))==queued
+            assert (await recover(pool,other)).snapshot()==before_b
+            assert (await recover(pool,board)).snapshot()==before_a
+            await page.wait_for_function("""c=>navigator.locks.query().then(s=>!s.held.some(l=>
+                l.name==="lektrus-ink-writer:"+JSON.stringify([c.author,c.board,c.writer])))""",
+                arg=scope(b),timeout=10000)
+            await page.evaluate("window.__pdfNavRestoreSend()")
+            await switch(b)
+            fresh_b=await ready(colors);await revoked(final_a)
+            assert set(fresh_b).isdisjoint(b_urls)
+            await page.wait_for_function("c=>window.networkInk.durableRows(c).then(rows=>rows.length===0)",arg=scope(b),timeout=15000)
+            after=await recover(pool,other)
+            assert set(after._strokes)=={key} and after.get(key).finished
+            ops=[op for row in queued for op in json.loads(row["wire"])["operations"]]
+            assert after.sequence==before_b["sequence"]+len(ops)
+            assert (await recover(pool,board)).snapshot()==before_a
+            await mount.locator(f'[data-ink-id="{key}"]').wait_for(state="attached",timeout=15000)
+            assert await mount.locator(f'[data-ink-id="{key}"]').count()==1
+            await audit_index(pool,other)
+            await mount.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
+            await mount.wait_for(state="detached",timeout=15000)
+            await revoked(fresh_b)
+            print("Actual PDF BoardApp navigation: late grant cancellation, distinct PDF/raster pixels, exact scoped FIFO replay, unchanged A PASS",flush=True)
+        finally:
+            if context is not None:
+                await context.close()
+            await gateway.aclose()
+            server.should_exit=True
+            await asyncio.wait_for(task,10)
+    for _ in range(500):
+        if first_gateway.stats()["connections"]==0:
+            break
+        await asyncio.sleep(.01)
+    else:
+        raise AssertionError("pdf_navigation_first_gateway_still_connected")
