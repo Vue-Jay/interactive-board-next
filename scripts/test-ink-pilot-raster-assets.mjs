@@ -115,4 +115,19 @@ for(const patch of [{width:0},{width:true},{x:NaN},{x:10_000_000},{rotation:null
 for(const imageCrop of [[],{x:0,y:0,width:1e-7,height:1},{x:.7,y:0,width:.4,height:1},{x:0,y:0,width:true,height:1}])
   assert.throws(()=>policy.checkPilotRasterSource({items:[{...box,imageCrop}]}),/crop/);
 policy.checkPilotRasterSource({items:[{...box,imageCrop:{x:.1,y:.2,width:.9,height:.8}}]});
+// Two concurrent decodes must reserve their full budgets before awaiting either.
+const large=data.slice(),header=new DataView(large.buffer);header.setUint32(16,4000);header.setUint32(20,4000);
+const largeEntry={...entry,size:large.length,sha256:createHash("sha256").update(large).digest("hex")};
+const budgetEntries=[{...largeEntry,id:"large-a"},{...largeEntry,id:"large-b"},{...entry,id:"small"}];
+let decodes=0;const releases=[];
+decode=()=>{decodes++;return new Promise(resolve=>releases.push(()=>resolve({width:4000,height:4000,close(){closed++}})))};
+reply=url=>new Response(url.endsWith("/small")?data:large,{headers:{"content-type":"image/png"}});
+const capped=make({...grant,assets:budgetEntries}),budgetPending=capped.prepare(budgetEntries.map(e=>e.id));
+for(let i=0;i<100&&releases.length<2;i++)await new Promise(resolve=>setTimeout(resolve,1));
+assert.equal(releases.length,2);const budgetClosed=closed;
+releases[0]();await assert.rejects(budgetPending,/pilot_raster_pixel_capacity/);
+assert.equal(decodes,2);releases[1]();
+for(let i=0;i<100&&closed<budgetClosed+2;i++)await new Promise(resolve=>setTimeout(resolve,1));
+assert.equal(closed,budgetClosed+2);assert.throws(()=>capped.url("large-a"),/pilot_raster_disposed/);
+assert.equal(revoked.at(-1),created.at(-1).url);
 console.log("Pilot raster scope: grant, exact bytes, fresh authorization, atomic preparation and disposal passed");
