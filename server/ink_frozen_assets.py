@@ -67,13 +67,22 @@ def checked_asset_inventory(required, rows, *, max_total=None):
     return result
 
 
-def verify_asset_files(root, board, inventory, *, validate_rasters=False):
+def verify_asset_files(root, board, inventory, *, validate_rasters=False, pdf_plan=None):
     """Audit actual private file bytes, bounded even if a file grows."""
     if not isinstance(board,UUID):
         raise ValueError("invalid_mixed_fence")
     root=root.resolve(strict=True)
     from ink_pilot_raster_policy import RASTER_FORMATS, MAX_BOARD_PIXELS, decode_static_raster
     remaining_pixels=MAX_BOARD_PIXELS
+    pdf_evidence={}
+    if pdf_plan is not None:
+        from ink_pilot_pdf_preflight import require_pdf_inventory, inspect_pdf_bytes, MAX_PIXELS
+        if not validate_rasters:
+            raise ValueError("pilot_pdf_requires_raster_audit")
+        require_pdf_inventory(pdf_plan,inventory)
+        if any(entry["mime"] not in RASTER_FORMATS and entry["mime"]!="application/pdf" for entry in inventory):
+            raise ValueError("pilot_raster_unsupported_mime")
+        remaining_pdf_pixels=MAX_PIXELS
     for entry in inventory:
         path=root/str(board)/UUID(entry["storage"]).hex
         try:
@@ -92,7 +101,8 @@ def verify_asset_files(root, board, inventory, *, validate_rasters=False):
                 digest=hashlib.sha256()
                 # Unsupported formats remain blocked by the separate static
                 # policy. Only supported raster bytes are buffered, one at a time.
-                raster=bytearray() if validate_rasters and entry["mime"] in RASTER_FORMATS else None
+                is_pdf=pdf_plan is not None and entry["mime"]=="application/pdf"
+                raster=bytearray() if is_pdf or (validate_rasters and entry["mime"] in RASTER_FORMATS) else None
                 remaining=entry["size"]
                 while remaining:
                     data=os.read(fd,min(CHUNK_BYTES,remaining))
@@ -106,7 +116,15 @@ def verify_asset_files(root, board, inventory, *, validate_rasters=False):
                     raise ValueError("mixed_asset_size")
                 if digest.hexdigest()!=entry["sha256"]:
                     raise ValueError("mixed_asset_digest")
-                if raster is not None:
+                if is_pdf:
+                    evidence=inspect_pdf_bytes(raster,pdf_plan[entry["id"]])
+                    pixels=evidence["pixels"]
+                    if pixels>min(remaining_pixels,remaining_pdf_pixels):
+                        raise ValueError("pilot_pdf_pixel_capacity")
+                    remaining_pixels-=pixels
+                    remaining_pdf_pixels-=pixels
+                    pdf_evidence[entry["id"]]=evidence
+                elif raster is not None:
                     remaining_pixels-=decode_static_raster(raster,entry["mime"],remaining=remaining_pixels)
             finally:
                 os.close(fd)
@@ -114,6 +132,9 @@ def verify_asset_files(root, board, inventory, *, validate_rasters=False):
             raise ValueError("mixed_asset_file_missing") from exc
         except OSError as exc:
             raise ValueError("mixed_asset_file_unavailable") from exc
+
+    if pdf_plan is not None:
+        return pdf_evidence
 
 
 async def audit_frozen_assets(conn, board, manifest, *, verify_files=True, validate_rasters=False):

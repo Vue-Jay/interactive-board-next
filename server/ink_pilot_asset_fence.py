@@ -78,3 +78,25 @@ def require_raster_source(document, inventory, *, reason="pilot_raster_source_mi
     if actual!=required:
         raise ValueError(reason)
     validate_raster_geometry(document)
+
+
+async def audit_imported_pdf_preflight(conn, board, manifest, document, stored):
+    """Offline candidate check only; caller holds source/frozen locks and
+    has verified original document digest and manifest. No writer grant.
+    Compare the stored private inventory before any decoder is invoked.
+    """
+    import asyncio
+    from assets import assets_root
+    from ink_frozen_assets import verify_asset_files
+    from ink_pilot_pdf_preflight import plan_pdf_source, require_pdf_inventory
+    if not isinstance(board, UUID):
+        raise ValueError("invalid_mixed_fence")
+    plan=plan_pdf_source(document)
+    actual=await require_imported_asset_inventory(conn,board,manifest,stored,verify_files=False)
+    require_pdf_inventory(plan,actual)
+    rasters=[entry for entry in actual if entry["mime"]!="application/pdf"]
+    require_raster_source(document,public_raster_inventory(rasters))
+    if not actual:
+        return {}
+    return await asyncio.to_thread(verify_asset_files,assets_root(),board,actual,
+        validate_rasters=True,pdf_plan=plan)

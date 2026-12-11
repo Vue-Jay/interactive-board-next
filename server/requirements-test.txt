@@ -2,3 +2,6 @@
 httpx==0.28.1
 pytest==8.3.5
 pytest-asyncio==0.26.0
+
+# Experimental offline PDF structural preflight only; pilot admission remains closed.
+pypdf==7.3.1
