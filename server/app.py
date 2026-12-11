@@ -739,7 +739,8 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
     async with request.app.state.pool.acquire() as conn, (
         conn.transaction(isolation="repeatable_read", readonly=True) if entry_protocol else nullcontext()
     ):
-        board, role = await board_access(conn, board_id, user["id"], entry_protocol=entry_protocol)
+        board, role = (await board_access(conn, board_id, user["id"], entry_protocol=True)
+                       if entry_protocol else await board_access(conn, board_id, user["id"]))
         admission = None
         if entry_protocol:
             # One snapshot for authorization, exclusive writer state, and

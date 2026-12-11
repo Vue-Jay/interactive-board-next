@@ -1211,6 +1211,11 @@ async def test_board_access_and_conflict_free_save(client):
     assert empty["version"]==0 and empty["document"] is None
     assert empty["board"]==(await client.get(url,headers=teacher)).json()
     assert (await client.get(url+"/document?include_board=true&version_only=true",headers=teacher)).json()=={"version":0}
+    guarded_entry=entry+"&entry_protocol=true"
+    assert (await client.get(guarded_entry,headers=outsider)).status_code==404
+    guarded_empty=await client.get(guarded_entry,headers=teacher)
+    assert guarded_empty.status_code==200,guarded_empty.text
+    assert guarded_empty.json()=={**empty,"writer_admission":{"state":"legacy","epoch":0,"version":0}}
 
     async with app.state.pool.acquire() as conn:
         await conn.execute(
@@ -1245,6 +1250,12 @@ async def test_board_access_and_conflict_free_save(client):
     cached=(await client.get(entry+"&since_version=1",headers=student)).json()
     assert cached["board"]==viewer_entry["board"] and cached["patches"]==[]
     assert cached["document"] is None and cached["base_version"]==1
+    guarded=await client.get(guarded_entry,headers=student)
+    assert guarded.status_code==200,guarded.text
+    assert guarded.json()=={**viewer_entry,"writer_admission":{"state":"legacy","epoch":0,"version":1}}
+    guarded_delta=await client.get(guarded_entry+"&since_version=1",headers=student)
+    assert guarded_delta.status_code==200,guarded_delta.text
+    assert guarded_delta.json()=={**cached,"writer_admission":{"state":"legacy","epoch":0,"version":1}}
     assert "board" not in (await client.get(url+"/document",headers=student)).json()
 
     conflict = await client.put(
