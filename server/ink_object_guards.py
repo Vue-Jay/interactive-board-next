@@ -85,10 +85,11 @@ async def set_object_guard(pool, board, token, object_id, mode):
 
     async with pool.acquire() as conn, conn.transaction():
         # Same lock order as append_batch: stream, then board access.
-        count = await conn.fetchval(
-            "SELECT guard_count FROM ink_vnext_streams WHERE board_id=$1 AND writer_mode='isolated_test' FOR UPDATE", board)
-        if count is None:
+        stream = await conn.fetchrow(
+            "SELECT guard_count,requires_pilot_epoch FROM ink_vnext_streams WHERE board_id=$1 AND writer_mode='isolated_test' FOR UPDATE", board)
+        if stream is None:
             raise ValueError("stream_not_initialized")
+        count=stream["guard_count"]
         initial = await lookup_board_session_on_connection(conn, board, token)
         actor = initial["id"]
         _, role = await board_access(conn, board, actor, lock=True)
@@ -103,6 +104,10 @@ async def set_object_guard(pool, board, token, object_id, mode):
         existing = await conn.fetchval(
             "SELECT guard_type FROM ink_vnext_object_guards WHERE board_id=$1 AND object_id=$2", board, object_id)
         if mode == "reserve_nonink":
+            # Frozen source inventory cannot grow through the guard API.
+            # An idempotent reservation of an existing source ID is harmless.
+            if stream["requires_pilot_epoch"] and existing!="nonink":
+                raise PermissionError("pilot_frozen_inventory")
             if current is not None or existing not in (None, "nonink"):
                 raise PermissionError("ink_identity_reserved")
             kind = "nonink"

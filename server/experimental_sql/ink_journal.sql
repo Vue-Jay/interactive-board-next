@@ -146,3 +146,12 @@ ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS requires_pilot_epoch bool
 UPDATE ink_vnext_streams s SET requires_pilot_epoch=TRUE
     WHERE NOT s.requires_pilot_epoch AND EXISTS (
         SELECT 1 FROM ink_vnext_imports i WHERE i.board_id=s.board_id);
+
+
+-- Frozen source reservations are populated atomically by activation. NULL is
+-- deliberate: older imported pilot rows have no audited reservation and must
+-- not resume/write until explicitly audited. Ordinary isolated tests ignore it.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS pilot_reserved_objects integer
+    CHECK(pilot_reserved_objects BETWEEN 0 AND 10000);
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS pilot_reserved_points integer
+    CHECK(pilot_reserved_points BETWEEN 0 AND 500000);

@@ -28,7 +28,7 @@ def require_lifecycle_state(stream, flags, expected_epoch, *, suspended):
 async def _locked_state(conn, board, token):
     from app import board_access, lookup_board_session_on_connection
     stream = await conn.fetchrow("""SELECT s.writer_mode,s.head,s.membership_head,s.mixed_order_auto,
-        s.requires_pilot_epoch,s.guard_count
+        s.requires_pilot_epoch,s.guard_count,s.pilot_reserved_objects,s.pilot_reserved_points
         FROM ink_vnext_streams s WHERE s.board_id=$1 FOR UPDATE""", board)
     if stream is not None:
         # Separate statement after acquiring the row lock: a concurrent stage
@@ -115,7 +115,22 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
         require_lifecycle_state(stream,flags,expected_epoch,suspended=True)
         if stream["head"] != expected_head:
             raise ValueError("pilot_head_changed")
-        await _audited_recovery(conn,board,stream,expected_epoch)
+        bundle=await _audited_recovery(conn,board,stream,expected_epoch)
+        from ink_mixed_manifest import mixed_manifest
+        from ink_pilot_budget import frozen_resource_reserve,pilot_live_limits
+        def verify_reserve():
+            document=bundle["source"]["document"]
+            expected=frozen_resource_reserve(document,mixed_manifest(document))
+            stored=(stream["pilot_reserved_objects"],stream["pilot_reserved_points"])
+            # Missing/changed reservations cannot open a writer. Read-only
+            # export remains available even for a pre-reservation pilot.
+            if expected!=stored:
+                raise ValueError("pilot_resource_reserve_mismatch")
+            objects,points=pilot_live_limits(*stored)
+            live=bundle["snapshot"]["strokes"]
+            if len(live)>objects or sum(len(s["points"]) for s in live)>points:
+                raise ValueError("pilot_resource_capacity")
+        await asyncio.to_thread(verify_reserve)
         await conn.execute("UPDATE ink_vnext_streams SET writer_mode='isolated_test' WHERE board_id=$1",board)
         await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=$2 WHERE id=$1",board,expected_epoch+1)
         return {"epoch":expected_epoch+1,"head":expected_head}

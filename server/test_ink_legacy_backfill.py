@@ -198,3 +198,24 @@ def test_rollback_plain_sticky_and_frame_preserves_complete_bodies():
     manifest,room,digest=legacy_checkpoint(result["document"])
     assert manifest.reserved_ids==("frame","note") and manifest.stream_ink_ids==("live",)
     assert room.point_count==2 and result["documentDigest"]==digest
+
+
+def test_frozen_resource_reserve_counts_both_storage_forms():
+    from ink_pilot_budget import frozen_resource_reserve,pilot_live_limits
+    hidden=stroke("hidden",hidden=True)
+    grouped=stroke("grouped",groupId="g",points=[{"x":0,"y":0}])
+    note={"id":"note","kind":"sticky"}
+    data=doc([note,hidden,stroke("live")],[{"after":1,"stroke":grouped}])
+    manifest,room,_=legacy_checkpoint(data)
+    assert frozen_resource_reserve(data,manifest)==(3,3)
+    assert room.point_count==2
+    assert pilot_live_limits(3,3,max_objects=5,max_points=5)==(2,2)
+    assert pilot_live_limits(5,5,max_objects=5,max_points=5)==(0,0)
+
+
+@pytest.mark.parametrize("objects,points",[(None,0),(0,None),(True,0),(0,True),(-1,0),(0,-1),
+    (10001,0),(0,500001),(1.0,0),(0,"1")])
+def test_invalid_pilot_reservation_fails_closed(objects,points):
+    from ink_pilot_budget import pilot_live_limits
+    with pytest.raises(ValueError,match="pilot_resource_reserve_invalid"):
+        pilot_live_limits(objects,points)

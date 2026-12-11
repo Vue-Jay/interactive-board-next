@@ -24,6 +24,7 @@ from ink_protocol_fence import require_experimental_writer, require_stream_epoch
 from ink_legacy_author import indexed_author
 from ink_membership_fence import membership_head_after
 from ink_order_slots import advance_order
+from ink_pilot_budget import pilot_live_limits
 
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 
@@ -116,7 +117,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     committed = []
     async with pool.acquire() as conn, conn.transaction():
         stream = await conn.fetchrow(
-            """SELECT head,membership_head,mixed_order_auto,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode,requires_pilot_epoch
+            """SELECT head,membership_head,mixed_order_auto,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode,requires_pilot_epoch,
+                      pilot_reserved_objects,pilot_reserved_points
                FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -130,6 +132,16 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         head = stream["head"]
         membership_head = stream["membership_head"]
         points, strokes = stream["point_count"], stream["stroke_count"]
+        stroke_limit,point_limit=MAX_LIVE_STROKES,MAX_BOARD_POINTS
+        if stream["requires_pilot_epoch"]:
+            try:
+                stroke_limit,point_limit=pilot_live_limits(
+                    stream["pilot_reserved_objects"],stream["pilot_reserved_points"],
+                    max_objects=MAX_LIVE_STROKES,max_points=MAX_BOARD_POINTS)
+            except ValueError as exc:
+                raise InkJournalError(str(exc)) from exc
+            if strokes>stroke_limit or points>point_limit:
+                raise InkJournalError("pilot_resource_capacity")
         archived = stream["archived_points"]
         guarded = stream["guard_count"] > 0
         automatic_order = stream["mixed_order_auto"]
@@ -159,7 +171,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             if op.kind == "begin":
                 if current is not None or op.generation != 1:
                     raise InvalidInkOperation("stroke_identity_conflict")
-                if strokes >= MAX_LIVE_STROKES or points + len(op.points) > MAX_BOARD_POINTS:
+                if strokes >= stroke_limit or points + len(op.points) > point_limit:
                     raise InvalidInkOperation("ink_capacity")
                 await conn.execute(
                     """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count)
@@ -231,7 +243,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     if {key for key,_ in consumed}!=requested:
                         raise InvalidInkOperation("invalid_undo_tree")
                 removed=sum(count for _,count in children)
-                if strokes-len(children)+1>MAX_LIVE_STROKES or points-removed+current["point_count"]>MAX_BOARD_POINTS:
+                if strokes-len(children)+1>stroke_limit or points-removed+current["point_count"]>point_limit:
                     raise InvalidInkOperation("ink_capacity")
                 await geometry.restore_geometry(conn,board_id,op.stroke_id,actor,cut=is_cut)
                 public_effect=await _restore_effect(conn,board_id,op,current,children)
@@ -258,7 +270,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     if current["finished"] or op.offset != current["point_count"]:
                         raise InvalidInkOperation("stroke_offset_or_finished")
                     if op.kind == "append":
-                        if points + len(op.points) > MAX_BOARD_POINTS:
+                        if points + len(op.points) > point_limit:
                             raise InvalidInkOperation("ink_capacity")
                         await geometry.append_geometry(conn,board_id,op.stroke_id,op.offset,op.points)
                         await conn.execute(
@@ -293,8 +305,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     style=InkStyle(**geometry.decode(row["style"]))
                     fragments=await asyncio.to_thread(circle_children,world,style,op)
                     public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments)
-                    if (strokes-1+len(fragments)>MAX_LIVE_STROKES
-                            or points-current["point_count"]+sum(len(run) for _,run in fragments)>MAX_BOARD_POINTS):
+                    if (strokes-1+len(fragments)>stroke_limit
+                            or points-current["point_count"]+sum(len(run) for _,run in fragments)>point_limit):
                         raise InvalidInkOperation("ink_capacity")
                     if archived+current["point_count"]>MAX_ARCHIVED_POINTS:
                         raise InvalidInkOperation("archive_capacity")
@@ -316,7 +328,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 elif op.kind == "split":
                     if op.offset != current["point_count"]:
                         raise InvalidInkOperation("stroke_offset_or_finished")
-                    if strokes-1+len(op.fragments)>MAX_LIVE_STROKES:
+                    if strokes-1+len(op.fragments)>stroke_limit:
                         raise InvalidInkOperation("ink_capacity")
                     keys=[key for key,_,_ in op.fragments]
                     if await conn.fetchval(

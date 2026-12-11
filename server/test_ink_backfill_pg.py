@@ -646,3 +646,85 @@ async def test_nested_sticker_ink_keeps_both_writers_closed(client,hidden):
             assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_receipts WHERE board_id=$1)",board)
         assert (await recover(pool,board)).snapshot()==snapshot
         assert (await client.get(url,headers=owner)).json()==before
+
+
+@pytest.mark.asyncio
+async def test_imported_pilot_combined_resource_limits_atomic(client,monkeypatch):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_object_guards import set_object_guard
+    from ink_operations import InvalidInkOperation
+    from test_ink_operations import append,finish,erase
+    import ink_journal
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    pen={"id":"live","kind":"pen","createdBy":str(TEACHER),"x":10,"y":20,
+         "width":20,"height":10,"weight":3,"color":"#123456","text":"",
+         "points":[{"x":0,"y":0},{"x":20,"y":10}]}
+    hidden={**pen,"id":"hidden","hidden":True}
+    note={"id":"note","kind":"text","text":"Reserved"}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Combined capacity","items":[note,pen],
+        "ink":[{"after":0,"stroke":hidden}]}})
+    assert response.status_code==200,response.text
+    before=(await client.get(url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    async with pool.acquire() as conn:
+        assert tuple(await conn.fetchrow("SELECT pilot_reserved_objects,pilot_reserved_points FROM ink_vnext_streams WHERE board_id=$1",board))==(2,2)
+    # Use small journal limits to exercise the exact production branches
+    # without allocating a half-million points or thousands of rows.
+    monkeypatch.setattr(ink_journal,"MAX_LIVE_STROKES",4)
+    monkeypatch.setattr(ink_journal,"MAX_BOARD_POINTS",6)
+    async def send(*ops):
+        return await append_batch(pool,board,TEACHER,list(ops),authorize=authorize,pilot_epoch=1)
+    async def state():
+        snapshot=(await recover(pool,board)).snapshot()
+        async with pool.acquire() as conn:
+            receipts=await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)
+            order=await conn.fetchval("SELECT object_order FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+        return snapshot,receipts,order
+    old=await state()
+    with pytest.raises(InvalidInkOperation,match="ink_capacity"):
+        await send(begin("new","begin-new"),append("new","append-new",points=[[2,3],[4,5]]))
+    assert await state()==old
+    b=begin("new","begin-new")
+    await send(b,append("new","append-new"))
+    full=await state()
+    with pytest.raises(InvalidInkOperation,match="ink_capacity"):
+        await send(append("new","over-points",offset=2))
+    with pytest.raises(InvalidInkOperation,match="ink_capacity"):
+        await send(begin("extra","over-objects"))
+    assert await state()==full
+    receipts=await send(b)
+    assert receipts[0].duplicate
+    assert await state()==full
+    await send(finish("new","finish-new"),erase("new","erase-new"))
+    await send(begin("extra","begin-extra"),finish("extra","finish-extra",offset=1))
+    after=await state()
+    with pytest.raises(PermissionError,match="pilot_frozen_inventory"):
+        await set_object_guard(pool,board,token,"unseen","reserve_nonink")
+    assert await state()==after
+    room=await recover(pool,board)
+    assert room.point_count==3 and len(room.snapshot()["strokes"])==2
+    await audit_index(pool,board)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":room.sequence}
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_points=0 WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="pilot_resource_reserve_mismatch"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    assert candidate["document"]["items"][0]==hidden
+    assert (await client.get(url,headers=owner)).json()==before
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_points=2 WHERE board_id=$1",board)
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)=={"epoch":3,"head":room.sequence}
