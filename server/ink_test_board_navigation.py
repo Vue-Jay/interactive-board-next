@@ -28,7 +28,7 @@ from ink_journal import recover, audit_index
 from test_ink_journal import fixture
 
 
-async def check_board_navigation(client,pool,browser,origin,page_url,first,owner,board,first_gateway):
+async def check_board_navigation(client,pool,browser,origin,page_url,first,student,owner,board,first_gateway):
     other=await fixture(client,writer_mode=None)
     assert other!=board
     token=first["token"]
@@ -189,6 +189,7 @@ async def check_board_navigation(client,pool,browser,origin,page_url,first,owner
             await pilot.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
             await pilot.wait_for(state="detached",timeout=15000)
             print("Actual BoardApp navigation B/A/B: same asset/stroke IDs, fresh pixels, old URLs revoked, exact scoped FIFO replay and untouched A PASS",flush=True)
+            await check_observer_navigation(pool,browser,page_url,a,b,student,board,other,key)
         finally:
             if context is not None:
                 await context.close()
@@ -201,3 +202,161 @@ async def check_board_navigation(client,pool,browser,origin,page_url,first,owner
         await asyncio.sleep(.01)
     else:
         raise AssertionError("navigation_first_gateway_still_connected")
+
+
+async def check_observer_navigation(pool,browser,page_url,a,b,student,board,other,key):
+    """Real read-only membership and late initial/connection grant completion.
+
+    Delay only the return of already received JSON, not the actual API
+    authorization. Keep a real abort signal, deliberately emulate a body
+    parser that finishes after cancellation; no fabricated grant or socket.
+    """
+    from uuid import UUID
+    actor=UUID(student["author"])
+    boards=[board,other]
+    async with pool.acquire() as conn, conn.transaction():
+        memberships=await conn.fetch("""SELECT board_id,role,participant_role FROM board_members
+            WHERE board_id=ANY($1::uuid[]) AND user_id=$2""",boards,actor)
+        assert len(memberships)==2
+        assert await conn.execute("""UPDATE board_members SET role='viewer',participant_role='observer'
+            WHERE board_id=ANY($1::uuid[]) AND user_id=$2""",boards,actor)=="UPDATE 2"
+    context=None
+    try:
+        # Keep the same student/writer/epoch/version across distinct boards.
+        reader=lambda config:dict(config,author=student["author"],token=student["token"],writer="observer-navigation")
+        a,b=reader(a),reader(b)
+        before_a=(await recover(pool,board)).snapshot()
+        before_b=(await recover(pool,other)).snapshot()
+        context=await browser.new_context(viewport={"width":800,"height":600})
+        page=await context.new_page()
+        sockets=[]
+        page.on("websocket",lambda ws:sockets.append(ws.url))
+        await page.goto(page_url);await page.wait_for_function("!!window.networkInk")
+        seed_a=await page.evaluate("config=>window.networkInk.seedRetainedEpochs(config)",a)
+        seed_b=await page.evaluate("config=>window.networkInk.seedRetainedEpochs(config)",b)
+        # Observer navigation must not touch the writer database, writer lease,
+        # or submit operations even when an old queue exists for both boards.
+        await page.evaluate("""()=>{
+            const original={open:IDBFactory.prototype.open,lock:LockManager.prototype.request,
+                send:WebSocket.prototype.send,fetch:window.fetch};
+            const evidence=window.__navObserver={opens:0,locks:0,submits:0,fetches:[],delay:null};
+            IDBFactory.prototype.open=function(name,...args){
+                if(name==="lektrus-ink-vnext-outbox"){evidence.opens++;throw Error("observer_opened_outbox")}
+                return Reflect.apply(original.open,this,[name,...args]);
+            };
+            LockManager.prototype.request=function(name,...args){
+                if(name.startsWith("lektrus-ink-writer:")){evidence.locks++;throw Error("observer_requested_lock")}
+                return Reflect.apply(original.lock,this,[name,...args]);
+            };
+            WebSocket.prototype.send=function(data){
+                if(typeof data==="string"&&JSON.parse(data).type==="submit")evidence.submits++;
+                return Reflect.apply(original.send,this,[data]);
+            };
+            window.fetch=async function(input,init){
+                const url=typeof input==="string"?input:input instanceof URL?input.href:input.url;
+                evidence.fetches.push(url);
+                const d=evidence.delay;
+                if(d&&url===d.url&&++d.seen===d.ordinal){
+                    const response=await original.fetch.call(window,input,init);
+                    if(!response.ok)throw Error("navigation_grant_http");
+                    const json=response.json.bind(response);
+                    response.json=async()=>{
+                        const value=await json();
+                        if(value.board!==d.board||value.canWrite!==false||value.canObserve!==true)
+                            throw Error("navigation_grant_scope");
+                        d.signal=init.signal;
+                        await new Promise(resolve=>{d.release=resolve;d.ready=true});
+                        d.delivered=true;
+                        return value;
+                    };
+                    return response;
+                }
+                return original.fetch.call(window,input,init);
+            };
+            evidence.restore=()=>{
+                IDBFactory.prototype.open=original.open;LockManager.prototype.request=original.lock;
+                WebSocket.prototype.send=original.send;window.fetch=original.fetch;
+            };
+        }""")
+        viewer=page.locator('[data-board-ink-observer="true"]')
+        async def ready(rgb,has_b_stroke):
+            await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=30000)
+            assert await viewer.get_by_role("button").count()==1
+            assert await page.locator('[data-board-ink-pilot],section[aria-label="Доска"]').count()==0
+            img=viewer.locator('img[data-pilot-raster-id="mixed-photo"]')
+            await img.wait_for(timeout=15000)
+            rgba=await img.evaluate("""async img=>{
+                await img.decode();const c=document.createElement("canvas");c.width=4;c.height=2;
+                const ctx=c.getContext("2d");ctx.drawImage(img,0,0);
+                return Array.from(ctx.getImageData(3,0,1,1).data)
+            }""")
+            assert rgba==[*rgb,255],rgba
+            assert await viewer.locator(f'[data-ink-id="{key}"]').count()==int(has_b_stroke)
+            return await img.get_attribute("src")
+        async def remember():
+            await page.evaluate("()=>{window.__navOldNode=document.querySelector('img[data-pilot-raster-id]')}")
+        async def gone(old_url):
+            await page.wait_for_function("()=>!window.__navOldNode.isConnected",timeout=15000)
+            await page.wait_for_function("""async url=>{try{await fetch(url);return false}catch{return true}}""",
+                arg=old_url,timeout=10000)
+        async def switch(config):
+            await page.evaluate("config=>window.networkInk.switchControlledBoardApp(config)",config)
+        await page.evaluate("config=>window.networkInk.openControlledBoardApp(config)",b)
+        green=await ready([0,255,0],True)
+        await remember();await switch(a);await gone(green)
+        blue=await ready([0,0,255],False)
+        assert blue!=green
+        # Both initial HTTP admission and subsequent connection-bound grant
+        # are independently held. A remains the only visible/connected board
+        # after returning the cancelled B result.
+        endpoint=b["url"].replace("ws://","http://").replace("/ink","/test/writer-admission")
+        b_asset=f"/api/v1/boards/{other}/assets/mixed-photo"
+        for ordinal in (1,2):
+            b_sockets=sockets.count(b["url"])
+            b_gets=await page.evaluate("suffix=>window.__navObserver.fetches.filter(u=>u.endsWith(suffix)).length",b_asset)
+            await page.evaluate("""d=>{window.__navObserver.delay={...d,seen:0,ready:false,delivered:false}}""",
+                dict(url=endpoint,board=str(other),ordinal=ordinal))
+            await remember();await switch(b);await gone(blue)
+            await page.wait_for_function("window.__navObserver.delay.ready",timeout=15000)
+            if ordinal==1:
+                assert await page.locator('[data-controlled-entry="loading"]').count()==1
+            else:
+                assert await viewer.count()==1
+                assert await viewer.locator('svg > g').evaluate("g=>getComputedStyle(g).visibility")=="hidden"
+            assert await page.locator('img[data-pilot-raster-id],[data-ink-id]').count()==0
+            await switch(a)
+            next_blue=await ready([0,0,255],False)
+            assert next_blue!=blue
+            assert await page.evaluate("window.__navObserver.delay.signal.aborted") is True
+            await page.evaluate("""async()=>{
+                window.__navObserver.delay.release();
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            }""")
+            assert await page.evaluate("window.__navObserver.delay.delivered") is True
+            assert sockets.count(b["url"])==b_sockets
+            assert await page.evaluate("suffix=>window.__navObserver.fetches.filter(u=>u.endsWith(suffix)).length",b_asset)==b_gets
+            assert await ready([0,0,255],False)==next_blue
+            await page.evaluate("window.__navObserver.delay=null")
+            blue=next_blue
+        # Re-enter B normally after both cancellations; no stale response can
+        # poison its new generation. Mouse/keyboard input remains read-only.
+        await remember();await switch(b);await gone(blue)
+        assert await ready([0,255,0],True)!=green
+        await page.mouse.move(150,200);await page.mouse.down()
+        await page.mouse.move(250,220);await page.mouse.up();await page.keyboard.press("Control+z")
+        assert await page.evaluate("()=>{const {opens,locks,submits}=window.__navObserver;return [opens,locks,submits]}")==[0,0,0]
+        await viewer.get_by_role("button",name="Выйти",exact=True).click()
+        await viewer.wait_for(state="detached",timeout=15000)
+        await page.evaluate("window.__navObserver.restore()")
+        assert await page.evaluate("config=>window.networkInk.durableRows(config)",a)==[seed_a["previous"]]
+        assert await page.evaluate("config=>window.networkInk.durableRows(config)",b)==[seed_b["previous"]]
+        assert (await recover(pool,board)).snapshot()==before_a
+        assert (await recover(pool,other)).snapshot()==before_b
+        print("Actual observer navigation: distinct pixels, cancelled initial/connection grants delivered late, no obsolete socket/asset GET or writer access, exact retained FIFO PASS",flush=True)
+    finally:
+        if context is not None:
+            await context.close()
+        async with pool.acquire() as conn, conn.transaction():
+            for member in memberships:
+                assert await conn.execute("""UPDATE board_members SET role=$3,participant_role=$4
+                    WHERE board_id=$1 AND user_id=$2""",member["board_id"],actor,member["role"],member["participant_role"])=="UPDATE 1"

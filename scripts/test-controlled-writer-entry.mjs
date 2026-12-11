@@ -62,3 +62,41 @@ assert.equal((await read(scope,"ws://127.0.0.1:8080/ink","localhost",async()=>"t
 console.log("Controlled writer entry: strict state, scope, epoch, capability and loopback transport PASS");
 
 assert.equal(select({...good,source:{...imageSource,document:{items:[{...image,mime:"image/jpeg"}]}}},scope).kind,"recovery");
+
+
+// Even a transport/body reader that ignores AbortSignal may complete late.
+// No parsing/classification of the obsolete scope and no authenticated
+// recovery state should survive the cancellation.
+const cancelled={kind:"recovery",reason:"cancelled",authenticated:false};
+const endpoint="ws://127.0.0.1:8080/ink";
+{
+  const c=new AbortController();
+  let resolveResponse,called=0;
+  const pending=read(scope,endpoint,"localhost",async()=>"test",c.signal,
+    async()=>new Promise(resolve=>{resolveResponse=resolve}));
+  await Promise.resolve();
+  assert.equal(typeof resolveResponse,"function");
+  c.abort();
+  resolveResponse({ok:true,json:async()=>{called++;return good}});
+  assert.deepEqual(await pending,cancelled);assert.equal(called,0);
+}
+{
+  const c=new AbortController();
+  let resolveBody,classified=0;
+  const pending=read(scope,endpoint,"localhost",async()=>"test",c.signal,
+    async()=>({ok:true,json:()=>new Promise(resolve=>{resolveBody=resolve})}));
+  for(let i=0;i<10&&!resolveBody;i++)await Promise.resolve();
+  assert.equal(typeof resolveBody,"function");
+  c.abort();
+  resolveBody(new Proxy(good,{get(target,key){classified++;return target[key]}}));
+  assert.deepEqual(await pending,cancelled);assert.equal(classified,0);
+}
+{
+  const c=new AbortController();
+  let releaseToken,requests=0;
+  const pending=read(scope,endpoint,"localhost",()=>new Promise(resolve=>{releaseToken=resolve}),c.signal,
+    async()=>{requests++;return {ok:true,json:async()=>good}});
+  c.abort();releaseToken("old-token");
+  assert.deepEqual(await pending,cancelled);assert.equal(requests,0);
+}
+console.log("Controlled entry: late token, response and JSON discarded before obsolete source inspection PASS");

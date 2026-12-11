@@ -78,9 +78,13 @@ export async function readControlledEntry(scope:EntryScope,socketUrl:string,page
     if(controller.signal.aborted)return recovery("cancelled");
     const response=await fetcher(url,{headers:{Authorization:"Bearer "+secret},
       credentials:"omit",redirect:"error",cache:"no-store",signal:controller.signal});
+    // A response or body parser can settle after a board switch even if
+    // fetch was aborted. Do not parse or classify obsolete source data.
+    if(controller.signal.aborted)return recovery("cancelled");
     if(!response.ok)return recovery("denied");
-    const result=classifyControlledEntry(await response.json(),scope);
-    return controller.signal.aborted?recovery("cancelled"):result;
+    const raw=await response.json();
+    if(controller.signal.aborted)return recovery("cancelled");
+    return classifyControlledEntry(raw,scope);
   }catch{return recovery("unavailable")}
   finally{clearTimeout(timer);signal.removeEventListener("abort",abort)}
 }
