@@ -163,14 +163,16 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         automatic_order = stream["mixed_order_auto"]
         order_changes = []
         for op, encoded, digest in prepared:
-            receipt = await conn.fetchrow(
-                """SELECT sequence,digest FROM ink_vnext_receipts
-                   WHERE board_id=$1 AND actor=$2 AND op_id=$3""",
-                board_id, actor, op.op_id)
-            current = await conn.fetchrow(
-                """SELECT generation,author,point_count,finished,erased
-                   FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",
-                board_id, op.stroke_id)
+            with write_phase("receipt_lookup"):
+                receipt = await conn.fetchrow(
+                    """SELECT sequence,digest FROM ink_vnext_receipts
+                       WHERE board_id=$1 AND actor=$2 AND op_id=$3""",
+                    board_id, actor, op.op_id)
+            with write_phase("stroke_lookup"):
+                current = await conn.fetchrow(
+                    """SELECT generation,author,point_count,finished,erased
+                       FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",
+                    board_id, op.stroke_id)
             # Authorization is not bypassed by idempotence; an old receipt
             # must not reveal a board to a revoked participant.
             with write_phase("authorize"):
@@ -290,11 +292,13 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     if op.kind == "append":
                         if points + len(op.points) > point_limit:
                             raise InvalidInkOperation("ink_capacity")
-                        await geometry.append_geometry(conn,board_id,op.stroke_id,op.offset,op.points)
-                        await conn.execute(
-                            """UPDATE ink_vnext_strokes SET point_count=point_count+$3
-                               WHERE board_id=$1 AND stroke_id=$2""",
-                            board_id, op.stroke_id, len(op.points))
+                        with write_phase("append_geometry"):
+                            await geometry.append_geometry(conn,board_id,op.stroke_id,op.offset,op.points)
+                        with write_phase("append_index"):
+                            await conn.execute(
+                                """UPDATE ink_vnext_strokes SET point_count=point_count+$3
+                                   WHERE board_id=$1 AND stroke_id=$2""",
+                                board_id, op.stroke_id, len(op.points))
                         points += len(op.points)
                     else:
                         await geometry.geometry_row(conn,board_id,op.stroke_id)
@@ -330,21 +334,22 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         raise InvalidInkOperation("ink_capacity")
                     if archived+current["point_count"]>MAX_ARCHIVED_POINTS:
                         raise InvalidInkOperation("archive_capacity")
-                    await geometry.mark_erased(conn,board_id,op.stroke_id,actor)
-                    await conn.execute("UPDATE ink_vnext_geometry SET cut_children=$3::jsonb WHERE board_id=$1 AND stroke_id=$2",
-                                       board_id,op.stroke_id,geometry.encode(op.child_ids))
-                    await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",
-                                       board_id,op.stroke_id)
-                    archived+=current["point_count"]
-                    points-=current["point_count"]
-                    strokes-=1
-                    for key,run in fragments:
-                        await conn.execute(
-                            """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
-                               VALUES($1,$2,1,$3,$4,true)""",board_id,key,current["author"],len(run))
-                        await geometry.create_geometry(conn,board_id,key,style,run)
-                        points+=len(run)
-                        strokes+=1
+                    with write_phase("cut_persist"):
+                        await geometry.mark_erased(conn,board_id,op.stroke_id,actor)
+                        await conn.execute("UPDATE ink_vnext_geometry SET cut_children=$3::jsonb WHERE board_id=$1 AND stroke_id=$2",
+                                           board_id,op.stroke_id,geometry.encode(op.child_ids))
+                        await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",
+                                           board_id,op.stroke_id)
+                        archived+=current["point_count"]
+                        points-=current["point_count"]
+                        strokes-=1
+                        for key,run in fragments:
+                            await conn.execute(
+                                """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+                                   VALUES($1,$2,1,$3,$4,true)""",board_id,key,current["author"],len(run))
+                            await geometry.create_geometry(conn,board_id,key,style,run)
+                            points+=len(run)
+                            strokes+=1
                 elif op.kind == "split":
                     if op.offset != current["point_count"]:
                         raise InvalidInkOperation("stroke_offset_or_finished")
@@ -406,9 +411,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             head += 1
             membership_head = membership_head_after(membership_head, head, op.kind)
             committed.append((head,encoded,public_effect))
-            await conn.execute(
-                """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
-                   VALUES($1,$2,$3,$4,$5)""", board_id, actor, op.op_id, head, digest)
+            with write_phase("receipt_insert"):
+                await conn.execute(
+                    """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
+                       VALUES($1,$2,$3,$4,$5)""", board_id, actor, op.op_id, head, digest)
             receipts.append(InkReceipt(op.op_id, head, False))
         if committed:
             if order_changes:

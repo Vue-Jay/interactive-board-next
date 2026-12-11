@@ -465,3 +465,28 @@ def test_invalid_or_unfinished_unowned_checkpoint_refused(author,finished):
     checkpoint["strokes"][0].update(author=author,finished=finished)
     with pytest.raises(InvalidInkOperation,match="invalid_snapshot_stroke"):
         InkReplay.from_snapshot(checkpoint)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("swept",[False,True])
+async def test_cut_execution_paths_preserve_exact_fragments(monkeypatch,swept):
+    import ink_cut_compute as scheduler
+    from ink_operations import InkStyle,circle_children,world_points
+    raw=[(-64+i,0) for i in range(128)]
+    # Rotate then translate the line so the authoritative geometry path
+    # exercises more than trivial untransformed coordinates.
+    translation=(5,10)
+    rotation=90000
+    style=InkStyle(kind="pen",color="#123456",weight=3)
+    frame=(cut_sweep(offset=len(raw),x=-20,y=10,end_x=20,end_y=10,radius=2)
+           if swept else cut_circle(offset=len(raw),x=5,y=10,radius=2))
+    op=parse_ink_operation(frame)
+    def calculate(points):
+        return circle_children(world_points(points,translation,rotation),style,op)
+    expected=calculate(raw)
+    assert len(expected)==2
+    assert [key for key,_ in expected]==["left","right"]
+    assert await scheduler.compute_cut(raw,calculate)==expected
+    # Force exactly the same geometry through the executor as well.
+    monkeypatch.setattr(scheduler,"INLINE_CUT_POINTS",0)
+    assert await scheduler.compute_cut(raw,calculate)==expected

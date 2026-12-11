@@ -443,7 +443,14 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
                     "snapshot_read_ms":timing_summary(snapshot_times),
                     "editor_wire":actor_wire,"drawer_wire":draw_wire}
         if mode=="vnext":
-            assert all(held_flags),(mode,kind,"not visible while held",held_flags,probes,wire_phases)
+            # Keep the held gate unchanged. Log the common monotonic clock
+            # reference for correlation with server write timing, not thousands
+            # of redundant frame gaps in the exception.
+            compact_probes=[{**{k:v for k,v in probe.items() if k!="gaps"},
+                             "gaps_ms":timing_summary(probe["gaps"])} for probe in probes]
+            assert all(held_flags),(mode,kind,"not visible while held",held_flags,
+                {"release_clock_ms":round(released_at*1000,2),"probes":compact_probes,
+                 "wire_phases":wire_phases})
         print(f"Matched BoardApp edit PASS: {mode} {kind} mixed={mixed} held={held_flags} peer_frame_ms={evidence['frameOpportunity']:.2f}",flush=True)
         return {"gesture":kind,"held":held,"dispatch_ms":round(dispatch_ms,2),
                 "peer_frame_opportunity_ms":round(evidence["frameOpportunity"],2),
