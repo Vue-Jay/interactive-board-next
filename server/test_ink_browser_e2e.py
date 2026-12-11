@@ -969,6 +969,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 pytest.fail("fixture sockets did not release before BoardApp admission")
                             from ink_test_board_navigation import check_board_navigation
                             await check_board_navigation(client,pool,browser,origin,url,configs[0],configs[1],owner,board,gateway)
+                            from ink_test_pdf_preview import check_frozen_pdf_preview
+                            await check_frozen_pdf_preview(client,pool,browser,origin,url,configs[0],configs[1],owner)
                             # Exercise the actual BoardApp component entry, not
                             # merely the imperative network fixture. The legacy
                             # component tree must not mount in pilot mode.

@@ -1,0 +1,179 @@
+"""Disposable browser acceptance of the owner-only frozen PDF candidate.
+
+Real HTTP authorization, private file audit and native PDF.js resources.
+No writer route is mounted; this is explicitly NOT a BoardApp editing test.
+"""
+import asyncio
+import socket
+from pathlib import Path
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+import uvicorn
+
+from app import app
+from ink_frozen_activation import read_frozen_pdf_preview_candidate
+from ink_legacy_backfill import backfill_frozen_ink, read_frozen_mixed_projection
+from ink_protocol_fence import set_legacy_freeze
+from ink_writer_admission import read_board_writer_admission
+from ink_journal import recover, audit_index
+from test_ink_journal import fixture
+
+
+def two_page_pdf():
+    def stream(body):
+        return f"<< /Length {len(body)} >>\nstream\n{body}endstream"
+    objects=[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 5 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Rotate 90 /Resources << >> /Contents 6 0 R >>",
+        stream("1 0 0 rg 0 0 40 30 re f\n"),
+        stream("0 0 1 rg 0 0 40 30 re f\n"),
+    ]
+    text="%PDF-1.4\n"
+    offsets=[0]
+    for i,body in enumerate(objects,1):
+        offsets.append(len(text))
+        text+=f"{i} 0 obj\n{body}\nendobj\n"
+    xref=len(text)
+    text+=f"xref\n0 {len(offsets)}\n0000000000 65535 f \n"
+    text+="".join(f"{offset:010d} 00000 n \n" for offset in offsets[1:])
+    text+=f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    return text.encode("ascii")
+
+
+async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,student,owner):
+    board=await fixture(client,writer_mode=None)
+    token=teacher["token"]
+    body=two_page_pdf()
+    asset=f"/api/v1/boards/{board}/assets/sheet"
+    doc_url=f"/api/v1/boards/{board}/document"
+    response=await client.post(asset,headers={**owner,"Content-Type":"application/pdf"},content=body)
+    assert response.status_code==201,response.text
+    item=dict(id="pdf-one",kind="pdf",assetId="sheet",name="sheet.pdf",mime="application/pdf",
+        x=10,y=20,width=200,height=120,text="",pdfPage=1)
+    response=await client.put(doc_url,headers=owner,json=dict(expected_version=0,
+        document=dict(version=1,title="Frozen PDF browser preview",view=dict(x=0,y=0,zoom=1),
+            items=[item,dict(item,id="pdf-two",pdfPage=2,rotation=90),
+                   dict(item,id="pdf-hidden",pdfPage=2,hidden=True)])))
+    assert response.status_code==200,response.text
+    before=(await client.get(doc_url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    baseline=(await recover(pool,board)).snapshot()
+    isolated=FastAPI()
+    @isolated.get("/test/pdf-preview")
+    async def preview(authorization:str=Header(default="")):
+        if not authorization.startswith("Bearer "):
+            raise HTTPException(401,"Preview denied")
+        try:
+            result=await read_frozen_pdf_preview_candidate(pool,board,authorization[7:],
+                expected_version=1,expected_digest=projection["source_digest"])
+        except PermissionError:
+            raise HTTPException(403,"Preview denied")
+        except ValueError:
+            raise HTTPException(409,"Preview unavailable")
+        return JSONResponse(result,headers={"Cache-Control":"no-store"})
+    isolated.add_middleware(CORSMiddleware,allow_origins=[origin],
+        allow_methods=["GET","OPTIONS"],allow_headers=["Authorization"])
+    isolated.mount("/",app)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0));listener.listen(128)
+        port=listener.getsockname()[1]
+        api=f"http://127.0.0.1:{port}"
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        task=asyncio.create_task(server.serve(sockets=[listener]))
+        context=None
+        try:
+            for _ in range(150):
+                if task.done():
+                    await task
+                    raise AssertionError("pdf_preview_gateway_exited")
+                if server.started:
+                    break
+                await asyncio.sleep(.1)
+            else:
+                raise AssertionError("pdf_preview_gateway_start_timeout")
+            context=await browser.new_context(viewport={"width":800,"height":600},service_workers="block")
+            page=await context.new_page()
+            requests=[]
+            sockets=[]
+            page.on("request",lambda req:requests.append((req.method,req.url)))
+            page.on("websocket",lambda ws:sockets.append(ws.url))
+            await page.goto(page_url)
+            await page.wait_for_function("!!window.networkInk")
+            evidence=await page.evaluate("""async ({api,token,student,asset,board,digest,author})=>{
+                const {createPilotMixedAssets}=await import("/src/inkPilotMixedAssets.ts");
+                const {openPilotPdfPreview}=await import("/src/pdfPagination.ts");
+                const assert=(value,message)=>{if(!value)throw Error(message)};
+                async function fetchGrant(secret,signal){
+                    const response=await fetch(api+"/test/pdf-preview",{headers:{Authorization:"Bearer "+secret},
+                        credentials:"omit",redirect:"error",cache:"no-store",signal});
+                    if(!response.ok)throw Error("preview_http_"+response.status);
+                    const value=await response.json();
+                    assert(value.state==="preparing"&&value.epoch===0&&value.canWrite===false,"writer must stay closed");
+                    return value;
+                }
+                const initial=await fetchGrant(token,new AbortController().signal),candidate=initial.candidate;
+                const scope={board,author,pilotEpoch:1,legacyVersion:1,sourceDigest:digest,
+                    url:api.replace("http:","ws:")+"/ink"};
+                const loader=createPilotMixedAssets(scope,location.hostname,initial.document,candidate,
+                    async (_scope,secret,signal)=>(await fetchGrant(secret,signal)).candidate,openPilotPdfPreview);
+                const images=[];
+                async function pixel(url,w,h,rgb){
+                    const img=document.createElement("img");img.src=url;document.body.appendChild(img);images.push(img);
+                    await img.decode();
+                    assert(img.naturalWidth===w&&img.naturalHeight===h,"exact rotated preview size");
+                    const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+                    const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);
+                    const actual=[...ctx.getImageData(w/2,h/2,1,1).data].join(",");
+                    canvas.width=canvas.height=0;
+                    assert(actual===rgb,"actual PDF pixels "+actual);
+                }
+                async function revoked(url){
+                    let failed=false;try{await fetch(url)}catch{failed=true}
+                    assert(failed,"old blob still readable");
+                }
+                try{
+                    await loader.prepare(token,new AbortController().signal);
+                    const red=loader.pdfUrl("sheet",1),blue=loader.pdfUrl("sheet",2);
+                    await pixel(red,120,90,"255,0,0,255");await pixel(blue,90,120,"0,0,255,255");
+                    for(const img of images.splice(0))img.remove();
+                    await loader.prepare(token,new AbortController().signal);
+                    const next=loader.pdfUrl("sheet",2);
+                    assert(next!==blue,"fresh generation");
+                    await revoked(red);await revoked(blue);
+                    await pixel(next,90,120,"0,0,255,255");
+                    for(const img of images.splice(0))img.remove();
+                    let denied=false;
+                    try{await loader.prepare(student,new AbortController().signal)}
+                    catch(e){denied=e.message==="preview_http_403"}
+                    assert(denied,"student candidate must be denied");
+                    await revoked(next);
+                    let unavailable=false;try{loader.pdfUrl("sheet",2)}catch{unavailable=true}
+                    assert(unavailable,"failed generation exposed resource");
+                    return true;
+                }finally{for(const img of images)img.remove();loader.revoke()}
+            }""",dict(api=api,token=token,student=student["token"],asset=asset,
+                       board=str(board),digest=projection["source_digest"],author=teacher["author"]))
+            assert evidence is True
+            assert requests.count(("GET",api+asset))==2,requests
+            assert requests.count(("GET",api+"/test/pdf-preview"))==4,requests
+            assert not sockets
+        finally:
+            if context is not None:
+                await context.close()
+            server.should_exit=True
+            await asyncio.wait_for(task,10)
+    assert await read_board_writer_admission(pool,board,token)=={"state":"preparing","epoch":0,"version":1}
+    assert (await recover(pool,board)).snapshot()==baseline
+    await audit_index(pool,board)
+    assert (await client.get(doc_url,headers=owner)).json()==before
+    assert (await client.get(asset,headers=owner)).content==body
+    print("Actual frozen PDF preview: real owner HTTP, exact rotated PDF.js pixels, revoked generations, student denied, no writer or source mutation PASS",flush=True)

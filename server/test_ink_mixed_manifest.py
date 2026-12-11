@@ -173,3 +173,19 @@ def test_nested_geometry_invalid_path_refused(fields):
     note=item("note","sticky",x=10,y=20,width=200,height=120,rotation=90,stickerInk=[ink])
     with pytest.raises(ValueError,match="pilot_invalid_sticker_ink"):
         sticker_point_count(note)
+
+
+@pytest.mark.parametrize("kind",["pdf","quiz","instrument"])
+@pytest.mark.parametrize("hidden",[False,True])
+def test_pdf_preview_policy_does_not_open_writer_gate(kind,hidden):
+    from ink_pilot_static_policy import require_pilot_static_legacy,require_pdf_preview_static_legacy
+    asset={"assetId":"asset"} if kind=="pdf" else {}
+    manifest=mixed_manifest(document([item("x",kind,hidden=hidden,**asset)]))
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        require_pilot_static_legacy(manifest)
+    if kind=="pdf":
+        require_pdf_preview_static_legacy(manifest)
+        assert manifest.reserved_ids==("x",) and not manifest.stream_ink_ids
+    else:
+        with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+            require_pdf_preview_static_legacy(manifest)
