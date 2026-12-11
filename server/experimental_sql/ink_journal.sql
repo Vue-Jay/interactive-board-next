@@ -117,6 +117,11 @@ CREATE TABLE IF NOT EXISTS ink_vnext_imports (
 ALTER TABLE ink_vnext_imports ADD COLUMN IF NOT EXISTS retained_ink_ids jsonb NOT NULL DEFAULT '[]'
     CHECK(jsonb_typeof(retained_ink_ids)='array' AND jsonb_array_length(retained_ink_ids)<=10000);
 
+-- Offline import audit, not a serving capability. Old attachment-bearing
+-- imports have no verified inventory and cannot pass an exact retry audit.
+ALTER TABLE ink_vnext_imports ADD COLUMN IF NOT EXISTS asset_inventory jsonb NOT NULL DEFAULT '[]'
+    CHECK(jsonb_typeof(asset_inventory)='array' AND jsonb_array_length(asset_inventory)<=2000);
+
 -- Explicit committed order metadata for disposable isolated streams only.
 -- No trigger, public route or production migration. The publisher holds the
 -- existing stream and legacy document locks before updating these fences.

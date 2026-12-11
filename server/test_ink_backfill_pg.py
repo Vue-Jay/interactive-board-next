@@ -876,3 +876,83 @@ async def test_valid_nested_sticker_ink_activation_and_exact_rollback(client,hid
     assert candidate["document"]["items"][0]==note and candidate["document"]["items"][1]["id"]=="local"
     assert (await client.get(url,headers=owner)).json()==before
     assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)=={"epoch":3,"head":room.sequence}
+
+
+@pytest.mark.asyncio
+async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(client,tmp_path,monkeypatch):
+    import base64
+    import hashlib
+    import assets
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_writer_admission import read_board_writer_admission
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"private"))
+    board=await fixture(client,writer_mode=None)
+    other=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,student_headers=await sign_in(client,"student@example.test")
+    _,outsider=await sign_in(client,"outsider@example.test")
+    token=teacher["access_token"]
+    # Tiny valid raster image; use existing authenticated upload API.
+    body=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0yQAAAAASUVORK5CYII=")
+    url=f"/api/v1/boards/{board}/assets/photo"
+    wrong=f"/api/v1/boards/{other}/assets/photo"
+    for endpoint in (url,wrong):
+        response=await client.post(endpoint,content=body,headers={**owner,"Content-Type":"image/png"})
+        assert response.status_code==201,response.text
+    note={"id":"image","kind":"image","assetId":"photo","name":"pic.png","mime":"image/png",
+          "x":10,"y":20,"width":200,"height":120,"text":"","hidden":True}
+    doc_url=f"/api/v1/boards/{board}/document"
+    response=await client.put(doc_url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Frozen attachment","view":{"x":0,"y":0,"zoom":1},
+        "items":[note,{**note,"id":"copy","hidden":False}]}})
+    assert response.status_code==200,response.text
+    before=(await client.get(doc_url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+        storage=await conn.fetchval("SELECT storage_name FROM board_assets WHERE board_id=$1 AND asset_id='photo'",board)
+    path=assets.file_path(assets.assets_root(),board,storage)
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    async def counts():
+        async with pool.acquire() as conn:
+            return tuple(await conn.fetchrow("""SELECT head,guard_count,
+                (SELECT count(*) FROM ink_vnext_imports WHERE board_id=$1) AS imports
+                FROM ink_vnext_streams WHERE board_id=$1""",board))
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await backfill_frozen_ink(pool,board,student["access_token"],expected_version=1)
+    path.unlink()
+    with pytest.raises(ValueError,match="mixed_asset_file_missing"):
+        await backfill_frozen_ink(pool,board,token,expected_version=1)
+    assert await counts()==(0,0,0)
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await backfill_frozen_ink(pool,board,token,expected_version=1)
+    assert await counts()==(0,0,0)
+    path.write_bytes(body)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    assert await counts()==(1,2,1)
+    assert not await backfill_frozen_ink(pool,board,token,expected_version=1)
+    async with pool.acquire() as conn:
+        inventory=json.loads(await conn.fetchval("SELECT asset_inventory FROM ink_vnext_imports WHERE board_id=$1",board))
+        assert inventory==[{"id":"photo","mime":"image/png","size":len(body),
+                           "sha256":hashlib.sha256(body).hexdigest(),"storage":str(storage)}]
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("DELETE FROM board_assets WHERE board_id=$1 AND asset_id='photo'",board)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert [entry["item"] for entry in projection["entries"]]==before["document"]["items"]
+    assert "asset_inventory" not in projection
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert await counts()==(1,2,1)
+    path.write_bytes(body)
+    assert await read_frozen_mixed_projection(pool,board,token,expected_version=1)==projection
+    # Until a session-scoped visual loader exists, both writers remain closed.
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)
+    assert (await client.get(url,headers=owner)).content==body
+    assert (await client.get(url,headers=student_headers)).content==body
+    assert (await client.get(url,headers=outsider)).status_code==404
+    assert (await client.get(doc_url,headers=owner)).json()==before

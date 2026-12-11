@@ -13,6 +13,7 @@ from ink_operations import (InkReplay, MAX_BOARD_POINTS, MAX_COORDINATE,
 from ink_legacy_geometry import legacy_world_points
 from ink_legacy_author import legacy_ink_author
 from ink_legacy_partition import retained_ink, ordered_baseline_entries
+from ink_frozen_assets import audit_frozen_assets
 
 
 def encode(value):
@@ -113,18 +114,14 @@ async def backfill_frozen_ink(pool, board, token, *, expected_version):
         manifest,count,checkpoint,digest,strokes,geometry,chunks=await asyncio.to_thread(
             prepare_import,board,source["document"],source["item_order"])
         order=encode([item.id for item in manifest.objects])
-        assets=list(manifest.asset_ids)
-        if assets:
-            rows=await conn.fetch("SELECT asset_id FROM board_assets WHERE board_id=$1 AND asset_id=ANY($2::text[])",board,assets)
-            if {r["asset_id"] for r in rows}!=set(assets):
-                raise ValueError("mixed_asset_missing")
+        asset_inventory=await audit_frozen_assets(conn,board,manifest)
         guards=await conn.fetch("SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board)
         existing={row["object_id"]:row["guard_type"] for row in guards}
         required=set(manifest.reserved_ids)
         retained=encode(list(manifest.retained_ink_ids))
         if len(existing)!=stream["guard_count"] or not set(existing)<=required or any(v!="nonink" for v in existing.values()):
             raise ValueError("mixed_identity_collision")
-        prior=await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids
+        prior=await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids,asset_inventory
             FROM ink_vnext_imports WHERE board_id=$1""",board)
         if prior is not None:
             def decode(value):
@@ -132,6 +129,7 @@ async def backfill_frozen_ink(pool, board, token, *, expected_version):
             if (prior["source_version"]!=expected_version or prior["source_digest"]!=digest
                     or decode(prior["object_order"])!=json.loads(order)
                     or decode(prior["retained_ink_ids"])!=json.loads(retained)
+                    or decode(prior["asset_inventory"])!=asset_inventory
                     or stream["head"]!=1 or stream["checkpoint_sequence"]!=1
                     or stream["point_count"]!=count or stream["stroke_count"]!=len(strokes)
                     or stream["archived_points"]!=0 or set(existing)!=required
@@ -156,8 +154,8 @@ async def backfill_frozen_ink(pool, board, token, *, expected_version):
                 VALUES($1,$2,$3::jsonb,$4::jsonb)""",geometry)
             await conn.executemany("""INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
                 VALUES($1,$2,$3,$4::jsonb)""",chunks)
-        await conn.execute("""INSERT INTO ink_vnext_imports(board_id,source_version,source_digest,object_order,retained_ink_ids)
-            VALUES($1,$2,$3,$4::jsonb,$5::jsonb)""",board,expected_version,digest,order,retained)
+        await conn.execute("""INSERT INTO ink_vnext_imports(board_id,source_version,source_digest,object_order,retained_ink_ids,asset_inventory)
+            VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb)""",board,expected_version,digest,order,retained,encode(asset_inventory))
         await conn.execute("""UPDATE ink_vnext_streams SET head=1,membership_head=1,checkpoint_sequence=1,checkpoint=$2::jsonb,
             point_count=$3,stroke_count=$4,requires_pilot_epoch=TRUE,guard_count=guard_count+$5,
             guard_revision=guard_revision+$6 WHERE board_id=$1""",
@@ -181,7 +179,7 @@ async def read_frozen_mixed_projection(pool, board, token, *, expected_version):
         row=await conn.fetchrow("""SELECT s.writer_mode,s.head,s.checkpoint_sequence,s.checkpoint,
             s.guard_count,s.point_count,s.stroke_count,s.archived_points,b.ink_vnext_legacy_frozen,
             d.version,d.item_order,lektrus_board_document(d) AS document,
-            i.source_version,i.source_digest,i.object_order,i.retained_ink_ids
+            i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,i.asset_inventory
             FROM ink_vnext_streams s JOIN boards b ON b.id=s.board_id
             JOIN board_documents d ON d.board_id=s.board_id
             JOIN ink_vnext_imports i ON i.board_id=s.board_id WHERE s.board_id=$1""",board)
@@ -204,6 +202,10 @@ async def read_frozen_mixed_projection(pool, board, token, *, expected_version):
                     or {g["object_id"]:g["guard_type"] for g in guards}!={key:"nonink" for key in manifest.reserved_ids}
                     or snapshot!=decode(encode(replay.snapshot()))):
                 raise ValueError("legacy_import_mismatch")
-            return {"source_version":expected_version,"sequence":1,"source_digest":digest,
+            return manifest,{"source_version":expected_version,"sequence":1,"source_digest":digest,
                     "entries":ordered_baseline_entries(manifest,document,snapshot)}
-        return await asyncio.to_thread(project)
+        manifest,projection=await asyncio.to_thread(project)
+        if await audit_frozen_assets(conn,board,manifest)!=decode(row["asset_inventory"]):
+            raise ValueError("mixed_asset_inventory_changed")
+        # Never disclose private physical names or grant a download capability.
+        return projection
