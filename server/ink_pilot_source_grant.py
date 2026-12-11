@@ -10,7 +10,7 @@ from uuid import UUID
 
 from ink_mixed_manifest import mixed_manifest
 from ink_pilot_static_policy import require_pilot_static_legacy
-from ink_pilot_asset_fence import require_imported_asset_inventory, public_raster_inventory
+from ink_pilot_asset_fence import require_imported_asset_inventory, public_raster_inventory, require_raster_source
 from ink_pilot_raster_policy import validate_raster_geometry
 from ink_legacy_backfill import encode
 from ink_order_slots import decode
@@ -43,6 +43,8 @@ async def read_checked_source_config(conn, board, row, epoch, *, verify_files):
     # The account and board are bound by the authenticated outer envelope.
     # This public subset does not disclose physical filenames or permit GET.
     config["rasterAssets"] = public_raster_inventory(actual)
+    if manifest.asset_ids:
+        await asyncio.to_thread(require_raster_source,config["document"],config["rasterAssets"])
     return config
 
 

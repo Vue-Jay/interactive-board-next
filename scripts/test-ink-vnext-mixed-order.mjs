@@ -141,3 +141,10 @@ await import("./test-controlled-writer-entry.mjs");
 await import("./test-ink-pilot-raster-assets.mjs");
 
 await import("./test-ink-pilot-raster-connection.mjs");
+
+// Raster slots may be preserved but not imported as editable ink.
+const image={id:"image-ok",kind:"image",assetId:"photo",mime:"image/png",name:"photo.png",text:""};
+assert.equal(partitionPilotSource([image,{...image,id:"hidden-image",hidden:true}]).length,2);
+assert.throws(()=>partitionPilotSource([image],[image.id]),/pilot_import_identity/);
+for(const patch of [{mime:"image/svg+xml"},{assetId:"../photo"},{points:[]},{name:null}])
+  assert.throws(()=>partitionPilotSource([{...image,...patch}]),/pilot_unsupported_legacy_object/);

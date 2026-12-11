@@ -8,8 +8,10 @@ def require_pilot_static_legacy(manifest, *, reason="pilot_unsupported_legacy_ob
     # Reserved pen/marker are exactly the hidden/grouped strokes, already
     # geometry-validated by backfill. They never enter the editable stream.
     # Sticker-local paths are validated and counted in the frozen reserve.
-    # Invalid nested data and interactive/attachment bodies remain refused.
+    # Images are reserved immutable objects, not writable ink. Callers must
+    # additionally check exact raster inventory and original source geometry.
+    # PDF and all interactive types remain refused, including hidden slots.
     if any(obj.nested_points<0 or (obj.id in reserved
-            and (obj.kind not in ("text", "shape", "pen", "marker", "sticky", "frame")
-                 or obj.asset_id is not None)) for obj in manifest.objects):
+            and (obj.kind not in ("text", "shape", "pen", "marker", "sticky", "frame", "image")
+                 or (obj.kind == "image") != (obj.asset_id is not None))) for obj in manifest.objects):
         raise ValueError(reason)

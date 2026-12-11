@@ -2,7 +2,7 @@
  * importedIds must come from the trusted activation grant for this source.
  * Erased imported strokes remain excluded after reconnect and undo.
  */
-type SourceItem={id:string;kind:string;hidden?:boolean;groupId?:string|null;assetId?:string|null;points?:unknown;stickerInk?:unknown;locked?:boolean;x?:unknown;y?:unknown;width?:unknown;height?:unknown;rotation?:unknown};
+type SourceItem={id:string;kind:string;hidden?:boolean;groupId?:string|null;assetId?:string|null;mime?:unknown;name?:unknown;text?:unknown;points?:unknown;stickerInk?:unknown;locked?:boolean;x?:unknown;y?:unknown;width?:unknown;height?:unknown;rotation?:unknown};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const COLOR=/^#[0-9a-f]{6}$/i;
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&Math.abs(v)<1e9;
@@ -64,8 +64,15 @@ export function partitionPilotSource<T extends SourceItem>(items:readonly T[],im
       continue;
     }
     if(imported.has(item.id))throw Error("pilot_import_identity");
-    if(!["text","shape","sticky","frame"].includes(item.kind))throw Error("pilot_unsupported_legacy_object");
-    if(item.points||item.assetId)throw Error("pilot_unsupported_legacy_metadata");
+    if(item.kind==="image"){
+      if(typeof item.assetId!=="string"||!(/^[A-Za-z0-9_-]{1,160}$/).test(item.assetId)||
+        typeof item.mime!=="string"||!["image/png","image/jpeg","image/webp"].includes(item.mime)||
+        typeof item.name!=="string"||typeof item.text!=="string"||item.points!=null)
+        throw Error("pilot_unsupported_legacy_object");
+    }else{
+      if(!["text","shape","sticky","frame"].includes(item.kind))throw Error("pilot_unsupported_legacy_object");
+      if(item.points||item.assetId)throw Error("pilot_unsupported_legacy_metadata");
+    }
     legacy.push(item);
   }
   if(imported.size)throw Error("pilot_import_identity");

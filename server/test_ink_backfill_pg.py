@@ -990,7 +990,7 @@ async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(
     path.write_bytes(body)
     assert await read_frozen_mixed_projection(pool,board,token,expected_version=1)==projection
     # The activation fence must detect changed bytes and private inventory
-    # before the still-closed visual admission gate.
+    # before the bounded raster visual admission gate.
     path.write_bytes(b"x"*len(body))
     with pytest.raises(ValueError,match="mixed_asset_digest"):
         await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
@@ -1009,11 +1009,49 @@ async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(
         with pytest.raises(ValueError,match="pilot_raster_pixel_capacity"):
             await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
     assert await counts()==(1,2,1)
-    # Until browser decoding and reconnect acceptance are complete, both writers remain closed.
-    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
-        await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
     assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)
+    activated=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert activated["epoch"]==1
+    assert await read_board_writer_admission(pool,board,token)==dict(state="pilot",epoch=1,version=1)
+    from ink_pilot_source_grant import read_imported_pilot_config
+    grant=await read_imported_pilot_config(pool,board,token)
+    assert grant==await read_imported_pilot_config(pool,board,student["access_token"])
+    assert grant["rasterAssets"]==[{k:v for k,v in inventory[0].items() if k!="storage"}]
+    assert grant["document"]==before["document"]
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":1}
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=1)
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=1)
+    path.write_bytes(body)
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=1)
+    assert candidate["document"]["items"]==before["document"]["items"]
+    assert (await client.get(doc_url,headers=owner)).json()==before
+    stage=await stage_legacy_rollback(pool,board,token,expected_epoch=2,expected_head=1,
+        expected_source_version=1,expected_document_digest=candidate["documentDigest"])
+    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+    args=dict(expected_epoch=stage["epoch"],expected_head=1,expected_version=stage["version"],
+        expected_digest=candidate["documentDigest"],**policy)
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await release_staged_legacy(pool,board,token,**args)
+    path.write_bytes(body)
+    released=await release_staged_legacy(pool,board,token,**args)
+    editor_args=dict(expected_epoch=released["epoch"],expected_version=stage["version"],
+        expected_digest=candidate["documentDigest"],**policy)
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await issue_legacy_editor_grant(pool,board,token,**editor_args)
+    path.write_bytes(body)
+    editor=await issue_legacy_editor_grant(pool,board,token,**editor_args)
+    assert editor["document"]==candidate["document"]
+    assert (await client.get(doc_url,headers=owner)).json()["document"]==candidate["document"]
     assert (await client.get(url,headers=owner)).content==body
     assert (await client.get(url,headers=student_headers)).content==body
     assert (await client.get(url,headers=outsider)).status_code==404
-    assert (await client.get(doc_url,headers=owner)).json()==before
+    assert (await client.get(doc_url,headers=owner)).json()["version"]==stage["version"]

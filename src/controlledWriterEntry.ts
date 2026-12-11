@@ -12,20 +12,22 @@ const recovery=(reason:string,authenticated=false):EntryDecision=>({kind:"recove
  */
 function sourceRasterInventory(raw:unknown,document:Record<string,unknown>):PilotRasterEntry[]|null{
   if(!Array.isArray(raw)||raw.length>2000||!Array.isArray(document.items))return null;
-  const ids=new Set<string>(),required=new Set<string>(),result:PilotRasterEntry[]=[];
+  const ids=new Set<string>(),required=new Map<string,string>(),result:PilotRasterEntry[]=[];
   let total=0;
   for(const item of document.items){
     if(!record(item))return null;
     if(item.kind==="pdf")return null;
     if(item.kind==="image"){
       if(typeof item.assetId!=="string"||!(/^[A-Za-z0-9_-]{1,160}$/).test(item.assetId))return null;
-      required.add(item.assetId);
+      if(typeof item.mime!=="string"||!["image/png","image/jpeg","image/webp"].includes(item.mime)||
+        (required.has(item.assetId)&&required.get(item.assetId)!==item.mime))return null;
+      required.set(item.assetId,item.mime);
     }else if(item.assetId!=null)return null;
   }
   for(const e of raw){
     if(!record(e)||Object.keys(e).sort().join(",")!=="id,mime,sha256,size"||
       typeof e.id!=="string"||!required.has(e.id)||ids.has(e.id)||
-      typeof e.mime!=="string"||!["image/png","image/jpeg","image/webp"].includes(e.mime)||
+      typeof e.mime!=="string"||required.get(e.id)!==e.mime||!["image/png","image/jpeg","image/webp"].includes(e.mime)||
       typeof e.size!=="number"||!Number.isSafeInteger(e.size)||e.size<=0||e.size>50*1024*1024||
       typeof e.sha256!=="string"||!(/^[a-f0-9]{64}$/).test(e.sha256))return null;
     total+=e.size;if(total>256*1024*1024)return null;

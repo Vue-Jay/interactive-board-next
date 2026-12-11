@@ -7,8 +7,7 @@ import asyncio
 import json
 from uuid import UUID
 from ink_pilot_static_policy import require_pilot_static_legacy
-from ink_pilot_asset_fence import require_imported_asset_inventory
-from ink_pilot_raster_policy import validate_raster_geometry
+from ink_pilot_asset_fence import require_imported_asset_inventory, public_raster_inventory, require_raster_source
 from ink_pilot_budget import frozen_pilot_reserves, pilot_live_limits, pilot_encoded_upper_bound
 from ink_mixed_manifest import MAX_DOCUMENT_BYTES
 
@@ -75,14 +74,12 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
                 or stream["point_count"] != replay.point_count
                 or stream["stroke_count"] != len(manifest.stream_ink_ids)):
             raise ValueError("legacy_import_mismatch")
-        # Recheck the exact import inventory under the existing frozen locks.
-        # An intact image is not sufficient to open the visual policy below.
-        await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
-        if manifest.asset_ids:
-            await asyncio.to_thread(validate_raster_geometry,decode(source["document"]))
-        # The current actual BoardApp pilot cannot display arbitrary retained
-        # legacy bodies. Do not silently drop them or grant write admission.
+        # Recheck the exact import inventory, actual bytes and decoder under
+        # the frozen locks before admitting the bounded immutable raster subset.
+        actual = await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
         require_pilot_static_legacy(manifest)
+        if manifest.asset_ids:
+            await asyncio.to_thread(require_raster_source,decode(source["document"]),public_raster_inventory(actual))
         reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
             frozen_pilot_reserves,source["document"],manifest)
         object_limit,point_limit=pilot_live_limits(reserved_objects,reserved_points)

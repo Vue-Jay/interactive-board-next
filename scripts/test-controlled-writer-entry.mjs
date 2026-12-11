@@ -27,7 +27,7 @@ for(const bad of [{protocol:2},{canWrite:false},{admission:{...good.admission,ep
   assert.equal(select({...good,...bad},scope).kind,"recovery");
 }
 const asset={id:"photo",mime:"image/png",size:3,sha256:"a".repeat(64)};
-const image={id:"img",kind:"image",assetId:"photo"};
+const image={id:"img",kind:"image",assetId:"photo",mime:"image/png"};
 const imageSource={...source,document:{items:[image,{...image,id:"copy",hidden:true}]},rasterAssets:[asset]};
 const selected=select({...good,source:imageSource},scope);
 assert.deepEqual(selected,{kind:"pilot",source:imageSource});
@@ -60,3 +60,5 @@ assert.equal(calls,1);
 assert.equal((await read(scope,"ws://127.0.0.1:8080/ink","localhost",async()=>"test",signal,async()=>({ok:false}))).authenticated,false);
 assert.equal((await read(scope,"ws://127.0.0.1:8080/ink","localhost",async()=>"test",signal,async()=>{throw Error("network")})).kind,"recovery");
 console.log("Controlled writer entry: strict state, scope, epoch, capability and loopback transport PASS");
+
+assert.equal(select({...good,source:{...imageSource,document:{items:[{...image,mime:"image/jpeg"}]}}},scope).kind,"recovery");

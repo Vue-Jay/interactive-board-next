@@ -75,7 +75,7 @@ const bytes=new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAAS
 const realEntry={...entry,size:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")};
 const realConfig={...config,rasterGrant:{...config.rasterGrant,assets:[realEntry]}};
 const envelope={board,account:author,protocol:1,admission:{state:"pilot",epoch:1,version:2},canWrite:true,canObserve:true,
-  source:{...source,document:{items:[{id:"image",kind:"image",assetId:"photo"}]},importedInkIds:[],rasterAssets:[realEntry]}};
+  source:{...source,document:{items:[{id:"image",kind:"image",assetId:"photo",mime:"image/png"}]},importedInkIds:[],rasterAssets:[realEntry]}};
 let response=envelope,assetStatus=200,nextUrl=0;
 const http=[],revoked=[];
 class ScopedURL extends URL{

@@ -59,7 +59,10 @@ async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False)
             raise ValueError("legacy_rollback_asset_identity")
         return original
     manifest = await asyncio.to_thread(manifests)
-    await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True)
+    actual=await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
+    if manifest.asset_ids:
+        from ink_pilot_asset_fence import require_raster_source,public_raster_inventory
+        await asyncio.to_thread(require_raster_source,source,public_raster_inventory(actual))
 
 
 async def release_staged_legacy(pool,board,token,*,expected_epoch,expected_head,expected_version,

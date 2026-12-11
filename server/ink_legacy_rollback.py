@@ -72,11 +72,13 @@ def project_legacy_candidate(bundle):
     manifest = mixed_manifest(original)
     if list(manifest.stream_ink_ids) != source["importedInkIds"]:
         raise ValueError("rollback_source_mismatch")
-    # The reverse path must accept every immutable static body admitted by
-    # the forward pilot, including retained ink. Attachments remain unsupported.
-    if manifest.asset_ids:
-        raise ValueError("rollback_unsupported_source")
+    # Only an audited suspended recovery bundle can carry a raster inventory.
+    # Preserve the immutable image bodies and references exactly, never convert
+    # them into strokes or rewrite physical assets.
     require_pilot_static_legacy(manifest,reason="rollback_unsupported_source")
+    from ink_pilot_asset_fence import require_raster_source
+    if manifest.asset_ids or source.get("rasterAssets"):
+        require_raster_source(original,source.get("rasterAssets"),reason="rollback_unsupported_source")
     room = InkReplay.from_snapshot(bundle["snapshot"])
     frame = bundle["order"]
     if room.sequence != bundle["head"] or frame["inkSequence"] != room.sequence or frame["legacyVersion"] != source["version"]:
@@ -116,6 +118,10 @@ def project_legacy_candidate(bundle):
             or {item["id"]:item for item in document["items"] if item["id"] in reserved}
                 != {key:bodies[key] for key in reserved}):
         raise ValueError("rollback_legacy_body_mismatch")
+    if check_manifest.asset_ids != manifest.asset_ids:
+        # Ordering of duplicate references may change, but identities may not.
+        if set(check_manifest.asset_ids)!=set(manifest.asset_ids):
+            raise ValueError("rollback_inventory_mismatch")
     for key,stroke in room._strokes.items():
         check = check_room.get(key)
         if (check.author != stroke.author or check.style != stroke.style

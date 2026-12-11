@@ -297,3 +297,21 @@ def test_nested_sticker_reverse_exact_and_shared_point_budget(monkeypatch):
     monkeypatch.setattr(ink_legacy_backfill,"MAX_BOARD_POINTS",5)
     with pytest.raises(ValueError,match="legacy_ink_point_capacity"):
         legacy_checkpoint(data)
+
+
+def test_rollback_checked_raster_preserves_hidden_and_visible_bodies():
+    from ink_legacy_rollback import project_legacy_candidate
+    image={"id":"photo","kind":"image","assetId":"file","name":"pic.png","mime":"image/png",
+           "text":"","x":10,"y":20,"width":200,"height":120,"rotation":90,
+           "imageCrop":{"x":.5,"y":0,"width":.5,"height":1},"groupId":"g","locked":True}
+    hidden={**image,"id":"hidden","hidden":True}
+    data=doc([image,stroke("live"),hidden])
+    bundle=rollback_bundle(data)
+    entry={"id":"file","mime":"image/png","size":10,"sha256":"a"*64}
+    bundle["source"]["rasterAssets"]=[entry]
+    assert project_legacy_candidate(bundle)["document"]["items"]==data["items"]
+    for bad in ([],[entry,entry],[dict(entry,mime="image/jpeg")],[dict(entry,size=True)],
+                [dict(entry,id="other")],[dict(entry,storage="private")]):
+        bundle["source"]["rasterAssets"]=bad
+        with pytest.raises(ValueError,match="rollback_unsupported_source"):
+            project_legacy_candidate(bundle)
