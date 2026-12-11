@@ -30,8 +30,8 @@ import {ServiceUnavailableScreen} from "./ServiceUnavailableScreen";
 import {useServiceAvailability} from "./useServiceAvailability";
 import {ensureCurrentWebBuild} from "./webBuildGate";
 import {readApplicationInkEntry,type ApplicationInkEntry} from "./applicationInkEntry";
-const ApplicationInkBoard=lazy(()=>import("./ApplicationInkBoard"));
 import {BoardLoadingScreen,BrowserBoardLandscape,wantsBrowserBoardLandscape,requestBrowserBoardLandscape,releaseBrowserBoardLandscape} from "./BrowserBoardLandscape";
+const ApplicationInkBoard=lazy(()=>import("./ApplicationInkBoard"));
 
 const INTERFACE_STUDIO_BOARD_ID="00000000-0000-4000-8000-00000000a11a";
 const LektrusSystemUi = registerPlugin<{setBoardMode(options:{enabled:boolean}):Promise<void> }>("LektrusSystemUi");
@@ -222,7 +222,7 @@ export default function App() {
   const changeAdminInvisible=useCallback((value:boolean)=>{setAdminInvisible(value);try{localStorage.setItem("onlinerepetitor.adminInvisible",value?"1":"0")}catch{}},[]);
   const [activeBoard, setActiveBoard] = useState<BoardSummary | null>(null);
   const [pilotBoard,setPilotBoard]=useState<{route:AppRoute;entry:ApplicationInkEntry}|null>(null);
-  const activePilot=pilotBoard?.route===route&&route.kind==="board"&&pilotBoard.entry.board===route.boardId&&
+  const activePilot=pilotBoard?.route===route&&route.kind==="board"&&pilotBoard.entry.board===route.boardId.toLowerCase()&&
     pilotBoard.entry.author===authUser?.id?pilotBoard.entry:null;
   const [preparedBoard,setPreparedBoard]=useState<PreparedBoard|null>(null);
   // Native authentication is local UI: a failed background health probe must
@@ -795,7 +795,7 @@ export default function App() {
           catch(error){
             if(!(error instanceof SelfhostHttpError&&error.code==="ink_writer_admission_required"))throw error;
             if(!alive)return;
-            const pilot=await readApplicationInkEntry(boardId,authUser.id,entryAbort.signal);
+            const pilot=await readApplicationInkEntry(boardId.toLowerCase(),authUser.id,entryAbort.signal);
             if(!alive)return;
             // Do not hydrate or write any legacy draft, template or assets.
             setPreparedBoard(null);setRemoteVersion(null);setActiveBoard(null);

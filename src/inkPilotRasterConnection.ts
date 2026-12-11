@@ -2,7 +2,7 @@
 import {readControlledEntry,controlledAdmissionUrl,type EntryScope} from "./controlledWriterEntry";
 import {createPilotRasterAssets,type PilotRasterGrant} from "./inkPilotRasterAssets";
 import {checkedInkBoard} from "./inkPilotBoardScope";
-type Config=EntryScope&{url:string;sourceDigest?:string;rasterGrant?:PilotRasterGrant;canWrite:boolean;applicationOrigin?:string};
+type Config=EntryScope&{url:string;sourceDigest?:string;rasterGrant?:PilotRasterGrant;canWrite:boolean;applicationOrigin?:string;legacyDocument?:unknown;importedInkIds?:readonly string[]};
 export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:readonly string[],pageHost:string){
   controlledAdmissionUrl(config.url,pageHost,config.board,config.applicationOrigin);
   if(!checkedInkBoard(config.board)||!checkedInkBoard(config.author)||
@@ -16,6 +16,10 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
   const expected=new Map(grant.assets.map(e=>[e.id,{...e}]));
   if(expected.size!==grant.assets.length||ids.some(id=>!expected.has(id)))throw Error("pilot_raster_connection_scope");
   const digest=config.sourceDigest;
+  const canonical=(v:unknown)=>JSON.stringify(v,(_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?
+    Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
+  const source=config.applicationOrigin!==undefined?canonical(config.legacyDocument):undefined;
+  const imported=config.applicationOrigin!==undefined?JSON.stringify(config.importedInkIds??[]):undefined;
   const images=()=>root.querySelectorAll("[data-pilot-raster-id]");
   let generation=0,assets:ReturnType<typeof createPilotRasterAssets>|undefined,prepared=false,revealed=false;
   root.style.visibility="hidden";
@@ -42,7 +46,10 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
       if(!valid())throw Error("pilot_raster_connection_cancelled");
       if(decision.kind==="recovery"||(config.canWrite&&decision.kind!=="pilot")||
         (config.applicationOrigin!==undefined&&!config.canWrite&&decision.kind!=="observer")||
-        decision.source.sourceDigest!==digest||decision.source.rasterAssets.length!==expected.size||
+        decision.source.sourceDigest!==digest||
+        (config.applicationOrigin!==undefined&&(canonical(decision.source.document)!==source||
+          JSON.stringify(decision.source.importedInkIds)!==imported))||
+        decision.source.rasterAssets.length!==expected.size||
         decision.source.rasterAssets.some(e=>{
           const prior=expected.get(e.id);
           return !prior||prior.mime!==e.mime||prior.size!==e.size||prior.sha256!==e.sha256;

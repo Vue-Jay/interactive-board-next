@@ -2,8 +2,8 @@ import {lazy,Suspense,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {Capacitor} from "@capacitor/core";
 import type {LegacyBoardProps} from "./BoardApp";
 import type {ApplicationInkEntry} from "./applicationInkEntry";
-const ApplicationInkBoard=lazy(()=>import("./ApplicationInkBoard"));
 import {parseRoute} from "./routes";
+const ApplicationInkBoard=lazy(()=>import("./ApplicationInkBoard"));
 
 const Board=lazy(()=>import("./BoardApp"));
 const Demo=lazy(()=>import("./PublicDemoBoard"));
@@ -190,7 +190,7 @@ export function BrowserBoardFrameEntry(){
    if(event.source!==window.parent||event.origin!==location.origin||event.data?.channel!==CHANNEL||event.data.type!=="payload")return;
    const payload=event.data.payload as BrowserBoardPayload|undefined;
    const pilot=event.data.pilot as ApplicationInkEntry|undefined;
-   if(pilot&&(payload||route.kind!=="board"||route.boardId!==pilot.board))return;
+   if(pilot&&(payload||route.kind!=="board"||route.boardId.toLowerCase()!==pilot.board))return;
    if(payload&&(route.kind!=="board"||route.boardId.toLowerCase()!==payload.boardSummary.id.toLowerCase()))return;
    const prepared=payload?.initialPrepared;
    const localPayload=payload&&prepared?{...payload,initialPrepared:{...prepared,

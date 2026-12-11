@@ -157,7 +157,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       {tool==="move"&&<span data-pilot-selection-count={selectionCount}>Выбрано: {selectionCount}. Shift + щелчок для группы</span>}
       <button type="button" disabled={!writable||!history.undo} onClick={()=>historyAction(false)}>Отменить</button>
       <button type="button" disabled={!writable||!history.redo} onClick={()=>historyAction(true)}>Повторить</button>
-      <button type="button" disabled={!exitReady} onClick={config.onExit}>Выйти</button>
+      <button type="button" disabled={!exitReady&&!(config.applicationOrigin&&status==="connecting"&&error&&!sessionRef.current)} onClick={config.onExit}>Выйти</button>
       {status==="blocked"&&sessionRef.current&&<button type="button" onClick={()=>void exportBlocked()}>Выгрузить несохранённые операции</button>}
       {retained.map(row=><span key={row.epoch??"unversioned"}>Сохранены операции другой версии: {row.count}. <button type="button" onClick={()=>void exportRetained(row.epoch)}>Выгрузить JSON</button></span>)}
       {error&&<span role="alert">{error}</span>}

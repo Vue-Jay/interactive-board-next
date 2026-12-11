@@ -2331,6 +2331,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
         await gateway.serve(ws,pilot)
     isolated.add_middleware(CORSMiddleware,allow_origins=[origin],allow_methods=["*"],allow_headers=["*"])
     isolated.mount("/",app)
+    application_gateway=None
     async with AsyncExitStack() as resources:
         listener=resources.enter_context(socket.socket())
         listener.bind(("127.0.0.1",0));listener.listen(128)
@@ -2343,6 +2344,13 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
         task=asyncio.create_task(server.serve(sockets=[listener]))
         vite=None
         try:
+            if sustained:
+                from ink_application_gateway import create_application_gateway
+                from app import _subscribers
+                application_gateway=create_application_gateway(pool,frozenset({pilot}),[origin],
+                    legacy_busy=lambda board:bool(_subscribers.get(board)))
+                assert app.state.ink_vnext_gateway is None
+                app.state.ink_vnext_gateway=application_gateway
             with (tmp_path/"paired-vite.log").open("wb") as log:
                 vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
                     "--host","127.0.0.1","--port",str(web_port),"--strictPort",cwd=ROOT,
@@ -2368,12 +2376,26 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                             try:
                                 pages=[await c.new_page() for c in contexts]
                                 counters=[WireCounter() for _ in pages]
-                                routes=[ComparisonRoutes(mode,api_origin) for _ in pages]
+                                routes=[ComparisonRoutes(mode,api_origin,application_board=str(pilot) if sustained else None) for _ in pages]
                                 for page,route in zip(pages,routes):
                                     page.on("request",lambda request,route=route:route.observe(request.url))
                                     page.on("websocket",lambda ws,route=route:route.observe(ws.url,websocket=True))
                                 await asyncio.gather(*(c.attach(p) for c,p in zip(counters,pages)))
                                 for page,actor,auth,role in zip(pages,(TEACHER,STUDENT),(teacher,student),("owner","editor")):
+                                    if sustained:
+                                        # Standard production App route with real authenticated session.
+                                        # No fixture BoardApp mount or synthetic pilot config.
+                                        import time
+                                        session=dict(access_token=auth["access_token"],refresh_token=auth["refresh_token"],
+                                            expires_at=int(time.time())+int(auth.get("expires_in",900)),user=auth["user"])
+                                        await page.context.add_init_script(
+                                            "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+")")
+                                        await page.goto(origin+"/board/"+str(pilot))
+                                        await page.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=120000)
+                                        assert await page.locator("section.board").count()==0
+                                        assert await page.locator('[data-ink-id^="comparison-base-"]').count()==background_count
+                                        assert await page.locator('[data-ink-id^="comparison-target-"]').count()==len(targets)
+                                        continue
                                     await page.goto(url)
                                     await page.wait_for_function("window.networkInk")
                                     if mode=="legacy":
@@ -2433,7 +2455,8 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                         teacher=str(TEACHER),student=str(STUDENT),sustained=sustained)
                                 finally:
                                     if mode=="vnext":
-                                        entry=registry._entries.get(pilot)
+                                        current_registry=application_gateway.registry if application_gateway is not None else registry
+                                        entry=current_registry._entries.get(pilot)
                                         if entry is not None:
                                             print("Paired BoardApp server write evidence:",json.dumps({
                                                 "writes":entry.room._write_diagnostics.metrics(),
@@ -2441,7 +2464,9 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                             }),flush=True)
                                 result["transport_routes"]=[route.verified() for route in routes]
                                 if sustained:
-                                    assert all(route["board_websockets"]==1 for route in result["transport_routes"])
+                                    assert all(route["board_websockets"]==1 and route["application_entries"]>=2
+                                               for route in result["transport_routes"])
+                                    print("Normal App route: two real accounts, authorized application gateway, held drawing/cut/move and sustained convergence PASS",flush=True)
                                     assert all(stroke.finished for stroke in (await recover(pool,pilot))._strokes.values())
                                     for page in pages:
                                         assert await page.locator('[data-board-ink-pilot] [role="alert"]').count()==0
@@ -2471,6 +2496,9 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                     finally:
                         await chromium.close()
         finally:
+            if application_gateway is not None:
+                app.state.ink_vnext_gateway=None
+                await application_gateway.aclose()
             await gateway.aclose()
             server.should_exit=True
             await asyncio.wait_for(task,10)

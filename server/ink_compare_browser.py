@@ -120,7 +120,7 @@ class WireCounter:
         def count_socket(ws):
             def size(payload):
                 return len(payload.encode("utf-8")) if isinstance(payload,str) else len(payload)
-            ink_socket=ws.url.split("?",1)[0].endswith("/ink")
+            ink_socket=ws.url.split("?",1)[0].endswith(("/ink","/ink-vnext/events"))
             def sent(payload):
                 self.ws_sent+=size(payload)
                 if ink_socket and self.trace is not None:
