@@ -43,6 +43,15 @@ assert.equal(await api.ensureCurrentWebBuild(()=>true,true),"unavailable");
 const count=reads;native=true;assert.equal(await api.ensureCurrentWebBuild(),"current");native=false;
 assert.equal(await create(false).ensureCurrentWebBuild(),"current");assert.equal(reads,count);
 if(process.argv.includes("--built")){
+  // A successful dev PDF render is insufficient if the packaged assets
+  // are absent. Compare the emitted standard-font bytes and licenses with
+  // the exact dependency installed by npm ci.
+  const fontRoot="node_modules/pdfjs-dist/standard_fonts/";
+  const fonts=readdirSync(fontRoot).filter(name=>/^[A-Za-z0-9_-]+\.(?:pfb|ttf)$/.test(name)||/^LICENSE(?:[_.-][A-Za-z0-9_.-]+)?$/.test(name));
+  assert.ok(fonts.includes("LiberationSans-Regular.ttf")&&fonts.includes("FoxitFixed.pfb"));
+  assert.ok(fonts.some(name=>name.startsWith("LICENSE")),"PDF font license missing");
+  assert.deepEqual(readdirSync("dist/pdf-standard-fonts").sort(),fonts.sort());
+  for(const name of fonts)assert.deepEqual(readFileSync("dist/pdf-standard-fonts/"+name),readFileSync(fontRoot+name),name);
   const build=JSON.parse(readFileSync("dist/web-build.json","utf8")).build;
   assert.match(build,/^[a-f0-9-]{36}$/);
   const html=readFileSync("dist/index.html","utf8");
