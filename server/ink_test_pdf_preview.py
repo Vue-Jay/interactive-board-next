@@ -259,6 +259,7 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                     "writer":"pdf-boardapp","mixedOrder":value["source"],
                     "pdfAttachmentGrant":value["attachmentGrant"],"canWrite":can_write}
             first,second=await config_for(teacher),await config_for(student)
+            await check_application_pdf_gateway(client,pool,page,api,origin,board,first,second,owner)
             peer_context=await browser.new_context(viewport={"width":800,"height":600},service_workers="block")
             peer=await peer_context.new_page()
             await peer.goto(page_url)
@@ -778,3 +779,68 @@ async def check_pdf_navigation(client,pool,browser,origin,page_url,first,owner,b
         await asyncio.sleep(.01)
     else:
         raise AssertionError("pdf_navigation_first_gateway_still_connected")
+
+
+async def check_application_pdf_gateway(client,pool,page,api,origin,board,first,second,owner):
+    """Use the actual mounted application routes, not /ink or /test/pdf-active."""
+    from ink_application_gateway import create_application_gateway
+    from app import _subscribers
+    endpoint=f"/api/v1/boards/{board}/ink-vnext/entry"
+    assert (await client.get(endpoint,headers=owner)).status_code==404
+    previous=app.state.ink_vnext_gateway
+    gateway=create_application_gateway(pool,frozenset({board}),[origin],
+                                      legacy_busy=lambda target:bool(_subscribers.get(target)))
+    app.state.ink_vnext_gateway=gateway
+    baseline=(await recover(pool,board)).snapshot()
+    try:
+        # Exact grant bytes/roles from the real HTTP entry used for a future
+        # normal app mount. The real PDF grant includes numeric page keys.
+        for config in (first,second):
+            raw=await page.evaluate("""async ({url,token})=>{
+                const response=await fetch(url,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+                if(!response.ok)throw Error("application entry "+response.status);
+                return response.json();
+            }""",dict(url=api+endpoint,token=config["token"]))
+            assert raw["board"]==str(board) and raw["account"]==config["author"]
+            assert raw["canWrite"] is True and raw["canObserve"] is False
+            assert raw["source"]==json.loads(json.dumps(config["mixedOrder"]))
+            assert raw["attachmentGrant"]==json.loads(json.dumps(config["pdfAttachmentGrant"]))
+        socket_url=api.replace("http:","ws:")+f"/api/v1/boards/{board}/ink-vnext/events"
+        legacy_url=api.replace("http:","ws:")+f"/api/v1/boards/{board}/events"
+        # Confirm older clients cannot join the enabled frozen board's old
+        # socket; this is also the shared-seat exclusivity boundary.
+        closed=await page.evaluate("""({url,token})=>new Promise((resolve,reject)=>{
+            const ws=new WebSocket(url),timer=setTimeout(()=>{ws.close();reject(Error("legacy socket deadline"))},10000);
+            ws.onopen=()=>ws.send(JSON.stringify({type:"auth",token,presence:true}));
+            ws.onclose=e=>{clearTimeout(timer);resolve(e.code)};
+        })""",dict(url=legacy_url,token=first["token"]))
+        assert closed==4403
+        # The actual scoped application socket serves the real snapshot and
+        # refuses an attempted begin with an immutable reserved PDF object ID.
+        result=await page.evaluate("""({url,token,board})=>new Promise((resolve,reject)=>{
+            const ws=new WebSocket(url),timer=setTimeout(()=>{ws.close();reject(Error("application socket deadline"))},15000);
+            let ready=false,caught=false,rejected=false;
+            ws.onopen=()=>ws.send(JSON.stringify({type:"hello",protocol:"lektrus-ink-v1",token,
+                board_id:board,pilot_epoch:1,after:null}));
+            ws.onmessage=e=>{
+                const f=JSON.parse(e.data);
+                if(f.type==="ready")ready=f.board_id===board&&f.pilot_epoch===1;
+                if(f.type==="caught_up"&&!caught){
+                    caught=true;
+                    ws.send(JSON.stringify({type:"submit",request_id:"reserved-test",operations:[
+                        {type:"begin",op_id:"reserved-attempt",stroke_id:"pdf-caption",generation:1,
+                         kind:"pen",color:"#123456",weight:3,points:[[1,1]]}
+                    ]}));
+                }
+                if(f.type==="rejected")rejected=f.request_id==="reserved-test"&&f.reason==="forbidden";
+            };
+            ws.onerror=()=>{clearTimeout(timer);reject(Error("application socket error"))};
+            ws.onclose=()=>{clearTimeout(timer);resolve({ready,caught,rejected})};
+        })""",dict(url=socket_url,token=second["token"],board=str(board)))
+        assert result==dict(ready=True,caught=True,rejected=True),result
+        assert (await recover(pool,board)).snapshot()==baseline
+        await audit_index(pool,board)
+        print("Application ink gateway: real scoped PDF grant, legacy socket refused, authenticated student snapshot and reserved ID denial PASS",flush=True)
+    finally:
+        app.state.ink_vnext_gateway=previous
+        await gateway.aclose()

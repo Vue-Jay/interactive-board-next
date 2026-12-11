@@ -143,9 +143,10 @@ async def lifespan(app: FastAPI):
                 await apply_schema(conn)
             else:
                 await conn.fetchval("SELECT 1")
-        from ink_application_gateway import parse_application_boards, create_application_gateway
-        ink_boards = parse_application_boards(os.getenv("LEKTRUS_INK_VNEXT_BOARDS", ""))
-        if ink_boards:
+        ink_setting = os.getenv("LEKTRUS_INK_VNEXT_BOARDS", "")
+        if ink_setting.strip():
+            from ink_application_gateway import parse_application_boards, create_application_gateway
+            ink_boards = parse_application_boards(ink_setting)
             # Never auto-install the experimental schema. A misconfigured
             # enabled service must fail startup rather than select legacy.
             async with app.state.pool.acquire() as conn:

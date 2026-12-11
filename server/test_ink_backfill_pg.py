@@ -202,6 +202,10 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
             with pytest.raises(PermissionError,match="wrong_stroke_author"):
                 await identity.write(conn,board,STUDENT,InkOperation("foreign","old-marker",1,"append"),
                                      {"author":TEACHER},False)
+        before_policy=(await recover(pool,board)).snapshot()
+        with pytest.raises(PermissionError,match="protected_object"):
+            await append_batch(pool,board,STUDENT,[begin("note","reserved-id")],authorize=identity.write,pilot_epoch=1)
+        assert (await recover(pool,board)).snapshot()==before_policy
     finally:
         app.state.ink_vnext_gateway=None
         await gateway.aclose()
