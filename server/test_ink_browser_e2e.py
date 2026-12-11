@@ -148,6 +148,18 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             old_ink.append({"after":1,"stroke":{"id":key,"kind":"pen","createdBy":str(TEACHER),
                 "x":x,"y":y,"width":5,"height":2,"weight":4,"color":"#123456","text":"",
                 "points":[{"x":j/4,"y":j%2} for j in range(20)]}})
+        retained=[
+            {"id":"mixed-marker","kind":"marker","groupId":"static-group","createdBy":str(STUDENT),
+             "x":410,"y":25,"width":40,"height":20,"rotation":90,"weight":8,"color":"#aa3300","text":"",
+             "points":[{"x":2,"y":3},{"x":38,"y":17}]},
+            {"id":"mixed-dot","kind":"pen","groupId":"static-group","createdBy":str(TEACHER),
+             "x":470,"y":30,"width":10,"height":10,"rotation":0,"weight":6,"color":"#123456","text":"",
+             "points":[{"x":5,"y":5}]},
+            {"id":"mixed-hidden-ink","kind":"pen","hidden":True,"createdBy":str(TEACHER),
+             "x":500,"y":30,"width":20,"height":10,"rotation":-37,"weight":4,"color":"#123456","text":"",
+             "points":[{"x":0,"y":0},{"x":20,"y":10}]}]
+        old_ink.extend({"after":len(legacy_items),"stroke":stroke} for stroke in retained)
+        reserved_ids=("mixed-back","mixed-front","mixed-hidden",*(stroke["id"] for stroke in retained))
         response=await client.put(f"/api/v1/boards/{board}/document",headers=owner,
             json={"expected_version":0,"document":{"version":1,"title":"Mixed acceptance",
                 "view":{"x":0,"y":0,"zoom":1},"items":legacy_items,"ink":old_ink}})
@@ -167,7 +179,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         grant=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
         imported=[entry["id"] for entry in grant["order"]["entries"] if entry["layer"]=="ink"]
         assert imported==[f"load-base-{i}" for i in range(background_count)]
-        assert [e["id"] for e in grant["order"]["entries"]]==["mixed-back",*imported,"mixed-front","mixed-hidden"]
+        assert [e["id"] for e in grant["order"]["entries"]]==["mixed-back",*imported,*reserved_ids[1:]]
         assert (await recover(pool,board)).point_count==background_count*20
         async with pool.acquire() as conn:
             with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
@@ -177,10 +189,10 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         assert mixed_config==await read_imported_pilot_config(pool,board,student["access_token"])
         assert mixed_config["document"]==saved["document"] and mixed_config["importedInkIds"]==imported
         assert mixed_config["epoch"]==grant["epoch"]
-        # All three frozen objects retain reserved identity, even hidden ones.
+        # All frozen objects retain reserved identity, even hidden ones.
         # A forged begin cannot turn any of them into editable ink.
         protected_snapshot=(await recover(pool,board)).snapshot()
-        for key in ("mixed-back","mixed-front","mixed-hidden"):
+        for key in reserved_ids:
             with pytest.raises(PermissionError,match="protected_object"):
                 await append_batch(pool,board,TEACHER,[begin(key,"static-collision-"+key)],authorize=authorize,pilot_epoch=grant["epoch"])
         assert (await recover(pool,board)).snapshot()==protected_snapshot
@@ -188,9 +200,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==0
             assert {row["object_id"]:row["guard_type"] for row in await conn.fetch(
                 "SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board)}=={
-                    key:"nonink" for key in ("mixed-back","mixed-front","mixed-hidden")}
+                    key:"nonink" for key in reserved_ids}
         async def assert_static_slots(surface):
-            assert await surface.locator('[data-mixed-layer="legacy"]').count()==3
+            assert await surface.locator('[data-mixed-layer="legacy"]').count()==len(reserved_ids)
             for key in ("mixed-back","mixed-front"):
                 slot=surface.locator(f'[data-mixed-id="{key}"]')
                 assert await slot.get_attribute("data-mixed-group")=="static-group"
@@ -200,6 +212,26 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             assert await hidden.locator("*").count()==0
             assert await surface.locator('[data-board-pilot-object="mixed-back"] .object-lock-badge').count()==1
             assert await surface.locator('[data-board-pilot-object="mixed-front"] .object-lock-badge').count()==0
+            for key,kind in (("mixed-marker","marker"),("mixed-dot","pen")):
+                slot=surface.locator(f'[data-mixed-id="{key}"]')
+                assert await slot.get_attribute("data-mixed-group")=="static-group"
+                assert await slot.locator(f'[data-retained-ink="{kind}"]').count()==1
+                assert await slot.locator('[data-ink-id]').count()==0
+            hidden_ink=surface.locator('[data-mixed-id="mixed-hidden-ink"]')
+            assert await hidden_ink.get_attribute("display")=="none" and await hidden_ink.locator("*").count()==0
+            marker=surface.locator('[data-board-pilot-object="mixed-marker"]')
+            assert await marker.get_attribute("opacity")=="0.32"
+            line=marker.locator("polyline")
+            assert await line.get_attribute("points")=="2,3 38,17"
+            assert await line.get_attribute("stroke-width")=="8"
+            assert await line.get_attribute("stroke")=="#aa3300"
+            world=await marker.evaluate("""g=>{const m=g.transform.baseVal.consolidate().matrix;
+                return Array.from(g.querySelector("polyline").points,p=>{
+                    const q=new DOMPoint(p.x,p.y).matrixTransform(m);return [q.x,q.y]})}""")
+            assert world==[[437,17],[423,53]]
+            dot=surface.locator('[data-board-pilot-object="mixed-dot"]')
+            assert await dot.get_attribute("opacity")=="1"
+            assert await dot.locator("circle").get_attribute("r")=="3"
         print("Frozen legacy source imported and activated: exact identities, order, original document retained",flush=True)
     print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
@@ -1603,7 +1635,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 locked=i.get("locked",False) if i["kind"] not in ("pen","marker") else False)
                                 for i in candidate["document"]["items"]]
                             assert json.loads(parsed)==expected
-                            frozen_static={i["id"]:i for i in saved["document"]["items"] if i["id"].startswith("mixed-")}
+                            frozen_static={i["id"]:i for i in saved["document"]["items"]+
+                                [e["stroke"] for e in saved["document"].get("ink",[])] if i["id"] in reserved_ids}
+                            assert set(frozen_static)==set(reserved_ids)
                             assert {i["id"]:i for i in candidate["document"]["items"] if i["id"] in frozen_static}==frozen_static
                             assert candidate["readyForLegacyActivation"] is False
                             assert (await client.get(f"/api/v1/boards/{board}/document",headers=owner)).json()==saved
@@ -1679,11 +1713,15 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             ids.update(e["stroke"]["id"] for e in row["document"].get("ink",[]))
                             assert "stale-draft-object" not in ids
                             assert set(i["id"] for i in candidate["document"]["items"])<ids
-                            resumed_static={i["id"]:i for i in row["document"]["items"] if i["id"] in frozen_static}
+                            resumed_static={i["id"]:i for i in row["document"]["items"]+
+                                [e["stroke"] for e in row["document"].get("ink",[])] if i["id"] in frozen_static}
                             assert set(resumed_static)==set(frozen_static)
                             for key,item in frozen_static.items():
                                 for field in ("hidden","groupId","locked"):
                                     assert resumed_static[key].get(field)==item.get(field),(key,field)
+                                if item["kind"] in ("pen","marker"):
+                                    for field in ("x","y","width","height","rotation","weight","color","points","createdBy"):
+                                        assert resumed_static[key].get(field)==item.get(field),(key,field)
                             print("Reverse legacy static metadata: exact source bodies, parser and fresh legacy save preserve group/visibility/lock PASS",flush=True)
                             assert await a.evaluate("""async ({oldKey,stale})=>{
                                 const {readScopedBoardCache}=await import("/src/boardDraftStorage.ts");

@@ -70,7 +70,16 @@ for(const kind of ["image","pdf","sticky","frame","quiz","instrument"])
 assert.throws(()=>partitionPilotSource([{id:"a",kind:"shape",assetId:"asset"}]),/pilot_unsupported_legacy_metadata/);
 assert.throws(()=>partitionPilotSource([{id:"a",kind:"shape",points:[]}]),/pilot_unsupported_legacy_metadata/);
 assert.throws(()=>partitionPilotSource(grouped,["old","a"]),/pilot_import_identity/);
-console.log("Pilot frozen source partition: grouped/hidden/locked static slots, no duplicate body or unsupported ownership transfer");
+const retained=[{...source[1],id:"hidden",hidden:true},{...source[1],id:"grouped",kind:"marker",groupId:"g"}];
+const retainedSource=[retained[0],...source,retained[1]];
+const retainedBefore=JSON.stringify(retainedSource);
+assert.equal(partitionPilotSource(retainedSource,["old"]).map(x=>x.id).join(","),"hidden,a,b,grouped");
+assert.equal(partitionPilotSource(retainedSource,["old"]).map(x=>x.id).join(","),"hidden,a,b,grouped");
+assert.equal(JSON.stringify(retainedSource),retainedBefore);
+for(const id of ["hidden","grouped"])assert.throws(()=>partitionPilotSource(retainedSource,["old",id]),/pilot_unowned_source_ink/);
+for(const meta of [{points:[]},{points:undefined},{assetId:"asset"},{groupId:null}])
+  assert.throws(()=>partitionPilotSource([{...retained[1],...meta}]),/pilot_unowned_source_ink/);
+console.log("Pilot frozen source partition: retained ink, grouped/hidden/locked static slots, no duplicate body or unsupported ownership transfer");
 
 
 // Fresh rollback admission never restores the old board cache or carries

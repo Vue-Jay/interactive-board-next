@@ -73,7 +73,7 @@ def project_legacy_candidate(bundle):
     if list(manifest.stream_ink_ids) != source["importedInkIds"]:
         raise ValueError("rollback_source_mismatch")
     # The reverse path must accept every immutable static body admitted by
-    # the forward pilot. Retained ink/attachments remain unsupported.
+    # the forward pilot, including retained ink. Attachments remain unsupported.
     if manifest.asset_ids:
         raise ValueError("rollback_unsupported_source")
     require_pilot_static_legacy(manifest,reason="rollback_unsupported_source")

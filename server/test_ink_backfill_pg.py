@@ -586,8 +586,19 @@ async def test_frozen_mixed_projection_retains_hidden_and_grouped_ink(client):
                                board,json.dumps(["hidden","grouped"]))
     assert await read_frozen_mixed_projection(pool,board,token,expected_version=1)==projection
     from ink_frozen_activation import activate_frozen_import
-    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
-        await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
-    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
-        await append_batch(pool,board,TEACHER,[begin("no-write","no-write-b")],authorize=authorize)
+    grant=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert grant["epoch"]==1
+    assert [entry["id"] for entry in grant["order"]["entries"]]==["hidden","note","grouped","live"]
+    from ink_pilot_source_grant import read_imported_pilot_config
+    config=await read_imported_pilot_config(pool,board,student["access_token"])
+    assert config["importedInkIds"]==["live"] and config["document"]==before["document"]
+    for key in ("hidden","note","grouped"):
+        with pytest.raises(PermissionError,match="protected_object"):
+            await append_batch(pool,board,TEACHER,[begin(key,"collision-"+key)],authorize=authorize,pilot_epoch=1)
+    assert (await recover(pool,board)).snapshot()==room.snapshot()
+    from ink_pilot_lifecycle import suspend_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":room.sequence}
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    assert candidate["document"]["items"]==[hidden,note,grouped,pen]
     assert (await client.get(url,headers=owner)).json()==before

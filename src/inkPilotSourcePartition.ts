@@ -23,7 +23,11 @@ export function partitionPilotSource<T extends SourceItem>(items:readonly T[],im
     seen.add(item.id);
     const metadata=pilotLegacyMetadata(item);
     if(item.kind==="pen"||item.kind==="marker"){
-      if(metadata.hidden||metadata.groupId||item.assetId||!imported.delete(item.id))throw Error("pilot_unowned_source_ink");
+      if(item.assetId)throw Error("pilot_unowned_source_ink");
+      if(metadata.hidden||metadata.groupId){
+        if(imported.has(item.id)||!Array.isArray(item.points)||!item.points.length)throw Error("pilot_unowned_source_ink");
+        legacy.push(item);
+      }else if(!imported.delete(item.id))throw Error("pilot_unowned_source_ink");
       continue;
     }
     if(imported.has(item.id))throw Error("pilot_import_identity");

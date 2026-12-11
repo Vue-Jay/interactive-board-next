@@ -155,10 +155,28 @@ def test_rollback_static_visibility_group_lock_and_exact_bodies():
 @pytest.mark.parametrize("item",[
     {"id":"photo","kind":"image","assetId":"file","hidden":True},
     {"id":"quiz","kind":"quiz","hidden":True},
-    stroke("retained",groupId="g"),
-    stroke("hidden",hidden=True),
 ])
 def test_rollback_unsupported_legacy_still_refused(item):
     from ink_legacy_rollback import project_legacy_candidate
     with pytest.raises(ValueError,match="rollback_unsupported_source"):
         project_legacy_candidate(rollback_bundle(doc([item,stroke("live")])))
+
+
+def test_rollback_retained_ink_exact_bodies_and_world_geometry():
+    import copy
+    from ink_legacy_rollback import project_legacy_candidate
+    hidden=stroke("hidden",hidden=True,rotation=-37)
+    grouped=stroke("grouped",kind="marker",groupId="g",rotation=90,weight=12.5)
+    live=stroke("live")
+    data=doc([live],[{"after":0,"stroke":hidden},{"after":1,"stroke":grouped}])
+    bundle=rollback_bundle(data)
+    before=copy.deepcopy(bundle)
+    result=project_legacy_candidate(bundle)
+    assert result["document"]["items"]==[hidden,live,grouped]
+    assert bundle==before and result["readyForLegacyActivation"] is False
+    manifest,room,digest=legacy_checkpoint(result["document"])
+    assert manifest.retained_ink_ids==manifest.reserved_ids==("hidden","grouped")
+    assert manifest.stream_ink_ids==("live",) and room.point_count==2
+    assert room.get("hidden") is None and room.get("grouped") is None
+    assert result["documentDigest"]==digest
+    assert project_legacy_candidate(bundle)==result

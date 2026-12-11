@@ -65,7 +65,7 @@ def test_pilot_static_metadata_preserves_reserved_identity(kind,hidden,group,loc
     assert (manifest.objects[0].hidden,manifest.objects[0].group_id,manifest.objects[0].locked)==(hidden,group,locked)
 
 
-@pytest.mark.parametrize("kind",["pen","marker","image","pdf","sticky","frame","quiz","instrument"])
+@pytest.mark.parametrize("kind",["image","pdf","sticky","frame","quiz","instrument"])
 def test_hidden_unsupported_object_still_refused(kind):
     from ink_pilot_static_policy import require_pilot_static_legacy
     asset={"assetId":"asset"} if kind in ("image","pdf") else {}
@@ -84,3 +84,15 @@ def test_static_asset_refused(kind):
 def test_pilot_stream_ink_still_allowed():
     from ink_pilot_static_policy import require_pilot_static_legacy
     require_pilot_static_legacy(mixed_manifest(document([item("x","pen")])))
+
+
+@pytest.mark.parametrize("kind",["pen","marker"])
+@pytest.mark.parametrize("hidden,group",[(True,None),(False,"g"),(True,"g")])
+def test_pilot_retained_ink_keeps_reserved_ownership(kind,hidden,group):
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    manifest=mixed_manifest(document([item("x",kind,hidden=hidden,groupId=group),item("live",kind)]))
+    require_pilot_static_legacy(manifest)
+    assert manifest.retained_ink_ids==manifest.reserved_ids==("x",)
+    assert manifest.stream_ink_ids==("live",)
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        require_pilot_static_legacy(mixed_manifest(document([item("x",kind,hidden=hidden,groupId=group,assetId="asset")])))
