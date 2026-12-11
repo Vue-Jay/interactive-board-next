@@ -1240,9 +1240,11 @@ async def test_frozen_pdf_preview_candidate_is_owner_scoped_and_never_activates(
     assert (await active(epoch=3))["attachmentGrant"]=={**grant["candidate"],"pilotEpoch":3}
     with pytest.raises(PermissionError,match="pilot_pdf_epoch_changed"):
         await active()
-    assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"epoch":4,"head":head}
     with pytest.raises(PermissionError):
         await append_batch(pool,board,STUDENT,commands,authorize=authorize,pilot_epoch=1)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"epoch":4,"head":head}
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,STUDENT,commands,authorize=authorize,pilot_epoch=3)
     assert (await recover(pool,board)).snapshot()==final_snapshot
     candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=head,allow_pdf=True)
     assert candidate["document"]["items"][:-1]==before["document"]["items"]
