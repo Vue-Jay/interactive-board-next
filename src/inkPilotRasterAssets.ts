@@ -99,6 +99,7 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
         active();ready=true;
       }catch(error){dispose();throw error}
     },
+    pixelCount(){active();if(!ready)throw Error("pilot_raster_unavailable");return MAX_RASTER_BOARD_PIXELS-remainingPixels},
     url(id:string){active();const url=ready?urls.get(id):undefined;if(!url)throw Error("pilot_raster_unavailable");return url},
     dispose
   };

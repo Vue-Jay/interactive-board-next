@@ -150,3 +150,5 @@ for(const patch of [{mime:"image/svg+xml"},{assetId:"../photo"},{points:[]},{nam
   assert.throws(()=>partitionPilotSource([{...image,...patch}]),/pilot_unsupported_legacy_object/);
 
 await import("./test-ink-pilot-pdf.mjs");
+
+await import("./test-ink-pilot-mixed-assets.mjs");
