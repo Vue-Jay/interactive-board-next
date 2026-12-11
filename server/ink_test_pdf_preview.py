@@ -488,7 +488,7 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                 await restored_page.wait_for_function("!!window.networkInk")
                 config=dict(**editor,board=str(board),actor=teacher["author"],token=token,apiOrigin=api)
                 gets=[]
-                restored_page.on("request",lambda req:gets.append((req.method,req.url,req.headers.get("authorization"),req.headers.get("x-lektrus-rollback-grant"))))
+                restored_page.on("request",lambda req:gets.append(req) if req.method=="GET" and "/assets/" in req.url else None)
                 old=await restored_page.evaluate("config=>window.networkInk.openRollbackEditor(config)",config)
                 canvas=restored_page.locator('section[aria-label="Доска"]')
                 await canvas.wait_for(timeout=30000)
@@ -506,8 +506,8 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                     const ctx=c.getContext("2d");ctx.drawImage(img,0,0);return [...ctx.getImageData(1,1,1,1).data]
                 }""")==[0,255,0,255]
                 for url in (api+asset,api+raster_url):
-                    matching=[r for r in gets if r[0]=="GET" and r[1]==url]
-                    assert matching and all(r[2]=="Bearer "+token and r[3] is None for r in matching)
+                    matching=[await req.all_headers() for req in gets if req.url==url]
+                    assert matching and all(h.get("authorization")=="Bearer "+token and "x-lektrus-rollback-grant" not in h for h in matching)
                 await restored_page.locator('[data-interface-control="pen"]:visible').first.click()
                 rect=await canvas.bounding_box()
                 assert rect
@@ -555,7 +555,7 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
 
 async def check_pdf_navigation(client,pool,browser,origin,page_url,first,owner,board,document,body,check_mount,first_gateway):
     # Same IDs, owner, writer and version/epoch on two distinct active boards;
-    # only the actual board/digest/endpoint and original bytes differ.
+    # board/endpoint and original bytes differ even if the document digest matches.
     other=await fixture(client,writer_mode=None)
     other_pdf=body.replace(b"1 0 0 rg",b"0 1 0 rg").replace(b"0 0 1 rg",b"1 0 0 rg")
     assert len(other_pdf)==len(body) and other_pdf!=body
@@ -613,7 +613,7 @@ async def check_pdf_navigation(client,pool,browser,origin,page_url,first,owner,b
                 raise AssertionError("pdf_navigation_gateway_timeout")
             a=dict(first,writer="pdf-navigation")
             b=dict(a,board=str(other),url=f"ws://127.0.0.1:{port}/ink",mixedOrder=grant["source"],pdfAttachmentGrant=grant["attachmentGrant"])
-            assert a["mixedOrder"]["sourceDigest"]!=b["mixedOrder"]["sourceDigest"]
+            assert {e["id"]:e["sha256"] for e in a["pdfAttachmentGrant"]["assets"]}!={e["id"]:e["sha256"] for e in b["pdfAttachmentGrant"]["assets"]}
             before_a=(await recover(pool,board)).snapshot()
             before_b=(await recover(pool,other)).snapshot()
             context=await browser.new_context(viewport={"width":800,"height":600},service_workers="block")
@@ -701,7 +701,10 @@ async def check_pdf_navigation(client,pool,browser,origin,page_url,first,owner,b
             rect=await mount.get_by_label("Тестовая доска").bounding_box()
             assert rect
             await page.mouse.move(rect["x"]+50,rect["y"]+220);await page.mouse.down()
-            await page.mouse.move(rect["x"]+130,rect["y"]+240,steps=8);await page.mouse.up()
+            try:
+                await page.mouse.move(rect["x"]+130,rect["y"]+240,steps=8)
+            finally:
+                await page.mouse.up()
             scope=lambda c:{**{k:c[k] for k in ("author","board","writer")},"mixedOrder":{"epoch":1}}
             await page.wait_for_function("""c=>window.networkInk.durableRows(c).then(rows=>rows.some(r=>
                 JSON.parse(r.wire).operations.some(op=>op.type==="finish")))""",arg=scope(b),timeout=10000)
