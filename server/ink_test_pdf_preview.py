@@ -7,6 +7,7 @@ and exercise actual BoardApp writer and observer mounts.
 import asyncio
 import socket
 import io
+import json
 from uuid import UUID
 from PIL import Image
 from pathlib import Path
@@ -270,8 +271,14 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                 }""",c["url"])
             await watch_socket(page,first)
             await watch_socket(peer,second)
+            async def open_pdf_boardapp(p,c):
+                # Python page-evidence dictionaries use integer page numbers.
+                # Transfer the actual HTTP JSON shape, not Playwright's
+                # nested argument serializer (which requires string keys).
+                await p.evaluate("raw=>window.networkInk.openBoardAppPilot(JSON.parse(raw))",
+                    json.dumps(c,allow_nan=False))
             async def open_writer(p,c):
-                await p.evaluate("c=>window.networkInk.openBoardAppPilot(c)",c)
+                await open_pdf_boardapp(p,c)
                 mount=p.locator('[data-board-ink-pilot="true"]')
                 await mount.get_by_text("Готово",exact=True).wait_for(timeout=60000)
                 return mount
@@ -378,7 +385,7 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                 await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",
                     board,UUID(student["author"]))
             viewer_config=await config_for(student,False)
-            await peer.evaluate("c=>window.networkInk.openBoardAppPilot(c)",viewer_config)
+            await open_pdf_boardapp(peer,viewer_config)
             viewer=peer.locator('[data-board-ink-observer="true"]')
             await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=60000)
             viewer_urls=await check_mount(viewer)

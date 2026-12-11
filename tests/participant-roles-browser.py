@@ -2331,12 +2331,32 @@ def check_undo_reconnect_sync(browser):
             teacher.get_by_label("Выберите член предложения",exact=True).select_option("predicate")
             teacher.get_by_role("button",name="читает: Не отмечать",exact=True).click()
             expect(pupil.get_by_role("button",name="читает: Сказуемое",exact=True)).to_be_visible(timeout=15000)
-            row=client.get(url).json()
-            forged=json.loads(json.dumps(row["document"]))
-            forged["items"][0]["schoolDiagram"]["words"][0]["text"]="Подмена"
+            # A visible peer preview can precede the teacher's checkpoint.
+            # Wait for the actual durable roles before testing authorization.
+            def syntax_committed(document):
+                item=next((i for i in document["items"] if i["id"]==syntax["id"]),None)
+                return item is not None and [
+                    (w.get("id"),w.get("text"),w.get("role"))
+                    for w in item.get("schoolDiagram",{}).get("words",[])
+                ]==[("a","Мама","subject"),("b","читает","predicate")]
+            wait_api(teacher,syntax_committed,"Both syntax marks not persisted")
             with httpx.Client(base_url=API,headers=headers("learner")) as learner:
-                rejected=learner.put(url,json={"expected_version":row["version"],"document":forged})
-                assert rejected.status_code==403,(rejected.status_code,rejected.text)
+                for attempt in range(5):
+                    row=client.get(url).json()
+                    assert syntax_committed(row["document"]),"Syntax fixture changed before permission probe"
+                    forged=json.loads(json.dumps(row["document"]))
+                    target=next(i for i in forged["items"] if i["id"]==syntax["id"])
+                    target["schoolDiagram"]["words"][0]["text"]="Подмена"
+                    rejected=learner.put(url,json={"expected_version":row["version"],"document":forged})
+                    if rejected.status_code!=409:
+                        # Only a genuine policy rejection passes. A successful
+                        # write or any other status fails without another try.
+                        assert rejected.status_code==403,(rejected.status_code,rejected.text)
+                        break
+                    print("Syntax permission probe CAS conflict; re-reading authoritative version",row["version"])
+                    teacher.wait_for_timeout(100*(attempt+1))
+                else:raise AssertionError("Syntax permission probe never reached a current version")
+            assert syntax_committed(client.get(url).json()["document"]),"Rejected syntax mutation changed the document"
             replace_items([])
             place={"id":"qa-place-value","kind":"graph","graphFigureId":"info-place-value","graphPurpose":"geometry","graphAxisMode":"none","x":160,"y":100,"width":620,"height":340,"text":"QA base","createdBy":author,
                    "schoolDiagram":{"kind":"place-value","title":"QA base","base":2,"digits":"","showPowers":True}}
