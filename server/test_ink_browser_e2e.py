@@ -1008,6 +1008,27 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                             observer_seed=await b.evaluate("config=>window.networkInk.seedRetainedEpochs(config)",observer_config)
                             async with pool.acquire() as conn:
                                 assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+                            # A real browser with an intercepted asset GET denial
+                            # must never open the socket or expose an old image.
+                            denied_sockets=[]
+                            def observe_denied_socket(ws):
+                                if ws.url==observer_config["url"]:
+                                    denied_sockets.append(ws.url)
+                            async def deny_asset(route):
+                                await route.fulfill(status=403,headers={"Access-Control-Allow-Origin":origin})
+                            await b.route("**"+raster_url,deny_asset)
+                            b.on("websocket",observe_denied_socket)
+                            try:
+                                await b.evaluate("config=>window.networkInk.openControlledBoardApp(config)",observer_config)
+                                denied_view=b.locator('[data-board-ink-observer="true"]')
+                                await denied_view.get_by_text("Доступ закрыт",exact=True).wait_for(timeout=30000)
+                                assert denied_sockets==[]
+                                assert await denied_view.locator("img[data-pilot-raster-id],[data-ink-id]").count()==0
+                                await denied_view.get_by_role("button",name="Выйти",exact=True).click()
+                                await denied_view.wait_for(state="detached",timeout=15000)
+                            finally:
+                                await b.unroute("**"+raster_url,deny_asset)
+                                b.remove_listener("websocket",observe_denied_socket)
                             # Fail if the observer touches a writer database or lock.
                             await b.evaluate("""()=>{
                                 const open=IDBFactory.prototype.open,lock=LockManager.prototype.request;

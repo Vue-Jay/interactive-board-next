@@ -163,3 +163,50 @@ async def test_pilot_inventory_metadata_grant_and_disk_cutover(tmp_path,monkeypa
     assert await require_imported_asset_inventory(None,board,manifest(),[],verify_files=True)==[]
     with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
         await require_imported_asset_inventory(None,board,manifest(),stored,verify_files=False)
+
+
+# The exact public grant is checked against every original image body,
+# including hidden duplicate references, before activation or reverse cutover.
+IMAGE=dict(id="image",kind="image",assetId="file",mime="image/png",name="pic.png",text="",
+    x=10,y=20,width=200,height=100,rotation=90,imageCrop=dict(x=.5,y=0,width=.5,height=1))
+ENTRY=dict(id="file",mime="image/png",size=100,sha256="a"*64)
+
+
+def test_pilot_raster_source_dedup():
+    from ink_pilot_asset_fence import require_raster_source
+    require_raster_source(dict(items=[IMAGE,dict(IMAGE,id="hidden",hidden=True)]),[ENTRY])
+    require_raster_source(dict(items=[]),[])
+
+
+@pytest.mark.parametrize("bad",[None,[],[ENTRY,ENTRY],[dict(ENTRY,mime="image/jpeg")],
+    [dict(ENTRY,size=True)],[dict(ENTRY,id="other")],[dict(ENTRY,storage="private")],
+    [dict(ENTRY,mime=[])],[dict(ENTRY,sha256="x")]])
+def test_pilot_raster_source_bad_grant(bad):
+    from ink_pilot_asset_fence import require_raster_source
+    with pytest.raises(ValueError,match="pilot_raster_source_mismatch"):
+        require_raster_source(dict(items=[IMAGE]),bad)
+
+
+@pytest.mark.parametrize("patch",[dict(mime=[]),dict(mime="image/jpeg"),dict(assetId="../file"),
+    dict(points=[]),dict(name=None),dict(imageSourceAspect=True)])
+def test_pilot_raster_source_bad_body(patch):
+    from ink_pilot_asset_fence import require_raster_source
+    with pytest.raises(ValueError,match="pilot_raster_source_mismatch"):
+        require_raster_source(dict(items=[dict(IMAGE,**patch)]),[ENTRY])
+
+
+def test_pilot_raster_source_geometry():
+    from ink_pilot_asset_fence import require_raster_source
+    with pytest.raises(ValueError,match="pilot_raster_crop"):
+        require_raster_source(dict(items=[dict(IMAGE,imageCrop=dict(x=.6,y=0,width=.6,height=1),hidden=True)]),[ENTRY])
+
+
+def test_pilot_raster_static_policy():
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    def manifest(kind,asset):
+        return SimpleNamespace(reserved_ids=("image",),
+            objects=[SimpleNamespace(id="image",kind=kind,asset_id=asset,nested_points=0)])
+    require_pilot_static_legacy(manifest("image","file"))
+    for kind,asset in [("image",None),("pdf","file"),("quiz",None),("text","file")]:
+        with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+            require_pilot_static_legacy(manifest(kind,asset))
