@@ -67,14 +67,15 @@ def test_guard_manager_requires_current_teacher_role(monkeypatch,role,participan
             finally:
                 self.locked=False
         async def fetchval(self,sql,*args):
-            if "FOR UPDATE" in sql:
-                assert args==(board,)
-                self.locked=True
-                self.calls.append("stream")
-                return self.count
             assert self.locked
             return self.guards.get(args[1])
         async def fetchrow(self,sql,*args):
+            if "FOR UPDATE" in sql:
+                assert args==(board,)
+                assert "requires_pilot_epoch" in sql
+                self.locked=True
+                self.calls.append("stream")
+                return {"guard_count":self.count,"requires_pilot_epoch":False}
             assert self.locked and args==(board,"ink")
             return {"erased":False}
         async def execute(self,sql,*args):
