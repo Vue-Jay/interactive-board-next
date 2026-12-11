@@ -759,6 +759,17 @@ async def test_imported_pilot_encoded_capacity_atomic(client,monkeypatch):
     assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
     assert await backfill_frozen_ink(pool,board,token,expected_version=1)
     projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    import ink_frozen_activation
+    from ink_writer_admission import read_board_writer_admission
+    with monkeypatch.context() as patch:
+        patch.setattr(ink_frozen_activation,"MAX_DOCUMENT_BYTES",1)
+        with pytest.raises(ValueError,match="pilot_encoded_capacity"):
+            await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT pilot_reserved_bytes FROM ink_vnext_streams WHERE board_id=$1",board) is None
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)",board)
+    assert (await client.get(url,headers=owner)).json()==before
     await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
     async with pool.acquire() as conn:
         reserve=await conn.fetchval("SELECT pilot_reserved_bytes FROM ink_vnext_streams WHERE board_id=$1",board)
@@ -773,6 +784,16 @@ async def test_imported_pilot_encoded_capacity_atomic(client,monkeypatch):
             order=await conn.fetchval("SELECT object_order FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
         return snapshot,receipts,order
     old=await state()
+    # A row created before the audited reserve existed must fail closed;
+    # neither a missing counter nor an operation retry may grant capacity.
+    from ink_journal import InkJournalError
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_bytes=NULL WHERE board_id=$1",board)
+    with pytest.raises(InkJournalError,match="pilot_encoded_reserve_invalid"):
+        await send(begin("new","missing-reserve"))
+    assert await state()==old
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_bytes=$2 WHERE board_id=$1",board,reserve)
     with pytest.raises(InvalidInkOperation,match="pilot_encoded_capacity"):
         await send(begin("new","begin-new"),append("new","append-new",points=[[2,3],[4,5]]))
     assert await state()==old
