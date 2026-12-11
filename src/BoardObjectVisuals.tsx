@@ -1,4 +1,5 @@
 import type {Item,ShapeType} from "./boardModel";
+import {stickerInkPixels} from "./stickerInk";
 
 export function Shape({ type = "rectangle", color = "#6064d4" }: { type?: ShapeType; color?: string }) {
   const paths: Partial<Record<ShapeType,string>> = {
@@ -29,4 +30,19 @@ export function BoardStickyText({item}:{item:Item}){
 }
 export function BoardFrameTitle({item}:{item:Item}){
   return <div className="frame-title">{item.text || "Без названия"}</div>;
+}
+
+
+/** Sticker paths remain in local normalized geometry and share the legacy
+ * visual component; they are not editable standalone pilot ink. */
+export function BoardStickerInk({item}:{item:Item}){
+  return <svg className="sticker-ink-layer" viewBox={`0 0 ${item.width} ${item.height}`} aria-hidden="true">
+    {(item.stickerInk??[]).map(ink=>{
+      const {points,weight}=stickerInkPixels(item,ink);
+      return <g key={ink.id} data-sticker-ink={ink.id} opacity={ink.kind==="marker"?.32:1}>
+        {points.length===1?<circle cx={points[0].x} cy={points[0].y} r={weight/2} fill={ink.color}/>:
+          <polyline points={points.map(p=>`${p.x},${p.y}`).join(" ")} fill="none" stroke={ink.color} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round"/>}
+      </g>;
+    })}
+  </svg>;
 }

@@ -141,7 +141,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         legacy_items=[{"id":"mixed-back","kind":"text","text":"Back\nsecond","x":20,"y":30,"width":200,"height":60,"fontSize":18,"textList":"bullet","groupId":"static-group","locked":True},
                       {"id":"mixed-front","kind":"shape","shapeType":"triangle","color":"#6064d4","text":"","x":100,"y":30,"width":100,"height":80,"groupId":"static-group"},
                       {"id":"mixed-hidden","kind":"text","text":"Hidden static fixture","x":300,"y":30,"width":100,"height":50,"hidden":True,"locked":True},
-                      {"id":"mixed-sticky","kind":"sticky","text":"Plain note <safe>","color":"#f2df77","x":580,"y":60,"width":150,"height":90,"fontSize":18,"fontWeight":"bold","textAlign":"center","groupId":"static-group","locked":True},
+                      {"id":"mixed-sticky","kind":"sticky","text":"Plain note <safe>","color":"#f2df77","x":580,"y":60,"width":150,"height":90,"fontSize":18,"fontWeight":"bold","textAlign":"center","groupId":"static-group","locked":True,"rotation":90,
+                       "stickerInk":[{"id":"sticker-marker","kind":"marker","color":"#aa3300","weight":0.1,"points":[{"x":-0.2,"y":0.25},{"x":1.2,"y":0.75}]},
+                                     {"id":"sticker-dot","kind":"pen","color":"#123456","weight":0.05,"points":[{"x":0.5,"y":0.5}]}]},
                       {"id":"mixed-frame","kind":"frame","text":"Lesson frame","color":"#396a90","x":560,"y":50,"width":190,"height":130,"notes":"Keep speaker notes","presentationOrder":2}]
         old_ink=[]
         for i in range(background_count):
@@ -240,6 +242,15 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             assert await note.evaluate("e=>getComputedStyle(e).backgroundColor")=="rgb(242, 223, 119)"
             assert await note.locator(".object-lock-badge").count()==1
             assert await note.locator("safe").count()==0
+            nested=note.locator('[data-sticker-ink="sticker-marker"]')
+            assert await nested.get_attribute("opacity")=="0.32"
+            line=nested.locator("polyline")
+            assert await line.get_attribute("points")=="-30,22.5 180,67.5"
+            assert await line.get_attribute("stroke-width")=="9"
+            assert await line.get_attribute("stroke-linecap")=="round"
+            assert await note.locator('[data-sticker-ink="sticker-dot"] circle').get_attribute("r")=="2.25"
+            assert await note.locator("[data-ink-id]").count()==0
+            assert await note.locator(".sticker-ink-layer").evaluate("e=>getComputedStyle(e).overflow")=="visible"
             frame=surface.locator('[data-board-pilot-object="mixed-frame"]')
             assert await frame.locator(".frame-title").text_content()=="Lesson frame"
             assert await frame.evaluate("e=>getComputedStyle(e).borderTopColor")=="rgb(57, 106, 144)"
@@ -1738,7 +1749,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                     for field in ("x","y","width","height","rotation","weight","color","points","createdBy"):
                                         assert resumed_static[key].get(field)==item.get(field),(key,field)
                                 if item["kind"] in ("sticky","frame"):
-                                    for field in ("text","color","notes","presentationOrder"):
+                                    for field in ("text","color","notes","presentationOrder","stickerInk","rotation"):
                                         assert resumed_static[key].get(field)==item.get(field),(key,field)
                             print("Reverse legacy static metadata: exact source bodies, parser and fresh legacy save preserve group/visibility/lock PASS",flush=True)
                             assert await a.evaluate("""async ({oldKey,stale})=>{

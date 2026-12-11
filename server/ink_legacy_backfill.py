@@ -37,7 +37,12 @@ def legacy_checkpoint(document, *, normalized_order=None):
     by_id = {i["id"]: i for i in document["items"]}
     by_id.update((entry["stroke"]["id"], entry["stroke"]) for entry in document.get("ink", []))
     strokes = []
-    count = 0
+    # Nested sticker strokes never enter the standalone checkpoint, but
+    # they share the legacy document's point cap, including hidden cards.
+    # Malformed nested payloads remain inspectable offline, never admitted.
+    count = sum(max(0,obj.nested_points) for obj in manifest.objects)
+    if count>MAX_BOARD_POINTS:
+        raise ValueError("legacy_ink_point_capacity")
     for identity in manifest.objects:
         if identity.kind not in INK_KINDS:
             continue

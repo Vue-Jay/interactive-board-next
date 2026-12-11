@@ -19,7 +19,7 @@ import { boardObjectAtInertPointerTarget } from "./boardObjectDragSurface";
 import { buildBoardDragSnapIndex, snapBoardDrag, type BoardDragSnapIndex } from "./boardDragSnapIndex";
 import { applyBoardSelectionCursor, clearBoardSelectionCursor, selectionCursorForGesture, selectionCursorForTarget } from "./lektrusSelectionCursor";
 import "./App.css";
-import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle} from "./BoardObjectVisuals";
+import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} from "./BoardObjectVisuals";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {prepareLegacyRollback,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
@@ -11771,15 +11771,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {item.locked && <div className="object-lock-badge" aria-label="Объект заблокирован"><Icon name="lock" size={13} /></div>}
                 {item.kind === "sticky" && <>
                   <BoardStickyText item={item}/>
-                  <svg className="sticker-ink-layer" viewBox={`0 0 ${item.width} ${item.height}`} aria-hidden="true">
-                    {(item.stickerInk??[]).map(ink=>{
-                      const {points,weight}=stickerInkPixels(item,ink);
-                      return <g key={ink.id} data-sticker-ink={ink.id} opacity={ink.kind==="marker"?.32:1}>
-                        {points.length===1?<circle cx={points[0].x} cy={points[0].y} r={weight/2} fill={ink.color}/>:
-                          <polyline points={points.map(p=>`${p.x},${p.y}`).join(" ")} fill="none" stroke={ink.color} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round"/>}
-                      </g>;
-                    })}
-                  </svg>
+                  <BoardStickerInk item={item}/>
                 </>}
                 {(item.kind === "text" || item.kind === "frame" || item.kind === "comment") &&
                   (editing === item.id ? (

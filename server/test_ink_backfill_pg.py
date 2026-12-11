@@ -606,7 +606,7 @@ async def test_frozen_mixed_projection_retains_hidden_and_grouped_ink(client):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("hidden",[False,True])
-async def test_nested_sticker_ink_keeps_both_writers_closed(client,hidden):
+async def test_invalid_nested_sticker_ink_keeps_both_writers_closed(client,hidden):
     from ink_legacy_backfill import read_frozen_mixed_projection
     from ink_frozen_activation import activate_frozen_import
     from ink_pilot_source_grant import read_source_on_connection,read_imported_pilot_config
@@ -619,6 +619,8 @@ async def test_nested_sticker_ink_keeps_both_writers_closed(client,hidden):
     note={"id":"note","kind":"sticky","text":"Nested ink","x":10,"y":20,"width":200,"height":120,
           "color":"#fff3a6","hidden":hidden,"stickerInk":[{"id":"nested","kind":"marker",
           "color":"#123456","weight":0.04,"points":[{"x":0.1,"y":0.2},{"x":0.8,"y":0.7}]}]}
+    # Duplicate sticker-local IDs are malformed, even on a hidden card.
+    note["stickerInk"].append(dict(note["stickerInk"][0]))
     data={"version":1,"title":"Unsupported nested ink","view":{"x":0,"y":0,"zoom":1},"items":[note]}
     response=await client.put(url,headers=owner,json={"expected_version":0,"document":data})
     assert response.status_code==200,response.text
@@ -824,4 +826,53 @@ async def test_imported_pilot_encoded_capacity_atomic(client,monkeypatch):
     assert (await client.get(url,headers=owner)).json()==before
     async with pool.acquire() as conn:
         await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_bytes=$2 WHERE board_id=$1",board,reserve)
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)=={"epoch":3,"head":room.sequence}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hidden",[False,True])
+async def test_valid_nested_sticker_ink_activation_and_exact_rollback(client,hidden):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_source_grant import read_imported_pilot_config
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"note","kind":"sticky","text":"Local ink","x":10,"y":20,"width":200,"height":120,
+          "rotation":90,"hidden":hidden,"locked":True,
+          "stickerInk":[{"id":"local","kind":"marker","color":"#123456","weight":0.04,
+                        "points":[{"x":-0.1,"y":0.2},{"x":1.2,"y":0.7}]}]}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Nested ink","view":{"x":0,"y":0,"zoom":1},"items":[note]}})
+    assert response.status_code==200,response.text
+    before=(await client.get(url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    grant=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert grant["order"]["entries"]==[{"id":"note","layer":"legacy"}]
+    config=await read_imported_pilot_config(pool,board,student["access_token"])
+    assert config["document"]==before["document"] and config["importedInkIds"]==[]
+    room=await recover(pool,board)
+    assert room.point_count==0 and room.get("local") is None
+    async with pool.acquire() as conn:
+        assert tuple(await conn.fetchrow("SELECT pilot_reserved_objects,pilot_reserved_points FROM ink_vnext_streams WHERE board_id=$1",board))==(1,2)
+    with pytest.raises(PermissionError,match="protected_object"):
+        await append_batch(pool,board,TEACHER,[begin("note","collision")],authorize=authorize,pilot_epoch=1)
+    # A standalone ID of the same spelling is a separate namespace.
+    from test_ink_operations import finish
+    await append_batch(pool,board,TEACHER,[begin("local","begin-local"),finish("local","finish-local",offset=1)],authorize=authorize,pilot_epoch=1)
+    room=await recover(pool,board)
+    assert room.point_count==1
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":room.sequence}
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    assert candidate["document"]["items"][0]==note and candidate["document"]["items"][1]["id"]=="local"
+    assert (await client.get(url,headers=owner)).json()==before
     assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)=={"epoch":3,"head":room.sequence}

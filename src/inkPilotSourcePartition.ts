@@ -2,8 +2,37 @@
  * importedIds must come from the trusted activation grant for this source.
  * Erased imported strokes remain excluded after reconnect and undo.
  */
-type SourceItem={id:string;kind:string;hidden?:boolean;groupId?:string|null;assetId?:string|null;points?:unknown;stickerInk?:unknown;locked?:boolean};
+type SourceItem={id:string;kind:string;hidden?:boolean;groupId?:string|null;assetId?:string|null;points?:unknown;stickerInk?:unknown;locked?:boolean;x?:unknown;y?:unknown;width?:unknown;height?:unknown;rotation?:unknown};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
+const COLOR=/^#[0-9a-f]{6}$/i;
+const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v)&&Math.abs(v)<1e9;
+export function pilotStickerPointCount(item:SourceItem):number{
+  const nested=item.stickerInk;
+  const fail=()=>{throw Error("pilot_unsupported_legacy_metadata")};
+  if(nested==null)return 0;
+  if(item.kind!=="sticky"||!Array.isArray(nested))return fail();
+  if(!nested.length)return 0;
+  const {x,y,width:w,height:h}=item,angle=item.rotation??0;
+  if(!finite(x)||!finite(y)||!finite(w)||!finite(h)||!finite(angle)||Math.min(w,h)<=0||Math.abs(angle)>36000)return fail();
+  const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180),cx=x+w/2,cy=y+h/2;
+  const seen=new Set<string>();let count=0;
+  for(const ink of nested){
+    if(!ink||typeof ink!=="object"||typeof ink.id!=="string"||!IDENT.test(ink.id)||seen.has(ink.id)||
+      !["pen","marker"].includes(ink.kind)||typeof ink.color!=="string"||!COLOR.test(ink.color)||
+      !finite(ink.weight)||ink.weight<=0||!Array.isArray(ink.points)||!ink.points.length||
+      count+ink.points.length>500000)return fail();
+    seen.add(ink.id);
+    const radius=ink.weight*Math.min(w,h)/2;
+    if(!(radius>0&&radius<=10000000))return fail();
+    for(const p of ink.points){
+      if(!p||typeof p!=="object"||!finite(p.x)||!finite(p.y))return fail();
+      const dx=p.x*w-w/2,dy=p.y*h-h/2,wx=cx+dx*c-dy*s,wy=cy+dx*s+dy*c;
+      if(Math.max(Math.abs(wx),Math.abs(wy))+radius>10000000)return fail();
+    }
+    count+=ink.points.length;
+  }
+  return count;
+}
 export function pilotLegacyMetadata(item:SourceItem){
   if((item.hidden!==undefined&&typeof item.hidden!=="boolean")||
     (item.locked!==undefined&&typeof item.locked!=="boolean")||
@@ -18,12 +47,14 @@ export function partitionPilotSource<T extends SourceItem>(items:readonly T[],im
     imported.add(id);
   }
   const seen=new Set<string>(),legacy:T[]=[];
+  let pointCount=0;
   for(const item of items){
     if(!IDENT.test(item.id)||seen.has(item.id))throw Error("pilot_import_identity");
     seen.add(item.id);
     const metadata=pilotLegacyMetadata(item);
-    if(item.stickerInk!=null&&(item.kind!=="sticky"||!Array.isArray(item.stickerInk)||item.stickerInk.length))
-      throw Error("pilot_unsupported_legacy_metadata");
+    pointCount+=pilotStickerPointCount(item);
+    if((item.kind==="pen"||item.kind==="marker")&&Array.isArray(item.points))pointCount+=item.points.length;
+    if(pointCount>500000)throw Error("pilot_unsupported_legacy_metadata");
     if(item.kind==="pen"||item.kind==="marker"){
       if(item.assetId)throw Error("pilot_unowned_source_ink");
       if(metadata.hidden||metadata.groupId){

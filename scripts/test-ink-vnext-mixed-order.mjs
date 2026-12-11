@@ -85,7 +85,12 @@ assert.throws(()=>partitionPilotSource(plain,["note"]),/pilot_import_identity/);
 for(const nested of [[{id:"nested"}],{},false,1,"bad"])
   for(const hidden of [true,false])assert.throws(()=>partitionPilotSource([{...plain[0],stickerInk:nested,hidden}]),/pilot_unsupported_legacy_metadata/);
 assert.throws(()=>partitionPilotSource([{...plain[1],stickerInk:[]}]),/pilot_unsupported_legacy_metadata/);
-console.log("Pilot frozen source partition: retained ink, plain sticky/frame, no duplicate body or unsupported ownership transfer");
+const localInk={id:"old",kind:"marker",color:"#123456",weight:.04,points:[{x:-.1,y:.2},{x:1.2,y:.7}]};
+const card={...plain[0],x:10,y:20,width:200,height:120,rotation:90,stickerInk:[localInk]};
+assert.equal(partitionPilotSource([card,source[1]],["old"])[0],card);
+for(const nested of [[localInk,localInk],[{...localInk,points:[{x:1e8,y:0}]}],[{...localInk,weight:0}],[{...localInk,color:"red"}]])
+  assert.throws(()=>partitionPilotSource([{...card,stickerInk:nested,hidden:true}]),/pilot_unsupported_legacy_metadata/);
+console.log("Pilot frozen source partition: retained ink, sticky-local ink/frame, no duplicate body or unsupported ownership transfer");
 
 
 // Fresh rollback admission never restores the old board cache or carries

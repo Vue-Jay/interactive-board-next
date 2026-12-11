@@ -114,3 +114,17 @@ def test_empty_sticker_ink_is_plain_note():
     manifest=mixed_manifest(document([item("x","sticky",stickerInk=[])]))
     assert not manifest.objects[0].has_nested_ink
     require_pilot_static_legacy(manifest)
+
+
+def test_valid_nested_geometry_is_reserved_by_parent_only():
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    ink={"id":"local","kind":"marker","color":"#123456","weight":0.04,
+         "points":[{"x":-0.1,"y":0.2},{"x":1.2,"y":0.7}]}
+    note=item("note","sticky",x=10,y=20,width=200,height=120,rotation=90,stickerInk=[ink])
+    manifest=mixed_manifest(document([note,item("local","pen")]))
+    require_pilot_static_legacy(manifest)
+    assert manifest.reserved_ids==("note",) and manifest.stream_ink_ids==("local",)
+    assert manifest.objects[0].nested_points==2 and manifest.objects[0].has_nested_ink
+    bad={**note,"stickerInk":[ink,ink]}
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        require_pilot_static_legacy(mixed_manifest(document([bad])))

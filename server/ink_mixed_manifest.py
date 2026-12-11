@@ -8,6 +8,7 @@ import json
 import re
 from uuid import UUID
 from ink_legacy_partition import legacy_visibility, retained_ink
+from ink_sticker_geometry import sticker_point_count
 
 MAX_ITEMS = 10000
 MAX_DOCUMENT_BYTES = 24 * 1024 * 1024
@@ -30,6 +31,7 @@ class ObjectIdentity:
     hidden: bool = False
     group_id: str | None = None
     has_nested_ink: bool = False
+    nested_points: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,12 +116,16 @@ def mixed_manifest(document, *, normalized_order=None):
             raise ValueError("missing_mixed_asset")
         # Legacy pen/marker locks are not part of product authorization.
         hidden, group_id = legacy_visibility(item)
-        # Record unsupported embedded ink without discarding it or changing
-        # the identity-only preflight for documents containing these objects.
+        # Preserve identity-only offline inspection even for malformed
+        # nested payloads, but mark them as ineligible for pilot admission.
         nested = item.get("stickerInk")
         has_nested_ink = nested is not None and (kind != "sticky" or nested != [])
+        try:
+            nested_points=sticker_point_count(item)
+        except ValueError:
+            nested_points=-1
         result.append(ObjectIdentity(key, kind, author, locked and kind in NONINK_KINDS,
-                                     asset, hidden, group_id, has_nested_ink))
+                                     asset, hidden, group_id, has_nested_ink,nested_points))
     return MixedManifest(tuple(result))
 
 

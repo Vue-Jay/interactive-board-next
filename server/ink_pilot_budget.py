@@ -10,7 +10,9 @@ from ink_operations import MAX_BOARD_POINTS, MAX_LIVE_STROKES
 def frozen_resource_reserve(document, manifest):
     """Call after validating the frozen source and its supported geometry."""
     retained = set(manifest.retained_ink_ids)
-    points = 0
+    if any(obj.nested_points<0 for obj in manifest.objects):
+        raise ValueError("pilot_invalid_sticker_ink")
+    points = sum(obj.nested_points for obj in manifest.objects)
     for item in document["items"]:
         if item["id"] in retained:
             points += len(item["points"])

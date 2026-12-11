@@ -275,3 +275,25 @@ def test_generated_body_byte_bound_at_extreme_precision():
     room=InkReplay.from_snapshot(snapshot)
     body=legacy_stroke_body(room.get("z"*128))
     assert len(encode(body).encode("utf-8"))+1<=ROLLBACK_STROKE_BYTES+len(points)*ROLLBACK_POINT_BYTES
+
+
+def test_nested_sticker_reverse_exact_and_shared_point_budget(monkeypatch):
+    from ink_pilot_budget import frozen_pilot_reserves,pilot_encoded_upper_bound
+    from ink_legacy_rollback import project_legacy_candidate
+    from ink_legacy_backfill import encode
+    import ink_legacy_backfill
+    note={"id":"note","kind":"sticky","text":"Local ink","x":10,"y":20,"width":200,"height":120,
+          "rotation":90,"hidden":True,"locked":True,"groupId":"g",
+          "stickerInk":[{"id":"local","kind":"marker","weight":0.04,"color":"#123456",
+                         "points":[{"x":-0.1,"y":0.2},{"x":1.2,"y":0.7}]}]}
+    data=doc([note,stroke("live")],[{"after":0,"stroke":stroke("hidden",hidden=True)}])
+    manifest,room,_=legacy_checkpoint(data)
+    assert room.point_count==2 and manifest.reserved_ids==("hidden","note")
+    objects,points,reserve=frozen_pilot_reserves(data,manifest)
+    assert (objects,points)==(2,4)
+    result=project_legacy_candidate(rollback_bundle(data))
+    assert result["document"]["items"][1]==note
+    assert len(encode(result["document"]).encode("utf-8"))<=pilot_encoded_upper_bound(reserve,1,2)
+    monkeypatch.setattr(ink_legacy_backfill,"MAX_BOARD_POINTS",5)
+    with pytest.raises(ValueError,match="legacy_ink_point_capacity"):
+        legacy_checkpoint(data)
