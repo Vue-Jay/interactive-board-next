@@ -65,7 +65,7 @@ assert.equal(JSON.stringify(grouped),beforeGrouped);
 assert.deepEqual(clone(pilotLegacyMetadata({id:"c",kind:"text",groupId:""})),{hidden:false,groupId:null});
 for(const meta of [{hidden:"true"},{locked:1},{groupId:"a".repeat(129)},{groupId:42}])
   assert.throws(()=>partitionPilotSource([{id:"x",kind:"text",...meta}]),/pilot_unsupported_legacy_metadata/);
-for(const kind of ["image","pdf","sticky","frame","quiz","instrument"])
+for(const kind of ["image","pdf","quiz","instrument"])
   assert.throws(()=>partitionPilotSource([{id:"x",kind,hidden:true}]),/pilot_unsupported_legacy_object/);
 assert.throws(()=>partitionPilotSource([{id:"a",kind:"shape",assetId:"asset"}]),/pilot_unsupported_legacy_metadata/);
 assert.throws(()=>partitionPilotSource([{id:"a",kind:"shape",points:[]}]),/pilot_unsupported_legacy_metadata/);
@@ -79,7 +79,13 @@ assert.equal(JSON.stringify(retainedSource),retainedBefore);
 for(const id of ["hidden","grouped"])assert.throws(()=>partitionPilotSource(retainedSource,["old",id]),/pilot_unowned_source_ink/);
 for(const meta of [{points:[]},{points:undefined},{assetId:"asset"},{groupId:null}])
   assert.throws(()=>partitionPilotSource([{...retained[1],...meta}]),/pilot_unowned_source_ink/);
-console.log("Pilot frozen source partition: retained ink, grouped/hidden/locked static slots, no duplicate body or unsupported ownership transfer");
+const plain=[{id:"note",kind:"sticky",stickerInk:[],locked:true},{id:"frame",kind:"frame",groupId:"g"}];
+assert.equal(partitionPilotSource(plain).map(x=>x.id).join(","),"note,frame");
+assert.throws(()=>partitionPilotSource(plain,["note"]),/pilot_import_identity/);
+for(const nested of [[{id:"nested"}],{},false,1,"bad"])
+  for(const hidden of [true,false])assert.throws(()=>partitionPilotSource([{...plain[0],stickerInk:nested,hidden}]),/pilot_unsupported_legacy_metadata/);
+assert.throws(()=>partitionPilotSource([{...plain[1],stickerInk:[]}]),/pilot_unsupported_legacy_metadata/);
+console.log("Pilot frozen source partition: retained ink, plain sticky/frame, no duplicate body or unsupported ownership transfer");
 
 
 // Fresh rollback admission never restores the old board cache or carries

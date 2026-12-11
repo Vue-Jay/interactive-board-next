@@ -29,6 +29,7 @@ class ObjectIdentity:
     asset_id: str | None
     hidden: bool = False
     group_id: str | None = None
+    has_nested_ink: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +114,12 @@ def mixed_manifest(document, *, normalized_order=None):
             raise ValueError("missing_mixed_asset")
         # Legacy pen/marker locks are not part of product authorization.
         hidden, group_id = legacy_visibility(item)
-        result.append(ObjectIdentity(key, kind, author, locked and kind in NONINK_KINDS, asset, hidden, group_id))
+        # Record unsupported embedded ink without discarding it or changing
+        # the identity-only preflight for documents containing these objects.
+        nested = item.get("stickerInk")
+        has_nested_ink = nested is not None and (kind != "sticky" or nested != [])
+        result.append(ObjectIdentity(key, kind, author, locked and kind in NONINK_KINDS,
+                                     asset, hidden, group_id, has_nested_ink))
     return MixedManifest(tuple(result))
 
 

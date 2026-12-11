@@ -19,7 +19,7 @@ import { boardObjectAtInertPointerTarget } from "./boardObjectDragSurface";
 import { buildBoardDragSnapIndex, snapBoardDrag, type BoardDragSnapIndex } from "./boardDragSnapIndex";
 import { applyBoardSelectionCursor, clearBoardSelectionCursor, selectionCursorForGesture, selectionCursorForTarget } from "./lektrusSelectionCursor";
 import "./App.css";
-import {Shape,BoardTextDisplay} from "./BoardObjectVisuals";
+import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle} from "./BoardObjectVisuals";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {prepareLegacyRollback,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
@@ -11582,7 +11582,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     setNotice("Обрезка изменена · оригинал сохранён");
                   }}/>}
                 {item.kind === "linkmedia" && <LinkMediaPlayer item={item}/>}
-                {item.kind === "frame" && editing !== item.id && <div className="frame-title">{item.text || "Без названия"}</div>}
+                {item.kind === "frame" && editing !== item.id && <BoardFrameTitle item={item}/>}
                 {item.kind === "comment" && editing !== item.id && <CommentCard item={item} />}
                 {item.kind === "table" && <TableView item={item} />}
                 {item.kind === "formula" && <FormulaView text={item.text} fontSize={item.fontSize ?? 28} color={item.color ?? "#20242c"} />}
@@ -11770,7 +11770,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {item.kind === "cover" && editing !== item.id && <CoverView item={item} onToggle={!isStudent && !item.locked ? () => toggleCover(item) : undefined} />}
                 {item.locked && <div className="object-lock-badge" aria-label="Объект заблокирован"><Icon name="lock" size={13} /></div>}
                 {item.kind === "sticky" && <>
-                  {item.text && <div className="text-display" style={{fontSize:item.fontSize??20,lineHeight:item.lineHeight??1.45,textAlign:item.textAlign??"left",fontWeight:item.fontWeight??"normal",fontStyle:item.fontStyle??"normal",textDecoration:item.textDecoration??"none"}}>{item.text}</div>}
+                  <BoardStickyText item={item}/>
                   <svg className="sticker-ink-layer" viewBox={`0 0 ${item.width} ${item.height}`} aria-hidden="true">
                     {(item.stickerInk??[]).map(ink=>{
                       const {points,weight}=stickerInkPixels(item,ink);

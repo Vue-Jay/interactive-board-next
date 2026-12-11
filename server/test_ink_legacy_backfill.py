@@ -155,6 +155,7 @@ def test_rollback_static_visibility_group_lock_and_exact_bodies():
 @pytest.mark.parametrize("item",[
     {"id":"photo","kind":"image","assetId":"file","hidden":True},
     {"id":"quiz","kind":"quiz","hidden":True},
+    {"id":"note","kind":"sticky","hidden":True,"stickerInk":[{"id":"nested"}]},
 ])
 def test_rollback_unsupported_legacy_still_refused(item):
     from ink_legacy_rollback import project_legacy_candidate
@@ -180,3 +181,20 @@ def test_rollback_retained_ink_exact_bodies_and_world_geometry():
     assert room.get("hidden") is None and room.get("grouped") is None
     assert result["documentDigest"]==digest
     assert project_legacy_candidate(bundle)==result
+
+
+def test_rollback_plain_sticky_and_frame_preserves_complete_bodies():
+    from ink_legacy_rollback import project_legacy_candidate
+    note={"id":"note","kind":"sticky","text":"Plain note","color":"#fff3a6","fontSize":18,
+          "locked":True,"groupId":"g","stickerInk":[],"x":1,"y":2,"width":90,"height":80}
+    frame={"id":"frame","kind":"frame","text":"Lesson","notes":"Speaker notes",
+           "presentationOrder":4,"color":"#123456","x":0,"y":0,"width":300,"height":200}
+    data=doc([frame,note],[{"after":1,"stroke":stroke("live")}])
+    bundle=rollback_bundle(data)
+    result=project_legacy_candidate(bundle)
+    assert result["document"]["items"]==[frame,stroke("live"),note]
+    assert result["document"]["items"][0] is not frame and result["document"]["items"][2] is not note
+    assert result==project_legacy_candidate(bundle)
+    manifest,room,digest=legacy_checkpoint(result["document"])
+    assert manifest.reserved_ids==("frame","note") and manifest.stream_ink_ids==("live",)
+    assert room.point_count==2 and result["documentDigest"]==digest

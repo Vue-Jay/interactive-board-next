@@ -55,7 +55,7 @@ def test_normalized_order_missing_or_reordered_rows_refused():
             mixed_manifest(data, normalized_order=order)
 
 
-@pytest.mark.parametrize("kind",["text","shape"])
+@pytest.mark.parametrize("kind",["text","shape","sticky","frame"])
 @pytest.mark.parametrize("hidden,group,locked",[(False,None,False),(True,None,True),(False,"g",True),(True,"g",True)])
 def test_pilot_static_metadata_preserves_reserved_identity(kind,hidden,group,locked):
     from ink_pilot_static_policy import require_pilot_static_legacy
@@ -65,7 +65,7 @@ def test_pilot_static_metadata_preserves_reserved_identity(kind,hidden,group,loc
     assert (manifest.objects[0].hidden,manifest.objects[0].group_id,manifest.objects[0].locked)==(hidden,group,locked)
 
 
-@pytest.mark.parametrize("kind",["image","pdf","sticky","frame","quiz","instrument"])
+@pytest.mark.parametrize("kind",["image","pdf","quiz","instrument"])
 def test_hidden_unsupported_object_still_refused(kind):
     from ink_pilot_static_policy import require_pilot_static_legacy
     asset={"assetId":"asset"} if kind in ("image","pdf") else {}
@@ -74,7 +74,7 @@ def test_hidden_unsupported_object_still_refused(kind):
         require_pilot_static_legacy(manifest)
 
 
-@pytest.mark.parametrize("kind",["text","shape"])
+@pytest.mark.parametrize("kind",["text","shape","sticky","frame"])
 def test_static_asset_refused(kind):
     from ink_pilot_static_policy import require_pilot_static_legacy
     with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
@@ -96,3 +96,21 @@ def test_pilot_retained_ink_keeps_reserved_ownership(kind,hidden,group):
     assert manifest.stream_ink_ids==("live",)
     with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
         require_pilot_static_legacy(mixed_manifest(document([item("x",kind,hidden=hidden,groupId=group,assetId="asset")])))
+
+
+@pytest.mark.parametrize("kind,nested",[("sticky",[{"id":"nested"}]),("sticky",{}),
+    ("sticky",False),("frame",[]),("text",[{}]),("pen",[{}])])
+@pytest.mark.parametrize("hidden",[False,True])
+def test_embedded_ink_not_admitted_as_plain_object(kind,nested,hidden):
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    manifest=mixed_manifest(document([item("x",kind,hidden=hidden,stickerInk=nested)]))
+    assert manifest.objects[0].has_nested_ink
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        require_pilot_static_legacy(manifest)
+
+
+def test_empty_sticker_ink_is_plain_note():
+    from ink_pilot_static_policy import require_pilot_static_legacy
+    manifest=mixed_manifest(document([item("x","sticky",stickerInk=[])]))
+    assert not manifest.objects[0].has_nested_ink
+    require_pilot_static_legacy(manifest)

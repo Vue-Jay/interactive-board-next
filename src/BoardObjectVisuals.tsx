@@ -21,3 +21,12 @@ export function BoardTextDisplay({item}:{item:Item}){
                     </div>
   );
 }
+
+
+/** Identical non-interactive text and label visuals in both board renderers. */
+export function BoardStickyText({item}:{item:Item}){
+  return item.text?<div className="text-display" style={{fontSize:item.fontSize??20,lineHeight:item.lineHeight??1.45,textAlign:item.textAlign??"left",fontWeight:item.fontWeight??"normal",fontStyle:item.fontStyle??"normal",textDecoration:item.textDecoration??"none"}}>{item.text}</div>:null;
+}
+export function BoardFrameTitle({item}:{item:Item}){
+  return <div className="frame-title">{item.text || "Без названия"}</div>;
+}

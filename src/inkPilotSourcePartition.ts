@@ -2,7 +2,7 @@
  * importedIds must come from the trusted activation grant for this source.
  * Erased imported strokes remain excluded after reconnect and undo.
  */
-type SourceItem={id:string;kind:string;hidden?:boolean;groupId?:string|null;assetId?:string|null;points?:unknown;locked?:boolean};
+type SourceItem={id:string;kind:string;hidden?:boolean;groupId?:string|null;assetId?:string|null;points?:unknown;stickerInk?:unknown;locked?:boolean};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 export function pilotLegacyMetadata(item:SourceItem){
   if((item.hidden!==undefined&&typeof item.hidden!=="boolean")||
@@ -22,6 +22,8 @@ export function partitionPilotSource<T extends SourceItem>(items:readonly T[],im
     if(!IDENT.test(item.id)||seen.has(item.id))throw Error("pilot_import_identity");
     seen.add(item.id);
     const metadata=pilotLegacyMetadata(item);
+    if(item.stickerInk!=null&&(item.kind!=="sticky"||!Array.isArray(item.stickerInk)||item.stickerInk.length))
+      throw Error("pilot_unsupported_legacy_metadata");
     if(item.kind==="pen"||item.kind==="marker"){
       if(item.assetId)throw Error("pilot_unowned_source_ink");
       if(metadata.hidden||metadata.groupId){
@@ -31,7 +33,7 @@ export function partitionPilotSource<T extends SourceItem>(items:readonly T[],im
       continue;
     }
     if(imported.has(item.id))throw Error("pilot_import_identity");
-    if(item.kind!=="text"&&item.kind!=="shape")throw Error("pilot_unsupported_legacy_object");
+    if(!["text","shape","sticky","frame"].includes(item.kind))throw Error("pilot_unsupported_legacy_object");
     if(item.points||item.assetId)throw Error("pilot_unsupported_legacy_metadata");
     legacy.push(item);
   }

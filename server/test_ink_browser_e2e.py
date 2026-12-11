@@ -140,7 +140,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         from ink_frozen_activation import activate_frozen_import
         legacy_items=[{"id":"mixed-back","kind":"text","text":"Back\nsecond","x":20,"y":30,"width":200,"height":60,"fontSize":18,"textList":"bullet","groupId":"static-group","locked":True},
                       {"id":"mixed-front","kind":"shape","shapeType":"triangle","color":"#6064d4","text":"","x":100,"y":30,"width":100,"height":80,"groupId":"static-group"},
-                      {"id":"mixed-hidden","kind":"text","text":"Hidden static fixture","x":300,"y":30,"width":100,"height":50,"hidden":True,"locked":True}]
+                      {"id":"mixed-hidden","kind":"text","text":"Hidden static fixture","x":300,"y":30,"width":100,"height":50,"hidden":True,"locked":True},
+                      {"id":"mixed-sticky","kind":"sticky","text":"Plain note <safe>","color":"#f2df77","x":580,"y":60,"width":150,"height":90,"fontSize":18,"fontWeight":"bold","textAlign":"center","groupId":"static-group","locked":True},
+                      {"id":"mixed-frame","kind":"frame","text":"Lesson frame","color":"#396a90","x":560,"y":50,"width":190,"height":130,"notes":"Keep speaker notes","presentationOrder":2}]
         old_ink=[]
         for i in range(background_count):
             key=f"load-base-{i}"
@@ -159,7 +161,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
              "x":500,"y":30,"width":20,"height":10,"rotation":-37,"weight":4,"color":"#123456","text":"",
              "points":[{"x":0,"y":0},{"x":20,"y":10}]}]
         old_ink.extend({"after":len(legacy_items),"stroke":stroke} for stroke in retained)
-        reserved_ids=("mixed-back","mixed-front","mixed-hidden",*(stroke["id"] for stroke in retained))
+        reserved_ids=tuple(item["id"] for item in legacy_items)+tuple(stroke["id"] for stroke in retained)
         response=await client.put(f"/api/v1/boards/{board}/document",headers=owner,
             json={"expected_version":0,"document":{"version":1,"title":"Mixed acceptance",
                 "view":{"x":0,"y":0,"zoom":1},"items":legacy_items,"ink":old_ink}})
@@ -232,6 +234,19 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             dot=surface.locator('[data-board-pilot-object="mixed-dot"]')
             assert await dot.get_attribute("opacity")=="1"
             assert await dot.locator("circle").get_attribute("r")=="3"
+            note=surface.locator('[data-board-pilot-object="mixed-sticky"]')
+            assert await note.locator(".text-display").text_content()=="Plain note <safe>"
+            assert await note.locator(".text-display").evaluate("e=>getComputedStyle(e).fontWeight")=="700"
+            assert await note.evaluate("e=>getComputedStyle(e).backgroundColor")=="rgb(242, 223, 119)"
+            assert await note.locator(".object-lock-badge").count()==1
+            assert await note.locator("safe").count()==0
+            frame=surface.locator('[data-board-pilot-object="mixed-frame"]')
+            assert await frame.locator(".frame-title").text_content()=="Lesson frame"
+            assert await frame.evaluate("e=>getComputedStyle(e).borderTopColor")=="rgb(57, 106, 144)"
+            assert await frame.evaluate("""e=>{const s=getComputedStyle(e),title=e.querySelector(".frame-title");
+                return s.backgroundColor!=="rgb(255, 255, 255)"&&parseFloat(getComputedStyle(title).top)<0&&
+                       getComputedStyle(e.parentElement).overflow==="visible"}""")
+            assert await frame.locator("button,input,textarea").count()==0
         print("Frozen legacy source imported and activated: exact identities, order, original document retained",flush=True)
     print(f"ink scene prepared: {background_count} background strokes, mixed={mixed}",flush=True)
     # Keep the Vite fixture and ASGI gateway on separate loopback ports.
@@ -1721,6 +1736,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                     assert resumed_static[key].get(field)==item.get(field),(key,field)
                                 if item["kind"] in ("pen","marker"):
                                     for field in ("x","y","width","height","rotation","weight","color","points","createdBy"):
+                                        assert resumed_static[key].get(field)==item.get(field),(key,field)
+                                if item["kind"] in ("sticky","frame"):
+                                    for field in ("text","color","notes","presentationOrder"):
                                         assert resumed_static[key].get(field)==item.get(field),(key,field)
                             print("Reverse legacy static metadata: exact source bodies, parser and fresh legacy save preserve group/visibility/lock PASS",flush=True)
                             assert await a.evaluate("""async ({oldKey,stale})=>{
