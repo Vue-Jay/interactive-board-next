@@ -23,6 +23,7 @@ from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE,
 from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_guard_cursor
 from ink_mixed_order import read_mixed_wire_order
 from ink_room import InkRoom
+from ink_write_diagnostics import write_phase
 from ink_room_registry import InkRoomRegistry
 from ink_socket_scope import scoped_hello
 from ink_snapshot_cache import finish_started, pack_snapshot
@@ -413,8 +414,10 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 except PermissionError:
                     await send({"type":"rejected","request_id":request,"reason":"forbidden"})
                     return
-                await send({"type":"ack","request_id":request,"receipts":[
-                    {"op_id":r.op_id,"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
+                with room._write_diagnostics.batch(frame["operations"],kind="ack"):
+                    with write_phase("ack_send"):
+                        await send({"type":"ack","request_id":request,"receipts":[
+                            {"op_id":r.op_id,"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
 
         async def reader():
             with room._diagnostics.context("live",diagnostic):

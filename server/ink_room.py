@@ -19,6 +19,7 @@ from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
                          MAX_TAIL, append_batch, compact, read_page)
 from ink_operations import MAX_SEQUENCE
 from ink_diagnostics import InkDiagnostics
+from ink_write_diagnostics import InkWriteDiagnostics,write_context,write_phase
 from ink_wakeup_watermark import CommitWakeupWatermark
 from ink_pool_admission import InkPoolAdmission
 from ink_snapshot_cache import InkSnapshotCache
@@ -77,6 +78,7 @@ class InkRoom:
         self._counters={"authorized_reads":0,"idle_pages":0,"cache_hits":0,"page_fetches":0,
                         "covered_wakeups":0}
         self._diagnostics=InkDiagnostics()
+        self._write_diagnostics=InkWriteDiagnostics()
         self._resnapshot_reasons: dict[str,int]={}
 
     def _observe(self,phase,seconds,failed=False,*,error=None):
@@ -274,21 +276,23 @@ class InkRoom:
             raise InkJournalError("room_busy")
         self._writers+=1
         try:
-            async with self._write_lock:
-                if self._closed:
-                    raise InkJournalError("room_closed")
-                try:
-                    receipts=await append_batch(self.pool,self.board_id,actor,frames,authorize=authorize,
-                        **({"authorize_batch":authorize_batch} if authorize_batch is not None else {}),
-                        **({"pilot_epoch":pilot_epoch} if pilot_epoch is not None else {}))
-                except InkJournalError as exc:
-                    if str(exc)=="checkpoint_required":
-                        self._request_maintenance(urgent=True)
-                    raise
-                if any(not receipt.duplicate for receipt in receipts):
-                    self._invalidate(max(receipt.sequence for receipt in receipts if not receipt.duplicate))
-                self._request_maintenance(max(r.sequence for r in receipts))
-                return receipts
+            with self._write_diagnostics.batch(frames):
+                async with write_context(self._write_lock,"room_lock_wait","room_lock_release"):
+                    if self._closed:
+                        raise InkJournalError("room_closed")
+                    try:
+                        with write_phase("append_total"):
+                            receipts=await append_batch(self.pool,self.board_id,actor,frames,authorize=authorize,
+                                **({"authorize_batch":authorize_batch} if authorize_batch is not None else {}),
+                                **({"pilot_epoch":pilot_epoch} if pilot_epoch is not None else {}))
+                    except InkJournalError as exc:
+                        if str(exc)=="checkpoint_required":
+                            self._request_maintenance(urgent=True)
+                        raise
+                    if any(not receipt.duplicate for receipt in receipts):
+                        self._invalidate(max(receipt.sequence for receipt in receipts if not receipt.duplicate))
+                    self._request_maintenance(max(r.sequence for r in receipts))
+                    return receipts
         finally:
             self._writers-=1
 

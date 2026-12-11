@@ -2425,9 +2425,18 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                 before_edits=await read_geometry()
                                 assert [before_edits[key][0][0] for key,*_ in mixed_turns()]==[str(STUDENT),str(TEACHER)]*(len(mixed_turns())//2)
                                 await configure_matched_erasers(mode,pages)
-                                result["edit_gestures"]=await paired_edits(mode,pages,counters,read_geometry)
-                                result["mixed_gestures"],result["mixed_session"]=await paired_mixed_edits(mode,pages,counters,read_geometry,
-                                    teacher=str(TEACHER),student=str(STUDENT),sustained=sustained)
+                                try:
+                                    result["edit_gestures"]=await paired_edits(mode,pages,counters,read_geometry)
+                                    result["mixed_gestures"],result["mixed_session"]=await paired_mixed_edits(mode,pages,counters,read_geometry,
+                                        teacher=str(TEACHER),student=str(STUDENT),sustained=sustained)
+                                finally:
+                                    if mode=="vnext":
+                                        entry=registry._entries.get(pilot)
+                                        if entry is not None:
+                                            print("Paired BoardApp server write evidence:",json.dumps({
+                                                "writes":entry.room._write_diagnostics.metrics(),
+                                                "read_send_events":entry.room.metrics()["events"]
+                                            }),flush=True)
                                 result["transport_routes"]=[route.verified() for route in routes]
                                 if sustained:
                                     assert all(route["board_websockets"]==1 for route in result["transport_routes"])

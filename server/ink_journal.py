@@ -28,6 +28,8 @@ from ink_pilot_budget import pilot_live_limits, pilot_encoded_upper_bound
 from ink_mixed_manifest import MAX_DOCUMENT_BYTES
 
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
+from ink_write_diagnostics import write_context,write_phase
+from ink_cut_compute import compute_cut
 
 MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
@@ -90,6 +92,10 @@ async def _restore_effect(conn,board_id,op,current,children):
     return effect if len(effect.encode("utf-8"))<=MAX_PUBLIC_EFFECT_BYTES else _encode({"type":"resnapshot"})
 
 
+def _calculate_cut(raw,translation,rotation,style,op):
+    return circle_children(world_points(raw,translation,rotation),style,op)
+
+
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize, authorize_batch=None, pilot_epoch=None) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
@@ -116,20 +122,24 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         prepared.append((op, encoded, hashlib.sha256(raw).hexdigest()))
     receipts = []
     committed = []
-    async with pool.acquire() as conn, conn.transaction():
-        stream = await conn.fetchrow(
-            """SELECT head,membership_head,mixed_order_auto,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode,requires_pilot_epoch,
-                      pilot_reserved_objects,pilot_reserved_points,pilot_reserved_bytes
-               FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
+    async with (write_context(pool.acquire(),"pool_acquire","pool_release") as conn,
+                write_context(conn.transaction(),"transaction_start","transaction_end")):
+        with write_phase("stream_lock"):
+            stream = await conn.fetchrow(
+                """SELECT head,membership_head,mixed_order_auto,checkpoint_sequence,point_count,stroke_count,archived_points,guard_count,writer_mode,requires_pilot_epoch,
+                          pilot_reserved_objects,pilot_reserved_points,pilot_reserved_bytes
+                   FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
         try:
             require_experimental_writer(stream["writer_mode"])
         except ValueError as exc:
             raise InkJournalError(str(exc)) from exc
-        await require_stream_epoch(conn,board_id,stream["requires_pilot_epoch"],pilot_epoch)
+        with write_phase("epoch"):
+            await require_stream_epoch(conn,board_id,stream["requires_pilot_epoch"],pilot_epoch)
         if authorize_batch is not None:
-            await authorize_batch(conn,board_id,actor)
+            with write_phase("authorize_batch"):
+                await authorize_batch(conn,board_id,actor)
         head = stream["head"]
         membership_head = stream["membership_head"]
         points, strokes = stream["point_count"], stream["stroke_count"]
@@ -163,9 +173,11 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 board_id, op.stroke_id)
             # Authorization is not bypassed by idempotence; an old receipt
             # must not reveal a board to a revoked participant.
-            await authorize(conn, board_id, actor, op, current, receipt is not None)
+            with write_phase("authorize"):
+                await authorize(conn, board_id, actor, op, current, receipt is not None)
             if guarded:
-                await require_unprotected(conn,board_id,affected_ink_ids(op))
+                with write_phase("guards"):
+                    await require_unprotected(conn,board_id,affected_ink_ids(op))
             if receipt is not None:
                 if receipt["digest"] != digest:
                     raise InkJournalError("operation_id_conflict")
@@ -305,11 +317,13 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         """SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes
                            WHERE board_id=$1 AND stroke_id=ANY($2::text[]))""",board_id,list(op.child_ids)):
                         raise InvalidInkOperation("stroke_identity_conflict")
-                    row=await geometry.geometry_row(conn,board_id,op.stroke_id)
-                    raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
-                    world=world_points(raw,tuple(geometry.decode(row["translation"])),row["rotation"])
-                    style=InkStyle(**geometry.decode(row["style"]))
-                    fragments=await asyncio.to_thread(circle_children,world,style,op)
+                    with write_phase("cut_load"):
+                        row=await geometry.geometry_row(conn,board_id,op.stroke_id)
+                        raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
+                        style=InkStyle(**geometry.decode(row["style"]))
+                        translation=tuple(geometry.decode(row["translation"]))
+                    with write_phase("cut_compute"):
+                        fragments=await compute_cut(raw,_calculate_cut,translation,row["rotation"],style,op)
                     public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments)
                     if (strokes-1+len(fragments)>stroke_limit
                             or points-current["point_count"]+sum(len(run) for _,run in fragments)>point_limit):
@@ -398,17 +412,20 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             receipts.append(InkReceipt(op.op_id, head, False))
         if committed:
             if order_changes:
-                await advance_order(conn, board_id, old_head=stream["head"],
-                                    old_membership=stream["membership_head"], head=head,
-                                    membership=membership_head, changes=order_changes)
+                with write_phase("order_update"):
+                    await advance_order(conn, board_id, old_head=stream["head"],
+                                        old_membership=stream["membership_head"], head=head,
+                                        membership=membership_head, changes=order_changes)
             first=committed[0][0]
-            await conn.executemany(
-                """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end,public_effect)
-                   VALUES($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb)""",
-                [(board_id,sequence,actor,encoded,first,head,effect) for sequence,encoded,effect in committed])
-            await conn.execute(
-                """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5,membership_head=$6
-                   WHERE board_id=$1""", board_id, head, points, strokes, archived, membership_head)
+            with write_phase("operations_insert"):
+                await conn.executemany(
+                    """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end,public_effect)
+                       VALUES($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb)""",
+                    [(board_id,sequence,actor,encoded,first,head,effect) for sequence,encoded,effect in committed])
+            with write_phase("stream_update"):
+                await conn.execute(
+                    """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5,membership_head=$6
+                       WHERE board_id=$1""", board_id, head, points, strokes, archived, membership_head)
     return receipts
 
 
