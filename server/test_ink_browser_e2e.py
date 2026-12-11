@@ -179,7 +179,6 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         assert mixed_config["epoch"]==grant["epoch"]
         # All three frozen objects retain reserved identity, even hidden ones.
         # A forged begin cannot turn any of them into editable ink.
-        from test_ink_journal import authorize
         protected_snapshot=(await recover(pool,board)).snapshot()
         for key in ("mixed-back","mixed-front","mixed-hidden"):
             with pytest.raises(PermissionError,match="protected_object"):
@@ -303,6 +302,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 await page.wait_for_function("window.networkInk.mixedReady()",timeout=15000)
                                 assert await page.locator('[data-board-pilot-object="mixed-back"] .text-list-line').count()==2
                                 assert await page.locator('[data-board-pilot-object="mixed-front"] .shape-vector path').count()==1
+                                await assert_static_slots(page)
                         assert len({config["author"] for config in configs})==participant_count
                         assert len({config["token"] for config in configs})==participant_count
                         # The classroom case targets sustained concurrency, not a
