@@ -105,7 +105,7 @@ def verify_asset_files(root, board, inventory):
             raise ValueError("mixed_asset_file_unavailable") from exc
 
 
-async def audit_frozen_assets(conn, board, manifest):
+async def audit_frozen_assets(conn, board, manifest, *, verify_files=True):
     required=attachment_requirements(manifest)
     if not required:
         return []
@@ -113,8 +113,9 @@ async def audit_frozen_assets(conn, board, manifest):
         FROM board_assets WHERE board_id=$1 AND asset_id=ANY($2::text[])""",
         board,list(required))
     inventory=checked_asset_inventory(required,rows)
-    from assets import assets_root
-    def verify():
-        verify_asset_files(assets_root(),board,inventory)
-    await asyncio.to_thread(verify)
+    if verify_files:
+        from assets import assets_root
+        def verify():
+            verify_asset_files(assets_root(),board,inventory)
+        await asyncio.to_thread(verify)
     return inventory

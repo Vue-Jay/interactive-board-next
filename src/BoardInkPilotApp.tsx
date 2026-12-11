@@ -7,7 +7,7 @@ import {openOwnedInkSession} from "./inkVNextSession";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
-import {createPilotRasterAssets} from "./inkPilotRasterAssets";
+import {createPilotRasterAssets,type PilotRasterGrant} from "./inkPilotRasterAssets";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import {inkPilotMountKey} from "./inkPilotBoardScope";
 import type {InkSurfaceTool} from "./inkVNextSurface";
@@ -16,7 +16,7 @@ import "./App.css";
 
 export type BoardInkPilotProps={
   board:string;author:string;writer:string;url:string;token:()=>Promise<string>;
-  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];pilotEpoch:number;canWrite:boolean;onExit:()=>void;
+  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];rasterGrant?:PilotRasterGrant;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
 };
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Host=ReturnType<typeof mountBoardInkPilotSurface>;
@@ -63,8 +63,9 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         requireIsolatedEndpoint(config.url);
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
         const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
-        // No attachment grant is admitted yet. Prepare only the empty inventory.
-        const assets=createPilotRasterAssets(config,window.location.hostname);raster=assets;
+        // Controlled admission binds the public inventory to this mount.
+        // The source partition still refuses images until visual acceptance.
+        const assets=createPilotRasterAssets(config,window.location.hostname,config.rasterGrant);raster=assets;
         await assets.prepare(visiblePilotRasterIds(legacy));
         if(cancelled)return;
         const opened=await openOwnedInkSession({

@@ -58,19 +58,19 @@ async def suspend_imported_pilot(pool, board, token, *, expected_epoch):
 
 
 async def _audited_recovery(conn, board, stream, epoch):
-    from ink_pilot_source_grant import imported_source_config
+    from ink_pilot_source_grant import read_checked_source_config
     from ink_journal import audit_index_on_connection
     from ink_membership_fence import order_is_current
     from ink_order_slots import decode, live_order
     from ink_mixed_order import make_order_frame
 
     source = await conn.fetchrow("""SELECT d.version,d.item_order,lektrus_board_document(d) AS document,
-        i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,s.requires_pilot_epoch
+        i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,i.asset_inventory,s.requires_pilot_epoch
         FROM ink_vnext_imports i JOIN board_documents d ON d.board_id=i.board_id
         JOIN ink_vnext_streams s ON s.board_id=i.board_id WHERE i.board_id=$1 FOR UPDATE OF d""", board)
     if source is None:
         raise ValueError("pilot_import_required")
-    config = await asyncio.to_thread(imported_source_config,source,epoch)
+    config = await read_checked_source_config(conn,board,source,epoch,verify_files=True)
     room = await audit_index_on_connection(conn,board)
     row = await conn.fetchrow("""SELECT revision,ink_head,membership_head,legacy_version,object_order,order_slots
         FROM ink_vnext_mixed_orders WHERE board_id=$1""", board)

@@ -6,7 +6,7 @@ new Function("exports",ts.transpileModule(readFileSync(new URL("../src/controlle
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports);
 const {classifyControlledEntry:select,controlledAdmissionUrl:url,readControlledEntry:read}=exports;
 const scope={board:"b",author:"a",pilotEpoch:3,legacyVersion:2};
-const source={epoch:3,version:2,document:{items:[]},importedInkIds:["s"],sourceDigest:"a".repeat(64)};
+const source={epoch:3,version:2,document:{items:[]},importedInkIds:["s"],sourceDigest:"a".repeat(64),rasterAssets:[]};
 const good={board:"b",account:"a",protocol:1,admission:{state:"pilot",epoch:3,version:2},canWrite:true,source};
 assert.deepEqual(select(good,scope),{kind:"pilot",source});
 assert.deepEqual(select({...good,canWrite:false,canObserve:true},scope),{kind:"observer",source});
@@ -26,6 +26,20 @@ for(const bad of [{protocol:2},{canWrite:false},{admission:{...good.admission,ep
   {source:{...source,sourceDigest:"bad"}},{source:null}]){
   assert.equal(select({...good,...bad},scope).kind,"recovery");
 }
+const asset={id:"photo",mime:"image/png",size:3,sha256:"a".repeat(64)};
+const image={id:"img",kind:"image",assetId:"photo"};
+const imageSource={...source,document:{items:[image,{...image,id:"copy",hidden:true}]},rasterAssets:[asset]};
+const selected=select({...good,source:imageSource},scope);
+assert.deepEqual(selected,{kind:"pilot",source:imageSource});
+assert.notEqual(selected.source.rasterAssets,imageSource.rasterAssets);
+assert.notEqual(selected.source.rasterAssets[0],asset);
+for(const inventory of [undefined,null,[],[asset,asset],[{...asset,id:"other"}],
+  [{...asset,mime:"image/svg+xml"}],[{...asset,size:0}],[{...asset,size:3.5}],
+  [{...asset,sha256:"bad"}],[{...asset,storage:"private"}],[{...asset,url:"https://example.com"}]])
+  assert.equal(select({...good,source:{...imageSource,rasterAssets:inventory}},scope).kind,"recovery");
+assert.equal(select({...good,source:{...source,rasterAssets:[asset]}},scope).kind,"recovery");
+assert.equal(select({...good,source:{...imageSource,document:{items:[{...image,kind:"pdf"}]}}},scope).kind,"recovery");
+assert.equal(select({...good,source:{...imageSource,document:{items:[{...image,kind:"text"}]}}},scope).kind,"recovery");
 assert.equal(url("ws://127.0.0.1:8080/ink","localhost"),"http://127.0.0.1:8080/test/writer-admission");
 for(const v of ["ws://example.com/ink","ws://localhost/other","ws://localhost/ink?token=x","ws://a:b@localhost/ink"]){
   assert.throws(()=>url(v,"localhost"),/loopback_only/);

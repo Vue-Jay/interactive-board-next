@@ -13,6 +13,8 @@ from uuid import UUID
 from ink_pilot_lifecycle import MAX_SEQUENCE, _locked_state
 from ink_legacy_backfill import encode
 from ink_order_slots import decode
+from ink_pilot_asset_fence import require_imported_asset_inventory
+from ink_frozen_assets import attachment_requirements
 
 HISTORY_POLICY = "retained_in_vnext_not_legacy"
 PENDING_POLICY = "retain_old_queues_never_replay"
@@ -37,6 +39,27 @@ def validate_revision(value):
 
 def document_digest(value):
     return hashlib.sha256(encode(value).encode("utf-8")).hexdigest()
+
+
+async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False):
+    """Check immutable imported bytes before release or a fresh editor grant."""
+    from ink_mixed_manifest import mixed_manifest
+    source = decode(stage["source_document"])
+    if await asyncio.to_thread(document_digest,source)!=stage["source_digest"]:
+        raise ValueError("legacy_rollback_stage_changed")
+    prior = await conn.fetchrow("""SELECT source_version,source_digest,asset_inventory
+        FROM ink_vnext_imports WHERE board_id=$1""",board)
+    if (prior is None or prior["source_version"]!=stage["source_version"]
+            or prior["source_digest"]!=stage["source_digest"]):
+        raise ValueError("legacy_rollback_stage_changed")
+    def manifests():
+        original,current = mixed_manifest(source),mixed_manifest(document)
+        before,after = attachment_requirements(original),attachment_requirements(current)
+        if (not allow_removed and before!=after) or any(before.get(key)!=kind for key,kind in after.items()):
+            raise ValueError("legacy_rollback_asset_identity")
+        return original
+    manifest = await asyncio.to_thread(manifests)
+    await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True)
 
 
 async def release_staged_legacy(pool,board,token,*,expected_epoch,expected_head,expected_version,
@@ -64,9 +87,9 @@ async def release_staged_legacy(pool,board,token,*,expected_epoch,expected_head,
         row=await conn.fetchrow("""SELECT version,lektrus_board_document(d) AS document
             FROM board_documents d WHERE board_id=$1 FOR UPDATE""",board)
         if (row is None or row["version"]!=expected_version or
-                await asyncio.to_thread(document_digest,decode(row["document"]))!=expected_digest or
-                await asyncio.to_thread(document_digest,decode(stage["source_document"]))!=stage["source_digest"]):
+                await asyncio.to_thread(document_digest,decode(row["document"]))!=expected_digest):
             raise ValueError("legacy_rollback_stage_changed")
+        await audit_rollback_assets(conn,board,stage,decode(row["document"]))
         await audit_index_on_connection(conn,board)
         epoch=expected_epoch+1
         await conn.execute("UPDATE ink_vnext_rollback_stages SET released_epoch=$2 WHERE board_id=$1",board,epoch)
@@ -92,7 +115,8 @@ async def issue_legacy_editor_grant(pool,board,token,*,expected_epoch,expected_v
                 or role not in ("owner","editor") or fresh["role"]!=role):
             raise PermissionError("legacy_rollback_editor_required")
         row=await conn.fetchrow("""SELECT b.ink_vnext_legacy_frozen AS frozen,b.ink_vnext_pilot_epoch AS epoch,
-            s.released_epoch,d.version,lektrus_board_document(d) AS document
+            s.released_epoch,s.source_version,s.source_digest,s.source_document,
+            d.version,lektrus_board_document(d) AS document
             FROM ink_vnext_rollback_stages s JOIN boards b ON b.id=s.board_id
             JOIN board_documents d ON d.board_id=b.id WHERE b.id=$1""",board)
         if (row is None or row["frozen"] is not True or row["epoch"]!=expected_epoch
@@ -101,6 +125,7 @@ async def issue_legacy_editor_grant(pool,board,token,*,expected_epoch,expected_v
         document=decode(row["document"])
         if row["version"]!=expected_version or await asyncio.to_thread(document_digest,document)!=expected_digest:
             raise ValueError("legacy_rollback_snapshot_changed")
+        await audit_rollback_assets(conn,board,row,document,allow_removed=True)
         secret=secrets.token_hex(32)
         await conn.execute("""INSERT INTO ink_vnext_legacy_grants(board_id,actor,session_id,epoch,base_version,secret_digest)
             VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(board_id,actor) DO UPDATE SET

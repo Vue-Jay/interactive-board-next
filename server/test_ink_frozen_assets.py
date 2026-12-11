@@ -112,3 +112,54 @@ def test_board_directory_redirect_refused(tmp_path):
 def test_asset_count_budget():
     with pytest.raises(ValueError,match="mixed_asset_capacity"):
         attachment_requirements(manifest(*[(str(i),"image") for i in range(2001)]))
+
+
+
+def test_pilot_inventory_exact_private_fence_and_public_projection(tmp_path):
+    import json
+    from ink_pilot_asset_fence import require_exact_inventory, public_raster_inventory
+    _,_,row=fixture_file(tmp_path,b"x")
+    actual=checked_asset_inventory({"photo":"image"},[row])
+    require_exact_inventory(json.dumps(actual),actual)
+    require_exact_inventory(actual,actual)
+    require_exact_inventory([],[])
+    for bad in (None, {}, [], "broken", [dict(actual[0],size=True)],
+                [dict(actual[0],size=1.0)], [dict(actual[0],storage=str(uuid4()))],
+                [dict(actual[0],sha256="b"*64)], actual*2, [dict(actual[0],extra="x")]):
+        with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+            require_exact_inventory(bad,actual)
+    assert public_raster_inventory(actual)==[{k:v for k,v in actual[0].items() if k!="storage"}]
+    for mime in ("image/svg+xml","application/pdf","image/gif"):
+        with pytest.raises(ValueError,match="pilot_raster_unsupported_mime"):
+            public_raster_inventory([dict(actual[0],mime=mime)])
+
+
+@pytest.mark.asyncio
+async def test_pilot_inventory_metadata_grant_and_disk_cutover(tmp_path,monkeypatch):
+    from ink_pilot_asset_fence import require_imported_asset_inventory
+    import assets
+    board,path,row=fixture_file(tmp_path)
+    other=uuid4()
+    monkeypatch.setattr(assets,"assets_root",lambda:tmp_path)
+    class Conn:
+        async def fetch(self,query,requested,keys):
+            assert "board_id=$1" in query and keys==["photo"]
+            return [row] if requested==board else []
+    conn=Conn()
+    source=manifest(("photo","image"))
+    stored=checked_asset_inventory({"photo":"image"},[row])
+    assert await require_imported_asset_inventory(conn,board,source,stored,verify_files=True)==stored
+    path.write_bytes(b"x"*row["size_bytes"])
+    # The authenticated source grant is metadata only; the browser checks
+    # the exact downloaded digest. Offline cutover must check bytes again.
+    assert await require_imported_asset_inventory(conn,board,source,stored,verify_files=False)==stored
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await require_imported_asset_inventory(conn,board,source,stored,verify_files=True)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await require_imported_asset_inventory(conn,board,source,[],verify_files=False)
+    with pytest.raises(ValueError,match="mixed_asset_missing"):
+        await require_imported_asset_inventory(conn,other,source,stored,verify_files=False)
+    # No asset table query or storage root access for an empty source.
+    assert await require_imported_asset_inventory(None,board,manifest(),[],verify_files=True)==[]
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await require_imported_asset_inventory(None,board,manifest(),stored,verify_files=False)

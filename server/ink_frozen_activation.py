@@ -7,6 +7,7 @@ import asyncio
 import json
 from uuid import UUID
 from ink_pilot_static_policy import require_pilot_static_legacy
+from ink_pilot_asset_fence import require_imported_asset_inventory
 from ink_pilot_budget import frozen_pilot_reserves, pilot_live_limits, pilot_encoded_upper_bound
 from ink_mixed_manifest import MAX_DOCUMENT_BYTES
 
@@ -63,6 +64,19 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
             raise ValueError("mixed_document_changed")
         manifest, replay, digest = await asyncio.to_thread(
             legacy_checkpoint, source["document"], normalized_order=source["item_order"])
+        prior = await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids,asset_inventory
+            FROM ink_vnext_imports WHERE board_id=$1""", board)
+        order = [o.id for o in manifest.objects]
+        if (prior is None or digest != expected_digest or prior["source_digest"] != digest
+                or prior["source_version"] != expected_version or decode(prior["object_order"]) != order
+                or decode(prior["retained_ink_ids"]) != list(manifest.retained_ink_ids)
+                or decode(stream["checkpoint"]) != json.loads(encode(replay.snapshot()))
+                or stream["point_count"] != replay.point_count
+                or stream["stroke_count"] != len(manifest.stream_ink_ids)):
+            raise ValueError("legacy_import_mismatch")
+        # Recheck the exact import inventory under the existing frozen locks.
+        # An intact image is not sufficient to open the visual policy below.
+        await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True)
         # The current actual BoardApp pilot cannot display arbitrary retained
         # legacy bodies. Do not silently drop them or grant write admission.
         require_pilot_static_legacy(manifest)
@@ -73,16 +87,6 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
             raise ValueError("pilot_resource_capacity")
         if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
             raise ValueError("pilot_encoded_capacity")
-        prior = await conn.fetchrow("""SELECT source_version,source_digest,object_order,retained_ink_ids
-            FROM ink_vnext_imports WHERE board_id=$1""", board)
-        order = [o.id for o in manifest.objects]
-        if (prior is None or digest != expected_digest or prior["source_digest"] != digest
-                or prior["source_version"] != expected_version or decode(prior["object_order"]) != order
-                or decode(prior["retained_ink_ids"]) != list(manifest.retained_ink_ids)
-                or decode(stream["checkpoint"]) != json.loads(encode(replay.snapshot()))
-                or stream["point_count"] != replay.point_count
-                or stream["stroke_count"] != len(manifest.stream_ink_ids)):
-            raise ValueError("legacy_import_mismatch")
         guards = await conn.fetch("SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1", board)
         if (len(guards) != stream["guard_count"] or {g["object_id"]:g["guard_type"] for g in guards}
                 != {key:"nonink" for key in manifest.reserved_ids}):

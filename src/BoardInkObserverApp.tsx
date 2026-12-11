@@ -37,8 +37,9 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
       controlledAdmissionUrl(config.url,window.location.hostname);
       if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
       const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
-      // Source admission still refuses attachment bodies; no inventory grant is supplied.
-      const assets=createPilotRasterAssets(config,window.location.hostname);raster=assets;
+      // Controlled admission binds the public inventory to this mount.
+      // The source partition still refuses images until visual acceptance.
+      const assets=createPilotRasterAssets(config,window.location.hostname,config.rasterGrant);raster=assets;
       await assets.prepare(visiblePilotRasterIds(legacy));
       if(cancelled||failed)return;
       const store=createConfirmedInkStore(fail);

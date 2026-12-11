@@ -10,13 +10,14 @@ from uuid import UUID
 
 from ink_mixed_manifest import mixed_manifest
 from ink_pilot_static_policy import require_pilot_static_legacy
+from ink_pilot_asset_fence import require_imported_asset_inventory, public_raster_inventory
 from ink_legacy_backfill import encode
 from ink_order_slots import decode
 from ink_writer_admission import read_admission_on_connection
 from ink_role_policy import ink_participant_capabilities
 
 
-def imported_source_config(row, epoch):
+def imported_source_config(row, epoch, *, with_manifest=False):
     document = decode(row["document"])
     manifest = mixed_manifest(document, normalized_order=row["item_order"])
     order = [obj.id for obj in manifest.objects]
@@ -27,8 +28,19 @@ def imported_source_config(row, epoch):
             or row["requires_pilot_epoch"] is not True):
         raise ValueError("pilot_source_mismatch")
     require_pilot_static_legacy(manifest)
-    return {"version":row["version"],"document":document,"epoch":epoch,
-            "importedInkIds":list(manifest.stream_ink_ids),"sourceDigest":digest}
+    config = {"version":row["version"],"document":document,"epoch":epoch,
+              "importedInkIds":list(manifest.stream_ink_ids),"sourceDigest":digest}
+    return (config, manifest) if with_manifest else config
+
+
+async def read_checked_source_config(conn, board, row, epoch, *, verify_files):
+    config, manifest = await asyncio.to_thread(imported_source_config,row,epoch,with_manifest=True)
+    actual = await require_imported_asset_inventory(
+        conn,board,manifest,row["asset_inventory"],verify_files=verify_files)
+    # The account and board are bound by the authenticated outer envelope.
+    # This public subset does not disclose physical filenames or permit GET.
+    config["rasterAssets"] = public_raster_inventory(actual)
+    return config
 
 
 async def read_imported_pilot_config(pool, board, token):
@@ -51,12 +63,12 @@ async def read_imported_pilot_config(pool, board, token):
 
 async def read_source_on_connection(conn, board, epoch):
     row = await conn.fetchrow("""SELECT d.version,d.item_order,lektrus_board_document(d) AS document,
-        i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,s.requires_pilot_epoch
+        i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,i.asset_inventory,s.requires_pilot_epoch
         FROM ink_vnext_imports i JOIN board_documents d ON d.board_id=i.board_id
         JOIN ink_vnext_streams s ON s.board_id=i.board_id WHERE i.board_id=$1""", board)
     if row is None:
         raise ValueError("pilot_import_required")
-    return await asyncio.to_thread(imported_source_config,row,epoch)
+    return await read_checked_source_config(conn,board,row,epoch,verify_files=False)
 
 
 async def read_controlled_writer_entry(pool, board, token):

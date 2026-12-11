@@ -116,6 +116,17 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         await activate(version=2)
     with pytest.raises(ValueError,match="legacy_import_mismatch"):
         await activate(source_digest="0"*64)
+    async def set_inventory(value):
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE ink_vnext_imports SET asset_inventory=$2::jsonb WHERE board_id=$1",
+                               board,json.dumps(value))
+    phantom=[{"id":"phantom","mime":"image/png","size":1,"sha256":"a"*64,"storage":str(board)}]
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await activate()
+    assert await counts()==(1,1,403,2,1,1,"frozen")
+    await admission("preparing",0)
+    await set_inventory([])
     # Valid JSON with damaged geometry must fail the independent locked audit.
     async with pool.acquire() as conn:
         old_bounds=await conn.fetchval("SELECT raw_bounds FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id='old-pen'",board)
@@ -148,6 +159,11 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
     assert source_grant["document"]==before["document"]
     assert source_grant["importedInkIds"]==["old-pen","old-marker"]
     assert source_grant["epoch"]==1 and source_grant["sourceDigest"]==digest
+    assert source_grant["rasterAssets"]==[]
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await read_imported_pilot_config(pool,board,student["access_token"])
+    await set_inventory([])
     outsider,_=await sign_in(client,"outsider@example.test")
     with pytest.raises(Exception) as no_admission:
         await read_board_writer_admission(pool,board,outsider["access_token"])
@@ -217,6 +233,13 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         await recovery(student["access_token"])
     with pytest.raises(ValueError,match="pilot_head_changed"):
         await recovery(head=before_pause.sequence-1)
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await recovery()
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=3,expected_head=before_pause.sequence)
+    await admission("suspended",3)
+    await set_inventory([])
     bundle=await recovery()
     from ink_legacy_rollback import read_legacy_rollback_candidate
     with pytest.raises(ValueError,match="rollback_unfinished_stroke"):
@@ -299,6 +322,12 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         await stage(epoch=4)
     with pytest.raises(ValueError,match="rollback_candidate_changed"):
         await stage(document_digest="0"*64)
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await stage()
+    assert (await client.get(url,headers=owner)).json()==before
+    await admission("suspended",5)
+    await set_inventory([])
     async def abort_history(*args,**kwargs):
         raise RuntimeError("injected_stage_failure")
     with monkeypatch.context() as patch:
@@ -352,6 +381,12 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
         await release(pending_policy="replay")
     with pytest.raises(PermissionError,match="pilot_epoch_changed"):
         await release(epoch=5)
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await release()
+    assert (await client.get(url,headers=owner)).json()==saved
+    await admission("rollback_staged",6,2)
+    await set_inventory([])
     results=await asyncio.gather(release(),release(),return_exceptions=True)
     assert results.count(dict(epoch=7,version=2,head=final.sequence,state="grant_required"))==1
     await admission("rollback_grant_required",7,2)
@@ -361,6 +396,12 @@ async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, m
             expected_digest=digest,**policy)
     with pytest.raises(ValueError,match="legacy_rollback_snapshot_changed"):
         await grant(version=1)
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await grant()
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_legacy_grants WHERE board_id=$1)",board)
+    await set_inventory([])
     first=await grant()
     fresh=await grant()
     assert first["grant"]!=fresh["grant"] and fresh["document"]==saved["document"]
@@ -948,7 +989,20 @@ async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(
     assert await counts()==(1,2,1)
     path.write_bytes(body)
     assert await read_frozen_mixed_projection(pool,board,token,expected_version=1)==projection
-    # Until a session-scoped visual loader exists, both writers remain closed.
+    # The activation fence must detect changed bytes and private inventory
+    # before the still-closed visual admission gate.
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    path.write_bytes(body)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_imports SET asset_inventory='[]'::jsonb WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_imports SET asset_inventory=$2::jsonb WHERE board_id=$1",board,json.dumps(inventory))
+    assert await counts()==(1,2,1)
+    # Until decoded image and reconnect acceptance are complete, both writers remain closed.
     with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
         await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
     assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)
