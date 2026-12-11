@@ -73,3 +73,30 @@ def test_hidden_geometry_refused(patch,reason):
 
 def test_valid_crop_and_other_objects():
     validate_raster_geometry({"items":[dict(IMAGE,imageCrop={"x":.1,"y":.2,"width":.9,"height":.8}),{"kind":"text"}]})
+
+
+def test_aggregate_budget_and_integrity_precede_decoder(tmp_path, monkeypatch):
+    import hashlib
+    from uuid import uuid4
+    from ink_frozen_assets import checked_asset_inventory, verify_asset_files
+    import ink_pilot_raster_policy as policy
+    board = uuid4()
+    directory = tmp_path / str(board)
+    directory.mkdir()
+    rows = []
+    for key, fmt, mime in [("a", "PNG", "image/png"), ("b", "JPEG", "image/jpeg")]:
+        storage = uuid4()
+        body = raster(fmt)
+        (directory / storage.hex).write_bytes(body)
+        rows.append(dict(asset_id=key, content_type=mime, size_bytes=len(body),
+                         sha256=hashlib.sha256(body).hexdigest(), storage_name=storage))
+    inventory = checked_asset_inventory({"a": "image", "b": "image"}, rows)
+    monkeypatch.setattr(policy, "MAX_BOARD_PIXELS", 12)
+    verify_asset_files(tmp_path, board, inventory, validate_rasters=True)
+    monkeypatch.setattr(policy, "MAX_BOARD_PIXELS", 11)
+    with pytest.raises(ValueError, match="pilot_raster_pixel_capacity"):
+        verify_asset_files(tmp_path, board, inventory, validate_rasters=True)
+    verify_asset_files(tmp_path, board, inventory)  # integrity-only path unchanged
+    (directory / rows[0]["storage_name"].hex).write_bytes(b"x" * rows[0]["size_bytes"])
+    with pytest.raises(ValueError, match="mixed_asset_digest"):
+        verify_asset_files(tmp_path, board, inventory, validate_rasters=True)

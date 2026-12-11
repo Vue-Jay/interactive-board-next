@@ -3,8 +3,9 @@
 No attachment admission, serving or new public route. Optional offline raster
 preflight decodes only integrity-checked bytes. The caller
 holds the frozen board fence and has already authenticated its owner.
-Only board-scoped server-generated physical names are read. File contents
-are streamed, not loaded into RAM or the realtime journal.
+Only board-scoped server-generated physical names are read. Integrity-only
+checks stream chunks; raster preflight buffers one bounded file at a time.
+No file bytes enter the realtime journal.
 """
 import asyncio
 import hashlib
