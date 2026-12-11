@@ -100,3 +100,15 @@ const endpoint="ws://127.0.0.1:8080/ink";
   assert.deepEqual(await pending,cancelled);assert.equal(requests,0);
 }
 console.log("Controlled entry: late token, response and JSON discarded before obsolete source inspection PASS");
+
+const appBoard="00000000-0000-4000-8000-000000000001",appActor="00000000-0000-4000-8000-000000000002",origin="https://lektrus.test";
+const real={...good,board:appBoard,account:appActor,canObserve:false};
+const config=exports.classifyApplicationEntry(real,appBoard,appActor,origin);
+assert.equal(config.writer,"application-ink-v1");
+assert.equal(config.url,"wss://lektrus.test/api/v1/boards/"+appBoard+"/ink-vnext/events");
+assert.equal(url(config.url,"localhost",appBoard,origin),origin+"/api/v1/boards/"+appBoard+"/ink-vnext/entry");
+assert.throws(()=>url(config.url,"localhost"),/loopback_only/);
+for(const target of [config.url.replace("lektrus.test","evil.test"),config.url.replace(appBoard,appActor),config.url+"?token=x",config.url.replace("wss:","ws:")])
+  assert.throws(()=>url(target,"localhost",appBoard,origin),/application_ink_endpoint/);
+for(const patch of [{account:"other"},{board:appActor},{canObserve:true},{admission:{...good.admission,state:"suspended"}},{source:{...source,sourceDigest:"bad"}}])
+  assert.throws(()=>exports.classifyApplicationEntry({...real,...patch},appBoard,appActor,origin),/application_ink_/);

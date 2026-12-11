@@ -2,14 +2,14 @@
 import {readControlledEntry,controlledAdmissionUrl,type EntryScope} from "./controlledWriterEntry";
 import {createPilotRasterAssets,type PilotRasterGrant} from "./inkPilotRasterAssets";
 import {checkedInkBoard} from "./inkPilotBoardScope";
-type Config=EntryScope&{url:string;sourceDigest?:string;rasterGrant?:PilotRasterGrant;canWrite:boolean};
+type Config=EntryScope&{url:string;sourceDigest?:string;rasterGrant?:PilotRasterGrant;canWrite:boolean;applicationOrigin?:string};
 export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:readonly string[],pageHost:string){
-  controlledAdmissionUrl(config.url,pageHost);
+  controlledAdmissionUrl(config.url,pageHost,config.board,config.applicationOrigin);
   if(!checkedInkBoard(config.board)||!checkedInkBoard(config.author)||
     !Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1||
     !Number.isSafeInteger(config.legacyVersion)||config.legacyVersion<1)throw Error("pilot_raster_connection_scope");
   const grant=config.rasterGrant;
-  if(!grant?.assets.length&&!ids.length)return undefined;
+  if(config.applicationOrigin===undefined&&!grant?.assets.length&&!ids.length)return undefined;
   if(!grant||grant.board!==config.board||grant.author!==config.author||
     grant.pilotEpoch!==config.pilotEpoch||grant.legacyVersion!==config.legacyVersion||
     !config.sourceDigest||!(/^[a-f0-9]{64}$/).test(config.sourceDigest))throw Error("pilot_raster_connection_scope");
@@ -38,9 +38,10 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
     try{
       // The exact same credential is used by admission, asset GET and socket hello.
       const token=async()=>secret;
-      const decision=await readControlledEntry(config,config.url,pageHost,token,signal);
+      const decision=await readControlledEntry(config,config.url,pageHost,token,signal,undefined,config.applicationOrigin);
       if(!valid())throw Error("pilot_raster_connection_cancelled");
       if(decision.kind==="recovery"||(config.canWrite&&decision.kind!=="pilot")||
+        (config.applicationOrigin!==undefined&&!config.canWrite&&decision.kind!=="observer")||
         decision.source.sourceDigest!==digest||decision.source.rasterAssets.length!==expected.size||
         decision.source.rasterAssets.some(e=>{
           const prior=expected.get(e.id);

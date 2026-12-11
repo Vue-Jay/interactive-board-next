@@ -1,5 +1,6 @@
 /** Candidate connection-scoped attachment resources. No board admission or
  * production route: the caller must supply a freshly authorized source grant. */
+import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createPilotRasterAssets,type PilotRasterEntry} from "./inkPilotRasterAssets";
 import {checkPilotRasterGeometry,MAX_RASTER_BOARD_PIXELS} from "./inkPilotRasterPolicy";
 import {planPilotPdfSource,pilotPdfViewport,MAX_PILOT_PDF_BYTES,MAX_PILOT_PDF_TOTAL_BYTES,
@@ -11,15 +12,13 @@ const rasterMimes=new Set(["image/png","image/jpeg","image/webp"]);
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0;
 const exact=(v:Record<string,unknown>,keys:string)=>Object.keys(v).sort().join(",")===keys;
-const loopback=(host:string)=>["localhost","127.0.0.1","[::1]"].includes(host);
-type Scope={board:string;author:string;pilotEpoch:number;legacyVersion:number;sourceDigest:string;url:string};
+type Scope={board:string;author:string;pilotEpoch:number;legacyVersion:number;sourceDigest:string;url:string;applicationOrigin?:string};
 type Evidence={pageCount:number;pages:[number,number,number][];pixels:number};
 type Checked={assets:PilotRasterEntry[];pdf:[string,Evidence][]};
 function endpoint(scope:Scope,pageHost:string){
-  const u=new URL(scope.url);
-  if(!loopback(pageHost)||!loopback(u.hostname)||!["ws:","wss:"].includes(u.protocol)||u.pathname!=="/ink"||u.username||u.password||u.search||u.hash||
-    !UUID.test(scope.board)||!UUID.test(scope.author)||!positive(scope.pilotEpoch)||!positive(scope.legacyVersion)||!SHA.test(scope.sourceDigest))throw Error("pilot_attachment_scope");
-  u.protocol=u.protocol==="wss:"?"https:":"http:";return u.origin;
+  if(!UUID.test(scope.board)||!UUID.test(scope.author)||!positive(scope.pilotEpoch)||!positive(scope.legacyVersion)||!SHA.test(scope.sourceDigest))throw Error("pilot_attachment_scope");
+  try{return new URL(controlledAdmissionUrl(scope.url,pageHost,scope.board,scope.applicationOrigin)).origin}
+  catch{throw Error("pilot_attachment_scope")}
 }
 function planSource(raw:unknown){
   const pdf=planPilotPdfSource(raw),required=new Map<string,string>(),visible=new Set<string>();

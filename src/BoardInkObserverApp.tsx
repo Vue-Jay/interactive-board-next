@@ -35,7 +35,7 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
       transport?.close();
     }
     void (async()=>{try{
-      controlledAdmissionUrl(config.url,window.location.hostname);
+      controlledAdmissionUrl(config.url,window.location.hostname,config.board,config.applicationOrigin);
       if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
       const pdf=config.pdfAttachmentGrant!==undefined;
       const legacy=(pdf?prepareBoardInkPdfPreviewLegacy:prepareBoardInkLegacy)(config.legacyVersion,config.legacyDocument,config.importedInkIds);

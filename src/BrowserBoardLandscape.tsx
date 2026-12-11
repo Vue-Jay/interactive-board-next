@@ -1,6 +1,8 @@
 import {lazy,Suspense,useEffect,useLayoutEffect,useRef,useState} from "react";
 import {Capacitor} from "@capacitor/core";
 import type {LegacyBoardProps} from "./BoardApp";
+import type {ApplicationInkEntry} from "./applicationInkEntry";
+const ApplicationInkBoard=lazy(()=>import("./ApplicationInkBoard"));
 import {parseRoute} from "./routes";
 
 const Board=lazy(()=>import("./BoardApp"));
@@ -92,21 +94,21 @@ function frameUrl(path:string){
  return url.pathname+url.search+url.hash;
 }
 type HostProps={
- path:string; demo?:boolean; payload?:BrowserBoardPayload;
+ path:string; demo?:boolean; payload?:BrowserBoardPayload;pilot?:ApplicationInkEntry;
  onBack:()=>void;onLogout:()=>void;onChanged?:(board:BoardProps["boardSummary"])=>void;
  onRoleChange?:BoardProps["onGlobalRolePreviewChange"];
 };
 /** The transformed element is the iframe, not BoardApp. The browser itself
  * converts pointer coordinates into its independent landscape CSS viewport.
  * Canvas, editor portals, overlays and pinch gestures all share that viewport. */
-export function BrowserBoardLandscape({path,demo,payload,onBack,onLogout,onChanged,onRoleChange}:HostProps){
+export function BrowserBoardLandscape({path,demo,payload,pilot,onBack,onLogout,onChanged,onRoleChange}:HostProps){
  const iframe=useRef<HTMLIFrameElement>(null),host=useRef<HTMLDivElement>(null),area=useRef<HTMLDivElement>(null);
  const [ready,setReady]=useState(false),[timedOut,setTimedOut]=useState(false),[attempt,setAttempt]=useState(0);
  const [size,setSize]=useState(()=>({width:innerWidth,height:innerHeight,rotated:innerHeight>innerWidth}));
  const callbacks=useRef({onBack,onLogout,onChanged,onRoleChange});
  callbacks.current={onBack,onLogout,onChanged,onRoleChange};
- const latest=useRef({payload,demo});
- latest.current={payload,demo};
+ const latest=useRef({payload,demo,pilot});
+ latest.current={payload,demo,pilot};
  const send=()=>iframe.current?.contentWindow?.postMessage({channel:CHANNEL,type:"payload",...latest.current},location.origin);
  useLayoutEffect(()=>{
   const root=document.documentElement;
@@ -162,7 +164,7 @@ export function BrowserBoardLandscape({path,demo,payload,onBack,onLogout,onChang
   window.addEventListener("message",receive);
   return()=>window.removeEventListener("message",receive);
  },[]);
- useEffect(()=>{if(ready)send()},[ready,payload,demo]);
+ useEffect(()=>{if(ready)send()},[ready,payload,demo,pilot]);
  useEffect(()=>{if(ready)return;const timer=window.setTimeout(()=>setTimedOut(true),25000);return()=>window.clearTimeout(timer)},[ready,attempt]);
  return <div ref={host} className="lektrus-browser-board-host"><div ref={area} className="lektrus-browser-board-area">
   <div data-rotated={size.rotated} className="lektrus-browser-board-logical" style={{width:size.rotated?size.height:size.width,height:size.rotated?size.width:size.height,transform:`translate(-50%,-50%) rotate(${size.rotated?90:0}deg)`}}>
@@ -176,7 +178,7 @@ export function BrowserBoardLandscape({path,demo,payload,onBack,onLogout,onChang
 // The same-origin embedded entry mounts only BoardApp, not a second App/auth
 // shell. The parent still resolves access, loads the document and owns history.
 export function BrowserBoardFrameEntry(){
- const [state,setState]=useState<{payload?:BrowserBoardPayload;demo?:boolean}>({});
+ const [state,setState]=useState<{payload?:BrowserBoardPayload;demo?:boolean;pilot?:ApplicationInkEntry}>({});
  const emit=(type:string,data:Record<string,unknown>={})=>window.parent.postMessage({channel:CHANNEL,type,...data},location.origin);
  useLayoutEffect(()=>{
   const route=parseRoute(location.pathname);
@@ -187,11 +189,15 @@ export function BrowserBoardFrameEntry(){
   const receive=(event:MessageEvent)=>{
    if(event.source!==window.parent||event.origin!==location.origin||event.data?.channel!==CHANNEL||event.data.type!=="payload")return;
    const payload=event.data.payload as BrowserBoardPayload|undefined;
+   const pilot=event.data.pilot as ApplicationInkEntry|undefined;
+   if(pilot&&(payload||route.kind!=="board"||route.boardId!==pilot.board))return;
    if(payload&&(route.kind!=="board"||route.boardId.toLowerCase()!==payload.boardSummary.id.toLowerCase()))return;
    const prepared=payload?.initialPrepared;
    const localPayload=payload&&prepared?{...payload,initialPrepared:{...prepared,
       startedAt:prepared.startedAt-performance.timeOrigin,documentReadyAt:prepared.documentReadyAt-performance.timeOrigin}}:payload;
-   setState({payload:localPayload,demo:route.kind==="demo"&&event.data.demo===true});
+   setState(old=>({payload:localPayload,pilot:pilot&&old.pilot?.board===pilot.board&&old.pilot.author===pilot.author&&
+      old.pilot.pilotEpoch===pilot.pilotEpoch&&old.pilot.legacyVersion===pilot.legacyVersion&&old.pilot.sourceDigest===pilot.sourceDigest&&
+      old.pilot.canWrite===pilot.canWrite?old.pilot:pilot,demo:route.kind==="demo"&&event.data.demo===true}));
   };
   window.addEventListener("message",receive);
   const applyUpdate=()=>emit("apply-update");
@@ -200,6 +206,7 @@ export function BrowserBoardFrameEntry(){
   return()=>{document.documentElement.classList.remove("lektrus-browser-board-frame-active");window.removeEventListener("message",receive);window.removeEventListener("lektrus:apply-update",applyUpdate)};
  },[]);
  if(state.demo)return <Suspense fallback={<BoardLoadingScreen/>}><Demo onExit={()=>emit("back")}/></Suspense>;
+ if(state.pilot)return <Suspense fallback={<BoardLoadingScreen/>}><ApplicationInkBoard entry={state.pilot} onExit={()=>emit("back")}/></Suspense>;
  if(!state.payload)return <BoardLoadingScreen/>;
  const {mountKey,...props}=state.payload;
  return <Suspense fallback={<BoardLoadingScreen/>}><Board key={`${props.boardSummary.id}:${mountKey}`} {...props} onBackToBoards={()=>emit("back")} onLogout={()=>emit("logout")} onBoardChanged={board=>emit("changed",{board})} onGlobalRolePreviewChange={role=>emit("role",{role})}/></Suspense>;

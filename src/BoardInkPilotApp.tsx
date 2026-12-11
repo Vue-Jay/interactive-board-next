@@ -3,6 +3,7 @@
  * protocol switch, and it cannot open an arbitrary remote board endpoint.
  */
 import {useEffect,useRef,useState} from "react";
+import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {openOwnedInkSession} from "./inkVNextSession";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
@@ -17,18 +18,11 @@ import type {RetainedInkOutbox} from "./inkVNextOutbox";
 import "./App.css";
 
 export type BoardInkPilotProps={
-  board:string;author:string;writer:string;url:string;token:()=>Promise<string>;
+  board:string;author:string;writer:string;url:string;token:()=>Promise<string>;applicationOrigin?:string;
   legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:PilotRasterGrant;pdfAttachmentGrant?:unknown;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
 };
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Host=ReturnType<typeof mountBoardInkPilotSurface>;
-const loopback=(host:string)=>["localhost","127.0.0.1","[::1]"].includes(host);
-function requireIsolatedEndpoint(url:string){
-  const target=new URL(url);
-  if(!loopback(window.location.hostname)||!loopback(target.hostname)||
-    !["ws:","wss:"].includes(target.protocol)||target.username||target.password||target.search||target.hash)
-    throw Error("pilot_loopback_only");
-}
 
 export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
   const key=inkPilotMountKey(config);
@@ -62,7 +56,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
     };
     void (async()=>{
       try{
-        requireIsolatedEndpoint(config.url);
+        controlledAdmissionUrl(config.url,window.location.hostname,config.board,config.applicationOrigin);
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
         const pdf=config.pdfAttachmentGrant!==undefined;
         const legacy=(pdf?prepareBoardInkPdfPreviewLegacy:prepareBoardInkLegacy)(config.legacyVersion,config.legacyDocument,config.importedInkIds);
@@ -153,7 +147,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   }
   return <main data-board-ink-pilot="true" data-ink-pilot-state={status} style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>
     <header style={{display:"flex",alignItems:"center",gap:8,padding:8,flexWrap:"wrap"}}>
-      <strong>Доска Lektrus · тестовый движок</strong>
+      <strong>Доска Lektrus · {config.applicationOrigin?"новый движок (пилот)":"тестовый движок"}</strong>
+      {config.applicationOrigin&&<span>Доступны инструменты штрихов; остальные объекты только для просмотра.</span>}
       <span role="status">{writable?"Готово":status==="blocked"?"Доступ закрыт":!config.canWrite&&status==="online"?"Только просмотр":"Ожидание синхронизации"}</span>
       {(["pen","marker","cut","move"] as const).map((kind,i)=><button type="button" key={kind} aria-pressed={tool===kind}
         disabled={!writable} onClick={()=>choose(kind)}>{["Карандаш","Маркер","Ластик","Перемещение"][i]}</button>)}

@@ -20,9 +20,12 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotRaste
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
     exports:policy,createImageBitmap:blob=>decode(blob)
   });
+const admission={};
+vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/controlledWriterEntry.ts",import.meta.url),"utf8"),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:admission,URL:TestURL});
 vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkPilotRasterAssets.ts",import.meta.url),"utf8"),
   {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
-    exports,require:name=>{assert.equal(name,"./inkPilotRasterPolicy");return policy},URL:TestURL,Blob,crypto:webcrypto,AbortController,setTimeout,clearTimeout,
+    exports,require:name=>{if(name==="./controlledWriterEntry")return admission;assert.equal(name,"./inkPilotRasterPolicy");return policy},URL:TestURL,Blob,crypto:webcrypto,AbortController,setTimeout,clearTimeout,
     fetch:async(url,init)=>{calls.push({url,init});return reply(url,init)}
   });
 const {createPilotRasterAssets:create}=exports;

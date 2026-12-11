@@ -2,25 +2,24 @@
  * Do not use the normal asset store, local cache or any URL from an item body.
  * The source grant supplies the public inventory; no grant means no assets.
  */
+import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {MAX_RASTER_BOARD_PIXELS,pilotRasterDimensions,verifyPilotRasterDecode} from "./inkPilotRasterPolicy";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ASSET=/^[A-Za-z0-9_-]{1,160}$/;
 const SHA=/^[a-f0-9]{64}$/;
 const MIMES=new Set(["image/png","image/jpeg","image/webp"]);
 const MAX_BYTES=50*1024*1024,MAX_TOTAL=256*1024*1024,MAX_ITEMS=2000;
-const loopback=(host:string)=>["localhost","127.0.0.1","[::1]"].includes(host);
 const positive=(v:number)=>Number.isSafeInteger(v)&&v>0;
 export type PilotRasterEntry=Readonly<{id:string;mime:string;size:number;sha256:string}>;
 export type PilotRasterGrant=Readonly<{board:string;author:string;pilotEpoch:number;legacyVersion:number;
   assets:readonly PilotRasterEntry[]}>;
-type Scope={board:string;author:string;pilotEpoch:number;legacyVersion:number;url:string;token:()=>Promise<string>};
+type Scope={board:string;author:string;pilotEpoch:number;legacyVersion:number;url:string;token:()=>Promise<string>;applicationOrigin?:string};
 
 export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:PilotRasterGrant){
   const {board,author,pilotEpoch,legacyVersion,token}=scope;
-  const endpoint=new URL(scope.url);
-  if(!loopback(pageHost)||!loopback(endpoint.hostname)||!["ws:","wss:"].includes(endpoint.protocol)||
-    endpoint.pathname!=="/ink"||endpoint.username||endpoint.password||endpoint.search||endpoint.hash)
-    throw Error("pilot_raster_loopback_only");
+  let endpoint:URL;
+  try{endpoint=new URL(controlledAdmissionUrl(scope.url,pageHost,board,scope.applicationOrigin))}
+  catch{throw Error("pilot_raster_loopback_only")}
   if(!UUID.test(board)||!UUID.test(author)||!positive(pilotEpoch)||!positive(legacyVersion))throw Error("pilot_raster_scope");
   endpoint.protocol=endpoint.protocol==="wss:"?"https:":"http:";
   const origin=endpoint.origin;

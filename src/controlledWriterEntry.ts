@@ -56,8 +56,25 @@ export function classifyControlledEntry(raw:unknown,scope:EntryScope):EntryDecis
   return {kind:raw.canWrite===true?"pilot":"observer",source:{epoch:a.epoch,version:a.version,document:s.document,
     importedInkIds:[...s.importedInkIds],sourceDigest:s.sourceDigest,rasterAssets}};
 }
-export function controlledAdmissionUrl(socketUrl:string,pageHost:string){
+export function applicationSocketUrl(origin:string,board:string){
+  const u=new URL(origin);
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(board)||
+    u.origin!==origin||u.username||u.password||u.search||u.hash||
+    (u.protocol!=="https:"&&!(u.protocol==="http:"&&loopback(u.hostname))))
+    throw Error("application_ink_endpoint");
+  u.protocol=u.protocol==="https:"?"wss:":"ws:";
+  u.pathname="/api/v1/boards/"+board+"/ink-vnext/events";
+  return u.href;
+}
+export function controlledAdmissionUrl(socketUrl:string,pageHost:string,board?:string,applicationOrigin?:string){
   const u=new URL(socketUrl);
+  if(applicationOrigin!==undefined){
+    if(!board||u.href!==applicationSocketUrl(applicationOrigin,board))
+      throw Error("application_ink_endpoint");
+    u.protocol=u.protocol==="wss:"?"https:":"http:";
+    u.pathname="/api/v1/boards/"+board+"/ink-vnext/entry";
+    return u.href;
+  }
   if(!loopback(pageHost)||!loopback(u.hostname)||!["ws:","wss:"].includes(u.protocol)||
     u.username||u.password||u.search||u.hash||u.pathname!=="/ink")
     throw Error("controlled_entry_loopback_only");
@@ -66,13 +83,13 @@ export function controlledAdmissionUrl(socketUrl:string,pageHost:string){
   return u.href;
 }
 export async function readControlledEntry(scope:EntryScope,socketUrl:string,pageHost:string,
-  token:()=>Promise<string>,signal:AbortSignal,fetcher:typeof fetch=fetch):Promise<EntryDecision>{
+  token:()=>Promise<string>,signal:AbortSignal,fetcher:typeof fetch=fetch,applicationOrigin?:string):Promise<EntryDecision>{
   const controller=new AbortController();
   const abort=()=>controller.abort();
   if(signal.aborted)abort();else signal.addEventListener("abort",abort,{once:true});
   const timer=setTimeout(abort,10000);
   try{
-    const url=controlledAdmissionUrl(socketUrl,pageHost);
+    const url=controlledAdmissionUrl(socketUrl,pageHost,scope.board,applicationOrigin);
     if(controller.signal.aborted)return recovery("cancelled");
     const secret=await token();
     if(controller.signal.aborted)return recovery("cancelled");
@@ -87,4 +104,38 @@ export async function readControlledEntry(scope:EntryScope,socketUrl:string,page
     return classifyControlledEntry(raw,scope);
   }catch{return recovery("unavailable")}
   finally{clearTimeout(timer);signal.removeEventListener("abort",abort)}
+}
+
+
+/** Initial normal application grant. PDF inventory/page checks remain in the
+ * existing mixed loader, before revealing any source or connecting a socket. */
+export function classifyApplicationEntry(raw:unknown,board:string,author:string,origin:string){
+  if(!record(raw)||raw.protocol!==1||raw.board!==board||raw.account!==author||
+    !record(raw.admission)||raw.admission.state!=="pilot"||
+    !positive(raw.admission.epoch)||!positive(raw.admission.version)||
+    !((raw.canWrite===true&&raw.canObserve===false)||(raw.canWrite===false&&raw.canObserve===true)))
+    throw Error("application_ink_admission");
+  const scope={board,author,pilotEpoch:raw.admission.epoch,legacyVersion:raw.admission.version};
+  const source=raw.source;
+  if(!record(source)||source.epoch!==scope.pilotEpoch||source.version!==scope.legacyVersion||
+    !record(source.document)||!Array.isArray(source.document.items)||
+    typeof source.sourceDigest!=="string"||!(/^[a-f0-9]{64}$/).test(source.sourceDigest)||
+    !Array.isArray(source.importedInkIds)||!source.importedInkIds.every(id=>typeof id==="string"&&id.length>0)||
+    new Set(source.importedInkIds).size!==source.importedInkIds.length)
+    throw Error("application_ink_source");
+  const config={...scope,writer:"application-ink-v1",url:applicationSocketUrl(origin,board),
+    applicationOrigin:origin,canWrite:raw.canWrite===true,legacyDocument:source.document,
+    importedInkIds:[...source.importedInkIds] as string[],sourceDigest:source.sourceDigest};
+  if(raw.attachmentGrant!==undefined){
+    const g=raw.attachmentGrant;
+    if(!record(g)||g.board!==board||g.author!==author||g.pilotEpoch!==scope.pilotEpoch||
+      g.legacyVersion!==scope.legacyVersion||g.sourceDigest!==config.sourceDigest||
+      !Array.isArray(g.assets)||!record(g.pdfEvidence)||Object.keys(g.pdfEvidence).length===0||
+      source.rasterAssets!==undefined||!source.document.items.some(item=>record(item)&&item.kind==="pdf"))
+      throw Error("application_ink_attachment");
+    return {...config,pdfAttachmentGrant:g};
+  }
+  const decision=classifyControlledEntry(raw,scope);
+  if(decision.kind==="recovery")throw Error("application_ink_source");
+  return {...config,rasterGrant:{...scope,assets:decision.source.rasterAssets}};
 }

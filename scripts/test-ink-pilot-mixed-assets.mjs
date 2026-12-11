@@ -24,7 +24,7 @@ let decode=async()=>({width:3,height:2,close(){}}),canvasCount=0;
 const globals={URL:TestURL,Blob,crypto:webcrypto,AbortController,setTimeout,clearTimeout,createImageBitmap:blob=>decode(blob),
   document:{createElement(){canvasCount++;return {width:0,height:0,toBlob(fn){fn(new Blob(["preview"],{type:"image/png"}))}}}},
   fetch:async(url,init)=>{calls.push({url,init});return reply(url,init)}};
-for(const name of ["inkPilotRasterPolicy","inkPilotRasterAssets","inkPilotPdfPolicy","inkPilotPdfPreview","inkPilotMixedAssets"]){
+for(const name of ["controlledWriterEntry","inkPilotRasterPolicy","inkPilotRasterAssets","inkPilotPdfPolicy","inkPilotPdfPreview","inkPilotMixedAssets"]){
   const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL(`../src/${name}.ts`,import.meta.url),"utf8"),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{...globals,exports,require:name=>modules[name]});modules["./"+name]=exports;
 }

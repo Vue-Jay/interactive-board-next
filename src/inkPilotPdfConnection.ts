@@ -8,14 +8,16 @@ const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&
 // Preserve array order, but do not depend on JSON object key order across the wire.
 const canonicalJson=(v:unknown)=>JSON.stringify(v,(_key,value)=>record(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
 export function createPilotPdfConnection(config:BoardInkPilotProps,root:SVGGElement,pageHost:string){
-  const endpoint=new URL(controlledAdmissionUrl(config.url,pageHost));
-  endpoint.pathname="/test/pdf-active";
+  const endpoint=new URL(controlledAdmissionUrl(config.url,pageHost,config.board,config.applicationOrigin));
+  if(config.applicationOrigin===undefined)endpoint.pathname="/test/pdf-active";
   if(!config.sourceDigest||config.pdfAttachmentGrant===undefined||config.rasterGrant!==undefined)throw Error("pilot_pdf_connection_scope");
   const scope={board:config.board,author:config.author,pilotEpoch:config.pilotEpoch,legacyVersion:config.legacyVersion,
-    sourceDigest:config.sourceDigest,url:config.url};
-  endpoint.searchParams.set("epoch",String(scope.pilotEpoch));
-  endpoint.searchParams.set("version",String(scope.legacyVersion));
-  endpoint.searchParams.set("digest",scope.sourceDigest);
+    sourceDigest:config.sourceDigest,url:config.url,applicationOrigin:config.applicationOrigin};
+  if(config.applicationOrigin===undefined){
+    endpoint.searchParams.set("epoch",String(scope.pilotEpoch));
+    endpoint.searchParams.set("version",String(scope.legacyVersion));
+    endpoint.searchParams.set("digest",scope.sourceDigest);
+  }
   const document=canonicalJson(config.legacyDocument),imported=JSON.stringify(config.importedInkIds??[]),canWrite=config.canWrite;
   const loader=createPilotMixedAssets(scope,pageHost,config.legacyDocument,config.pdfAttachmentGrant,
     async(_scope,secret,signal)=>{
