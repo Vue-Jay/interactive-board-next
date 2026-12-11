@@ -1,19 +1,28 @@
 """Disposable browser acceptance of the owner-only frozen PDF candidate.
 
 Real HTTP authorization, private file audit and native PDF.js resources.
-No writer route is mounted; this is explicitly NOT a BoardApp editing test.
+First verify the closed frozen candidate, then activate the disposable board
+and exercise actual BoardApp writer and observer mounts.
 """
 import asyncio
 import socket
+import io
+from uuid import UUID
+from PIL import Image
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import uvicorn
 
 from app import app
-from ink_frozen_activation import read_frozen_pdf_preview_candidate
+from ink_frozen_activation import read_frozen_pdf_preview_candidate, activate_frozen_import
+from ink_pilot_source_grant import read_pdf_pilot_source_grant
+from ink_board_identity import create_ink_authenticator
+from ink_test_role_policy import allow_unlocked_test_ink
+from ink_room_registry import InkRoomRegistry
+from ink_pilot_gateway import InkPilotGateway
 from ink_legacy_backfill import backfill_frozen_ink, read_frozen_mixed_projection
 from ink_protocol_fence import set_legacy_freeze
 from ink_writer_admission import read_board_writer_admission
@@ -52,13 +61,20 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
     doc_url=f"/api/v1/boards/{board}/document"
     response=await client.post(asset,headers={**owner,"Content-Type":"application/pdf"},content=body)
     assert response.status_code==201,response.text
+    raster=io.BytesIO();Image.new("RGB",(4,2),(0,255,0)).save(raster,format="PNG")
+    raster_body=raster.getvalue()
+    raster_url=f"/api/v1/boards/{board}/assets/photo"
+    response=await client.post(raster_url,headers={**owner,"Content-Type":"image/png"},content=raster_body)
+    assert response.status_code==201,response.text
     item=dict(id="pdf-one",kind="pdf",assetId="sheet",name="sheet.pdf",mime="application/pdf",
         x=10,y=20,width=200,height=120,text="",pdfPage=1)
     response=await client.put(doc_url,headers=owner,json=dict(expected_version=0,
         document=dict(version=1,title="Frozen PDF browser preview",view=dict(x=0,y=0,zoom=1),
             items=[item,dict(id="pdf-caption",kind="text",x=20,y=30,width=100,height=40,text="Caption"),
                    dict(item,id="pdf-two",pdfPage=2,rotation=90),
-                   dict(item,id="pdf-hidden",pdfPage=2,hidden=True)])))
+                   dict(item,id="pdf-hidden",pdfPage=2,hidden=True),
+                   dict(id="pdf-photo",kind="image",assetId="photo",name="photo.png",mime="image/png",
+                        x=260,y=20,width=80,height=40,text="")])))
     assert response.status_code==200,response.text
     before=(await client.get(doc_url,headers=owner)).json()
     async with pool.acquire() as conn:
@@ -67,7 +83,24 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
     assert await backfill_frozen_ink(pool,board,token,expected_version=1)
     projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
     baseline=(await recover(pool,board)).snapshot()
+    registry=InkRoomRegistry(pool,max_rooms=1,max_connections=3,max_room_connections=3,
+        room_options={"poll_seconds":.05,"send_timeout":3})
+    gateway=InkPilotGateway(registry,boards=frozenset({board}),allowed_origins=frozenset({origin}),
+        authenticate=create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink),require_frozen_legacy=True)
     isolated=FastAPI()
+    @isolated.websocket("/ink")
+    async def route(ws:WebSocket):
+        await gateway.serve(ws,board)
+    @isolated.get("/test/pdf-active")
+    async def active(epoch:int,version:int,digest:str,authorization:str=Header(default="")):
+        if not authorization.startswith("Bearer "):
+            raise HTTPException(401,"Admission denied")
+        try:
+            value=await read_pdf_pilot_source_grant(pool,board,authorization[7:],expected_epoch=epoch,
+                expected_version=version,expected_digest=digest)
+        except (ValueError,PermissionError):
+            raise HTTPException(409,"Admission unavailable")
+        return JSONResponse(value,headers={"Cache-Control":"no-store"})
     @isolated.get("/test/pdf-preview")
     async def preview(authorization:str=Header(default="")):
         if not authorization.startswith("Bearer "):
@@ -91,6 +124,7 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
         server.install_signal_handlers=lambda:None
         task=asyncio.create_task(server.serve(sockets=[listener]))
         context=None
+        peer_context=None
         try:
             for _ in range(150):
                 if task.done():
@@ -139,7 +173,7 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
                 const mounted=mountMixedSlots(world,(layer,body,doc)=>renderBoardInkLegacy(body,doc,resources.rasterUrl,resources.pdfUrl));
                 const slot=id=>world.querySelector('[data-mixed-id="'+id+'"]');
                 const checkSlots=()=>{
-                    assert([...world.firstElementChild.children].map(n=>n.getAttribute("data-mixed-id")).join(",")==="pdf-one,pdf-caption,pdf-two,pdf-hidden","exact frozen slot order");
+                    assert([...world.firstElementChild.children].map(n=>n.getAttribute("data-mixed-id")).join(",")==="pdf-one,pdf-caption,pdf-two,pdf-hidden,pdf-photo","exact frozen slot order");
                     assert(slot("pdf-hidden").getAttribute("display")==="none"&&!slot("pdf-hidden").firstChild,"hidden PDF not mounted");
                     assert(slot("pdf-two").firstElementChild.getAttribute("transform")==="translate(10 20) rotate(90 100 60)","board rotation preserved");
                     const nodes=[...world.querySelectorAll("[data-pilot-pdf-id]")];
@@ -198,14 +232,151 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             # Vite's own HMR socket is unrelated to the candidate. No
             # application socket may connect to the isolated PDF API.
             assert not any(url.startswith(api.replace("http:","ws:")) for url in sockets),sockets
+            assert await read_board_writer_admission(pool,board,token)=={"state":"preparing","epoch":0,"version":1}
+            assert (await recover(pool,board)).snapshot()==baseline
+            await audit_index(pool,board)
+            assert (await client.get(doc_url,headers=owner)).json()==before
+            assert (await client.get(asset,headers=owner)).content==body
+            print("Actual frozen PDF preview: real owner HTTP, exact rotated PDF.js pixels, revoked generations, student denied, immutable mixed slots, same-node rebinding, no writer or source mutation PASS",flush=True)
+
+            # The frozen candidate is NOT the active grant. Enable only this
+            # disposable board, then use an independent current-epoch grant
+            # for each real BoardApp mount and connection.
+            digest=projection["source_digest"]
+            await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=digest,allow_pdf=True)
+            async def config_for(account,can_write=True):
+                value=await read_pdf_pilot_source_grant(pool,board,account["token"],expected_epoch=1,
+                    expected_version=1,expected_digest=digest)
+                return {**account,"board":str(board),"url":api.replace("http:","ws:")+"/ink",
+                    "writer":"pdf-boardapp","mixedOrder":value["source"],
+                    "pdfAttachmentGrant":value["attachmentGrant"],"canWrite":can_write}
+            first,second=await config_for(teacher),await config_for(student)
+            peer_context=await browser.new_context(viewport={"width":800,"height":600},service_workers="block")
+            peer=await peer_context.new_page()
+            await peer.goto(page_url)
+            await peer.wait_for_function("!!window.networkInk")
+            async def watch_socket(p,c):
+                await p.evaluate("""url=>{
+                    const send=WebSocket.prototype.send;
+                    window.__pdfWire={socket:null,hellos:0,kinds:[]};
+                    WebSocket.prototype.send=function(data){
+                        if(this.url===url&&typeof data==="string"){
+                            const frame=JSON.parse(data),state=window.__pdfWire;
+                            state.kinds.push(frame.type);
+                            if(frame.type==="hello"){state.socket=this;state.hellos++}
+                        }
+                        return Reflect.apply(send,this,[data]);
+                    };
+                }""",c["url"])
+            await watch_socket(page,first)
+            await watch_socket(peer,second)
+            async def open_writer(p,c):
+                await p.evaluate("c=>window.networkInk.openBoardAppPilot(c)",c)
+                mount=p.locator('[data-board-ink-pilot="true"]')
+                await mount.get_by_text("Готово",exact=True).wait_for(timeout=60000)
+                return mount
+            async def check_mount(mount):
+                order=await mount.locator('[data-mixed-live-slots] > [data-mixed-layer="legacy"]').evaluate_all(
+                    "nodes=>nodes.map(n=>n.getAttribute('data-mixed-id'))")
+                assert order==["pdf-one","pdf-caption","pdf-two","pdf-hidden","pdf-photo"],order
+                assert await mount.locator('[data-mixed-id="pdf-hidden"] img').count()==0
+                assert await mount.locator('[data-board-pilot-object="pdf-caption"]').count()==1
+                result=[]
+                for selector,expected in (('[data-pilot-pdf-page="1"]',[120,90,255,0,0,255]),
+                    ('[data-pilot-pdf-page="2"]',[90,120,0,0,255,255]),
+                    ('[data-pilot-raster-id="photo"]',[4,2,0,255,0,255])):
+                    img=mount.locator(selector)
+                    pixels=await img.evaluate("""async img=>{
+                        await img.decode();const c=document.createElement("canvas");
+                        c.width=img.naturalWidth;c.height=img.naturalHeight;
+                        const ctx=c.getContext("2d");ctx.drawImage(img,0,0);
+                        return [c.width,c.height,...ctx.getImageData(c.width/2,c.height/2,1,1).data]
+                    }""")
+                    assert pixels==expected,pixels
+                    result.append(await img.get_attribute("src"))
+                return result
+            a=await open_writer(page,first)
+            b=await open_writer(peer,second)
+            old_urls=await check_mount(a)
+            await check_mount(b)
+            # Both pointers stay held until each peer has displayed both
+            # independent strokes. Neither finish operation may be committed.
+            rect_a=await a.get_by_label("Тестовая доска").bounding_box()
+            rect_b=await b.get_by_label("Тестовая доска").bounding_box()
+            assert rect_a and rect_b
+            try:
+                await page.mouse.move(rect_a["x"]+40,rect_a["y"]+70)
+                await page.mouse.down()
+                await page.mouse.move(rect_a["x"]+100,rect_a["y"]+90,steps=6)
+                await peer.mouse.move(rect_b["x"]+60,rect_b["y"]+140)
+                await peer.mouse.down()
+                await peer.mouse.move(rect_b["x"]+130,rect_b["y"]+160,steps=6)
+                for mount in (a,b):
+                    await mount.locator('[data-mixed-layer="ink"] [data-ink-id]').nth(1).wait_for(timeout=20000)
+                    assert await mount.locator('[data-mixed-layer="ink"] [data-ink-id]').count()==2
+                held=await recover(pool,board)
+                assert len(held._strokes)==2 and all(not stroke.finished for stroke in held._strokes.values())
+                assert {stroke.author for stroke in held._strokes.values()}=={teacher["author"],student["author"]}
+                assert await check_mount(a)==old_urls
+            finally:
+                await page.mouse.up()
+                await peer.mouse.up()
+            for _ in range(200):
+                settled=await recover(pool,board)
+                if len(settled._strokes)==2 and all(stroke.finished for stroke in settled._strokes.values()):
+                    break
+                await asyncio.sleep(.05)
+            else:
+                raise AssertionError("PDF BoardApp held strokes did not finish")
+            final_snapshot=settled.snapshot()
+            # Real transport reconnect: retained slots must use fresh resource
+            # URLs, with exact unchanged contents and no extra journal writes.
+            await page.evaluate("window.__pdfWire.socket.close(1000)")
+            await page.wait_for_function("window.__pdfWire.hellos>=2",timeout=60000)
+            await a.get_by_text("Готово",exact=True).wait_for(timeout=60000)
+            refreshed=await check_mount(a)
+            assert all(x!=y for x,y in zip(old_urls,refreshed))
+            assert await page.evaluate("""async urls=>{
+                for(const url of urls){try{await fetch(url);return false}catch{}}
+                return true
+            }""",old_urls)
+            assert (await recover(pool,board)).snapshot()==final_snapshot
+            await b.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
+            await b.wait_for(state="detached",timeout=15000)
+            async with pool.acquire() as conn:
+                await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",
+                    board,UUID(student["author"]))
+            viewer_config=await config_for(student,False)
+            await peer.evaluate("c=>window.networkInk.openBoardAppPilot(c)",viewer_config)
+            viewer=peer.locator('[data-board-ink-observer="true"]')
+            await viewer.get_by_text("Только просмотр",exact=True).wait_for(timeout=60000)
+            viewer_urls=await check_mount(viewer)
+            assert await viewer.locator('[data-mixed-layer="ink"] [data-ink-id]').count()==2
+            assert await viewer.get_by_role("button").count()==1
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",board,UUID(student["author"]))
+            await viewer.get_by_text("Доступ закрыт",exact=True).wait_for(timeout=30000)
+            assert await viewer.locator('[data-mixed-id]').count()==0
+            assert await peer.evaluate("""async urls=>{
+                for(const url of urls){try{await fetch(url);return false}catch{}}
+                return true
+            }""",viewer_urls)
+            assert (await recover(pool,board)).snapshot()==final_snapshot
+            await a.get_by_role("button",name="Выйти",exact=True).click(timeout=15000)
+            await a.wait_for(state="detached",timeout=15000)
+            await audit_index(pool,board)
+            print("Actual PDF BoardApp: two held writers, exact PDF/raster pixels and slot order, reconnect fresh URLs, observer revocation, unchanged journal PASS",flush=True)
+
         finally:
+            if peer_context is not None:
+                await peer_context.close()
             if context is not None:
                 await context.close()
+            await gateway.aclose()
             server.should_exit=True
             await asyncio.wait_for(task,10)
-    assert await read_board_writer_admission(pool,board,token)=={"state":"preparing","epoch":0,"version":1}
-    assert (await recover(pool,board)).snapshot()==baseline
-    await audit_index(pool,board)
+    assert await read_board_writer_admission(pool,board,token)=={"state":"pilot","epoch":1,"version":1}
+    assert (await recover(pool,board)).snapshot()==final_snapshot
     assert (await client.get(doc_url,headers=owner)).json()==before
     assert (await client.get(asset,headers=owner)).content==body
-    print("Actual frozen PDF preview: real owner HTTP, exact rotated PDF.js pixels, revoked generations, student denied, immutable mixed slots, same-node rebinding, no writer or source mutation PASS",flush=True)
+    assert (await client.get(raster_url,headers=owner)).content==raster_body
