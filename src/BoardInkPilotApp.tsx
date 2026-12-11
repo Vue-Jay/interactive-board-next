@@ -60,7 +60,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
         const pdf=config.pdfAttachmentGrant!==undefined;
         const legacy=(pdf?prepareBoardInkPdfPreviewLegacy:prepareBoardInkLegacy)(config.legacyVersion,config.legacyDocument,config.importedInkIds);
-        // Only attachment-bearing mounts require the extra connection admission.
+        // Application mounts always reauthorize; isolated empty fixtures may skip it.
         const assets=pdf?createPilotPdfConnection(config,world.current!,window.location.hostname):createPilotRasterConnection(config,world.current!,visiblePilotRasterIds(legacy),window.location.hostname);
         raster=assets;
         if(!assets)world.current!.style.visibility="visible";
@@ -157,7 +157,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       {tool==="move"&&<span data-pilot-selection-count={selectionCount}>Выбрано: {selectionCount}. Shift + щелчок для группы</span>}
       <button type="button" disabled={!writable||!history.undo} onClick={()=>historyAction(false)}>Отменить</button>
       <button type="button" disabled={!writable||!history.redo} onClick={()=>historyAction(true)}>Повторить</button>
-      <button type="button" disabled={!exitReady&&!(config.applicationOrigin&&status==="connecting"&&error&&!sessionRef.current)} onClick={config.onExit}>Выйти</button>
+      <button type="button" disabled={!exitReady&&!(config.applicationOrigin&&status==="blocked"&&!sessionRef.current)} onClick={config.onExit}>Выйти</button>
       {status==="blocked"&&sessionRef.current&&<button type="button" onClick={()=>void exportBlocked()}>Выгрузить несохранённые операции</button>}
       {retained.map(row=><span key={row.epoch??"unversioned"}>Сохранены операции другой версии: {row.count}. <button type="button" onClick={()=>void exportRetained(row.epoch)}>Выгрузить JSON</button></span>)}
       {error&&<span role="alert">{error}</span>}

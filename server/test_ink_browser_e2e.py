@@ -2470,6 +2470,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                     assert all(stroke.finished for stroke in (await recover(pool,pilot))._strokes.values())
                                     for page in pages:
                                         assert await page.locator('[data-board-ink-pilot] [role="alert"]').count()==0
+                                    await check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_origin,pilot,student)
                                     # Keep bounded log output: preserve timing/count summaries,
                                     # not thousands of raw frame gap values in a single line.
                                     for gesture in result["mixed_gestures"]:
@@ -2507,3 +2508,147 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                 try:await asyncio.wait_for(vite.wait(),5)
                 except asyncio.TimeoutError:
                     vite.kill();await vite.wait()
+
+
+async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_origin,board,student):
+    """Continue the already accepted sustained scenario, not a new job.
+    Read the actual scoped outbox without deleting or rewriting any rows.
+    """
+    teacher_page,peer=pages
+    socket_url=api_origin.replace("http:","ws:")+f"/api/v1/boards/{board}/ink-vnext/events"
+    scope=dict(board=str(board),author=str(STUDENT),writer="application-ink-v1",epoch=1)
+    read_rows="""async s=>{
+        const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
+        const box=await openInkOutbox(s.author,s.board,s.writer,indexedDB,s.epoch);
+        try{return (await box.readCurrent()).batches}finally{box.close()}
+    }"""
+    await peer.wait_for_function(f"async s=>(await ({read_rows})(s)).length===0",arg=scope,timeout=20000)
+    # Capture the actual connected socket on the next heartbeat, then retain
+    # only student submits. Use its native close, not a synthetic transport.
+    await peer.evaluate("""url=>{
+        const send=WebSocket.prototype.send;
+        window.__appRecovery={hold:true,socket:null,held:[]};
+        WebSocket.prototype.send=function(data){
+            if(this.url===url&&typeof data==="string"){
+                const state=window.__appRecovery;
+                state.socket=this;
+                if(state.hold&&JSON.parse(data).type==="submit"){
+                    if(state.held.length>=8)throw Error("application_recovery_hold_limit");
+                    state.held.push(data);return;
+                }
+            }
+            return Reflect.apply(send,this,[data]);
+        };
+    }""",socket_url)
+    mount=peer.locator('[data-board-ink-pilot="true"]')
+    status=mount.get_by_role("status")
+    await mount.get_by_role("button",name="Карандаш",exact=True).click()
+
+    async def hold_stroke(y):
+        bounds=await mount.get_by_label("Тестовая доска").bounding_box()
+        assert bounds and bounds["height"]>250
+        x=bounds["x"]+45
+        await peer.mouse.move(x,bounds["y"]+y)
+        await peer.mouse.down()
+        await peer.mouse.move(x+90,bounds["y"]+y+20,steps=8)
+        await peer.mouse.up()
+        await peer.wait_for_function(f"""async s=>(await ({read_rows})(s)).some(row=>
+            JSON.parse(row.wire).operations.some(op=>op.type==="finish"))""",arg=scope,timeout=15000)
+        rows=await peer.evaluate(read_rows,scope)
+        held=await peer.evaluate("window.__appRecovery.held")
+        assert held and held==[row["wire"] for row in rows[:len(held)]]
+        ops=[op for row in rows for op in json.loads(row["wire"])["operations"]]
+        assert ops[0]["type"]=="begin" and ops[-1]["type"]=="finish"
+        return rows,ops[0]["stroke_id"]
+
+    baseline=(await recover(pool,board)).sequence
+    rows,stroke_id=await hold_stroke(65)
+    assert (await recover(pool,board)).sequence==baseline
+    await peer.evaluate("""()=>{
+        const s=window.__appRecovery;s.hold=false;s.held=[];s.socket.close(4000,"test_reconnect");
+    }""")
+    await peer.wait_for_function(f"async s=>(await ({read_rows})(s)).length===0",arg=scope,timeout=30000)
+    await mount.get_by_text("Готово",exact=True).wait_for(timeout=30000)
+    live=await recover(pool,board)
+    ops=[op for row in rows for op in json.loads(row["wire"])["operations"]]
+    assert live.sequence==baseline+len(ops) and live.get(stroke_id).finished
+    assert live.get(stroke_id).author==str(STUDENT)
+    await teacher_page.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
+    # Second unacknowledged gesture, then revoke the write role. Reconnect
+    # must perform fresh admission, refuse the writer and keep exact FIFO.
+    await peer.evaluate("window.__appRecovery.hold=true")
+    pending,pending_id=await hold_stroke(110)
+    assert (await recover(pool,board)).sequence==live.sequence
+    async with pool.acquire() as conn:
+        assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)=="UPDATE 1"
+    await peer.evaluate("window.__appRecovery.socket.close(4000,'test_role_change')")
+    await mount.get_by_text("Доступ закрыт",exact=True).wait_for(timeout=30000)
+    assert await mount.get_by_role("button",name="Карандаш",exact=True).is_disabled()
+    assert await mount.locator("[data-ink-id]").count()==0
+    assert await peer.evaluate(read_rows,scope)==pending
+    async with peer.expect_download(timeout=15000) as event:
+        await mount.get_by_role("button",name="Выгрузить несохранённые операции",exact=True).click()
+    download=await event.value
+    data=json.loads((await download.path()).read_text(encoding="utf-8"))
+    assert data["durable"]["status"]=="read" and data["durable"]["data"]["batches"]==pending
+    assert data["board"]==str(board) and data["account"]==str(STUDENT)
+    assert data["writer"]=="application-ink-v1" and data["epoch"]==1
+    assert (await recover(pool,board)).get(pending_id) is None
+    await peer.reload()
+    observer=peer.locator('[data-board-ink-observer="true"]')
+    await observer.get_by_text("Только просмотр",exact=True).wait_for(timeout=60000)
+    assert await peer.locator('[data-board-ink-pilot="true"],section.board').count()==0
+    assert await peer.evaluate(read_rows,scope)==pending
+    # Real mobile browser landscape host and child route, with actual
+    # authenticated read-only grant. It must not mount a hidden legacy editor.
+    session=await peer.evaluate("JSON.parse(localStorage.getItem('lektrus.selfhost.session.v1'))")
+    assert session["user"]["id"]==str(STUDENT)
+    mobile=await chromium.new_context(viewport={"width":390,"height":844},is_mobile=True,
+        has_touch=True,device_scale_factor=2,service_workers="block")
+    try:
+        await mobile.add_init_script("localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+")")
+        page=await mobile.new_page()
+        sockets=[]
+        page.on("websocket",lambda ws:sockets.append(ws.url) if "/api/v1/boards/" in ws.url else None)
+        await page.goto(origin+"/board/"+str(board))
+        frame=page.frame_locator("iframe.lektrus-browser-board-frame")
+        view=frame.locator('[data-board-ink-observer="true"]')
+        await view.get_by_text("Только просмотр",exact=True).wait_for(timeout=60000)
+        assert await frame.locator('[data-board-ink-pilot="true"],section.board').count()==0
+        assert await page.locator(".lektrus-browser-board-logical").get_attribute("data-rotated")=="true"
+        assert sockets==[socket_url],sockets
+        # Rotate actual viewport, preserve same admitted frame/socket.
+        await page.set_viewport_size({"width":844,"height":390})
+        await page.wait_for_function("document.querySelector('.lektrus-browser-board-logical')?.dataset.rotated==='false'")
+        assert await view.get_by_text("Только просмотр",exact=True).is_visible()
+        assert sockets==[socket_url],sockets
+        # Both receive-only viewers observe a new teacher gesture while held.
+        prior=set((await recover(pool,board))._strokes)
+        teacher_mount=teacher_page.locator('[data-board-ink-pilot="true"]')
+        await teacher_mount.get_by_role("button",name="Карандаш",exact=True).click()
+        bounds=await teacher_mount.get_by_label("Тестовая доска").bounding_box()
+        await teacher_page.mouse.move(bounds["x"]+65,bounds["y"]+135)
+        await teacher_page.mouse.down()
+        try:
+            await teacher_page.mouse.move(bounds["x"]+150,bounds["y"]+165,steps=8)
+            for _ in range(150):
+                current=await recover(pool,board)
+                ids=set(current._strokes)-prior
+                if len(ids)==1 and not current.get(next(iter(ids))).finished:break
+                await asyncio.sleep(.1)
+            else:pytest.fail("teacher held stroke not durable")
+            new_id=next(iter(ids))
+            await observer.locator(f'[data-ink-id="{new_id}"]').wait_for(timeout=15000)
+            await view.locator(f'[data-ink-id="{new_id}"]').wait_for(timeout=15000)
+            assert not (await recover(pool,board)).get(new_id).finished
+        finally:
+            await teacher_page.mouse.up()
+        for _ in range(150):
+            if (await recover(pool,board)).get(new_id).finished:break
+            await asyncio.sleep(.1)
+        else:pytest.fail("teacher stroke not finished")
+        assert await peer.evaluate(read_rows,scope)==pending
+        assert (await recover(pool,board)).get(pending_id) is None
+    finally:
+        await mobile.close()
+    print("Normal App recovery and mobile: exact FIFO replay, role downgrade retains/export pending, desktop and rotated mobile observer receive held teacher stroke PASS",flush=True)
