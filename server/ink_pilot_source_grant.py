@@ -83,13 +83,15 @@ async def read_imported_pilot_config(pool, board, token):
         return await read_source_on_connection(conn, board, epoch)
 
 
-async def read_source_on_connection(conn, board, epoch, *, allow_pdf=False):
+async def read_source_on_connection(conn, board, epoch, *, allow_pdf=False, expected_digest=None):
     row = await conn.fetchrow("""SELECT d.version,d.item_order,lektrus_board_document(d) AS document,
         i.source_version,i.source_digest,i.object_order,i.retained_ink_ids,i.asset_inventory,s.requires_pilot_epoch
         FROM ink_vnext_imports i JOIN board_documents d ON d.board_id=i.board_id
         JOIN ink_vnext_streams s ON s.board_id=i.board_id WHERE i.board_id=$1""", board)
     if row is None:
         raise ValueError("pilot_import_required")
+    if expected_digest is not None and row["source_digest"]!=expected_digest:
+        raise ValueError("pilot_pdf_source_mismatch")
     return await read_checked_source_config(conn,board,row,epoch,verify_files=False,allow_pdf=allow_pdf)
 
 
@@ -129,7 +131,7 @@ async def read_pdf_pilot_source_grant(pool, board, token, *, expected_epoch, exp
             raise PermissionError("pilot_pdf_role_denied")
         if admission!={"state":"pilot","epoch":expected_epoch,"version":expected_version}:
             raise PermissionError("pilot_pdf_epoch_changed")
-        source=await read_source_on_connection(conn,board,expected_epoch,allow_pdf=True)
+        source=await read_source_on_connection(conn,board,expected_epoch,allow_pdf=True,expected_digest=expected_digest)
         if source["sourceDigest"]!=expected_digest or not source.get("pdfEvidence"):
             raise ValueError("pilot_pdf_source_mismatch")
         return {"protocol":1,"board":str(board),"account":str(identity["id"]),"admission":admission,

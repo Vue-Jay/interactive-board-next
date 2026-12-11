@@ -116,7 +116,8 @@ def require_pdf_evidence(plan,evidence):
         entry=evidence[key]
         if (not isinstance(entry,dict) or set(entry)!={"pageCount","pages","pixels"}
                 or type(entry["pageCount"]) is not int or not max(pages)<=entry["pageCount"]<=MAX_PAGES
-                or not isinstance(entry["pages"],dict) or set(entry["pages"])!=set(pages)):
+                or not isinstance(entry["pages"],dict) or any(type(p) is not int for p in entry["pages"])
+                or set(entry["pages"])!=set(pages)):
             raise ValueError("pilot_pdf_evidence")
         cost=0
         for size in entry["pages"].values():
