@@ -5,6 +5,8 @@ import {createPilotPreviewSlotResources} from "./inkPilotPreviewSlotResources";
 import {openPilotPdfPreview} from "./pdfPagination";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
+// Preserve array order, but do not depend on JSON object key order across the wire.
+const canonicalJson=(v:unknown)=>JSON.stringify(v,(_key,value)=>record(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
 export function createPilotPdfConnection(config:BoardInkPilotProps,root:SVGGElement,pageHost:string){
   const endpoint=new URL(controlledAdmissionUrl(config.url,pageHost));
   endpoint.pathname="/test/pdf-active";
@@ -14,7 +16,7 @@ export function createPilotPdfConnection(config:BoardInkPilotProps,root:SVGGElem
   endpoint.searchParams.set("epoch",String(scope.pilotEpoch));
   endpoint.searchParams.set("version",String(scope.legacyVersion));
   endpoint.searchParams.set("digest",scope.sourceDigest);
-  const document=JSON.stringify(config.legacyDocument),imported=JSON.stringify(config.importedInkIds??[]);
+  const document=canonicalJson(config.legacyDocument),imported=JSON.stringify(config.importedInkIds??[]),canWrite=config.canWrite;
   const loader=createPilotMixedAssets(scope,pageHost,config.legacyDocument,config.pdfAttachmentGrant,
     async(_scope,secret,signal)=>{
       const response=await fetch(endpoint.href,{headers:{Authorization:"Bearer "+secret},credentials:"omit",
@@ -24,9 +26,9 @@ export function createPilotPdfConnection(config:BoardInkPilotProps,root:SVGGElem
       if(signal.aborted||!record(value)||value.protocol!==1||value.board!==scope.board||value.account!==scope.author||
         !record(value.admission)||value.admission.state!=="pilot"||value.admission.epoch!==scope.pilotEpoch||
         value.admission.version!==scope.legacyVersion||
-        (config.canWrite?value.canWrite!==true:!(value.canWrite===false&&value.canObserve===true))||
+        (canWrite?value.canWrite!==true:!(value.canWrite===false&&value.canObserve===true))||
         !record(value.source)||value.source.epoch!==scope.pilotEpoch||value.source.version!==scope.legacyVersion||
-        value.source.sourceDigest!==scope.sourceDigest||JSON.stringify(value.source.document)!==document||
+        value.source.sourceDigest!==scope.sourceDigest||canonicalJson(value.source.document)!==document||
         JSON.stringify(value.source.importedInkIds)!==imported)throw Error("pilot_pdf_connection_denied");
       return value.attachmentGrant;
     },openPilotPdfPreview);

@@ -65,7 +65,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         requireIsolatedEndpoint(config.url);
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
         const pdf=config.pdfAttachmentGrant!==undefined;
-      const legacy=(pdf?prepareBoardInkPdfPreviewLegacy:prepareBoardInkLegacy)(config.legacyVersion,config.legacyDocument,config.importedInkIds);
+        const legacy=(pdf?prepareBoardInkPdfPreviewLegacy:prepareBoardInkLegacy)(config.legacyVersion,config.legacyDocument,config.importedInkIds);
         // Only attachment-bearing mounts require the extra connection admission.
         const assets=pdf?createPilotPdfConnection(config,world.current!,window.location.hostname):createPilotRasterConnection(config,world.current!,visiblePilotRasterIds(legacy),window.location.hostname);
         raster=assets;

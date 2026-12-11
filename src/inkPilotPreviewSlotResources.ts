@@ -1,4 +1,4 @@
-/** Candidate-only attachment lifecycle. This is not an admission grant. */
+/** Isolated immutable attachment lifecycle. This is not an admission grant. */
 type Loader={prepare:(secret:string,signal:AbortSignal)=>Promise<void>;revoke:()=>void;
   rasterUrl:(id:string)=>string;pdfUrl:(id:string,page:number)=>string};
 export function createPilotPreviewSlotResources(root:SVGGElement,loader:Loader){
@@ -31,7 +31,7 @@ export function createPilotPreviewSlotResources(root:SVGGElement,loader:Loader){
       // Immutable slots do not change within a source generation. Avoid
       // scanning/reassigning every attachment on each ink membership frame.
       if(!revealed){
-      const updates=nodes().map(node=>{
+        const updates=nodes().map(node=>{
         const raster=node.getAttribute("data-pilot-raster-id"),pdf=node.getAttribute("data-pilot-pdf-id"),raw=node.getAttribute("data-pilot-pdf-page");
         if(node.localName!=="img"||node.namespaceURI!=="http://www.w3.org/1999/xhtml"||
           (raster===null)===(pdf===null)||raster===""||pdf===""||(raster!==null&&raw!==null))throw Error("pilot_preview_slot_identity");
@@ -40,8 +40,8 @@ export function createPilotPreviewSlotResources(root:SVGGElement,loader:Loader){
           throw Error("pilot_preview_slot_identity");
         return {node,src:pdfUrl(pdf!,Number(raw))};
       });
-      for(const {node,src} of updates)node.setAttribute("src",src);
-      revealed=true;
+        for(const {node,src} of updates)node.setAttribute("src",src);
+        revealed=true;
       }
       root.style.visibility="visible";
     }catch(error){revoke();throw error}

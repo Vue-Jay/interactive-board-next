@@ -91,3 +91,62 @@ refresh=async()=>largeGrant;reply=()=>response(large,"image/png");decode=async()
 await assert.rejects(make(largeGrant,scope,largeDoc).prepare("budget",signal()),/pixel_capacity/);assert.equal(calls.length,prior+2);
 assert.ok(created.every(({url})=>revoked.includes(url)));assert.equal(opened,destroyed);assert.ok(canvasCount>0);
 console.log("Pilot mixed attachment resources: exact grants, shared budget, authenticated bytes, page identity and generation cleanup PASS");
+
+
+// Actual active connection adapter, with the existing injected resource
+// backend and fetch fixture. A fresh authenticated envelope is mandatory.
+const load=name=>{
+  const exports={};
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
+    {...globals,exports,require:name=>modules[name]});
+  modules["./"+name]=exports;
+};
+load("controlledWriterEntry");load("inkPilotPreviewSlotResources");
+modules["./pdfPagination"]={openPilotPdfPreview:backend};
+load("inkPilotPdfConnection");
+const {createPilotPdfConnection}=modules["./inkPilotPdfConnection"];
+const activeConfig={...scope,legacyDocument:doc,pdfAttachmentGrant:grant,importedInkIds:[],canWrite:true};
+const envelope={protocol:1,board:scope.board,account:scope.author,admission:{state:"pilot",epoch:scope.pilotEpoch,version:scope.legacyVersion},
+  canWrite:true,canObserve:false,source:{epoch:scope.pilotEpoch,version:scope.legacyVersion,sourceDigest:scope.sourceDigest,
+    document:doc,importedInkIds:[]},attachmentGrant:grant};
+let activeEnvelope=envelope,scans=0,assigns=0;
+function node(attrs){
+  return {localName:"img",namespaceURI:"http://www.w3.org/1999/xhtml",getAttribute:key=>attrs[key]??null,
+    setAttribute(key,value){assigns++;attrs[key]=value},removeAttribute(key){delete attrs[key]}};
+}
+const nodes=[node({"data-pilot-raster-id":"photo"}),node({"data-pilot-pdf-id":"sheet","data-pilot-pdf-page":"2"})];
+const root={style:{},querySelectorAll(){scans++;return nodes}};
+decode=async()=>({width:3,height:2,close(){}});
+reply=(url,init)=>{
+  if(url.includes("/test/pdf-active?")){
+    const query=new URL(url);
+    assert.equal(query.searchParams.get("epoch"),String(scope.pilotEpoch));
+    assert.equal(query.searchParams.get("version"),String(scope.legacyVersion));
+    assert.equal(query.searchParams.get("digest"),scope.sourceDigest);
+    return new Response(JSON.stringify(activeEnvelope),{headers:{"content-type":"application/json"}});
+  }
+  return url.endsWith("/photo")?response(png,"image/png"):response(pdf,"application/pdf");
+};
+const active=createPilotPdfConnection(activeConfig,root,"localhost");
+await active.prepare("active-secret",signal());active.reveal();
+assert.equal(root.style.visibility,"visible");
+const firstActive=nodes.map(n=>n.getAttribute("src")),beforeScan=scans,beforeAssign=assigns;
+active.reveal();assert.equal(scans,beforeScan);assert.equal(assigns,beforeAssign);
+active.revoke();assert.ok(firstActive.every(u=>revoked.includes(u)));
+assert.ok(nodes.every(n=>n.getAttribute("src")===null));assert.equal(root.style.visibility,"hidden");
+for(const invalid of [{...envelope,account:scope.board},{...envelope,canWrite:false,canObserve:true},
+  {...envelope,admission:{...envelope.admission,epoch:scope.pilotEpoch+1}},
+  {...envelope,source:{...envelope.source,document:{items:[]}}},
+  {...envelope,source:{...envelope.source,importedInkIds:["wrong"]}}]){
+  activeEnvelope=invalid;const count=calls.length;
+  await assert.rejects(active.prepare("denied",signal()),/pilot_pdf_connection_denied/);
+  assert.equal(calls.length,count+1);assert.equal(root.style.visibility,"hidden");
+}
+activeEnvelope={...envelope,canWrite:false,canObserve:true};
+const viewer=createPilotPdfConnection({...activeConfig,canWrite:false},root,"localhost");
+await viewer.prepare("observer",signal());viewer.reveal();viewer.revoke();
+activeEnvelope=envelope;
+await assert.rejects(viewer.prepare("promoted",signal()),/pilot_pdf_connection_denied/);
+assert.ok(created.every(({url})=>revoked.includes(url)));
+console.log("Pilot active PDF connection: exact scope and role, fresh HTTP, no repeated slot scan, revocation PASS");
