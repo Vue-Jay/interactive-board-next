@@ -148,3 +148,5 @@ assert.equal(partitionPilotSource([image,{...image,id:"hidden-image",hidden:true
 assert.throws(()=>partitionPilotSource([image],[image.id]),/pilot_import_identity/);
 for(const patch of [{mime:"image/svg+xml"},{assetId:"../photo"},{points:[]},{name:null}])
   assert.throws(()=>partitionPilotSource([{...image,...patch}]),/pilot_unsupported_legacy_object/);
+
+await import("./test-ink-pilot-pdf.mjs");
