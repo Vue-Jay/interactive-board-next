@@ -10,13 +10,13 @@ type Session=ReturnType<typeof createInkSession>;
 type Legacy=ReturnType<typeof prepareBoardInkLegacy>;
 
 export function mountBoardInkPilotSurface(surface:SVGSVGElement,world:SVGGElement,session:Session,legacy:Legacy,
-    tool:(event:PointerEvent)=>InkSurfaceTool|null,onError:(error:unknown)=>void){
+    tool:(event:PointerEvent)=>InkSurfaceTool|null,onError:(error:unknown)=>void,renderLegacy=renderBoardInkLegacy){
   const confirmed=session.mixedConfirmedView();
   if(!confirmed)throw Error("pilot_mixed_session_required");
   let renderer:ReturnType<typeof mountMixedInkRenderer>|undefined;
   const adapter=mountInkSurface(surface,world,session,{tool,onError,mountRenderer(target){
     const mounted=mountMixedInkRenderer(target,confirmed,{localDraw:session.mixedLocalDraw()??undefined,
-      localGestures:session.mixedLocalGestures()??undefined,renderLegacy:renderBoardInkLegacy,onError});
+      localGestures:session.mixedLocalGestures()??undefined,renderLegacy,onError});
     renderer=mounted;
     return {metrics:mounted.metrics,dispose:mounted.dispose,setCamera(x,y,zoom){
       if(![x,y,zoom].every(Number.isFinite)||zoom<=0)throw Error("invalid_camera");

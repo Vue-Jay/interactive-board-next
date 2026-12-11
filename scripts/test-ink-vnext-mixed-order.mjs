@@ -137,3 +137,5 @@ assert.equal(rollbackCalls.length,5);
 console.log("Fresh legacy rollback: 21 scope, admission, transport and fail-closed assertions passed");
 
 await import("./test-controlled-writer-entry.mjs");
+
+await import("./test-ink-pilot-raster-assets.mjs");

@@ -19,13 +19,26 @@ export function prepareBoardInkLegacy(version:number,raw:unknown,importedIds:rea
   }
   return {version,items,view:checkedPilotView(document.view)};
 }
-export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document):SVGElement{
+/** Collect only visible references; hidden slots never fetch or mount assets. */
+export function visiblePilotRasterIds(legacy:ReturnType<typeof prepareBoardInkLegacy>){
+  const ids=new Set<string>();
+  for(const entry of legacy.items.values()){
+    const item=entry.body as Item;
+    if(!entry.hidden&&item.kind==="image"){
+      if(!item.assetId)throw Error("pilot_raster_missing_id");
+      ids.add(item.assetId);
+    }
+  }
+  return [...ids];
+}
+export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document,rasterUrl?:(id:string)=>string):SVGElement{
   const item=body as Item;
   if(item.kind==="pen"||item.kind==="marker"){
     if(!item.hidden&&!item.groupId)throw Error("pilot_unowned_source_ink");
     return renderRetainedPilotInk(item,doc);
   }
-  if(!["text","shape","sticky","frame"].includes(item.kind))throw Error("pilot_unsupported_legacy_object");
+  if(!["text","shape","sticky","frame","image"].includes(item.kind))throw Error("pilot_unsupported_legacy_object");
+  if(item.kind==="image"&&(!rasterUrl||!item.assetId))throw Error("pilot_raster_unavailable");
   pilotStickerPointCount(item);
   const g=doc.createElementNS(NS,"g"),foreign=doc.createElementNS(NS,"foreignObject");
   g.setAttribute("transform",`translate(${item.x} ${item.y}) rotate(${item.rotation??0} ${item.width/2} ${item.height/2})`);
@@ -40,7 +53,7 @@ export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document):SV
   content.setAttribute("data-board-pilot-object",item.id);
   content.innerHTML=renderToStaticMarkup(<>
     {item.kind==="text"?<BoardTextDisplay item={item}/>:item.kind==="shape"?<Shape type={item.shapeType} color={item.color}/>:
-      item.kind==="sticky"?<BoardStickyText item={item}/>:<BoardFrameTitle item={item}/>}
+      item.kind==="sticky"?<BoardStickyText item={item}/>:item.kind==="frame"?<BoardFrameTitle item={item}/>:null}
 
     {item.locked&&<div className="object-lock-badge" aria-label="Объект заблокирован">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -49,5 +62,25 @@ export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document):SV
     </div>}
     {item.kind==="sticky"&&<BoardStickerInk item={item}/>}
   </>);
+  if(item.kind==="image"){
+    // The source is frozen; never enable legacy auto-fit, editing, or a remote URL.
+    const finite=(n:number)=>Number.isFinite(n)&&Math.abs(n)<1e9;
+    if(![item.x,item.y,item.width,item.height,item.rotation??0].every(finite)||Math.min(item.width,item.height)<=0)
+      throw Error("pilot_raster_geometry");
+    const crop=item.imageCrop;
+    if(crop&&(![crop.x,crop.y,crop.width,crop.height].every(finite)||crop.x<0||crop.y<0||
+      Math.min(crop.width,crop.height)<=0||crop.x+crop.width>1.000000001||crop.y+crop.height>1.000000001))
+      throw Error("pilot_raster_crop");
+    const url=rasterUrl!(item.assetId!);
+    if(!url.startsWith("blob:"))throw Error("pilot_raster_unavailable");
+    const media=doc.createElementNS("http://www.w3.org/1999/xhtml","div");
+    media.setAttribute("class","media-host");media.style.cssText="position:relative;width:100%;height:100%;overflow:hidden;pointer-events:none;";
+    const image=doc.createElementNS("http://www.w3.org/1999/xhtml","img");
+    image.className="media-image";image.alt=item.name??"Изображение";image.draggable=false;image.decoding="async";
+    image.style.cssText="position:absolute;object-fit:fill;pointer-events:none;";
+    image.style.width=String(100/(crop?.width??1))+"%";image.style.height=String(100/(crop?.height??1))+"%";
+    image.style.left=String(-100*(crop?.x??0)/(crop?.width??1))+"%";image.style.top=String(-100*(crop?.y??0)/(crop?.height??1))+"%";
+    image.src=url;media.appendChild(image);content.prepend(media);
+  }
   foreign.appendChild(content);g.appendChild(foreign);return g;
 }

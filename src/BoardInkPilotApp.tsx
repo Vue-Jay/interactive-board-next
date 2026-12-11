@@ -6,7 +6,8 @@ import {useEffect,useRef,useState} from "react";
 import {openOwnedInkSession} from "./inkVNextSession";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
-import {prepareBoardInkLegacy} from "./BoardInkLegacyVisuals";
+import {prepareBoardInkLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
+import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import {inkPilotMountKey} from "./inkPilotBoardScope";
 import type {InkSurfaceTool} from "./inkVNextSurface";
@@ -45,7 +46,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   useEffect(()=>{
     let cancelled=false,session:Owned|null=null,host:Host|null=null;
     let camera:ReturnType<typeof mountInkPilotCamera>|null=null;
-    function disposeSurface(){camera?.dispose();camera=null;host?.dispose();host=null}
+    let raster:ReturnType<typeof createPilotRasterAssets>|null=null;
+    function disposeSurface(){camera?.dispose();camera=null;host?.dispose();host=null;raster?.dispose();raster=null}
     const report=(reason:unknown)=>{if(!cancelled)setError(String(reason))};
     const update=()=>{
       if(cancelled||!session)return;
@@ -61,6 +63,10 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         requireIsolatedEndpoint(config.url);
         if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
         const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
+        // No attachment grant is admitted yet. Prepare only the empty inventory.
+        const assets=createPilotRasterAssets(config,window.location.hostname);raster=assets;
+        await assets.prepare(visiblePilotRasterIds(legacy));
+        if(cancelled)return;
         const opened=await openOwnedInkSession({
           author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
           canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
@@ -88,7 +94,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
             const ids=[...selected.current].filter(key=>!!view.get(key)&&!opened.isLockedInk(key));
             selected.current=new Set(ids);setSelectionCount(ids.length);
             return ids.length?{kind:"move",ids}:null;
-          },report);
+          },report,(body,doc)=>renderBoardInkLegacy(body,doc,assets.url));
         camera=mountInkPilotCamera(svg.current!,world.current!,legacy.view,{
           canNavigate:()=>!!host&&!host.adapter.pointerActive()&&opened.status().state!=="blocked",
           touchNavigate:()=>handRef.current,controls:readInkPilotControls(config.author),

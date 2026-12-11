@@ -6,7 +6,8 @@ import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {createInkTransport} from "./inkVNextTransport";
 import {createConfirmedInkStore} from "./inkVNextStore";
 import {mountMixedInkRenderer} from "./inkVNextMixedRenderer";
-import {prepareBoardInkLegacy,renderBoardInkLegacy} from "./BoardInkLegacyVisuals";
+import {prepareBoardInkLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
+import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import "./App.css";
@@ -21,21 +22,27 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
     let renderer:ReturnType<typeof mountMixedInkRenderer>|undefined;
     let transport:ReturnType<typeof createInkTransport>|undefined;
     let camera:ReturnType<typeof mountInkPilotCamera>|undefined;
+    let raster:ReturnType<typeof createPilotRasterAssets>|undefined;
     function fail(){
       if(cancelled||failed)return;
       failed=true;
       target.style.visibility="hidden";
       camera?.dispose();camera=undefined;
       renderer?.dispose();renderer=undefined;
+      raster?.dispose();raster=undefined;
       setStatus("blocked");
       transport?.close();
     }
-    try{
+    void (async()=>{try{
       controlledAdmissionUrl(config.url,window.location.hostname);
       if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
       const legacy=prepareBoardInkLegacy(config.legacyVersion,config.legacyDocument,config.importedInkIds);
+      // Source admission still refuses attachment bodies; no inventory grant is supplied.
+      const assets=createPilotRasterAssets(config,window.location.hostname);raster=assets;
+      await assets.prepare(visiblePilotRasterIds(legacy));
+      if(cancelled||failed)return;
       const store=createConfirmedInkStore(fail);
-      renderer=mountMixedInkRenderer(target,store,{renderLegacy:renderBoardInkLegacy,onError:fail});
+      renderer=mountMixedInkRenderer(target,store,{renderLegacy:(body,doc)=>renderBoardInkLegacy(body,doc,assets.url),onError:fail});
       camera=mountInkPilotCamera(svg.current!,target,legacy.view,{canNavigate:()=>!failed&&!cancelled,touchNavigate:()=>true,controls:readInkPilotControls(config.author),onError:fail});
       transport=createInkTransport({url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,store,
         mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{
@@ -50,8 +57,8 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
           if(next!=="online"){target.style.visibility="hidden";setStatus(next)}
         }});
       transport.start();
-    }catch{fail()}
-    return ()=>{cancelled=true;camera?.dispose();transport?.close();renderer?.dispose();target.style.visibility="hidden"};
+    }catch{fail()}})();
+    return ()=>{cancelled=true;camera?.dispose();transport?.close();renderer?.dispose();raster?.dispose();target.style.visibility="hidden"};
   },[config]);
   return <main data-board-ink-observer="true" data-ink-observer-state={status}
     style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>
