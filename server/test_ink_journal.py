@@ -347,32 +347,67 @@ async def test_batch_catchup_preserves_atomicity_and_detects_stale_cursor(client
 
 @pytest.mark.asyncio
 async def test_discard_archive_releases_chunks_not_receipts_or_identity(client):
+    import os
     import ink_journal as journal
-    from test_ink_operations import cut_circle,undo_cut
+    from test_ink_operations import cut_circle,restore
     target=await fixture(client)
     pool=app.state.pool
-    await append_batch(pool,target,TEACHER,[begin(points=[[-10,0],[10,0]]),finish()],authorize=authorize)
-    await append_batch(pool,target,STUDENT,[cut_circle()],authorize=authorize)
+    draw=[begin(points=[[-10,0]]),append(points=[[10,0]]),finish()]
+    cut=cut_circle()
     discard={"type":"discard_undo","op_id":"discard","stroke_id":"a","generation":1}
+    initial=await append_batch(pool,target,TEACHER,draw,authorize=authorize)
+    cut_receipt=(await append_batch(pool,target,STUDENT,[cut],authorize=authorize))[0]
+    assert [r.sequence for r in initial]==[1,2,3] and cut_receipt.sequence==4
+    before=await recover(pool,target)
+    assert before.archived_points==2 and before.get("a") is None
+    assert await compact(pool,target)
     with pytest.raises(InvalidInkOperation,match="discard_not_allowed"):
         await append_batch(pool,target,TEACHER,[discard],authorize=authorize)
-    await append_batch(pool,target,STUDENT,[discard],authorize=authorize)
+    discarded=(await append_batch(pool,target,STUDENT,[discard],authorize=authorize))[0]
+    assert discarded.sequence==5 and not discarded.duplicate
     await journal.audit_index(pool,target)
-    await compact(pool,target)
+    assert await compact(pool,target)
     await journal.audit_index(pool,target)
-    assert (await append_batch(pool,target,STUDENT,[discard],authorize=authorize))[0].duplicate
-    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
-        # The source has no geometry after explicit discard.
-        from test_ink_operations import restore
-        await append_batch(pool,target,STUDENT,[restore()],authorize=authorize)
-    with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
-        await append_batch(pool,target,TEACHER,[begin(op="old")],authorize=authorize)
+    expected=await recover(pool,target)
+    assert expected.archived_points==0 and expected.point_count==4
+    assert expected.get("a") is None and expected._tombstones["a"]==1
+    assert set(expected._strokes)=={"left","right"}
+    # Physical deletion of both the covered journal and explicitly released
+    # source geometry, not a mock of the cleanup or an in-memory replay.
     async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",target)==5
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",target)==0
         assert await conn.fetchval("SELECT count(*) FROM ink_vnext_chunks WHERE board_id=$1 AND stroke_id='a'",target)==0
-        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==4
-    room=await recover(pool,target)
-    assert room.archived_points==0 and room.point_count==4
-
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id='a'",target)==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==5
+        identity=await conn.fetchrow("SELECT generation,erased FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id='a'",target)
+        assert dict(identity)=={"generation":1,"erased":True}
+    # A new database pool has no previous connection/session state. Replay
+    # the exact retained payloads as if their durable ACKs were not retired.
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=2) as restarted:
+        stale=await journal.read_page(restarted,target,TEACHER,0,authorize=authorize_read)
+        assert stale.snapshot_required and stale.head==5 and not stale.batches
+        repeated=await append_batch(restarted,target,TEACHER,draw,authorize=authorize)
+        repeated+=await append_batch(restarted,target,STUDENT,[cut,discard],authorize=authorize)
+        assert [(r.op_id,r.sequence,r.duplicate) for r in repeated]==[
+            (r.op_id,r.sequence,True) for r in [*initial,cut_receipt,discarded]]
+        with pytest.raises(InkJournalError,match="operation_id_conflict"):
+            await append_batch(restarted,target,TEACHER,[{**draw[0],"color":"#000000"}],authorize=authorize)
+        with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+            await append_batch(restarted,target,STUDENT,[restore()],authorize=authorize)
+        with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
+            await append_batch(restarted,target,TEACHER,[begin(op="old")],authorize=authorize)
+        with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+            await append_batch(restarted,target,TEACHER,[append(op="late",offset=2)],authorize=authorize)
+        assert (await recover(restarted,target)).snapshot()==expected.snapshot()
+        current=await journal.read_page(restarted,target,TEACHER,5,authorize=authorize_read)
+        assert current.head==current.next_sequence==5 and not current.batches and not current.snapshot_required
+        await journal.audit_index(restarted,target)
+        async with restarted.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",target)==0
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==5
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id='a'",target)==0
+    print("C3 archive cleanup: two compactions, zero covered rows, five retained receipts, fresh pool exact retry and stale identity rejection PASS")
 
 @pytest.mark.asyncio
 async def test_room_slow_subscriber_does_not_block_writer_or_fast_replica(client):
@@ -771,7 +806,35 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                     assert effect is not None
                     assert effect["type"]=="replace_fragments"
                     assert effect["children"][0]["points"]==[[-10,0],[-3.5,0]]
-                    await compact(pool,target)
+                    assert await compact(pool,target)
+            await wait_counts(0)
+            # The old writer reconnects behind the actually deleted prefix.
+            # Its retained draw payload must ACK by original sequence even
+            # though that exact source is no longer live.
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",target)==3
+                assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",target)==0
+                assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==3
+            after_cut=await recover(pool,target)
+            async with websockets.connect(uri,origin="https://lektrus.example") as a:
+                await connect_hello(a,teacher,0)
+                assert (await until(a,"snapshot_begin"))["sequence"]==3
+                part=await until(a,"snapshot_part")
+                assert {r["id"] for r in part["records"]}=={"left","right"}
+                assert (await until(a,"snapshot_end"))["sequence"]==3
+                assert (await until(a,"caught_up"))["sequence"]==3
+                replayed=await submit(a,"draw",frames)
+                assert replayed["receipts"]==[
+                    {"op_id":op["op_id"],"sequence":seq,"duplicate":True}
+                    for seq,op in enumerate(frames,1)]
+                assert (await recover(pool,target)).snapshot()==after_cut.snapshot()
+                # A new op_id cannot recreate the permanently reserved ID.
+                await a.send(json.dumps({"type":"submit","request_id":"stale-begin",
+                    "operations":[begin(op="stale-begin")]}))
+                refused=await until(a,"rejected")
+                assert refused["request_id"]=="stale-begin"
+                assert refused["reason"]=="stroke_identity_conflict"
+            await wait_counts(0)
             async with websockets.connect(uri,origin="https://lektrus.example") as b:
                 await connect_hello(b,student,2)
                 start=await until(b,"snapshot_begin")
@@ -780,6 +843,15 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 assert {r["id"] for r in parts["records"]}=={"left","right"}
                 assert (await until(b,"snapshot_end"))["sequence"]==3
                 assert (await until(b,"caught_up"))["sequence"]==3
+                replayed=await submit(b,"cut",[cut_circle()])
+                assert replayed["receipts"]==[{"op_id":cut_circle()["op_id"],"sequence":3,"duplicate":True}]
+                assert (await recover(pool,target)).snapshot()==after_cut.snapshot()
+                async with pool.acquire() as conn:
+                    assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",target)==0
+                    assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==3
+                from ink_journal import audit_index
+                await audit_index(pool,target)
+                print("C3 socket reconnect: compacted draw and cut exact receipts, no new rows, no source resurrection PASS")
                 # An explicit metadata refresh works after compaction and reconnect.
                 resumed_guards=await guard_query(b,"guards-resume")
                 assert resumed_guards["revision"]==3 and resumed_guards["head"]==3

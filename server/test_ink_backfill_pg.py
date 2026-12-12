@@ -1710,8 +1710,29 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
                     assert (await recv(peer))=={"type":"caught_up","sequence":3}
                 await submit(writer,"locked",motion("locked-attempt",1,1,2,"motion-shape"))
                 assert (await until(writer,"rejected"))["reason"]=="forbidden"
+            # Retain exact same-epoch replay after real prefix cleanup in the
+            # managed mixed-object gateway as well. A stale earlier absolute
+            # position must not overwrite the teacher's later movement.
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",board)==3
+                assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)==0
+                receipt_count=await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)
+                assert await conn.fetchval("SELECT sequence FROM ink_vnext_receipts WHERE board_id=$1 AND actor=$2 AND op_id='private-move'",board,STUDENT)==2
+            async with websockets.connect(uri,origin="https://lektrus.example") as retry:
+                poses,seq=await initial(retry,student)
+                assert seq==3 and poses["motion-note"]=={"id":"motion-note","generation":3,"x":220,"y":240}
+                await submit(retry,"move",a)
+                assert (await until(retry,"ack"))["receipts"]==[
+                    {"op_id":"private-move","sequence":2,"duplicate":True}]
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)==0
+                assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==receipt_count
             await audit_index(pool,board)
-            assert (await recover(pool,board)).sequence==3
+            state=await recover(pool,board)
+            assert state.sequence==3
+            assert state.object_poses["motion-note"].generation==3
+            assert (state.object_poses["motion-note"].x,state.object_poses["motion-note"].y)==(220,240)
+            print("C3 managed mixed socket: compacted same-epoch old motion receipt, later pose unchanged PASS")
             assert (await client.get(url,headers=owner)).json()["document"]==original
         finally:
             server.should_exit=True
