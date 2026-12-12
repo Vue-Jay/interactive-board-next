@@ -97,6 +97,10 @@ async def _audit_frozen_candidate(conn, board, token, *, expected_version, expec
     object_limit,point_limit=pilot_live_limits(reserved_objects,reserved_points)
     if len(manifest.stream_ink_ids)>object_limit or replay.point_count>point_limit:
         raise ValueError("pilot_resource_capacity")
+    from ink_object_pose_index import initial_object_poses
+    from ink_object_motion_replay import motion_coordinate_reserve
+    poses = await asyncio.to_thread(initial_object_poses, document, manifest.reserved_ids)
+    reserved_bytes += motion_coordinate_reserve(poses)
     if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
         raise ValueError("pilot_encoded_capacity")
     guards = await conn.fetch("SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1", board)
@@ -108,8 +112,6 @@ async def _audit_frozen_candidate(conn, board, token, *, expected_version, expec
         OR EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)""", board):
         raise ValueError("legacy_import_mismatch")
     await audit_index_on_connection(conn, board)
-    from ink_object_pose_index import initial_object_poses
-    poses = await asyncio.to_thread(initial_object_poses, document, manifest.reserved_ids)
     return order,manifest,(reserved_objects,reserved_points,reserved_bytes),preview,poses
 
 
@@ -145,6 +147,9 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
         reserved_objects,reserved_points,reserved_bytes=reserves
         from ink_object_pose_index import seed_initial_pose_index
         await seed_initial_pose_index(conn, board, poses)
+        from ink_object_motion_replay import encode_poses
+        await conn.execute("UPDATE ink_vnext_streams SET object_pose_checkpoint=$2::jsonb WHERE board_id=$1",
+                           board, encode(encode_poses(poses)))
         frame = make_order_frame(order, manifest.stream_ink_ids, manifest.reserved_ids,
                                  head=1, version=expected_version, revision=1)
         await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,

@@ -1,6 +1,6 @@
 """Indexed poses for audited frozen ordinary objects, not a live writer.
 
-The only write here seeds generation one during locked pilot activation.
+Activation seeds generation one; only the shared journal updates poses.
 Neither this index nor its readiness flag grants admission. Future motion
 must commit its receipt, sequence, replay payload and index delta atomically.
 """
@@ -41,7 +41,7 @@ async def read_object_poses(conn, board, ids):
 
 
 async def audit_initial_pose_index(conn, board, expected):
-    """Offline generation-one audit; caller holds source and stream locks."""
+    """Offline pose audit; caller holds source and stream locks."""
     rows = await conn.fetch(f"SELECT {_FIELDS} FROM ink_vnext_object_poses WHERE board_id=$1", board)
     actual = {row["object_id"]: ObjectPose(**dict(row)) for row in rows}
     if actual != expected:
@@ -67,3 +67,13 @@ async def seed_initial_pose_index(conn, board, poses):
                                  "RETURNING object_pose_index_ready", board)
     if marked is not True:
         raise ValueError("object_pose_index_not_pristine")
+
+
+async def apply_indexed_translation(conn, board, old, updated):
+    """Internal journal-only CAS; caller holds stream lock and transaction."""
+    generation=await conn.fetchval("""UPDATE ink_vnext_object_poses
+        SET generation=$4,x=$5,y=$6 WHERE board_id=$1 AND object_id=$2
+        AND generation=$3 AND NOT locked RETURNING generation""",
+        board,old.object_id,old.generation,updated.generation,updated.x,updated.y)
+    if generation!=updated.generation:
+        raise ValueError("object_pose_index_mismatch")

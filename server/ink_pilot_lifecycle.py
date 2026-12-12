@@ -88,8 +88,13 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
         raise ValueError("mixed_order_guard_mismatch")
     frame = make_order_frame(order,room._strokes,legacy,head=room.sequence,
                              version=config["version"],revision=row["revision"])
-    return {"source":config,"head":room.sequence,"order":frame,"slots":slots,
+    bundle={"source":config,"head":room.sequence,"order":frame,"slots":slots,
             "guards":[dict(g) for g in guards],"snapshot":await asyncio.to_thread(room.snapshot)}
+    if room.object_poses is not None:
+        from ink_object_motion_replay import encode_poses,project_pose_bodies
+        await asyncio.to_thread(project_pose_bodies,config["document"],room.object_poses)
+        bundle["objectPoses"]=await asyncio.to_thread(encode_poses,room.object_poses)
+    return bundle
 
 
 async def read_suspended_recovery(pool, board, token, *, expected_epoch, expected_head, allow_pdf=False):
@@ -120,7 +125,15 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
         from ink_pilot_budget import frozen_pilot_reserves,pilot_live_limits,pilot_encoded_upper_bound
         def verify_reserve():
             document=bundle["source"]["document"]
-            expected=frozen_pilot_reserves(document,mixed_manifest(document))
+            manifest=mixed_manifest(document)
+            expected=frozen_pilot_reserves(document,manifest)
+            if "objectPoses" in bundle:
+                from ink_object_pose_index import initial_object_poses
+                from ink_object_motion_replay import motion_coordinate_reserve
+                expected=(*expected[:2],expected[2]+motion_coordinate_reserve(
+                    initial_object_poses(document,manifest.reserved_ids)))
+                if any(p["generation"]>1 for p in bundle["objectPoses"]):
+                    raise ValueError("object_motion_delivery_not_enabled")
             stored=(stream["pilot_reserved_objects"],stream["pilot_reserved_points"],stream["pilot_reserved_bytes"])
             # Missing/changed reservations cannot open a writer. Read-only
             # export remains available even for a pre-reservation pilot.

@@ -107,6 +107,12 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
     bodies = {item["id"]:item for item in original["items"]}
     bodies.update((e["stroke"]["id"],e["stroke"]) for e in original.get("ink",[]))
     imported = set(source["importedInkIds"])
+    if "objectPoses" in bundle:
+        from ink_object_motion_replay import decode_poses,project_pose_bodies
+        poses=decode_poses(bundle["objectPoses"],room.sequence)
+        if poses is None:
+            raise ValueError("object_pose_source_mismatch")
+        bodies.update(project_pose_bodies(original,poses))
     items = []
     for entry in frame["entries"]:
         key = entry["id"]

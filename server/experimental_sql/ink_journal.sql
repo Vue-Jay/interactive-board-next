@@ -187,3 +187,9 @@ CREATE TABLE IF NOT EXISTS ink_vnext_object_poses (
     CHECK(abs(y+height/2)+(width+height)/2 <= 10000000),
     PRIMARY KEY(board_id,object_id)
 );
+
+-- Private pose checkpoint shares checkpoint_sequence and commits atomically
+-- with the ink checkpoint and tail deletion. NULL denotes an older ink-only
+-- stream and cannot admit ordinary-object motion.
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS object_pose_checkpoint jsonb
+    CHECK(jsonb_typeof(object_pose_checkpoint)='array' AND jsonb_array_length(object_pose_checkpoint)<=10000);

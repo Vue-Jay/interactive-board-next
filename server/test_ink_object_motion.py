@@ -145,3 +145,35 @@ async def test_sparse_index_lookup_rejects_bad_requests_before_sql(ids):
     from ink_object_pose_index import read_object_poses
     with pytest.raises(ValueError,match="invalid_object_pose_lookup"):
         await read_object_poses(None,None,ids)
+
+
+def test_private_pose_checkpoint_roundtrip_and_replay():
+    from ink_object_motion_replay import encode_poses,decode_poses,replay_translation,project_pose_bodies,motion_coordinate_reserve
+    a,b=body(),body("b","shape",locked=True)
+    original={"version":1,"items":[a,b]}
+    poses={"a":seed_object_pose(a),"b":seed_object_pose(b)}
+    assert motion_coordinate_reserve(poses)==48
+    assert decode_poses(encode_poses(poses),1)==poses
+    replay_translation(poses,move())
+    replay_translation(poses,move(generation=2,x=11,y=12))
+    restored=decode_poses(encode_poses(poses),3)
+    assert restored==poses
+    assert project_pose_bodies(original,restored)=={
+        "a":{**a,"x":11,"y":12},"b":b}
+    with pytest.raises(ValueError,match="stale_object_motion_generation"):
+        replay_translation(restored,move())
+    assert restored==poses
+    with pytest.raises(ValueError,match="object_pose_source_mismatch"):
+        project_pose_bodies(original,{"a":restored["a"]})
+    with pytest.raises(ValueError,match="object_pose_checkpoint_required"):
+        replay_translation(None,move())
+
+
+@pytest.mark.parametrize("patch",[
+    {"generation":2},{"generation":True},{"x":float("inf")},{"locked":"true"},
+    {"author":False},{"kind":"pen"},{"width":0},{"unexpected":1}])
+def test_private_pose_checkpoint_rejects_bad_rows(patch):
+    from ink_object_motion_replay import encode_poses,decode_poses
+    row=encode_poses({"a":seed_object_pose(body())})[0]
+    with pytest.raises(ValueError):
+        decode_poses([{**row,**patch}],1)

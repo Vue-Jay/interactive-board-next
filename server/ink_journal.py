@@ -30,6 +30,8 @@ from ink_mixed_manifest import MAX_DOCUMENT_BYTES
 from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 from ink_write_diagnostics import write_context,write_phase
 from ink_cut_compute import compute_cut
+from ink_object_motion_replay import decode_poses, encode_poses, replay_translation
+from ink_object_pose_index import audit_initial_pose_index
 
 MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
@@ -435,14 +437,21 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     return receipts
 
 
-def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence):
+def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_checkpoint=None):
     snapshot=_decode(checkpoint)
     if snapshot.get("sequence")!=checkpoint_sequence:
         raise InkJournalError("inconsistent_checkpoint_watermark")
     room = InkReplay.from_snapshot(snapshot)
+    room.object_poses=decode_poses(_decode(pose_checkpoint),checkpoint_sequence)
     for row in rows:
-        room.apply_confirmed(row["sequence"], str(row["actor"]),
-                             parse_ink_operation(_decode(row["payload"])))
+        payload=_decode(row["payload"])
+        if isinstance(payload,dict) and payload.get("type")=="object_translate":
+            if row["sequence"]!=room.sequence+1 or row["sequence"]>MAX_SEQUENCE:
+                raise InkJournalError("inconsistent_journal")
+            replay_translation(room.object_poses,payload)
+            room.sequence=row["sequence"]
+        else:
+            room.apply_confirmed(row["sequence"],str(row["actor"]),parse_ink_operation(payload))
     if room.sequence != head or room.point_count != points or len(room._strokes) != strokes:
         raise InkJournalError("inconsistent_journal")
     return room
@@ -460,7 +469,7 @@ async def recover(pool, board_id: UUID, *, actor: UUID | None = None, authorize=
         if authorize is not None:
             await authorize(conn,board_id,actor)
         stream = await conn.fetchrow(
-            """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points
+            """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points,object_pose_checkpoint
                FROM ink_vnext_streams WHERE board_id=$1""", board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -471,7 +480,7 @@ async def recover(pool, board_id: UUID, *, actor: UUID | None = None, authorize=
                WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
             board_id, stream["checkpoint_sequence"], stream["head"])
     room = await asyncio.to_thread(_replay, stream["checkpoint"], stream["head"],
-                                   rows, stream["point_count"], stream["stroke_count"],stream["checkpoint_sequence"])
+                                   rows, stream["point_count"], stream["stroke_count"],stream["checkpoint_sequence"],stream["object_pose_checkpoint"])
     if room.archived_points != stream["archived_points"]:
         raise InkJournalError("inconsistent_archive")
     return room
@@ -487,12 +496,13 @@ async def compact(pool, board_id: UUID) -> bool:
     room = await recover(pool, board_id)
     if room.sequence == 0:
         return False
-    encoded = await asyncio.to_thread(lambda: _encode(room.snapshot()))
+    encoded,poses = await asyncio.to_thread(lambda: (_encode(room.snapshot()),
+        _encode(encode_poses(room.object_poses)) if room.object_poses is not None else None))
     async with pool.acquire() as conn, conn.transaction():
         updated = await conn.fetchval(
-            """UPDATE ink_vnext_streams SET checkpoint_sequence=$2,checkpoint=$3::jsonb
+            """UPDATE ink_vnext_streams SET checkpoint_sequence=$2,checkpoint=$3::jsonb,object_pose_checkpoint=$4::jsonb
                WHERE board_id=$1 AND checkpoint_sequence<$2 AND head>=$2
-               RETURNING checkpoint_sequence""", board_id, room.sequence, encoded)
+               RETURNING checkpoint_sequence""", board_id, room.sequence, encoded,poses)
         if updated is None:
             return False
         await conn.execute(
@@ -516,7 +526,7 @@ async def audit_index(pool,board_id: UUID) -> None:
 async def audit_index_on_connection(conn,board_id: UUID) -> InkReplay:
     """Caller holds stream lock or a consistent repeatable-read snapshot."""
     stream=await conn.fetchrow(
-        """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points,guard_count
+        """SELECT head,checkpoint_sequence,checkpoint,point_count,stroke_count,archived_points,guard_count,object_pose_checkpoint
            FROM ink_vnext_streams WHERE board_id=$1""",board_id)
     if stream is None:
         raise InkJournalError("stream_not_initialized")
@@ -527,7 +537,7 @@ async def audit_index_on_connection(conn,board_id: UUID) -> InkReplay:
            WHERE board_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence""",
         board_id,stream["checkpoint_sequence"],stream["head"])
     room=await asyncio.to_thread(_replay,stream["checkpoint"],stream["head"],rows,
-                                 stream["point_count"],stream["stroke_count"],stream["checkpoint_sequence"])
+                                 stream["point_count"],stream["stroke_count"],stream["checkpoint_sequence"],stream["object_pose_checkpoint"])
     if room.archived_points!=stream["archived_points"]:
         raise InkJournalError("inconsistent_archive")
     projected=await conn.fetch(
@@ -547,6 +557,13 @@ async def audit_index_on_connection(conn,board_id: UUID) -> InkReplay:
         if (guard["guard_type"]=="locked_ink" and room.get(key) is None
                 or guard["guard_type"]=="nonink" and (room.get(key) is not None or key in room._tombstones)):
             raise InkJournalError("object_guard_identity_mismatch")
+    if room.object_poses is not None:
+        if (not set(room.object_poses)<={g["object_id"] for g in guards if g["guard_type"]=="nonink"}
+                or not await conn.fetchval("SELECT object_pose_index_ready FROM ink_vnext_imports WHERE board_id=$1",board_id)):
+            raise InkJournalError("object_pose_source_mismatch")
+        await audit_initial_pose_index(conn,board_id,room.object_poses)
+    elif await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_object_poses WHERE board_id=$1 AND generation>1)",board_id):
+        raise InkJournalError("object_pose_checkpoint_required")
     for r in projected:
         key=r["stroke_id"]
         live=room.get(key)

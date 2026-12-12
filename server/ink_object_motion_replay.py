@@ -1,0 +1,59 @@
+"""Private ordinary-object checkpoint/replay sharing the ink watermark."""
+from dataclasses import asdict, replace
+from ink_object_motion import seed_object_pose, project_object_motion, prepare_object_translations
+from ink_operations import MAX_LIVE_STROKES, _integer
+
+
+def encode_poses(poses):
+    return None if poses is None else [asdict(poses[key]) for key in sorted(poses)]
+
+
+def decode_poses(raw, sequence):
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or len(raw)>MAX_LIVE_STROKES or sequence<1:
+        raise ValueError("invalid_object_pose_checkpoint")
+    result={}
+    fields={"object_id","kind","author","locked","generation","x","y","width","height","rotation"}
+    for row in raw:
+        if not isinstance(row,dict) or set(row)!=fields:
+            raise ValueError("invalid_object_pose_checkpoint")
+        pose=seed_object_pose({"id":row["object_id"],"kind":row["kind"],
+            "createdBy":row["author"],"locked":row["locked"],"x":row["x"],
+            "y":row["y"],"width":row["width"],"height":row["height"],"rotation":row["rotation"]})
+        if (pose.object_id in result or not _integer(row["generation"],1,sequence)
+                or pose.locked and row["generation"]!=1):
+            raise ValueError("invalid_object_pose_checkpoint")
+        result[pose.object_id]=replace(pose,generation=row["generation"])
+    return result
+
+
+def replay_translation(poses, frame):
+    if poses is None:
+        raise ValueError("object_pose_checkpoint_required")
+    # Replay of a confirmed operation checks geometry/generation, not the
+    # participant's current role. Fresh permissions were checked at commit.
+    poses.update(prepare_object_translations(poses,[frame],role="owner",participant="owner"))
+
+
+def motion_coordinate_reserve(poses):
+    # Each finite binary64 JSON coordinate needs at most 24 ASCII bytes.
+    return 48*sum(not pose.locked for pose in poses.values())
+
+
+def project_pose_bodies(original, poses):
+    """Match the complete audited initial inventory; change only x/y."""
+    from ink_object_pose_index import initial_object_poses
+    from ink_mixed_manifest import mixed_manifest
+    initial=initial_object_poses(original,mixed_manifest(original).reserved_ids)
+    if set(initial)!=set(poses):
+        raise ValueError("object_pose_source_mismatch")
+    bodies={item["id"]:item for item in original["items"]}
+    result={}
+    for key,pose in poses.items():
+        old=initial[key]
+        if old.locked and pose!=old:
+            raise ValueError("object_pose_source_mismatch")
+        changed=project_object_motion(bodies[key],pose)
+        result[key]=bodies[key] if pose.generation==1 else changed
+    return result
