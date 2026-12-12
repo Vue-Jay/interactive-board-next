@@ -4,11 +4,13 @@
  */
 import {validInkBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 export type QueuedInkBatch=Readonly<{key:number;scope:string;requestId:string;wire:string;bytes:number}>;
+export type RetiredInkPrefix=Readonly<{requestId:string;receiptThrough:number}>;
 export interface InkOutbox {
   enqueue(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   first():Promise<QueuedInkBatch|undefined>;
   peek(limit:number):Promise<readonly QueuedInkBatch[]>;
   remove(batch:QueuedInkBatch,receiptThrough:number):Promise<void>;
+  retiredPrefix?():Promise<RetiredInkPrefix|null>;
 }
 export const OUTBOX_MAX_BYTES=32*1024*1024;
 export const OUTBOX_MAX_BATCHES=2048;
@@ -214,6 +216,14 @@ export async function openInkOutbox(account:string,board:string,writer:string,
     },
     first:async()=> (await peek(1))[0],
     peek,
+    async retiredPrefix():Promise<RetiredInkPrefix|null>{
+      const tx=db.transaction("meta","readonly"),finished=done(tx);void finished.catch(()=>{});
+      const meta=await request<Meta|undefined>(tx.objectStore("meta").get(scope));
+      await finished;
+      if(!meta)return null;
+      const prefix=checkedPrefix(meta);
+      return prefix?.lastRequest?Object.freeze({requestId:prefix.lastRequest,receiptThrough:prefix.receiptThrough}):null;
+    },
     async remove(batch:QueuedInkBatch,receiptThrough:number){
       if(!Number.isSafeInteger(receiptThrough)||receiptThrough<1)throw Error("invalid_receipt_watermark");
       if(batch.scope!==scope)throw new Error("outbox_scope_mismatch");

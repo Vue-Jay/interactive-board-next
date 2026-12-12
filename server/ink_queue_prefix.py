@@ -53,3 +53,12 @@ async def read_processed_prefix(conn, board, actor, epoch, request_id, claimed):
         WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal<=$5""",
         board, actor, epoch or 0, writer, ordinal, request_id)
     return confirmed_watermark(row, ordinal, claimed)
+
+
+async def observe_retirement(conn, board, actor, epoch, request_id):
+    """Call only after read_processed_prefix succeeds under the stream lock."""
+    writer, ordinal = parse_queue_request(request_id)
+    await conn.execute("""UPDATE ink_vnext_queue_batches SET retirement_observed=true
+        WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal=$5
+        AND request_id=$6 AND NOT conflicted AND NOT retirement_observed""",
+        board, actor, epoch or 0, writer, ordinal, request_id)

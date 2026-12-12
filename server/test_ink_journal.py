@@ -3250,9 +3250,9 @@ async def test_c3_server_queue_prefix_gap_lost_ack_old_profile_and_offline_suffi
         return [begin(key,key+"-begin"),finish(key,key+"-end",1)]
     async def read(conn,board,actor):
         await board_access(conn,board,actor)
-    async def confirm(db,request,watermark,actor=TEACHER,board=target):
+    async def confirm(db,request,watermark,actor=TEACHER,board=target,observe=False):
         async with db.acquire() as conn:
-            return await confirm_queue_prefix(conn,board,actor,request,watermark,authorize=read)
+            return await confirm_queue_prefix(conn,board,actor,request,watermark,authorize=read,observe=observe)
     async def submit(db,request,frames):
         return await append_batch(db,target,TEACHER,frames,authorize=authorize,request_id=request)
 
@@ -3262,8 +3262,11 @@ async def test_c3_server_queue_prefix_gap_lost_ack_old_profile_and_offline_suffi
     # The server has committed, but no client ACK/retirement is assumed.
     late=await submit(pool,three,stroke("late-prefix"))
     assert [r.sequence for r in late]==[3,4]
-    assert await confirm(pool,three,4) is None
+    assert await confirm(pool,three,4,observe=True) is None
+    assert not await pool.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1 AND retirement_observed",target)
     assert await confirm(pool,one,2)==2
+    assert not await pool.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1 AND retirement_observed",target)
+    assert await confirm(pool,one,2,observe=True)==2
     assert await confirm(pool,one,4) is None
     assert await confirm(pool,one,2,actor=STUDENT) is None
     assert await confirm(pool,one,2,board=other) is None
@@ -3291,7 +3294,8 @@ async def test_c3_server_queue_prefix_gap_lost_ack_old_profile_and_offline_suffi
         assert await confirm(restarted,three,4)==4
         suffix=await submit(restarted,four,stroke("new-suffix"))
         assert [r.sequence for r in suffix]==[8,9]
-        assert await confirm(restarted,four,9)==9
+        assert await confirm(restarted,four,9,observe=True)==9
+        assert await confirm(restarted,four,9,observe=True)==9
         assert all(r.duplicate for r in await submit(restarted,four,stroke("new-suffix")))
         after=await recover(restarted,target)
         assert after.sequence==9 and after.get("old-prefix") is None
@@ -3304,11 +3308,12 @@ async def test_c3_server_queue_prefix_gap_lost_ack_old_profile_and_offline_suffi
         assert [r.sequence for r in changed]==[10,11]
         assert await confirm(restarted,three,4) is None
         assert await confirm(restarted,fork,11) is None
-        assert await confirm(restarted,four,9) is None
+        assert await confirm(restarted,four,9,observe=True) is None
         assert await confirm(restarted,two,7)==7
         assert (await recover(restarted,target)).get("fork-offline").finished
         async with restarted.acquire() as conn:
             assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==11
             assert await conn.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1",target)==4
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1 AND retirement_observed",target)==2
         await audit_index(restarted,target)
     print("C3 server q1 prefix: gap, exact retry, old profile, offline suffix and fork PASS")

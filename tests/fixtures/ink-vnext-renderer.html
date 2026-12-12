@@ -78,6 +78,7 @@ try{
   let skipped=false;
   try{await reopened.remove(second,2)}catch(e){skipped=e.message==="outbox_not_head"}
   check(skipped&&(await reopened.first()).requestId===queued.requestId,"cannot retire past a hole");
+  check(await reopened.retiredPrefix()===null,"unretired head has no claim");
   // Abort after the delete request was scheduled. Both meta and row must roll back.
   const put=IDBObjectStore.prototype.put;
   let aborted=false;
@@ -90,6 +91,7 @@ try{
     await reopened.remove(queued,1);
   }catch{aborted=true}finally{IDBObjectStore.prototype.put=put}
   check(aborted&&(await reopened.first()).wire===queued.wire,"aborted retirement retains head");
+  check(await reopened.retiredPrefix()===null,"aborted retirement cannot report proof");
   await reopened.remove(queued,1);
   await reopened.remove(queued,1); // uncertain local completion
   check((await reopened.first()).wire===second.wire,"FIFO after first removal");
@@ -97,6 +99,7 @@ try{
   check(!await reopened.first(),"queue empty after receipts");
   reopened.close();
   const afterDrain=await openInkOutbox("teacher","board","writer");
+  check(JSON.stringify(await afterDrain.retiredPrefix())===JSON.stringify({requestId:second.requestId,receiptThrough:2}),"exact retired prefix survives reopen and empty FIFO");
   const third=await afterDrain.enqueue(isolationOp);
   const writer=queued.requestId.split("_")[1];
   check(queued.requestId.startsWith("q1_"+writer+"_1_")&&second.requestId.startsWith("q1_"+writer+"_2_")&&
@@ -114,6 +117,7 @@ try{
     };
   });
   await legacyMeta();
+  check(await afterDrain.retiredPrefix()===null,"downgraded metadata cannot claim retirement");
   const oldSuffix=await afterDrain.enqueue([{...isolationOp[0],op_id:"old-suffix"}]);
   check(!oldSuffix.requestId.startsWith("q1_")&&(await afterDrain.first()).wire===third.wire,"v1 drain unchanged");
   await afterDrain.remove(third,3);

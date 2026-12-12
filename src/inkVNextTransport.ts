@@ -11,6 +11,7 @@ import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 import {createInkRejectionBudget,isRetryableInkRejection} from "./inkVNextRetryBudget";
 import {checkedInkBoard,matchesInkBoard} from "./inkPilotBoardScope";
+import {createQueueConfirmation} from "./inkVNextQueueConfirmation";
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 export type InkConnectionAdmission={prepare:(token:string,signal:AbortSignal)=>Promise<void>;revoke:()=>void};
@@ -78,6 +79,12 @@ export function createInkTransport(options:Options){
   type Flight={batch:QueuedInkBatch;ack?:number;timeout:number};
   const pending=new Map<string,Flight>();
   const rejectionBudget=createInkRejectionBudget();
+  const confirmation=createQueueConfirmation({
+    read:outbox?.retiredPrefix?()=>outbox.retiredPrefix!():undefined,
+    canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&pending.size===0&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
+    sequence:()=>store.getSequence(),
+    send:claim=>send(JSON.stringify({type:"queue_retire",request_id:claim.requestId,receipt_through:claim.receiptThrough})),
+  });
   let pumping=false,repump=false,guardDeferred=false,bufferRetry:number|undefined,bufferDeadline:number|undefined;
   const setState=(next:InkConnectionState,reason?:string)=>{
     state=next;
@@ -96,7 +103,7 @@ export function createInkTransport(options:Options){
     pending.clear();store.abortSnapshot();
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
-    guard?.reset();mixed?.reset();
+    guard?.reset();mixed?.reset();confirmation.reset();
   }
   function reconnect(reason:string,full=false,minimumDelay=0){
     if(stopped||blocked)return;
@@ -175,6 +182,8 @@ export function createInkTransport(options:Options){
       if(!ws||stopped||blocked)return;
       // Do not extend an outstanding write or synchronization deadline.
       try{send('{"type":"ping"}');if(watch===undefined)arm()}catch{reconnect("heartbeat_failed");return}
+      // Coalesce reports outside the per-operation/ACK hot path.
+      void confirmation.poll();
       ping();
     },HEARTBEAT);
   }
@@ -265,6 +274,7 @@ export function createInkTransport(options:Options){
       if(frame.pilot_epoch!==pilotEpoch){block("pilot_epoch_mismatch");return}
       if(frame.object_motion!==(objectMotion?true:undefined)){block("object_motion_capability_mismatch");return}
       if(!matchesInkBoard(expectedBoard,frame.board_id)){block("pilot_board_mismatch");return}
+      if(frame.queue_retirement_observation===true)confirmation.enable();
       ready=true;setState("syncing");arm();return;
     }
     if(!ready)throw new Error("missing_ready");
@@ -274,7 +284,10 @@ export function createInkTransport(options:Options){
       clearTimer(watch);watch=undefined;
       setState("online");
       if(caught&&ready&&ws&&!stopped&&!blocked){guard?.caughtUp();mixed?.caughtUp()}
-      void pump();return;
+      void pump();void confirmation.poll();return;
+    }
+    if(frame.type==="queue_retirement_observed"){
+      confirmation.receive(frame);return;
     }
     if(frame.type==="pong"){
       if(caught){clearTimer(watch);watch=undefined}

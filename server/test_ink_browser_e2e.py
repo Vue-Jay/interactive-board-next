@@ -2136,8 +2136,10 @@ async def _check_compacted_fifo(page,config,pool,board):
     assert before._tombstones["discarded"]==1
     assert not await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)
     tail=await enqueue([begin("offline","offline-start"),finish("offline","offline-end",1)])
-    sent,acks=[],[]
+    sent,acks,claims,observed=[],[],[],[]
     def capture(ws):
+        ws.on("framesent",lambda raw:claims.append(json.loads(raw)) if json.loads(raw)["type"]=="queue_retire" else None)
+        ws.on("framereceived",lambda raw:observed.append(json.loads(raw)) if json.loads(raw)["type"]=="queue_retirement_observed" else None)
         ws.on("framesent",lambda raw:sent.append(raw) if json.loads(raw)["type"]=="submit" else None)
         ws.on("framereceived",lambda raw:acks.append(json.loads(raw)) if json.loads(raw)["type"]=="ack" else None)
     page.on("websocket",capture)
@@ -2164,9 +2166,32 @@ async def _check_compacted_fifo(page,config,pool,board):
     async with pool.acquire() as conn:
         assert await confirm_queue_prefix(conn,board,STUDENT,tail["requestId"],after.sequence,
                                           authorize=read)==after.sequence
+    # Idle heartbeat emits the persisted exact claim; the server commits
+    # observation before its reply. Reopening with an empty FIFO replays it.
+    expected={"type":"queue_retire","request_id":tail["requestId"],"receipt_through":after.sequence}
+    response={"type":"queue_retirement_observed","request_id":tail["requestId"],
+              "confirmed":True,"receipt_through":after.sequence}
+    async def wait_observation(count):
+        for _ in range(300):
+            if observed.count(response)>=count:
+                return
+            await asyncio.sleep(.05)
+        pytest.fail("missing durable queue retirement observation")
+    await wait_observation(1)
+    assert expected in claims
+    assert await pool.fetchval("""SELECT retirement_observed FROM ink_vnext_queue_batches
+        WHERE board_id=$1 AND actor=$2 AND request_id=$3""",board,STUDENT,tail["requestId"]) is True
+    await page.evaluate("window.networkInk.close()")
+    await page.reload()
+    await page.wait_for_function("window.networkInk")
+    await page.evaluate("c=>window.networkInk.open(c)",config)
+    await wait_observation(2)
+    assert claims.count(expected)>=2
+    assert sent==[old["wire"],tail["wire"]]
+    assert (await recover(pool,board)).snapshot()==after.snapshot()
     await audit_index(pool,board)
     await page.evaluate("window.networkInk.close()")
-    print("C3 Chromium IDB + PostgreSQL: compacted old draw duplicate, offline suffix once, no resurrection PASS")
+    print("C3 Chromium IDB + PostgreSQL: compacted old draw duplicate, offline suffix once, no resurrection, durable retirement observation replay PASS")
 
 async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student,url,ws_url,first,first_log,markers,http,health_url):
     """Kill a real browser process only after its local queue is durable."""

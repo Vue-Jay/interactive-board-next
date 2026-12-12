@@ -60,6 +60,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     first:()=>tracked(()=>outbox.first()),
     peek:n=>tracked(()=>outbox.peek(n)),
     remove:(b,through)=>tracked(()=>outbox.remove(b,through)),
+    ...(outbox.retiredPrefix?{retiredPrefix:()=>tracked(()=>outbox.retiredPrefix!())}:{}),
   };
   async function checkRecovered(){
     if(recovered||closed||blocked)return;

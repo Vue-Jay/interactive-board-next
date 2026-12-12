@@ -34,7 +34,7 @@ from ink_object_motion_replay import decode_poses, encode_poses, replay_translat
 from ink_object_pose_index import audit_initial_pose_index, read_object_poses, apply_indexed_translation
 from ink_object_motion import parse_object_translation, prepare_object_translations
 from ink_role_policy import ink_participant_capabilities
-from ink_queue_prefix import record_processed_batch, read_processed_prefix
+from ink_queue_prefix import record_processed_batch, read_processed_prefix, observe_retirement
 
 MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
@@ -491,8 +491,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     return receipts
 
 
-async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authorize,pilot_epoch=None):
-    """Verify an explicit client claim; never retire or delete anything."""
+async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authorize,pilot_epoch=None,observe=False):
+    """Verify a claim and optionally record its observation, never delete data."""
     async with conn.transaction():
         stream=await conn.fetchrow("""SELECT writer_mode,requires_pilot_epoch
             FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""",board_id)
@@ -504,7 +504,10 @@ async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authoriz
             raise InkJournalError(str(exc)) from exc
         await require_stream_epoch(conn,board_id,stream["requires_pilot_epoch"],pilot_epoch)
         await authorize(conn,board_id,actor)
-        return await read_processed_prefix(conn,board_id,actor,pilot_epoch,request_id,claimed)
+        watermark=await read_processed_prefix(conn,board_id,actor,pilot_epoch,request_id,claimed)
+        if observe and watermark is not None:
+            await observe_retirement(conn,board_id,actor,pilot_epoch,request_id)
+        return watermark
 
 
 def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_checkpoint=None):

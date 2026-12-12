@@ -599,3 +599,61 @@ await import("./test-ink-pilot-camera.mjs");
   h.close();
   console.log("Application credential renewal: expired receive-only session without replacement fails closed PASS");
 }
+
+
+// Advisory reports: no ACK-only claim, no per-operation report, lost response
+// replays at heartbeat, a negative result never blocks edits, reconnect reads
+// durable metadata again, and an older server receives no new frame.
+{
+  queue.length=0;timers.clear();
+  let proof=null;
+  const reporting={...outbox,async retiredPrefix(){return proof},async remove(b,n){
+    await outbox.remove(b);proof={requestId:b.requestId,receiptThrough:n};
+  }};
+  const h=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:reporting,
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+  const b=await h.enqueue([{...op,points:[[0,0]]}]);
+  const reports=s=>s.sent.map(JSON.parse).filter(f=>f.type==="queue_retire");
+  async function beat(s){
+    const t=[...timers].find(([,v])=>v.ms===10000);assert.ok(t);
+    timers.delete(t[0]);t[1].fn();await tick();s.message({type:"pong"});
+  }
+  const cap=s=>s.message({type:"ready",protocol:"lektrus-ink-v1",queue_retirement_observation:true});
+  h.start();await tick();let s=sockets.at(-1);s.open();cap(s);snapshot(s,0);caught(s,0);await tick();
+  ack(s,b,1);await tick();await beat(s);assert.equal(reports(s).length,0);
+  apply(s,1,[b]);await tick();assert.equal(queue.length,0);assert.equal(reports(s).length,0);
+  await beat(s);assert.deepEqual(reports(s),[{type:"queue_retire",request_id:b.requestId,receipt_through:1}]);
+  await beat(s);assert.equal(reports(s).length,2); // response lost
+  s.message({type:"queue_retirement_observed",request_id:b.requestId,confirmed:false,receipt_through:null});
+  await beat(s);assert.equal(reports(s).length,2);assert.equal(h.getState(),"online");
+  s.disconnect();await tick();const retry=[...timers].find(([,v])=>v.ms===250);assert.ok(retry);
+  timers.delete(retry[0]);retry[1].fn();await tick();s=sockets.at(-1);s.open();cap(s);caught(s,1);await tick();
+  assert.equal(reports(s).length,1);s.message({type:"queue_retirement_observed",request_id:b.requestId,confirmed:true,receipt_through:1});
+  await beat(s);assert.equal(reports(s).length,1);
+  h.close();assert.equal(timers.size,0);
+  const old=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:reporting,
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+  old.start();await tick();s=sockets.at(-1);s.open();ready(s);snapshot(s,1);caught(s,1);await tick();await beat(s);
+  assert.equal(reports(s).length,0);old.close();
+  console.log("C3 transport: post-retirement heartbeat, lost response retry, negative proof, reconnect and legacy capability PASS");
+}
+
+
+// A read from an obsolete socket generation cannot send to its replacement.
+{
+  const {createQueueConfirmation}=load("inkVNextQueueConfirmation");
+  let release,sequence=2;const sent=[];
+  const h=createQueueConfirmation({read:()=>new Promise(r=>release=r),canSend:()=>true,
+    sequence:()=>sequence,send:p=>sent.push(p)});
+  const proof={requestId:"old",receiptThrough:2};
+  h.enable();const old=h.poll();const resolveOld=release;h.reset();h.enable();
+  const current=h.poll();const resolveCurrent=release;
+  resolveOld(proof);await old;assert.equal(sent.length,0);
+  resolveCurrent(proof);await current;assert.equal(sent.length,1);
+  // A separate deferred read retains the old resolver across reset.
+  let finish;const p=createQueueConfirmation({read:()=>new Promise(r=>finish=r),canSend:()=>true,
+    sequence:()=>sequence,send:x=>sent.push(x)});
+  p.enable();const stale=p.poll();p.reset();p.enable();finish(proof);await stale;
+  assert.equal(sent.length,1);
+  const ahead=p.poll();sequence=1;finish(proof);await ahead;assert.equal(sent.length,1);
+}

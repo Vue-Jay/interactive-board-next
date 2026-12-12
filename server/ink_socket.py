@@ -383,7 +383,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             finally:
                 room._observe("snapshot_total",clock()-started,error=failure)
 
-        await send({"type":"ready","protocol":PROTOCOL,
+        await send({"type":"ready","protocol":PROTOCOL,"queue_retirement_observation":True,
                     **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
                     **({"board_id":str(board_id)} if board_bound else {}),
                     **({"object_motion":True} if requested_motion else {})})
@@ -433,7 +433,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                                         "status":"unavailable","order":None})
                     await send_encoded(encoded)
                     continue
-                if frame.get("type")=="queue_confirm":
+                if frame.get("type") in ("queue_confirm","queue_retire"):
+                    observe=frame["type"]=="queue_retire"
                     if (set(frame)!={"type","request_id","receipt_through"}
                             or parse_queue_request(frame["request_id"]) is None
                             or type(frame["receipt_through"]) is not int
@@ -443,9 +444,11 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         async with room._connection("read") as conn:
                             watermark=await confirm_queue_prefix(conn,board_id,actor,
                                 frame["request_id"],frame["receipt_through"],
-                                authorize=identity.read,pilot_epoch=identity.pilot_epoch)
-                    # No unsolicited frame or new meaning for the old ACK.
-                    await send({"type":"queue_confirmed","request_id":frame["request_id"],
+                                authorize=identity.read,pilot_epoch=identity.pilot_epoch,observe=observe)
+                    # Observation is committed before the response; a lost
+                    # response can be replayed. Never reinterpret an old ACK.
+                    await send({"type":"queue_retirement_observed" if observe else "queue_confirmed",
+                                "request_id":frame["request_id"],
                                 "confirmed":watermark is not None,"receipt_through":watermark})
                     continue
                 if frame.get("type")=="guard_page":

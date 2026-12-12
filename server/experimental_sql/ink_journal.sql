@@ -119,6 +119,10 @@ CREATE TABLE IF NOT EXISTS ink_vnext_queue_batches (
     PRIMARY KEY(board_id,actor,epoch,writer,ordinal)
 );
 
+-- A verified client report is historical evidence only, not permission to
+-- forget receipts or identities (restored profiles may still retry).
+ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS retirement_observed boolean NOT NULL DEFAULT false;
+
 -- Imported baseline provenance and original interleaving. The legacy document
 -- stays intact; this is not a full mixed-object projection or activation.
 CREATE TABLE IF NOT EXISTS ink_vnext_imports (
