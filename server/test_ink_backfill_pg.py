@@ -1325,3 +1325,88 @@ async def test_frozen_pdf_preview_candidate_is_owner_scoped_and_never_activates(
     assert (await recover(pool,board)).snapshot()==final_snapshot
     assert (await client.get(url,headers=owner)).content==body
     assert path.read_bytes()==body
+
+
+@pytest.mark.asyncio
+async def test_frozen_activation_seeds_only_audited_object_poses_atomically(client,monkeypatch):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_object_motion import seed_object_pose
+    import ink_object_pose_index as poses
+
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"motion-note","kind":"text","text":"Lesson","x":10,"y":20,
+          "width":100,"height":40,"rotation":30,"createdBy":str(STUDENT)}
+    shape={**note,"id":"motion-shape","kind":"shape","locked":True,
+           "createdBy":str(TEACHER),"x":-20,"y":40}
+    hidden={**note,"id":"hidden-note","hidden":True}
+    old={"id":"old-note","kind":"text","text":"No audited geometry"}
+    pen={"id":"live-pen","kind":"pen","createdBy":str(TEACHER),"x":0,"y":0,
+         "width":20,"height":10,"weight":3,"color":"#123456","text":"",
+         "points":[{"x":0,"y":0},{"x":20,"y":10}]}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Object pose index","items":[note,shape,hidden,old,pen]}})
+    assert response.status_code==200,response.text
+    original=(await client.get(url,headers=owner)).json()["document"]
+    expected={item["id"]:seed_object_pose(item) for item in original["items"]
+              if item["id"] in {"motion-note","motion-shape"}}
+    assert set(expected)=={"motion-note","motion-shape"}
+    assert expected["motion-note"].author==str(STUDENT)
+    assert expected["motion-shape"].locked is True
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    async def activate():
+        return await activate_frozen_import(pool,board,token,expected_version=1,
+                                           expected_digest=projection["source_digest"])
+    async def state():
+        async with pool.acquire() as conn:
+            return tuple(await conn.fetchrow("""SELECT i.object_pose_index_ready,s.writer_mode,s.head,
+                b.ink_vnext_pilot_epoch,
+                (SELECT count(*) FROM ink_vnext_object_poses WHERE board_id=s.board_id),
+                (SELECT count(*) FROM ink_vnext_mixed_orders WHERE board_id=s.board_id),
+                (SELECT count(*) FROM ink_vnext_operations WHERE board_id=s.board_id),
+                (SELECT count(*) FROM ink_vnext_receipts WHERE board_id=s.board_id)
+                FROM ink_vnext_streams s JOIN ink_vnext_imports i USING(board_id)
+                JOIN boards b ON b.id=s.board_id WHERE s.board_id=$1""",board))
+    assert await state()==(False,"frozen",1,0,0,0,0,0)
+    real_seed=poses.seed_initial_pose_index
+    async def abort_after_seed(conn,target,expected_poses):
+        await real_seed(conn,target,expected_poses)
+        assert await conn.fetchval("SELECT object_pose_index_ready FROM ink_vnext_imports WHERE board_id=$1",target)
+        raise RuntimeError("abort_after_pose_seed")
+    with monkeypatch.context() as patch:
+        patch.setattr(poses,"seed_initial_pose_index",abort_after_seed)
+        with pytest.raises(RuntimeError,match="abort_after_pose_seed"):
+            await activate()
+    assert await state()==(False,"frozen",1,0,0,0,0,0)
+    assert (await client.get(url,headers=owner)).json()["document"]==original
+    assert (await activate())["epoch"]==1
+    assert await state()==(True,"isolated_test",1,1,2,1,0,0)
+    async with pool.acquire() as conn:
+        await poses.audit_initial_pose_index(conn,board,expected)
+        assert await poses.read_object_poses(conn,board,["motion-note","hidden-note","live-pen","old-note"])=={
+            "motion-note":expected["motion-note"]}
+        assert await poses.read_object_poses(conn,board,["motion-shape"])=={
+            "motion-shape":expected["motion-shape"]}
+        with pytest.raises(ValueError,match="object_pose_index_not_pristine"):
+            await poses.seed_initial_pose_index(conn,board,expected)
+        # Simulate damaged projection without leaving corrupt rows behind.
+        async with conn.transaction():
+            await conn.execute("UPDATE ink_vnext_object_poses SET x=x+1 WHERE board_id=$1 AND object_id='motion-note'",board)
+            with pytest.raises(ValueError,match="object_pose_index_mismatch"):
+                await poses.audit_initial_pose_index(conn,board,expected)
+            await conn.execute("UPDATE ink_vnext_object_poses SET x=x-1 WHERE board_id=$1 AND object_id='motion-note'",board)
+            await poses.audit_initial_pose_index(conn,board,expected)
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute("UPDATE ink_vnext_object_poses SET x='NaN'::double precision WHERE board_id=$1 AND object_id='motion-note'",board)
+        await poses.audit_initial_pose_index(conn,board,expected)
+    await audit_index(pool,board)
+    assert (await recover(pool,board)).sequence==1
+    assert (await client.get(url,headers=owner)).json()["document"]==original

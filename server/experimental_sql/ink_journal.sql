@@ -166,3 +166,24 @@ ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS pilot_reserved_points int
 -- imported metadata; NULL deliberately closes older unaudited pilot writers.
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS pilot_reserved_bytes integer
     CHECK(pilot_reserved_bytes BETWEEN 0 AND 25165824);
+
+-- Initial ordinary-object pose index, seeded only inside audited frozen
+-- activation. Older imports deliberately have no readiness grant. This is
+-- not a new writer, public protocol, or automatic production migration.
+ALTER TABLE ink_vnext_imports ADD COLUMN IF NOT EXISTS object_pose_index_ready boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS ink_vnext_object_poses (
+    board_id uuid NOT NULL REFERENCES ink_vnext_imports(board_id) ON DELETE CASCADE,
+    object_id text NOT NULL CHECK(object_id ~ '^[A-Za-z0-9_-]{1,128}$'),
+    kind text NOT NULL CHECK(kind IN ('text','shape')),
+    author text CHECK(char_length(author) BETWEEN 1 AND 128),
+    locked boolean NOT NULL,
+    generation bigint NOT NULL CHECK(generation BETWEEN 1 AND 9007199254740991),
+    x double precision NOT NULL CHECK(x BETWEEN -10000000 AND 10000000),
+    y double precision NOT NULL CHECK(y BETWEEN -10000000 AND 10000000),
+    width double precision NOT NULL CHECK(width > 0 AND width <= 10000000),
+    height double precision NOT NULL CHECK(height > 0 AND height <= 10000000),
+    rotation double precision NOT NULL CHECK(rotation BETWEEN -36000 AND 36000),
+    CHECK(abs(x+width/2)+(width+height)/2 <= 10000000),
+    CHECK(abs(y+height/2)+(width+height)/2 <= 10000000),
+    PRIMARY KEY(board_id,object_id)
+);

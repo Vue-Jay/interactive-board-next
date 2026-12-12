@@ -116,3 +116,32 @@ def test_reverse_projection_rejects_mismatched_metadata():
                 replace(pose,width=99),replace(pose,rotation=0),replace(pose,generation=1)):
         with pytest.raises(ValueError,match="object_motion_source_mismatch"):
             project_object_motion(raw,bad)
+
+
+@pytest.mark.parametrize("patch",[
+    {"hidden":True},{"groupId":"g"},{"assetId":"i"},{"stickerInk":[]},
+    {"width":0},{"x":float("nan")},{"kind":"pen"},{"kind":"frame"},{"kind":"sticky"}])
+def test_initial_index_keeps_unsupported_objects_read_only(patch):
+    from ink_object_pose_index import initial_object_poses
+    raw=body("a")
+    unsupported={**body("b"),**patch}
+    locked=body("c","shape",locked=True,createdBy=None)
+    doc={"items":[raw,unsupported,locked]}
+    assert initial_object_poses(doc,["a","b","c"])=={
+        "a":seed_object_pose(raw),"c":seed_object_pose(locked)}
+    assert doc["items"]==[raw,unsupported,locked]
+
+
+@pytest.mark.parametrize("ids",[[],["a"]])
+def test_initial_index_refuses_unreserved_or_duplicate_identity(ids):
+    from ink_object_pose_index import initial_object_poses
+    with pytest.raises(ValueError,match="object_pose_source_mismatch"):
+        initial_object_poses({"items":[body(),body()]},ids)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ids",[[],["a","a"],["bad:id"],["a"]*33,"a",[False]])
+async def test_sparse_index_lookup_rejects_bad_requests_before_sql(ids):
+    from ink_object_pose_index import read_object_poses
+    with pytest.raises(ValueError,match="invalid_object_pose_lookup"):
+        await read_object_poses(None,None,ids)
