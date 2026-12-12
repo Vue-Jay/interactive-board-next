@@ -160,10 +160,10 @@ console.log("Ink vNext unowned legacy stroke: null provenance, atomic cut/restor
   motion.apply({type:"snapshot_end",sequence:1});
   assert.deepEqual(clone(motion.getObjectPose("note")),a);
   const stable=motion.getObjectPose("shape"),inkIds=motion.getIds(),poseIds=motion.getObjectPoseIds();
-  let called=0,members=0;
+  let called=0,members=0,observedAtomic=false;
   const off=motion.subscribeObjectPoses((keys,snapshot)=>{
     called++;
-    if(!snapshot){assert.ok(keys.has("note"));assert.equal(motion.getSequence(),3);assert.ok(motion.get("p"))}
+    if(!snapshot)observedAtomic=keys.has("note")&&motion.getSequence()===3&&!!motion.get("p");
   });
   motion.subscribeMembership(()=>members++);
   const first=effect(a,2,100,200);
@@ -175,7 +175,7 @@ console.log("Ink vNext unowned legacy stroke: null provenance, atomic cut/restor
   motion.apply(page(2,first,begin("p")));
   assert.equal(motion.getObjectPose("note").x,100);
   assert.equal(motion.getObjectPose("shape"),stable);assert.equal(motion.getObjectPoseIds(),poseIds);
-  assert.notEqual(motion.getIds(),inkIds);assert.equal(called,1);assert.equal(members,1);
+  assert.notEqual(motion.getIds(),inkIds);assert.equal(called,1);assert.equal(members,1);assert.equal(observedAtomic,true);
   off();
   const afterInk=motion.getIds(),p=motion.get("p");
   const applied=motion.apply(page(4,{...effect(a,3,110,220),own_op_id:"move"}));
