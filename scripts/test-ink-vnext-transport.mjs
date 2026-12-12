@@ -485,3 +485,62 @@ await import("./test-ink-pilot-camera.mjs");
   incompatible.close();
   console.log("Object motion negotiation, reconnect cursor and replacement snapshot PASS");
 }
+
+
+// Application credential renewal uses the existing transport/FIFO, not
+// a second socket while the old one is active. Controlled clock and lease.
+{
+  queue.length=0;timers.clear();
+  let time=1000000,leaseValue={token:"lease-a",expiresAt:1120000};
+  const admitted=[],states=[],applied=[];
+  const h=createInkTransport({url:"wss://example.test/ink",token:async()=>{throw Error("legacy provider not expected")},
+    credentialLease:{now:()=>time,read:async()=>leaseValue,replaced:token=>!!leaseValue&&leaseValue.token!==token},
+    outbox,socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+    connectionAdmission:{prepare:async token=>{admitted.push(token)},revoke:()=>{}},
+    onState:(state,reason)=>states.push([state,reason]),onAppliedBatch:b=>applied.push(b)});
+  const fire=async ms=>{
+    const item=[...timers].find(([,v])=>v.ms===ms);
+    assert.ok(item,"expected timer "+ms);timers.delete(item[0]);item[1].fn();await tick();
+  };
+  h.start();await tick();let ws=sockets.at(-1);ws.open();ready(ws);snapshot(ws,0);caught(ws,0);await tick();
+  assert.equal(JSON.parse(ws.sent[0]).token,"lease-a");
+  const batch=await h.enqueue([{type:"begin",op_id:"renew-op",stroke_id:"renew-stroke",generation:1,kind:"pen",color:"#123456",weight:3,points:[[3,4]]}]);
+  await tick();assert.equal(ws.sent[1],batch.wire);
+  // A real scheduled rotation waits for retirement but not indefinitely.
+  time=1065000;await fire(65000);assert.equal(ws.readyState,1);
+  assert.equal(queue.length,1);assert.equal(h.getInFlightCount(),1);
+  time=1100000;leaseValue={token:"lease-b",expiresAt:2000000};await fire(250);
+  assert.equal(ws.readyState,3);assert.equal(h.getState(),"offline");assert.equal(queue.length,1);
+  await fire(250);const second=sockets.at(-1);assert.notEqual(second,ws);
+  second.open();ready(second);caught(second,0);await tick();
+  assert.equal(JSON.parse(second.sent[0]).token,"lease-b");assert.equal(JSON.parse(second.sent[0]).after,0);
+  assert.equal(second.sent[1],batch.wire);
+  ack(second,batch,1);await tick();assert.equal(queue.length,1);
+  apply(second,1,[batch]);await tick();assert.equal(queue.length,0);assert.deepEqual(applied,[batch]);
+  // Another tab rotates the session; server rejects the old bearer.
+  leaseValue={token:"lease-c",expiresAt:2100000};
+  second.onclose({code:4403});await tick();assert.equal(h.getState(),"offline");
+  await fire(250);const third=sockets.at(-1);third.open();ready(third);caught(third,1);await tick();
+  assert.deepEqual(admitted,["lease-a","lease-b","lease-c"]);
+  assert.equal(JSON.parse(third.sent[0]).token,"lease-c");
+  third.onclose({code:4403});await tick();
+  assert.equal(h.getState(),"blocked","same-token role denial must not be retried");
+  assert.equal(timers.size,0);h.close();
+  assert.ok(states.some(([state,reason])=>state==="offline"&&reason==="credential_rotation"));
+  console.log("Application credential renewal: bounded drain, exact FIFO replay, cross-tab rotation and fail-closed role denial PASS");
+}
+{
+  queue.length=0;timers.clear();
+  let time=1000000,leaseValue={token:"short",expiresAt:1120000};
+  const h=createInkTransport({url:"wss://example.test/ink",token:async()=>"unused",
+    credentialLease:{now:()=>time,read:async()=>leaseValue,replaced:()=>false},
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+  h.start();await tick();const ws=sockets.at(-1);ws.open();ready(ws);snapshot(ws,0);caught(ws,0);await tick();
+  time=1120001;leaseValue=null;
+  ws.onclose({code:4403});await tick();assert.equal(h.getState(),"offline");
+  const retry=[...timers].find(([,v])=>v.ms===250);assert.ok(retry);
+  timers.delete(retry[0]);retry[1].fn();await tick();
+  assert.equal(h.getState(),"blocked","expired session without refresh is not admitted");assert.equal(timers.size,0);
+  h.close();
+  console.log("Application credential renewal: expired receive-only session without replacement fails closed PASS");
+}

@@ -128,7 +128,11 @@ export function createInkTransport(options:Options){
       }
       reconnect("credential_rotation");
     };
-    rotation=schedule(rotate,Math.max(1000,credential.expiresAt-now()-ROTATION_LEAD));
+    const remaining=credential.expiresAt-now();
+    // A concurrent legacy socket may briefly defer shared refresh. Avoid
+    // reconnecting every second on the same still-valid short lease.
+    rotation=schedule(rotate,remaining>ROTATION_LEAD?remaining-ROTATION_LEAD:
+      Math.max(1000,Math.min(5000,remaining-HARD_LEAD)));
   }
   function arm(){
     clearTimer(watch);

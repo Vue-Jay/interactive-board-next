@@ -2400,6 +2400,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                         # account defaults in the ordinary application route.
                                         brush={"pen":{"color":"#123456","size":4},"marker":{"color":"#123456","size":12}}
                                         await page.context.add_init_script(
+                                            "if(!localStorage.getItem('lektrus.selfhost.session.v1'))"
                                             "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+");"
                                             "if(!localStorage.getItem('lectris.ink-preferences.v1."+str(actor)+"'))"
                                             "localStorage.setItem('lectris.ink-preferences.v1."+str(actor)+"',"+json.dumps(json.dumps(brush))+")")
@@ -2824,7 +2825,39 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
     assert await receipts(op_ids)==[(op_id,baseline+i+1) for i,op_id in enumerate(op_ids)]
     print("Normal App reconnect: new native socket, empty IndexedDB and exact durable receipt sequence PASS",flush=True)
     await teacher_page.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
-    # Second unacknowledged gesture, then revoke the write role. The active
+    # Real refresh endpoint rotates the student's session while a new
+    # durable gesture has not reached the server. Keep the existing network
+    # reconnect scenario above, and do not manually close this socket.
+    await peer.evaluate("window.__appRecovery.hold=true")
+    renewal_rows,renewal_id=await hold_stroke(85)
+    renewal_ops=[op for row in renewal_rows for op in json.loads(row["wire"])["operations"]]
+    renewal_ids=[op["op_id"] for op in renewal_ops]
+    assert await receipts(renewal_ids)==[]
+    before_renewal=live.sequence
+    assert (await recover(pool,board)).sequence==before_renewal
+    async with peer.expect_websocket(predicate=lambda ws:ws.url==socket_url,timeout=30000) as renewed:
+        result=await peer.evaluate("""async()=>{
+            const key='lektrus.selfhost.session.v1',old=JSON.parse(localStorage.getItem(key));
+            // Advance only the local refresh deadline; the actual server
+            // refresh, revocation and newly signed bearer are real.
+            localStorage.setItem(key,JSON.stringify({...old,expires_at:Math.floor(Date.now()/1000)-1}));
+            const {selfhostSession}=await import('/src/selfhostApi.ts');
+            const fresh=await selfhostSession();
+            window.__appRecovery.hold=false;window.__appRecovery.held=[];
+            return {sameAccount:fresh?.user.id===old.user.id,rotated:!!fresh&&fresh.access_token!==old.access_token};
+        }""")
+        assert result=={"sameAccount":True,"rotated":True}
+    assert (await renewed.value).url==socket_url
+    await wait_for_recovery_rows(peer,read_rows,scope,lambda rows:not rows,
+        timeout_ms=30000,label="renewed credential FIFO drained")
+    await wait_normal_motion_ready(peer)
+    live=await recover(pool,board)
+    assert live.sequence==before_renewal+len(renewal_ops) and live.get(renewal_id).finished
+    assert live.get(renewal_id).author==str(STUDENT)
+    assert await receipts(renewal_ids)==[(op_id,before_renewal+i+1) for i,op_id in enumerate(renewal_ids)]
+    await teacher_page.locator(f'[data-ink-id="{renewal_id}"]').wait_for(timeout=15000)
+    print("Normal App credential renewal: real refresh revokes old bearer, fresh socket replays exact durable operation IDs PASS",flush=True)
+    # Next unacknowledged gesture, then revoke the write role. The active
     # socket's fresh read/heartbeat check must invalidate its mounted
     # capability without requiring a manually forced disconnect.
     await peer.evaluate("window.__appRecovery.hold=true")

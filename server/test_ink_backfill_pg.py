@@ -1585,6 +1585,24 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         assert response.headers["cache-control"]=="no-store"
     old_grant=await read_controlled_writer_entry(pool,board,token,object_motion=False)
     assert "objectMotion" not in old_grant
+    # A genuinely expired signed bearer cannot obtain a fresh board grant.
+    # A still-valid refresh session can renew it without changing the account,
+    # writer epoch, board or negotiated capability.
+    import app as app_module
+    with monkeypatch.context() as short:
+        short.setattr(app_module,"ACCESS_SECONDS",-1)
+        expired,expired_headers=await sign_in(client,"student@example.test")
+    denied=await client.get(entry_url,headers=expired_headers)
+    assert denied.status_code==401,denied.text
+    renewed=await client.post("/api/v1/auth/refresh",json={"refresh_token":expired["refresh_token"]})
+    assert renewed.status_code==200,renewed.text
+    fresh=renewed.json()
+    assert fresh["user"]["id"]==expired["user"]["id"] and fresh["access_token"]!=expired["access_token"]
+    granted=await client.get(entry_url,headers={"Authorization":"Bearer "+fresh["access_token"]})
+    assert granted.status_code==200,granted.text
+    assert granted.json()["objectMotion"] is True and granted.json()["admission"]["epoch"]==1
+    assert (await client.get(entry_url,headers=expired_headers)).status_code==401
+    assert (await client.post("/api/v1/auth/refresh",json={"refresh_token":expired["refresh_token"]})).status_code==401
     isolated=FastAPI()
     @isolated.websocket("/ink/{target}")
     async def route(ws: WebSocket,target: UUID):
