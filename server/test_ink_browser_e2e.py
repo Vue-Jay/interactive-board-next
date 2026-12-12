@@ -2692,6 +2692,7 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
     print("Normal App recovery and mobile: exact FIFO replay, role downgrade retains/export pending, desktop and rotated mobile observer receive held teacher stroke PASS",flush=True)
     await check_normal_app_brush_preferences(pool,board,teacher_page,peer)
     await check_normal_app_eraser_size(pool,board,teacher_page,peer)
+    await check_normal_app_whole_eraser(pool,board,teacher_page,peer)
 
 
 async def check_normal_app_brush_preferences(pool,board,teacher,observer):
@@ -2920,3 +2921,87 @@ async def check_normal_app_eraser_size(pool,board,teacher,observer):
         await root.locator(f'[data-ink-id="{stroke_id}"]').wait_for(state="detached",timeout=15000)
     assert await mount.locator('[role="alert"]').count()==0
     print("Normal App eraser size: five presets, zoom-adjusted held cut, durable fragments and personal undo/redo PASS",flush=True)
+
+
+async def check_normal_app_whole_eraser(pool,board,teacher,observer):
+    """Two complete strokes disappear while held and one history action restores both."""
+    writer_root='[data-board-ink-pilot="true"]'
+    observer_root='[data-board-ink-observer="true"]'
+    mount=teacher.locator(writer_root)
+    view=observer.locator(observer_root)
+    surface=mount.get_by_label("Тестовая доска")
+    ready="""()=>document.querySelector('[data-board-ink-pilot]')?.dataset.inkEditReady==="true" """
+    async def require_both(stroke):
+        await asyncio.gather(require_horizontal_ink(teacher,writer_root,stroke),
+                             require_horizontal_ink(observer,observer_root,stroke))
+    async def gone(key):
+        for root in (mount,view):
+            await root.locator(f'[data-ink-id="{key}"]').wait_for(state="detached",timeout=15000)
+    def signature(state,key):
+        s=state.get(key)
+        return s.author,s.generation,s.style,s.finished,tuple(s.all_points())
+    before=await recover(pool,board)
+    bounds=await surface.bounding_box()
+    x=bounds["x"]+1000
+    ys=[bounds["y"]+120,bounds["y"]+180]
+    await mount.get_by_role("button",name="Карандаш",exact=True).click()
+    ids=[]
+    for y in ys:
+        prior=await recover(pool,board)
+        await teacher.mouse.move(x-75,y)
+        await teacher.mouse.down()
+        try:await teacher.mouse.move(x+75,y,steps=10)
+        finally:await teacher.mouse.up()
+        await teacher.wait_for_function(ready,timeout=20000)
+        current=await recover(pool,board)
+        fresh=set(current._strokes)-set(prior._strokes)
+        assert len(fresh)==1
+        key=next(iter(fresh));ids.append(key)
+        assert current.get(key).finished and current.get(key).author==str(TEACHER)
+        await require_both(current.get(key))
+    original=await recover(pool,board)
+    assert set(original._strokes)==set(before._strokes)|set(ids)
+    await mount.get_by_role("button",name="Ластик",exact=True).click()
+    settings=mount.get_by_role("button",name="Настройки ластика",exact=True)
+    await settings.click()
+    partial=mount.get_by_role("button",name="Стирать участок линии",exact=True)
+    whole=mount.get_by_role("button",name="Стирать весь штрих одним касанием",exact=True)
+    assert await partial.get_attribute("aria-pressed")=="true"
+    await mount.get_by_role("button",name="6 пикселей",exact=True).click()
+    await whole.click()
+    assert await whole.get_attribute("aria-pressed")=="true"
+    await mount.get_by_role("button",name="Готово с настройками",exact=True).click()
+    await teacher.mouse.move(x,ys[0])
+    await teacher.mouse.down()
+    try:
+        for index,key in enumerate(ids):
+            if index:await teacher.mouse.move(x,ys[index],steps=8)
+            for _ in range(150):
+                cut=await recover(pool,board)
+                if cut.get(key) is None:break
+                await asyncio.sleep(.1)
+            else:pytest.fail("whole stroke not durably removed while held")
+            assert set(cut._strokes)==set(original._strokes)-set(ids[:index+1])
+            for unaffected in cut._strokes:
+                assert signature(cut,unaffected)==signature(original,unaffected)
+            await gone(key)
+    finally:await teacher.mouse.up()
+    await teacher.wait_for_function(ready,timeout=20000)
+    await mount.get_by_role("button",name="Отменить",exact=True).click()
+    await teacher.wait_for_function(ready,timeout=20000)
+    undone=await recover(pool,board)
+    assert set(undone._strokes)==set(original._strokes)
+    for key in ids:
+        old=signature(original,key)
+        actual=signature(undone,key)
+        assert actual==(old[0],old[1]+1,*old[2:])
+        await require_both(undone.get(key))
+    for key in before._strokes:assert signature(undone,key)==signature(original,key)
+    await mount.get_by_role("button",name="Повторить",exact=True).click()
+    await teacher.wait_for_function(ready,timeout=20000)
+    redone=await recover(pool,board)
+    assert set(redone._strokes)==set(before._strokes)
+    for key in before._strokes:assert signature(redone,key)==signature(original,key)
+    for key in ids:await gone(key)
+    assert await mount.locator('[role="alert"]').count()==0
+    print("Normal App whole eraser: two held whole-stroke removals, no fragments, grouped undo/redo PASS",flush=True)

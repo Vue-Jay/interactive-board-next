@@ -7,12 +7,13 @@
 import {rawInkPoints,worldInkPoint} from "./inkVNextStore";
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
-import {clipInkSweep} from "./inkVNextClipping";
+import {clipInkSweep,hitsInkSweep} from "./inkVNextClipping";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
 import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
 import {cutHistoryFits} from "./inkVNextCutLimits";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
+export type StreamingEraserMode="partial"|"stroke";
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
 type Flight={
   sweep:Sweep;
@@ -22,7 +23,7 @@ type Flight={
   queued:boolean;
   echoed:boolean;
 };
-type Gesture={last:InkPoint;radius:number;pending:Sweep[];flight:Flight|null;ending:boolean;invalid:boolean;
+type Gesture={last:InkPoint;radius:number;mode:StreamingEraserMode;pending:Sweep[];flight:Flight|null;ending:boolean;invalid:boolean;
   history:RetiredInkCut[];limited:boolean};
 type Options={
   confirmed:ConfirmedInkStore;base:View;
@@ -115,7 +116,7 @@ export function createStreamingInkErase(options:Options){
     if(!g||g.invalid||!f||f.echoed)return ids;
     return [...ids.filter(id=>!f.sources.has(id)),...f.children.keys()];
   }
-  function prepare(sweep:Sweep):Flight|null{
+  function prepare(sweep:Sweep,mode:StreamingEraserMode):Flight|null{
     const candidates=candidatesFor(sweep);
     if(candidates.length>MAX_CANDIDATES)throw new Error("erase_candidate_capacity");
     const sources=new Map<string,ConfirmedStroke>(),children=new Map<string,ConfirmedStroke>();
@@ -133,7 +134,9 @@ export function createStreamingInkErase(options:Options){
       visited+=s.count;
       if(visited>MAX_POINTS)throw new Error("erase_point_budget");
       const world=rawInkPoints(s).map(p=>worldInkPoint(s,p));
-      const runs=clipInkSweep(world,sweep.start,sweep.end,sweep.radius+s.weight/2);
+      const radius=sweep.radius+s.weight/2;
+      const runs=mode==="stroke"?(hitsInkSweep(world,sweep.start,sweep.end,radius)?[]:null):
+        clipInkSweep(world,sweep.start,sweep.end,radius);
       if(runs===null)continue;
       if(operations.length>=MAX_OPS)throw new Error("erase_batch_capacity");
       sources.set(key,s);
@@ -142,7 +145,7 @@ export function createStreamingInkErase(options:Options){
         const child=id();
         children.set(child,fragment(s,child,run));childIds.push(child);
       }
-      operations.push(Object.freeze({type:"cut_sweep",op_id:id(),stroke_id:key,generation:s.generation,
+      operations.push(Object.freeze({type:mode==="stroke"?"cut_whole":"cut_sweep",op_id:id(),stroke_id:key,generation:s.generation,
         offset:s.count,x:sweep.start[0],y:sweep.start[1],end_x:sweep.end[0],end_y:sweep.end[1],
         radius:sweep.radius,children:Object.freeze(childIds)}));
     }
@@ -160,7 +163,7 @@ export function createStreamingInkErase(options:Options){
       while(g.pending.length&&!g.invalid&&!g.flight&&!disposed&&active===g){
         const sweep=g.pending[0];
         let flight:Flight|null;
-        try{flight=prepare(sweep)}catch(error){
+        try{flight=prepare(sweep,g.mode)}catch(error){
           // Reject this whole sweep before any projection or durable write;
           // earlier accepted cuts remain undoable.
           if(error instanceof Error&&error.message==="erase_batch_capacity"){
@@ -186,11 +189,12 @@ export function createStreamingInkErase(options:Options){
       if(repump){repump=false;void pump()}
     }
   }
-  function begin(at:InkPoint,radius:number){
-    if(disposed||blocked||active||!confirmed.hasSnapshot()||!Number.isFinite(radius)||radius<=0||radius>10000)
+  function begin(at:InkPoint,radius:number,mode:StreamingEraserMode="partial"){
+    if(disposed||blocked||active||!confirmed.hasSnapshot()||!Number.isFinite(radius)||radius<=0||radius>10000||
+       (mode!=="partial"&&mode!=="stroke"))
       throw new Error("stream_erase_unavailable");
     const p=point(at);
-    active={last:p,radius,pending:[Object.freeze({start:p,end:p,radius})],flight:null,ending:false,invalid:false,
+    active={last:p,radius,mode,pending:[Object.freeze({start:p,end:p,radius})],flight:null,ending:false,invalid:false,
       history:[],limited:false};
     void pump();
   }
@@ -251,7 +255,7 @@ export function createStreamingInkErase(options:Options){
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     begin,update,finish,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isBlocked:()=>blocked,
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!active?.flight&&[...keys(active.flight)].some(locked),
-    recovery:()=>active?{pending:active.pending.slice(),flight:active.flight?.operations??null,
+    recovery:()=>active?{mode:active.mode,pending:active.pending.slice(),flight:active.flight?.operations??null,
       queued:active.flight?.queued??false,invalid:active.invalid,limited:active.limited}:null,
     dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();active=null},
   };

@@ -14,6 +14,7 @@ import {createPilotRasterConnection} from "./inkPilotRasterConnection";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import {inkPilotMountKey} from "./inkPilotBoardScope";
 import type {InkSurfaceTool} from "./inkVNextSurface";
+import type {StreamingEraserMode} from "./inkVNextStreamErase";
 import type {RetainedInkOutbox} from "./inkVNextOutbox";
 import {inkStrokeStyle,readInkPreferences,withInkSetting,writeInkPreferences,type InkTool,type InkToolSettings,
   DEFAULT_ERASER_DIAMETER,PILOT_ERASER_DIAMETERS,eraserWorldRadius} from "./inkPreferences";
@@ -41,6 +42,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   const toolRef=useRef<InkSurfaceTool>({kind:"draw",style:inkStrokeStyle(inkPreferences,"pen")});
   const [eraserDiameter,setEraserDiameter]=useState(DEFAULT_ERASER_DIAMETER);
   const eraserDiameterRef=useRef(DEFAULT_ERASER_DIAMETER);
+  const [eraserMode,setEraserMode]=useState<StreamingEraserMode>("partial");
+  const eraserModeRef=useRef<StreamingEraserMode>("partial");
   const [brushOpen,setBrushOpen]=useState(false);
   const brushRoot=useRef<HTMLDivElement>(null);
   const selected=useRef(new Set<string>());
@@ -104,7 +107,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
               // cannot change while the surface owns a pointer.
               if(chosen.kind==="cut"&&config.applicationOrigin){
                 if(!camera)return null;
-                return {kind:"cut",radius:eraserWorldRadius(eraserDiameterRef.current,camera.getView().zoom)};
+                return {kind:"cut",radius:eraserWorldRadius(eraserDiameterRef.current,camera.getView().zoom),mode:eraserModeRef.current};
               }
               return chosen;
             }
@@ -167,6 +170,10 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       !PILOT_ERASER_DIAMETERS.some(value=>value===size))return;
     eraserDiameterRef.current=size;setEraserDiameter(size);
   }
+  function changeEraserMode(mode:StreamingEraserMode){
+    if(!config.applicationOrigin||!sessionRef.current?.status().writable)return;
+    eraserModeRef.current=mode;setEraserMode(mode);
+  }
   function downloadRecovery(data:unknown,filename:string){
     const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
     const link=document.createElement("a");link.href=url;link.download=filename;
@@ -211,7 +218,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
           disabled={!writable||!settingsAvailable} onClick={()=>setBrushOpen(open=>!open)}
           style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:4,width:"100%"}}>
           <span aria-hidden="true" style={{width:12,height:12,border:"1px solid #888",borderRadius:"50%",background:brushKind?inkPreferences[brushKind].color:"transparent"}}/>
-          {brushKind?inkPreferences[brushKind].size:erasing?<span data-pilot-eraser-diameter={eraserDiameter}>{eraserDiameter}</span>:"—"}
+          {brushKind?inkPreferences[brushKind].size:erasing?<span data-pilot-eraser-diameter={eraserDiameter} data-pilot-eraser-mode={eraserMode}>{eraserDiameter}</span>:"—"}
         </button>
         {settingsAvailable&&brushOpen&&writable&&<div role="group" aria-label={erasing?"Параметры ластика":"Параметры штриха"}
           onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();setBrushOpen(false)}}}
@@ -228,7 +235,12 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
               {PILOT_ERASER_DIAMETERS.map(size=><button type="button" key={size} aria-label={size+" пикселей"}
                 aria-pressed={eraserDiameter===size} onClick={()=>changeEraserDiameter(size)}>{size}</button>)}
             </div>
-            <span style={{fontSize:12}}>Частичное стирание</span>
+            <div role="group" aria-label="Режим ластика" style={{display:"flex",gap:4}}>
+              <button type="button" aria-label="Стирать участок линии" aria-pressed={eraserMode==="partial"}
+                onClick={()=>changeEraserMode("partial")}>Часть</button>
+              <button type="button" aria-label="Стирать весь штрих одним касанием" aria-pressed={eraserMode==="stroke"}
+                onClick={()=>changeEraserMode("stroke")}>Штрих</button>
+            </div>
           </>}
           <button type="button" onClick={()=>setBrushOpen(false)}>Готово с настройками</button>
         </div>}

@@ -14,7 +14,7 @@ function load(name){
 const {createConfirmedInkStore}=load("inkVNextStore");
 const {createStreamingInkErase}=load("inkVNextStreamErase");
 const {createInkCutHistory}=load("inkVNextCutHistory");
-const {clipInkSweep}=load("inkVNextClipping");
+const {clipInkSweep,hitsInkSweep}=load("inkVNextClipping");
 const {makeInkBatch}=load("inkVNextOutbox");
 const {rawInkPoints}=load("inkVNextStore");
 const store=createConfirmedInkStore();
@@ -44,10 +44,12 @@ function apply(batch){
   const live=new Map(store.getIds().map(id=>[id,{...store.get(id),points:rawInkPoints(store.get(id))}]));
   const effects=[];
   for(const op of ops){
-    if(op.type==="cut_sweep"){
+    if(op.type==="cut_sweep"||op.type==="cut_whole"){
       const s=live.get(op.stroke_id);
       assert.equal(s.generation,op.generation);
-      const runs=clipInkSweep(s.points,[op.x,op.y],[op.end_x,op.end_y],op.radius+s.weight/2);
+      const start=[op.x,op.y],end=[op.end_x,op.end_y],radius=op.radius+s.weight/2;
+      const runs=op.type==="cut_whole"?(hitsInkSweep(s.points,start,end,radius)?[]:null):clipInkSweep(s.points,start,end,radius);
+      assert.ok(runs!==null);
       assert.equal(runs.length,op.children.length);
       const children=op.children.map((id,i)=>({
         id,generation:1,author:s.author,kind:s.kind,color:s.color,weight:s.weight,finished:true,points:runs[i]
@@ -179,3 +181,60 @@ assert.equal(capacityErrors.length,1);
 boundedHistory.dispose();boundedEraser.dispose();
 console.log("Ink vNext dense gesture: 128 cuts, explicit capacity stop, single atomic undo/redo");
 await import("./test-ink-vnext-cut-limits.mjs");
+
+
+// Whole-stroke gestures reuse the cut history with zero children. Multiple
+// separate wire batches retire as one personal history entry, not one per hit.
+const wholeIds=["whole-a","whole-b","whole-protected"];
+for(let i=0;i<wholeIds.length;i++){
+  const id=wholeIds[i],y=2000+i*20;
+  page([{type:"begin",stroke_id:id,generation:1,author:i===1?"student":"teacher",kind:"pen",color:"#123456",weight:3,points:[[1900,y],[2100,y]]},
+    {type:"finish",stroke_id:id,generation:1,offset:2}]);
+}
+const originals=wholeIds.map(id=>store.get(id)),wholeErrors=[];
+const wholeHistory=createInkCutHistory({store,enqueue,newId:uid,canEdit:s=>s.id!==wholeIds[2],onError:e=>wholeErrors.push(String(e))});
+const wholeEraser=createStreamingInkErase({confirmed:store,base:store,enqueue,newId:uid,canEdit:s=>s.id!==wholeIds[2],
+  onCompleted:wholeHistory.recordCut,onError:e=>wholeErrors.push(String(e))});
+const firstWholeIndex=batches.length;
+wholeEraser.begin([2000,2000],2,"stroke");await tick();
+assert.equal(batches.length,firstWholeIndex+1);
+const wholeFirst=batches.at(-1),firstCommand=JSON.parse(wholeFirst.wire).operations[0];
+assert.equal(firstCommand.type,"cut_whole");
+assert.deepEqual(firstCommand.children,[]);
+assert.equal(wholeEraser.get(wholeIds[0]),undefined);
+assert.deepEqual(clone(wholeEraser.getCutPreview(wholeIds[0])),[]);
+assert.equal(store.get(wholeIds[0]),originals[0]);
+wholeEraser.update([2000,2040]);wholeEraser.finish();
+apply(wholeFirst);await tick();
+assert.equal(batches.length,firstWholeIndex+1,"echo alone must not release next whole hit");
+wholeEraser.appliedBatch(wholeFirst);await tick();
+assert.equal(batches.length,firstWholeIndex+2);
+const wholeSecond=batches.at(-1),secondCommand=JSON.parse(wholeSecond.wire).operations[0];
+assert.equal(secondCommand.stroke_id,wholeIds[1]);
+assert.equal(secondCommand.type,"cut_whole");
+assert.deepEqual(secondCommand.children,[]);
+apply(wholeSecond);wholeEraser.appliedBatch(wholeSecond);await tick();
+assert.equal(wholeEraser.isBusy(),false);
+assert.equal(wholeHistory.stats().undo,1);
+assert.equal(store.get(wholeIds[2]),originals[2]);
+assert.ok(wholeIds.slice(0,2).every(id=>!store.get(id)));
+await wholeHistory.undo();
+const wholeUndo=batches.at(-1);
+assert.equal(JSON.parse(wholeUndo.wire).operations.length,2);
+apply(wholeUndo);wholeHistory.appliedBatch(wholeUndo);
+for(let i=0;i<2;i++){
+  const restored=store.get(wholeIds[i]);
+  assert.equal(restored.generation,2);
+  assert.equal(restored.author,originals[i].author);
+  assert.deepEqual(clone(rawInkPoints(restored)),clone(rawInkPoints(originals[i])));
+}
+await wholeHistory.redo();
+const wholeRedo=batches.at(-1);
+assert.equal(JSON.parse(wholeRedo.wire).operations.length,2);
+assert.ok(JSON.parse(wholeRedo.wire).operations.every(op=>op.type==="cut_whole"&&op.generation===2&&!op.children.length));
+apply(wholeRedo);wholeHistory.appliedBatch(wholeRedo);
+assert.ok(wholeIds.slice(0,2).every(id=>!store.get(id)));
+assert.equal(store.get(wholeIds[2]),originals[2]);
+assert.equal(wholeErrors.length,0);
+wholeHistory.dispose();wholeEraser.dispose();
+console.log("Ink vNext whole stroke: optimistic zero fragments, ACK-gated multi-hit, protected target, grouped undo/redo and preserved authors PASS");

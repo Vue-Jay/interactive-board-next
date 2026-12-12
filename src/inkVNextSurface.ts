@@ -6,11 +6,12 @@
 import {mountInkRenderer} from "./inkVNextRenderer";
 import type {createInkSession} from "./inkVNextSession";
 import type {InkPoint} from "./inkVNextStore";
+import type {StreamingEraserMode} from "./inkVNextStreamErase";
 type Session=ReturnType<typeof createInkSession>;
 export type InkSurfaceTool=
   |{kind:"draw";style:{kind:"pen"|"marker";color:string;weight:number}}
   |{kind:"move";ids:readonly string[]}
-  |{kind:"cut";radius:number};
+  |{kind:"cut";radius:number;mode?:StreamingEraserMode};
 type SurfaceRenderer={setCamera:(x:number,y:number,zoom:number)=>void;metrics:()=>{frames:number;updates:number;strokes:number};dispose:()=>void};
 type Options={tool:(event:PointerEvent)=>InkSurfaceTool|null;onError?:(error:unknown)=>void;
   mountRenderer?:(world:SVGGElement,session:Session)=>SurfaceRenderer};
@@ -59,7 +60,7 @@ export function mountInkSurface(surface:SVGSVGElement,world:SVGGElement,session:
       try{
         if(tool.kind==="draw")session.startDraw(tool.style,p);
         else if(tool.kind==="move")session.beginMove(tool.ids);
-        else session.beginErase(p,tool.radius);
+        else session.beginErase(p,tool.radius,tool.mode);
       }catch(error){release(e.pointerId);throw error}
       active={id:e.pointerId,kind:tool.kind,start:p,last:p};
       surface.focus({preventScroll:true});

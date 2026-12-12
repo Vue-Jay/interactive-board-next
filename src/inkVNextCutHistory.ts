@@ -10,7 +10,7 @@ import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {cutHistoryFits,INK_CUT_TREE_MAX} from "./inkVNextCutLimits";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 export type InkCutCommand=Readonly<{
-  type:"cut_sweep";op_id:string;stroke_id:string;generation:number;offset:number;
+  type:"cut_sweep"|"cut_whole";op_id:string;stroke_id:string;generation:number;offset:number;
   x:number;y:number;end_x:number;end_y:number;radius:number;children:readonly string[];
 }>;
 export type RetiredInkCut=Readonly<{

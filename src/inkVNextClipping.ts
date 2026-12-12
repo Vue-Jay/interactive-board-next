@@ -73,3 +73,26 @@ export function clipInkSweep(points:readonly InkPoint[],start:InkPoint,end:InkPo
   flush();
   return changed?runs:null;
 }
+
+
+/** Hit-test the same open swept disk as partial clipping, without building
+ * fragments. The server independently validates this whole-stroke intent. */
+export function hitsInkSweep(points:readonly InkPoint[],start:InkPoint,end:InkPoint,radius:number):boolean{
+  if(!points.length||!Number.isFinite(radius)||radius<=0)throw new Error("invalid_cut_geometry");
+  const dx=end[0]-start[0],dy=end[1]-start[1],axisLen=Math.hypot(dx,dy);
+  const axis:InkPoint=axisLen?[dx/axisLen,dy/axisLen]:[0,0];
+  const inside=(p:InkPoint)=>{
+    const vx=p[0]-start[0],vy=p[1]-start[1];
+    const along=Math.max(0,Math.min(axisLen,vx*axis[0]+vy*axis[1]));
+    return (vx-along*axis[0])**2+(vy-along*axis[1])**2<radius*radius;
+  };
+  if(points.length===1)return inside(points[0]);
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],x=b[0]-a[0],y=b[1]-a[1],length=Math.hypot(x,y);
+    if(!length){if(inside(a))return true;continue}
+    const unit:InkPoint=[x/length,y/length];
+    if(circle(a,unit,length,start,radius))return true;
+    if(axisLen&&(circle(a,unit,length,end,radius)||strip(a,unit,length,start,axis,axisLen,radius)))return true;
+  }
+  return false;
+}

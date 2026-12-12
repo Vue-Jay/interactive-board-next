@@ -12,7 +12,7 @@ import {openInkOutbox} from "./inkVNextOutbox";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createLocalInkProjection} from "./inkVNextLocal";
 import {createStreamingInkMove} from "./inkVNextStreamMove";
-import {createStreamingInkErase} from "./inkVNextStreamErase";
+import {createStreamingInkErase,type StreamingEraserMode} from "./inkVNextStreamErase";
 import {createInkUnifiedHistory} from "./inkVNextUnifiedHistory";
 import {flattenRecoveryDraw} from "./inkVNextRecoveryExport";
 type Kind="draw"|"move"|"cut";
@@ -156,7 +156,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   function beginMove(ids:readonly string[]){admit("move");move.begin(ids);pointer={kind:"move"};notify()}
   function updateMove(dx:number,dy:number){requirePointer("move");move.update(dx,dy)}
   function finishMove(){requirePointer("move");pointer=null;move.finish();notify()}
-  function beginErase(p:InkPoint,radius:number){admit("cut");erase.begin(p,radius);pointer={kind:"cut"};notify()}
+  function beginErase(p:InkPoint,radius:number,mode:StreamingEraserMode="partial"){admit("cut");erase.begin(p,radius,mode);pointer={kind:"cut"};notify()}
   function updateErase(p:InkPoint){requirePointer("cut");erase.update(p)}
   function finishErase(){requirePointer("cut");pointer=null;erase.finish();notify()}
   function recovery(){return {draw:local.recovery(),move:move.recovery(),moveIntent:move.recoveryIntent(),
