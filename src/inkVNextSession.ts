@@ -122,10 +122,19 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   const unbind=erase.subscribeChanges((keys,snapshot)=>{
     if(!closed&&!blocked)publish(keys,snapshot);
   });
-  function admit(kind:Kind){
+  // Keep the public readiness query and the actual admission gate identical.
+  // A finished local draw can pipeline another draw, but move/cut must wait
+  // for its durable retirement. Never infer admission from the online state.
+  function admissionError(kind:Kind){
     if(!writable()||pointer||history.stats().pending||move.isBusy()||erase.isBusy()||
-       (kind!=="draw"&&local.pendingCount()))throw new Error("ink_session_busy");
-    if(kind==="draw"&&!options.canDraw())throw new Error("ink_session_read_only");
+       (kind!=="draw"&&local.pendingCount()))return "ink_session_busy";
+    if(kind==="draw"&&!options.canDraw())return "ink_session_read_only";
+    return null;
+  }
+  function canStartGesture(kind:Kind){return admissionError(kind)===null}
+  function admit(kind:Kind){
+    const reason=admissionError(kind);
+    if(reason)throw new Error(reason);
   }
   function requirePointer(kind:Kind){
     if(closed||blocked||pointer?.kind!==kind)throw new Error("ink_session_pointer");
@@ -201,7 +210,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     getIds:():readonly string[]=>closed||blocked?[]:erase.getIds(),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     start:()=>{if(!closed&&!blocked)transport.start()},
-    startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginErase,updateErase,finishErase,
+    canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginErase,updateErase,finishErase,
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history
     // conflict. Conservatively disable discard while any lock is observed.

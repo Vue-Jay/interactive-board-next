@@ -37,6 +37,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   const [hand,setHand]=useState(false);
   const [selectionCount,setSelectionCount]=useState(0);
   const [tool,setTool]=useState("pen"),[status,setStatus]=useState("connecting"),[writable,setWritable]=useState(false);
+  const [readiness,setReadiness]=useState({draw:false,edit:false,active:false});
   const [retained,setRetained]=useState<readonly RetainedInkOutbox[]>([]);
   const [error,setError]=useState(""),[history,setHistory]=useState({undo:false,redo:false}),[exitReady,setExitReady]=useState(false);
   useEffect(()=>{
@@ -49,6 +50,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       if(cancelled||!session)return;
       const s=session.status();
       setStatus(s.state);setWritable(s.writable&&config.canWrite);
+      const draw=session.canStartGesture("draw"),edit=session.canStartGesture("move"),active=!!s.pointer;
+      setReadiness(old=>old.draw===draw&&old.edit===edit&&old.active===active?old:{draw,edit,active});
       const undo=session.canUndo(),redo=session.canRedo();
       setHistory(old=>old.undo===undo&&old.redo===redo?old:{undo,redo});
       setExitReady(!s.pointer&&!s.pendingDraw&&!s.move&&!s.erase&&!s.history.pending&&!s.inFlight);
@@ -83,7 +86,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         host=mountBoardInkPilotSurface(svg.current!,world.current!,opened,legacy,
           event=>{
             if(!opened.status().writable||!config.canWrite||camera?.panning()||(event.pointerType==="touch"&&handRef.current))return null;
-            if(toolRef.current.kind!=="move")return toolRef.current;
+            if(toolRef.current.kind!=="move")
+              return opened.canStartGesture(toolRef.current.kind)?toolRef.current:null;
             const target=event.target instanceof Element?event.target.closest("[data-ink-id]"):null;
             const id=target?.getAttribute("data-ink-id");
             const view=opened.mixedConfirmedView();
@@ -92,6 +96,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
               if(selected.current.has(id))selected.current.delete(id);else selected.current.add(id);
               setSelectionCount(selected.current.size);return null;
             }
+            if(!opened.canStartGesture("move"))return null;
             if(!selected.current.has(id)){selected.current.clear();selected.current.add(id)}
             const ids=[...selected.current].filter(key=>!!view.get(key)&&!opened.isLockedInk(key));
             selected.current=new Set(ids);setSelectionCount(ids.length);
@@ -105,7 +110,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       }catch(reason){
         report(reason);disposeSurface();
         if(session){try{await session.close(true)}catch(closeError){report(closeError)}}
-        if(!cancelled){sessionRef.current=null;setStatus("blocked");setWritable(false)}
+        if(!cancelled){sessionRef.current=null;setStatus("blocked");setWritable(false);setReadiness({draw:false,edit:false,active:false})}
       }
     })();
     return ()=>{
@@ -145,11 +150,14 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
     const session=sessionRef.current;if(!session)return;
     void (redo?session.redo():session.undo()).catch(e=>setError(String(e)));
   }
-  return <main data-board-ink-pilot="true" data-ink-pilot-state={status} style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>
+  const toolReady=writable&&(tool==="pen"||tool==="marker"?readiness.draw:readiness.edit);
+  const finishing=writable&&!readiness.active&&!toolReady;
+  return <main data-board-ink-pilot="true" data-ink-pilot-state={status}
+    data-ink-draw-ready={writable&&readiness.draw} data-ink-edit-ready={writable&&readiness.edit} style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>
     <header style={{display:"flex",alignItems:"center",gap:8,padding:8,flexWrap:"wrap"}}>
       <strong>Доска Lektrus · {config.applicationOrigin?"новый движок (пилот)":"тестовый движок"}</strong>
       {config.applicationOrigin&&<span>Доступны инструменты штрихов; остальные объекты только для просмотра.</span>}
-      <span role="status">{writable?"Готово":status==="blocked"?"Доступ закрыт":!config.canWrite&&status==="online"?"Только просмотр":"Ожидание синхронизации"}</span>
+      <span role="status" style={{minWidth:190}}>{finishing?"Сохранение действия…":writable?"Готово":status==="blocked"?"Доступ закрыт":!config.canWrite&&status==="online"?"Только просмотр":"Ожидание синхронизации"}</span>
       {(["pen","marker","cut","move"] as const).map((kind,i)=><button type="button" key={kind} aria-pressed={tool===kind}
         disabled={!writable} onClick={()=>choose(kind)}>{["Карандаш","Маркер","Ластик","Перемещение"][i]}</button>)}
       <button type="button" aria-pressed={hand} disabled={!writable||!exitReady}
@@ -163,6 +171,6 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       {error&&<span role="alert">{error}</span>}
     </header>
     {tool==="move"&&<style>{`[data-board-ink-pilot] [data-mixed-layer="ink"] > [data-ink-id] { pointer-events: visibleStroke; }`}</style>}
-    <svg ref={svg} aria-label="Тестовая доска" style={{width:"100%",flex:1,minHeight:0,background:"#fff"}}><g ref={world}/></svg>
+    <svg ref={svg} aria-label="Тестовая доска" style={{width:"100%",flex:1,minHeight:0,background:"#fff",cursor:finishing?"wait":undefined}}><g ref={world}/></svg>
   </main>;
 }

@@ -287,6 +287,20 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
         for page,first,last in paths:
             size=page.viewport_size
             assert all(0<x<size["width"] and 0<y<size["height"] for x,y in (first,last)),(mode,kind,"offscreen gesture",first,last)
+        admission_wait_ms=None
+        if mode=="vnext":
+            # The prior gesture's geometry may be visible/durable on the
+            # server while its local FIFO still awaits ACK/echo retirement.
+            # Measure this delay separately; do not retry an unadmitted down.
+            admission_started=perf_counter()
+            async def ready(page,attribute):
+                await page.wait_for_function("""attribute=>{
+                    const pilot=document.querySelector('[data-board-ink-pilot]');
+                    return pilot?.getAttribute(attribute)==="true"&&!pilot.querySelector('[role="alert"]');
+                }""",arg=attribute,timeout=15000)
+            await asyncio.gather(ready(actor,"data-ink-edit-ready"),
+                                 *([ready(peer,"data-ink-draw-ready")] if mixed else []))
+            admission_wait_ms=round((perf_counter()-admission_started)*1000,2)
         for counter in counters:
             counter.reset()
             if mode=="vnext":
@@ -303,6 +317,14 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             await asyncio.gather(*(page.mouse.down() for page,_,_ in paths))
             if mode=="vnext":
                 initial_capture=await asyncio.gather(*(page.evaluate(POINTER_HELD) for page,_,_ in paths))
+                if not all(initial_capture):
+                    admission=await asyncio.gather(*(page.evaluate("""()=>{
+                        const p=document.querySelector('[data-board-ink-pilot]');
+                        return {state:p?.dataset.inkPilotState,draw:p?.dataset.inkDrawReady,
+                          edit:p?.dataset.inkEditReady,status:p?.querySelector('[role="status"]')?.textContent,
+                          alert:p?.querySelector('[role="alert"]')?.textContent??null};
+                    }""") for page,_,_ in paths))
+                    raise AssertionError((mode,kind,"pointer not admitted",initial_capture,admission,admission_wait_ms))
             else:
                 initial_capture=None
             held_started=perf_counter()
@@ -451,8 +473,9 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
             assert all(held_flags),(mode,kind,"not visible while held",held_flags,
                 {"release_clock_ms":round(released_at*1000,2),"probes":compact_probes,
                  "wire_phases":wire_phases})
-        print(f"Matched BoardApp edit PASS: {mode} {kind} mixed={mixed} held={held_flags} peer_frame_ms={evidence['frameOpportunity']:.2f}",flush=True)
+        print(f"Matched BoardApp edit PASS: {mode} {kind} mixed={mixed} held={held_flags} peer_frame_ms={evidence['frameOpportunity']:.2f} admission_wait_ms={admission_wait_ms}",flush=True)
         return {"gesture":kind,"held":held,"dispatch_ms":round(dispatch_ms,2),
+                "admission_wait_ms":admission_wait_ms,
                 "peer_frame_opportunity_ms":round(evidence["frameOpportunity"],2),
                 "raf_gap_ms":timing_summary(evidence["gaps"]),
                 "raf_gaps_over_33ms":sum(g>33.34 for g in evidence["gaps"]),
@@ -572,6 +595,8 @@ async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student
                                       "gesture_elapsed_ms","geometry_poll_count")}
         summary[kind]["concurrent_draw_frame_ms"]=timing_summary([row["concurrent_draw"]["frame_opportunity_ms"] for row in rows])
         summary[kind]["held_both_count"]=sum(row["held"] and row["concurrent_draw"]["held"] for row in rows)
+        if mode=="vnext":
+            summary[kind]["admission_wait_ms"]=timing_summary([row["admission_wait_ms"] for row in rows])
         if sustained:
             summary[kind]["independent_durable"]={key:timing_summary([row["durable_phases"][key] for row in rows])
                 for key in ("edit_observed_ms","draw_finished_observed_ms")}
