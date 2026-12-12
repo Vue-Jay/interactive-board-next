@@ -8,7 +8,7 @@ import {createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedStroke,InkPoint,ConfirmedInkStore} from "./inkVNextStore";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {createInkTransport} from "./inkVNextTransport";
-import type {InkConnectionState,InkConnectionAdmission} from "./inkVNextTransport";
+import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease} from "./inkVNextTransport";
 import {openInkOutbox} from "./inkVNextOutbox";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createLocalInkProjection} from "./inkVNextLocal";
@@ -20,7 +20,7 @@ type Kind="draw"|"move"|"cut";
 type GestureKind=Kind|"objectMove";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={
-  author:string;url:string;token:()=>Promise<string>;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;
+  author:string;url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   objectBounds?:(id:string)=>Readonly<{width:number;height:number;locked:boolean}>|undefined;
@@ -103,7 +103,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);objectMove.appliedBatch(batch);history.appliedBatch(batch);
     void checkRecovered();notify();
   }
-  const transport=createInkTransport({url:options.url,token:options.token,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,store,outbox:trackedOutbox,
+  const transport=createInkTransport({url:options.url,token:options.token,credentialLease:options.credentialLease,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,store,outbox:trackedOutbox,
     socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,connectionAdmission:options.connectionAdmission,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,

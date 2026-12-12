@@ -5,6 +5,7 @@
 import {useEffect,useRef,useState} from "react";
 import {controlledAdmissionUrl} from "./controlledWriterEntry";
 import {openOwnedInkSession} from "./inkVNextSession";
+import type {InkCredentialLease} from "./inkVNextTransport";
 import BoardInkObserverApp from "./BoardInkObserverApp";
 import {mountBoardInkPilotSurface} from "./BoardInkPilotSurface";
 import {prepareBoardInkLegacy,prepareBoardInkPdfPreviewLegacy,renderBoardInkLegacy,visiblePilotRasterIds} from "./BoardInkLegacyVisuals";
@@ -21,7 +22,7 @@ import {inkStrokeStyle,readInkPreferences,withInkSetting,writeInkPreferences,typ
 import "./App.css";
 
 export type BoardInkPilotProps={
-  board:string;author:string;writer:string;url:string;token:()=>Promise<string>;applicationOrigin?:string;
+  board:string;author:string;writer:string;url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;applicationOrigin?:string;
   legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:PilotRasterGrant;pdfAttachmentGrant?:unknown;pilotEpoch:number;canWrite:boolean;objectMotion?:boolean;onExit:()=>void;
 };
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
@@ -82,7 +83,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         raster=assets;
         if(!assets)world.current!.style.visibility="visible";
         const opened=await openOwnedInkSession({
-          author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
+          author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
           objectMotion:config.objectMotion,
           objectBounds:id=>{
             const entry=legacy.items.get(id),body=entry?.body as {kind?:string;width?:number;height?:number;locked?:boolean}|undefined;

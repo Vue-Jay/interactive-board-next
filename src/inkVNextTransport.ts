@@ -14,8 +14,15 @@ import {checkedInkBoard,matchesInkBoard} from "./inkPilotBoardScope";
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 export type InkConnectionAdmission={prepare:(token:string,signal:AbortSignal)=>Promise<void>;revoke:()=>void};
+/** Application-only lease; isolated token providers remain unchanged.
+ * expiresAt is Unix milliseconds, never inferred from untrusted wire data. */
+export type InkCredentialLease={
+  read:()=>Promise<{token:string;expiresAt:number}|null>;
+  replaced:(token:string)=>boolean;
+  now?:()=>number;
+};
 type Options={
-  url:string;token:()=>Promise<string>;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;
+  url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
@@ -58,7 +65,10 @@ export function createInkTransport(options:Options){
   const cancel=options.cancel??(id=>window.clearTimeout(id));
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
-  let admissionAbort:AbortController|undefined;
+  let admissionAbort:AbortController|undefined,rotation:number|undefined;
+  const lease=options.credentialLease,now=lease?.now??Date.now;
+  let credential:{token:string;expiresAt:number}|undefined;
+  const ROTATION_LEAD=55000,HARD_LEAD=20000;
   const pilotEpoch=options.pilotEpoch;
   const expectedBoard=checkedInkBoard(options.expectedBoard);
   if(objectMotion&&(pilotEpoch===undefined||expectedBoard===undefined))throw Error("object_motion_scope_required");
@@ -78,8 +88,8 @@ export function createInkTransport(options:Options){
     epoch++;
     admissionAbort?.abort();admissionAbort=undefined;
     try{options.connectionAdmission?.revoke()}catch{/* continue closing the socket */}
-    clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);
-    watch=heartbeat=retry=undefined;
+    clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);clearTimer(rotation);
+    watch=heartbeat=retry=rotation=undefined;credential=undefined;
     ready=caught=false;guardDeferred=false;
     clearTimer(bufferRetry);clearTimer(bufferDeadline);bufferRetry=bufferDeadline=undefined;
     for(const entry of pending.values())clearTimer(entry.timeout);
@@ -99,6 +109,26 @@ export function createInkTransport(options:Options){
   function block(reason:string){
     if(stopped)return;
     blocked=true;reset();setState("blocked",reason);
+  }
+  function replacementKnown(){
+    if(!lease||!credential)return false;
+    try{return lease.replaced(credential.token)||credential.expiresAt<=now()}catch{return false}
+  }
+  function armRotation(){
+    if(!credential||!lease)return;
+    const generation=epoch;
+    clearTimer(rotation);
+    // Allow ordinary ACK+watermark retirement until the hard deadline.
+    // The durable FIFO still preserves exact bytes if a batch remains.
+    const rotate=()=>{
+      rotation=undefined;
+      if(generation!==epoch||stopped||blocked||!credential)return;
+      if(pending.size&&credential.expiresAt-now()>HARD_LEAD&&!replacementKnown()){
+        rotation=schedule(rotate,250);return;
+      }
+      reconnect("credential_rotation");
+    };
+    rotation=schedule(rotate,Math.max(1000,credential.expiresAt-now()-ROTATION_LEAD));
   }
   function arm(){
     clearTimer(watch);
@@ -295,14 +325,26 @@ export function createInkTransport(options:Options){
     if(generation!==epoch||stopped||blocked)return;
     arm(); // token lookup can stall too; invalidate the attempt on timeout
     try{
-      const token=await options.token();
+      const value=lease?await lease.read():undefined;
+      const token=lease?value?.token:await options.token();
       if(generation!==epoch||stopped||blocked)return;
+      if(lease){
+        if(!value||typeof token!=="string"||!token||!Number.isSafeInteger(value.expiresAt)||value.expiresAt<=now()){
+          block("credential_unavailable");return;
+        }
+        credential=value;
+        armRotation();
+      }
+      if(typeof token!=="string"||!token){block("credential_unavailable");return;}
       if(options.connectionAdmission){
         const controller=new AbortController();admissionAbort=controller;
         clearTimer(watch);
         watch=schedule(()=>block("connection_admission_timeout"),CONNECTION_ADMISSION_TIMEOUT);
         try{await options.connectionAdmission.prepare(token,controller.signal)}
-        catch{if(generation===epoch&&!stopped&&!blocked)block("connection_admission_denied");return}
+        catch{if(generation===epoch&&!stopped&&!blocked){
+          if(replacementKnown())reconnect("credential_replaced");
+          else block("connection_admission_denied");
+        }return}
         if(generation!==epoch||stopped||blocked||controller.signal.aborted)return;
       }
       const next=socket(options.url);ws=next;arm();
@@ -323,7 +365,11 @@ export function createInkTransport(options:Options){
       next.onerror=()=>{if(generation===epoch)reconnect("network_error")};
       next.onclose=event=>{
         if(generation!==epoch)return;
-        if([4400,4401,4403].includes(event.code))block("session_or_protocol_rejected");
+        // Do not turn a permission/protocol refusal into an endless retry.
+        // Only a locally known expired or replaced bearer warrants a fresh
+        // authenticated entry; the new grant must still match board/role/epoch.
+        if((event.code===4401||event.code===4403)&&replacementKnown())reconnect("credential_replaced");
+        else if([4400,4401,4403].includes(event.code))block("session_or_protocol_rejected");
         else reconnect("disconnected");
       };
     }catch{if(generation===epoch)reconnect("connect_failed")}

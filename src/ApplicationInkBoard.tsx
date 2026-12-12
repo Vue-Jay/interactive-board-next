@@ -1,11 +1,11 @@
 import {lazy,Suspense,useMemo,useRef} from "react";
-import {applicationInkToken,type ApplicationInkEntry} from "./applicationInkEntry";
+import {applicationInkToken,applicationInkCredentialLease,type ApplicationInkEntry} from "./applicationInkEntry";
 import {applicationSocketUrl} from "./controlledWriterEntry";
 import {cachedSelfhostSession,selfhostOrigin} from "./selfhostApi";
 const Pilot=lazy(()=>import("./BoardInkPilotApp"));
 export default function ApplicationInkBoard({entry,onExit}:{entry:ApplicationInkEntry;onExit:()=>void}){
   const exit=useRef(onExit);exit.current=onExit;
-  const config=useMemo(()=>({...entry,token:()=>applicationInkToken(entry.author),onExit:()=>exit.current()}),[entry]);
+  const config=useMemo(()=>({...entry,token:()=>applicationInkToken(entry.author),credentialLease:applicationInkCredentialLease(entry.author),onExit:()=>exit.current()}),[entry]);
   // The frame receives only data. Never accept a token or arbitrary origin
   // from a message or the remote document.
   let valid=false;

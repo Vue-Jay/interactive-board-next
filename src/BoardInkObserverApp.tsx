@@ -44,7 +44,7 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
       const store=createConfirmedInkStore(fail,config.objectMotion===true);
       renderer=mountMixedInkRenderer(target,store,{renderLegacy:(body,doc)=>renderBoardInkLegacy(body,doc,assets&&("rasterUrl" in assets?assets.rasterUrl:assets.url),assets&&"pdfUrl" in assets?assets.pdfUrl:undefined),onError:fail});
       camera=mountInkPilotCamera(svg.current!,target,legacy.view,{canNavigate:()=>!failed&&!cancelled,touchNavigate:()=>true,controls:readInkPilotControls(config.author),onError:fail});
-      transport=createInkTransport({url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,objectMotion:config.objectMotion,store,connectionAdmission:assets,
+      transport=createInkTransport({url:config.url,token:config.token,credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,objectMotion:config.objectMotion,store,connectionAdmission:assets,
         mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{
           if(cancelled||failed||!renderer)return false;
           if(!frame){renderer.suspend();target.style.visibility="hidden";setStatus("syncing");return false}
