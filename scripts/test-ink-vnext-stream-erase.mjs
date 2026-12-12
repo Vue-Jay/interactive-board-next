@@ -13,7 +13,7 @@ function load(name){
 }
 const {createConfirmedInkStore}=load("inkVNextStore");
 const {createStreamingInkErase}=load("inkVNextStreamErase");
-const {clipInkSweep}=load("inkVNextClipping");
+const {clipInkSweep,hitsInkSweep}=load("inkVNextClipping");
 const {makeInkBatch}=load("inkVNextOutbox");
 const fixtures=JSON.parse(readFileSync(new URL("../tests/fixtures/ink-vnext-clipping.json",import.meta.url),"utf8"));
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -84,3 +84,16 @@ assert.ok(eraser.recovery().flight);
 assert.equal(eraser.recovery().invalid,true);
 eraser.dispose();
 console.log("Ink vNext swept eraser: shared clipping vectors, stable fragments, preserved bends, ACK gating and conflict protection");
+
+
+// Whole-hit strict tangency cases mirror the server tests. Unlike legacy
+// clipping, the new predicate avoids normalized-direction rounding at endpoints.
+assert.equal(hitsInkSweep([[10,-29],[4,-16],[-19,0],[-28,-20],[-27,-28],[-20,5]],[-20,10],[-20,10],5),false);
+assert.equal(hitsInkSweep([[-15,-6],[-3,-13],[5,-7],[30,-29]],[11,1],[11,1],10),false);
+for(const base of [0,1e7,-1e7])for(const eps of [-1e-6,0,1e-6]){
+  assert.equal(hitsInkSweep([[base-10,base+5+eps],[base+10,base+5+eps]],[base,base],[base,base],5),eps<0);
+}
+assert.equal(hitsInkSweep([[-100,0],[100,0]],[0,-100],[0,100],.1),true);
+const zigzag=Array.from({length:100},(_,i)=>[(i%2?-1:1)*10,i/100]);
+assert.throws(()=>clipInkSweep(zigzag,[0,-1],[0,2],1),/cut_fragment_capacity/);
+assert.equal(hitsInkSweep(zigzag,[0,-1],[0,2],1),true);

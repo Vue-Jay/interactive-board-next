@@ -185,27 +185,41 @@ def clip_capsule(points,start,end,radius,max_fragments=32,max_points=500_000):
 
 
 def hits_capsule(points,start,end,radius):
-    """Same open swept-disk intersection as clipping, without allocating fragments."""
-    dx,dy=end[0]-start[0],end[1]-start[1]
-    axis_len=math.hypot(dx,dy)
-    ex,ey=(dx/axis_len,dy/axis_len) if axis_len else (0,0)
-    def inside(p):
-        vx,vy=p[0]-start[0],p[1]-start[1]
-        along=max(0,min(axis_len,vx*ex+vy*ey))
-        return (vx-along*ex)**2+(vy-along*ey)**2<radius*radius
-    if len(points)==1:
-        return inside(points[0])
-    for a,b in zip(points,points[1:]):
-        x,y=b[0]-a[0],b[1]-a[1]
-        seg=math.hypot(x,y)
-        if not seg:
-            if inside(a):
-                return True
-            continue
-        unit=(x/seg,y/seg)
-        if _circle_interval(a,unit,seg,start,radius) is not None:
+    """Strict swept-disk hit, without fragments or normalized directions.
+
+    Use identical double operations to the TS hit test. In particular a
+    tangent endpoint is not a hit due to hypot/sqrt rounding differences.
+    """
+    start,end=tuple(map(float,start)),tuple(map(float,end))
+    radius=float(radius)
+    rr=radius*radius
+    def near(p,a,b):
+        dx,dy=b[0]-a[0],b[1]-a[1]
+        vx,vy=p[0]-a[0],p[1]-a[1]
+        length=dx*dx+dy*dy
+        along=vx*dx+vy*dy
+        if along<=0:
+            return vx*vx+vy*vy<rr
+        if along>=length:
+            x,y=p[0]-b[0],p[1]-b[1]
+            return x*x+y*y<rr
+        cross=vx*dy-vy*dx
+        return cross*cross<rr*length
+    def side(a,b,p):
+        return (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])
+    def opposite(a,b):
+        return (a<0<b) or (b<0<a)
+    if not points:
+        return False
+    a=tuple(map(float,points[0]))
+    if near(a,start,end):
+        return True
+    for raw in points[1:]:
+        b=tuple(map(float,raw))
+        if near(b,start,end) or near(start,a,b) or near(end,a,b):
             return True
-        if axis_len and (_circle_interval(a,unit,seg,end,radius) is not None
-                         or _strip_interval(a,unit,seg,start,end,radius) is not None):
+        if (opposite(side(a,b,start),side(a,b,end))
+                and opposite(side(start,end,a),side(start,end,b))):
             return True
+        a=b
     return False

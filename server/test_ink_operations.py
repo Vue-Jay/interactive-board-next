@@ -554,3 +554,16 @@ def test_extended_whole_cut_batch_limits():
     assert valid_batch_shape([{"type":"cut_whole"}]*64+[{"type":"cut_sweep"}]*64)
     assert not valid_batch_shape([{"type":"cut_whole"}]*129)
     assert not valid_batch_shape([{"type":"cut_whole"}]*32+[{"type":"erase"}])
+
+
+def test_whole_hit_exact_tangent_endpoint_regressions():
+    from ink_clipping import hits_capsule
+    assert not hits_capsule([(10,-29),(4,-16),(-19,0),(-28,-20),(-27,-28),(-20,5)],
+                            (-20,10),(-20,10),5)
+    assert not hits_capsule([(-15,-6),(-3,-13),(5,-7),(30,-29)],(11,1),(11,1),10)
+    for base in (0.,1e7,-1e7):
+        for eps in (-1e-6,0,1e-6):
+            points=[(base-10,base+5+eps),(base+10,base+5+eps)]
+            assert hits_capsule(points,(base,base),(base,base),5)==(eps<0)
+    # Interior segment crossing even though all four endpoints are distant.
+    assert hits_capsule([(-100,0),(100,0)],(0,-100),(0,100),.1)
