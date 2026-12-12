@@ -44,7 +44,6 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   const listeners=new Set<Changes>(),storage=new Set<Promise<unknown>>();
   let state:InkConnectionState="offline",recovered=false,closed=false,blocked=false;
   let blockedReason:string|null=null;
-  let objectHistoryPending=false;
   let pointer:{kind:GestureKind;id?:string}|null=null,closing:Promise<ReturnType<typeof recovery>>|null=null;
   function notify(){try{options.onChange?.()}catch{/* observer only */}}
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
@@ -115,7 +114,8 @@ export function createInkSession(options:Options,outbox:InkOutbox){
       notify();
     }});
   const history=createInkUnifiedHistory({store,author:options.author,enqueue,newId:uid,
-    canEdit,canRun:()=>writable()&&idle()&&!objectHistoryPending,onChange:notify,onError:report});
+    canEdit,canEditObject:()=>options.objectMotion===true&&options.canDraw(),
+    objectBounds:options.objectBounds,canRun:()=>writable()&&idle(),onChange:notify,onError:report});
   const local=createLocalInkProjection({store,author:options.author,enqueue,newId:uid,clock,
     inFlightCount:()=>state==="online"?transport.getInFlightCount():0,
     onCompleted:history.recordDraw,onError:report});
@@ -126,11 +126,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   const objectMove=createStreamingObjectMove({store,enqueue,newId:uid,clock,bounds:id=>options.objectBounds?.(id),
     canEdit:()=>!closed&&!blocked&&options.objectMotion===true&&options.canDraw(),
     onChange:notify,onError:error=>{report(error);fail("object_move_conflict")},
-    onCompleted:(before,after)=>{
-      // Until ordinary motion is part of the unified personal history, do
-      // not undo an older ink action across a newer ordinary-object gesture.
-      if([...before].some(([id,p])=>after.get(id)?.generation!==p.generation))objectHistoryPending=true;
-    }});
+    onCompleted:history.recordObjectMove});
   const unbind=erase.subscribeChanges((keys,snapshot)=>{
     if(!closed&&!blocked)publish(keys,snapshot);
   });

@@ -4,7 +4,8 @@
 import type {ConfirmedInkStore,ConfirmedObjectPose,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
-type Bounds=Readonly<{width:number;height:number;locked:boolean}>;
+export type ObjectMoveBounds=Readonly<{width:number;height:number;locked:boolean}>;
+type Bounds=ObjectMoveBounds;
 type Flight={ops:readonly Record<string,unknown>[];expected:Map<string,ConfirmedObjectPose>;queued:boolean};
 type Gesture={origin:Map<string,ConfirmedObjectPose>;current:Map<string,ConfirmedObjectPose>;
   target:Map<string,ConfirmedObjectPose>;bounds:Map<string,Bounds>;delta:InkPoint;flight:Flight|null;
@@ -18,7 +19,7 @@ const LIMIT=10000000,INTERVAL=40,IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 function same(a:ConfirmedObjectPose|undefined,b:ConfirmedObjectPose|undefined){
   return !!a&&!!b&&a.id===b.id&&a.generation===b.generation&&a.x===b.x&&a.y===b.y;
 }
-function position(p:ConfirmedObjectPose,b:Bounds){
+export function validObjectMovePosition(p:ConfirmedObjectPose,b:Bounds){
   const radius=(b.width+b.height)/2;
   return !b.locked&&Number.isFinite(b.width)&&Number.isFinite(b.height)&&b.width>0&&b.height>0&&
     Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x+b.width/2)+radius<=LIMIT&&Math.abs(p.y+b.height/2)+radius<=LIMIT;
@@ -56,7 +57,7 @@ export function createStreamingObjectMove(options:Options){
     const origin=new Map<string,ConfirmedObjectPose>(),bounds=new Map<string,Bounds>();
     for(const id of ids){
       const p=store.getObjectPose(id),b=options.bounds(id);
-      if(!p||!b||!position(p,b)||p.generation>=Number.MAX_SAFE_INTEGER)throw Error("object_move_target_unavailable");
+      if(!p||!b||!validObjectMovePosition(p,b)||p.generation>=Number.MAX_SAFE_INTEGER)throw Error("object_move_target_unavailable");
       origin.set(id,p);bounds.set(id,b);
     }
     active={origin,current:new Map(origin),target:new Map(origin),bounds,delta:[0,0],flight:null,ending:false,last:null};
@@ -75,7 +76,7 @@ export function createStreamingObjectMove(options:Options){
     const next=new Map<string,ConfirmedObjectPose>();
     for(const [id,p] of g.origin){
       const target=Object.freeze({...g.current.get(id)!,x:p.x+dx,y:p.y+dy});
-      if(!position(target,g.bounds.get(id)!))throw Error("object_move_out_of_bounds");
+      if(!validObjectMovePosition(target,g.bounds.get(id)!))throw Error("object_move_out_of_bounds");
       next.set(id,target);
     }
     g.delta=[dx,dy];g.target=next;publish(new Set(next.keys()));schedule(g);
@@ -87,7 +88,7 @@ export function createStreamingObjectMove(options:Options){
       const ops:Record<string,unknown>[]=[],expected=new Map<string,ConfirmedObjectPose>(),seen=new Set<string>();
       for(const [id,p] of g.current){
         const t=g.target.get(id)!,b=options.bounds(id);
-        if(!same(store.getObjectPose(id),p)||!options.canEdit()||!b||!position(t,b)||
+        if(!same(store.getObjectPose(id),p)||!options.canEdit()||!b||!validObjectMovePosition(t,b)||
           p.generation>=Number.MAX_SAFE_INTEGER)throw Error("object_move_conflict");
         if(t.x===p.x&&t.y===p.y)continue;
         const op_id=options.newId();if(!IDENT.test(op_id)||seen.has(op_id))throw Error("object_move_id");
@@ -96,7 +97,10 @@ export function createStreamingObjectMove(options:Options){
         expected.set(id,Object.freeze({...t,generation:p.generation+1}));
       }
       if(!ops.length){
-        if(g.ending){active=null;options.onCompleted?.(new Map(g.origin),new Map(g.current));publish(new Set(g.origin.keys()))}
+        if(g.ending){
+          options.onCompleted?.(new Map(g.origin),new Map(g.current));
+          active=null;publish(new Set(g.origin.keys()));
+        }
         return;
       }
       const flight:Flight={ops:Object.freeze(ops),expected,queued:false};

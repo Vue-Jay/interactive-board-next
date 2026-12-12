@@ -2,16 +2,20 @@
  * Logical revisions may be rebound only after validated own retirement.
  * Incompatible older cut trees (e.g. recreated descendants) fail closed.
  */
-import type {ConfirmedInkStore,ConfirmedStroke} from "./inkVNextStore";
+import type {ConfirmedInkStore,ConfirmedStroke,ConfirmedObjectPose} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {createInkMoveHistory} from "./inkVNextHistory";
 import {createInkCutHistory} from "./inkVNextCutHistory";
 type Direction="undo"|"redo";
-type Kind="draw"|"move"|"cut";
+import {createObjectMoveHistory} from "./inkVNextObjectHistory";
+import type {ObjectMoveBounds} from "./inkVNextObjectMove";
+type InkKind="draw"|"move"|"cut";
+type Kind=InkKind|"objectMove";
 type Options={
   store:ConfirmedInkStore;author:string;
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
-  canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
+  canEdit:(stroke:ConfirmedStroke,kind:InkKind)=>boolean;
+  canEditObject?:()=>boolean;objectBounds?:(id:string)=>ObjectMoveBounds|undefined;
   canRun?:()=>boolean;newId?:()=>string;limit?:number;
   onChange?:()=>void;onError?:(error:unknown)=>void;
 };
@@ -35,13 +39,16 @@ export function createInkUnifiedHistory(options:Options){
     undo.push(kind);if(undo.length>limit)undo.shift();
     redo.length=drawRedo.length=0;
     muted=true;
-    try{move.clearRedo();cut.clearRedo()}finally{muted=false}
+    try{move.clearRedo();cut.clearRedo();ordinary.clearRedo()}finally{muted=false}
     notify();
   }
   const common={store,enqueue:options.enqueue,newId:uid,limit,revisions,onChange:notify,onError:report,
     canRun:()=>!disposed&&!blocked&&options.canRun?.()!==false};
   const move=createInkMoveHistory({...common,canEdit:s=>options.canEdit(s,"move"),onRecorded:()=>recorded("move")});
   const cut=createInkCutHistory({...common,canEdit:s=>options.canEdit(s,"cut"),onRecorded:()=>recorded("cut")});
+  const ordinary=createObjectMoveHistory({store,enqueue:options.enqueue,newId:uid,limit,
+    bounds:id=>options.objectBounds?.(id),canEdit:()=>options.canEditObject?.()===true,
+    canRun:common.canRun,onChange:notify,onError:report,onRecorded:()=>recorded("objectMove")});
   function assertRecord(){
     if(disposed||blocked||active)throw new Error("unified_history_record_unavailable");
   }
@@ -68,7 +75,8 @@ export function createInkUnifiedHistory(options:Options){
     if(disposed||blocked||active||!store.hasSnapshot()||options.canRun?.()===false)return false;
     const kind=(direction==="undo"?undo:redo).at(-1);
     return kind==="draw"?canDraw(direction):kind==="move"?(direction==="undo"?move.canUndo():move.canRedo()):
-      kind==="cut"?(direction==="undo"?cut.canUndo():cut.canRedo()):false;
+      kind==="cut"?(direction==="undo"?cut.canUndo():cut.canRedo()):
+      kind==="objectMove"?(direction==="undo"?ordinary.canUndo():ordinary.canRedo()):false;
   }
   function complete(){
     const a=active;if(!a)return;
@@ -81,8 +89,8 @@ export function createInkUnifiedHistory(options:Options){
     const kind=(direction==="undo"?undo:redo).at(-1)!;
     active={kind,direction};notify();
     try{
-      if(kind==="move"||kind==="cut"){
-        const h=kind==="move"?move:cut;
+      if(kind==="move"||kind==="cut"||kind==="objectMove"){
+        const h=kind==="move"?move:kind==="cut"?cut:ordinary;
         await h[direction]();
         if(active?.kind===kind&&!h.stats().pending&&!h.stats().blocked)complete();
         return;
@@ -100,8 +108,8 @@ export function createInkUnifiedHistory(options:Options){
   }
   function appliedBatch(batch:QueuedInkBatch){
     const a=active;if(!a)return;
-    if(a.kind==="move"||a.kind==="cut"){
-      const h=a.kind==="move"?move:cut;
+    if(a.kind==="move"||a.kind==="cut"||a.kind==="objectMove"){
+      const h=a.kind==="move"?move:a.kind==="cut"?cut:ordinary;
       h.appliedBatch(batch);
       if(h.stats().blocked){blocked=true;notify()}
       else if(!h.stats().pending)complete();
@@ -125,11 +133,14 @@ export function createInkUnifiedHistory(options:Options){
     const stack=direction==="undo"?undo:redo,kind=stack.at(-1);
     if(!kind)return false;
     if(kind==="draw")(direction==="undo"?drawUndo:drawRedo).pop();
-    else if(!(kind==="move"?move:cut).discardConflict(direction))return false;
+    else if(!(kind==="move"?move:kind==="cut"?cut:ordinary).discardConflict(direction))return false;
     stack.pop();notify();return true;
   }
   return {
     recordDraw,
+    recordObjectMove(before:ReadonlyMap<string,ConfirmedObjectPose>,after:ReadonlyMap<string,ConfirmedObjectPose>){
+      assertRecord();ordinary.recordMove(before,after);
+    },
     recordMove(...args:Parameters<typeof move.recordMove>){assertRecord();move.recordMove(...args)},
     recordCut(...args:Parameters<typeof cut.recordCut>){assertRecord();cut.recordCut(...args)},
     undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
@@ -138,8 +149,8 @@ export function createInkUnifiedHistory(options:Options){
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!drawFlight&&locked(drawFlight.entry.id)||
       move.hasLockedTarget(locked)||cut.hasLockedTarget(locked),
     recovery:()=>drawFlight?{operations:[drawFlight.operation],queued:drawFlight.queued,direction:drawFlight.direction}:
-      active?.kind==="move"?move.recovery():active?.kind==="cut"?cut.recovery():null,
+      active?.kind==="move"?move.recovery():active?.kind==="cut"?cut.recovery():active?.kind==="objectMove"?ordinary.recovery():null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},
-    dispose(){disposed=true;move.dispose();cut.dispose();undo.length=redo.length=drawUndo.length=drawRedo.length=0;drawFlight=null;active=null},
+    dispose(){disposed=true;move.dispose();cut.dispose();ordinary.dispose();undo.length=redo.length=drawUndo.length=drawRedo.length=0;drawFlight=null;active=null},
   };
 }
