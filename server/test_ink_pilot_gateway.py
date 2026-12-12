@@ -163,3 +163,20 @@ async def test_application_ink_subset(role,participant,kind,own,duplicate,allowe
     else:
         with pytest.raises(PermissionError):
             await authorize_application_ink(None,board,identity,op,current,duplicate)
+
+
+@pytest.mark.parametrize("value",[False,None,1,0,"true",[],{}])
+def test_invalid_motion_hello_capability(value):
+    from ink_socket import motion_hello,BadFrame
+    with pytest.raises(BadFrame,match="invalid_object_motion_capability"):
+        motion_hello({"object_motion":value})
+
+
+def test_motion_hello_does_not_change_original_negotiation():
+    from ink_socket import motion_hello,negotiated_hello
+    frame={"type":"hello","protocol":"lektrus-ink-v1","token":"token","after":None,"pilot_epoch":1}
+    assert motion_hello(frame)==(frame,False)
+    extended={**frame,"object_motion":True}
+    clean,enabled=motion_hello(extended)
+    assert enabled is True and clean==frame and extended["object_motion"] is True
+    assert negotiated_hello(clean)==("token",None,1)

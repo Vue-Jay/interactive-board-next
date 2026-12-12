@@ -125,3 +125,29 @@ def test_whole_cut_public_effect_has_no_private_geometry():
     expected={"type":"replace_fragments","stroke_id":"a","children":[]}
     assert wire.public_page(data,B)["batches"][0][0]["effect"]==expected
     assert wire.public_page(data,A)["batches"][0][0]["effect"]=={**expected,"own_op_id":"whole"}
+
+
+def test_object_motion_public_page_is_opt_in_authoritative_and_private():
+    frame={"type":"object_translate","op_id":"private_move","object_id":"note",
+           "generation":3,"x":12.5,"y":-99}
+    data=page((record(1,A,frame),record(2,A,{**frame,"op_id":"private_move2","object_id":"shape"})))
+    with pytest.raises(wire.Resnapshot,match="unsupported_operation"):
+        wire.public_page(data,B)
+    expected={"type":"object_pose","id":"note","generation":4,"x":12.5,"y":-99}
+    for actor in (A,B):
+        packet=wire.public_page(data,actor,object_motion=True)
+        assert len(packet["batches"])==1 and len(packet["batches"][0])==2
+        effect=packet["batches"][0][0]["effect"]
+        assert effect==({**expected,"own_op_id":"private_move"} if actor==A else expected)
+        encoded=wire.encoded_public_page(data,actor,object_motion=True)
+        assert json.loads(encoded)==packet
+        if actor==B:
+            assert "private_move" not in encoded
+
+
+@pytest.mark.parametrize("patch",[
+    {"generation":True},{"x":float("inf")},{"author":"spoof"},{"object_id":"bad:id"}])
+def test_bad_committed_object_payload_fails_closed(patch):
+    frame={"type":"object_translate","op_id":"private","object_id":"note","generation":1,"x":1,"y":2}
+    with pytest.raises(wire.Resnapshot,match="effect_mismatch"):
+        wire.public_page(page((record(1,A,{**frame,**patch}),)),B,object_motion=True)

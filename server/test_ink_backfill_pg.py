@@ -1526,3 +1526,160 @@ async def test_internal_object_motion_uses_one_journal_and_recovers_after_compac
         {**original_by_id["motion-shape"],"x":-50,"y":140},
         original_by_id["motion-locked"]]
     assert (await client.get(url,headers=owner)).json()["document"]==original
+
+
+@pytest.mark.asyncio
+async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(client):
+    import socket
+    import uvicorn
+    import websockets
+    from fastapi import FastAPI,WebSocket
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_application_gateway import create_application_gateway
+    from ink_socket import PROTOCOL
+
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"motion-note","kind":"text","text":"Lesson","x":10,"y":20,
+          "width":100,"height":40,"rotation":30,"createdBy":str(TEACHER)}
+    shape={**note,"id":"motion-shape","kind":"shape","locked":True}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Motion socket","items":[note,shape]}})
+    assert response.status_code==200,response.text
+    original=(await client.get(url,headers=owner)).json()["document"]
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    gateway=create_application_gateway(pool,frozenset({board}),["https://lektrus.example"],
+                                        legacy_busy=lambda _:False,object_motion=True)
+    isolated=FastAPI()
+    @isolated.websocket("/ink/{target}")
+    async def route(ws: WebSocket,target: UUID):
+        await gateway.serve(ws,target)
+    async def recv(ws):
+        return json.loads(await asyncio.wait_for(ws.recv(),5))
+    async def hello(ws,session,after=None,capability=True):
+        await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,
+            "token":session["access_token"],"after":after,"board_id":str(board),"pilot_epoch":1,
+            **({"object_motion":True} if capability else {})}))
+    async def initial(ws,session):
+        await hello(ws,session)
+        ready=await recv(ws)
+        assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
+                       "board_id":str(board),"object_motion":True}
+        header=await recv(ws)
+        assert header["type"]=="snapshot_begin" and header["object_count"]==2
+        sequence=header["sequence"]
+        poses={}
+        while True:
+            frame=await recv(ws)
+            assert frame["sequence"]==sequence
+            if frame["type"]=="snapshot_end":
+                break
+            if frame["type"]=="object_pose_part":
+                for p in frame["records"]:
+                    assert p["id"] not in poses
+                    poses[p["id"]]=p
+        assert (await recv(ws))=={"type":"caught_up","sequence":sequence}
+        assert len(poses)==2
+        return poses,sequence
+    async def until(ws,kind):
+        for _ in range(12):
+            frame=await recv(ws)
+            if frame["type"]==kind:
+                return frame
+        raise AssertionError("missing "+kind)
+    def motion(op,generation,x,y,key="motion-note"):
+        return dict(type="object_translate",op_id=op,object_id=key,generation=generation,x=x,y=y)
+    async def submit(ws,request,frame):
+        await ws.send(json.dumps({"type":"submit","request_id":request,"operations":[frame]}))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0))
+        listener.listen(128)
+        port=listener.getsockname()[1]
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        task=asyncio.create_task(server.serve(sockets=[listener]))
+        uri=f"ws://127.0.0.1:{port}/ink/{board}"
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                if task.done():
+                    await task
+                await asyncio.sleep(.05)
+            assert server.started
+            async with websockets.connect(uri,origin="https://lektrus.example") as old:
+                await hello(old,teacher,capability=False)
+                with pytest.raises(websockets.exceptions.ConnectionClosed) as denied:
+                    await recv(old)
+                assert denied.value.code==4403
+            async with websockets.connect(uri,origin="https://lektrus.example") as writer:
+                start,seq=await initial(writer,student)
+                assert seq==1 and start["motion-note"]=={"id":"motion-note","generation":1,"x":10,"y":20}
+                async with websockets.connect(uri,origin="https://lektrus.example") as peer:
+                    assert (await initial(peer,teacher))==(start,1)
+                    a=motion("private-move",1,120,140)
+                    await submit(writer,"move",a)
+                    expected={"type":"object_pose","id":"motion-note","generation":2,"x":120,"y":140}
+                    pair={}
+                    for _ in range(4):
+                        frame=await recv(writer)
+                        pair[frame["type"]]=frame
+                        if {"ack","operations"}<=set(pair):
+                            break
+                    assert pair["ack"]["receipts"]==[{"op_id":"private-move","sequence":2,"duplicate":False}]
+                    assert pair["operations"]["batches"]==[[{"sequence":2,"effect":{**expected,"own_op_id":"private-move"}}]]
+                    peer_page=await until(peer,"operations")
+                    assert peer_page["batches"]==[[{"sequence":2,"effect":expected}]]
+                    # Ack may arrive after the writer's own operations; use
+                    # the peer and durable state to assert committed delivery.
+                    await submit(writer,"retry",a)
+                    assert (await until(writer,"ack"))["receipts"]==[
+                        {"op_id":"private-move","sequence":2,"duplicate":True}]
+                    assert (await recover(pool,board)).sequence==2
+                    await submit(peer,"move-back",motion("teacher-move",2,220,240))
+                    assert (await until(peer,"ack"))["receipts"][0]["sequence"]==3
+                    delivered=await until(writer,"operations")
+                    # No duplicate delivery: the first new frame is the teacher's.
+                    assert delivered["batches"]==[[{"sequence":3,"effect":{
+                        "type":"object_pose","id":"motion-note","generation":3,"x":220,"y":240}}]]
+                assert await compact(pool,board)
+                async with websockets.connect(uri,origin="https://lektrus.example") as peer:
+                    # Stale cursor below compacted prefix must resnapshot.
+                    await hello(peer,teacher,after=1)
+                    assert (await recv(peer))["type"]=="ready"
+                    header=await recv(peer)
+                    assert header=={"type":"snapshot_begin","sequence":3,"stroke_count":0,"object_count":2}
+                    packet=await recv(peer)
+                    poses={p["id"]:p for p in packet["records"]}
+                    assert poses["motion-note"]=={"id":"motion-note","generation":3,"x":220,"y":240}
+                    assert poses["motion-shape"]==start["motion-shape"]
+                    assert (await recv(peer))["type"]=="snapshot_end"
+                    assert (await recv(peer))=={"type":"caught_up","sequence":3}
+                await submit(writer,"locked",motion("locked-attempt",1,1,2,"motion-shape"))
+                assert (await until(writer,"rejected"))["reason"]=="forbidden"
+            await audit_index(pool,board)
+            assert (await recover(pool,board)).sequence==3
+            assert (await client.get(url,headers=owner)).json()["document"]==original
+        finally:
+            server.should_exit=True
+            await gateway.aclose()
+            await asyncio.wait_for(task,10)
+    # A default-off application gateway cannot silently bind a moved stream
+    # at its current cursor and render the old frozen source.
+    old_gateway=create_application_gateway(pool,frozenset({board}),["https://lektrus.example"],
+                                             legacy_busy=lambda _:False)
+    try:
+        with pytest.raises(PermissionError,match="object_motion_delivery_not_enabled"):
+            await old_gateway.authenticate(board,token)
+    finally:
+        await old_gateway.aclose()
