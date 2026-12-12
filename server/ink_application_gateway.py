@@ -30,7 +30,7 @@ def parse_application_boards(raw):
     return boards
 
 
-_SHARED_OPERATIONS = frozenset(("erase", "split", "cut_circle", "cut_sweep", "translate", "rotate"))
+_SHARED_OPERATIONS = frozenset(("erase", "split", "cut_circle", "cut_sweep", "cut_whole", "translate", "rotate"))
 _PERSONAL_HISTORY = frozenset(("restore", "undo_cut", "undo_cut_tree", "discard_undo"))
 
 

@@ -116,3 +116,12 @@ def test_wire_size_reason_and_unknown_label_rejected(monkeypatch):
     assert exc.value.reason=="wire_limit"
     with pytest.raises(ValueError,match="invalid_resnapshot_reason"):
         wire.Resnapshot("private")
+
+
+def test_whole_cut_public_effect_has_no_private_geometry():
+    data=page((record(1,A,{"type":"cut_whole","op_id":"whole","stroke_id":"a",
+                          "x":10,"y":20,"end_x":15,"end_y":25,"radius":2},
+                      {"type":"replace_fragments","stroke_id":"a","children":[]}),))
+    expected={"type":"replace_fragments","stroke_id":"a","children":[]}
+    assert wire.public_page(data,B)["batches"][0][0]["effect"]==expected
+    assert wire.public_page(data,A)["batches"][0][0]["effect"]=={**expected,"own_op_id":"whole"}

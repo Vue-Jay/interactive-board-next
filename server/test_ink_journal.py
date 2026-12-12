@@ -2051,7 +2051,7 @@ async def test_transactional_object_guards_lock_active_ink_and_reserve_nonink(cl
     from ink_test_role_policy import allow_unlocked_test_ink
     from ink_object_guards import set_object_guard
     from ink_journal import audit_index
-    from test_ink_operations import translate, rotate, cut_sweep, undo_cut
+    from test_ink_operations import translate, rotate, cut_sweep, undo_cut, whole_cut
 
     board=await fixture(client)
     pool=app.state.pool
@@ -2093,6 +2093,9 @@ async def test_transactional_object_guards_lock_active_ink_and_reserve_nonink(cl
     await denied(pupil,[translate("free","free-m"),translate("active","active-m")],"protected_object")
     await denied(pupil,[rotate("active","active-r")],"protected_object")
     await denied(pupil,[cut_sweep("active","active-cut",children=["locked-l","locked-r"])],"protected_object")
+    await denied(pupil,[whole_cut("free","whole-prefix"),
+                        whole_cut("active","locked-whole",x=15,y=15,end_x=15,end_y=15)],"protected_object")
+    await denied(owner,[whole_cut("active","owner-locked-whole",x=15,y=15,end_x=15,end_y=15)],"protected_object")
     assert await guard("active","unlock_ink")
 
     assert await guard("quiz","reserve_nonink")
@@ -2553,27 +2556,42 @@ async def test_two_document_scoped_geometry_receipts_and_recovery(client):
 @pytest.mark.asyncio
 async def test_whole_cut_journal_atomic_personal_history(client):
     from test_ink_operations import whole_cut
+    from ink_board_identity import create_ink_authenticator
+    from ink_application_gateway import authorize_application_ink
+    from ink_public_wire import public_page
     import ink_journal as journal
     target=await fixture(client)
     pool=app.state.pool
+    teacher,_=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    factory=create_ink_authenticator(pool,authorize_object=authorize_application_ink)
+    owner=await factory(target,teacher["access_token"])
+    pupil=await factory(target,student["access_token"])
     await append_batch(pool,target,TEACHER,[begin(points=[[-100,0],[100,0]]),finish(),
-        begin("b","b1",points=[[-100,20],[100,20]]),finish("b","b2")],authorize=authorize)
+        begin("b","b1",points=[[-100,20],[100,20]]),finish("b","b2")],authorize=owner.write)
     before=(await recover(pool,target)).snapshot()
     first=whole_cut()
     miss=whole_cut("b","miss")
     with pytest.raises(InvalidInkOperation,match="empty_cut"):
-        await append_batch(pool,target,STUDENT,[first,miss],authorize=authorize)
+        await append_batch(pool,target,STUDENT,[first,miss],authorize=pupil.write)
     assert (await recover(pool,target)).snapshot()==before
     second=whole_cut("b","whole-b",y=20,end_y=20)
-    await append_batch(pool,target,STUDENT,[first,second],authorize=authorize)
+    await append_batch(pool,target,STUDENT,[first,second],authorize=pupil.write)
     await journal.audit_index(pool,target)
+    page=await journal.read_page(pool,target,STUDENT,4,authorize=authorize_read)
+    effects=public_page(page,STUDENT)["batches"][0]
+    assert [row["effect"] for row in effects]==[
+        {"type":"replace_fragments","stroke_id":"a","children":[],"own_op_id":"whole"},
+        {"type":"replace_fragments","stroke_id":"b","children":[],"own_op_id":"whole-b"}]
+    peer=public_page(page,TEACHER)["batches"][0]
+    assert all("own_op_id" not in row["effect"] for row in peer)
     await compact(pool,target)
-    assert all(r.duplicate for r in await append_batch(pool,target,STUDENT,[first,second],authorize=authorize))
+    assert all(r.duplicate for r in await append_batch(pool,target,STUDENT,[first,second],authorize=pupil.write))
     undo=[{"type":"undo_cut","op_id":"undo-"+key,"stroke_id":key,"generation":2,"erased_generation":1}
           for key in ("a","b")]
     with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
-        await append_batch(pool,target,TEACHER,undo,authorize=authorize)
-    await append_batch(pool,target,STUDENT,undo,authorize=authorize)
+        await append_batch(pool,target,TEACHER,undo,authorize=owner.write)
+    await append_batch(pool,target,STUDENT,undo,authorize=pupil.write)
     room=await recover(pool,target)
     assert room.point_count==4 and room.archived_points==0
     assert all(room.get(key).author==str(TEACHER) and room.get(key).generation==2 for key in ("a","b"))

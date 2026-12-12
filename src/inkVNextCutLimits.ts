@@ -5,7 +5,7 @@ export const INK_CUT_TREE_MAX=128,INK_CUT_HISTORY_NODES_MAX=2048;
 export function validInkBatchTypes(types:readonly unknown[]){
   return types.length>=1&&(types.length<=INK_BATCH_MAX||
     (types.length<=INK_CUT_HISTORY_MAX&&
-      (types.every(t=>t==="cut_sweep")||types.every(t=>t==="undo_cut"||t==="undo_cut_tree"))));
+      (types.every(t=>t==="cut_sweep"||t==="cut_whole")||types.every(t=>t==="undo_cut"||t==="undo_cut_tree"))));
 }
 export function validInkEffectBatchTypes(types:readonly unknown[]){
   return types.length>=1&&(types.length<=INK_BATCH_MAX||

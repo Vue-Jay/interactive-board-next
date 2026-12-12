@@ -2,7 +2,7 @@ import pytest
 from ink_membership_fence import membership_head_after, order_is_current
 
 
-@pytest.mark.parametrize("kind", ["begin", "erase", "split", "cut_circle", "cut_sweep",
+@pytest.mark.parametrize("kind", ["begin", "erase", "split", "cut_circle", "cut_sweep", "cut_whole",
                                   "restore", "undo_cut", "undo_cut_tree"])
 def test_membership_operation_advances(kind):
     assert membership_head_after(4, 9, kind) == 9

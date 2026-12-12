@@ -546,3 +546,11 @@ def test_whole_hit_does_not_allocate_unbounded_fragments():
     with pytest.raises(ValueError,match="cut_fragment_capacity"):
         clip_capsule(points,(0,-1),(0,2),1)
     assert hits_capsule(points,(0,-1),(0,2),1)
+
+
+def test_extended_whole_cut_batch_limits():
+    from ink_batch_limits import valid_batch_shape
+    assert valid_batch_shape([{"type":"cut_whole"}]*128)
+    assert valid_batch_shape([{"type":"cut_whole"}]*64+[{"type":"cut_sweep"}]*64)
+    assert not valid_batch_shape([{"type":"cut_whole"}]*129)
+    assert not valid_batch_shape([{"type":"cut_whole"}]*32+[{"type":"erase"}])
