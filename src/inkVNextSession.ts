@@ -18,7 +18,7 @@ import {flattenRecoveryDraw} from "./inkVNextRecoveryExport";
 type Kind="draw"|"move"|"cut";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={
-  author:string;url:string;token:()=>Promise<string>;pilotEpoch?:number;expectedBoard?:string;
+  author:string;url:string;token:()=>Promise<string>;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   guardMetadata?:{refreshMs?:number};
@@ -37,7 +37,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   const uid=options.newId??(()=>crypto.randomUUID());
   const clock={set:options.schedule??((fn,ms)=>window.setTimeout(fn,ms)),
     clear:options.cancel??(id=>window.clearTimeout(id))};
-  const store=createConfirmedInkStore(report);
+  const store=createConfirmedInkStore(report,options.objectMotion===true);
   const listeners=new Set<Changes>(),storage=new Set<Promise<unknown>>();
   let state:InkConnectionState="offline",recovered=false,closed=false,blocked=false;
   let blockedReason:string|null=null;
@@ -100,7 +100,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);history.appliedBatch(batch);
     void checkRecovered();notify();
   }
-  const transport=createInkTransport({url:options.url,token:options.token,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,store,outbox:trackedOutbox,
+  const transport=createInkTransport({url:options.url,token:options.token,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,store,outbox:trackedOutbox,
     socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,connectionAdmission:options.connectionAdmission,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
@@ -188,10 +188,15 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     return closing;
   }
   // Explicit read-only confirmed projection; not a second mutable store.
-  const confirmedView:Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"subscribeChanges">={
+  const confirmedView:Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"subscribeChanges"|
+    "objectMotion"|"getObjectPose"|"getObjectPoseIds"|"subscribeObjectPoses">={
     get:id=>closed||blocked?undefined:store.get(id),
     getIds:()=>closed||blocked?[]:store.getIds(),
     getSequence:store.getSequence,
+    objectMotion:store.objectMotion,
+    getObjectPose:id=>closed||blocked?undefined:store.getObjectPose(id),
+    getObjectPoseIds:()=>closed||blocked?[]:store.getObjectPoseIds(),
+    subscribeObjectPoses:fn=>store.subscribeObjectPoses((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)}),
     hasSnapshot:()=>!closed&&!blocked&&store.hasSnapshot(),
     subscribeChanges:fn=>store.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)}),
   };

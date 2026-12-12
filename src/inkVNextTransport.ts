@@ -15,7 +15,7 @@ import {checkedInkBoard,matchesInkBoard} from "./inkPilotBoardScope";
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
 export type InkConnectionAdmission={prepare:(token:string,signal:AbortSignal)=>Promise<void>;revoke:()=>void};
 type Options={
-  url:string;token:()=>Promise<string>;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;expectedBoard?:string;
+  url:string;token:()=>Promise<string>;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
@@ -48,7 +48,9 @@ function ackWatermark(frame:Record<string,unknown>,batch:QueuedInkBatch):number{
   return max;
 }
 export function createInkTransport(options:Options){
-  const store=options.store??createConfirmedInkStore();
+  const objectMotion=options.objectMotion===true;
+  const store=options.store??createConfirmedInkStore(undefined,objectMotion);
+  if(store.objectMotion()!==objectMotion)throw Error("object_motion_capability_mismatch");
   // No queue means a receive-only transport, including catch-up/reconnect.
   const outbox=options.outbox;
   const socket=options.socket??(url=>new WebSocket(url));
@@ -59,6 +61,7 @@ export function createInkTransport(options:Options){
   let admissionAbort:AbortController|undefined;
   const pilotEpoch=options.pilotEpoch;
   const expectedBoard=checkedInkBoard(options.expectedBoard);
+  if(objectMotion&&(pilotEpoch===undefined||expectedBoard===undefined))throw Error("object_motion_scope_required");
   if(pilotEpoch!==undefined&&(!Number.isSafeInteger(pilotEpoch)||pilotEpoch<1))throw new Error("invalid_pilot_epoch");
   const windowSize=options.windowSize??4;
   if(!Number.isInteger(windowSize)||windowSize<1||windowSize>8)throw new Error("invalid_pipeline_window");
@@ -226,6 +229,7 @@ export function createInkTransport(options:Options){
     if(frame.type==="ready"){
       if(ready||frame.protocol!==INK_PROTOCOL)throw new Error("protocol_mismatch");
       if(frame.pilot_epoch!==pilotEpoch){block("pilot_epoch_mismatch");return}
+      if(frame.object_motion!==(objectMotion?true:undefined)){block("object_motion_capability_mismatch");return}
       if(!matchesInkBoard(expectedBoard,frame.board_id)){block("pilot_board_mismatch");return}
       ready=true;setState("syncing");arm();return;
     }
@@ -253,7 +257,7 @@ export function createInkTransport(options:Options){
     if(frame.type==="snapshot_begin"){
       caught=false;guard?.suspend();mixed?.suspend();setState("syncing");arm();
     }
-    if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="snapshot_end"||frame.type==="operations"){
+    if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="object_pose_part"||frame.type==="snapshot_end"||frame.type==="operations"){
       const oldIds=mixed?store.getIds():null;
       const applied=store.apply(frame);
       if(caught){
@@ -307,7 +311,8 @@ export function createInkTransport(options:Options){
         try{
           send(JSON.stringify({type:"hello",protocol:INK_PROTOCOL,token,after:!forceSnapshot&&store.hasSnapshot()?store.getSequence():null,
             ...(pilotEpoch===undefined?{}:{pilot_epoch:pilotEpoch}),
-            ...(expectedBoard===undefined?{}:{board_id:expectedBoard})}));
+            ...(expectedBoard===undefined?{}:{board_id:expectedBoard}),
+            ...(objectMotion?{object_motion:true}:{})}));
           arm();ping();
         }catch{reconnect("hello_failed")}
       };

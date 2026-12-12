@@ -17,7 +17,8 @@ type LocalGestures={getMove:(id:string)=>ConfirmedStroke|undefined;getCut:(id:st
   subscribeChanges:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>()=>void};
 type Options={localDraw?:LocalDraw;localGestures?:LocalGestures;renderLegacy:(body:LegacyBody,doc:Document)=>SVGElement;
   clock?:Clock;onError?:(error:unknown)=>void;onWaiting?:(waiting:boolean)=>void};
-type Store=Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"subscribeChanges">;
+type Store=Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"subscribeChanges">&
+  Partial<Pick<ConfirmedInkStore,"objectMotion"|"getObjectPose"|"getObjectPoseIds"|"subscribeObjectPoses">>;
 const defaultClock:Clock={request:cb=>requestAnimationFrame(cb),cancel:id=>cancelAnimationFrame(id)};
 function check(ok:unknown,reason:string):asserts ok {if(!ok)throw new Error(reason)}
 export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Options){
@@ -34,6 +35,24 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     cuts.delete(id);
   }
   let legacyIds=new Set<string>();
+  let poseSources=new Map<string,{x:number;y:number}>();
+  const poseDirty=new Set<string>();
+  const motion=store.objectMotion?.()===true;
+  function poseSource(id:string,legacy:LegacyProjection){
+    const entry=legacy.items.get(id),body=entry?.body as (LegacyBody&{kind?:string;x?:number;y?:number;width?:number;height?:number;locked?:boolean})|undefined;
+    check(entry&&!entry.hidden&&entry.groupId===null&&body&&
+      (body.kind==="text"||body.kind==="shape")&&typeof body.x==="number"&&Number.isFinite(body.x)&&
+      typeof body.y==="number"&&Number.isFinite(body.y),"mixed_pose_source");
+    return {x:body.x,y:body.y};
+  }
+  function syncPoses(){
+    for(const id of poseDirty){
+      const base=poseSources.get(id),pose=store.getObjectPose?.(id);
+      check(base&&pose,"mixed_pose_source");
+      mounted.setObjectOffset(id,pose.x-base.x,pose.y-base.y);
+    }
+    poseDirty.clear();
+  }
   const pendingRoot=options.localDraw?world.ownerDocument.createElementNS("http://www.w3.org/2000/svg","g"):undefined;
   pendingRoot?.setAttribute("data-mixed-local-draw","true");
   pendingRoot?.setAttribute("pointer-events","none");
@@ -124,7 +143,7 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
   function flush(){
     scheduled=undefined;
     if(disposed||busy||(suspended&&!options.localDraw&&!options.localGestures))return;
-    try{syncDirty();frames++}catch(error){suspended=true;setWaiting(true);report(error)}
+    try{syncDirty();if(!suspended&&motion)syncPoses();frames++}catch(error){suspended=true;setWaiting(true);report(error)}
   }
   function schedule(){if(!disposed&&scheduled===undefined)scheduled=clock.request(flush)}
   function install(frame:MixedOrderFrame,legacy:LegacyProjection){
@@ -140,6 +159,11 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
       for(const id of ids){
         check(store.get(id),"mixed_missing_confirmed_stroke");
         next.set(id,wrappers.get(id)??Object.freeze({body:Object.freeze({id}),hidden:false,groupId:null}));
+      }
+      const sources=new Map<string,{x:number;y:number}>();
+      if(motion){
+        check(store.getObjectPoseIds&&store.getObjectPose&&store.subscribeObjectPoses,"mixed_pose_store");
+        for(const id of store.getObjectPoseIds())sources.set(id,poseSource(id,legacy));
       }
       staging=new Map();
       const accepted=mounted.reconcile({...frame,inkSequence:head},{inkSequence:head,legacyVersion:legacy.version,
@@ -158,7 +182,13 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
       if(scheduled!==undefined){clock.cancel(scheduled);scheduled=undefined}
       // Surviving geometry may have changed while waiting for the order. The
       // committed store validates all stroke data before notifying us.
-      syncDirty(true);blocked.clear();reconciles++;setWaiting(false);
+      syncDirty(true);
+      if(motion){
+        poseSources=sources;
+        for(const id of sources.keys())poseDirty.add(id);
+        syncPoses();
+      }
+      blocked.clear();reconciles++;setWaiting(false);
       return accepted;
     }finally{staging=null;busy=false}
   }
@@ -180,6 +210,12 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     }
     if((!suspended||options.localDraw||options.localGestures)&&visibleDirty)schedule();
   });
+  const unbindPoses=motion?store.subscribeObjectPoses?.((keys,snapshot)=>{
+    if(disposed)return;
+    for(const id of keys)poseDirty.add(id);
+    if(snapshot){suspended=true;setWaiting(true)}
+    if(!suspended&&poseDirty.size)schedule();
+  }):undefined;
   const unbindLocal=options.localDraw?.subscribeChanges((keys,snapshot)=>{
     if(disposed)return;
     if(snapshot)for(const id of pending.keys())dirty.add(id);
@@ -199,8 +235,8 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     },
     metrics:()=>({reconciles,updates,frames,strokes:handles.size}),
     dispose(){
-      if(disposed)return;check(!busy,"mixed_renderer_unavailable");disposed=true;unsubscribe();unbindLocal?.();unbindGestures?.();
+      if(disposed)return;check(!busy,"mixed_renderer_unavailable");disposed=true;unsubscribe();unbindPoses?.();unbindLocal?.();unbindGestures?.();
       if(scheduled!==undefined)clock.cancel(scheduled);
-      dirty.clear();blocked.clear();handles.clear();wrappers.clear();pending.clear();cuts.clear();previewOwners.clear();mounted.dispose();
+      poseDirty.clear();poseSources.clear();dirty.clear();blocked.clear();handles.clear();wrappers.clear();pending.clear();cuts.clear();previewOwners.clear();mounted.dispose();
     }};
 }

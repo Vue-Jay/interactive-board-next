@@ -101,7 +101,17 @@ export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:
       slot.content.setAttribute("display","none");slot.node.appendChild(preview);
     }else slot.content.removeAttribute("display");
   }
-  return {reconcile,get:order.get,setInkPreview,dispose(){
+  // Translate the existing legacy slot in world space, outside its original
+  // rotation/content transform. Do not rebuild its HTML or move its z-slot.
+  function setObjectOffset(id:string,dx:number,dy:number){
+    check(!disposed&&!busy&&Number.isFinite(dx)&&Number.isFinite(dy),"mixed_pose_unavailable");
+    const slot=slots.get(id);
+    check(slot&&slot.layer==="legacy"&&!slot.entry.hidden&&slot.entry.groupId===null&&
+      slot.content&&slot.node.parentNode===root,"mixed_pose_slot");
+    if(dx===0&&dy===0)slot.node.removeAttribute("transform");
+    else slot.node.setAttribute("transform","translate("+dx+" "+dy+")");
+  }
+  return {reconcile,get:order.get,setInkPreview,setObjectOffset,dispose(){
     if(disposed)return;
     check(!busy,"mixed_slots_unavailable");disposed=true;root.remove();pendingRoot?.remove();slots.clear();
   }};

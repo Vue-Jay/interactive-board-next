@@ -71,9 +71,22 @@ export function worldInkPoint(s:ConfirmedStroke,p:InkPoint):InkPoint{
   const [c,n]=trig(s.rotation);
   return [c*p[0]-n*p[1]+s.translation[0],n*p[0]+c*p[1]+s.translation[1]];
 }
-type StagedSnapshot={sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>};
+export type ConfirmedObjectPose=Readonly<{id:string;generation:number;x:number;y:number}>;
+function objectPose(raw:Json,sequence:number):ConfirmedObjectPose{
+  return Object.freeze({id:id(raw.id),generation:integer(raw.generation,1,sequence),
+    x:number(raw.x,-MAX_COORD,MAX_COORD),y:number(raw.y,-MAX_COORD,MAX_COORD)});
+}
+type StagedSnapshot={sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>;
+  expectedObjects:number;poses:Map<string,ConfirmedObjectPose>};
 export type InkApplyResult=Readonly<{sequence:number;ownOperations:readonly string[];snapshotInstalled:boolean}>;
-export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()=>{}){
+export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()=>{},objectMotion=false){
+  let poses=new Map<string,ConfirmedObjectPose>();
+  let poseIds:readonly string[]=Object.freeze([]);
+  const poseChanges=new Set<(keys:ReadonlySet<string>,snapshot:boolean)=>void>();
+  function publishPoses(keys:Set<string>,snapshot:boolean){
+    if(!keys.size&&!snapshot)return;
+    for(const cb of [...poseChanges])try{cb(keys,snapshot)}catch(error){try{onListenerError(error)}catch{/* observer only */}}
+  }
   let items=new Map<string,ConfirmedStroke>();
   let seq=0, total=0, initialized=false;
   let stage:StagedSnapshot|null=null;
@@ -105,7 +118,11 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       requireInk(stage===null,"snapshot_already_open");
       const sequence=integer(frame.sequence,0,Number.MAX_SAFE_INTEGER);
       requireInk(!initialized||sequence>=seq,"snapshot_regressed");
-      stage={sequence,expected:integer(frame.stroke_count,0,MAX_STROKES),total:0,items:new Map(),counts:new Map()};
+      requireInk(objectMotion?frame.object_count!==undefined:frame.object_count===undefined,"object_motion_capability_mismatch");
+      const expected=integer(frame.stroke_count,0,MAX_STROKES);
+      const expectedObjects=objectMotion?integer(frame.object_count,0,MAX_STROKES):0;
+      requireInk(expected+expectedObjects<=MAX_STROKES,"snapshot_capacity");
+      stage={sequence,expected,total:0,items:new Map(),counts:new Map(),expectedObjects,poses:new Map()};
       return result();
     }
     if(frame.type==="snapshot_part"){
@@ -119,7 +136,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
           const old=current.items.get(key);
           let next:ConfirmedStroke;
           if(offset===0){
-            requireInk(!old&&current.items.size<current.expected,"duplicate_snapshot_stroke");
+            requireInk(!old&&!current.poses.has(key)&&current.items.size<current.expected,"duplicate_snapshot_stroke");
             const raw=object(part.stroke);
             requireInk(typeof raw.finished==="boolean","invalid_finished");
             const count=integer(raw.count,1,MAX_POINTS);
@@ -139,14 +156,38 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       }catch(error){stage=null;throw error}
       return result();
     }
+    if(frame.type==="object_pose_part"){
+      const current=stage;
+      try{
+        requireInk(objectMotion&&current&&frame.sequence===current.sequence&&Array.isArray(frame.records)&&
+          frame.records.length>=1&&frame.records.length<=128,"invalid_object_pose_part");
+        for(const value of frame.records){
+          const raw=object(value);
+          requireInk(Object.keys(raw).length===4,"invalid_object_pose_fields");
+          const pose=objectPose(raw,current.sequence);
+          requireInk(!current.poses.has(pose.id)&&!current.items.has(pose.id)&&
+            current.poses.size<current.expectedObjects,"object_pose_identity");
+          const previous=poses.get(pose.id);
+          if(initialized)requireInk(previous&&pose.generation>=previous.generation&&
+            (pose.generation!==previous.generation||(pose.x===previous.x&&pose.y===previous.y)),"object_pose_regressed");
+          current.poses.set(pose.id,pose);
+        }
+      }catch(error){stage=null;throw error}
+      return result();
+    }
     if(frame.type==="snapshot_end"){
       const current=stage;
       stage=null;
       requireInk(current&&frame.sequence===current.sequence&&current.items.size===current.expected,"incomplete_snapshot");
       for(const [key,s] of current.items)requireInk(s.count===current.counts.get(key),"snapshot_point_gap");
+      requireInk(current.poses.size===current.expectedObjects&&
+        (!initialized||current.poses.size===poses.size),"incomplete_object_snapshot");
       const changed=new Set([...items.keys(),...current.items.keys()]);
+      const changedPoses=new Set([...poses.keys(),...current.poses.keys()]);
+      poses=current.poses;poseIds=Object.freeze([...poses.keys()]);
       items=current.items;total=current.total;seq=current.sequence;initialized=true;
       publish(changed,true,true);
+      if(objectMotion)publishPoses(changedPoses,true);
       return result([],true);
     }
     requireInk(frame.type==="operations"&&initialized&&stage===null,"unexpected_operations");
@@ -155,6 +196,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     // Transaction overlay: validation of the whole page before any mutation.
     // Lookup touches only changed keys; unrelated strokes retain identity.
     const writes=new Map<string,ConfirmedStroke|null>();
+    const poseWrites=new Map<string,ConfirmedObjectPose>();
     const get=(key:string)=>writes.has(key)?writes.get(key):items.get(key);
     let count=total,size=items.size,cursor=seq,records=0;
     const own:string[]=[];
@@ -162,7 +204,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       const old=get(key);
       count+=(value?.count??0)-(old?.count??0);
       size+=Number(!!value)-Number(!!old);
-      requireInk(count>=0&&count<=MAX_POINTS&&size>=0&&size<=MAX_STROKES,"ink_capacity");
+      requireInk(!poses.has(key)&&count>=0&&count<=MAX_POINTS&&size>=0&&size+poses.size<=MAX_STROKES,"ink_capacity");
       writes.set(key,value);
     };
     for(const batch of frame.batches){
@@ -177,6 +219,14 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
         cursor=sequence;
         if(effect.own_op_id!==undefined)own.push(effect.own_op_id as string);
         if(effect.type==="noop")continue;
+        if(effect.type==="object_pose"){
+          requireInk(objectMotion&&Object.keys(effect).length===(effect.own_op_id===undefined?5:6),"invalid_object_pose_fields");
+          const next=objectPose(effect,sequence);
+          const old=poseWrites.get(next.id)??poses.get(next.id);
+          requireInk(old&&next.generation===old.generation+1&&
+            (next.x!==old.x||next.y!==old.y),"stale_object_pose");
+          poseWrites.set(next.id,next);continue;
+        }
         const key=id(effect.stroke_id);
         const old=get(key);
         if(effect.type==="begin"){
@@ -253,13 +303,17 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       if(items.has(key)!==!!value)membersChanged=true;
       if(value)items.set(key,value);else items.delete(key);
     }
+    for(const [key,value] of poseWrites)poses.set(key,value);
     total=count;seq=cursor;
     publish(new Set(writes.keys()),membersChanged);
+    if(objectMotion)publishPoses(new Set(poseWrites.keys()),false);
     return result(Object.freeze(own));
   }
   return {
     apply,get:(key:string)=>items.get(key),getIds:()=>ids,getSequence:()=>seq,
     hasSnapshot:()=>initialized,getPointCount:()=>total,
+    objectMotion:()=>objectMotion,getObjectPose:(key:string)=>poses.get(key),getObjectPoseIds:()=>poseIds,
+    subscribeObjectPoses:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>{poseChanges.add(fn);return()=>poseChanges.delete(fn)},
     subscribe,subscribeMembership:(listener:Listener)=>{membership.add(listener);return()=>membership.delete(listener)},
     subscribeChanges:(listener:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>{changes.add(listener);return()=>changes.delete(listener)},
     abortSnapshot:()=>{stage=null},
