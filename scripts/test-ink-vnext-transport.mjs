@@ -108,6 +108,40 @@ pipe.close();
 console.log("Ink vNext bounded pipeline: four in flight, ordered retirement, exact replay and rejection barrier verified");
 
 
+// C3 negative GC witness, paired with the disposable PostgreSQL test.
+ // A current snapshot cursor cannot prove local ACK retirement. The actual
+ // rejection from the unfenced receipt deletion must preserve both FIFO rows.
+{
+  queue.length=0;timers.clear();
+  const states=[],removedBefore=removed;
+  const create=()=>createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},
+    cancel:id=>timers.delete(id),onState:(state,reason)=>states.push([state,reason])});
+  const oldDraw=[{...op,op_id:"old-begin",stroke_id:"retired-source",points:[[0,0]]},
+    {type:"finish",op_id:"old-finish",stroke_id:"retired-source",generation:1,offset:1}];
+  const pendingDraw=[{...op,op_id:"offline-begin",stroke_id:"offline-new",points:[[17,23]]},
+    {type:"finish",op_id:"offline-finish",stroke_id:"offline-new",generation:1,offset:1}];
+  const first=create();
+  const oldBatch=await first.enqueue(oldDraw),newBatch=await first.enqueue(pendingDraw);
+  const bytes=[oldBatch.wire,newBatch.wire];
+  first.start();await tick();let s=sockets.at(-1);s.open();ready(s);snapshot(s,4);caught(s,4);await tick();
+  assert.equal(first.store.getSequence(),4);
+  assert.deepEqual(s.sent.slice(1),bytes);
+  assert.equal(removed,removedBefore,"snapshot coverage alone does not retire either batch");
+  s.message({type:"rejected",request_id:oldBatch.requestId,reason:"stroke_identity_conflict"});await tick();
+  assert.equal(first.getState(),"blocked");
+  assert.deepEqual(states.at(-1),["blocked","stroke_identity_conflict"]);
+  assert.deepEqual(queue.map(b=>b.wire),bytes,"rejected head and valid offline suffix remain intact");
+  assert.equal(removed,removedBefore);
+  first.close();
+  const reopened=create();
+  reopened.start();await tick();s=sockets.at(-1);s.open();ready(s);snapshot(s,4);caught(s,4);await tick();
+  assert.deepEqual(s.sent.slice(1),bytes,"fresh transport does not silently skip or relabel either batch");
+  assert.equal(removed,removedBefore);
+  reopened.close();queue.length=0;timers.clear();
+  console.log("C3 negative GC witness: current snapshot and stale-head rejection preserve exact queued suffix");
+}
+
 // Peer traffic must not repeatedly open IndexedDB read transactions when
 // this writer has no new work, or an outstanding head cannot retire.
 queue.length=0;timers.clear();

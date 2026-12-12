@@ -409,6 +409,91 @@ async def test_discard_archive_releases_chunks_not_receipts_or_identity(client):
             assert await conn.fetchval("SELECT count(*) FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id='a'",target)==0
     print("C3 archive cleanup: two compactions, zero covered rows, five retained receipts, fresh pool exact retry and stale identity rejection PASS")
 
+
+@pytest.mark.asyncio
+async def test_unfenced_receipt_and_tombstone_gc_counterexample(client):
+    """Negative evidence, not an accepted GC policy or production SQL.
+
+    Only on a disposable board: demonstrate the missing retirement/creation
+    fences by deleting covered metadata that current compaction retains.
+    Replace this counterexample with positive GC acceptance when those
+    fences exist; never make normal compaction perform these deletions.
+    """
+    import os
+    from ink_journal import audit_index, read_page
+    target=await fixture(client)
+    pool=app.state.pool
+    draw=[begin("retired-source","old-begin"),finish("retired-source","old-finish",1)]
+    pending=[begin("offline-new","offline-begin",[[17,23]]),finish("offline-new","offline-finish",1)]
+    await append_batch(pool,target,TEACHER,draw,authorize=authorize)
+    await append_batch(pool,target,STUDENT,[erase("retired-source","old-erase")],authorize=authorize)
+    discard={"type":"discard_undo","op_id":"old-discard","stroke_id":"retired-source","generation":1}
+    await append_batch(pool,target,STUDENT,[discard],authorize=authorize)
+    assert await compact(pool,target)
+    before=await recover(pool,target)
+    assert before.sequence==4 and not before._strokes and before.archived_points==0
+    assert before._tombstones=={"retired-source":1}
+    await audit_index(pool,target)
+    # Hypothetical unsafe receipt GC, explicitly NOT the normal compact().
+    # Even though the checkpoint covers this op, it does not prove that the
+    # original writer's IndexedDB has retired the ACKed batch.
+    async with pool.acquire() as conn,conn.transaction():
+        assert await conn.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE",target)==4
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",target)==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==4
+        deleted=await conn.fetchval("""DELETE FROM ink_vnext_receipts
+            WHERE board_id=$1 AND actor=$2 AND op_id='old-begin' AND sequence=1
+            RETURNING sequence""",target,TEACHER)
+        assert deleted==1
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=2) as restarted:
+        page=await read_page(restarted,target,TEACHER,0,authorize=authorize_read)
+        assert page.snapshot_required and page.head==4
+        # The client may have caught up through 4 without ever retiring its
+        # original draw batch. Its exact old retry is now rejected, NOT ACKed.
+        with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
+            await append_batch(restarted,target,TEACHER,draw,authorize=authorize)
+        assert (await recover(restarted,target)).snapshot()==before.snapshot()
+        async with restarted.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",target)==0
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==3
+            assert not await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM ink_vnext_receipts
+                WHERE board_id=$1 AND op_id IN ('offline-begin','offline-finish'))""",target)
+        # A separate, explicit delivery of the untouched suffix is valid.
+        # This is NOT a license for the current transport to skip its failed
+        # FIFO head automatically; the paired transport test verifies retention.
+        accepted=await append_batch(restarted,target,TEACHER,pending,authorize=authorize)
+        assert [(r.sequence,r.duplicate) for r in accepted]==[(5,False),(6,False)]
+        after=await recover(restarted,target)
+        assert after.get("retired-source") is None
+        assert after.get("offline-new").all_points()==[(17,23)]
+        assert after.get("offline-new").finished
+        assert await compact(restarted,target)
+        # Demonstrate why removing the now-empty identity as well is unsafe.
+        # Deliberately keep both checkpoint and index consistent, with no
+        # remaining archive/geometry, so this is not just a corrupt-row test.
+        async with restarted.acquire() as conn,conn.transaction():
+            assert await conn.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE",target)==6
+            assert not await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM ink_vnext_geometry
+                WHERE board_id=$1 AND stroke_id='retired-source')""",target)
+            deleted=await conn.fetchval("""DELETE FROM ink_vnext_strokes
+                WHERE board_id=$1 AND stroke_id='retired-source' AND erased
+                RETURNING stroke_id""",target)
+            assert deleted=="retired-source"
+            await conn.execute("""UPDATE ink_vnext_streams SET checkpoint=jsonb_set(
+                checkpoint,'{tombstones}',(checkpoint->'tombstones')-'retired-source')
+                WHERE board_id=$1""",target)
+        await audit_index(restarted,target)
+        # Current protocol admits arbitrary client-selected stroke IDs and
+        # op IDs. Exact old begin is indistinguishable from a fresh creation
+        # after both durable fences have been manually removed.
+        resurrected=(await append_batch(restarted,target,TEACHER,[draw[0]],authorize=authorize))[0]
+        assert resurrected.sequence==7 and not resurrected.duplicate
+        result=await recover(restarted,target)
+        assert result.get("retired-source").all_points()==[(0,0)]
+        assert result.get("offline-new").all_points()==[(17,23)]
+        await audit_index(restarted,target)
+    print("C3 negative GC witness: deleted receipt rejects old FIFO head; valid suffix separate; deleting both fences re-admits exact old begin")
+
 @pytest.mark.asyncio
 async def test_room_slow_subscriber_does_not_block_writer_or_fast_replica(client):
     import asyncio
