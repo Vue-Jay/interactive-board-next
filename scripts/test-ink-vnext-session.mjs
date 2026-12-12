@@ -291,7 +291,22 @@ console.log("Ink vNext recovery export: blocked-only, original samples, immutabl
   socket.message({type:"ack",request_id:batch.requestId,receipts:[{op_id:op.op_id,sequence:2,duplicate:false}]});
   await tick();assert.equal(queue.length,0);assert.equal(s.status().move,false);
   assert.equal(s.mixedObjectMove().getProjected("note"),undefined);
-  assert.equal(s.canStartGesture("draw"),true);assert.equal(s.canUndo(),false);
+  assert.equal(s.canStartGesture("draw"),true);assert.equal(s.canUndo(),true);
+  assert.equal(s.status().history.undo,1);
+  let head=2;
+  for(const direction of ["undo","redo"]){
+    await s[direction]();await tick();assert.equal(queue.length,1);
+    const command=queue[0],op=JSON.parse(command.wire).operations[0];
+    assert.equal(op.type,"object_translate");assert.equal(op.generation,head);
+    assert.deepEqual([op.x,op.y],direction==="undo"?[10,20]:[20,40]);
+    head++;
+    socket.message({type:"operations",head,through:head,batches:[[{sequence:head,effect:{
+      type:"object_pose",id:"note",generation:op.generation+1,x:op.x,y:op.y,own_op_id:op.op_id}}]]});
+    assert.equal(s.status().history.pending,true);assert.equal(s.canStartGesture("draw"),false);
+    socket.message({type:"ack",request_id:command.requestId,receipts:[{op_id:op.op_id,sequence:head,duplicate:false}]});
+    await tick();assert.equal(queue.length,0);assert.equal(s.status().history.pending,false);
+  }
+  assert.equal(s.canUndo(),true);assert.equal(s.canRedo(),false);
   await s.close();assert.equal(timers.size,0);
-  console.log("Negotiated object gesture uses session admission, durable queue and applied watermark PASS");
+  console.log("Negotiated object gesture and personal Undo/Redo use session admission, durable queue and applied watermark PASS");
 }

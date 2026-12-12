@@ -6,9 +6,9 @@ import type {ConfirmedInkStore,ConfirmedStroke,ConfirmedObjectPose} from "./inkV
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {createInkMoveHistory} from "./inkVNextHistory";
 import {createInkCutHistory} from "./inkVNextCutHistory";
-type Direction="undo"|"redo";
 import {createObjectMoveHistory} from "./inkVNextObjectHistory";
 import type {ObjectMoveBounds} from "./inkVNextObjectMove";
+type Direction="undo"|"redo";
 type InkKind="draw"|"move"|"cut";
 type Kind=InkKind|"objectMove";
 type Options={
@@ -17,7 +17,7 @@ type Options={
   canEdit:(stroke:ConfirmedStroke,kind:InkKind)=>boolean;
   canEditObject?:()=>boolean;objectBounds?:(id:string)=>ObjectMoveBounds|undefined;
   canRun?:()=>boolean;newId?:()=>string;limit?:number;
-  onChange?:()=>void;onError?:(error:unknown)=>void;
+  onChange?:()=>void;onError?:(error:unknown)=>void;onObjectError?:(error:unknown)=>void;
 };
 type DrawEntry={id:string;token:object;generation:number;count:number;kind:ConfirmedStroke["kind"];color:string;weight:number};
 type DrawFlight={direction:Direction;entry:DrawEntry;operation:Record<string,unknown>;queued:boolean};
@@ -48,7 +48,7 @@ export function createInkUnifiedHistory(options:Options){
   const cut=createInkCutHistory({...common,canEdit:s=>options.canEdit(s,"cut"),onRecorded:()=>recorded("cut")});
   const ordinary=createObjectMoveHistory({store,enqueue:options.enqueue,newId:uid,limit,
     bounds:id=>options.objectBounds?.(id),canEdit:()=>options.canEditObject?.()===true,
-    canRun:common.canRun,onChange:notify,onError:report,onRecorded:()=>recorded("objectMove")});
+    canRun:common.canRun,onChange:notify,onError:error=>{report(error);options.onObjectError?.(error)},onRecorded:()=>recorded("objectMove")});
   function assertRecord(){
     if(disposed||blocked||active)throw new Error("unified_history_record_unavailable");
   }

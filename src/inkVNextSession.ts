@@ -115,7 +115,8 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     }});
   const history=createInkUnifiedHistory({store,author:options.author,enqueue,newId:uid,
     canEdit,canEditObject:()=>options.objectMotion===true&&options.canDraw(),
-    objectBounds:options.objectBounds,canRun:()=>writable()&&idle(),onChange:notify,onError:report});
+    objectBounds:options.objectBounds,canRun:()=>writable()&&idle(),onChange:notify,onError:report,
+    onObjectError:()=>fail("object_history_conflict")});
   const local=createLocalInkProjection({store,author:options.author,enqueue,newId:uid,clock,
     inFlightCount:()=>state==="online"?transport.getInFlightCount():0,
     onCompleted:history.recordDraw,onError:report});
