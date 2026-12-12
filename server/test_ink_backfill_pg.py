@@ -1466,6 +1466,16 @@ async def test_internal_object_motion_uses_one_journal_and_recovers_after_compac
     receipts=await send(a,b)
     assert [r.sequence for r in receipts]==[2,3] and not any(r.duplicate for r in receipts)
     assert all(r.duplicate for r in await send(a,b))
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await send(a,epoch=2)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE board_members SET role='viewer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+    with pytest.raises(PermissionError):
+        await send(a)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE board_members SET role='editor' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+    assert (await send(a))[0].duplicate
+    assert (await recover(pool,board)).sequence==3
     with pytest.raises(InkJournalError,match="operation_id_conflict"):
         await send({**a,"x":121})
     with pytest.raises(ValueError,match="stale_object_motion_generation"):
@@ -1491,8 +1501,14 @@ async def test_internal_object_motion_uses_one_journal_and_recovers_after_compac
     assert [record.sequence for record in page.batches[0]]==[2,3]
     assert json.loads(page.batches[0][0].payload_json)==a
     assert await compact(pool,board)
-    recovered=await recover(pool,board)
-    assert recovered.snapshot()==room.snapshot() and recovered.object_poses==room.object_poses
+    import os
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=2) as restarted:
+        recovered=await recover(restarted,board)
+        assert recovered.snapshot()==room.snapshot() and recovered.object_poses==room.object_poses
+        duplicate=await append_batch(restarted,board,STUDENT,[a],authorize=authorize,
+                                     authorize_object_motion=authorize_motion,pilot_epoch=1)
+        assert duplicate[0].duplicate and duplicate[0].sequence==2
+        await audit_index(restarted,board)
     assert (await send(a))[0].duplicate
     await audit_index(pool,board)
     async with pool.acquire() as conn:
