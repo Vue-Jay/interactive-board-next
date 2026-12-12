@@ -2912,6 +2912,49 @@ async def test_cached_authorized_page_does_not_wait_for_unrelated_payload_fetch(
             await asyncio.gather(pending,return_exceptions=True)
         await room.aclose()
 
+
+@pytest.mark.asyncio
+async def test_combined_read_diagnostic_phase_preserves_failure_attribution():
+    from ink_diagnostics import InkDiagnostics
+    diag=InkDiagnostics()
+    phase="read_authorize_watermark"
+    async with diag.budget("read",1):
+        with diag.phase(phase):
+            pass
+    with pytest.raises(PermissionError,match="revoked"):
+        async with diag.budget("read",1):
+            with diag.phase(phase):
+                raise PermissionError("revoked")
+    with pytest.raises(TimeoutError):
+        async with diag.budget("read",.01):
+            with diag.phase(phase):
+                await asyncio.Event().wait()
+    metrics=diag.metrics()
+    assert metrics["attempts"]["live/read/other/ok/none"]["count"]==1
+    assert metrics["attempts"][f"live/read/{phase}/error/none"]["count"]==1
+    assert metrics["attempts"][f"live/read/{phase}/deadline/none"]["count"]==1
+    assert [event["stage"] for event in metrics["events"]]==[phase,phase]
+    with pytest.raises(ValueError,match="invalid_diagnostic_phase"):
+        with diag.phase("unknown_phase"):
+            pass
+
+
+def test_room_socket_literal_diagnostic_phases_registered():
+    import ast
+    from ink_diagnostics import PHASES
+    unknown=[]
+    for filename in ("ink_room.py","ink_socket.py"):
+        source=Path(__file__).with_name(filename)
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if (isinstance(node,ast.Call) and isinstance(node.func,ast.Attribute)
+                    and node.func.attr=="phase" and isinstance(node.func.value,ast.Attribute)
+                    and node.func.value.attr=="_diagnostics" and node.args
+                    and isinstance(node.args[0],ast.Constant) and isinstance(node.args[0].value,str)):
+                if node.args[0].value not in PHASES:
+                    unknown.append((filename,node.lineno,node.args[0].value))
+    assert not unknown,unknown
+
+
 @pytest.mark.asyncio
 async def test_fenced_watermark_real_pg_cache_revocation_and_external_checkpoint(client):
     from ink_protocol_fence import read_fenced_watermark
@@ -2942,6 +2985,10 @@ async def test_fenced_watermark_real_pg_cache_revocation_and_external_checkpoint
         async with pool.acquire() as conn:
             await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",target,STUDENT)
         with pytest.raises(HTTPException):
-            await room._shared_page(STUDENT,3,fallback,read_watermark=fresh)
+            await room._bounded("read",lambda:room._shared_page(STUDENT,3,fallback,read_watermark=fresh))
+        assert calls==[STUDENT]*6
+        evidence=room.metrics()
+        assert evidence["attempts"]["live/read/read_authorize_watermark/error/none"]["count"]==1
+        assert evidence["events"][-1]["stage"]=="read_authorize_watermark"
     finally:
         await room.aclose()
