@@ -205,17 +205,33 @@ class InkRoom:
         with self._diagnostics.phase("read_lock"):
             return await self._payload_page(actor,after,stream)
 
+    def _cached_payload(self,after,head):
+        # Called only after the actor's fresh authorization and watermark.
+        # No await: close/invalidation, expiry and the LRU update cannot
+        # interleave with this lookup on the room's event loop.
+        if self._closed:
+            raise InkJournalError("room_closed")
+        cached=self._pages.get(after)
+        if (cached is not None and cached[0]>asyncio.get_running_loop().time()
+                and cached[1].head>=head):
+            self._pages.move_to_end(after)
+            self._counters["cache_hits"]+=1
+            return cached[1]
+        return None
+
     async def _payload_page(self,actor,after,stream):
+        # Only misses need the shared fetch lock. An already authorized
+        # reader with a sufficient immutable prefix must not queue behind
+        # a fetch for another cursor or a newer watermark.
+        cached=self._cached_payload(after,stream["head"])
+        if cached is not None:
+            return cached
         async with self._read_lock:
-            if self._closed:
-                raise InkJournalError("room_closed")
-            now=asyncio.get_running_loop().time()
-            cached=self._pages.get(after)
-            if (cached is not None and cached[0]>now
-                    and cached[1].head>=stream["head"]):
-                self._pages.move_to_end(after)
-                self._counters["cache_hits"]+=1
-                return cached[1]
+            # Recheck after waiting: another reader may have filled the
+            # cache, or compaction/close may have invalidated it.
+            cached=self._cached_payload(after,stream["head"])
+            if cached is not None:
+                return cached
             epoch=self._cache_epoch
             self._counters["page_fetches"]+=1
             async with self._delivery_slot("payload"):

@@ -2858,3 +2858,56 @@ async def test_shared_page_retains_immutable_prefix_across_append_not_unknown_in
             pending.cancel()
             await asyncio.gather(pending,return_exceptions=True)
         await room.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cached_authorized_page_does_not_wait_for_unrelated_payload_fetch(client,monkeypatch):
+    import ink_room as module
+    target=await fixture(client)
+    room=module.InkRoom(app.state.pool,target,poll_seconds=10)
+    original=module.read_page
+    fetched=asyncio.Event()
+    release=asyncio.Event()
+    checks=[]
+    calls=[]
+    pending=None
+    async def gated(pool,board,actor,after,**kwargs):
+        calls.append(after)
+        page=await original(pool,board,actor,after,**kwargs)
+        if after==1:
+            fetched.set()
+            await release.wait()
+        return page
+    async def checked(conn,board,actor):
+        checks.append(actor)
+        await authorize_read(conn,board,actor)
+    monkeypatch.setattr(module,"read_page",gated)
+    try:
+        for frame in (begin(),append(),finish()):
+            await room.submit(TEACHER,[frame],authorize=authorize)
+        cached=await room._shared_page(TEACHER,0,checked)
+        assert cached.head==cached.next_sequence==3
+        # A miss for cursor 1 holds the fetch lock after its real DB read.
+        pending=asyncio.create_task(room._shared_page(STUDENT,1,checked))
+        await asyncio.wait_for(fetched.wait(),5)
+        assert room._read_lock.locked() and not pending.done()
+        # The cached prefix remains sufficient for a freshly authorized
+        # reader at cursor 0. It must complete before we release cursor 1.
+        reused=await asyncio.wait_for(room._shared_page(TEACHER,0,checked),5)
+        assert reused is cached
+        assert room._read_lock.locked() and not pending.done()
+        assert calls==[0,1] and checks==[TEACHER,STUDENT,TEACHER]
+        release.set()
+        other=await asyncio.wait_for(pending,5)
+        assert other.head==other.next_sequence==3
+        # Unknown invalidation still removes every cached prefix.
+        room._invalidate()
+        assert not room._pages
+        assert await room._shared_page(TEACHER,0,checked) is not cached
+        assert calls==[0,1,0]
+    finally:
+        release.set()
+        if pending is not None:
+            pending.cancel()
+            await asyncio.gather(pending,return_exceptions=True)
+        await room.aclose()
