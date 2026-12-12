@@ -34,6 +34,7 @@ from ink_object_motion_replay import decode_poses, encode_poses, replay_translat
 from ink_object_pose_index import audit_initial_pose_index, read_object_poses, apply_indexed_translation
 from ink_object_motion import parse_object_translation, prepare_object_translations
 from ink_role_policy import ink_participant_capabilities
+from ink_queue_prefix import record_processed_batch, read_processed_prefix
 
 MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
@@ -102,7 +103,7 @@ def _calculate_cut(raw,translation,rotation,style,op):
 
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize, authorize_batch=None, pilot_epoch=None,
-                       authorize_object_motion=None) -> list[InkReceipt]:
+                       authorize_object_motion=None, request_id=None) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
 
     No operation replays a board or scans its other strokes. Translation
@@ -482,7 +483,28 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 await conn.execute(
                     """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5,membership_head=$6
                        WHERE board_id=$1""", board_id, head, points, strokes, archived, membership_head)
+        # The evidence and the exact operation receipts have the same commit
+        # outcome. Old opaque request IDs do not acquire a numbered history.
+        if request_id is not None:
+            with write_phase("queue_prefix"):
+                await record_processed_batch(conn,board_id,actor,pilot_epoch,request_id,prepared,receipts)
     return receipts
+
+
+async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authorize,pilot_epoch=None):
+    """Verify an explicit client claim; never retire or delete anything."""
+    async with conn.transaction():
+        stream=await conn.fetchrow("""SELECT writer_mode,requires_pilot_epoch
+            FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""",board_id)
+        if stream is None:
+            raise InkJournalError("stream_not_initialized")
+        try:
+            require_experimental_writer(stream["writer_mode"])
+        except ValueError as exc:
+            raise InkJournalError(str(exc)) from exc
+        await require_stream_epoch(conn,board_id,stream["requires_pilot_epoch"],pilot_epoch)
+        await authorize(conn,board_id,actor)
+        return await read_processed_prefix(conn,board_id,actor,pilot_epoch,request_id,claimed)
 
 
 def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_checkpoint=None):

@@ -14,7 +14,7 @@ PHASES=frozenset(("room_lock_wait","room_lock_release","append_total","pool_acqu
     "pool_release","transaction_start","transaction_end","stream_lock","epoch",
     "authorize_batch","authorize","guards","cut_load","cut_compute","order_update",
     "operations_insert","stream_update","ack_send","receipt_lookup","stroke_lookup",
-    "cut_persist","append_geometry","append_index","receipt_insert"))
+    "cut_persist","append_geometry","append_index","receipt_insert","queue_prefix"))
 _active=ContextVar("ink_write_timing",default=None)
 
 

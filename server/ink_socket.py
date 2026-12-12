@@ -17,7 +17,8 @@ from uuid import UUID
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from ink_journal import (Authorize, AuthorizeRead, InkJournalError,
-                         MAX_BATCH_BYTES, recover)
+                         MAX_BATCH_BYTES, recover, confirm_queue_prefix)
+from ink_queue_prefix import parse_queue_request
 from ink_batch_limits import valid_batch_shape
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
 from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_guard_cursor
@@ -432,6 +433,21 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                                         "status":"unavailable","order":None})
                     await send_encoded(encoded)
                     continue
+                if frame.get("type")=="queue_confirm":
+                    if (set(frame)!={"type","request_id","receipt_through"}
+                            or parse_queue_request(frame["request_id"]) is None
+                            or type(frame["receipt_through"]) is not int
+                            or not 1<=frame["receipt_through"]<=MAX_SEQUENCE):
+                        raise BadFrame("invalid_queue_confirmation")
+                    async with room._diagnostics.budget("read",room.send_timeout):
+                        async with room._connection("read") as conn:
+                            watermark=await confirm_queue_prefix(conn,board_id,actor,
+                                frame["request_id"],frame["receipt_through"],
+                                authorize=identity.read,pilot_epoch=identity.pilot_epoch)
+                    # No unsolicited frame or new meaning for the old ACK.
+                    await send({"type":"queue_confirmed","request_id":frame["request_id"],
+                                "confirmed":watermark is not None,"receipt_through":watermark})
+                    continue
                 if frame.get("type")=="guard_page":
                     if (set(frame)!={"type","request_id","revision","after"}
                             or not _identifier(frame["request_id"])
@@ -457,7 +473,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     receipts=await room.submit(actor,frame["operations"],authorize=identity.write,
                         **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}),
                         **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
-                        **({"authorize_object_motion":identity.authorize_object_motion} if requested_motion else {}))
+                        **({"authorize_object_motion":identity.authorize_object_motion} if requested_motion else {}),
+                        **({"request_id":request} if parse_queue_request(request) is not None else {}))
                 except (InvalidInkOperation,InkJournalError) as exc:
                     await send({"type":"rejected","request_id":request,"reason":str(exc)})
                     # A dependent submit may already be buffered by WebSocket.

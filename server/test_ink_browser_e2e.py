@@ -2126,7 +2126,8 @@ async def _check_compacted_fifo(page,config,pool,board):
         }""",[config,ops])
     old=await enqueue([begin("discarded","before-cut"),finish("discarded","before-end",1)])
     # Commit the exact bytes without handing any ACK to the offline browser.
-    receipts=await append_batch(pool,board,STUDENT,json.loads(old["wire"])["operations"],authorize=authorize)
+    receipts=await append_batch(pool,board,STUDENT,json.loads(old["wire"])["operations"],authorize=authorize,
+                                request_id=old["requestId"])
     discard={"type":"discard_undo","op_id":"discard-old","stroke_id":"discarded","generation":1}
     await append_batch(pool,board,TEACHER,[erase("discarded","cut-old"),discard],authorize=authorize)
     assert await compact(pool,board)
@@ -2156,6 +2157,13 @@ async def _check_compacted_fifo(page,config,pool,board):
     after=await recover(pool,board)
     assert after.sequence==before.sequence+2 and after.get("offline").finished
     assert after.get("discarded") is None and after._tombstones==before._tombstones
+    from ink_journal import confirm_queue_prefix
+    from app import board_access
+    async def read(conn,target,actor):
+        await board_access(conn,target,actor)
+    async with pool.acquire() as conn:
+        assert await confirm_queue_prefix(conn,board,STUDENT,tail["requestId"],after.sequence,
+                                          authorize=read)==after.sequence
     await audit_index(pool,board)
     await page.evaluate("window.networkInk.close()")
     print("C3 Chromium IDB + PostgreSQL: compacted old draw duplicate, offline suffix once, no resurrection PASS")

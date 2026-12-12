@@ -846,12 +846,21 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                         assert full.value.code==1013
                     await wait_counts(2)
                     frames=[begin(points=[[-10,0],[10,0]]),finish()]
-                    ack=await submit(a,"draw",frames)
+                    numbered_draw=f"q1_{uuid4()}_1_{uuid4()}"
+                    ack=await submit(a,numbered_draw,frames)
                     assert [r["sequence"] for r in ack["receipts"]]==[1,2]
+                    async def confirm(ws,request,watermark):
+                        await ws.send(json.dumps({"type":"queue_confirm","request_id":request,
+                                                  "receipt_through":watermark}))
+                        return await until(ws,"queue_confirmed")
+                    assert await confirm(a,numbered_draw,2)=={
+                        "type":"queue_confirmed","request_id":numbered_draw,"confirmed":True,"receipt_through":2}
+                    assert (await confirm(a,numbered_draw,3))["confirmed"] is False
                     batch=await until(b,"operations")
                     assert len(batch["batches"])==1 and batch["through"]==2
                     assert batch["batches"][0][0]["effect"]["points"]==[[-10,0],[10,0]]
                     assert "own_op_id" not in batch["batches"][0][0]["effect"]
+                    assert (await confirm(b,numbered_draw,2))["confirmed"] is False
                     from ink_object_guards import set_object_guard
                     async def guard_query(ws,request,revision=None,after=None):
                         await ws.send(json.dumps({"type":"guard_page","request_id":request,
@@ -908,7 +917,8 @@ async def test_experimental_real_websocket_commit_cut_resume_and_revocation(clie
                 assert {r["id"] for r in part["records"]}=={"left","right"}
                 assert (await until(a,"snapshot_end"))["sequence"]==3
                 assert (await until(a,"caught_up"))["sequence"]==3
-                replayed=await submit(a,"draw",frames)
+                replayed=await submit(a,numbered_draw,frames)
+                assert (await confirm(a,numbered_draw,2))["confirmed"] is True
                 assert replayed["receipts"]==[
                     {"op_id":op["op_id"],"sequence":seq,"duplicate":True}
                     for seq,op in enumerate(frames,1)]
@@ -3208,3 +3218,97 @@ async def test_single_statement_fenced_session_read_real_pg(client):
         assert denied.value.status_code==401
         # Avoid leaving frozen legacy children behind for fixture teardown.
         await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=false,ink_vnext_pilot_epoch=0 WHERE id=$1",target)
+
+
+def test_c3_queue_request_parser_and_exact_proof():
+    from ink_queue_prefix import parse_queue_request, confirmed_watermark, MAX_SEQUENCE
+    writer,nonce=uuid4(),uuid4()
+    assert parse_queue_request(f"q1_{writer}_1_{nonce}")== (writer,1)
+    assert parse_queue_request(f"q1_{writer}_{MAX_SEQUENCE}_{nonce}")== (writer,MAX_SEQUENCE)
+    for ordinal in ("0","01","-1",str(MAX_SEQUENCE+1),"1.0","1\n"):
+        assert parse_queue_request(f"q1_{writer}_{ordinal}_{nonce}") is None
+    assert parse_queue_request(str(nonce)) is None
+    assert parse_queue_request(None) is None
+    for row in ({"total":2,"conflicts":0,"last_watermark":9},
+                {"total":3,"conflicts":1,"last_watermark":9},
+                {"total":3,"conflicts":0,"last_watermark":None},
+                {"total":3,"conflicts":0,"last_watermark":8}):
+        assert confirmed_watermark(row,3,9) is None
+    assert confirmed_watermark({"total":3,"conflicts":0,"last_watermark":9},3,9)==9
+
+
+@pytest.mark.asyncio
+async def test_c3_server_queue_prefix_gap_lost_ack_old_profile_and_offline_suffix(client):
+    import os
+    from ink_journal import confirm_queue_prefix, audit_index
+    from ink_queue_prefix import read_processed_prefix
+    target,other=await fixture(client),await fixture(client)
+    pool=app.state.pool
+    writer=uuid4()
+    one,two,three,four=(f"q1_{writer}_{n}_{uuid4()}" for n in range(1,5))
+    def stroke(key):
+        return [begin(key,key+"-begin"),finish(key,key+"-end",1)]
+    async def read(conn,board,actor):
+        await board_access(conn,board,actor)
+    async def confirm(db,request,watermark,actor=TEACHER,board=target):
+        async with db.acquire() as conn:
+            return await confirm_queue_prefix(conn,board,actor,request,watermark,authorize=read)
+    async def submit(db,request,frames):
+        return await append_batch(db,target,TEACHER,frames,authorize=authorize,request_id=request)
+
+    old=stroke("old-prefix")
+    first=await submit(pool,one,old)
+    assert [r.sequence for r in first]==[1,2]
+    # The server has committed, but no client ACK/retirement is assumed.
+    late=await submit(pool,three,stroke("late-prefix"))
+    assert [r.sequence for r in late]==[3,4]
+    assert await confirm(pool,three,4) is None
+    assert await confirm(pool,one,2)==2
+    assert await confirm(pool,one,4) is None
+    assert await confirm(pool,one,2,actor=STUDENT) is None
+    assert await confirm(pool,one,2,board=other) is None
+    async with pool.acquire() as conn:
+        assert await read_processed_prefix(conn,target,TEACHER,1,one,2) is None
+    # A rejected batch cannot fill the missing ordinal, even if its first
+    # operation would have succeeded on its own.
+    with pytest.raises(InvalidInkOperation):
+        await submit(pool,two,[begin("rolled-back","rolled-start"),append("rolled-back","bad-offset",2)])
+    assert await confirm(pool,three,4) is None
+    assert (await recover(pool,target)).sequence==4
+    await append_batch(pool,target,STUDENT,[erase("old-prefix","erase-prefix")],authorize=authorize)
+    assert await compact(pool,target)
+    before=await recover(pool,target)
+    assert before.get("old-prefix") is None and before._tombstones["old-prefix"]==1
+    # Fresh process/pool, old queued bytes, no cached proof or ACK.
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=2) as restarted:
+        repeated=await submit(restarted,one,old)
+        assert [r.sequence for r in repeated]==[1,2] and all(r.duplicate for r in repeated)
+        assert (await recover(restarted,target)).snapshot()==before.snapshot()
+        assert await confirm(restarted,one,2)==2
+        assert await confirm(restarted,three,4) is None
+        new=await submit(restarted,two,stroke("new-offline"))
+        assert [r.sequence for r in new]==[6,7] and not any(r.duplicate for r in new)
+        assert await confirm(restarted,three,4)==4
+        suffix=await submit(restarted,four,stroke("new-suffix"))
+        assert [r.sequence for r in suffix]==[8,9]
+        assert await confirm(restarted,four,9)==9
+        assert all(r.duplicate for r in await submit(restarted,four,stroke("new-suffix")))
+        after=await recover(restarted,target)
+        assert after.sequence==9 and after.get("old-prefix") is None
+        assert after._tombstones==before._tombstones
+        assert all(after.get(key).finished for key in ("late-prefix","new-offline","new-suffix"))
+        # A divergent restored profile may still submit genuinely new edits.
+        # It must not be mistaken for the original immutable FIFO history.
+        fork=f"q1_{writer}_3_{uuid4()}"
+        changed=await submit(restarted,fork,stroke("fork-offline"))
+        assert [r.sequence for r in changed]==[10,11]
+        assert await confirm(restarted,three,4) is None
+        assert await confirm(restarted,fork,11) is None
+        assert await confirm(restarted,four,9) is None
+        assert await confirm(restarted,two,7)==7
+        assert (await recover(restarted,target)).get("fork-offline").finished
+        async with restarted.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==11
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1",target)==4
+        await audit_index(restarted,target)
+    print("C3 server q1 prefix: gap, exact retry, old profile, offline suffix and fork PASS")

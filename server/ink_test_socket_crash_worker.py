@@ -31,9 +31,9 @@ async def main(config):
         gateway=InkPilotGateway(registry,boards=frozenset({board}),
             allowed_origins=frozenset({config["origin"]}),authenticate=authenticate)
         original=InkRoom.submit
-        async def submit(room,actor,frames,*,authorize):
+        async def submit(room,actor,frames,*,authorize,**kwargs):
             nonlocal armed
-            receipts=await original(room,actor,frames,authorize=authorize)
+            receipts=await original(room,actor,frames,authorize=authorize,**kwargs)
             if armed and actor==victim and any(f["type"]=="append" for f in frames):
                 armed=False
                 # COMMIT has returned; reader has not received receipts and

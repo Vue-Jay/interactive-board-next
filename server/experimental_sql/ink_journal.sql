@@ -103,6 +103,22 @@ CREATE TABLE IF NOT EXISTS ink_vnext_receipts (
     UNIQUE(board_id,sequence)
 );
 
+-- Processed numbered batch evidence; never a deletion or retirement fence.
+-- Epoch zero represents the unversioned isolated stream. A restored profile
+-- that forks an ordinal keeps its edits but poisons that ordinal for proof.
+CREATE TABLE IF NOT EXISTS ink_vnext_queue_batches (
+    board_id uuid NOT NULL REFERENCES ink_vnext_streams(board_id) ON DELETE CASCADE,
+    actor uuid NOT NULL,
+    epoch bigint NOT NULL CHECK(epoch BETWEEN 0 AND 9007199254740991),
+    writer uuid NOT NULL,
+    ordinal bigint NOT NULL CHECK(ordinal BETWEEN 1 AND 9007199254740991),
+    request_id text NOT NULL CHECK(length(request_id) BETWEEN 1 AND 128),
+    batch_digest text NOT NULL CHECK(length(batch_digest)=64),
+    receipt_through bigint NOT NULL CHECK(receipt_through BETWEEN 1 AND 9007199254740991),
+    conflicted boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(board_id,actor,epoch,writer,ordinal)
+);
+
 -- Imported baseline provenance and original interleaving. The legacy document
 -- stays intact; this is not a full mixed-object projection or activation.
 CREATE TABLE IF NOT EXISTS ink_vnext_imports (

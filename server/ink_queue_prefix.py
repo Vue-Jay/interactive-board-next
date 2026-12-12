@@ -1,0 +1,55 @@
+"""Server evidence of processed q1 batches; NOT a receipt-retirement fence."""
+import hashlib
+import re
+from uuid import UUID
+
+MAX_SEQUENCE = (1 << 53) - 1
+_UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+_Q1 = re.compile(r"q1_(" + _UUID4 + r")_([1-9][0-9]{0,15})_(" + _UUID4 + r")")
+
+
+def parse_queue_request(request_id):
+    match = _Q1.fullmatch(request_id) if isinstance(request_id, str) else None
+    if match is None or int(match[2]) > MAX_SEQUENCE:
+        return None
+    return UUID(match[1]), int(match[2])
+
+
+def confirmed_watermark(row, ordinal, claimed):
+    # One row per positive ordinal. Exactly N non-conflicted rows in 1..N
+    # proves there is no gap; the last request and ACK must also match.
+    if (row["total"] == ordinal and row["conflicts"] == 0
+            and row["last_watermark"] == claimed):
+        return row["last_watermark"]
+    return None
+
+
+async def record_processed_batch(conn, board, actor, epoch, request_id, prepared, receipts):
+    parsed = parse_queue_request(request_id)
+    if parsed is None:
+        return
+    writer, ordinal = parsed
+    # Bind the ordered canonical operation digests, not untrusted ACK data.
+    digest = hashlib.sha256("".join(item[2] for item in prepared).encode("ascii")).hexdigest()
+    await conn.execute("""INSERT INTO ink_vnext_queue_batches AS q
+        (board_id,actor,epoch,writer,ordinal,request_id,batch_digest,receipt_through,conflicted)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT(board_id,actor,epoch,writer,ordinal) DO UPDATE SET conflicted=true
+        WHERE NOT q.conflicted AND (EXCLUDED.conflicted OR q.request_id<>EXCLUDED.request_id
+            OR q.batch_digest<>EXCLUDED.batch_digest OR q.receipt_through<>EXCLUDED.receipt_through)""",
+        board, actor, epoch or 0, writer, ordinal, request_id, digest,
+        max(r.sequence for r in receipts), len({r.op_id for r in receipts}) != len(receipts))
+
+
+async def read_processed_prefix(conn, board, actor, epoch, request_id, claimed):
+    parsed = parse_queue_request(request_id)
+    if parsed is None or type(claimed) is not int or not 1 <= claimed <= MAX_SEQUENCE:
+        raise ValueError("invalid_queue_confirmation")
+    writer, ordinal = parsed
+    row = await conn.fetchrow("""SELECT count(*) AS total,
+        count(*) FILTER(WHERE conflicted) AS conflicts,
+        max(receipt_through) FILTER(WHERE ordinal=$5 AND request_id=$6) AS last_watermark
+        FROM ink_vnext_queue_batches
+        WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal<=$5""",
+        board, actor, epoch or 0, writer, ordinal, request_id)
+    return confirmed_watermark(row, ordinal, claimed)
