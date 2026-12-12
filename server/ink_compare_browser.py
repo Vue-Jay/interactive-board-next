@@ -10,7 +10,7 @@ from time import perf_counter
 from ink_compare_phases import mixed_status, WirePhases
 from ink_compare_brush import set_legacy_brush, require_legacy_brush
 from ink_compare_sustain import (HOLD_SECONDS, EXTRA_CUT_OFFSETS, pass_path, needs_pass,
-                                 DRAW_PROGRESS, POINTER_WATCH, POINTER_HELD)
+                                 DRAW_PROGRESS, POINTER_WATCH, POINTER_HELD, sustained_frame_memory)
 from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_ID, CUT_X, CUT_Y,
                                   MIXED_DRAW_X, mixed_turns, group_returns_to_initial,
                                   matches_move, matches_cut, matches_with_draw,
@@ -61,13 +61,16 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
       return [m.e,m.f];
     });
     const origin=translations();
-    const state={first:null,frameOpportunity:null,gaps:[],released:false,beforeRelease:null,
+    const state={first:null,frameOpportunity:null,gaps:[],droppedGaps:0,released:false,beforeRelease:null,
       firstAtomicMove:null,atomicMoveBeforeRelease:null,probeError:false};
     if(moveIds&&(!origin?.length||origin.some(p=>!p)))throw Error("comparison_move_probe_missing");
     const t=performance.now();let previous=null,frame=0,paintFrames=0;
     const tick=now=>{
       try{
-      if(previous!==null&&state.gaps.length<2000)state.gaps.push(now-previous);
+      if(previous!==null){
+        if(state.gaps.length<2000)state.gaps.push(now-previous);
+        else state.droppedGaps++;
+      }
       previous=now;
       if(origin&&state.firstAtomicMove===null){
         const current=translations();
@@ -146,6 +149,16 @@ class WireCounter:
     async def metrics(self):
         data=await self.cdp.send("Performance.getMetrics")
         return {m["name"]:m["value"] for m in data["metrics"]}
+
+    async def post_gc_memory(self):
+        # Outside timed gesture windows only. JS heap/DOM are not process RSS.
+        await self.cdp.send("HeapProfiler.collectGarbage")
+        metrics=await self.metrics()
+        dom=await self.cdp.send("Memory.getDOMCounters")
+        return {"js_heap_used_bytes":metrics["JSHeapUsedSize"],
+                "js_heap_total_bytes":metrics["JSHeapTotalSize"],
+                "documents":dom["documents"],"nodes":dom["nodes"],
+                "js_event_listeners":dom["jsEventListeners"]}
 
     def wire(self):
         return {k:getattr(self,k) for k in ("ws_sent","ws_received","http_response_encoded","http_request_body","http_requests")}
@@ -581,6 +594,7 @@ async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student
     """
     results=[]
     initial=await read_geometry()
+    memory_before=(await asyncio.gather(*(c.post_gc_memory() for c in counters))) if sustained else None
     started=perf_counter()
     for index,(cut_id,cut_x,cut_y,sweep,ys) in enumerate(mixed_turns()):
         actor_index,draw_author,move_from,dy=(1,teacher,160,-MOVE_DY) if index%2==0 else (0,student,100,MOVE_DY)
@@ -619,9 +633,15 @@ async def paired_mixed_edits(mode,pages,counters,read_geometry,*,teacher,student
         assert all(row["held_seconds"]>=HOLD_SECONDS and row["passes"]>=3 and row["passes"]%2==1
                    for row in results)
         assert held_total>=HOLD_SECONDS*len(results)
+    elapsed_ms=round((perf_counter()-started)*1000,2)
+    performance_evidence=None
+    if sustained:
+        memory_after=await asyncio.gather(*(c.post_gc_memory() for c in counters))
+        performance_evidence=sustained_frame_memory(results,memory_before,memory_after)
     return results,{"turns":len(mixed_turns()),"gestures":len(results),
                     "sustained":sustained,"held_seconds":round(held_total,3),
                     "passes":sum(row["passes"] for row in results),
-                    "elapsed_ms":round((perf_counter()-started)*1000,2),
+                    "elapsed_ms":elapsed_ms,
                     "group_no_accumulated_drift":True,"summary":summary,
+                    "frame_memory_evidence":performance_evidence,
                     "timing_note":"release-to-durable observation includes peer probe completion and polling; not isolated DB latency"}
