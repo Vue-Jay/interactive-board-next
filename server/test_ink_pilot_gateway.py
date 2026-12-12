@@ -254,3 +254,39 @@ async def test_gateway_combined_authorized_watermark_preserves_fence(monkeypatch
     gateway=ink_pilot_gateway.InkPilotGateway(registry,boards=frozenset({board}),
         allowed_origins=frozenset({"http://localhost"}),authenticate=authenticate,require_frozen_legacy=managed)
     await gateway.serve(SimpleNamespace(headers={"origin":"http://localhost"}),board)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("managed",[False,True])
+async def test_gateway_uses_bound_single_statement_without_changing_send_policy(monkeypatch,managed):
+    board,actor=uuid4(),uuid4()
+    calls=[]
+    async def fetchval(query,target):
+        assert target==board
+        calls.append("fence")
+        return 7 if managed else False
+    conn=SimpleNamespace(fetchval=fetchval)
+    @asynccontextmanager
+    async def acquire():
+        yield conn
+    async def read(c,b,a):
+        assert (c,b,a)==(conn,board,actor)
+        calls.append("ordinary")
+    async def combined(c,b,a,epoch):
+        assert (c,b,a,epoch)==(conn,board,actor,7 if managed else None)
+        calls.append("combined")
+        return {"head":8,"checkpoint_sequence":3}
+    async def authenticate(*args):
+        return ink_pilot_gateway.SocketIdentity(actor,read,lambda *args:None,read_fenced=combined)
+    async def serve(_ws,**kwargs):
+        identity=await kwargs["authenticate"]("token")
+        kwargs["on_admitted"]()
+        calls.clear()
+        assert await identity.read_watermark(conn,board,actor)=={"head":8,"checkpoint_sequence":3}
+        assert calls==["combined"]
+        await identity.read(conn,board,actor)
+        assert calls==["combined","ordinary","fence"]
+    monkeypatch.setattr(ink_pilot_gateway,"_serve_ink_socket",serve)
+    registry=SimpleNamespace(pool=SimpleNamespace(acquire=acquire),participant_seats=None)
+    gateway=ink_pilot_gateway.InkPilotGateway(registry,boards=frozenset({board}),
+        allowed_origins=frozenset({"http://localhost"}),authenticate=authenticate,require_frozen_legacy=managed)
+    await gateway.serve(SimpleNamespace(headers={"origin":"http://localhost"}),board)

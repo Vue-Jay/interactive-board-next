@@ -2992,3 +2992,62 @@ async def test_fenced_watermark_real_pg_cache_revocation_and_external_checkpoint
         assert evidence["events"][-1]["stage"]=="read_authorize_watermark"
     finally:
         await room.aclose()
+
+@pytest.mark.asyncio
+async def test_single_statement_fenced_session_read_real_pg(client):
+    from app import jwt_claims
+    from fastapi import HTTPException
+    from ink_board_identity import create_ink_authenticator
+    from ink_test_role_policy import allow_unlocked_test_ink
+    from ink_protocol_fence import read_fenced_watermark
+    target=await fixture(client)
+    pool=app.state.pool
+    student,_=await sign_in(client,"student@example.test")
+    token=student["access_token"]
+    identity=await create_ink_authenticator(pool,authorize_object=allow_unlocked_test_ink,
+        require_eligible_read=True)(target,token)
+
+    class Counted:
+        def __init__(self,conn):
+            self.conn=conn
+            self.calls=0
+        async def fetch(self,query,*args):
+            self.calls+=1
+            return await self.conn.fetch(query,*args)
+
+    async def compare(epoch):
+        async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+            await identity.read(conn,target,STUDENT)
+            previous=await read_fenced_watermark(conn,target,epoch)
+            counted=Counted(conn)
+            current=await identity.read_fenced(counted,target,STUDENT,epoch)
+            assert counted.calls==1
+            assert current=={key:previous[key] for key in ("head","checkpoint_sequence")}
+            return current
+
+    assert await compare(None)=={"head":0,"checkpoint_sequence":0}
+    await append_batch(pool,target,TEACHER,[begin(),append(),finish()],authorize=authorize)
+    assert await compare(None)=={"head":3,"checkpoint_sequence":0}
+    assert await compact(pool,target)
+    assert await compare(None)=={"head":3,"checkpoint_sequence":3}
+    # Install only the disposable test fence; do not activate any real board.
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+        await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=true,ink_vnext_pilot_epoch=7 WHERE id=$1",target)
+        await conn.execute("UPDATE ink_vnext_streams SET mixed_order_auto=true,requires_pilot_epoch=true WHERE board_id=$1",target)
+    assert await compare(7)=={"head":3,"checkpoint_sequence":3}
+    async with pool.acquire() as conn:
+        with pytest.raises(PermissionError,match="pilot_epoch_required"):
+            await identity.read_fenced(Counted(conn),target,STUDENT,None)
+        with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+            await identity.read_fenced(Counted(conn),target,STUDENT,6)
+        await conn.execute("UPDATE board_members SET role='viewer' WHERE board_id=$1 AND user_id=$2",target,STUDENT)
+        with pytest.raises(PermissionError,match="ink_participant_capability_changed"):
+            await identity.read_fenced(Counted(conn),target,STUDENT,7)
+        await conn.execute("UPDATE board_members SET role='editor' WHERE board_id=$1 AND user_id=$2",target,STUDENT)
+        await conn.execute("UPDATE account_sessions SET revoked_at=now() WHERE id=$1",UUID(jwt_claims(token)["sid"]))
+        with pytest.raises(HTTPException) as denied:
+            await identity.read_fenced(Counted(conn),target,STUDENT,7)
+        assert denied.value.status_code==401
+        # Avoid leaving frozen legacy children behind for fixture teardown.
+        await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=false,ink_vnext_pilot_epoch=0 WHERE id=$1",target)

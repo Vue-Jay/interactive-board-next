@@ -74,6 +74,8 @@ class InkPilotGateway:
                     if identity.authorize_batch is not None:
                         await identity.authorize_batch(conn,target,actor)
                 async def read_watermark(conn,target,actor):
+                    if identity.read_fenced is not None:
+                        return await identity.read_fenced(conn,target,actor,epoch)
                     await identity.read(conn,target,actor)
                     return await read_fenced_watermark(conn,target,epoch)
                 return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch,epoch,
@@ -86,6 +88,8 @@ class InkPilotGateway:
                 await identity.read(conn,target,actor)
                 await require_unversioned_stream(conn,target)
             async def read_watermark(conn,target,actor):
+                if identity.read_fenced is not None:
+                    return await identity.read_fenced(conn,target,actor,None)
                 await identity.read(conn,target,actor)
                 return await read_fenced_watermark(conn,target,None)
             return SocketIdentity(identity.actor,read_unversioned,identity.write,

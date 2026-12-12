@@ -84,26 +84,51 @@ _PILOT_STREAM_FROM = """FROM boards b
         AND b.ink_vnext_pilot_epoch>0"""
 
 
-async def read_fenced_watermark(conn, board, epoch):
-    """Same fence as the socket read policy, plus its journal watermark.
-
-    Call only after fresh actor authorization in the room's repeatable-read
-    transaction. Never cache this result or reuse it for pre-send auth.
-    """
+def fenced_watermark_sql(epoch):
+    # Both the generic and session-specific paths use exactly these predicates.
     if epoch is None:
-        row = await conn.fetchrow("""SELECT head,checkpoint_sequence,requires_pilot_epoch
-            FROM ink_vnext_streams WHERE board_id=$1""", board)
+        return """SELECT head,checkpoint_sequence,requires_pilot_epoch
+            FROM ink_vnext_streams WHERE board_id=$1"""
+    return "SELECT b.ink_vnext_pilot_epoch,s.head,s.checkpoint_sequence " + _PILOT_STREAM_FROM
+
+
+def validate_fenced_watermark(row, epoch):
+    if epoch is None:
         if row is None or row["requires_pilot_epoch"] is not False:
             raise PermissionError("pilot_epoch_required")
         return row
-    row = await conn.fetchrow("SELECT b.ink_vnext_pilot_epoch,s.head,s.checkpoint_sequence "
-                              + _PILOT_STREAM_FROM, board)
     current = None if row is None else row["ink_vnext_pilot_epoch"]
     if type(current) is not int or not 1 <= current <= MAX_SEQUENCE:
         raise PermissionError("pilot_legacy_not_frozen")
     if current != epoch:
         raise PermissionError("pilot_epoch_changed")
     return row
+
+
+async def read_fenced_watermark(conn, board, epoch):
+    """Same fence as the socket read policy, plus its journal watermark.
+
+    Call only after fresh actor authorization in the room's repeatable-read
+    transaction. Never cache this result or reuse it for pre-send auth.
+    """
+    return validate_fenced_watermark(
+        await conn.fetchrow(fenced_watermark_sql(epoch), board), epoch)
+
+
+async def lookup_fenced_board_session(conn, board, token, epoch):
+    """One fresh statement, using the existing session and fence SQL verbatim.
+
+    LEFT JOIN preserves session/membership denial before fence denial,
+    including an absent stream. Caller must still check bound actor, role
+    and seat before validating the fence. No session or watermark cache.
+    """
+    from app import BOARD_SESSION_AUTH_SQL, jwt_claims, require_board_session
+    claims = jwt_claims(token)
+    query = ("WITH authenticated AS MATERIALIZED (" + BOARD_SESSION_AUTH_SQL
+             + "), watermark AS MATERIALIZED (" + fenced_watermark_sql(epoch)
+             + ") SELECT authenticated.*,watermark.* FROM authenticated LEFT JOIN watermark ON TRUE")
+    rows = await conn.fetch(query, board, [UUID(claims["sub"])], [UUID(claims["sid"])], False)
+    return require_board_session({token: rows[0]} if rows else {}, token)
 
 
 async def read_pilot_epoch(conn, board, *, lock=False):

@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from app import board_access, lookup_board_session, lookup_board_session_on_connection
 from ink_socket import SocketIdentity
 from ink_role_policy import ink_participant_capabilities
+from ink_protocol_fence import lookup_fenced_board_session, validate_fenced_watermark
 
 
 def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=False, object_motion=False):
@@ -62,13 +63,23 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             if target != board or uid != actor:
                 raise PermissionError("session_mismatch")
 
-        async def read(conn, target, uid):
-            check_scope(target, uid)
-            fresh = await lookup_board_session_on_connection(conn, target, token)
+        def check_fresh_read(fresh):
             if fresh["id"] != actor:
                 raise PermissionError("session_mismatch")
             check_bound_role(fresh)
             check_seat(fresh)
+
+        async def read(conn, target, uid):
+            check_scope(target, uid)
+            fresh = await lookup_board_session_on_connection(conn, target, token)
+            check_fresh_read(fresh)
+
+        async def read_fenced(conn, target, uid, epoch):
+            check_scope(target, uid)
+            fresh = await lookup_fenced_board_session(conn, target, token, epoch)
+            check_fresh_read(fresh)
+            validate_fenced_watermark(fresh, epoch)
+            return {"head": fresh["head"], "checkpoint_sequence": fresh["checkpoint_sequence"]}
 
         async def fresh_writer(conn,target,uid):
             check_scope(target, uid)
@@ -104,6 +115,7 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             return fresh["role"],fresh["participant_role"]
 
         return SocketIdentity(actor, read, write, seat_lease,
-            authorize_object_motion=authorize_motion if object_motion else None)
+            authorize_object_motion=authorize_motion if object_motion else None,
+            read_fenced=read_fenced)
 
     return authenticate
