@@ -3317,3 +3317,50 @@ async def test_c3_server_queue_prefix_gap_lost_ack_old_profile_and_offline_suffi
             assert await conn.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1 AND retirement_observed",target)==2
         await audit_index(restarted,target)
     print("C3 server q1 prefix: gap, exact retry, old profile, offline suffix and fork PASS")
+
+
+@pytest.mark.asyncio
+async def test_c3_observed_q1_prefix_does_not_exclusively_own_operation_ids(client):
+    """Existing opaque IDs can be retried under another queue or no queue.
+
+    Do not promote historical observation to a deletion fence: two verified
+    queue prefixes can refer to the same individual receipts. Keep legacy
+    replay semantics until an explicitly versioned exclusive namespace exists.
+    """
+    from ink_journal import confirm_queue_prefix, audit_index
+    target=await fixture(client)
+    pool=app.state.pool
+    first=f"q1_{uuid4()}_1_{uuid4()}"
+    alias=f"q1_{uuid4()}_1_{uuid4()}"
+    old=[begin("alias-stroke","alias-begin"),finish("alias-stroke","alias-end",1)]
+    async def read(conn,board,actor):
+        await board_access(conn,board,actor)
+    async def confirm(request):
+        async with pool.acquire() as conn:
+            return await confirm_queue_prefix(conn,target,TEACHER,request,2,authorize=read,observe=True)
+    original=await append_batch(pool,target,TEACHER,old,authorize=authorize,request_id=first)
+    assert [r.sequence for r in original]==[1,2]
+    assert await confirm(first)==2
+    await append_batch(pool,target,STUDENT,[erase("alias-stroke","alias-erase")],authorize=authorize)
+    assert await compact(pool,target)
+    before=await recover(pool,target)
+    assert before.get("alias-stroke") is None
+    # A different valid queue incarnation and an opaque legacy submission
+    # may replay the same immutable op IDs; neither creates new operations.
+    for request in (alias,None):
+        replayed=await append_batch(pool,target,TEACHER,old,authorize=authorize,request_id=request)
+        assert [r.sequence for r in replayed]==[1,2] and all(r.duplicate for r in replayed)
+    assert await confirm(alias)==2
+    assert (await recover(pool,target)).snapshot()==before.snapshot()
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1 AND retirement_observed",target)==2
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==3
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",target)==0
+    # Genuine new work is not blocked by either observed prefix.
+    suffix=[begin("alias-fresh","alias-fresh-begin"),finish("alias-fresh","alias-fresh-end",1)]
+    new=await append_batch(pool,target,TEACHER,suffix,authorize=authorize)
+    assert [r.sequence for r in new]==[4,5] and not any(r.duplicate for r in new)
+    after=await recover(pool,target)
+    assert after.get("alias-fresh").finished and after.get("alias-stroke") is None
+    assert after._tombstones==before._tombstones
+    await audit_index(pool,target)
+    print("C3 q1 alias boundary: two observed queue prefixes share receipts; opaque retry and fresh suffix preserved PASS")

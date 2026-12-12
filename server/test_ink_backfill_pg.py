@@ -1617,7 +1617,7 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         await hello(ws,session)
         ready=await recv(ws)
         assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
-                       "board_id":str(board),"object_motion":True}
+                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True}
         header=await recv(ws)
         assert header["type"]=="snapshot_begin" and header["object_count"]==2
         sequence=header["sequence"]
