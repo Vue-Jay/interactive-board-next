@@ -2295,8 +2295,16 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
         "x":10+(i%90)*8,"y":460+(i//90)*4,"width":5,"height":3,
         "color":"#123456","weight":4,"text":"","points":[{"x":j/4,"y":j%2} for j in range(20)]}
         for i in range(background_count)]+targets
-    source={"version":1,"title":"Paired comparison","view":{"x":0,"y":0,"zoom":1},"items":items}
     base_ids={i["id"] for i in items}
+    # Extend only the normal application sustained case. Matched legacy
+    # comparisons still have the original identical 1000-stroke fixture.
+    ordinary=[
+        {"id":"comparison-motion-note","kind":"text","text":"Motion note","createdBy":str(TEACHER),
+         "x":900,"y":100,"width":100,"height":40,"rotation":20,"color":"#123456"},
+        {"id":"comparison-motion-shape","kind":"shape","shapeType":"rectangle","createdBy":str(TEACHER),
+         "x":900,"y":240,"width":100,"height":50,"rotation":0,"color":"#345678"},
+    ] if sustained else []
+    source={"version":1,"title":"Paired comparison","view":{"x":0,"y":0,"zoom":1},"items":items+ordinary}
     async def read(board):
         response=await client.get(f"/api/v1/boards/{board}/document",headers=owner)
         assert response.status_code==200,response.text
@@ -2348,7 +2356,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                 from ink_application_gateway import create_application_gateway
                 from app import _subscribers
                 application_gateway=create_application_gateway(pool,frozenset({pilot}),[origin],
-                    legacy_busy=lambda board:bool(_subscribers.get(board)))
+                    legacy_busy=lambda board:bool(_subscribers.get(board)),object_motion_boards={pilot})
                 assert app.state.ink_vnext_gateway is None
                 app.state.ink_vnext_gateway=application_gateway
             with (tmp_path/"paired-vite.log").open("wb") as log:
@@ -2475,6 +2483,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                     assert all(stroke.finished for stroke in (await recover(pool,pilot))._strokes.values())
                                     for page in pages:
                                         assert await page.locator('[data-board-ink-pilot] [role="alert"]').count()==0
+                                    await check_normal_app_ordinary_motion(pool,pages,pilot)
                                     await check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_origin,pilot,student)
                                     # Keep bounded log output: preserve timing/count summaries,
                                     # not thousands of raw frame gap values in a single line.
@@ -2494,7 +2503,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                         assert (await read(pilot))["document"]==original["document"]
                         await audit_index(pool,pilot)
                         print("Actual BoardApp sustained mixed:" if sustained else "Actual BoardApp paired comparison:",json.dumps({"scene_strokes":1000,
-                            "scene_points":20000,"participants":2,"configured_rtt_ms":rtt_ms,
+                            "scene_points":20000,"ordinary_objects":len(ordinary),"participants":2,"configured_rtt_ms":rtt_ms,
                             "one_way_jitter_ms":jitter_ms,"echo_rtt_ms":echo_rtt_ms,"viewport":[1200,840],
                             "profile":profile_id,"order":mode_order,"results":evidence,
                             "edit_limits":("vNext only, ten alternating turns, at least 300 seconds cumulative active held input; three separate cut centers per erase gesture; no legacy performance comparison" if sustained else "one isolated owner and ten mixed role-swapped gestures per kind/profile; matched 16 world-unit diameter at unit zoom; fixed repeated count, elapsed time reported, not fixed-duration five-minute test; no identical fragment boundary claim"),
@@ -2513,6 +2522,117 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                 try:await asyncio.wait_for(vite.wait(),5)
                 except asyncio.TimeoutError:
                     vite.kill();await vite.wait()
+
+
+
+async def check_normal_app_ordinary_motion(pool,pages,board):
+    """Ordinary route only: actual pointer capture, common committed stream,
+    independent personal history, second role touch and moved-source reload.
+    Run after the timed ink measurements; no fixture mount or injected pose.
+    """
+    from ink_compare_browser import SCREEN
+    teacher,student=pages
+    note="comparison-motion-note"
+    shape="comparison-motion-shape"
+    selector=lambda key:f'[data-mixed-id="{key}"][data-mixed-motion="true"]'
+    async def ready(page):
+        await page.locator('[data-board-ink-pilot][data-ink-edit-ready="true"]').wait_for(timeout=30000)
+        assert await page.locator('[data-board-ink-pilot] [role="alert"]').count()==0
+    async def hit(page,key):
+        await page.get_by_role("button",name="Перемещение",exact=True).click()
+        await ready(page)
+        point=await page.locator(selector(key)+" foreignObject").evaluate("""node=>{
+            const p=new DOMPoint(Number(node.getAttribute('width'))/2,Number(node.getAttribute('height'))/2)
+                .matrixTransform(node.getScreenCTM());
+            return {x:p.x,y:p.y,id:document.elementFromPoint(p.x,p.y)?.closest('[data-mixed-motion="true"]')?.getAttribute('data-mixed-id')};
+        }""")
+        assert point["id"]==key,point
+        return point["x"],point["y"]
+    async def visible(page,key,dx,dy):
+        await page.wait_for_function("""({id,dx,dy})=>{
+            const slot=document.querySelector('[data-mixed-id="'+id+'"][data-mixed-motion="true"]');
+            if(!slot)return false;
+            const m=slot.transform.baseVal.consolidate()?.matrix;
+            return Math.abs((m?.e??0)-dx)<1.1&&Math.abs((m?.f??0)-dy)<1.1;
+        }""",arg={"id":key,"dx":dx,"dy":dy},timeout=20000)
+    async def durable(key,x,y):
+        for _ in range(150):
+            room=await recover(pool,board)
+            p=room.object_poses[key]
+            if abs(p.x-x)<1.1 and abs(p.y-y)<1.1:return p
+            await asyncio.sleep(.1)
+        pytest.fail(f"ordinary pose {key} did not converge: {p}")
+    for page in pages:
+        await ready(page)
+        await visible(page,note,0,0)
+        await visible(page,shape,0,0)
+    # Teacher drags the existing rotated note while student writes. Both
+    # committed effects must reach the other page before either releases.
+    x,y=await hit(teacher,note)
+    await student.get_by_role("button",name="Карандаш",exact=True).click()
+    start=await student.evaluate(SCREEN,{"mode":"vnext","x":780,"y":180})
+    end=await student.evaluate(SCREEN,{"mode":"vnext","x":830,"y":190})
+    before=set((await recover(pool,board))._strokes)
+    await teacher.mouse.move(x,y);await student.mouse.move(*start)
+    await teacher.mouse.down();await student.mouse.down()
+    try:
+        await asyncio.gather(teacher.mouse.move(x+36,y+24,steps=6),student.mouse.move(*end,steps=6))
+        await visible(student,note,36,24)
+        await durable(note,936,124)
+        for _ in range(150):
+            room=await recover(pool,board)
+            ids=set(room._strokes)-before
+            if len(ids)==1 and not room.get(next(iter(ids))).finished:break
+            await asyncio.sleep(.1)
+        else:pytest.fail("concurrent student stroke not durable during ordinary drag")
+        stroke_id=next(iter(ids))
+        await teacher.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
+        assert not (await recover(pool,board)).get(stroke_id).finished
+    finally:
+        await asyncio.gather(teacher.mouse.up(),student.mouse.up())
+    await asyncio.gather(*(ready(p) for p in pages))
+    await teacher.get_by_role("button",name="Отменить",exact=True).click()
+    await visible(student,note,0,0);await durable(note,900,100);await ready(teacher)
+    assert (await recover(pool,board)).get(stroke_id).finished
+    await student.get_by_role("button",name="Отменить",exact=True).click()
+    await teacher.locator(f'[data-ink-id="{stroke_id}"]').wait_for(state="detached",timeout=20000)
+    await ready(student)
+    await teacher.get_by_role("button",name="Повторить",exact=True).click()
+    await visible(student,note,36,24);await durable(note,936,124);await ready(teacher)
+    assert (await recover(pool,board)).get(stroke_id) is None
+    # Real Chromium touch dispatch, without a second writer or new account.
+    # This is simulated touch input on Chromium, not physical Redmi evidence.
+    x,y=await hit(student,shape)
+    cdp=await student.context.new_cdp_session(student)
+    touch=TouchDispatch(cdp)
+    await student.evaluate("""()=>{
+        window.__ordinaryTouchType=null;
+        document.querySelector('[data-board-ink-pilot] svg').addEventListener('pointerdown',e=>{
+            window.__ordinaryTouchType=e.pointerType;
+        },{once:true});
+    }""")
+    try:
+        await touch.send("touchStart",[{"x":x,"y":y,"id":1}])
+        for i in range(1,7):
+            await touch.send("touchMove",[{"x":x-30*i/6,"y":y+30*i/6,"id":1}])
+        await visible(teacher,shape,-30,30);await durable(shape,870,270)
+        assert await student.evaluate("window.__ordinaryTouchType")== "touch"
+        await touch.send("touchEnd",[])
+    finally:
+        await touch.cancel_active();await cdp.detach()
+    await ready(student)
+    await student.get_by_role("button",name="Отменить",exact=True).click()
+    await visible(teacher,shape,0,0);await durable(shape,900,240);await ready(student)
+    await student.get_by_role("button",name="Повторить",exact=True).click()
+    await visible(teacher,shape,-30,30);await durable(shape,870,270);await ready(student)
+    # New actual application entry and initial socket snapshot must restore
+    # moved positions rather than frozen source coordinates.
+    await teacher.reload()
+    await ready(teacher)
+    await visible(teacher,note,36,24);await visible(teacher,shape,-30,30)
+    assert await teacher.locator("section.board").count()==0
+    await audit_index(pool,board)
+    print("Normal App ordinary motion: two writers, held mouse+ink, personal undo/redo, held touch and reload PASS",flush=True)
 
 
 async def wait_for_recovery_rows(page, read_rows, scope, predicate, *, timeout_ms, label):

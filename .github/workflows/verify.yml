@@ -53,6 +53,7 @@ jobs:
           node scripts/test-ink-vnext-cut-history.mjs
           node scripts/test-ink-vnext-unified-history.mjs
           node scripts/test-ink-vnext-session.mjs
+          node scripts/test-controlled-writer-entry.mjs
           node scripts/test-ink-vnext-browser.mjs
           node scripts/test-lektrus-peer-ink-browser.mjs
       - name: Typecheck and build
