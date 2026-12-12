@@ -2596,3 +2596,194 @@ async def test_whole_cut_journal_atomic_personal_history(client):
     assert room.point_count==4 and room.archived_points==0
     assert all(room.get(key).author==str(TEACHER) and room.get(key).generation==2 for key in ("a","b"))
     await journal.audit_index(pool,target)
+
+
+@pytest.mark.asyncio
+async def test_real_postgresql_crash_recovery(monkeypatch):
+    """Kill only a fresh, owned PostgreSQL container, never DATABASE_URL."""
+    import os
+    import re
+    import shutil
+    from time import monotonic
+    from ink_test_crash_worker import CrashPool
+    import ink_test_crash_worker as crash_worker
+
+    if not shutil.which("docker") and os.environ.get("GITHUB_ACTIONS") != "true":
+        pytest.skip("Docker is required for the isolated PostgreSQL crash test")
+    name = "lektrus-ink-pg-crash-" + uuid4().hex
+    password = uuid4().hex
+    board = uuid4()
+    container_id = None
+    pool = None
+    task = None
+    release = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def docker(*args):
+        process = await asyncio.create_subprocess_exec(
+            "docker", *args, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE)
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), 90)
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+        if process.returncode:
+            # Do not log the create command (it contains a throwaway password).
+            raise AssertionError(f"Docker {args[0]} failed: {stderr.decode(errors='replace')}")
+        return stdout.decode().strip()
+
+    async def start():
+        await docker("start", container_id)
+        mapping = await docker("port", container_id, "5432/tcp")
+        match = re.fullmatch(r"127\.0\.0\.1:(\d+)", mapping)
+        assert match, "test container must have one loopback-only random port"
+        port = int(match.group(1))
+        assert port != 5432, "do not connect to the shared CI service"
+        deadline = monotonic() + 60
+        while True:
+            try:
+                fresh = await asyncpg.create_pool(
+                    host="127.0.0.1", port=port, user="lektrus_crash",
+                    password=password, database="lektrus_crash",
+                    min_size=1, max_size=2, timeout=3, command_timeout=10)
+                break
+            except (OSError, asyncpg.PostgresError):
+                if monotonic() >= deadline:
+                    raise
+                await asyncio.sleep(.2)
+        try:
+            async with fresh.acquire() as conn:
+                # The password and unique database originate only in this test.
+                assert await conn.fetchval("SELECT current_database()") == "lektrus_crash"
+                for setting in ("fsync", "synchronous_commit", "full_page_writes"):
+                    assert await conn.fetchval("SELECT current_setting($1)", setting) == "on"
+                assert not await conn.fetchval("SELECT pg_is_in_recovery()")
+                started = await conn.fetchval("SELECT pg_postmaster_start_time()")
+            return fresh, started
+        except BaseException:
+            fresh.terminate()
+            raise
+
+    async def allow(conn, target, actor, op, current, duplicate):
+        # Deliberately storage-only: the real role matrix is tested elsewhere.
+        if target != board or actor not in (TEACHER, STUDENT):
+            raise PermissionError("test_scope")
+
+    async def pause(conn, phase):
+        assert conn.is_in_transaction()
+        entered.set()
+        await release.wait()
+
+    monkeypatch.setattr(crash_worker, "pause", pause)
+
+    async def hard_restart(previous_start):
+        nonlocal pool
+        # The ID was returned by our own docker create and is never read
+        # from DATABASE_URL, the shared service, or external configuration.
+        await docker("kill", "--signal=KILL", container_id)
+        assert await docker("inspect", "--format", "{{.State.ExitCode}}", container_id) == "137"
+        release.set()
+        if task is not None:
+            with pytest.raises((asyncpg.PostgresError, asyncpg.InterfaceError, OSError)):
+                await asyncio.wait_for(task, 15)
+        pool.terminate()
+        pool = None
+        pool, started = await start()
+        assert started > previous_start, "must have a new PostgreSQL postmaster"
+        return started
+
+    first = [begin(), append(), finish()]
+    second = [begin("b", "b1", [[10, 11]]),
+              append("b", "b2", 1, [[12, 13]]), finish("b", "b3")]
+    try:
+        # Own anonymous PGDATA volume, no bind mounts or shared database.
+        container_id = await docker(
+            "create", "--name", name, "--publish", "127.0.0.1::5432",
+            "--env", "POSTGRES_USER=lektrus_crash",
+            "--env", "POSTGRES_DB=lektrus_crash",
+            "--env", "POSTGRES_PASSWORD=" + password,
+            "postgres:17.6-alpine", "-c", "fsync=on", "-c",
+            "synchronous_commit=on", "-c", "full_page_writes=on")
+        assert re.fullmatch(r"[a-f0-9]{64}", container_id)
+        pool, started = await start()
+        async with pool.acquire() as conn:
+            # The journal's only external FK is boards(id). No application
+            # lifecycle, production credentials or unrelated schema required.
+            await conn.execute("CREATE TABLE boards(id uuid PRIMARY KEY)")
+            await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_journal.sql").read_text())
+            await conn.execute("INSERT INTO boards VALUES($1)", board)
+            await conn.execute("INSERT INTO ink_vnext_streams(board_id,writer_mode) VALUES($1,'isolated_test')", board)
+        initial = await append_batch(pool, board, TEACHER, first, authorize=allow)
+        assert [r.sequence for r in initial] == [1, 2, 3]
+        assert not any(r.duplicate for r in initial)
+        original = await _ink_crash_state(pool, board)
+        assert original[:2] == ((3, 0), (3, 3, 1))
+
+        # SQL succeeded but transaction has not committed. Killing the DB
+        # must discard the whole batch, not just its last operation.
+        task = asyncio.create_task(append_batch(CrashPool(pool, "before_commit"),
+                                                board, STUDENT, second, authorize=allow))
+        await asyncio.wait_for(entered.wait(), 10)
+        started = await hard_restart(started)
+        task = None
+        assert await _ink_crash_state(pool, board) == original
+        committed_receipts = await append_batch(pool, board, STUDENT, second, authorize=allow)
+        assert [r.sequence for r in committed_receipts] == [4, 5, 6]
+        assert not any(r.duplicate for r in committed_receipts)
+
+        # Storage COMMIT returned, but simulate the caller losing its ACK.
+        # The exact same IDs must return old receipts, even after WAL recovery.
+        committed = await _ink_crash_state(pool, board)
+        assert committed[:2] == ((6, 0), (6, 6, 2))
+        started = await hard_restart(started)
+        assert await _ink_crash_state(pool, board) == committed
+        replayed = await append_batch(pool, board, STUDENT, second, authorize=allow)
+        assert [(r.sequence, r.duplicate) for r in replayed] == [(4, True), (5, True), (6, True)]
+
+        # Kill after the actual checkpoint UPDATE + covered log DELETE,
+        # before transaction exit: both changes must roll back together.
+        entered.clear()
+        release.clear()
+        task = asyncio.create_task(compact(CrashPool(pool, "checkpoint_before_commit"), board))
+        await asyncio.wait_for(entered.wait(), 10)
+        started = await hard_restart(started)
+        task = None
+        assert await _ink_crash_state(pool, board) == committed
+        assert await compact(pool, board)
+        checkpointed = await _ink_crash_state(pool, board)
+        assert checkpointed[:2] == ((6, 6), (0, 6, 2))
+        assert checkpointed[2] == committed[2]
+
+        # A committed checkpoint must survive a further hard database crash.
+        await hard_restart(started)
+        assert await _ink_crash_state(pool, board) == checkpointed
+        again = await append_batch(pool, board, STUDENT, second, authorize=allow)
+        assert [(r.sequence, r.duplicate) for r in again] == [(4, True), (5, True), (6, True)]
+        room = await recover(pool, board)
+        assert room.get("a").all_points() == [(0, 0), (2, 3)]
+        assert room.get("b").all_points() == [(10, 11), (12, 13)]
+        assert room.get("a").finished and room.get("b").finished
+        await append_batch(pool, board, STUDENT, [erase("a", "after-pg-crash")], authorize=allow)
+        assert (await _ink_crash_state(pool, board))[:2] == ((7, 6), (1, 7, 2))
+        assert (await recover(pool, board)).get("a") is None
+        print("PostgreSQL SIGKILL recovery: uncommitted batch, lost ACK, atomic checkpoint, committed checkpoint and exact receipt replay PASS", flush=True)
+    finally:
+        release.set()
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if pool is not None:
+            pool.terminate()
+        if container_id and re.fullmatch(r"[a-f0-9]{64}", container_id):
+            await docker("rm", "-f", "-v", container_id)
+        elif container_id is None:
+            # create may have timed out after allocating the unique name.
+            # Only inspect/remove that name, never search or prune containers.
+            try:
+                owned = await docker("inspect", "--format", "{{.Id}}", name)
+            except AssertionError:
+                owned = None
+            if owned and re.fullmatch(r"[a-f0-9]{64}", owned):
+                await docker("rm", "-f", "-v", owned)
