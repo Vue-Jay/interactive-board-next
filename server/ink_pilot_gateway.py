@@ -28,7 +28,7 @@ class InkPilotGateway:
                 or type(max_handshakes) is not int or not 1<=max_handshakes<=256):
             raise ValueError("invalid_ink_pilot_gateway")
         motion=frozenset(object_motion_boards)
-        if not motion<=boards or (motion and not require_frozen_legacy):
+        if not motion<=frozenset(boards) or (motion and not require_frozen_legacy):
             raise ValueError("invalid_gateway_motion_scope")
         self.object_motion_boards=motion
         self.registry=registry

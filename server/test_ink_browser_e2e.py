@@ -2552,7 +2552,8 @@ async def check_normal_app_ordinary_motion(pool,pages,board):
         await page.wait_for_function("""({id,dx,dy})=>{
             const slot=document.querySelector('[data-mixed-id="'+id+'"][data-mixed-motion="true"]');
             if(!slot)return false;
-            const m=slot.transform.baseVal.consolidate()?.matrix;
+            const transforms=slot.transform.baseVal;
+            const m=transforms.numberOfItems?transforms.getItem(0).matrix:null;
             return Math.abs((m?.e??0)-dx)<1.1&&Math.abs((m?.f??0)-dy)<1.1;
         }""",arg={"id":key,"dx":dx,"dy":dy},timeout=20000)
     async def durable(key,x,y):
@@ -2772,6 +2773,16 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
         view=frame.locator('[data-board-ink-observer="true"]')
         await view.get_by_text("Только просмотр",exact=True).wait_for(timeout=60000)
         assert await frame.locator('[data-board-ink-pilot="true"],section.board').count()==0
+        for mount in (observer,view):
+            for key,dx,dy in (("comparison-motion-note",36,24),("comparison-motion-shape",-30,30)):
+                moved=mount.locator(f'[data-mixed-id="{key}"][data-mixed-motion="true"]')
+                await moved.wait_for(state="attached",timeout=20000)
+                offset=await moved.evaluate("""slot=>{
+                    const list=slot.transform.baseVal;
+                    const matrix=list.numberOfItems?list.getItem(0).matrix:null;
+                    return [matrix?.e??0,matrix?.f??0];
+                }""")
+                assert abs(offset[0]-dx)<1.1 and abs(offset[1]-dy)<1.1,offset
         assert await page.locator(".lektrus-browser-board-logical").get_attribute("data-rotated")=="true"
         assert sockets==[socket_url],sockets
         # Rotate actual viewport, preserve same admitted frame/socket.
