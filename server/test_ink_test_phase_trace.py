@@ -57,3 +57,35 @@ async def test_wrapper_records_commit_before_delivery(monkeypatch):
     op = trace.ops["a"]
     start, end = trace.delivery[("B", 7)]
     assert op["submit"] <= op["append"] <= op["append_return"] <= start <= end
+
+
+def test_thirty_context_phase_trace_is_bounded_and_reports_every_peer():
+    trace = PhaseTrace(participant_count=30)
+    assert trace.delivery_limit == 4096 * 30
+    assert PhaseTrace().delivery_limit == 32768
+    for invalid in (True, 1, 31):
+        with pytest.raises(ValueError):
+            PhaseTrace(participant_count=invalid)
+    actors = [str(i) for i in range(30)]
+    ids = ["x", "y"]
+    trace.ops = {"a": {"submit":60,"append":62,"append_return":67},
+                 "b": {"submit":61,"append":67,"append_return":72}}
+    trace.sequences = {101:"a",102:"b"}
+    captures = [{} for _ in actors]
+    for writer, stroke in enumerate(ids):
+        key = stroke + ":20"
+        op, seq = ("a",101) if writer == 0 else ("b",102)
+        captures[writer][key] = {"op":op,"pointer":10,"wire":20}
+        for peer, actor in enumerate(actors):
+            if peer == writer:
+                continue
+            trace.delivery[(actor,seq)] = (75,76)
+            captures[peer][key] = {"sequence":seq,"received":80,"applied":81,"dom":90+peer}
+    clocks = [{"offset":0,"uncertainty":.2}] * 30
+    result = trace.summarize(ids,actors,[20],captures,clocks,clocks)
+    assert result["phases_ms"]["pointer_to_peer_svg_frame"]["n"] == 58
+    rows = result["peer_svg_frame_ms_by_context"]
+    assert len(rows) == 30
+    assert [row["n"] for row in rows] == [1,1]+[2]*28
+    assert rows[-1]["max"] == 109 and not rows[-1]["writer"]
+    assert result["slowest_peer_samples"][0]["peer_index"] == 29

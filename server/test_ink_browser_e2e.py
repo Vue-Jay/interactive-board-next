@@ -101,7 +101,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
              "configured_loss_percent":loss_percent,
              "echo_rtt_ms":await calibrate(rtt_ms,jitter_ms) if rtt_ms and not loss_percent else None,
              "kernel":{} if loss_percent else None}
-    phase_trace=PhaseTrace() if rtt_ms==80 and jitter_ms==0 and not loss_percent else None
+    # Reuse the same correlated point oracle on both existing 30-context
+    # profiles, with the original 80ms five-context trace unchanged.
+    phase_trace=PhaseTrace(participant_count=participant_count) if (
+        (rtt_ms==80 and jitter_ms==0 and not loss_percent)
+        or (participant_count==30 and sustain_seconds==60 and not rtt_ms)) else None
     if phase_trace:
         phase_trace.install(monkeypatch,ink_room)
     board=await fixture(client,writer_mode=None if mixed else "isolated_test")

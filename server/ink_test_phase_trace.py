@@ -17,7 +17,12 @@ async def calibrate_clock(page):
 
 
 class PhaseTrace:
-    def __init__(self):
+    def __init__(self, *, participant_count=5):
+        if type(participant_count) is not int or not 2 <= participant_count <= 30:
+            raise ValueError("invalid phase trace participant count")
+        # At most 4096 submitted operations and one observation per
+        # operation/recipient. Keep a strict bound for the 30-context case.
+        self.delivery_limit = max(32768, 4096 * participant_count)
         self.active = False
         self.ops = {}
         self.sequences = {}
@@ -60,8 +65,10 @@ class PhaseTrace:
                             # A polling reader can see committed rows before
                             # append_batch finishes returning its connection.
                             # Record by sequence even before receipts return.
-                            assert len(self.delivery) < 32768
-                            self.delivery.setdefault((str(actor), record.sequence), (stamp, end))
+                            key = (str(actor), record.sequence)
+                            if key not in self.delivery:
+                                assert len(self.delivery) < self.delivery_limit
+                                self.delivery[key] = (stamp, end)
             return await deliver(room, actor, after, authorize=authorize, send=forward, caught_up=caught_up)
 
         monkeypatch.setattr(module.InkRoom, "submit", traced_submit)
@@ -71,6 +78,7 @@ class PhaseTrace:
     def summarize(self, ids, actors, checkpoints, captures, before, after):
         values = {}
         slowest = []
+        by_peer = {i: [] for i in range(len(actors))}
         def add(name, value):
             values.setdefault(name, []).append(value)
         for offset in checkpoints:
@@ -110,6 +118,7 @@ class PhaseTrace:
                     }
                     for name, value in peer_phases.items():
                         add(name, value)
+                    by_peer[peer].append(peer_phases["pointer_to_peer_svg_frame"])
                     # Preserve the exact correlated path of the worst samples,
                     # not a misleading sum of independent phase percentiles.
                     # At most three rows, with synthetic context indices only.
@@ -122,7 +131,13 @@ class PhaseTrace:
                 return round(ordered[int((len(ordered) - 1) * p)], 2)
             return {"n": len(samples), "min": round(ordered[0], 2), "p50": quantile(.5),
                     "p95": quantile(.95), "p99": quantile(.99), "max": round(ordered[-1], 2)}
+        assert len(set(actors)) == len(actors)
+        assert all(len(samples) == len(checkpoints) * (1 if peer < len(ids) else len(ids))
+                   for peer, samples in by_peer.items())
         return {"checkpoints": len(checkpoints), "phases_ms": {k: stats(v) for k, v in values.items()},
+                "peer_svg_frame_ms_by_context": [{"peer_index": peer,
+                    "writer": peer < len(ids), **stats(samples)}
+                    for peer, samples in by_peer.items()],
                 "slowest_peer_samples": [{"writer_index": w, "peer_index": p, "point_offset": offset,
                     "phases_ms": {name: round(value, 2) for name, value in phases.items()}}
                     for _, w, p, offset, phases in slowest],
