@@ -2388,8 +2388,13 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                         import time
                                         session=dict(access_token=auth["access_token"],refresh_token=auth["refresh_token"],
                                             expires_at=int(time.time())+int(auth.get("expires_in",900)),user=auth["user"])
+                                        # Preserve the measured matched brush, independent of
+                                        # account defaults in the ordinary application route.
+                                        brush={"pen":{"color":"#123456","size":4},"marker":{"color":"#123456","size":12}}
                                         await page.context.add_init_script(
-                                            "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+")")
+                                            "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+");"
+                                            "if(!localStorage.getItem('lectris.ink-preferences.v1."+str(actor)+"'))"
+                                            "localStorage.setItem('lectris.ink-preferences.v1."+str(actor)+"',"+json.dumps(json.dumps(brush))+")")
                                         await page.goto(origin+"/board/"+str(pilot))
                                         await page.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=120000)
                                         assert await page.locator("section.board").count()==0
@@ -2685,3 +2690,70 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
     finally:
         await mobile.close()
     print("Normal App recovery and mobile: exact FIFO replay, role downgrade retains/export pending, desktop and rotated mobile observer receive held teacher stroke PASS",flush=True)
+    await check_normal_app_brush_preferences(pool,board,teacher_page,peer)
+
+
+async def check_normal_app_brush_preferences(pool,board,teacher,observer):
+    """Use actual normal-route controls and verify committed style on both accounts."""
+    mount=teacher.locator('[data-board-ink-pilot="true"]')
+    view=observer.locator('[data-board-ink-observer="true"]')
+    settings=mount.get_by_role("button",name="Настройки штриха",exact=True)
+    for index,(tool,kind,color,weight) in enumerate((
+        ("Карандаш","pen","#d13223",22),("Маркер","marker","#1755a4",48))):
+        await mount.get_by_role("button",name=tool,exact=True).click()
+        await settings.click()
+        await mount.get_by_label("Цвет штриха",exact=True).fill(color)
+        await mount.get_by_label("Толщина штриха",exact=True).press("End")
+        assert await mount.get_by_label("Толщина штриха",exact=True).input_value()==str(weight)
+        await mount.get_by_role("button",name="Готово с настройками",exact=True).click()
+        await teacher.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot]')?.dataset.inkDrawReady==="true" """,timeout=15000)
+        prior=set((await recover(pool,board))._strokes)
+        bounds=await mount.get_by_label("Тестовая доска").bounding_box()
+        x,y=bounds["x"]+65,bounds["y"]+205+75*index
+        await teacher.mouse.move(x,y)
+        await teacher.mouse.down()
+        try:
+            await teacher.mouse.move(x+85,y+15,steps=8)
+            for _ in range(150):
+                live=await recover(pool,board)
+                ids=set(live._strokes)-prior
+                if len(ids)==1:break
+                await asyncio.sleep(.1)
+            else:pytest.fail("configured brush did not reach durable stream")
+            stroke_id=next(iter(ids))
+            stroke=live.get(stroke_id)
+            assert not stroke.finished and stroke.author==str(TEACHER)
+            assert (stroke.style.kind,stroke.style.color,stroke.style.weight)==(kind,color,weight)
+            for root in (mount,view):
+                node=root.locator(f'[data-ink-id="{stroke_id}"]')
+                await node.wait_for(timeout=15000)
+                assert await node.get_attribute("stroke")==color
+                assert float(await node.get_attribute("stroke-width"))==weight
+                assert float(await node.get_attribute("opacity"))==(.32 if kind=="marker" else 1)
+        finally:
+            await teacher.mouse.up()
+        await teacher.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot]')?.dataset.inkEditReady==="true" """,timeout=15000)
+        assert (await recover(pool,board)).get(stroke_id).finished
+    # Another tool and another account must retain independent settings.
+    await mount.get_by_role("button",name="Карандаш",exact=True).click()
+    await settings.click()
+    assert await mount.get_by_label("Цвет штриха",exact=True).input_value()=="#d13223"
+    assert await mount.get_by_label("Толщина штриха",exact=True).input_value()=="22"
+    await mount.get_by_role("button",name="Готово с настройками",exact=True).click()
+    read_pref="""actor=>JSON.parse(localStorage.getItem("lectris.ink-preferences.v1."+actor))"""
+    assert await teacher.evaluate(read_pref,str(TEACHER))=={
+        "pen":{"color":"#d13223","size":22},"marker":{"color":"#1755a4","size":48}}
+    assert await observer.evaluate(read_pref,str(STUDENT))=={
+        "pen":{"color":"#123456","size":4},"marker":{"color":"#123456","size":12}}
+    await teacher.reload()
+    await mount.get_by_text("Готово",exact=True).wait_for(timeout=60000)
+    await settings.click()
+    assert await mount.get_by_label("Цвет штриха",exact=True).input_value()=="#d13223"
+    assert await mount.get_by_label("Толщина штриха",exact=True).input_value()=="22"
+    await mount.get_by_role("button",name="Готово с настройками",exact=True).click()
+    await mount.get_by_role("button",name="Маркер",exact=True).click()
+    await settings.click()
+    assert await mount.get_by_label("Цвет штриха",exact=True).input_value()=="#1755a4"
+    assert await mount.get_by_label("Толщина штриха",exact=True).input_value()=="48"
+    await mount.get_by_role("button",name="Готово с настройками",exact=True).click()
+    print("Normal App brush preferences: held pen/marker style, durable identity, per-tool/account settings and reload PASS",flush=True)

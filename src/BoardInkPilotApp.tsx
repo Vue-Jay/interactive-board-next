@@ -15,6 +15,7 @@ import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import {inkPilotMountKey} from "./inkPilotBoardScope";
 import type {InkSurfaceTool} from "./inkVNextSurface";
 import type {RetainedInkOutbox} from "./inkVNextOutbox";
+import {inkStrokeStyle,readInkPreferences,withInkSetting,writeInkPreferences,type InkTool,type InkToolSettings} from "./inkPreferences";
 import "./App.css";
 
 export type BoardInkPilotProps={
@@ -31,7 +32,14 @@ export default function BoardInkPilotApp({config}:{config:BoardInkPilotProps}){
 function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   const svg=useRef<SVGSVGElement>(null),world=useRef<SVGGElement>(null);
   const sessionRef=useRef<Owned|null>(null);
-  const toolRef=useRef<InkSurfaceTool>({kind:"draw",style:{kind:"pen",color:"#123456",weight:4}});
+  // Keep matched isolated fixture settings; the normal route shares the
+  // account's existing legacy-board pen and marker preferences.
+  const [inkPreferences,setInkPreferences]=useState(()=>config.applicationOrigin?readInkPreferences(config.author):
+    {pen:{color:"#123456",size:4},marker:{color:"#123456",size:12}});
+  const preferencesRef=useRef(inkPreferences);
+  const toolRef=useRef<InkSurfaceTool>({kind:"draw",style:inkStrokeStyle(inkPreferences,"pen")});
+  const [brushOpen,setBrushOpen]=useState(false);
+  const brushRoot=useRef<HTMLDivElement>(null);
   const selected=useRef(new Set<string>());
   const handRef=useRef(false);
   const [hand,setHand]=useState(false);
@@ -118,10 +126,29 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       if(session)void session.close(true).catch(()=>{/* persistent outbox remains */});
     };
   },[config]);
+  // Only install the dismissal listener while the settings popover is open.
+  // Never keep a document-wide pointer listener on the drawing hot path.
+  useEffect(()=>{
+    if(!brushOpen)return;
+    if(!writable){setBrushOpen(false);return}
+    const dismiss=(event:PointerEvent)=>{
+      if(event.target instanceof Node&&!brushRoot.current?.contains(event.target))setBrushOpen(false);
+    };
+    document.addEventListener("pointerdown",dismiss,true);
+    return ()=>document.removeEventListener("pointerdown",dismiss,true);
+  },[brushOpen,writable]);
   function choose(kind:"pen"|"marker"|"cut"|"move"){
-    setTool(kind);
+    setTool(kind);setBrushOpen(false);
     if(kind!=="move"){selected.current.clear();setSelectionCount(0)}
-    toolRef.current=kind==="move"?{kind:"move",ids:[]}:kind==="cut"?{kind:"cut",radius:8}:{kind:"draw",style:{kind,color:"#123456",weight:kind==="marker"?12:4}};
+    toolRef.current=kind==="move"?{kind:"move",ids:[]}:kind==="cut"?{kind:"cut",radius:8}:{kind:"draw",style:inkStrokeStyle(preferencesRef.current,kind)};
+  }
+  function changeBrush(kind:InkTool,patch:Partial<InkToolSettings>){
+    if(!config.applicationOrigin||!sessionRef.current?.status().writable)return;
+    const next=withInkSetting(preferencesRef.current,kind,patch);
+    preferencesRef.current=next;setInkPreferences(next);
+    writeInkPreferences(config.author,next);
+    if(toolRef.current.kind==="draw"&&toolRef.current.style.kind===kind)
+      toolRef.current={kind:"draw",style:inkStrokeStyle(next,kind)};
   }
   function downloadRecovery(data:unknown,filename:string){
     const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
@@ -150,7 +177,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
     const session=sessionRef.current;if(!session)return;
     void (redo?session.redo():session.undo()).catch(e=>setError(String(e)));
   }
-  const toolReady=writable&&(tool==="pen"||tool==="marker"?readiness.draw:readiness.edit);
+  const brushKind=tool==="pen"||tool==="marker"?tool:null;
+  const toolReady=writable&&(brushKind?readiness.draw:readiness.edit);
   const finishing=writable&&!readiness.active&&!toolReady;
   return <main data-board-ink-pilot="true" data-ink-pilot-state={status}
     data-ink-draw-ready={writable&&readiness.draw} data-ink-edit-ready={writable&&readiness.edit} style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>
@@ -160,6 +188,26 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       <span role="status" style={{minWidth:190}}>{finishing?"Сохранение действия…":writable?"Готово":status==="blocked"?"Доступ закрыт":!config.canWrite&&status==="online"?"Только просмотр":"Ожидание синхронизации"}</span>
       {(["pen","marker","cut","move"] as const).map((kind,i)=><button type="button" key={kind} aria-pressed={tool===kind}
         disabled={!writable} onClick={()=>choose(kind)}>{["Карандаш","Маркер","Ластик","Перемещение"][i]}</button>)}
+      {config.applicationOrigin&&<div ref={brushRoot} style={{position:"relative",flex:"0 0 64px"}}>
+        <button type="button" aria-label="Настройки штриха" aria-expanded={!!brushKind&&brushOpen&&writable}
+          disabled={!writable||!brushKind} onClick={()=>setBrushOpen(open=>!open)}
+          style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:4,width:"100%"}}>
+          <span aria-hidden="true" style={{width:12,height:12,border:"1px solid #888",borderRadius:"50%",background:brushKind?inkPreferences[brushKind].color:"transparent"}}/>
+          {brushKind?inkPreferences[brushKind].size:"—"}
+        </button>
+        {brushKind&&brushOpen&&writable&&<div role="group" aria-label="Параметры штриха"
+          onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();setBrushOpen(false)}}}
+          style={{position:"absolute",top:"100%",right:0,zIndex:10,width:220,padding:12,background:"#fff",color:"#222",border:"1px solid #bbb",borderRadius:8,boxShadow:"0 4px 12px #0002",display:"grid",gap:8}}>
+          <label>Цвет <input type="color" aria-label="Цвет штриха" value={inkPreferences[brushKind].color}
+            onChange={e=>changeBrush(brushKind,{color:e.currentTarget.value})}/></label>
+          <label>Толщина: {inkPreferences[brushKind].size}
+            <input type="range" aria-label="Толщина штриха" min={brushKind==="pen"?.5:1} max={brushKind==="pen"?22:48} step={.5}
+              value={inkPreferences[brushKind].size} onChange={e=>changeBrush(brushKind,{size:e.currentTarget.valueAsNumber})}
+              style={{display:"block",width:"100%"}}/>
+          </label>
+          <button type="button" onClick={()=>setBrushOpen(false)}>Готово с настройками</button>
+        </div>}
+      </div>}
       <button type="button" aria-pressed={hand} disabled={!writable||!exitReady}
         onClick={()=>{handRef.current=!handRef.current;setHand(handRef.current)}}>Рука (касания)</button>
       {tool==="move"&&<span data-pilot-selection-count={selectionCount}>Выбрано: {selectionCount}. Shift + щелчок для группы</span>}

@@ -61,3 +61,9 @@ export function withInkSetting(
 ): InkPreferences {
   return { ...current, [kind]: normalizeTool({ ...current[kind], ...patch }, kind) };
 }
+
+/** Snapshot the chosen tool at pointerdown; later settings cannot restyle it. */
+export function inkStrokeStyle(value: InkPreferences, kind: InkTool) {
+  const settings = normalizeTool(value[kind], kind);
+  return { kind, color: settings.color, weight: settings.size };
+}
