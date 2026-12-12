@@ -53,7 +53,7 @@ class PhaseTrace:
                     self.sequences[receipt.sequence] = receipt.op_id
             return receipts
 
-        async def traced_deliver(room, actor, after, *, authorize, send, caught_up=None):
+        async def traced_deliver(room, actor, after, *, authorize, send, caught_up=None, **kwargs):
             async def forward(page):
                 active = self.active
                 stamp = now_ms() if active else 0
@@ -69,7 +69,7 @@ class PhaseTrace:
                             if key not in self.delivery:
                                 assert len(self.delivery) < self.delivery_limit
                                 self.delivery[key] = (stamp, end)
-            return await deliver(room, actor, after, authorize=authorize, send=forward, caught_up=caught_up)
+            return await deliver(room, actor, after, authorize=authorize, send=forward, caught_up=caught_up, **kwargs)
 
         monkeypatch.setattr(module.InkRoom, "submit", traced_submit)
         monkeypatch.setattr(module, "append_batch", traced_append)

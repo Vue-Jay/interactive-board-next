@@ -140,3 +140,67 @@ async def test_touch_cleanup_tracks_only_accepted_contacts():
     await touch.send("touchCancel", [])
     await touch.cancel_active()
     assert sum(c["type"] == "touchCancel" for c in cdp.calls) == 2
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("combined", [False, True])
+@pytest.mark.parametrize("active", [False, True])
+async def test_phase_trace_deliver_preserves_read_policy_and_caught_up(monkeypatch, combined, active):
+    from types import SimpleNamespace
+    from ink_test_phase_trace import PhaseTrace
+    events = []
+    actor = "synthetic-peer"
+    page = SimpleNamespace(batches=((SimpleNamespace(sequence=8),),))
+    denied = False
+
+    async def authorize():
+        events.append("authorize")
+        if denied:
+            raise PermissionError("revoked")
+
+    async def read_watermark():
+        events.append("read_watermark")
+        if denied:
+            raise PermissionError("revoked")
+
+    async def send(value):
+        assert value is page
+        events.append("send")
+
+    async def caught_up(sequence):
+        assert sequence == 8
+        events.append("caught_up")
+
+    class Room:
+        async def submit(self, *args, **kwargs):
+            pytest.fail("unexpected submit")
+
+        async def deliver(self, uid, after, *, authorize, send, caught_up=None, read_watermark=None):
+            assert uid == actor and after == 7
+            assert authorize is policy and caught_up is notify
+            assert read_watermark is (watermark if combined else None)
+            await (read_watermark or authorize)()
+            await send(page)
+            await caught_up(8)
+            return "delivered"
+
+    policy, notify, watermark = authorize, caught_up, read_watermark
+    module = SimpleNamespace(InkRoom=Room, append_batch=None)
+    trace = PhaseTrace()
+    trace.install(monkeypatch, module)
+    trace.active = active
+    options = {"read_watermark": watermark} if combined else {}
+    room = Room()
+    assert await room.deliver(actor, 7, authorize=policy, send=send, caught_up=notify, **options) == "delivered"
+    expected = "read_watermark" if combined else "authorize"
+    assert events == [expected, "send", "caught_up"]
+    if active:
+        start, end = trace.delivery[(actor, 8)]
+        assert start <= end
+        assert len(trace.delivery) == 1
+    else:
+        assert trace.delivery == {}
+    denied = True
+    events.clear()
+    with pytest.raises(PermissionError, match="revoked"):
+        await room.deliver(actor, 7, authorize=policy, send=send, caught_up=notify, **options)
+    assert events == [expected]
