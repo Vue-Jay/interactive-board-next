@@ -74,7 +74,7 @@ jobs:
       - name: Test public asset retention
         run: python -m pytest -q server/test_retain_web_assets.py server/test_android_updates.py
       - name: Integration tests against disposable PostgreSQL
-        run: python -m pytest -q -rP server/test_document_delta.py server/test_api.py server/test_assets.py server/test_invitations.py server/test_registration.py server/test_admin.py server/test_comments.py server/test_education.py server/test_pilot_objects.py server/test_pilot_operations.py server/test_live_frames.py server/test_realtime_permissions.py server/test_guest_history_visits.py server/test_participant_roles.py server/test_board_presence_policy.py server/test_native_realtime_events.py server/test_native_mobile_api.py
+        run: python -m pytest -q -rP server/test_ink_operations.py server/test_ink_object_motion.py server/test_ink_public_wire.py server/test_ink_wakeup_watermark.py server/test_ink_write_diagnostics.py server/test_ink_pool_admission.py server/test_ink_snapshot_cache.py server/test_ink_board_identity.py server/test_ink_participant_seats.py server/test_ink_object_guards.py server/test_ink_mixed_manifest.py server/test_ink_mixed_order.py server/test_ink_membership_fence.py server/test_ink_order_slots.py server/test_ink_order_recovery.py server/test_ink_mixed_order_pg.py server/test_ink_protocol_fence.py server/test_ink_writer_admission.py server/test_ink_pilot_gateway.py server/test_ink_legacy_geometry.py server/test_ink_legacy_author.py server/test_ink_legacy_partition.py server/test_ink_legacy_backfill.py server/test_ink_frozen_assets.py server/test_ink_pilot_pdf_preflight.py server/test_ink_pilot_raster_policy.py server/test_ink_backfill_pg.py server/test_ink_guard_page.py server/test_ink_journal.py server/test_document_delta.py server/test_api.py server/test_assets.py server/test_invitations.py server/test_registration.py server/test_admin.py server/test_comments.py server/test_education.py server/test_pilot_objects.py server/test_pilot_operations.py server/test_live_frames.py server/test_realtime_permissions.py server/test_guest_history_visits.py server/test_participant_roles.py server/test_board_presence_policy.py server/test_native_realtime_events.py server/test_native_mobile_api.py
       - name: Build minimal production image
         run: docker build -f server/Dockerfile -t lektrus-selfhost-api:ci server
       - name: Boot actual API container and test private disk permissions
@@ -104,12 +104,17 @@ jobs:
           LEKTRUS_JWT_SECRET: ci-only-secret-not-for-production-1234567890
         run: |
           set -euo pipefail
-          compose=(docker compose -f deploy/selfhost/compose.yaml)
+          docker compose -f deploy/selfhost/compose.yaml config -q
+          compose=(docker compose -p "lektrus-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" -f deploy/selfhost/compose.yaml -f deploy/selfhost/compose.ci.yaml)
           trap '"${compose[@]}" logs; "${compose[@]}" down -v' EXIT
-          "${compose[@]}" config -q
+          # Validate that the override really replaced public fixed ports.
+          "${compose[@]}" config --format json | python -c 'import json,sys; p=json.load(sys.stdin)["services"]["web"]["ports"]; assert len(p)==2 and {v["target"] for v in p}=={80,443} and all(v.get("host_ip")=="127.0.0.1" and v.get("published") in (None,"0",0) and v.get("protocol","tcp")=="tcp" for v in p),p'
           "${compose[@]}" up --build --wait --wait-timeout 120
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -H 'Host: lektrus.example' http://127.0.0.1/app | grep '/assets/' >/dev/null
-          curl -fsS -H 'Host: lektrus.example' http://127.0.0.1/api/v1/health | grep '"ok":true' >/dev/null
+          endpoint=$("${compose[@]}" port web 80)
+          [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          echo "VPS smoke HTTP endpoint: $endpoint"
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -H 'Host: lektrus.example' "http://$endpoint/app" | grep '/assets/' >/dev/null
+          curl -fsS -H 'Host: lektrus.example' "http://$endpoint/api/v1/health" | grep '"ok":true' >/dev/null
           expected_migrations=$(find server/sql -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | LC_ALL=C sort)
           applied_migrations=$("${compose[@]}" exec -T db psql -U lektrus -d lektrus -Atc \
             "SELECT filename FROM lektrus_schema_versions ORDER BY filename;" | LC_ALL=C sort)
@@ -181,9 +186,16 @@ jobs:
 
 
 
-  realtime-browser:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+  realtime-browser-shard:
+    name: realtime-browser / ${{ matrix.shard }}
+    # Pin the tested browser OS family: ubuntu-latest moved to 26.04,
+    # whose dependency bootstrap intermittently loses required font packages.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [legacy, capacity, sustained, network, erase]
     services:
       postgres:
         image: postgres:17.6-alpine
@@ -219,16 +231,38 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check playwright==1.64.1
           python -m playwright install --with-deps chromium
+      - name: Validate shard coverage and runner
+        if: matrix.shard == 'capacity'
+        run: |
+          node tests/fixtures/test-ink-phase-trace.mjs
+          python -m pytest -q server/test_ink_browser_ci.py server/test_ink_test_guard_browser.py server/test_ink_test_durable_rows.py server/test_ink_test_connection_wait.py server/test_ink_test_chromium_process.py tests/test_legacy_ink_tail_trace.py
       - name: Integration tests against disposable PostgreSQL
         env:
           LEKTRUS_RUN_BROWSER_SYNC: '1'
-        run: python -m pytest -q -rP server/test_ws_e2e.py
+          PYTHONUNBUFFERED: '1'
+          # Only the disposable network runner may install the port-scoped qdisc.
+          LEKTRUS_ALLOW_TEST_NETEM: ${{ matrix.shard == 'network' && '1' || '0' }}
+        run: python -u server/ink_browser_ci.py "${{ matrix.shard }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: isolated-board-sync-browser-evidence
-          path: artifacts/participant-roles
+          name: ${{ matrix.shard == 'legacy' && 'isolated-board-sync-browser-evidence' || format('isolated-board-sync-browser-evidence-{0}', matrix.shard) }}
+          path: |
+            artifacts/participant-roles
+            artifacts/realtime-browser
           if-no-files-found: ignore
+
+  # Preserve the existing check name; fail closed on any non-successful shard.
+  realtime-browser:
+    runs-on: ubuntu-latest
+    needs: realtime-browser-shard
+    if: always()
+    timeout-minutes: 2
+    steps:
+      - name: Require every browser shard
+        env:
+          BROWSER_RESULT: ${{ needs.realtime-browser-shard.result }}
+        run: test "$BROWSER_RESULT" = success
 
   # Keep the existing required check name and manual deployment dependency.
   # Each worker has its own disposable database; never run destructive

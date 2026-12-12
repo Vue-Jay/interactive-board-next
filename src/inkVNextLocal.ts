@@ -1,0 +1,259 @@
+/**
+ * Experimental same-identity local drawing projection. Only brand-new
+ * freehand strokes are optimistic; confirmed foreign edits always win.
+ * Local drawing is explicitly pending, not a second preview overlay.
+ * This module does not mount on the legacy BoardApp.
+ */
+import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
+import type {QueuedInkBatch} from "./inkVNextOutbox";
+const LIMIT_POINTS=500_000, LIMIT_LOCAL_STROKES=2048, PACKET=200;
+const DRAW_IDLE_MS=8, DRAW_CADENCE_MS=25, DRAW_PRESSURE_MS=64, DRAW_PRESSURE_FLIGHTS=2;
+const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
+type Style={id:string;kind:"pen"|"marker";color:string;weight:number};
+type Local={
+  stroke:ConfirmedStroke;points:InkPoint[];sent:number;finishSent:boolean;
+  observed:boolean;verified:number;verifiedTail:InkChunk|null;beginApplied:boolean;
+  hidden:boolean;queuedBegin:boolean;
+};
+type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
+type Clock={set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void;now?:()=>number};
+const defaultClock:Clock={set:(fn,ms)=>window.setTimeout(fn,ms),clear:id=>window.clearTimeout(id)};
+function point(raw:InkPoint):InkPoint{
+  if(!Array.isArray(raw)||raw.length!==2||![raw[0],raw[1]].every(v=>Number.isFinite(v)&&Math.abs(v)<=10_000_000))
+    throw new Error("invalid_local_point");
+  return Object.freeze([raw[0],raw[1]] as [number,number]);
+}
+function chunk(previous:InkChunk|null,points:readonly InkPoint[]):InkChunk{
+  return Object.freeze({previous,points:Object.freeze(points)});
+}
+type Options={
+  store:ConfirmedInkStore;author:string;
+  enqueue:(operations:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
+  canBindDraw?:()=>boolean;
+  enqueueDraw?:(drafts:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
+  newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
+  inFlightCount?:()=>number;
+  onCompleted?:(stroke:ConfirmedStroke)=>void;
+};
+export function createLocalInkProjection(options:Options){
+  const confirmed=options.store;
+  if(!IDENT.test(options.author))throw new Error("invalid_local_author");
+  const uid=options.newId??(()=>crypto.randomUUID());
+  const clock=options.clock??defaultClock;
+  const now=clock.now??(()=>globalThis.performance?.now()??Date.now());
+  const locals=new Map<string,Local>(),listeners=new Set<Changes>();
+  const dirty=new Set<string>();
+  let total=0,timer:number|undefined,flushing:Promise<void>|null=null;
+  let lastDispatch=-Infinity;
+  let disposed=false,failed=false;
+  function notify(keys:Set<string>,snapshot=false){
+    for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
+  }
+  function report(error:unknown){try{options.onError?.(error)}catch{/* UI cannot mutate state */}}
+  function drop(key:string,entry:Local){
+    locals.delete(key);dirty.delete(key);total-=entry.points.length;
+  }
+  function hide(key:string,entry:Local){
+    // Retain original local samples for storage recovery; never paint them
+    // above an authoritative delete/cut or overwrite the remote result.
+    entry.hidden=true;
+    // Once a peer wins, don't generate further stale operations.
+    dirty.delete(key);
+  }
+  function reconcile(key:string,entry:Local,snapshot:boolean){
+    const remote=confirmed.get(key);
+    if(!remote){
+      if(entry.observed||entry.beginApplied||!snapshot)hide(key,entry);
+      return;
+    }
+    entry.observed=true;
+    if(entry.hidden)return;
+    const local=entry.stroke;
+    if(remote.author!==local.author||remote.generation!==1||remote.kind!==local.kind||
+       remote.color!==local.color||remote.weight!==local.weight||remote.count>local.count){
+      hide(key,entry);return;
+    }
+    // Only check newly confirmed chunks on append. A replacement snapshot
+    // has different immutable nodes and must verify the whole prefix once.
+    let cursor:InkChunk|null=remote.tail;
+    const unseen:InkChunk[]=[];
+    while(cursor&&cursor!==entry.verifiedTail){unseen.push(cursor);cursor=cursor.previous}
+    let offset=entry.verified;
+    if(cursor!==entry.verifiedTail)offset=0;
+    for(let i=unseen.length-1;i>=0;i--){
+      for(const p of unseen[i].points){
+        const q=entry.points[offset++];
+        if(!q||p[0]!==q[0]||p[1]!==q[1]){hide(key,entry);return}
+      }
+    }
+    if(offset!==remote.count){hide(key,entry);return}
+    entry.verified=offset;entry.verifiedTail=remote.tail;
+    if(remote.finished){
+      if(remote.count!==local.count||!local.finished){hide(key,entry);return}
+      // Keep local immutable geometry until appliedBatch retires finish.
+    }
+  }
+  const unbind=confirmed.subscribeChanges((keys,snapshot)=>{
+    const changed=new Set(keys);
+    for(const key of keys){
+      const entry=locals.get(key);
+      if(entry)reconcile(key,entry,snapshot);
+    }
+    if(snapshot)for(const [key,entry] of locals){
+      if(!keys.has(key))reconcile(key,entry,true);
+      changed.add(key);
+    }
+    notify(changed,snapshot);
+  });
+  function get(key:string){
+    const entry=locals.get(key);
+    return entry&&!entry.hidden?entry.stroke:confirmed.get(key);
+  }
+  function getIds(){
+    const keys=confirmed.getIds();
+    if(!locals.size)return keys;
+    return [...keys,...[...locals].filter(([key,e])=>!e.hidden&&!confirmed.get(key)).map(([key])=>key)];
+  }
+  function mark(key:string){
+    dirty.add(key);notify(new Set([key]));
+    if(timer===undefined&&!failed&&!disposed){
+      // Sparse input should not pay a full 25 ms coalescing interval.
+      // Keep the existing dense-input cadence between timer-driven dispatches;
+      // finish and an already-running durable flush still drain immediately.
+      // When the durable transport is already carrying multiple batches,
+      // coalesce subsequent samples for a bounded 64ms window. Sparse
+      // starts keep the quick path; all points still paint locally at once.
+      // Never postpone an existing timer or the explicit finish/flush.
+      const pressured=locals.get(key)?.queuedBegin&&
+        (options.inFlightCount?.()??0)>=DRAW_PRESSURE_FLIGHTS;
+      const delay=pressured?DRAW_PRESSURE_MS:
+        now()-lastDispatch>=DRAW_CADENCE_MS?DRAW_IDLE_MS:DRAW_CADENCE_MS;
+      timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
+    }
+  }
+  function start(style:Style,raw:InkPoint){
+    if(disposed||failed||!IDENT.test(style.id)||locals.has(style.id)||confirmed.get(style.id)
+       ||locals.size>=LIMIT_LOCAL_STROKES||total>=LIMIT_POINTS||
+       !["pen","marker"].includes(style.kind)||!/^#[a-fA-F0-9]{6}$/.test(style.color)
+       ||!Number.isFinite(style.weight)||style.weight<=0||style.weight>100)throw new Error("local_begin_not_allowed");
+    const p=point(raw);
+    const stroke:ConfirmedStroke=Object.freeze({...style,author:options.author,generation:1,
+      count:1,finished:false,translation:Object.freeze([0,0] as [number,number]),rotation:0,tail:chunk(null,[p])});
+    locals.set(style.id,{stroke,points:[p],sent:0,finishSent:false,observed:false,
+      verified:0,verifiedTail:null,beginApplied:false,hidden:false,queuedBegin:false});
+    total++;mark(style.id);
+  }
+  function append(key:string,raw:readonly InkPoint[]){
+    const entry=locals.get(key);
+    if(!entry||entry.hidden||entry.stroke.finished||disposed||failed)throw new Error("local_append_not_allowed");
+    if(!raw.length)return;
+    if(raw.length>PACKET||total+raw.length>LIMIT_POINTS)throw new Error("local_point_capacity");
+    const p=raw.map(point);
+    entry.points.push(...p);total+=p.length;
+    entry.stroke=Object.freeze({...entry.stroke,count:entry.points.length,tail:chunk(entry.stroke.tail,p)});
+    mark(key);
+  }
+  function finish(key:string){
+    const entry=locals.get(key);
+    if(!entry||entry.hidden||entry.stroke.finished||disposed||failed)throw new Error("local_finish_not_allowed");
+    entry.stroke=Object.freeze({...entry.stroke,finished:true});
+    mark(key);
+    // Final packet is not left waiting for another pointer event.
+    return flush();
+  }
+  function opId(){
+    const key=uid();if(!IDENT.test(key))throw new Error("invalid_local_operation_id");return key;
+  }
+  function flush():Promise<void>{
+    if(flushing)return flushing;
+    if(disposed||failed)return Promise.reject(new Error("local_flush_blocked"));
+    if(timer!==undefined){clock.clear(timer);timer=undefined}
+    // One writer, FIFO, immutable batches; up to 32 operations per batch.
+    // On IDB failure the in-memory samples are retained and explicitly blocked.
+    const run=async()=>{
+      while(dirty.size&&!disposed&&!failed){
+        // Draw reconciliation uses stroke_id. Only these new operations
+        // can defer ID allocation until IDB assigns the queue position.
+        const allocate=options.canBindDraw?.()?options.enqueueDraw:undefined;
+        const ops:Record<string,unknown>[]=[];
+        const advances:{key:string;entry:Local;sent:number;finished:boolean;begin:boolean}[]=[];
+        for(const key of dirty){
+          const entry=locals.get(key);
+          if(!entry||entry.hidden){dirty.delete(key);continue}
+          let sent=entry.sent,finished=entry.finishSent,begin=entry.queuedBegin;
+          const s=entry.stroke;
+          if(!begin&&ops.length<32){
+            const p=entry.points.slice(0,PACKET);
+            ops.push({type:"begin",...(allocate?{}:{op_id:opId()}),stroke_id:key,generation:1,kind:s.kind,color:s.color,weight:s.weight,points:p});
+            sent=p.length;begin=true;
+          }
+          while(sent<entry.points.length&&ops.length<32){
+            const p=entry.points.slice(sent,sent+PACKET);
+            ops.push({type:"append",...(allocate?{}:{op_id:opId()}),stroke_id:key,generation:1,offset:sent,points:p});
+            sent+=p.length;
+          }
+          if(s.finished&&sent===s.count&&!finished&&ops.length<32){
+            ops.push({type:"finish",...(allocate?{}:{op_id:opId()}),stroke_id:key,generation:1,offset:sent});
+            finished=true;
+          }
+          advances.push({key,entry,sent,finished,begin});
+          if(ops.length>=32)break;
+        }
+        if(!ops.length){for(const a of advances)dirty.delete(a.key);break}
+        lastDispatch=now();
+        await (allocate??options.enqueue)(ops);
+        for(const a of advances){
+          if(locals.get(a.key)!==a.entry)continue;
+          a.entry.sent=a.sent;a.entry.finishSent=a.finished;a.entry.queuedBegin=a.begin;
+          if(a.entry.hidden||a.sent===a.entry.stroke.count&&(!a.entry.stroke.finished||a.finished))dirty.delete(a.key);
+          // The local stroke may have grown while the durable write ran.
+        }
+      }
+    };
+    flushing=run().catch(error=>{failed=true;report(error);throw error}).finally(()=>{flushing=null});
+    return flushing;
+  }
+  function appliedBatch(batch:QueuedInkBatch){
+    // Called only after validated durable ACK + confirmed sequence coverage.
+    // If a snapshot omitted a just-created stroke (already erased), do not
+    // let the local pending identity resurrect it.
+    const operations=JSON.parse(batch.wire).operations as Record<string,unknown>[];
+    const changed=new Set<string>();
+    for(const op of operations){
+      if(typeof op.stroke_id!=="string")continue;
+      const key=op.stroke_id,entry=locals.get(key);
+      if(!entry)continue;
+      if(op.type==="begin")entry.beginApplied=true;
+      reconcile(key,entry,true);
+      if(op.type==="finish"){
+        const live=confirmed.get(key);
+        drop(key,entry);
+        if(!entry.hidden&&live?.finished&&live.count===entry.stroke.count&&live.generation===1&&live.author===options.author){
+          try{options.onCompleted?.(live)}catch(error){report(error)}
+        }
+      }
+      changed.add(key);
+    }
+    if(changed.size)notify(changed);
+  }
+  return {
+    get,getIds,getPending:(id:string)=>{const entry=locals.get(id);return entry&&!entry.hidden?entry.stroke:undefined},
+    subscribeChanges:(cb:Changes)=>{listeners.add(cb);return()=>listeners.delete(cb)},
+    start,append,finish,flush,appliedBatch,
+    pendingCount:()=>locals.size,
+    isBlocked:()=>failed,
+    hasLockedTarget:(locked:(id:string)=>boolean)=>[...locals.keys()].some(locked),
+    onBlocked(){
+      // Retain every in-memory point and any already-started durable write,
+      // but never generate another packet after the session is blocked.
+      failed=true;if(timer!==undefined){clock.clear(timer);timer=undefined}
+    },
+    // Preserve unsaved samples for explicit export/recovery on storage error
+    // or a conflicting remote edit. No automatic replay of stale geometry.
+    recovery:()=>[...locals.values()].map(e=>({stroke:e.stroke,points:e.points.slice(),queued:e.sent,hidden:e.hidden})),
+    dispose(){
+      disposed=true;unbind();listeners.clear();
+      if(timer!==undefined)clock.clear(timer);
+    },
+  };
+}

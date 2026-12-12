@@ -1,0 +1,1791 @@
+"""Disposable PostgreSQL acceptance for the frozen legacy import."""
+import asyncio
+import json
+from pathlib import Path
+from uuid import UUID
+
+import asyncpg
+import pytest
+
+from app import app, board_access
+from ink_journal import append_batch, compact, recover, audit_index, read_page, InkJournalError
+from ink_protocol_fence import set_legacy_freeze
+from ink_legacy_backfill import backfill_frozen_ink
+from test_ink_journal import fixture, authorize
+from test_api import client, sign_in, TEACHER, STUDENT
+from test_ink_operations import begin
+
+
+@pytest.mark.asyncio
+async def test_frozen_legacy_backfill_atomic_checkpoint_and_projection(client, monkeypatch):
+    import ink_legacy_backfill as importer
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    url=f"/api/v1/boards/{board}/document"
+    pen={"id":"old-pen","kind":"pen","createdBy":str(STUDENT),"x":10,"y":20,
+         "width":20,"height":10,"rotation":90,"weight":3,"color":"#123456","text":"",
+         "points":[{"x":0,"y":0},{"x":20,"y":10}]}
+    marker={**pen,"id":"old-marker","kind":"marker","createdBy":str(TEACHER),
+        "rotation":0,"weight":12.5,"points":[{"x":i/8,"y":i/16} for i in range(401)]}
+    doc={"version":1,"title":"Backfill","items":[{"id":"note","kind":"text","text":"old"},marker],
+         "ink":[{"after":0,"stroke":pen}]}
+    result=await client.put(url,headers=owner,json={"expected_version":0,"document":doc})
+    assert result.status_code==200,result.text
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+    from ink_writer_admission import read_board_writer_admission
+    async def admission(state,epoch,version=1,session=teacher):
+        expected=dict(state=state,epoch=epoch,version=version)
+        assert await read_board_writer_admission(pool,board,session["access_token"])==expected
+        # The real normal-entry HTTP route must not supply a legacy snapshot
+        # or delta for any migrated/frozen state, even to the owner.
+        for query in ("entry_protocol=true&include_board=true",
+                      "entry_protocol=true&since_version=1"):
+            response=await client.get(url+"?"+query,headers={"Authorization":"Bearer "+session["access_token"]})
+            if state=="legacy":
+                assert response.status_code==200,response.text
+                assert response.json()["writer_admission"]==expected
+            else:
+                assert response.status_code==409,response.text
+                assert response.json()=={"detail":{"code":"ink_writer_admission_required",
+                    "message":"Доска переведена на другой режим синхронизации. Обычный редактор недоступен.",
+                    "admission":expected}}
+                assert response.headers["cache-control"]=="no-store"
+    await admission("legacy",0)
+    async def backfill(session=teacher,version=1):
+        return await backfill_frozen_ink(pool,board,session["access_token"],expected_version=version)
+    async def counts():
+        async with pool.acquire() as conn:
+            return tuple(await conn.fetchrow("""SELECT head,checkpoint_sequence,point_count,stroke_count,
+                guard_count,guard_revision,writer_mode FROM ink_vnext_streams WHERE board_id=$1""",board))
+    with pytest.raises(ValueError,match="mixed_protocol_not_frozen"):
+        await backfill()
+    assert await set_legacy_freeze(pool,board,teacher["access_token"],expected_version=1,freeze=True)
+    await admission("preparing",0)
+    before=(await client.get(url,headers=owner)).json()
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await backfill(student)
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await backfill(version=2)
+    assert await counts()==(0,0,0,0,0,0,"frozen")
+    # Simulate a defective last chunk in the test-only prepared projection.
+    # The existing database CHECK constraint must roll back earlier inserts.
+    real_prepare=importer.prepare_import
+    def invalid_last_chunk(*args):
+        *prefix,chunks=real_prepare(*args)
+        chunks[-1]=(*chunks[-1][:3],"[]")
+        return (*prefix,chunks)
+    with monkeypatch.context() as patch:
+        patch.setattr(importer,"prepare_import",invalid_last_chunk)
+        with pytest.raises(asyncpg.CheckViolationError):
+            await backfill()
+    assert await counts()==(0,0,0,0,0,0,"frozen")
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_strokes WHERE board_id=$1",board)==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_geometry WHERE board_id=$1",board)==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_chunks WHERE board_id=$1",board)==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_guards WHERE board_id=$1",board)==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_imports WHERE board_id=$1",board)==0
+    assert sorted(await asyncio.gather(backfill(),backfill()))==[False,True]
+    await admission("preparing",0)
+    assert await counts()==(1,1,403,2,1,1,"frozen")
+    assert not await backfill()
+    assert (await client.get(url,headers=owner)).json()==before
+    room=await recover(pool,board)
+    assert room.sequence==1 and room.get("old-pen").author==str(STUDENT)
+    for got,want in zip(room.get("old-pen").all_points(),[(25,15),(15,35)]):
+        assert got==pytest.approx(want,abs=1e-10)
+    assert room.get("old-marker").raw_points()==[(10+i/8,20+i/16) for i in range(401)]
+    assert room.get("old-marker").style.weight==12.5
+    await audit_index(pool,board)
+    assert not await compact(pool,board)
+    async def read(conn,target,actor):
+        await board_access(conn,target,actor)
+    page=await read_page(pool,board,STUDENT,0,authorize=read)
+    assert page.snapshot_required and page.head==1
+    async with pool.acquire() as conn:
+        record=await conn.fetchrow("SELECT source_version,source_digest,object_order FROM ink_vnext_imports WHERE board_id=$1",board)
+        assert record["source_version"]==1 and len(record["source_digest"])==64
+        assert json.loads(record["object_order"])==["old-pen","note","old-marker"]
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==0
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,TEACHER,[begin("no-write","no-write-b")],authorize=authorize)
+    with pytest.raises(ValueError,match="protocol_stream_not_pristine"):
+        await set_legacy_freeze(pool,board,teacher["access_token"],expected_version=1,freeze=False)
+    assert await counts()==(1,1,403,2,1,1,"frozen")
+
+    from ink_frozen_activation import activate_frozen_import
+    from ink_protocol_fence import read_pilot_epoch, require_unversioned_stream, rotate_pilot_epoch
+    from ink_pilot_source_grant import read_imported_pilot_config
+    from ink_mixed_order import read_mixed_wire_order
+    from test_ink_operations import erase, restore
+    digest=record["source_digest"]
+    async def activate(token=teacher["access_token"],version=1,source_digest=digest):
+        return await activate_frozen_import(pool,board,token,expected_version=version,expected_digest=source_digest)
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await activate(student["access_token"])
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await activate(version=2)
+    with pytest.raises(ValueError,match="legacy_import_mismatch"):
+        await activate(source_digest="0"*64)
+    async def set_inventory(value):
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE ink_vnext_imports SET asset_inventory=$2::jsonb WHERE board_id=$1",
+                               board,json.dumps(value))
+    phantom=[{"id":"phantom","mime":"image/png","size":1,"sha256":"a"*64,"storage":str(board)}]
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await activate()
+    assert await counts()==(1,1,403,2,1,1,"frozen")
+    await admission("preparing",0)
+    await set_inventory([])
+    # Valid JSON with damaged geometry must fail the independent locked audit.
+    async with pool.acquire() as conn:
+        old_bounds=await conn.fetchval("SELECT raw_bounds FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id='old-pen'",board)
+        await conn.execute("UPDATE ink_vnext_geometry SET raw_bounds='[0,0,0,0]'::jsonb WHERE board_id=$1 AND stroke_id='old-pen'",board)
+    from ink_geometry import InkGeometryError
+    with pytest.raises(InkGeometryError,match="geometry_bounds"):
+        await activate()
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)",board)
+        with pytest.raises(PermissionError):
+            await read_pilot_epoch(conn,board)
+        await conn.execute("UPDATE ink_vnext_geometry SET raw_bounds=$2::jsonb WHERE board_id=$1 AND stroke_id='old-pen'",board,old_bounds)
+    assert await counts()==(1,1,403,2,1,1,"frozen")
+    results=await asyncio.gather(activate(),activate(),return_exceptions=True)
+    successes=[x for x in results if isinstance(x,dict)]
+    assert len(successes)==1 and successes[0]["epoch"]==1
+    assert sum(isinstance(x,ValueError) and str(x)=="mixed_protocol_not_frozen" for x in results)==1
+    assert successes[0]["order"]["entries"]==[{"id":"old-pen","layer":"ink"},
+        {"id":"note","layer":"legacy"},{"id":"old-marker","layer":"ink"}]
+    async def wire_order():
+        async with pool.acquire() as conn:
+            assert await read_pilot_epoch(conn,board)==1
+            result=await read_mixed_wire_order(conn,board,STUDENT,authorize=read)
+            assert result["status"]=="ready"
+            return [entry["id"] for entry in result["order"]["entries"]]
+    await admission("pilot",1)
+    await admission("pilot",1,session=student)
+    source_grant=await read_imported_pilot_config(pool,board,teacher["access_token"])
+    assert source_grant==await read_imported_pilot_config(pool,board,student["access_token"])
+    assert source_grant["document"]==before["document"]
+    assert source_grant["importedInkIds"]==["old-pen","old-marker"]
+    assert source_grant["epoch"]==1 and source_grant["sourceDigest"]==digest
+    assert source_grant["rasterAssets"]==[]
+    # Exercise the actual application entry (not the disposable fixture URL).
+    from ink_application_gateway import create_application_gateway
+    entry_url=f"/api/v1/boards/{board}/ink-vnext/entry"
+    assert (await client.get(entry_url,headers=owner)).status_code==404
+    gateway=create_application_gateway(pool,frozenset({board}),["http://localhost"],
+                                       legacy_busy=lambda _:False)
+    app.state.ink_vnext_gateway=gateway
+    try:
+        response=await client.get(entry_url,headers=owner)
+        assert response.status_code==200,response.text
+        assert response.headers["cache-control"]=="no-store"
+        assert response.json()==dict(protocol=1,board=str(board),account=str(TEACHER),
+            admission=dict(state="pilot",epoch=1,version=1),canWrite=True,canObserve=False,source=source_grant)
+        peer=await client.get(entry_url,headers={"Authorization":"Bearer "+student["access_token"]})
+        assert peer.status_code==200 and peer.json()["account"]==str(STUDENT) and peer.json()["canWrite"] is True
+        _,outside_headers=await sign_in(client,"outsider@example.test")
+        assert (await client.get(entry_url,headers=outside_headers)).status_code in (403,404)
+        assert (await client.get(entry_url.replace(str(board),str(UUID(int=999))),headers=owner)).status_code==404
+        assert (await client.get(entry_url)).status_code==401
+        # The actual authenticated gateway policy must not let a student
+        # append to a teacher stroke or introduce a reserved identity.
+        identity=await gateway.authenticate(board,student["access_token"])
+        from ink_operations import InkOperation
+        async with pool.acquire() as conn, conn.transaction():
+            with pytest.raises(PermissionError,match="wrong_stroke_author"):
+                await identity.write(conn,board,STUDENT,InkOperation("foreign","old-marker",1,"append"),
+                                     {"author":TEACHER},False)
+        before_policy=(await recover(pool,board)).snapshot()
+        with pytest.raises(PermissionError,match="protected_object"):
+            await append_batch(pool,board,STUDENT,[begin("note","reserved-id")],authorize=identity.write,pilot_epoch=1)
+        assert (await recover(pool,board)).snapshot()==before_policy
+    finally:
+        app.state.ink_vnext_gateway=None
+        await gateway.aclose()
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await read_imported_pilot_config(pool,board,student["access_token"])
+    await set_inventory([])
+    outsider,_=await sign_in(client,"outsider@example.test")
+    with pytest.raises(Exception) as no_admission:
+        await read_board_writer_admission(pool,board,outsider["access_token"])
+    assert isinstance(no_admission.value,PermissionError) or getattr(no_admission.value,"status_code",None) in (403,404)
+    with pytest.raises(Exception) as denied:
+        await read_imported_pilot_config(pool,board,outsider["access_token"])
+    assert isinstance(denied.value,PermissionError) or getattr(denied.value,"status_code",None) in (403,404)
+    async with pool.acquire() as conn:
+        with pytest.raises(PermissionError,match="pilot_epoch_required"):
+            await require_unversioned_stream(conn,board)
+    assert await wire_order()==["old-pen","note","old-marker"]
+    command=erase("old-pen","erase-imported")
+    with pytest.raises(PermissionError,match="pilot_epoch_required"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize)
+    with pytest.raises(PermissionError,match="invalid_pilot_epoch"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=True)
+    await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=1)
+    assert await wire_order()==["note","old-marker"]
+    assert await read_imported_pilot_config(pool,board,student["access_token"])==source_grant
+    with pytest.raises(PermissionError,match="pilot_epoch_required"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize)
+    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=1))[0].duplicate
+    await append_batch(pool,board,STUDENT,[restore("old-pen","restore-imported",generation=2)],authorize=authorize,pilot_epoch=1)
+    assert await wire_order()==["old-pen","note","old-marker"]
+    await append_batch(pool,board,STUDENT,[begin("new-pen","new-after-import")],authorize=authorize,pilot_epoch=1)
+    assert await wire_order()==["old-pen","note","old-marker","new-pen"]
+    assert await rotate_pilot_epoch(pool,board,teacher["access_token"],expected_epoch=1)==2
+    assert await read_imported_pilot_config(pool,board,student["access_token"])=={**source_grant,"epoch":2}
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=1)
+    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=2))[0].duplicate
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_imports SET source_digest=$2 WHERE board_id=$1",board,"0"*64)
+    try:
+        with pytest.raises(ValueError,match="pilot_source_mismatch"):
+            await read_imported_pilot_config(pool,board,teacher["access_token"])
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE ink_vnext_imports SET source_digest=$2 WHERE board_id=$1",board,digest)
+    # The new stroke is deliberately unfinished: suspension must not drop
+    # it, invent a finish receipt, or reset the original document.
+    from ink_pilot_lifecycle import suspend_imported_pilot, read_suspended_recovery, resume_imported_pilot
+    from test_ink_operations import finish
+    token=teacher["access_token"]
+    await append_batch(pool,board,STUDENT,[erase("old-marker","archive-before-pause")],authorize=authorize,pilot_epoch=2)
+    before_pause=await recover(pool,board)
+    assert not before_pause.get("new-pen").finished
+    assert before_pause.get("old-marker") is None and "old-marker" in before_pause.snapshot()["archive"]
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await suspend_imported_pilot(pool,board,student["access_token"],expected_epoch=2)
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await suspend_imported_pilot(pool,board,token,expected_epoch=1)
+    paused=await asyncio.gather(*(suspend_imported_pilot(pool,board,token,expected_epoch=2) for _ in range(2)),return_exceptions=True)
+    expected={"epoch":3,"head":before_pause.sequence}
+    assert paused.count(expected)==1
+    await admission("suspended",3)
+    assert sum(isinstance(x,ValueError) and str(x)=="pilot_lifecycle_state" for x in paused)==1
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=2)
+    with pytest.raises(PermissionError):
+        await read_imported_pilot_config(pool,board,token)
+    with pytest.raises(ValueError,match="protocol_stream_not_pristine"):
+        await set_legacy_freeze(pool,board,token,expected_version=1,freeze=False)
+    async def recovery(actor=token,head=before_pause.sequence):
+        return await read_suspended_recovery(pool,board,actor,expected_epoch=3,expected_head=head)
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await recovery(student["access_token"])
+    with pytest.raises(ValueError,match="pilot_head_changed"):
+        await recovery(head=before_pause.sequence-1)
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await recovery()
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=3,expected_head=before_pause.sequence)
+    await admission("suspended",3)
+    await set_inventory([])
+    bundle=await recovery()
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    with pytest.raises(ValueError,match="rollback_unfinished_stroke"):
+        await read_legacy_rollback_candidate(pool,board,token,expected_epoch=3,expected_head=before_pause.sequence)
+    assert bundle["snapshot"]==before_pause.snapshot()
+    assert bundle["source"]=={**source_grant,"epoch":3}
+    assert [e["id"] for e in bundle["order"]["entries"]]==["old-pen","note","new-pen"]
+    assert ["old-marker",False] in bundle["slots"]
+    await compact(pool,board)
+    assert await recovery()==bundle
+    async def resume(head=before_pause.sequence):
+        return await resume_imported_pilot(pool,board,token,expected_epoch=3,expected_head=head)
+    with pytest.raises(ValueError,match="pilot_head_changed"):
+        await resume(before_pause.sequence-1)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_mixed_orders SET order_slots='[]'::jsonb WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="mixed_order_slots_corrupt"):
+        await resume()
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_mixed_orders SET order_slots=$2::jsonb WHERE board_id=$1",board,json.dumps(bundle["slots"]))
+    assert await resume()=={"epoch":4,"head":before_pause.sequence}
+    await admission("pilot",4)
+    assert (await recover(pool,board)).snapshot()==before_pause.snapshot()
+    assert await read_imported_pilot_config(pool,board,token)=={**source_grant,"epoch":4}
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=2)
+    assert (await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=4))[0].duplicate
+    await append_batch(pool,board,STUDENT,[finish("new-pen","finish-after-resume",offset=1)],authorize=authorize,pilot_epoch=4)
+    assert (await recover(pool,board)).get("new-pen").finished
+    await append_batch(pool,board,STUDENT,[restore("old-marker","restore-after-resume",generation=2)],authorize=authorize,pilot_epoch=4)
+    async with pool.acquire() as conn:
+        final_order=await read_mixed_wire_order(conn,board,STUDENT,authorize=read)
+    assert [e["id"] for e in final_order["order"]["entries"]]==["old-pen","note","old-marker","new-pen"]
+    assert (await recover(pool,board)).get("old-marker").author==str(TEACHER)
+    from test_ink_operations import translate, rotate
+    await append_batch(pool,board,STUDENT,[translate("old-pen","move-for-rollback",generation=2,dx=30,dy=-10),
+        rotate("old-pen","rotate-for-rollback",generation=3,x=3,y=4,millidegrees=37000)],authorize=authorize,pilot_epoch=4)
+    await append_batch(pool,board,STUDENT,[erase("new-pen","erase-for-rollback")],authorize=authorize,pilot_epoch=4)
+    final=await recover(pool,board)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=4)=={"epoch":5,"head":final.sequence}
+    async def candidate(actor=token):
+        return await read_legacy_rollback_candidate(pool,board,actor,expected_epoch=5,expected_head=final.sequence)
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await candidate(student["access_token"])
+    export=await candidate()
+    assert export["readyForLegacyActivation"] is False and export["historyPolicy"]=="retained_in_vnext_not_legacy"
+    assert export["archivedStrokeCount"]==1 and export["tombstoneCount"]==1
+    assert export["sourceDigest"]==digest and export["head"]==final.sequence
+    assert [i["id"] for i in export["document"]["items"]]==["old-pen","note","old-marker"]
+    assert export["document"]["items"][1]==next(i for i in before["document"]["items"] if i["id"]=="note")
+    manifest,roundtrip,export_digest=importer.legacy_checkpoint(export["document"])
+    assert export["documentDigest"]==export_digest
+    for key in ("old-pen","old-marker"):
+        assert roundtrip.get(key).author==final.get(key).author
+        assert roundtrip.get(key).style==final.get(key).style
+        for got,want in zip(roundtrip.get(key).all_points(),final.get(key).all_points()):
+            assert got==pytest.approx(want,rel=0,abs=1e-8)
+    assert roundtrip.get("new-pen") is None
+    await compact(pool,board)
+    assert await candidate()==export
+    assert (await recover(pool,board)).snapshot()==final.snapshot()
+    await audit_index(pool,board)
+    assert (await client.get(url,headers=owner)).json()==before
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    import board_history
+    async def stage(actor=token,version=1,head=final.sequence,epoch=5,document_digest=export["documentDigest"]):
+        return await stage_legacy_rollback(pool,board,actor,expected_epoch=epoch,expected_head=head,
+            expected_source_version=version,expected_document_digest=document_digest)
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await stage(student["access_token"])
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await stage(version=2)
+    with pytest.raises(ValueError,match="pilot_head_changed"):
+        await stage(head=final.sequence-1)
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await stage(epoch=4)
+    with pytest.raises(ValueError,match="rollback_candidate_changed"):
+        await stage(document_digest="0"*64)
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await stage()
+    assert (await client.get(url,headers=owner)).json()==before
+    await admission("suspended",5)
+    await set_inventory([])
+    async def abort_history(*args,**kwargs):
+        raise RuntimeError("injected_stage_failure")
+    with monkeypatch.context() as patch:
+        patch.setattr(board_history,"record_revision",abort_history)
+        with pytest.raises(RuntimeError,match="injected_stage_failure"):
+            await stage()
+    assert (await client.get(url,headers=owner)).json()==before
+    assert await candidate()==export
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_rollback_stages WHERE board_id=$1)",board)
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_history WHERE board_id=$1 AND version=2)",board)
+        receipts=await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)
+    installed={"version":2,"epoch":6,"head":final.sequence,"documentDigest":export["documentDigest"],
+        "state":"staged","readyForLegacyActivation":False}
+    results=await asyncio.gather(stage(),stage(),return_exceptions=True)
+    assert results.count(installed)==1
+    assert sum(isinstance(x,ValueError) and str(x)=="pilot_lifecycle_state" for x in results)==1
+    saved=(await client.get(url,headers=owner)).json()
+    assert saved["version"]==2 and saved["document"]==export["document"]
+    await admission("rollback_staged",6,2)
+    assert (await recover(pool,board)).snapshot()==final.snapshot()
+    async with pool.acquire() as conn:
+        row=await conn.fetchrow("SELECT * FROM ink_vnext_rollback_stages WHERE board_id=$1",board)
+        assert json.loads(row["source_document"])==before["document"]
+        assert row["source_digest"]==digest and row["document_digest"]==export["documentDigest"]
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==receipts
+        assert await conn.fetchval("SELECT ink_vnext_legacy_frozen FROM boards WHERE id=$1",board)
+        assert await conn.fetchval("SELECT ink_vnext_pilot_epoch FROM boards WHERE id=$1",board)==6
+        assert await board_history.load_history_document(conn,board,1)==before["document"]
+        assert await board_history.load_history_document(conn,board,2)==saved["document"]
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="pilot_rollback_staged"):
+        await set_legacy_freeze(pool,board,token,expected_version=2,freeze=False)
+    with pytest.raises(ValueError,match="pilot_lifecycle_state"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=6,expected_head=final.sequence)
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=6)
+    stale=await client.put(url,headers=owner,json={"expected_version":1,"document":before["document"]})
+    assert stale.status_code==409,stale.text
+    assert (await client.get(url,headers=owner)).json()==saved
+
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY,document_digest
+    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+    async def release(actor=token,epoch=6,**overrides):
+        return await release_staged_legacy(pool,board,actor,expected_epoch=epoch,expected_head=final.sequence,
+            expected_version=2,expected_digest=export["documentDigest"],**{**policy,**overrides})
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await release(student["access_token"])
+    with pytest.raises(ValueError,match="legacy_rollback_policy_required"):
+        await release(pending_policy="replay")
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await release(epoch=5)
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await release()
+    assert (await client.get(url,headers=owner)).json()==saved
+    await admission("rollback_staged",6,2)
+    await set_inventory([])
+    results=await asyncio.gather(release(),release(),return_exceptions=True)
+    assert results.count(dict(epoch=7,version=2,head=final.sequence,state="grant_required"))==1
+    await admission("rollback_grant_required",7,2)
+    assert sum(isinstance(x,ValueError) and str(x)=="legacy_rollback_not_staged" for x in results)==1
+    async def grant(actor=token,version=2,digest=export["documentDigest"]):
+        return await issue_legacy_editor_grant(pool,board,actor,expected_epoch=7,expected_version=version,
+            expected_digest=digest,**policy)
+    with pytest.raises(ValueError,match="legacy_rollback_snapshot_changed"):
+        await grant(version=1)
+    await set_inventory(phantom)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await grant()
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_legacy_grants WHERE board_id=$1)",board)
+    await set_inventory([])
+    first=await grant()
+    fresh=await grant()
+    assert first["grant"]!=fresh["grant"] and fresh["document"]==saved["document"]
+    # A stale application can learn version 2 but cannot acquire the new
+    # grant via GET, retry or a normal legacy write.
+    attempt={"expected_version":2,"document":before["document"]}
+    for headers in (owner,{**owner,"X-Lektrus-Rollback-Grant":first["grant"]},
+                    {**owner,"X-Lektrus-Rollback-Grant":"0"*64}):
+        denied=await client.put(url,headers=headers,json=attempt)
+        assert denied.status_code==409,denied.text
+    _,second_session=await sign_in(client,"teacher@example.test")
+    denied=await client.put(url,headers={**second_session,"X-Lektrus-Rollback-Grant":fresh["grant"]},json=attempt)
+    assert denied.status_code==409,denied.text
+    assert (await client.get(url,headers=owner)).json()==saved
+    new_document={**fresh["document"],"items":[*fresh["document"]["items"],
+        {**pen,"id":"fresh-legacy","createdBy":str(TEACHER)}]}
+    accepted=await client.put(url,headers={**owner,"X-Lektrus-Rollback-Grant":fresh["grant"]},
+        json={"expected_version":2,"document":new_document})
+    assert accepted.status_code==200,accepted.text
+    current=(await client.get(url,headers=owner)).json()
+    assert current["version"]==3 and current["document"]==new_document
+    # Real legacy websocket, with the same actual DB and authenticated
+    # persistence path (ASGI transport, not a mocked save).
+    incoming,outgoing=asyncio.Queue(),asyncio.Queue()
+    path=f"/api/v1/boards/{board}/events"
+    scope={"type":"websocket","path":path,"root_path":"","query_string":b"",
+        "headers":[(b"origin",b"https://localhost")],"scheme":"ws",
+        "client":("127.0.0.1",1),"server":("local",8000),"subprotocols":[]}
+    task=asyncio.create_task(app(scope,incoming.get,outgoing.put))
+    def send(frame):
+        incoming.put_nowait({"type":"websocket.receive","text":json.dumps(frame)})
+    async def receive(kind):
+        while True:
+            message=await asyncio.wait_for(outgoing.get(),10)
+            assert message["type"]=="websocket.send",message
+            frame=json.loads(message["text"])
+            if frame["type"]==kind:
+                return frame
+    try:
+        incoming.put_nowait({"type":"websocket.connect"})
+        send({"type":"auth","token":token,"durable_ink_commits":True,"durable_object_commits":True})
+        assert (await asyncio.wait_for(outgoing.get(),10))["type"]=="websocket.accept"
+        assert (await receive("ready"))["version"]==3
+        send({"type":"live_ink","client_id":"stale","stroke_id":"stale-visual",
+              "kind":"pen","color":"#123456","weight":3,"offset":0,"points":[{"x":1,"y":1}],"finished":True})
+        assert (await receive("event_error"))["reason"]=="legacy_protocol_frozen"
+        ws_item={**pen,"id":"fresh-ws","createdBy":str(TEACHER)}
+        frame={"type":"ink_commit","expected_version":3,"delta":{"items":{"upsert":[ws_item]}}}
+        send({**frame,"request_id":"stale-no-grant"})
+        assert (await receive("ink_commit_ack"))["status"]==409
+        send({**frame,"request_id":"old-grant","rollback_grant":first["grant"]})
+        assert (await receive("ink_commit_ack"))["status"]==409
+        send({**frame,"request_id":"fresh-grant","rollback_grant":fresh["grant"]})
+        ack=await receive("ink_commit_ack")
+        assert ack.get("version")==4,ack
+    finally:
+        incoming.put_nowait({"type":"websocket.disconnect","code":1000})
+        await asyncio.wait_for(task,10)
+    current=(await client.get(url,headers=owner)).json()
+    assert current["version"]==4 and current["document"]["items"][-1]==ws_item
+    # Permission must not leak into a later pooled transaction or other table.
+    denied=await client.put(url,headers=owner,json={"expected_version":4,"document":before["document"]})
+    assert denied.status_code==409,denied.text
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("UPDATE board_documents SET version=version WHERE board_id=$1",board)
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,STUDENT,[command],authorize=authorize,pilot_epoch=7)
+    assert (await recover(pool,board)).snapshot()==final.snapshot()
+    assert (await client.get(url,headers=owner)).json()==current
+
+
+@pytest.mark.asyncio
+async def test_frozen_backfill_preserves_absent_author(client):
+    from ink_socket import snapshot_frames
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    url=f"/api/v1/boards/{board}/document"
+    item={"id":"unowned","kind":"pen","x":0,"y":0,"width":20,"height":3,
+          "weight":3,"color":"#123456","text":"","points":[{"x":0,"y":0},{"x":20,"y":0}]}
+    result=await client.put(url,headers=owner,json={"expected_version":0,
+        "document":{"version":1,"title":"Unowned","items":[item]}})
+    assert result.status_code==200,result.text
+    before=(await client.get(url,headers=owner)).json()
+    assert before["document"]["items"][0].get("createdBy") is None
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,teacher["access_token"],expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,teacher["access_token"],expected_version=1)
+    room=await recover(pool,board)
+    assert room.get("unowned").author is None and room.get("unowned").finished
+    frames=list(snapshot_frames(room))
+    assert frames[1]["records"][0]["stroke"]["author"] is None
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT author IS NULL FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id='unowned'",board)
+    await audit_index(pool,board)
+    assert (await client.get(url,headers=owner)).json()==before
+    assert not await backfill_frozen_ink(pool,board,teacher["access_token"],expected_version=1)
+
+
+@pytest.mark.asyncio
+async def test_isolated_unowned_ink_cut_restore_and_public_provenance(client):
+    from ink_operations import InkReplay, InvalidInkOperation
+    from ink_geometry import create_geometry
+    from ink_public_wire import public_page
+    from test_ink_operations import cut_circle, undo_cut, erase, restore
+    board=await fixture(client)
+    pool=app.state.pool
+    # Seed a completed anonymous baseline in a disposable isolated test
+    # stream, independently of the managed frozen-import activation path.
+    points=[[-10,0],[10,0]]
+    room=InkReplay.from_snapshot({"sequence":1,"tombstones":{},"strokes":[{
+        "id":"a","generation":1,"author":None,"kind":"pen","color":"#123456",
+        "weight":3,"points":points,"bounds":[-10,0,10,0],"finished":True}]})
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("""INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+            VALUES($1,'a',1,NULL,2,true)""",board)
+        await create_geometry(conn,board,"a",room.get("a").style,points)
+        await conn.execute("""UPDATE ink_vnext_streams SET head=1,checkpoint_sequence=1,
+            checkpoint=$2::jsonb,point_count=2,stroke_count=1 WHERE board_id=$1""",board,json.dumps(room.snapshot()))
+    await audit_index(pool,board)
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute("""INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+                VALUES($1,'unfinished',1,NULL,1,false)""",board)
+    async def read(conn,target,actor):
+        await board_access(conn,target,actor)
+    await append_batch(pool,board,STUDENT,[cut_circle()],authorize=authorize)
+    cut=public_page(await read_page(pool,board,TEACHER,1,authorize=read),TEACHER)
+    effect=cut["batches"][0][0]["effect"]
+    assert effect["type"]=="replace_fragments" and len(effect["children"])==2
+    assert all(c["author"] is None for c in effect["children"])
+    assert "own_op_id" not in effect
+    await audit_index(pool,board)
+    assert await compact(pool,board)
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        await append_batch(pool,board,TEACHER,[undo_cut()],authorize=authorize)
+    await append_batch(pool,board,STUDENT,[undo_cut()],authorize=authorize)
+    restored=public_page(await read_page(pool,board,TEACHER,2,authorize=read),TEACHER)
+    assert restored["batches"][0][0]["effect"]["stroke"]["author"] is None
+    room=await recover(pool,board)
+    assert room.get("a").author is None and room.get("a").raw_points()==[(-10,0),(10,0)]
+    await append_batch(pool,board,TEACHER,[{**erase(),"generation":2}],authorize=authorize)
+    await append_batch(pool,board,TEACHER,[restore(generation=3)],authorize=authorize)
+    assert (await recover(pool,board)).get("a").author is None
+    await append_batch(pool,board,STUDENT,[begin("new","new-b")],authorize=authorize)
+    assert (await recover(pool,board)).get("new").author==str(STUDENT)
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND actor IS NULL",board)==0
+    await audit_index(pool,board)
+
+
+@pytest.mark.asyncio
+async def test_frozen_mixed_projection_retains_hidden_and_grouped_ink(client):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_mixed_manifest import reserve_legacy_nonink
+    from ink_socket import snapshot_frames
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    url=f"/api/v1/boards/{board}/document"
+    pen={"id":"live","kind":"pen","createdBy":str(STUDENT),"x":10,"y":20,
+         "width":20,"height":10,"rotation":90,"weight":3,"color":"#123456","text":"",
+         "points":[{"x":0,"y":0},{"x":20,"y":10}]}
+    hidden={**pen,"id":"hidden","hidden":True}
+    grouped={**pen,"id":"grouped","kind":"marker","groupId":"g"}
+    note={"id":"note","kind":"text","groupId":"g","text":"group member"}
+    doc={"version":1,"title":"Mixed layers","items":[note,pen],
+         "ink":[{"after":0,"stroke":hidden},{"after":1,"stroke":grouped}]}
+    result=await client.put(url,headers=owner,json={"expected_version":0,"document":doc})
+    assert result.status_code==200,result.text
+    before=(await client.get(url,headers=owner)).json()
+    token=teacher["access_token"]
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    manifest,count=await reserve_legacy_nonink(pool,board,token,expected_version=1,expected_head=0)
+    assert count==3 and manifest.reserved_ids==("hidden","note","grouped")
+    assert manifest.retained_ink_ids==("hidden","grouped")
+    with pytest.raises(ValueError,match="mixed_protocol_not_frozen"):
+        await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    assert not await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert projection["sequence"]==1 and projection["source_version"]==1
+    entries=projection["entries"]
+    assert [entry["id"] for entry in entries]==["hidden","note","grouped","live"]
+    assert [entry["layer"] for entry in entries]==["legacy","legacy","legacy","ink"]
+    assert entries[0]["hidden"] and entries[0]["item"]==hidden
+    assert entries[1]["groupId"]==entries[2]["groupId"]=="g"
+    assert entries[2]["item"]==grouped
+    assert entries[3]["stroke"]["author"]==str(STUDENT)
+    room=await recover(pool,board)
+    assert room.point_count==2 and room.get("hidden") is None and room.get("grouped") is None
+    assert [record["id"] for frame in snapshot_frames(room) for record in frame.get("records",[])]==["live"]
+    await audit_index(pool,board)
+    assert (await client.get(url,headers=owner)).json()==before
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT guard_count FROM ink_vnext_streams WHERE board_id=$1",board)==3
+        assert await conn.fetchval("SELECT guard_revision FROM ink_vnext_streams WHERE board_id=$1",board)==1
+        assert json.loads(await conn.fetchval("SELECT retained_ink_ids FROM ink_vnext_imports WHERE board_id=$1",board))==["hidden","grouped"]
+        assert {row["object_id"]:row["guard_type"] for row in await conn.fetch(
+            "SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1",board)}=={
+                "hidden":"nonink","note":"nonink","grouped":"nonink"}
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await read_frozen_mixed_projection(pool,board,student["access_token"],expected_version=1)
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await read_frozen_mixed_projection(pool,board,token,expected_version=2)
+    # A missing retained ID in otherwise valid provenance is detected, not
+    # interpreted as an instruction to expose or duplicate the stroke.
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_imports SET retained_ink_ids='[]'::jsonb WHERE board_id=$1",board)
+    try:
+        with pytest.raises(ValueError,match="legacy_import_mismatch"):
+            await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+        with pytest.raises(ValueError,match="legacy_import_mismatch"):
+            await backfill_frozen_ink(pool,board,token,expected_version=1)
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE ink_vnext_imports SET retained_ink_ids=$2::jsonb WHERE board_id=$1",
+                               board,json.dumps(["hidden","grouped"]))
+    assert await read_frozen_mixed_projection(pool,board,token,expected_version=1)==projection
+    from ink_frozen_activation import activate_frozen_import
+    grant=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert grant["epoch"]==1
+    assert [entry["id"] for entry in grant["order"]["entries"]]==["hidden","note","grouped","live"]
+    from ink_pilot_source_grant import read_imported_pilot_config
+    config=await read_imported_pilot_config(pool,board,student["access_token"])
+    assert config["importedInkIds"]==["live"] and config["document"]==before["document"]
+    for key in ("hidden","note","grouped"):
+        with pytest.raises(PermissionError,match="protected_object"):
+            await append_batch(pool,board,TEACHER,[begin(key,"collision-"+key)],authorize=authorize,pilot_epoch=1)
+    assert (await recover(pool,board)).snapshot()==room.snapshot()
+    from ink_pilot_lifecycle import suspend_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":room.sequence}
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    assert candidate["document"]["items"]==[hidden,note,grouped,pen]
+    assert (await client.get(url,headers=owner)).json()==before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hidden",[False,True])
+async def test_invalid_nested_sticker_ink_keeps_both_writers_closed(client,hidden):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_source_grant import read_source_on_connection,read_imported_pilot_config
+    from ink_writer_admission import read_board_writer_admission
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"note","kind":"sticky","text":"Nested ink","x":10,"y":20,"width":200,"height":120,
+          "color":"#fff3a6","hidden":hidden,"stickerInk":[{"id":"nested","kind":"marker",
+          "color":"#123456","weight":0.04,"points":[{"x":0.1,"y":0.2},{"x":0.8,"y":0.7}]}]}
+    # Duplicate sticker-local IDs are malformed, even on a hidden card.
+    note["stickerInk"].append(dict(note["stickerInk"][0]))
+    data={"version":1,"title":"Unsupported nested ink","view":{"x":0,"y":0,"zoom":1},"items":[note]}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":data})
+    assert response.status_code==200,response.text
+    before=(await client.get(url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert projection["entries"][0]["item"]==before["document"]["items"][0]
+    assert projection["entries"][0]["item"]["stickerInk"]==note["stickerInk"]
+    snapshot=(await recover(pool,board)).snapshot()
+    for _ in range(2):
+        with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+            await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+        assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)
+        with pytest.raises(PermissionError,match="pilot_legacy_not_frozen"):
+            await read_imported_pilot_config(pool,board,token)
+        async with pool.acquire() as conn:
+            # Even a direct reconstruction of the authenticated source cannot
+            # bypass the same policy by using the already installed baseline.
+            with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+                await read_source_on_connection(conn,board,0)
+            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)",board)
+            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_receipts WHERE board_id=$1)",board)
+        assert (await recover(pool,board)).snapshot()==snapshot
+        assert (await client.get(url,headers=owner)).json()==before
+
+
+@pytest.mark.asyncio
+async def test_imported_pilot_combined_resource_limits_atomic(client,monkeypatch):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_object_guards import set_object_guard
+    from ink_operations import InvalidInkOperation
+    from test_ink_operations import append,finish,erase
+    import ink_journal
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    pen={"id":"live","kind":"pen","createdBy":str(TEACHER),"x":10,"y":20,
+         "width":20,"height":10,"weight":3,"color":"#123456","text":"",
+         "points":[{"x":0,"y":0},{"x":20,"y":10}]}
+    hidden={**pen,"id":"hidden","hidden":True}
+    note={"id":"note","kind":"text","text":"Reserved"}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Combined capacity","items":[note,pen],
+        "ink":[{"after":0,"stroke":hidden}]}})
+    assert response.status_code==200,response.text
+    before=(await client.get(url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    async with pool.acquire() as conn:
+        assert tuple(await conn.fetchrow("SELECT pilot_reserved_objects,pilot_reserved_points FROM ink_vnext_streams WHERE board_id=$1",board))==(2,2)
+    # Use small journal limits to exercise the exact production branches
+    # without allocating a half-million points or thousands of rows.
+    monkeypatch.setattr(ink_journal,"MAX_LIVE_STROKES",4)
+    monkeypatch.setattr(ink_journal,"MAX_BOARD_POINTS",6)
+    async def send(*ops):
+        return await append_batch(pool,board,TEACHER,list(ops),authorize=authorize,pilot_epoch=1)
+    async def state():
+        snapshot=(await recover(pool,board)).snapshot()
+        async with pool.acquire() as conn:
+            receipts=await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)
+            order=await conn.fetchval("SELECT object_order FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+        return snapshot,receipts,order
+    old=await state()
+    with pytest.raises(InvalidInkOperation,match="ink_capacity"):
+        await send(begin("new","begin-new"),append("new","append-new",points=[[2,3],[4,5]]))
+    assert await state()==old
+    b=begin("new","begin-new")
+    await send(b,append("new","append-new"))
+    full=await state()
+    with pytest.raises(InvalidInkOperation,match="ink_capacity"):
+        await send(append("new","over-points",offset=2))
+    with pytest.raises(InvalidInkOperation,match="ink_capacity"):
+        await send(begin("extra","over-objects"))
+    assert await state()==full
+    receipts=await send(b)
+    assert receipts[0].duplicate
+    assert await state()==full
+    await send(finish("new","finish-new"),erase("new","erase-new"))
+    await send(begin("extra","begin-extra"),finish("extra","finish-extra",offset=1))
+    after=await state()
+    # Restoring archived ink must consume the same combined object budget.
+    with pytest.raises(InvalidInkOperation,match="ink_capacity"):
+        await send({"type":"restore","op_id":"restore-full","stroke_id":"new","generation":2,"erased_generation":1})
+    assert await state()==after
+    with pytest.raises(PermissionError,match="pilot_frozen_inventory"):
+        await set_object_guard(pool,board,token,"unseen","reserve_nonink")
+    assert await state()==after
+    room=await recover(pool,board)
+    assert room.point_count==3 and len(room.snapshot()["strokes"])==2
+    await audit_index(pool,board)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":room.sequence}
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_points=0 WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="pilot_resource_reserve_mismatch"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    assert candidate["document"]["items"][0]==hidden
+    assert (await client.get(url,headers=owner)).json()==before
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_points=2 WHERE board_id=$1",board)
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)=={"epoch":3,"head":room.sequence}
+
+
+@pytest.mark.asyncio
+async def test_imported_pilot_encoded_capacity_atomic(client,monkeypatch):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_pilot_budget import pilot_encoded_upper_bound
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_operations import InvalidInkOperation
+    from test_ink_operations import append,finish,erase
+    import ink_journal
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"note","kind":"text","text":"Резерв 📌"}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Encoded capacity","items":[note]}})
+    assert response.status_code==200,response.text
+    before=(await client.get(url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    import ink_frozen_activation
+    from ink_writer_admission import read_board_writer_admission
+    with monkeypatch.context() as patch:
+        patch.setattr(ink_frozen_activation,"MAX_DOCUMENT_BYTES",1)
+        with pytest.raises(ValueError,match="pilot_encoded_capacity"):
+            await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT pilot_reserved_bytes FROM ink_vnext_streams WHERE board_id=$1",board) is None
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_mixed_orders WHERE board_id=$1)",board)
+    assert (await client.get(url,headers=owner)).json()==before
+    await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    async with pool.acquire() as conn:
+        reserve=await conn.fetchval("SELECT pilot_reserved_bytes FROM ink_vnext_streams WHERE board_id=$1",board)
+    assert reserve>len(note["text"].encode("utf-8"))
+    monkeypatch.setattr(ink_journal,"MAX_DOCUMENT_BYTES",pilot_encoded_upper_bound(reserve,1,2))
+    async def send(*ops):
+        return await append_batch(pool,board,TEACHER,list(ops),authorize=authorize,pilot_epoch=1)
+    async def state():
+        snapshot=(await recover(pool,board)).snapshot()
+        async with pool.acquire() as conn:
+            receipts=await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)
+            order=await conn.fetchval("SELECT object_order FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+        return snapshot,receipts,order
+    old=await state()
+    # A row created before the audited reserve existed must fail closed;
+    # neither a missing counter nor an operation retry may grant capacity.
+    from ink_journal import InkJournalError
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_bytes=NULL WHERE board_id=$1",board)
+    with pytest.raises(InkJournalError,match="pilot_encoded_reserve_invalid"):
+        await send(begin("new","missing-reserve"))
+    assert await state()==old
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_bytes=$2 WHERE board_id=$1",board,reserve)
+    with pytest.raises(InvalidInkOperation,match="pilot_encoded_capacity"):
+        await send(begin("new","begin-new"),append("new","append-new",points=[[2,3],[4,5]]))
+    assert await state()==old
+    b=begin("new","begin-new")
+    await send(b,append("new","append-new"))
+    full=await state()
+    assert (await send(b))[0].duplicate
+    with pytest.raises(InvalidInkOperation,match="pilot_encoded_capacity"):
+        await send(append("new","over-bytes",offset=2))
+    with pytest.raises(InvalidInkOperation,match="pilot_encoded_capacity"):
+        await send(begin("extra","over-stroke-bytes"))
+    assert await state()==full
+    await send(finish("new","finish-new"),erase("new","erase-new"))
+    await send(begin("extra","begin-extra"),finish("extra","finish-extra",offset=1))
+    after=await state()
+    with pytest.raises(InvalidInkOperation,match="pilot_encoded_capacity"):
+        await send({"type":"restore","op_id":"restore-full","stroke_id":"new","generation":2,"erased_generation":1})
+    assert await state()==after
+    room=await recover(pool,board)
+    await audit_index(pool,board)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":room.sequence}
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_bytes=NULL WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="pilot_resource_reserve_mismatch"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    assert candidate["document"]["items"][0]==note
+    assert (await client.get(url,headers=owner)).json()==before
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_streams SET pilot_reserved_bytes=$2 WHERE board_id=$1",board,reserve)
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)=={"epoch":3,"head":room.sequence}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hidden",[False,True])
+async def test_valid_nested_sticker_ink_activation_and_exact_rollback(client,hidden):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_source_grant import read_imported_pilot_config
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"note","kind":"sticky","text":"Local ink","x":10,"y":20,"width":200,"height":120,
+          "rotation":90,"hidden":hidden,"locked":True,
+          "stickerInk":[{"id":"local","kind":"marker","color":"#123456","weight":0.04,
+                        "points":[{"x":-0.1,"y":0.2},{"x":1.2,"y":0.7}]}]}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Nested ink","view":{"x":0,"y":0,"zoom":1},"items":[note]}})
+    assert response.status_code==200,response.text
+    before=(await client.get(url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    grant=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert grant["order"]["entries"]==[{"id":"note","layer":"legacy"}]
+    config=await read_imported_pilot_config(pool,board,student["access_token"])
+    assert config["document"]==before["document"] and config["importedInkIds"]==[]
+    room=await recover(pool,board)
+    assert room.point_count==0 and room.get("local") is None
+    async with pool.acquire() as conn:
+        assert tuple(await conn.fetchrow("SELECT pilot_reserved_objects,pilot_reserved_points FROM ink_vnext_streams WHERE board_id=$1",board))==(1,2)
+    with pytest.raises(PermissionError,match="protected_object"):
+        await append_batch(pool,board,TEACHER,[begin("note","collision")],authorize=authorize,pilot_epoch=1)
+    # A standalone ID of the same spelling is a separate namespace.
+    from test_ink_operations import finish
+    await append_batch(pool,board,TEACHER,[begin("local","begin-local"),finish("local","finish-local",offset=1)],authorize=authorize,pilot_epoch=1)
+    room=await recover(pool,board)
+    assert room.point_count==1
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":room.sequence}
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=room.sequence)
+    assert candidate["document"]["items"][0]==note and candidate["document"]["items"][1]["id"]=="local"
+    assert (await client.get(url,headers=owner)).json()==before
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=room.sequence)=={"epoch":3,"head":room.sequence}
+
+
+@pytest.mark.asyncio
+async def test_frozen_attachment_inventory_is_board_scoped_atomic_and_read_only(client,tmp_path,monkeypatch):
+    import base64
+    import hashlib
+    import assets
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_writer_admission import read_board_writer_admission
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"private"))
+    board=await fixture(client,writer_mode=None)
+    other=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,student_headers=await sign_in(client,"student@example.test")
+    _,outsider=await sign_in(client,"outsider@example.test")
+    token=teacher["access_token"]
+    # Tiny valid raster image; use existing authenticated upload API.
+    body=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
+    url=f"/api/v1/boards/{board}/assets/photo"
+    wrong=f"/api/v1/boards/{other}/assets/photo"
+    import io
+    from PIL import Image
+    different=io.BytesIO()
+    Image.new("RGB",(2,1),"blue").save(different,format="PNG")
+    other_body=different.getvalue()
+    for endpoint,payload in ((url,body),(wrong,other_body)):
+        response=await client.post(endpoint,content=payload,headers={**owner,"Content-Type":"image/png"})
+        assert response.status_code==201,response.text
+    assert (await client.get(wrong,headers=owner)).content==other_body
+    assert other_body!=body
+    note={"id":"image","kind":"image","assetId":"photo","name":"pic.png","mime":"image/png",
+          "x":10,"y":20,"width":200,"height":120,"text":"","hidden":True}
+    doc_url=f"/api/v1/boards/{board}/document"
+    response=await client.put(doc_url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Frozen attachment","view":{"x":0,"y":0,"zoom":1},
+        "items":[note,{**note,"id":"copy","hidden":False}]}})
+    assert response.status_code==200,response.text
+    before=(await client.get(doc_url,headers=owner)).json()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+        storage=await conn.fetchval("SELECT storage_name FROM board_assets WHERE board_id=$1 AND asset_id='photo'",board)
+    path=assets.file_path(assets.assets_root(),board,storage)
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    async def counts():
+        async with pool.acquire() as conn:
+            return tuple(await conn.fetchrow("""SELECT head,guard_count,
+                (SELECT count(*) FROM ink_vnext_imports WHERE board_id=$1) AS imports
+                FROM ink_vnext_streams WHERE board_id=$1""",board))
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await backfill_frozen_ink(pool,board,student["access_token"],expected_version=1)
+    path.unlink()
+    with pytest.raises(ValueError,match="mixed_asset_file_missing"):
+        await backfill_frozen_ink(pool,board,token,expected_version=1)
+    assert await counts()==(0,0,0)
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await backfill_frozen_ink(pool,board,token,expected_version=1)
+    assert await counts()==(0,0,0)
+    path.write_bytes(body)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    assert await counts()==(1,2,1)
+    assert not await backfill_frozen_ink(pool,board,token,expected_version=1)
+    async with pool.acquire() as conn:
+        inventory=json.loads(await conn.fetchval("SELECT asset_inventory FROM ink_vnext_imports WHERE board_id=$1",board))
+        assert inventory==[{"id":"photo","mime":"image/png","size":len(body),
+                           "sha256":hashlib.sha256(body).hexdigest(),"storage":str(storage)}]
+        with pytest.raises(asyncpg.PostgresError,match="legacy_protocol_frozen"):
+            await conn.execute("DELETE FROM board_assets WHERE board_id=$1 AND asset_id='photo'",board)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert [entry["item"] for entry in projection["entries"]]==before["document"]["items"]
+    assert "asset_inventory" not in projection
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    assert await counts()==(1,2,1)
+    path.write_bytes(body)
+    assert await read_frozen_mixed_projection(pool,board,token,expected_version=1)==projection
+    # The activation fence must detect changed bytes and private inventory
+    # before the bounded raster visual admission gate.
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    path.write_bytes(body)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_imports SET asset_inventory='[]'::jsonb WHERE board_id=$1",board)
+    with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+        await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_imports SET asset_inventory=$2::jsonb WHERE board_id=$1",board,json.dumps(inventory))
+    assert await counts()==(1,2,1)
+    # Decoder is part of the actual activation fence, not just a unit helper.
+    import ink_pilot_raster_policy
+    with monkeypatch.context() as patch:
+        patch.setattr(ink_pilot_raster_policy,"MAX_IMAGE_PIXELS",0)
+        with pytest.raises(ValueError,match="pilot_raster_pixel_capacity"):
+            await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert await counts()==(1,2,1)
+    assert await read_board_writer_admission(pool,board,token)==dict(state="preparing",epoch=0,version=1)
+    activated=await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    assert activated["epoch"]==1
+    assert await read_board_writer_admission(pool,board,token)==dict(state="pilot",epoch=1,version=1)
+    from ink_pilot_source_grant import read_imported_pilot_config
+    grant=await read_imported_pilot_config(pool,board,token)
+    assert grant==await read_imported_pilot_config(pool,board,student["access_token"])
+    assert grant["rasterAssets"]==[{k:v for k,v in inventory[0].items() if k!="storage"}]
+    assert grant["document"]==before["document"]
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":1}
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=1)
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=1)
+    path.write_bytes(body)
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=1)
+    assert candidate["document"]["items"]==before["document"]["items"]
+    assert (await client.get(doc_url,headers=owner)).json()==before
+    stage=await stage_legacy_rollback(pool,board,token,expected_epoch=2,expected_head=1,
+        expected_source_version=1,expected_document_digest=candidate["documentDigest"])
+    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+    args=dict(expected_epoch=stage["epoch"],expected_head=1,expected_version=stage["version"],
+        expected_digest=candidate["documentDigest"],**policy)
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await release_staged_legacy(pool,board,token,**args)
+    path.write_bytes(body)
+    released=await release_staged_legacy(pool,board,token,**args)
+    editor_args=dict(expected_epoch=released["epoch"],expected_version=stage["version"],
+        expected_digest=candidate["documentDigest"],**policy)
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        await issue_legacy_editor_grant(pool,board,token,**editor_args)
+    path.write_bytes(body)
+    editor=await issue_legacy_editor_grant(pool,board,token,**editor_args)
+    assert editor["document"]==candidate["document"]
+    assert (await client.get(doc_url,headers=owner)).json()["document"]==candidate["document"]
+    assert (await client.get(url,headers=owner)).content==body
+    assert (await client.get(url,headers=student_headers)).content==body
+    assert (await client.get(url,headers=outsider)).status_code==404
+    assert (await client.get(doc_url,headers=owner)).json()["version"]==stage["version"]
+    assert (await client.get(wrong,headers=owner)).content==other_body
+
+
+@pytest.mark.asyncio
+async def test_frozen_pdf_preview_candidate_is_owner_scoped_and_never_activates(client,tmp_path,monkeypatch):
+    import hashlib
+    import io
+    import assets
+    from pypdf import PdfWriter
+    from ink_frozen_activation import read_frozen_pdf_preview_candidate,activate_frozen_import
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_pilot_source_grant import read_controlled_writer_entry
+    from ink_writer_admission import read_board_writer_admission
+
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"private-pdf"))
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,student_headers=await sign_in(client,"student@example.test")
+    outsider,outsider_headers=await sign_in(client,"outsider@example.test")
+    token=teacher["access_token"]
+    def pdf(width):
+        writer=PdfWriter()
+        writer.add_blank_page(width=width,height=30)
+        writer.add_blank_page(width=40,height=30).rotate(90)
+        stream=io.BytesIO()
+        writer.write(stream)
+        return stream.getvalue()
+    body,other_body=pdf(40),pdf(50)
+    assert body!=other_body
+    item={"id":"pdf-one","kind":"pdf","assetId":"sheet","name":"sheet.pdf","mime":"application/pdf",
+          "x":10,"y":20,"width":200,"height":120,"text":"","pdfPage":1}
+    records=[]
+    for payload,last_page in ((body,2),(other_body,3)):
+        board=await fixture(client,writer_mode=None)
+        asset_url=f"/api/v1/boards/{board}/assets/sheet"
+        doc_url=f"/api/v1/boards/{board}/document"
+        result=await client.post(asset_url,content=payload,headers={**owner,"Content-Type":"application/pdf"})
+        assert result.status_code==201,result.text
+        result=await client.put(doc_url,headers=owner,json={"expected_version":0,"document":{
+            "version":1,"title":"Frozen PDF preview","view":{"x":0,"y":0,"zoom":1},
+            "items":[item,{**item,"id":"pdf-two","pdfPage":2},
+                     {**item,"id":"pdf-hidden","pdfPage":last_page,"hidden":True}]}})
+        assert result.status_code==200,result.text
+        before=(await client.get(doc_url,headers=owner)).json()
+        async with pool.acquire() as conn:
+            await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+            storage=await conn.fetchval("SELECT storage_name FROM board_assets WHERE board_id=$1 AND asset_id='sheet'",board)
+        path=assets.file_path(assets.assets_root(),board,storage)
+        assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+        assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+        projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+        records.append((board,asset_url,doc_url,before,path,storage,projection["source_digest"]))
+
+    board,url,doc_url,before,path,storage,digest=records[0]
+    args=dict(expected_version=1,expected_digest=digest)
+    async def preview(session=teacher,**changes):
+        return await read_frozen_pdf_preview_candidate(pool,board,session["access_token"],**{**args,**changes})
+    grant=await preview()
+    assert grant==await preview()
+    assert grant["state"]=="preparing" and grant["epoch"]==0 and grant["canWrite"] is False
+    assert grant["document"]==before["document"]
+    assert grant["candidate"]=={
+        "board":str(board),"author":str(TEACHER),"pilotEpoch":1,"legacyVersion":1,"sourceDigest":digest,
+        "assets":[{"id":"sheet","mime":"application/pdf","size":len(body),"sha256":hashlib.sha256(body).hexdigest()}],
+        "pdfEvidence":{"sheet":{"pageCount":2,"pages":{1:[40.,30.],2:[30.,40.]},"pixels":21600}}}
+    assert str(storage) not in json.dumps(grant)
+    assert (await client.get(url,headers=owner)).content==body
+    assert (await client.get(records[1][1],headers=owner)).content==other_body
+    assert (await client.get(url,headers=outsider_headers)).status_code in (403,404)
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await preview(student)
+    with pytest.raises(ValueError,match="legacy_import_mismatch"):
+        await preview(expected_digest="a"*64)
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await preview(expected_version=2)
+    with pytest.raises(ValueError,match="pilot_pdf_page_count"):
+        await read_frozen_pdf_preview_candidate(pool,records[1][0],token,
+            expected_version=1,expected_digest=records[1][-1])
+    path.write_bytes(b"x"*len(body))
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await preview()
+    finally:
+        path.write_bytes(body)
+    async with pool.acquire() as conn:
+        original=await conn.fetchval("SELECT asset_inventory FROM ink_vnext_imports WHERE board_id=$1",board)
+        await conn.execute("UPDATE ink_vnext_imports SET asset_inventory='[]'::jsonb WHERE board_id=$1",board)
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_inventory_changed"):
+            await preview()
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE ink_vnext_imports SET asset_inventory=$2::jsonb WHERE board_id=$1",board,original)
+    assert await preview()==grant
+    # Existing controlled entry remains closed. Preview evidence is not a
+    # capability, and ordinary activation still refuses even valid PDFs.
+    for session in (teacher,student):
+        entry=await read_controlled_writer_entry(pool,board,session["access_token"])
+        assert entry["admission"]=={"state":"preparing","epoch":0,"version":1}
+        assert entry["source"] is None
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        await activate_frozen_import(pool,board,token,**args)
+    assert await read_board_writer_admission(pool,board,token)=={"state":"preparing","epoch":0,"version":1}
+    async with pool.acquire() as conn:
+        row=await conn.fetchrow("""SELECT head,writer_mode,mixed_order_auto,
+            (SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1) AS operations,
+            (SELECT count(*) FROM ink_vnext_mixed_orders WHERE board_id=$1) AS orders
+            FROM ink_vnext_streams WHERE board_id=$1""",board)
+        assert tuple(row)==(1,"frozen",False,0,0)
+    assert (await client.get(doc_url,headers=owner)).json()==before
+    assert path.read_bytes()==body
+
+
+    # Explicit isolated PDF lifecycle. Ordinary activation/entry remain denied.
+    from ink_pilot_source_grant import read_pdf_pilot_source_grant
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+    with pytest.raises(ValueError,match="pilot_pdf_page_count"):
+        await activate_frozen_import(pool,records[1][0],token,expected_version=1,
+            expected_digest=records[1][-1],allow_pdf=True)
+    assert await read_board_writer_admission(pool,records[1][0],token)==dict(state="preparing",epoch=0,version=1)
+    async def active(session=teacher,epoch=1,**changes):
+        return await read_pdf_pilot_source_grant(pool,board,session["access_token"],
+            **{**args,"expected_epoch":epoch,**changes})
+    with pytest.raises(PermissionError,match="pilot_pdf_epoch_changed"):
+        await active()
+    with pytest.raises(PermissionError,match="mixed_owner_required"):
+        await activate_frozen_import(pool,board,student["access_token"],**args,allow_pdf=True)
+    activated=await activate_frozen_import(pool,board,token,**args,allow_pdf=True)
+    assert activated["epoch"]==1
+    owner_grant=await active()
+    assert owner_grant["attachmentGrant"]==grant["candidate"]
+    assert owner_grant["canWrite"] is True
+    student_grant=await active(student)
+    assert student_grant["attachmentGrant"]=={**grant["candidate"],"author":student_grant["account"]}
+    assert student_grant["account"]!=str(TEACHER)
+    assert student_grant["attachmentGrant"]["author"]==student_grant["account"]
+    assert student_grant["canWrite"] is True
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as denied:
+        await active(outsider)
+    assert denied.value.status_code in (401,403,404)
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        await read_controlled_writer_entry(pool,board,token)
+    with pytest.raises(ValueError,match="pilot_pdf_source_mismatch"):
+        await active(expected_digest="a"*64)
+    path.write_bytes(b"x"*len(body))
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await active()
+    finally:
+        path.write_bytes(body)
+    from test_ink_operations import append,finish
+    commands=[begin("pdf-lesson-pen","pdf-begin",[[10,20]]),
+              append("pdf-lesson-pen","pdf-append",1,[[30,40]]),
+              finish("pdf-lesson-pen","pdf-finish",2)]
+    await append_batch(pool,board,STUDENT,commands,authorize=authorize,pilot_epoch=1)
+    final_snapshot=(await recover(pool,board)).snapshot()
+    head=final_snapshot["sequence"]
+    assert head==4
+    assert (await active(student))["attachmentGrant"]==student_grant["attachmentGrant"]
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":head}
+    with pytest.raises(PermissionError,match="pilot_pdf_epoch_changed"):
+        await active()
+    with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=head)
+    path.write_bytes(b"x"*len(body))
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=head,allow_pdf=True)
+    finally:
+        path.write_bytes(body)
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=head,allow_pdf=True)=={"epoch":3,"head":head}
+    assert (await active(epoch=3))["attachmentGrant"]=={**grant["candidate"],"pilotEpoch":3}
+    with pytest.raises(PermissionError,match="pilot_pdf_epoch_changed"):
+        await active()
+    with pytest.raises(PermissionError):
+        await append_batch(pool,board,STUDENT,commands,authorize=authorize,pilot_epoch=1)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"epoch":4,"head":head}
+    with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+        await append_batch(pool,board,STUDENT,commands,authorize=authorize,pilot_epoch=3)
+    assert (await recover(pool,board)).snapshot()==final_snapshot
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=head,allow_pdf=True)
+    assert candidate["document"]["items"][:-1]==before["document"]["items"]
+    from ink_legacy_backfill import legacy_checkpoint
+    _,replayed,_=legacy_checkpoint(candidate["document"])
+    assert replayed.get("pdf-lesson-pen").all_points()==[(10,20),(30,40)]
+    assert replayed.get("pdf-lesson-pen").author==str(STUDENT)
+    staged=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=head,
+        expected_source_version=1,expected_document_digest=candidate["documentDigest"],allow_pdf=True)
+    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+    release_args=dict(expected_epoch=staged["epoch"],expected_head=head,expected_version=staged["version"],
+        expected_digest=candidate["documentDigest"],**policy)
+    with pytest.raises(ValueError,match="pilot_raster_unsupported_mime"):
+        await release_staged_legacy(pool,board,token,**release_args)
+    path.write_bytes(b"x"*len(body))
+    try:
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await release_staged_legacy(pool,board,token,**release_args,allow_pdf=True)
+    finally:
+        path.write_bytes(body)
+    released=await release_staged_legacy(pool,board,token,**release_args,allow_pdf=True)
+    editor_args=dict(expected_epoch=released["epoch"],expected_version=staged["version"],
+        expected_digest=candidate["documentDigest"],**policy)
+    with pytest.raises(ValueError,match="pilot_raster_unsupported_mime"):
+        await issue_legacy_editor_grant(pool,board,token,**editor_args)
+    editor=await issue_legacy_editor_grant(pool,board,token,**editor_args,allow_pdf=True)
+    assert editor["document"]==candidate["document"]
+    assert (await client.get(doc_url,headers=owner)).json()["document"]==candidate["document"]
+    assert (await recover(pool,board)).snapshot()==final_snapshot
+    assert (await client.get(url,headers=owner)).content==body
+    assert path.read_bytes()==body
+
+
+@pytest.mark.asyncio
+async def test_frozen_activation_seeds_only_audited_object_poses_atomically(client,monkeypatch):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_object_motion import seed_object_pose
+    import ink_object_pose_index as poses
+
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"motion-note","kind":"text","text":"Lesson","x":10,"y":20,
+          "width":100,"height":40,"rotation":30,"createdBy":str(STUDENT)}
+    shape={**note,"id":"motion-shape","kind":"shape","locked":True,
+           "createdBy":str(TEACHER),"x":-20,"y":40}
+    hidden={**note,"id":"hidden-note","hidden":True}
+    old={"id":"old-note","kind":"text","text":"No audited geometry"}
+    pen={"id":"live-pen","kind":"pen","createdBy":str(TEACHER),"x":0,"y":0,
+         "width":20,"height":10,"weight":3,"color":"#123456","text":"",
+         "points":[{"x":0,"y":0},{"x":20,"y":10}]}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Object pose index","items":[note,shape,hidden,old,pen]}})
+    assert response.status_code==200,response.text
+    original=(await client.get(url,headers=owner)).json()["document"]
+    expected={item["id"]:seed_object_pose(item) for item in original["items"]
+              if item["id"] in {"motion-note","motion-shape"}}
+    assert set(expected)=={"motion-note","motion-shape"}
+    assert expected["motion-note"].author==str(STUDENT)
+    assert expected["motion-shape"].locked is True
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    async def activate():
+        return await activate_frozen_import(pool,board,token,expected_version=1,
+                                           expected_digest=projection["source_digest"])
+    async def state():
+        async with pool.acquire() as conn:
+            return tuple(await conn.fetchrow("""SELECT i.object_pose_index_ready,s.writer_mode,s.head,
+                b.ink_vnext_pilot_epoch,
+                (SELECT count(*) FROM ink_vnext_object_poses WHERE board_id=s.board_id),
+                (SELECT count(*) FROM ink_vnext_mixed_orders WHERE board_id=s.board_id),
+                (SELECT count(*) FROM ink_vnext_operations WHERE board_id=s.board_id),
+                (SELECT count(*) FROM ink_vnext_receipts WHERE board_id=s.board_id)
+                FROM ink_vnext_streams s JOIN ink_vnext_imports i USING(board_id)
+                JOIN boards b ON b.id=s.board_id WHERE s.board_id=$1""",board))
+    assert await state()==(False,"frozen",1,0,0,0,0,0)
+    real_seed=poses.seed_initial_pose_index
+    async def abort_after_seed(conn,target,expected_poses):
+        await real_seed(conn,target,expected_poses)
+        assert await conn.fetchval("SELECT object_pose_index_ready FROM ink_vnext_imports WHERE board_id=$1",target)
+        raise RuntimeError("abort_after_pose_seed")
+    with monkeypatch.context() as patch:
+        patch.setattr(poses,"seed_initial_pose_index",abort_after_seed)
+        with pytest.raises(RuntimeError,match="abort_after_pose_seed"):
+            await activate()
+    assert await state()==(False,"frozen",1,0,0,0,0,0)
+    assert (await client.get(url,headers=owner)).json()["document"]==original
+    assert (await activate())["epoch"]==1
+    assert await state()==(True,"isolated_test",1,1,2,1,0,0)
+    async with pool.acquire() as conn:
+        await poses.audit_initial_pose_index(conn,board,expected)
+        assert await poses.read_object_poses(conn,board,["motion-note","hidden-note","live-pen","old-note"])=={
+            "motion-note":expected["motion-note"]}
+        assert await poses.read_object_poses(conn,board,["motion-shape"])=={
+            "motion-shape":expected["motion-shape"]}
+        with pytest.raises(ValueError,match="object_pose_index_not_pristine"):
+            await poses.seed_initial_pose_index(conn,board,expected)
+        # Simulate damaged projection without leaving corrupt rows behind.
+        async with conn.transaction():
+            await conn.execute("UPDATE ink_vnext_object_poses SET x=x+1 WHERE board_id=$1 AND object_id='motion-note'",board)
+            with pytest.raises(ValueError,match="object_pose_index_mismatch"):
+                await poses.audit_initial_pose_index(conn,board,expected)
+            await conn.execute("UPDATE ink_vnext_object_poses SET x=x-1 WHERE board_id=$1 AND object_id='motion-note'",board)
+            await poses.audit_initial_pose_index(conn,board,expected)
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute("UPDATE ink_vnext_object_poses SET x='NaN'::double precision WHERE board_id=$1 AND object_id='motion-note'",board)
+        await poses.audit_initial_pose_index(conn,board,expected)
+    await audit_index(pool,board)
+    assert (await recover(pool,board)).sequence==1
+    assert (await client.get(url,headers=owner)).json()["document"]==original
+
+
+@pytest.mark.asyncio
+async def test_internal_object_motion_uses_one_journal_and_recovers_after_compaction(client):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from app import lookup_board_session_on_connection
+    from test_ink_operations import finish
+    from ink_object_pose_index import read_object_poses
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"motion-note","kind":"text","text":"Lesson","x":10,"y":20,
+          "width":100,"height":40,"rotation":30,"createdBy":str(TEACHER)}
+    shape={**note,"id":"motion-shape","kind":"shape","createdBy":str(STUDENT)}
+    locked={**shape,"id":"motion-locked","locked":True}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Motion journal","items":[note,shape,locked]}})
+    assert response.status_code==200,response.text
+    original=(await client.get(url,headers=owner)).json()["document"]
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    async def authorize_motion(conn,target,actor):
+        assert target==board and actor==STUDENT
+        _,role=await board_access(conn,target,actor,lock=True)
+        fresh=await lookup_board_session_on_connection(conn,target,student["access_token"])
+        if fresh["id"]!=actor or fresh["role"]!=role:
+            raise PermissionError("session_mismatch")
+        return role,fresh["participant_role"]
+    def move(key,op,generation=1,x=120,y=140):
+        return dict(type="object_translate",object_id=key,op_id=op,generation=generation,x=x,y=y)
+    async def send(*frames,epoch=1):
+        return await append_batch(pool,board,STUDENT,list(frames),authorize=authorize,
+                                  authorize_object_motion=authorize_motion,pilot_epoch=epoch)
+    a=move("motion-note","move-a")
+    b=move("motion-shape","move-b",x=-50)
+    with pytest.raises(InkJournalError,match="object_motion_not_enabled"):
+        await append_batch(pool,board,STUDENT,[a],authorize=authorize,pilot_epoch=1)
+    with pytest.raises(PermissionError,match="protected_object"):
+        await send(a,move("motion-locked","locked"))
+    assert (await recover(pool,board)).sequence==1
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==0
+        assert (await read_object_poses(conn,board,["motion-note"]))["motion-note"].x==10
+    receipts=await send(a,b)
+    assert [r.sequence for r in receipts]==[2,3] and not any(r.duplicate for r in receipts)
+    assert all(r.duplicate for r in await send(a,b))
+    with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+        await send(a,epoch=2)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE board_members SET role='viewer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+    with pytest.raises(PermissionError):
+        await send(a)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE board_members SET role='editor' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+    assert (await send(a))[0].duplicate
+    assert (await recover(pool,board)).sequence==3
+    with pytest.raises(InkJournalError,match="operation_id_conflict"):
+        await send({**a,"x":121})
+    with pytest.raises(ValueError,match="stale_object_motion_generation"):
+        await send(move("motion-note","stale"))
+    await append_batch(pool,board,TEACHER,[begin("new-pen","pen-start"),finish("new-pen","pen-end",offset=1)],
+                       authorize=authorize,pilot_epoch=1)
+    c=move("motion-note","move-c",generation=2,x=220)
+    assert (await send(c))[0].sequence==6
+    room=await recover(pool,board)
+    assert room.sequence==6 and room.get("new-pen") is not None
+    assert room.object_poses["motion-note"].generation==3 and room.object_poses["motion-note"].x==220
+    assert room.object_poses["motion-shape"].x==-50
+    async with pool.acquire() as conn:
+        indexed=await read_object_poses(conn,board,["motion-note","motion-shape","motion-locked"])
+        assert indexed==room.object_poses
+        order=await conn.fetchrow("SELECT object_order,membership_head FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+        assert json.loads(order["object_order"])==["motion-note","motion-shape","motion-locked","new-pen"]
+        assert order["membership_head"]==4
+    await audit_index(pool,board)
+    async def read(conn,target,actor):
+        await board_access(conn,target,actor)
+    page=await read_page(pool,board,STUDENT,1,authorize=read,max_records=1)
+    assert [record.sequence for record in page.batches[0]]==[2,3]
+    assert json.loads(page.batches[0][0].payload_json)==a
+    assert await compact(pool,board)
+    import os
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=2) as restarted:
+        recovered=await recover(restarted,board)
+        assert recovered.snapshot()==room.snapshot() and recovered.object_poses==room.object_poses
+        duplicate=await append_batch(restarted,board,STUDENT,[a],authorize=authorize,
+                                     authorize_object_motion=authorize_motion,pilot_epoch=1)
+        assert duplicate[0].duplicate and duplicate[0].sequence==2
+        await audit_index(restarted,board)
+    assert (await send(a))[0].duplicate
+    await audit_index(pool,board)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_object_poses SET x=x+1 WHERE board_id=$1 AND object_id='motion-note'",board)
+        with pytest.raises(ValueError,match="object_pose_index_mismatch"):
+            await audit_index(pool,board)
+        await conn.execute("UPDATE ink_vnext_object_poses SET x=x-1 WHERE board_id=$1 AND object_id='motion-note'",board)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":6}
+    with pytest.raises(ValueError,match="object_motion_delivery_not_enabled"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=6)
+    exported=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=6)
+    original_by_id={item["id"]:item for item in original["items"]}
+    assert exported["document"]["items"][:3]==[
+        {**original_by_id["motion-note"],"x":220,"y":140},
+        {**original_by_id["motion-shape"],"x":-50,"y":140},
+        original_by_id["motion-locked"]]
+    assert (await client.get(url,headers=owner)).json()["document"]==original
+
+
+@pytest.mark.asyncio
+async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(client, monkeypatch):
+    import socket
+    import uvicorn
+    import websockets
+    from fastapi import FastAPI,WebSocket
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_application_gateway import create_application_gateway
+    from ink_socket import PROTOCOL
+
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"motion-note","kind":"text","text":"Lesson","x":10,"y":20,
+          "width":100,"height":40,"rotation":30,"createdBy":str(TEACHER)}
+    shape={**note,"id":"motion-shape","kind":"shape","locked":True}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Motion socket","items":[note,shape]}})
+    assert response.status_code==200,response.text
+    original=(await client.get(url,headers=owner)).json()["document"]
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_pilot_source_grant import read_controlled_writer_entry
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from uuid import uuid4
+    other=uuid4()
+    with pytest.raises(ValueError,match="object_motion_board_not_allowlisted"):
+        create_application_gateway(pool,{board},["https://lektrus.example"],
+                                   legacy_busy=lambda _:False,object_motion_boards={other})
+    gateway=create_application_gateway(pool,{board,other},["https://lektrus.example"],
+                                        legacy_busy=lambda _:False,object_motion_boards={board})
+    assert gateway.object_motion_boards==frozenset({board})
+    async with gateway.registry.lease(other) as ordinary_room:
+        assert ordinary_room.object_motion is False
+    async with gateway.registry.lease(board) as motion_room:
+        assert motion_room.object_motion is True
+    monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
+    entry_url=f"/api/v1/boards/{board}/ink-vnext/entry"
+    for session in (teacher,student):
+        response=await client.get(entry_url,headers={"Authorization":"Bearer "+session["access_token"]})
+        assert response.status_code==200,response.text
+        grant=response.json()
+        assert grant["objectMotion"] is True and grant["canWrite"] is True
+        assert grant["source"]["document"]==original
+        assert grant["admission"]["epoch"]==1
+        assert response.headers["cache-control"]=="no-store"
+    old_grant=await read_controlled_writer_entry(pool,board,token,object_motion=False)
+    assert "objectMotion" not in old_grant
+    # A genuinely expired signed bearer cannot obtain a fresh board grant.
+    # A still-valid refresh session can renew it without changing the account,
+    # writer epoch, board or negotiated capability.
+    import app as app_module
+    with monkeypatch.context() as short:
+        short.setattr(app_module,"ACCESS_SECONDS",-1)
+        expired,expired_headers=await sign_in(client,"student@example.test")
+    denied=await client.get(entry_url,headers=expired_headers)
+    assert denied.status_code==401,denied.text
+    renewed=await client.post("/api/v1/auth/refresh",json={"refresh_token":expired["refresh_token"]})
+    assert renewed.status_code==200,renewed.text
+    fresh=renewed.json()
+    assert fresh["user"]["id"]==expired["user"]["id"] and fresh["access_token"]!=expired["access_token"]
+    granted=await client.get(entry_url,headers={"Authorization":"Bearer "+fresh["access_token"]})
+    assert granted.status_code==200,granted.text
+    assert granted.json()["objectMotion"] is True and granted.json()["admission"]["epoch"]==1
+    assert (await client.get(entry_url,headers=expired_headers)).status_code==401
+    assert (await client.post("/api/v1/auth/refresh",json={"refresh_token":expired["refresh_token"]})).status_code==401
+    isolated=FastAPI()
+    @isolated.websocket("/ink/{target}")
+    async def route(ws: WebSocket,target: UUID):
+        await gateway.serve(ws,target)
+    async def recv(ws):
+        return json.loads(await asyncio.wait_for(ws.recv(),5))
+    async def hello(ws,session,after=None,capability=True):
+        await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,
+            "token":session["access_token"],"after":after,"board_id":str(board),"pilot_epoch":1,
+            **({"object_motion":True} if capability else {})}))
+    async def initial(ws,session):
+        await hello(ws,session)
+        ready=await recv(ws)
+        assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
+                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"draw_receipts":2}
+        header=await recv(ws)
+        assert header["type"]=="snapshot_begin" and header["object_count"]==2
+        sequence=header["sequence"]
+        poses={}
+        while True:
+            frame=await recv(ws)
+            assert frame["sequence"]==sequence
+            if frame["type"]=="snapshot_end":
+                break
+            if frame["type"]=="object_pose_part":
+                for p in frame["records"]:
+                    assert p["id"] not in poses
+                    poses[p["id"]]=p
+        assert (await recv(ws))=={"type":"caught_up","sequence":sequence}
+        assert len(poses)==2
+        return poses,sequence
+    async def until(ws,kind):
+        for _ in range(12):
+            frame=await recv(ws)
+            if frame["type"]==kind:
+                return frame
+        raise AssertionError("missing "+kind)
+    def motion(op,generation,x,y,key="motion-note"):
+        return dict(type="object_translate",op_id=op,object_id=key,generation=generation,x=x,y=y)
+    async def submit(ws,request,frame):
+        await ws.send(json.dumps({"type":"submit","request_id":request,"operations":[frame]}))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0))
+        listener.listen(128)
+        port=listener.getsockname()[1]
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        task=asyncio.create_task(server.serve(sockets=[listener]))
+        uri=f"ws://127.0.0.1:{port}/ink/{board}"
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                if task.done():
+                    await task
+                await asyncio.sleep(.05)
+            assert server.started
+            async with websockets.connect(uri,origin="https://lektrus.example") as old:
+                await hello(old,teacher,capability=False)
+                with pytest.raises(websockets.exceptions.ConnectionClosed) as denied:
+                    await recv(old)
+                assert denied.value.code==4403
+            async with websockets.connect(uri,origin="https://lektrus.example") as writer:
+                start,seq=await initial(writer,student)
+                assert seq==1 and start["motion-note"]=={"id":"motion-note","generation":1,"x":10,"y":20}
+                async with websockets.connect(uri,origin="https://lektrus.example") as peer:
+                    assert (await initial(peer,teacher))==(start,1)
+                    a=motion("private-move",1,120,140)
+                    await submit(writer,"move",a)
+                    expected={"type":"object_pose","id":"motion-note","generation":2,"x":120,"y":140}
+                    pair={}
+                    for _ in range(4):
+                        frame=await recv(writer)
+                        pair[frame["type"]]=frame
+                        if {"ack","operations"}<=set(pair):
+                            break
+                    assert pair["ack"]["receipts"]==[{"op_id":"private-move","sequence":2,"duplicate":False}]
+                    assert pair["operations"]["batches"]==[[{"sequence":2,"effect":{**expected,"own_op_id":"private-move"}}]]
+                    peer_page=await until(peer,"operations")
+                    assert peer_page["batches"]==[[{"sequence":2,"effect":expected}]]
+                    # Ack may arrive after the writer's own operations; use
+                    # the peer and durable state to assert committed delivery.
+                    await submit(writer,"retry",a)
+                    assert (await until(writer,"ack"))["receipts"]==[
+                        {"op_id":"private-move","sequence":2,"duplicate":True}]
+                    assert (await recover(pool,board)).sequence==2
+                    await submit(peer,"move-back",motion("teacher-move",2,220,240))
+                    assert (await until(peer,"ack"))["receipts"][0]["sequence"]==3
+                    delivered=await until(writer,"operations")
+                    # No duplicate delivery: the first new frame is the teacher's.
+                    assert delivered["batches"]==[[{"sequence":3,"effect":{
+                        "type":"object_pose","id":"motion-note","generation":3,"x":220,"y":240}}]]
+                assert await compact(pool,board)
+                async with websockets.connect(uri,origin="https://lektrus.example") as peer:
+                    # Stale cursor below compacted prefix must resnapshot.
+                    await hello(peer,teacher,after=1)
+                    assert (await recv(peer))["type"]=="ready"
+                    header=await recv(peer)
+                    assert header=={"type":"snapshot_begin","sequence":3,"stroke_count":0,"object_count":2}
+                    packet=await recv(peer)
+                    poses={p["id"]:p for p in packet["records"]}
+                    assert poses["motion-note"]=={"id":"motion-note","generation":3,"x":220,"y":240}
+                    assert poses["motion-shape"]==start["motion-shape"]
+                    assert (await recv(peer))["type"]=="snapshot_end"
+                    assert (await recv(peer))=={"type":"caught_up","sequence":3}
+                await submit(writer,"locked",motion("locked-attempt",1,1,2,"motion-shape"))
+                assert (await until(writer,"rejected"))["reason"]=="forbidden"
+            # Retain exact same-epoch replay after real prefix cleanup in the
+            # managed mixed-object gateway as well. A stale earlier absolute
+            # position must not overwrite the teacher's later movement.
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",board)==3
+                assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)==0
+                receipt_count=await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)
+                assert await conn.fetchval("SELECT sequence FROM ink_vnext_receipts WHERE board_id=$1 AND actor=$2 AND op_id='private-move'",board,STUDENT)==2
+            async with websockets.connect(uri,origin="https://lektrus.example") as retry:
+                poses,seq=await initial(retry,student)
+                assert seq==3 and poses["motion-note"]=={"id":"motion-note","generation":3,"x":220,"y":240}
+                await submit(retry,"move",a)
+                assert (await until(retry,"ack"))["receipts"]==[
+                    {"op_id":"private-move","sequence":2,"duplicate":True}]
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)==0
+                assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==receipt_count
+            await audit_index(pool,board)
+            state=await recover(pool,board)
+            assert state.sequence==3
+            assert state.object_poses["motion-note"].generation==3
+            assert (state.object_poses["motion-note"].x,state.object_poses["motion-note"].y)==(220,240)
+            print("C3 managed mixed socket: compacted same-epoch old motion receipt, later pose unchanged PASS")
+            assert (await client.get(url,headers=owner)).json()["document"]==original
+        finally:
+            server.should_exit=True
+            await gateway.aclose()
+            await asyncio.wait_for(task,10)
+    # A default-off application gateway cannot silently bind a moved stream
+    # at its current cursor and render the old frozen source.
+    old_gateway=create_application_gateway(pool,frozenset({board}),["https://lektrus.example"],
+                                             legacy_busy=lambda _:False)
+    try:
+        with pytest.raises(PermissionError,match="object_motion_delivery_not_enabled"):
+            await old_gateway.authenticate(board,token)
+        monkeypatch.setattr(app.state,"ink_vnext_gateway",old_gateway)
+        response=await client.get(entry_url,headers=owner)
+        assert response.status_code==403,response.text
+    finally:
+        await old_gateway.aclose()
+    # Owner must explicitly select motion-capable resume. Audit first,
+    # preserve journal, and invalidate every prior epoch.
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":3}
+    with pytest.raises(ValueError,match="object_motion_delivery_not_enabled"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=3)
+    with pytest.raises(PermissionError):
+        await resume_imported_pilot(pool,board,student["access_token"],expected_epoch=2,expected_head=3,object_motion=True)
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=3,object_motion=True)=={"epoch":3,"head":3}
+    resumed=create_application_gateway(pool,{board},["https://lektrus.example"],
+                                       legacy_busy=lambda _:False,object_motion_boards={board})
+    try:
+        monkeypatch.setattr(app.state,"ink_vnext_gateway",resumed)
+        response=await client.get(entry_url,headers=owner)
+        assert response.status_code==200,response.text
+        assert response.json()["objectMotion"] is True and response.json()["admission"]["epoch"]==3
+        assert (await recover(pool,board)).object_poses["motion-note"].generation==3
+        await audit_index(pool,board)
+        assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"epoch":4,"head":3}
+        reverse=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=3)
+        assert reverse["document"]["items"][0]=={**original["items"][0],"x":220,"y":240}
+        assert reverse["document"]["items"][1]==original["items"][1]
+        assert (await client.get(url,headers=owner)).json()["document"]==original
+        from ink_legacy_rollback_stage import stage_legacy_rollback
+        from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+        stage=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=3,
+            expected_source_version=1,expected_document_digest=reverse["documentDigest"])
+        assert stage["version"]==2 and stage["epoch"]==5
+        assert (await client.get(url,headers=owner)).json()["document"]==reverse["document"]
+        policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+        released=await release_staged_legacy(pool,board,token,expected_epoch=5,expected_head=3,
+            expected_version=2,expected_digest=reverse["documentDigest"],**policy)
+        grant=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],expected_version=2,
+            expected_digest=reverse["documentDigest"],**policy)
+        assert grant["document"]==reverse["document"]
+        assert (await recover(pool,board)).object_poses["motion-note"].generation==3
+        await audit_index(pool,board)
+        assert (await client.get(entry_url,headers=owner)).status_code==409
+    finally:
+        await resumed.aclose()

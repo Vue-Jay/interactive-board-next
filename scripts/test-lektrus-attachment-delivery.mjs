@@ -79,3 +79,5 @@ assert.match(board,/selfhostDecideAttachment\(boardSummary.id,request.requestId,
 assert.match(board,/if\(response.inserted_item\)/);
 assert.match(board,/localStorage\.setItem\(attachmentPendingKey/);
 console.log("Attachment delivery: coalesced offline retries, failed transport recovery, target isolation and durable approval wiring.");
+
+await import("./test-legacy-retained-recovery.mjs");

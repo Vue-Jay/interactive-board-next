@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {createPhaseTrace} from './ink-phase-trace.mjs';
+let stamp=0, count=20, listener, callback, raf;
+const surface={addEventListener:(name,fn)=>{listener=fn}};
+const session={get:()=>({count}),subscribeChanges:fn=>{callback=fn;return()=>{callback=null}}};
+const socket={send:value=>value,addEventListener:(name,fn)=>{socket.receive=fn}};
+const trace=createPhaseTrace(surface,()=>session,()=>[{count,drawn:true}],()=>++stamp,cb=>{raf=cb});
+trace.wrapSocket(socket);trace.start(['a','b'],'a');listener();
+const wire=JSON.stringify({type:'submit',operations:[{type:'append',stroke_id:'a',offset:20,points:[[1,2]],op_id:'op'}]});
+assert.equal(socket.send(wire),wire);
+socket.receive({data:JSON.stringify({type:'operations',batches:[[{sequence:7,effect:{type:'append',stroke_id:'b',offset:20,points:[[3,4]]}}]]})});
+count=21;callback(new Set(['b']));raf();
+const result=trace.end();assert.deepEqual(result['a:20'],{pointer:1,wire:2,op:'op'});assert.deepEqual(result['b:20'],{received:3,sequence:7,applied:4,dom:5});assert.equal(callback,null);
+console.log('phase trace socket/pointer/store/frame correlation passed');
+await import("./test-ink-erase-watch.mjs");

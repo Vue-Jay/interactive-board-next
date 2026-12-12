@@ -19,6 +19,11 @@ import { boardObjectAtInertPointerTarget } from "./boardObjectDragSurface";
 import { buildBoardDragSnapIndex, snapBoardDrag, type BoardDragSnapIndex } from "./boardDragSnapIndex";
 import { applyBoardSelectionCursor, clearBoardSelectionCursor, selectionCursorForGesture, selectionCursorForTarget } from "./lektrusSelectionCursor";
 import "./App.css";
+import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} from "./BoardObjectVisuals";
+import type {BoardInkPilotProps} from "./BoardInkPilotApp";
+import {prepareLegacyRollback,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
+const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
+const ControlledWriterEntry=lazy(()=>import("./ControlledWriterEntry"));
 import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
 import { resizedRect, resizedImageRect, initialImageSize, preserveRotatedAnchor } from "./lektrusRotateResize";
 import LektrusBoardGeometryPanel, { type BoardGeometryMode } from "./LektrusBoardGeometryPanel";
@@ -107,6 +112,7 @@ import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeScopedBoardCache} from "./boardDraftStorage";
+import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
 import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
@@ -127,7 +133,7 @@ import { connectBoardViewControl, type BoardViewControlChannel } from "./boardVi
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
 import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
+import { createDocumentFingerprintReader, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -768,9 +774,10 @@ function AttachmentRequestPreview({request,boardId}:{request:AttachmentApprovalR
  return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:usesEmbeddedPdf()?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
 }
 
-const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit }: {
+const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit, rollbackAsset }: {
   item: Item; boardId: string; selected: boolean; autoFitEnabled: boolean;
   onAutoFit: (id:string,crop:Item["imageCrop"],sourceAspect:number)=>void;
+  rollbackAsset?:LegacyRollbackEditor["readAsset"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const measuredSource = useRef("");
@@ -798,19 +805,20 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
 
   useEffect(() => {
     let lease:ReturnType<typeof retainAssetObjectUrl>|undefined;
+    const controller=new AbortController();
     let alive = true;
     setLoadedSource(null);
     if (!nearViewport || !item.assetId) return;
-    void (item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
+    void (rollbackAsset?rollbackAsset(item.assetId,controller.signal):item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
       if (!blob || !alive) return;
       lease=retainAssetObjectUrl(blob);
       setLoadedSource({key:sourceKey,url:lease.url});
     }).catch(() => {});
     return () => {
-      alive = false;
+      alive = false;controller.abort();
       lease?.release();
     };
-  }, [nearViewport, item.assetId, item.kind, boardId, sourceKey]);
+  }, [nearViewport, item.assetId, item.kind, boardId, sourceKey, rollbackAsset]);
 
   // Existing boards can contain images that predate proportional insertion.
   // Correct their source aspect or substantial intrinsic white margins the
@@ -845,7 +853,7 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
         ? <div className="media-missing">Загрузка…</div>
         : item.kind === "image"
           ? <img className="media-image" style={imageStyle} src={src} alt={item.name??"Изображение"} loading="lazy" decoding="async"/>
-          : usesEmbeddedPdf()
+          : (rollbackAsset||usesEmbeddedPdf())
             ? <Suspense fallback={<div className="media-missing">Загрузка PDF…</div>}><PdfPageCanvas src={src} page={item.pdfPage??1} title={item.name}/></Suspense>
             : <iframe
               key={`${item.assetId}-${item.pdfPage ?? 1}`}
@@ -857,6 +865,7 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
   </div>;
 }, (previous, next) =>
   previous.boardId === next.boardId &&
+  previous.rollbackAsset===next.rollbackAsset &&
   previous.selected===next.selected &&
   previous.autoFitEnabled===next.autoFitEnabled &&
   previous.item.assetId === next.item.assetId &&
@@ -871,8 +880,8 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
 type CropRect = { x: number; y: number; width: number; height: number };
 type CropHandle = "move" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 
-function InlineImageCrop({ item, boardId, onApply, registerApply }: {
-  item: Item; boardId: string;
+function InlineImageCrop({ item, boardId, onApply, registerApply, rollbackAsset }: {
+  item: Item; boardId: string; rollbackAsset?:LegacyRollbackEditor["readAsset"];
   onApply: (crop: CropRect) => Promise<void> | void;
   registerApply: (apply: (() => Promise<void>) | null) => void;
 }) {
@@ -884,14 +893,15 @@ function InlineImageCrop({ item, boardId, onApply, registerApply }: {
   const dragRef=useRef<{mode:CropHandle;startX:number;startY:number;crop:CropRect;box:DOMRect}|null>(null);
   useEffect(()=>{
     let url="",alive=true;
+    const controller=new AbortController();
     if(!item.assetId)return;
-    void getAsset(item.assetId,boardId).then(blob=>{
+    void (rollbackAsset?rollbackAsset(item.assetId,controller.signal):getAsset(item.assetId,boardId)).then(blob=>{
       if(!blob||!alive)return;
       url=URL.createObjectURL(blob);
       setSrc(url);
     }).catch(()=>{});
-    return ()=>{alive=false;if(url)URL.revokeObjectURL(url)};
-  },[item.assetId,boardId]);
+    return ()=>{alive=false;controller.abort();if(url)URL.revokeObjectURL(url)};
+  },[item.assetId,boardId,rollbackAsset]);
   const begin=(mode:CropHandle)=>(event:React.PointerEvent<HTMLElement>)=>{
     const box=event.currentTarget.closest<HTMLElement>(".inline-image-crop")?.getBoundingClientRect();
     if(!box)return;
@@ -955,19 +965,6 @@ function InlineImageCrop({ item, boardId, onApply, registerApply }: {
   </div>;
 }
 
-function Shape({ type = "rectangle", color = "#6064d4" }: { type?: ShapeType; color?: string }) {
-  const paths: Partial<Record<ShapeType,string>> = {
-    triangle:"M50 5 L96 95 L4 95 Z", rightTriangle:"M6 5 L6 95 L96 95 Z",
-    diamond:"M50 4 L96 50 L50 96 L4 50 Z", parallelogram:"M24 5 L96 5 L76 95 L4 95 Z",
-    trapezoid:"M24 5 L76 5 L96 95 L4 95 Z", pentagon:"M50 4 L96 38 L78 95 L22 95 L4 38 Z",
-    hexagon:"M25 5 L75 5 L97 50 L75 95 L25 95 L3 50 Z",
-    star:"M50 5 L61 36 L94 37 L68 57 L77 91 L50 72 L23 91 L32 57 L6 37 L39 36 Z",
-    arrow:"M5 36 L65 36 L65 16 L96 50 L65 84 L65 64 L5 64 Z"
-  };
-  if(type==="ellipse" || type==="circle") return <svg className="shape-vector school-shape" viewBox="0 0 100 100" preserveAspectRatio={type==="circle"?"xMidYMid meet":"none"}><ellipse cx="50" cy="50" rx="46" ry="46" fill="none" stroke={color} strokeWidth="3"/></svg>;
-  if(type==="rectangle" || type==="square" || type==="rounded") return <svg className="shape-vector school-shape" viewBox="0 0 100 100" preserveAspectRatio={type==="square"?"xMidYMid meet":"none"}><rect x="4" y="4" width="92" height="92" rx={type==="rounded"?8:0} fill="none" stroke={color} strokeWidth="3"/></svg>;
-  return <svg className="shape-vector school-shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={paths[type] ?? paths.triangle} fill="none" stroke={color} strokeWidth="3" strokeLinejoin="round"/></svg>;
-}
 
 const FORMULA_SYMBOLS: Record<string, string> = {
   alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", theta: "θ", lambda: "λ", mu: "μ", pi: "π", rho: "ρ", sigma: "σ", phi: "φ", omega: "ω",
@@ -2193,7 +2190,7 @@ const itemIconName = (item: Item): IconName => {
   return "marker";
 };
 
-export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false }: {
+function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false, rollbackEditor }: {
   authUser: AuthUser;
   boardSummary: BoardSummary;
   accountRole: AccountRole;
@@ -2210,23 +2207,28 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   demoMode?: boolean;
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
+  rollbackEditor?:LegacyRollbackEditor;
 }) {
-  const remoteEnabled=!demoMode&&isRemoteBackendEnabled();
-  const discussionEnabled=!demoMode&&(remoteEnabled||selfhostMode);
+  const readBoardAsset=(id:string)=>rollbackEditor?rollbackEditor.readAsset(id):getAsset(id,boardSummary.id);
+  const remoteEnabled=!rollbackEditor&&!demoMode&&isRemoteBackendEnabled();
+  const discussionEnabled=!rollbackEditor&&!demoMode&&(remoteEnabled||selfhostMode);
   const documentSyncEnabled=!demoMode&&(remoteEnabled||selfhostMode);
-  const historyEnabled=documentSyncEnabled&&!authUser.isGuest;
+  const historyEnabled=documentSyncEnabled&&!authUser.isGuest&&!rollbackEditor;
   useEffect(()=>{
     setSelfhostBoardMode(boardSummary.id,selfhostMode);
     return()=>setSelfhostBoardMode(boardSummary.id,false);
   },[boardSummary.id,selfhostMode]);
-  const layoutEditing=!demoMode&&new URLSearchParams(window.location.search).get("layout-editor")==="1";
+  const layoutEditing=!rollbackEditor&&!demoMode&&new URLSearchParams(window.location.search).get("layout-editor")==="1";
   const [rolePreview,setRolePreview]=useState<BoardRolePreview>(globalRolePreview);
   useEffect(()=>setRolePreview(globalRolePreview),[boardSummary.id,globalRolePreview]);
   const roleCapabilities=boardRoleCapabilities({
     preview:rolePreview,boardRole:boardSummary.role,accountRole,participantRole:boardSummary.participantRole,
     isAppAdmin,adminMaintenance:rolePreview==="actual"&&adminMaintenance,isGuest:authUser.isGuest===true
   });
-  const {canEdit,isStudent,canManageBoard,canCreateAssignments}=roleCapabilities;
+  const [rollbackDenied,setRollbackDenied]=useState(false);
+  const rollbackWriteBlocked=useRef(false);
+  const {isStudent,canManageBoard,canCreateAssignments}=roleCapabilities;
+  const canEdit=roleCapabilities.canEdit&&!rollbackDenied;
   const showAdminControls=isAppAdmin&&rolePreview==="actual";
   const canChangeBoardMetadata=canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance);
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
@@ -2247,8 +2249,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const attachmentApprovalRef=useRef<AttachmentApprovalChannel|null>(null);
   const [attachmentRequests,setAttachmentRequests]=useState<AttachmentApprovalRequest[]>([]);
-  const attachmentPendingKey="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
-  const attachmentDecisionKey="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
+  const attachmentPendingBase="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
+  const attachmentDecisionBase="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
+  const attachmentPendingKey=rollbackEditor?.scope(attachmentPendingBase)??attachmentPendingBase;
+  const attachmentDecisionKey=rollbackEditor?.scope(attachmentDecisionBase)??attachmentDecisionBase;
   const [pendingAttachmentRequests,setPendingAttachmentRequests]=useState<AttachmentApprovalRequest[]>(()=>{
     try{
       const rows=JSON.parse(localStorage.getItem(attachmentPendingKey)??"[]");
@@ -2456,7 +2460,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     keyDown:(event:KeyboardEvent)=>void; keyUp:(event:KeyboardEvent)=>void; blur:()=>void;
     pointerUp:()=>void; pointerCancel:()=>void; closeContextMenu:(event:PointerEvent)=>void; pasteFromSystem:(event:ClipboardEvent)=>void;
   } | null>(null);
-  const storageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
+  const baseStorageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
+  const storageKey=rollbackEditor?.scope(baseStorageKey)??baseStorageKey;
   const viewStorageKey = `${storageKey}.view`;
   const [initial] = useState(() => layoutEditing?
     {data:{version:1 as const,title:"Новая доска",view:{x:0,y:0,zoom:1},items:[] as Item[]},error:""}:
@@ -3227,7 +3232,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const personalUndoAvailable=()=>personalHistory.current.cursor>0;
   const personalRedoAvailable=()=>personalHistory.current.cursor<personalHistory.current.entries.length;
 
-  const [fingerprintCache]=useState(()=>new WeakMap<object,string>());
+  const [fingerprintReader]=useState(createDocumentFingerprintReader);
   type WorkPhase="fingerprint"|"draft_serialize"|"revision_receive"|"long_task";
   const workSamples=useRef(new Map<WorkPhase,{count:number;max:number;total:number}>());
   const recordBoardWork=(phase:WorkPhase,elapsed:number)=>{
@@ -3241,7 +3246,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const started=performance.now();
     try{return run();}finally{recordBoardWork(phase,performance.now()-started);}
   };
-  const documentFingerprint=(data:DocumentData)=>measureBoardWork("fingerprint",()=>fingerprintDocument(data,fingerprintCache));
+  const documentFingerprint=(data:DocumentData)=>measureBoardWork("fingerprint",()=>fingerprintReader(data));
   const sharedBoardFingerprint=documentFingerprint;
   const snapshot = useRef<DocumentData | null>(null);
   const cleanRemoteSnapshot=useRef<DocumentData|null>(null);
@@ -3340,7 +3345,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const journalLastInkSample=useRef(0);
   const pendingRemote = useRef<RemoteBoardDocument | null>(null);
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing||!isBoardOwner||!initialAcknowledged)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing||!isBoardOwner||!initialAcknowledged)return;
     const assets=[...new Map(initialAcknowledged.items.filter(item=>(item.kind==="image"||item.kind==="pdf")&&item.assetId)
       .map(item=>[item.assetId!,item])).values()];
     if(!assets.length)return;
@@ -3360,7 +3365,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     schedule(15000);
     return()=>{cancelled=true;clearTimeout(timer);document.removeEventListener("pointerdown",activity,true);
       document.removeEventListener("pointermove",activity,true);document.removeEventListener("keydown",activity,true);};
-  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,isBoardOwner,initialAcknowledged]);
+  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,isBoardOwner,initialAcknowledged,rollbackEditor]);
   const lastAttempt = useRef<{ version: number; fingerprint: string } | null>(null);
   const [, setRemoteConflict] = useState<RemoteBoardDocument | null>(null);
   const [, setConflictLocalBackup] = useState<DocumentData | null>(null);
@@ -3491,7 +3496,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   }, [presentation, presentationTimerRunning, presentationTimerMode]);
 
   const pushRemoteSnapshot = useCallback(async (data: DocumentData, knownFingerprint?: string) => {
-    if (layoutEditing || !documentSyncEnabled || !canEdit || !boardMounted.current || pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current) return;
+    if (rollbackWriteBlocked.current || layoutEditing || !documentSyncEnabled || !canEdit || !boardMounted.current || pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current) return;
     // Every save entry point (pointer, autosave, rebase, visibility) shares
     // the same retry gate. Local snapshots and live motion keep advancing.
     // The timer retries snapshot.current, not a stale captured document.
@@ -3548,6 +3553,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         (item.kind === "image" || item.kind === "pdf") &&
         item.assetId && !trustedAssetIds.current.has(item.assetId));
       if (unsyncedAssets.length) {
+        if(rollbackEditor)throw Error("rollback_assets_not_supported");
         saveStep.current = "проверка новых вложений";
         await ensureBoardAssets(boardSummary.id,{...data,items:unsyncedAssets});
         for(const item of unsyncedAssets)if(item.assetId)trustedAssetIds.current.add(item.assetId);
@@ -3579,7 +3585,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             if(waiting&&inkPipeline.current?.offer(waiting))queuedRemoteSnapshot.current=null;
           };
           const initial=data;
-          const stream=inkGesture?selfhostStartInkPipeline(
+          const stream=inkGesture&&!rollbackEditor?selfhostStartInkPipeline(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture,inkCursor,
             version=>acknowledge(initial,version),
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,
@@ -3595,12 +3601,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                 version=>acknowledge(next,version));
             }};
           }
-          const saved=stream?await stream.done:await selfhostSaveDocument(
+          const saved=rollbackEditor?await rollbackEditor.save(expectedVersion,payload):stream?await stream.done:await selfhostSaveDocument(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture??undefined,inkCursor,
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined
           );
           result={conflict:false,version:saved.version};
         }catch(error){
+          if(rollbackEditor)throw error;
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
             if(error.code==="ink_rebased"){
               // Non-pipelined socket writes have one accepted candidate.
@@ -3720,6 +3727,17 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(!selfhostMode)scheduleBackgroundBoardPreview(boardSummary.id,data,result.version);
     } catch (error) {
       retryAfterFailure=true;
+      if(rollbackEditor){
+        // No automatic rebase/retry of a rejected or ambiguous recovery write.
+        // Preserve the scoped draft; a new explicit admission is required.
+        rollbackWriteBlocked.current=true;
+        const latest=snapshot.current;
+        if(latest)try{writeLocalWorkingCopy(localDraftSerializer.draft(latest,acknowledgedBoardData.current,remoteVersion.current));}catch{}
+        setRollbackDenied(true);
+        setSaveStatus("Запись остановлена · требуется новый допуск");
+        setNotice("Изменения оставлены в отдельной локальной копии. Автоматический повтор отключён.");
+        return;
+      }
       if(selfhostMode)selfhostLogBoardSync(boardSummary.id,{event:"save_error",version:remoteVersion.current??0,status:error instanceof SelfhostHttpError?error.status:0,elapsed_ms:Date.now()-startedAt});
       const message=error instanceof Error?error.message:String(error);
       // A stale local draft can contain a foreign/deleted ID that the server
@@ -3798,7 +3816,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }
       }
     }
-  }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner]);
+  }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner,rollbackEditor]);
 
   const flushSave = useCallback(() => {
     if (!canEdit || layoutEditing || demoMode) return;
@@ -4159,7 +4177,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       for (const item of media) {
         if (!item.assetId || seen.has(item.assetId)) continue;
         seen.add(item.assetId);
-        const blob = await getAsset(item.assetId, boardSummary.id);
+        const blob = await readBoardAsset(item.assetId);
         if (!blob) continue;
         assets.push({
           id: item.assetId,
@@ -4962,7 +4980,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       : [item.id];
 
   useEffect(()=>{
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel=connectAttachmentApprovalChannel(
       boardSummary.id,
       {userId:authUser.id,name:authUser.name},
@@ -5183,7 +5201,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const openAttachmentRequest=async(request:AttachmentApprovalRequest)=>{
     try {
-      const blob=await getAsset(request.assetId,boardSummary.id);
+      const blob=await readBoardAsset(request.assetId);
       if(!blob){setNotice("Не удалось загрузить вложение для предпросмотра");return}
       if(usesEmbeddedPdf()){setAttachmentPreview({blob,name:request.name,kind:request.kind});return;}
       const url=URL.createObjectURL(blob);window.open(request.kind==="pdf"?`${url}#page=1`:url,"_blank","noopener,noreferrer");window.setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -5193,7 +5211,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const openMediaAsset = async (item: Item) => {
     if ((item.kind !== "image" && item.kind !== "pdf") || !item.assetId) return;
     try {
-      const blob = await getAsset(item.assetId, boardSummary.id);
+      const blob = await readBoardAsset(item.assetId);
       if (!blob) { setNotice("Исходный файл не найден в хранилище"); return; }
       if(usesEmbeddedPdf()){setAttachmentPreview({blob,name:item.name||(item.kind==="pdf"?"document.pdf":"Изображение"),kind:item.kind,page:item.pdfPage});return;}
       const url = URL.createObjectURL(blob);
@@ -5206,7 +5224,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const downloadMediaAsset = async (item: Item) => {
     if ((item.kind !== "image" && item.kind !== "pdf") || !item.assetId) return;
     try {
-      const blob = await getAsset(item.assetId, boardSummary.id);
+      const blob = await readBoardAsset(item.assetId);
       if (!blob) { setNotice("Исходный файл не найден в хранилище"); return; }
       const saved = await saveExport(blob, item.name || (item.kind === "pdf" ? "document.pdf" : "image"));
       setNotice(saved ? "Файл сохранён" : "Сохранение отменено");
@@ -6707,7 +6725,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     let active=true;
     void (async()=>{
       try{
-        const blob=await getAsset(selectedPdfAssetId,boardSummary.id);
+        const blob=await readBoardAsset(selectedPdfAssetId);
         if(!blob)throw new Error("PDF недоступен");
         const {getPdfPageCount}=await import("./pdfPagination");
         const count=await getPdfPageCount(blob);
@@ -6715,7 +6733,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }catch{if(active)setPdfPageInfo({assetId:selectedPdfAssetId,count:null});}
     })();
     return()=>{active=false};
-  },[selectedPdfAssetId,boardSummary.id]);
+  },[selectedPdfAssetId,boardSummary.id,rollbackEditor]);
   const selectionBounds = useMemo(() => boundsOf(selectedItems), [selectedItems]);
   const selectionLocked = useMemo(() => selectedItems.some((item) => isLockableBoardItem(item)&&item.locked), [selectedItems]);
   const selectionHasGroup = useMemo(() => selectedItems.some((item) => item.groupId), [selectedItems]);
@@ -6892,7 +6910,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       };
       const loadImage = async (item: Item) => {
         if (!item.assetId) return null;
-        const blob = await getAsset(item.assetId, boardSummary.id);
+        const blob = await readBoardAsset(item.assetId);
         if (!blob) return null;
         const url = URL.createObjectURL(blob);
         try {
@@ -7055,7 +7073,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           else { ctx.fillStyle = "#eef0f4"; roundedRect(item.x, item.y, item.width, item.height, 8); ctx.fill(); }
         } else if (item.kind === "pdf") {
           ctx.fillStyle = "#fff"; ctx.strokeStyle = "#d8dce5"; ctx.lineWidth = 1.5; roundedRect(item.x, item.y, item.width, item.height, 8); ctx.fill(); ctx.stroke();
-          const pdfBlob=item.assetId?await getAsset(item.assetId,boardSummary.id):null;
+          const pdfBlob=item.assetId?await readBoardAsset(item.assetId):null;
           if(!pdfBlob)throw new Error(`Не найден исходный PDF: ${item.name??"Документ"}`);
           const {renderPdfPageCanvas}=await import("./pdfPagination");
           const page=await renderPdfPageCanvas(pdfBlob,item.pdfPage??1);
@@ -9024,7 +9042,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         // A short authenticated version probe avoids re-downloading unchanged
         // boards after ten minutes; a changed board still needs full rebase.
         let unchanged=false;
-        if(selfhostMode&&acknowledgedBoardData.current&&remoteVersion.current!==null){
+        if(selfhostMode&&!rollbackEditor&&acknowledgedBoardData.current&&remoteVersion.current!==null){
           try{
             const head=await selfhostReadDocumentVersion(boardSummary.id,controller.signal);
             if(Number.isSafeInteger(head.version)&&head.version===remoteVersion.current)
@@ -9035,7 +9053,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           }
         }
         if(!unchanged){
-          const row=selfhostMode
+          const row=rollbackEditor?await rollbackEditor.read(controller.signal):selfhostMode
             ? await selfhostReadDocument(boardSummary.id,controller.signal)
             : await getRemoteBoardDocument(boardSummary.id);
           if(cancelled)return;
@@ -9067,7 +9085,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     };
     void refresh();
     return()=>{cancelled=true;controller.abort();clearTimeout(retry);boardResumeRequestRunning.current=false};
-  },[boardRealtimeAwake,boardResumePending,boardResumeAttempt,selfhostMode,boardSummary.id,demoMode,layoutEditing,flushSave]);
+  },[boardRealtimeAwake,boardResumePending,boardResumeAttempt,selfhostMode,boardSummary.id,demoMode,layoutEditing,flushSave,rollbackEditor]);
   // Sample the local model and acknowledged content only off active gestures.
   // No polling, additional document reads, or raw lesson content.
   const journalSnapshot=useRef<()=>void>(()=>{});
@@ -9116,7 +9134,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       deferred_version:deferredRemote.current?.version,visibility:document.hidden?"hidden":"visible"});
   };
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing)return;
     const finish=selfhostStartBoardJournal(boardSummary.id,isBoardOwner?"owner":isStudent?"student":canEdit?"co_teacher":"observer");
     let firstFrame=0,paintFrame=0,startupFrame=0;
     let startupTimer:ReturnType<typeof setTimeout>|undefined;
@@ -9191,6 +9209,23 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor){
+      const controller=new AbortController();
+      let timer:ReturnType<typeof setTimeout>;
+      const poll=async()=>{
+        try{
+          const row=await rollbackEditor.read(controller.signal);
+          if(controller.signal.aborted)return;
+          if(row.version>(remoteVersion.current??-1)&&!rollbackWriteBlocked.current)
+            receiveRemote.current({board_id:row.board_id,version:row.version,document:row.document,
+              updated_at:row.updated_at??"",updated_by:row.updated_by});
+          setRealtimeStatus("online");
+        }catch{if(!controller.signal.aborted)setRealtimeStatus("reconnecting")}
+        finally{if(!controller.signal.aborted)timer=setTimeout(poll,700)}
+      };
+      void poll();
+      return()=>{controller.abort();clearTimeout(timer)};
+    }
     if(selfhostMode){
       return selfhostWatchDocument(boardSummary.id,()=>remoteVersion.current??-1,latest=>{
         if(!latest.document)return;
@@ -9207,12 +9242,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     return subscribeBoardDocument(
       boardSummary.id,row=>receiveRemote.current(row),setRealtimeStatus
     );
-  },[boardSummary.id,layoutEditing,selfhostMode,demoMode,boardRealtimeAwake]);
+  },[boardSummary.id,layoutEditing,selfhostMode,demoMode,boardRealtimeAwake,rollbackEditor]);
 
-  useEffect(() => layoutEditing||!documentSyncEnabled||adminInvisible||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,adminInvisible,boardRealtimeAwake]);
+  useEffect(() => rollbackEditor||layoutEditing||!documentSyncEnabled||adminInvisible||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,adminInvisible,boardRealtimeAwake]);
 
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
     let active=true,seq=0,pendingVersion=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const clientId=createId();
@@ -9242,7 +9277,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);
 
-  useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
+  useEffect(() => rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
     boardSummary.id,
     { userId: authUser.id, name: authUser.name, role: boardSummary.role },
     setPresenceUsers,
@@ -9250,7 +9285,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   ), [boardSummary.id, boardSummary.role, authUser.id, authUser.name, adminHidden,demoMode,boardRealtimeAwake]);
 
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     let active=true;
     const channel = connectBoardCursorChannel(
       boardSummary.id,
@@ -9271,7 +9306,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   }, [boardSummary.id, boardSummary.role, authUser.id, authUser.name, layoutEditing, remoteCursorStore, setInkDiagnostics,demoMode,boardRealtimeAwake]);
 
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel = connectBoardViewControl(
       boardSummary.id,
       { userId: authUser.id, name: authUser.name },
@@ -9328,7 +9363,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     });
   },[itemById]);
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel = connectBoardWorkChannel(
       boardSummary.id,
       { userId: authUser.id, name: authUser.name, role: boardSummary.role },
@@ -9655,6 +9690,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
 
         </div>
         <div className="topbar-right">
+          {rollbackEditor&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>}
           {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label="Только просмотр" title={boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>Только просмотр</span></span>}
           {!layoutEditing&&canEdit&&adminMaintenance&&rolePreview==="actual"&&<span className="board-access-status is-admin" role="status" title="Изменения сохраняются от вашего имени"><Icon name="settings" size={16}/><span>Администратор</span></span>}
           <details className="lectris-layout-picker" data-dismiss-outside>
@@ -11526,13 +11562,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                 {item.kind === "shape" && <Shape type={item.shapeType} color={item.color}/>}
                 {item.kind === "connector" && <Connector item={item}/>}
                 {(item.kind === "image" || item.kind === "pdf") && <Media
-                  item={item} boardId={boardSummary.id}
+                  item={item} boardId={boardSummary.id} rollbackAsset={rollbackEditor?.readAsset}
                   selected={selectedIds.has(item.id)}
                   autoFitEnabled={canCropImage(item)&&imageCropEditorId!==item.id}
                   onAutoFit={autoFitExistingImage}
                 />}
                 {item.kind === "image" && imageCropEditorId === item.id && canCropImage(item) && <InlineImageCrop
-                  item={item} boardId={boardSummary.id}
+                  item={item} boardId={boardSummary.id} rollbackAsset={rollbackEditor?.readAsset}
                   registerApply={apply=>{imageCropApplyRef.current=apply}}
                   onApply={async crop=>{
                     const current=itemsRef.current.find(candidate=>candidate.id===item.id&&candidate.kind==="image");
@@ -11551,7 +11587,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                     setNotice("Обрезка изменена · оригинал сохранён");
                   }}/>}
                 {item.kind === "linkmedia" && <LinkMediaPlayer item={item}/>}
-                {item.kind === "frame" && editing !== item.id && <div className="frame-title">{item.text || "Без названия"}</div>}
+                {item.kind === "frame" && editing !== item.id && <BoardFrameTitle item={item}/>}
                 {item.kind === "comment" && editing !== item.id && <CommentCard item={item} />}
                 {item.kind === "table" && <TableView item={item} />}
                 {item.kind === "formula" && <FormulaView text={item.text} fontSize={item.fontSize ?? 28} color={item.color ?? "#20242c"} />}
@@ -11739,16 +11775,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                 {item.kind === "cover" && editing !== item.id && <CoverView item={item} onToggle={!isStudent && !item.locked ? () => toggleCover(item) : undefined} />}
                 {item.locked && <div className="object-lock-badge" aria-label="Объект заблокирован"><Icon name="lock" size={13} /></div>}
                 {item.kind === "sticky" && <>
-                  {item.text && <div className="text-display" style={{fontSize:item.fontSize??20,lineHeight:item.lineHeight??1.45,textAlign:item.textAlign??"left",fontWeight:item.fontWeight??"normal",fontStyle:item.fontStyle??"normal",textDecoration:item.textDecoration??"none"}}>{item.text}</div>}
-                  <svg className="sticker-ink-layer" viewBox={`0 0 ${item.width} ${item.height}`} aria-hidden="true">
-                    {(item.stickerInk??[]).map(ink=>{
-                      const {points,weight}=stickerInkPixels(item,ink);
-                      return <g key={ink.id} data-sticker-ink={ink.id} opacity={ink.kind==="marker"?.32:1}>
-                        {points.length===1?<circle cx={points[0].x} cy={points[0].y} r={weight/2} fill={ink.color}/>:
-                          <polyline points={points.map(p=>`${p.x},${p.y}`).join(" ")} fill="none" stroke={ink.color} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round"/>}
-                      </g>;
-                    })}
-                  </svg>
+                  <BoardStickyText item={item}/>
+                  <BoardStickerInk item={item}/>
                 </>}
                 {(item.kind === "text" || item.kind === "frame" || item.kind === "comment") &&
                   (editing === item.id ? (
@@ -11788,9 +11816,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                       }}
                     />
                   ) : item.kind === "frame" || item.kind === "comment" ? null : (
-                    <div className={`text-display text-list-${item.textList??"none"}`} style={{ fontSize: item.fontSize ?? 20, color:item.kind==="text"?(item.color??"#202124"):undefined, lineHeight:item.lineHeight??1.45, textAlign: item.textAlign ?? "left", fontWeight: item.fontWeight ?? "normal", fontStyle: item.fontStyle ?? "normal", textDecoration: item.textDecoration ?? "none" }}>
-                      {item.text ? ((item.textList??"none")==="none"?item.text:item.text.split("\n").map((line,lineIndex)=><div className="text-list-line" key={lineIndex}><span className="text-list-marker">{item.textList==="bullet"?"•":`${lineIndex+1}.`}</span><span>{line||" "}</span></div>)) : <span className="text-placeholder">Двойной щелчок — ввод текста</span>}
-                    </div>
+                    <BoardTextDisplay item={item}/>
                   ))}
               </div>
               );
@@ -12455,4 +12481,31 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       {layoutEditing&&isAppAdmin&&new URLSearchParams(window.location.search).get("layout-preview")!=="1"&&<LektrusInterfaceStudio onClose={onBackToBoards}/>}
     </div>
   );
+}
+
+
+export type LegacyBoardProps=Omit<Parameters<typeof LegacyBoardApp>[0],"rollbackEditor">;
+type RollbackProps={rollbackGrant:LegacyRollbackGrant;editor:LegacyBoardProps};
+
+function FreshRollbackBoard({rollbackGrant,editor}:RollbackProps){
+  const [prepared]=useState(()=>{
+    const startedAt=performance.now();
+    const transport=prepareLegacyRollback(rollbackGrant,editor.boardSummary.id,editor.authUser.id,
+      window.location.hostname,crypto.randomUUID());
+    const document=parseDocument(JSON.stringify(rollbackGrant.document));
+    return {transport,initial:{document,acknowledged:document,startedAt,documentReadyAt:performance.now()}};
+  });
+  return <LegacyBoardApp {...editor} demoMode={false} demoInitialDocument={undefined} selfhostMode={true}
+    initialRemoteVersion={prepared.transport.version} initialPrepared={prepared.initial} rollbackEditor={prepared.transport}/>;
+}
+
+/** Separate component trees: a pilot never mounts legacy persistence effects.
+ * A rollback editor mounts fresh state and a unique storage namespace, never
+ * restores a previous draft or adopts a shared socket/pipeline capability.
+ */
+export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotProps}|{controlledInkPilot:BoardInkPilotProps}|RollbackProps){
+  if("controlledInkPilot" in props)return <Suspense fallback={<div role="status">Проверка допуска…</div>}><ControlledWriterEntry config={props.controlledInkPilot}/></Suspense>;
+  if("inkPilot" in props)return <Suspense fallback={<div role="status">Загружаем тестовую доску…</div>}><BoardInkPilotApp config={props.inkPilot}/></Suspense>;
+  if("rollbackGrant" in props)return <FreshRollbackBoard key={props.rollbackGrant.grant} {...props}/>;
+  return <LegacyBoardApp {...props}/>;
 }

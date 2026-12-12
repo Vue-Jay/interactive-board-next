@@ -13,7 +13,7 @@ import os
 import secrets
 import time
 from collections import defaultdict, deque
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -135,12 +135,38 @@ async def lifespan(app: FastAPI):
     android_mirror_task = None
     guest_cleanup_task = None
     history_compactor_task = None
+    ink_reaper_task = None
+    app.state.ink_vnext_gateway = None
     try:
         async with app.state.pool.acquire() as conn:
             if os.getenv("LEKTRUS_APPLY_SCHEMA") == "true":
                 await apply_schema(conn)
             else:
                 await conn.fetchval("SELECT 1")
+        ink_setting = os.getenv("LEKTRUS_INK_VNEXT_BOARDS", "")
+        motion_setting = os.getenv("LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS", "")
+        if motion_setting.strip() and not ink_setting.strip():
+            raise ValueError("object_motion_board_not_allowlisted")
+        if ink_setting.strip():
+            from ink_application_gateway import parse_application_boards, create_application_gateway
+            ink_boards = parse_application_boards(ink_setting)
+            motion_boards = parse_application_boards(motion_setting)
+            if not motion_boards<=ink_boards:
+                raise ValueError("object_motion_board_not_allowlisted")
+            # Never auto-install the experimental schema. A misconfigured
+            # enabled service must fail startup rather than select legacy.
+            async with app.state.pool.acquire() as conn:
+                await conn.fetchval("SELECT ink_vnext_pilot_epoch FROM boards LIMIT 1")
+                await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE FALSE")
+                await conn.fetchval("SELECT count(*) FROM ink_vnext_rollback_stages WHERE FALSE")
+            app.state.ink_vnext_gateway = create_application_gateway(
+                app.state.pool, ink_boards, allowed_origins(),
+                legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards)
+            async def reap_ink_rooms():
+                while True:
+                    await asyncio.sleep(30)
+                    await app.state.ink_vnext_gateway.reap_idle()
+            ink_reaper_task = asyncio.create_task(reap_ink_rooms())
         if os.getenv("LEKTRUS_SMTP_HOST", "").strip():
             mail_task = asyncio.create_task(run_feedback_mail(app.state.pool, app.state.feedback_mail_wakeup))
         if telegram_enabled():
@@ -154,6 +180,12 @@ async def lifespan(app: FastAPI):
         history_compactor_task = asyncio.create_task(run_history_compactor(app.state.pool))
         yield
     finally:
+        if ink_reaper_task:
+            ink_reaper_task.cancel()
+            await asyncio.gather(ink_reaper_task, return_exceptions=True)
+        if app.state.ink_vnext_gateway is not None:
+            await app.state.ink_vnext_gateway.aclose()
+            app.state.ink_vnext_gateway = None
         if history_compactor_task:
             history_compactor_task.cancel()
             await asyncio.gather(history_compactor_task, return_exceptions=True)
@@ -486,7 +518,7 @@ app.add_middleware(
     allow_origins=allowed_origins(),
     allow_credentials=False,
     allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "X-File-Name", "X-Material-Title", "X-Material-Folder"],
+    allow_headers=["Authorization", "Content-Type", "X-File-Name", "X-Material-Title", "X-Material-Folder", "X-Lektrus-Rollback-Grant"],
 )
 
 
@@ -505,12 +537,16 @@ def billing_seat_available(board_id: UUID, owner: UUID, actor: UUID) -> bool:
 
 
 async def board_access(conn: asyncpg.Connection, board_id: UUID, user_id: UUID,
-                       lock: bool = False):
+                       lock: bool = False, *, entry_protocol: bool = False):
     # Board row lock serializes the initial save against concurrent clients.
     suffix = " FOR UPDATE" if lock else ""
+    # Only ordinary board entry needs protocol discovery. Keep the existing
+    # per-operation authorization query unchanged and support pre-fence DBs.
+    protocol_columns = (",to_jsonb(boards) ? 'ink_vnext_legacy_frozen' AS has_ink_fence"
+                        ",to_jsonb(boards) ? 'ink_vnext_pilot_epoch' AS has_ink_epoch") if entry_protocol else ""
     board = await conn.fetchrow(
-        """SELECT id,owner_id,title,created_at,updated_at,deleted_at,is_pilot
-             FROM boards WHERE id=$1""" + suffix, board_id,
+        "SELECT id,owner_id,title,created_at,updated_at,deleted_at,is_pilot"
+        + protocol_columns + " FROM boards WHERE id=$1" + suffix, board_id,
     )
     if board is None or board["deleted_at"] is not None:
         error(404, "Доска не найдена.")
@@ -731,13 +767,38 @@ def document_view(row, board_id: UUID, extra=None):
 @app.get("/api/v1/boards/{board_id}/document")
 async def get_document(board_id: UUID, request: Request, version_only: bool = False,
                        since_version: int | None = None, ink_point_deltas: bool = False,
-                       include_board: bool = False, user=Depends(current_user)):
-    async with request.app.state.pool.acquire() as conn:
-        board, role = await board_access(conn, board_id, user["id"])
+                       include_board: bool = False, entry_protocol: bool = False, user=Depends(current_user)):
+    async with request.app.state.pool.acquire() as conn, (
+        conn.transaction(isolation="repeatable_read", readonly=True) if entry_protocol else nullcontext()
+    ):
+        board, role = (await board_access(conn, board_id, user["id"], entry_protocol=True)
+                       if entry_protocol else await board_access(conn, board_id, user["id"]))
+        admission = None
+        if entry_protocol:
+            # One snapshot for authorization, exclusive writer state, and
+            # document/version. Only a pristine legacy board may enter the
+            # normal legacy editor. No source body or patches on refusal.
+            if board["has_ink_fence"] or board["has_ink_epoch"]:
+                from ink_writer_admission import read_admission_on_connection
+                admission = (await read_admission_on_connection(conn, board_id, allow_empty_legacy=True)
+                    if board["has_ink_fence"] and board["has_ink_epoch"]
+                    else {"state":"blocked","epoch":None,"version":None})
+                if admission["state"] != "legacy":
+                    raise HTTPException(409, detail={"code":"ink_writer_admission_required",
+                        "message":"Доска переведена на другой режим синхронизации. Обычный редактор недоступен.",
+                        "admission":admission},headers={"Cache-Control":"no-store"})
+        def entry_state(version):
+            if not entry_protocol:
+                return {}
+            if admission is not None and admission != {"state":"legacy","epoch":0,"version":version}:
+                raise HTTPException(409, detail={"code":"ink_writer_admission_required",
+                    "message":"Режим синхронизации доски изменился. Откройте доску заново."})
+            return {"writer_admission":{"state":"legacy","epoch":0,"version":version}}
         if version_only:
-            return {"version": await conn.fetchval(
+            version = await conn.fetchval(
                 "SELECT version FROM board_documents WHERE board_id=$1", board_id
-            ) or 0}
+            ) or 0
+            return {"version":version, **entry_state(version)}
         # An authorized entry request can return exactly the same summary
         # as GET /boards/{id}, without repeating auth/board-access and a
         # second sequential network round trip. Old document clients retain
@@ -758,7 +819,8 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
                             "version": revision["version"], "base_version": since_version,
                             "updated_at": revision["updated_at"].isoformat(),
                             "updated_by": str(revision["updated_by"]) if revision["updated_by"] is not None else None,
-                            "patches": patches, **summary, **({"ink_point_deltas": True} if ink_point_deltas else {})}
+                            "patches": patches, **summary, **entry_state(revision["version"]),
+                            **({"ink_point_deltas": True} if ink_point_deltas else {})}
         row = await conn.fetchrow(
             "SELECT lektrus_board_document(d) AS document,version,updated_at,updated_by FROM board_documents d WHERE board_id=$1",
             board_id,
@@ -770,7 +832,38 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
             if subject is not None:
                 initial_subject["initial_subject"] = subject
         return document_view(row, board_id, {**initial_subject, **summary,
+            **entry_state(row["version"] if row is not None else 0),
             **({"ink_point_deltas": True} if ink_point_deltas else {})})
+
+@app.get("/api/v1/boards/{board_id}/ink-vnext/entry")
+async def application_ink_entry(board_id: UUID, request: Request, authorization: str | None = Header(None)):
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    if gateway is None or board_id not in gateway.boards:
+        error(404, "Доска недоступна.")
+    if not authorization or not authorization.startswith("Bearer "):
+        error(401, "Требуется авторизация.")
+    from ink_pilot_source_grant import read_controlled_writer_entry
+    try:
+        result = await read_controlled_writer_entry(request.app.state.pool, board_id,
+                                                    authorization[7:], allow_pdf=True,
+                                                    object_motion=board_id in gateway.object_motion_boards)
+    except PermissionError:
+        error(403, "Доступ к доске закрыт.")
+    except ValueError:
+        error(409, "Новый режим синхронизации недоступен.")
+    if result["admission"]["state"] != "pilot" or result["source"] is None or _subscribers.get(board_id):
+        error(409, "Новый режим синхронизации недоступен.")
+    return JSONResponse(result, headers={"Cache-Control":"no-store"})
+
+
+@app.websocket("/api/v1/boards/{board_id}/ink-vnext/events")
+async def application_ink_events(websocket: WebSocket, board_id: UUID):
+    gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
+    if gateway is None or board_id not in gateway.boards:
+        await websocket.close(code=4403)
+        return
+    await gateway.serve(websocket, board_id)
+
 
 _subscribers: dict[UUID, dict[WebSocket, str]] = defaultdict(dict)
 from board_presence_policy import TEACHER_COLOR, participant_color, valid_idle_age, idle_deadline, background_deadline
@@ -805,33 +898,17 @@ async def fetch_live_authorization_rows(pool: asyncpg.Pool, query: str, *args):
         raise DatabaseUnavailable(DATABASE_UNAVAILABLE_MESSAGE) from exc
 
 
-async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
-                                include_version: bool = False) -> dict[str, asyncpg.Record]:
-    """Fresh authorization for a whole fan-out, using one database round trip.
-
-    No TTL/permission cache: session revocation, board deletion, admin changes
-    and membership updates are still checked on every event.
-    """
-    identities = {}
-    for token in set(tokens):
-        try:
-            claims = jwt_claims(token)
-            identities[token] = (UUID(claims["sub"]), UUID(claims["sid"]))
-        except HTTPException:
-            continue
-    if not identities:
-        return {}
-    pairs = list(set(identities.values()))
-    rows = await fetch_live_authorization_rows(
-        pool,
-        """WITH board_context AS MATERIALIZED (
+# Shared verbatim live authorization query; the isolated ink pilot can
+# reuse it on its own transaction without acquiring a second connection.
+BOARD_SESSION_AUTH_SQL = """WITH board_context AS MATERIALIZED (
                     SELECT b.id,b.is_pilot,b.owner_id,
                            billing_unlimited(b.owner_id) AS unlimited,
-                           billing_readonly(b.id) AS readonly
+                           billing_readonly(b.id) AS readonly,
+                           COALESCE((to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean,false) AS legacy_frozen
                     FROM boards b WHERE b.id=$1 AND b.deleted_at IS NULL
                  )
                  SELECT u.id, s.id AS session_id, u.display_name, u.is_admin, u.account_role, u.teacher_status,
-                      b.is_pilot, b.owner_id, b.unlimited, COALESCE(d.version, 0) AS version,
+                      b.is_pilot, b.owner_id, b.unlimited, b.legacy_frozen, COALESCE(d.version, 0) AS version,
                       CASE WHEN b.id IS NULL THEN NULL
                            WHEN b.readonly AND NOT u.is_admin AND (b.owner_id=u.id OR m.user_id IS NOT NULL) THEN 'viewer'
                            WHEN b.owner_id = u.id THEN 'owner'
@@ -856,7 +933,37 @@ async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
                     SELECT 1 FROM service_maintenance sm
                     WHERE sm.starts_at<=now() AND (sm.ends_at IS NULL OR sm.ends_at>now())
                       AND NOT (u.guest_board_id IS NULL AND (u.is_admin OR u.id=ANY(sm.allowed_accounts)))
-                  )""",
+                  )"""
+
+
+async def lookup_board_session_on_connection(conn: asyncpg.Connection, board_id: UUID,
+                                             token: str) -> asyncpg.Record:
+    claims = jwt_claims(token)
+    rows = await conn.fetch(BOARD_SESSION_AUTH_SQL, board_id,
+                            [UUID(claims["sub"])], [UUID(claims["sid"])], False)
+    return require_board_session({token: rows[0]} if rows else {}, token)
+
+
+async def lookup_board_sessions(pool: asyncpg.Pool, board_id: UUID, tokens,
+                                include_version: bool = False) -> dict[str, asyncpg.Record]:
+    """Fresh authorization for a whole fan-out, using one database round trip.
+
+    No TTL/permission cache: session revocation, board deletion, admin changes
+    and membership updates are still checked on every event.
+    """
+    identities = {}
+    for token in set(tokens):
+        try:
+            claims = jwt_claims(token)
+            identities[token] = (UUID(claims["sub"]), UUID(claims["sid"]))
+        except HTTPException:
+            continue
+    if not identities:
+        return {}
+    pairs = list(set(identities.values()))
+    rows = await fetch_live_authorization_rows(
+        pool,
+        BOARD_SESSION_AUTH_SQL,
         board_id, [pair[0] for pair in pairs], [pair[1] for pair in pairs], include_version,
     )
     by_identity = {(row["id"], row["session_id"]): row for row in rows}
@@ -1161,7 +1268,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
                            approval_request_id: str | None = None, timings: dict | None = None, diagnostics: dict | None = None,
-                           allow_disjoint_rebase: bool = False):
+                           allow_disjoint_rebase: bool = False, rollback_grant=None, rollback_token=None):
     phase_started = time.monotonic()
     def mark(phase):
         nonlocal phase_started
@@ -1191,6 +1298,14 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             board, role = await board_access(conn, board_id, user["id"], lock=True)
             if role not in ("owner", "editor") and not user["is_admin"]:
                 error(403, "Недостаточно прав для изменения доски.")
+            if rollback_grant is not None:
+                from ink_legacy_writer_release import permit_legacy_rollback_write
+                try:
+                    await permit_legacy_rollback_write(conn,board_id,user["id"],rollback_token,rollback_grant,expected_version)
+                except (PermissionError,ValueError):
+                    error(409,"legacy_rollback_grant_invalid")
+                # No automatic rebase across the explicit recovery boundary.
+                allow_disjoint_rebase=False
             participant = await board_participant(conn, board_id, user, role)
             if diagnostics is not None:
                 diagnostics["role"] = participant
@@ -1507,7 +1622,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
 async def persist_document(board_id: UUID, expected_version: int, request: Request | WebSocket,
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
-                           approval_request_id: str | None = None, allow_disjoint_rebase: bool = False):
+                           approval_request_id: str | None = None, allow_disjoint_rebase: bool = False,
+                           rollback_grant=None, rollback_token=None):
     started = time.monotonic()
     occurred_at = round(time.time()*1000)
     transport = "socket" if isinstance(request, WebSocket) else "http"
@@ -1520,7 +1636,8 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
             "timings_ms":timings, "ink":bool(ink_gesture), **diagnostics, **fields})
     try:
         result = await _persist_document(board_id, expected_version, request, user, version_only,
-                                        document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics, allow_disjoint_rebase)
+                                        document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics,
+                                        allow_disjoint_rebase,rollback_grant,rollback_token)
     except HTTPException as exc:
         reason = None
         if exc.status_code == 403:
@@ -1531,6 +1648,12 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
             else:
                 reason = "access_denied"
         log_event("save_error",status=exc.status_code,**({"denial_reason":reason} if reason else {}))
+        raise
+    except asyncpg.PostgresError as exc:
+        if exc.sqlstate=="55000" and exc.message=="legacy_protocol_frozen":
+            log_event("save_error",status=409)
+            error(409,"legacy_protocol_frozen")
+        log_event("save_error",status=500)
         raise
     except Exception:
         log_event("save_error",status=500)
@@ -1580,7 +1703,9 @@ async def get_board_sync_journal(board_id: UUID, request: Request, user=Depends(
 async def save_document(board_id: UUID, data: SaveDocumentInput, request: Request,
                         version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128), user=Depends(current_user)):
     return await persist_document(board_id, data.expected_version, request, user, version_only,
-                                  document=data.document,ink_gesture=ink_gesture)
+                                  document=data.document,ink_gesture=ink_gesture,
+                                  rollback_grant=request.headers.get("X-Lektrus-Rollback-Grant"),
+                                  rollback_token=request.headers.get("Authorization","")[7:])
 
 
 @app.patch("/api/v1/boards/{board_id}/document")
@@ -1588,7 +1713,9 @@ async def patch_document(board_id: UUID, data: PatchDocumentInput, request: Requ
                          version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128),
                          disjoint_ink_rebase: bool = False, user=Depends(current_user)):
     return await persist_document(board_id, data.expected_version, request, user, version_only,
-                                  delta=data.delta,ink_gesture=ink_gesture,allow_disjoint_rebase=disjoint_ink_rebase)
+                                  delta=data.delta,ink_gesture=ink_gesture,allow_disjoint_rebase=disjoint_ink_rebase,
+                                  rollback_grant=request.headers.get("X-Lektrus-Rollback-Grant"),
+                                  rollback_token=request.headers.get("Authorization","")[7:])
 
 class AttachmentDecisionInput(BaseModel):
     approved: bool = Field(strict=True)
@@ -1717,6 +1844,12 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             return
         claims = jwt_claims(token)
         user = await lookup_board_session(websocket.app.state.pool, board_id, token, include_version=True)
+        gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
+        if gateway is not None and board_id in gateway.boards and user["legacy_frozen"]:
+            # An enabled frozen board cannot consume another set of seats or
+            # open an old editor socket alongside the new journal.
+            await websocket.close(code=4403)
+            return
         current_role = user["role"]
         current_version = user["version"]
         if len(_subscribers[board_id]) >= 100:
@@ -1810,8 +1943,11 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     error(403, "Недостаточно прав для изменения доски.")
                 if not isinstance(request_id, str) or not 1 <= len(request_id) <= 96:
                     error(422, "Некорректный идентификатор запроса.")
-                if set(message) - {"type","request_id","expected_version","delta","ink_gesture","cursor","after_request_id"}:
+                if set(message) - {"type","request_id","expected_version","delta","ink_gesture","cursor","after_request_id","rollback_grant"}:
                     error(422, "Некорректный запрос.")
+                rollback_grant=message.get("rollback_grant")
+                if "rollback_grant" in message and (not isinstance(rollback_grant,str) or "after_request_id" in message):
+                    error(422,"legacy_rollback_grant_invalid")
                 version, delta, gesture = message.get("expected_version"), message.get("delta"), message.get("ink_gesture")
                 if type(version) is not int or not 1 <= version <= 2**63-1 or not isinstance(delta,dict):
                     error(422, "Некорректные изменения.")
@@ -1856,7 +1992,8 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 try:
                     saved = await persist_document(board_id, base_version, websocket, refreshed_user, True,
                         delta=delta, ink_gesture=gesture, ink_cursor=cursor,
-                        allow_disjoint_rebase=disjoint_ink_rebase)
+                        allow_disjoint_rebase=disjoint_ink_rebase,
+                        rollback_grant=rollback_grant,rollback_token=token)
                 except (HTTPException, *DATABASE_UNAVAILABLE_ERRORS):
                     raise
                 except Exception:
@@ -2035,6 +2172,14 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     continue
                 if refreshed_user["participant_role"] == "student" and message.get("type") in ("focus_view", "teacher_view", "guided_follow", "attachment_result"):
                     await websocket.send_json({"type": "event_error", "reason": "teacher_participant_required"})
+                    continue
+                # Frozen/released recovery boards only accept committed
+                # document revisions through the explicit grant writer.
+                # No old transient geometry/attachment events may reach peers.
+                if refreshed_user.get("legacy_frozen") and message.get("type") in (
+                    "live_ink","live_erase","ink_motion","ink_motion_ack","object_transform",
+                    "object_preview","editor_mutation","work_state","attachment_request","attachment_result"):
+                    await websocket.send_json({"type":"event_error","reason":"legacy_protocol_frozen"})
                     continue
                 if message.get("type") in ("ink_motion", "ink_motion_ack") and not (ink_motion and durable_ink_commits):
                     await websocket.send_json({"type":"event_error","reason":"ink_motion_not_negotiated"})

@@ -1,0 +1,405 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Ink vNext renderer and IndexedDB test</title></head>
+<body><svg width="800" height="600" viewBox="0 0 800 600"><g id="world"></g></svg>
+<script type="module">
+import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
+import {mountInkRenderer,createFrozenInkNode} from "/src/inkVNextRenderer.ts";
+import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
+import {createStreamingObjectMove} from "/src/inkVNextObjectMove.ts";
+import {runMixedSlotsRegression} from "./ink-vnext-mixed-slots.js";
+import {runMixedStreamingRegression} from "./ink-vnext-mixed-stream.js";
+import {runMixedLocalRegression} from "./ink-vnext-mixed-local.js";
+import {runMixedGestureSlotsRegression,runMixedGestureRendererRegression} from "./ink-vnext-mixed-gesture.js";
+import {mountFrozenMixedBaseline} from "/src/inkVNextMixedBaseline.ts";
+import {openInkOutbox,openInkRecovery} from "/src/inkVNextOutbox.ts";
+import {pilotRasterDimensions,verifyPilotRasterDecode} from "/src/inkPilotRasterPolicy.ts";
+const check=(condition,message)=>{if(!condition)throw Error(message)};
+const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+const store=createConfirmedInkStore();
+const world=document.getElementById("world");
+const renderer=mountInkRenderer(world,store);
+const page=(start,...effects)=>({type:"operations",head:start+effects.length-1,through:start+effects.length-1,batches:[effects.map((effect,i)=>({sequence:start+i,effect}))]});
+const meta=(kind="pen",count=1,finished=false)=>({generation:1,author:"teacher",kind,color:"#123456",weight:3,count,finished,translation:[0,0],rotation:0});
+try{
+  // Exercise actual browser storage across close/reopen and independent scopes.
+  const first=await openInkOutbox("teacher","board","writer");
+  const queued=await first.enqueue([{type:"begin",op_id:"one",stroke_id:"a",generation:1,kind:"pen",color:"#123456",weight:3,points:[[0,0]]}]);
+  const second=await first.enqueue([{type:"finish",op_id:"two",stroke_id:"a",generation:1,offset:1}]);
+  first.close();
+  const foreign=await openInkOutbox("student","board","writer");
+  check(!await foreign.first(),"other account must not read pending batch");
+  check((await foreign.readCurrent()).batches.length===0,"current export excludes other accounts");
+  foreign.close();
+  const reopened=await openInkOutbox("teacher","board","writer");
+  check((await reopened.first()).wire===queued.wire,"persisted bytes survive reopen");
+  check((await reopened.peek(2)).map(b=>b.wire).join("|")===[queued.wire,second.wire].join("|"),"bounded FIFO read in primary key order");
+  const exportedCurrent=await reopened.readCurrent();
+  check(exportedCurrent.epoch===null&&exportedCurrent.account==="teacher"&&
+    exportedCurrent.batches.map(b=>b.wire).join("|")===[queued.wire,second.wire].join("|"),"current export exact bytes and order");
+  check((await reopened.first()).wire===queued.wire,"export is read-only");
+  const otherEpoch=await openInkOutbox("teacher","board","writer",indexedDB,1);
+  check((await otherEpoch.readCurrent()).batches.length===0,"current export excludes retained epoch");
+  check((await otherEpoch.readRetained(null)).batches.length===2,"retained export unchanged");
+  const versioned=await otherEpoch.enqueue([{type:"begin",op_id:"epoch-one",stroke_id:"epoch-stroke",generation:1,kind:"pen",color:"#123456",weight:3,points:[[1,1]]}]);
+  const versionedExport=await otherEpoch.readCurrent();
+  check(versionedExport.epoch===1&&versionedExport.batches.length===1&&
+    versionedExport.batches[0].wire===versioned.wire,"versioned export keeps exact own epoch bytes");
+  check((await reopened.readCurrent()).batches.length===2,"unversioned export excludes new epoch");
+  let sameEpochRejected=false;
+  try{await otherEpoch.readRetained(1)}catch(error){sameEpochRejected=error.message==="outbox_recovery_scope_mismatch"}
+  check(sameEpochRejected,"retained export rejects current epoch");
+  // Read-only recovery includes all epochs without acquiring a writer or
+  // sending data. Verify actual IndexedDB transaction modes, isolation and FIFO.
+  const foreignWriter=await openInkOutbox("teacher","board","foreign",indexedDB,1);
+  const foreignBoard=await openInkOutbox("teacher","other-board","writer",indexedDB,1);
+  const foreignAccount=await openInkOutbox("other-account","board","writer",indexedDB,1);
+  const isolationOp=[{type:"begin",op_id:"foreign",stroke_id:"foreign",generation:1,kind:"pen",color:"#123456",weight:3,points:[[3,3]]}];
+  for(const scope of [foreignWriter,foreignBoard,foreignAccount])await scope.enqueue(isolationOp);
+  const txModes=[],originalTransaction=IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction=function(stores,mode,...rest){
+    if(this.name==="lektrus-ink-vnext-outbox")txModes.push(mode);
+    return originalTransaction.call(this,stores,mode,...rest);
+  };
+  let recovery;
+  try{
+    recovery=await openInkRecovery("teacher","board","writer");
+    check(Object.keys(recovery).sort().join(",")==="close,list,read","no write methods on recovery reader");
+    const rows=await recovery.list();
+    check(rows.length===2&&rows.some(r=>r.epoch===null&&r.count===2)&&
+      rows.some(r=>r.epoch===1&&r.count===1),"all exact-scope epochs, foreign scopes excluded");
+    check(JSON.stringify((await recovery.read(null)).batches)===JSON.stringify([queued,second]),"exact old queue FIFO");
+    check(JSON.stringify((await recovery.read(1)).batches)===JSON.stringify([versioned]),"exact current queue");
+    check((await recovery.read(2)).batches.length===0,"missing epoch is empty");
+    check(txModes.length===4&&txModes.every(m=>m==="readonly"),"recovery uses only readonly transactions");
+  }finally{recovery?.close();IDBDatabase.prototype.transaction=originalTransaction}
+  for(const scope of [foreignWriter,foreignBoard,foreignAccount])scope.close();
+  await otherEpoch.remove(versioned,1);
+  otherEpoch.close();
+  let skipped=false;
+  try{await reopened.remove(second,2)}catch(e){skipped=e.message==="outbox_not_head"}
+  check(skipped&&(await reopened.first()).requestId===queued.requestId,"cannot retire past a hole");
+  check(await reopened.retiredPrefix()===null,"unretired head has no claim");
+  // Abort after the delete request was scheduled. Both meta and row must roll back.
+  const put=IDBObjectStore.prototype.put;
+  let aborted=false;
+  try{
+    IDBObjectStore.prototype.put=function(...args){
+      const req=Reflect.apply(put,this,args);
+      if(this.name==="meta"&&args[0].scope===queued.scope)this.transaction.abort();
+      return req;
+    };
+    await reopened.remove(queued,1);
+  }catch{aborted=true}finally{IDBObjectStore.prototype.put=put}
+  check(aborted&&(await reopened.first()).wire===queued.wire,"aborted retirement retains head");
+  check(await reopened.retiredPrefix()===null,"aborted retirement cannot report proof");
+  await reopened.remove(queued,1);
+  await reopened.remove(queued,1); // uncertain local completion
+  check((await reopened.first()).wire===second.wire,"FIFO after first removal");
+  check(await reopened.retiredPrefix()===null,"do not report ahead of a retained suffix");
+  let refused=false;
+  try{await reopened.enqueueDraw(isolationOp)}catch(e){refused=e.message==="invalid_draw_draft"}
+  check(refused&&(await reopened.first()).wire===second.wire,"never rename an existing operation");
+  await reopened.remove(second,2);
+  check(!await reopened.first(),"queue empty after receipts");
+  reopened.close();
+  const afterDrain=await openInkOutbox("teacher","board","writer");
+  check(JSON.stringify(await afterDrain.retiredPrefix())===JSON.stringify({requestId:second.requestId,receiptThrough:2}),"exact retired prefix survives reopen and empty FIFO");
+  const third=await afterDrain.enqueue(isolationOp);
+  const writer=queued.requestId.split("_")[1];
+  check(queued.requestId.startsWith("q1_"+writer+"_1_")&&second.requestId.startsWith("q1_"+writer+"_2_")&&
+    third.requestId.startsWith("q1_"+writer+"_3_")&&versioned.requestId.split("_")[1]!==writer,
+    "non-reused writer prefix across IDB reopen and separate epochs");
+  // Simulate an older v1 client rewriting meta while a numbered row survives.
+  const legacyMeta=()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open("lektrus-ink-vnext-outbox",1);
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction("meta","readwrite");
+      tx.objectStore("meta").put({scope:third.scope,count:1,bytes:third.bytes});
+      tx.oncomplete=()=>{db.close();resolve()};
+      tx.onabort=()=>{db.close();reject(tx.error)};
+    };
+  });
+  await legacyMeta();
+  check(await afterDrain.retiredPrefix()===null,"downgraded metadata cannot claim retirement");
+  const oldSuffix=await afterDrain.enqueue([{...isolationOp[0],op_id:"old-suffix"}]);
+  check(!oldSuffix.requestId.startsWith("q1_")&&(await afterDrain.first()).wire===third.wire,"v1 drain unchanged");
+  await afterDrain.remove(third,3);
+  await afterDrain.remove(oldSuffix,4);
+  const renewed=await afterDrain.enqueue([{...isolationOp[0],op_id:"new-scope"}]);
+  check(renewed.requestId.startsWith("q1_")&&renewed.requestId.split("_")[1]!==writer&&
+    renewed.requestId.split("_")[2]==="1","v1 downgrade never reuses a prefix");
+  await afterDrain.remove(renewed,5);
+  afterDrain.close();
+  // 10k unrelated confirmed strokes, 200 append packets to one stroke.
+  store.apply({type:"snapshot_begin",sequence:0,stroke_count:10000});
+  for(let i=0;i<10000;i+=100){
+    store.apply({type:"snapshot_part",sequence:0,records:Array.from({length:100},(_,j)=>({
+      id:"s"+(i+j),offset:0,points:[[i===0&&j===0?10:1000,10]],stroke:meta(i===0&&j===0?"marker":"pen")
+    }))});
+  }
+  store.apply({type:"snapshot_end",sequence:0});
+  await nextFrame();
+  check(world.childElementCount===10000,"initial groups");
+  const active=world.firstElementChild,unrelated=world.lastElementChild;
+  const untouchedPath=unrelated.firstElementChild,untouchedD=untouchedPath.getAttribute("d");
+  check(active.getAttribute("opacity")==="0.32","marker opacity on group");
+  let sequence=1;
+  const before=renderer.metrics();
+  for(let i=0;i<150;i++){
+    store.apply(page(sequence++,{type:"append",stroke_id:"s0",generation:1,offset:i+1,points:[[i+11,20]]}));
+  }
+  await nextFrame();
+  check(renderer.metrics().frames===before.frames+1,"coalesce 150 packets into one frame");
+  check(renderer.metrics().updates===before.updates+1,"update only active stroke");
+  check(active===world.firstElementChild&&unrelated===world.lastElementChild,"stable groups");
+  check(active.childElementCount===2,"bounded paths");
+  const sealed=active.firstElementChild,sealedD=sealed.getAttribute("d");
+  for(let i=150;i<200;i++){
+    store.apply(page(sequence++,{type:"append",stroke_id:"s0",generation:1,offset:i+1,points:[[i+11,20]]}));
+  }
+  await nextFrame();
+  check(active.firstElementChild===sealed&&sealed.getAttribute("d")===sealedD,"sealed geometry unchanged");
+  check(unrelated.firstElementChild===untouchedPath&&untouchedPath.getAttribute("d")===untouchedD,"unrelated geometry unchanged");
+  store.apply(page(sequence++,{type:"finish",stroke_id:"s0",generation:1,offset:201}));
+  store.apply(page(sequence++,{type:"translate",stroke_id:"s0",generation:1,dx:10,dy:15}));
+  await nextFrame();
+  check(active.getAttribute("transform")==="translate(10 15) rotate(0)","transform only");
+  check(sealed.getAttribute("d")===sealedD,"move does not rebuild raw geometry");
+  renderer.setCamera(20,30,1.5);
+  check(world.getAttribute("transform")==="translate(20 30) scale(1.5)","camera independent");
+  store.apply(page(sequence++,{type:"replace_fragments",stroke_id:"s0",children:[{
+    id:"fragment",generation:1,author:"teacher",kind:"marker",color:"#123456",weight:3,finished:true,points:[[10,10],[20,20]]
+  }]}));
+  await nextFrame();
+  check(!active.isConnected&&world.lastElementChild.getAttribute("data-ink-id")==="fragment","atomic replacement");
+  // Snapshot staging leaves the previous frame visible until completion.
+  store.apply({type:"snapshot_begin",sequence,stroke_count:1});
+  store.apply({type:"snapshot_part",sequence,records:[{id:"fragment",offset:0,points:[[1,2]],stroke:meta("marker",1,true)}]});
+  await nextFrame();
+  check(world.childElementCount===10000,"partial snapshot must not clear current drawing");
+  const fragment=world.lastElementChild;
+  store.apply({type:"snapshot_end",sequence});
+  await nextFrame();
+  check(world.childElementCount===1&&world.firstElementChild===fragment,"snapshot reuses surviving logical node");
+  check(fragment.firstElementChild.getAttribute("d")==="M1 2 L1 2","snapshot geometry replaced");
+  renderer.dispose();
+  check(world.childElementCount===0,"dispose removes owned nodes");
+  // A composed projection can invalidate its optimistic fragments before
+  // emitting the snapshot hint. Verify actual SVG cleanup even when those
+  // formerly rendered IDs are not supplied in the hint.
+  const projected=id=>({id,...meta("pen",2,true),tail:{previous:null,points:[[0,0],[10,10]]}});
+  let visible=new Map([["source",projected("source")],["unrelated",projected("unrelated")]]);
+  let notify;
+  const replacement=mountInkRenderer(world,{
+    get:id=>visible.get(id),getIds:()=>[...visible.keys()],
+    subscribeChanges:fn=>{notify=fn;return()=>{}}
+  });
+  await nextFrame();
+  visible.delete("source");visible.set("left",projected("left"));visible.set("right",projected("right"));
+  notify(new Set(["source","left","right"]),false);
+  await nextFrame();
+  check(world.childElementCount===3&&world.querySelector('[data-ink-id="left"]'),"predicted fragments rendered");
+  visible.clear();notify(new Set(["source","unrelated"]),true);
+  await nextFrame();
+  check(world.childElementCount===0&&replacement.metrics().strokes===0,"blocked snapshot clears every optimistic SVG fragment");
+  visible.set("fresh",projected("fresh"));notify(new Set(),true);
+  await nextFrame();
+  check(world.childElementCount===1&&world.firstElementChild.getAttribute("data-ink-id")==="fresh","empty hint reconciles new snapshot");
+  replacement.dispose();
+  const baseline={source_version:1,sequence:1,source_digest:"a".repeat(64),entries:[
+    {id:"back",layer:"ink",hidden:false,groupId:null,stroke:{id:"back",...meta("pen",2,true),points:[[1,2],[3,4]]}},
+    {id:"hidden",layer:"legacy",hidden:true,groupId:null,item:{id:"hidden",kind:"pen",hidden:true,points:[{x:1,y:2}]}},
+    {id:"note",layer:"legacy",hidden:false,groupId:"g",item:{id:"note",kind:"text",groupId:"g",text:"between"}},
+    {id:"grouped",layer:"legacy",hidden:false,groupId:"g",item:{id:"grouped",kind:"marker",groupId:"g",points:[{x:5,y:6}]}},
+    {id:"front",layer:"ink",hidden:false,groupId:null,stroke:{id:"front",...meta("marker",401,true),author:null,points:Array.from({length:401},(_,i)=>[i/2,i/4])}}
+  ]};
+  const calls=[];
+  let failLegacy=false;
+  const mixed=mountFrozenMixedBaseline(world,baseline,(item,doc)=>{
+    calls.push(item.id);
+    if(failLegacy)throw Error("fixture_renderer_failed");
+    const node=doc.createElementNS("http://www.w3.org/2000/svg",item.kind==="text"?"text":"path");
+    if(item.kind==="text")node.textContent=item.text;
+    else node.setAttribute("d","M5 6 L5 6");
+    return node;
+  });
+  const mixedRoot=world.firstElementChild;
+  check([...mixedRoot.children].map(n=>n.getAttribute("data-mixed-id")).join(",")==="back,hidden,note,grouped,front","mixed DOM exact interleaving");
+  check(calls.join(",")==="note,grouped","hidden callback never invoked");
+  check(mixedRoot.children[1].getAttribute("display")==="none"&&mixedRoot.children[1].childElementCount===0,"hidden geometry absent");
+  check(mixedRoot.children[2].getAttribute("data-mixed-group")===mixedRoot.children[3].getAttribute("data-mixed-group"),"mixed group retained");
+  check(mixedRoot.querySelectorAll("[data-ink-id]").length===2,"standalone geometry not duplicated");
+  check(mixedRoot.querySelector('[data-ink-id="front"]').getAttribute("opacity")==="0.32","same marker rendering");
+  check(mixedRoot.querySelector('[data-ink-id="front"]').childElementCount===4,"long mixed ink uses existing segmented renderer");
+  let rejected=false;
+  const invalid=structuredClone(baseline);invalid.entries[4].stroke.points[400]=[Infinity,0];
+  try{mixed.replace(invalid)}catch{rejected=true}
+  check(rejected&&world.firstElementChild===mixedRoot,"invalid late stroke leaves previous DOM intact");
+  rejected=false;failLegacy=true;
+  try{mixed.replace(baseline)}catch{rejected=true}
+  check(rejected&&world.firstElementChild===mixedRoot,"legacy callback failure leaves previous DOM intact");
+  failLegacy=false;rejected=false;
+  const wrongDigest={...baseline,source_digest:"b".repeat(64)};
+  try{mixed.replace(wrongDigest)}catch{rejected=true}
+  check(rejected&&world.firstElementChild===mixedRoot,"same version different source refused");
+  const newer={...baseline,source_version:2,source_digest:"b".repeat(64)};
+  check(mixed.replace(newer).entries===5&&!mixedRoot.isConnected,"successful replacement atomic");
+  rejected=false;
+  try{mixed.replace(baseline)}catch{rejected=true}
+  check(rejected,"old source version refused");
+  mixed.dispose();
+  check(world.childElementCount===0,"mixed adapter removes owned root");
+  const mixedSlots=runMixedSlotsRegression(world,createFrozenInkNode);
+  const mixedStreaming=runMixedStreamingRegression(world);
+  const mixedLocal=runMixedLocalRegression(world);
+  const mixedGestureSlots=runMixedGestureSlotsRegression(world);
+  const mixedGestureRenderer=runMixedGestureRendererRegression(world);
+  // Real browser decoder, not a mocked ImageBitmap.
+  const canvas=document.createElement("canvas");canvas.width=3;canvas.height=2;
+  canvas.getContext("2d").fillRect(0,0,3,2);
+  for(const mime of ["image/png","image/jpeg","image/webp"]){
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,mime));
+    check(blob?.type===mime,"raster fixture codec "+mime);
+    const dims=pilotRasterDimensions(new Uint8Array(await blob.arrayBuffer()),mime);
+    check(dims.width===3&&dims.height===2&&dims.pixels===6,"raster header dimensions "+mime);
+    await verifyPilotRasterDecode(blob,dims.width,dims.height);
+    let mismatch=false;
+    try{await verifyPilotRasterDecode(blob,4,2)}catch(e){mismatch=e.message==="pilot_raster_decode_dimensions"}
+    check(mismatch,"native bitmap dimension mismatch "+mime);
+  }
+  let damaged=false;
+  try{await verifyPilotRasterDecode(new Blob([new Uint8Array([1,2,3])],{type:"image/png"}),3,2)}
+  catch(e){damaged=e.message==="pilot_raster_decode"}
+  check(damaged,"native decoder rejects damaged bytes");
+  // Real PDF.js worker with a tiny valid two-page PDF and exact page pixels.
+  const {renderPilotPdfPages,createPilotPdfBudget}=await import("/src/inkPilotPdfPreview.ts");
+  const {openPilotPdfPreview}=await import("/src/pdfPagination.ts");
+  const stream=body=>"<< /Length "+body.length+" >>\nstream\n"+body+"endstream";
+  const objects=["<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 5 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 30] /Resources << >> /Contents 6 0 R >>",
+    stream("1 0 0 rg 0 0 40 30 re f\n"),stream("0 0 1 rg 0 0 40 30 re f\n")];
+  let pdf="%PDF-1.4\n",offsets=[0];
+  for(let i=0;i<objects.length;i++){offsets.push(pdf.length);pdf+=(i+1)+" 0 obj\n"+objects[i]+"\nendobj\n"}
+  const xref=pdf.length;
+  pdf+="xref\n0 "+offsets.length+"\n0000000000 65535 f \n";
+  for(const offset of offsets.slice(1))pdf+=String(offset).padStart(10,"0")+" 00000 n \n";
+  pdf+="trailer\n<< /Size "+offsets.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
+  const pdfBytes=new TextEncoder().encode(pdf),pdfSignal=new AbortController().signal;
+  const previews=await renderPilotPdfPages(pdfBytes,[2,1,2],pdfSignal,openPilotPdfPreview,createPilotPdfBudget());
+  check([...previews.keys()].join(",")==="2,1","PDF previews preserve exact deduplicated page selection");
+  for(const [number,blob] of previews){
+    const bitmap=await createImageBitmap(blob),canvas=document.createElement("canvas");
+    try{
+      check(bitmap.width===120&&bitmap.height===90,"PDF preview bounded dimensions");
+      canvas.width=bitmap.width;canvas.height=bitmap.height;
+      const ctx=canvas.getContext("2d");ctx.drawImage(bitmap,0,0);
+      const rgba=[...ctx.getImageData(60,45,1,1).data];
+      check(rgba.join(",")===(number===1?"255,0,0,255":"0,0,255,255"),"actual PDF page pixels "+number);
+    }finally{bitmap.close();canvas.width=0;canvas.height=0}
+  }
+  let wrongPage=false;
+  try{await renderPilotPdfPages(pdfBytes,[3],pdfSignal,openPilotPdfPreview,createPilotPdfBudget())}
+  catch(e){wrongPage=e.message==="pilot_pdf_page_count"}
+  check(wrongPage,"PDF page is refused instead of clamped");
+  // Combined resource boundary, with actual PDF.js and browser blob URLs.
+  // Only HTTP fixture bytes/grant are supplied by the test. No production admission.
+  const {createPilotMixedAssets}=await import("/src/inkPilotMixedAssets.ts");
+  const mixedScope={board:"00000000-0000-4000-8000-000000000001",author:"00000000-0000-4000-8000-000000000002",
+    pilotEpoch:1,legacyVersion:1,sourceDigest:"a".repeat(64),url:"ws://127.0.0.1:12345/ink"};
+  const {url:mixedSocket,...mixedBinding}=mixedScope;
+  const pngBlob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+  const pngBytes=new Uint8Array(await pngBlob.arrayBuffer());
+  async function attachmentEntry(id,mime,bytes){
+    const hash=await crypto.subtle.digest("SHA-256",bytes);
+    return {id,mime,size:bytes.length,sha256:[...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,"0")).join("")};
+  }
+  const attachmentGrant={...mixedBinding,assets:[await attachmentEntry("sheet","application/pdf",pdfBytes),
+    await attachmentEntry("photo","image/png",pngBytes)],pdfEvidence:{sheet:{pageCount:2,pages:{1:[40,30],2:[40,30]},pixels:21600}}};
+  const mediaBox={x:10,y:20,width:40,height:30,text:""},pdfItem={...mediaBox,kind:"pdf",assetId:"sheet",mime:"application/pdf",name:"sheet.pdf",pdfPage:2};
+  const attachmentDoc={items:[pdfItem,{...pdfItem,pdfPage:1},{...pdfItem,hidden:true},{...mediaBox,kind:"image",assetId:"photo",mime:"image/png",name:"photo.png"}]};
+  const realFetch=window.fetch,attachmentCalls=[];
+  let currentSecret="fixture-one";
+  const combined=createPilotMixedAssets(mixedScope,location.hostname,attachmentDoc,attachmentGrant,
+    async (scope,secret,signal)=>{
+      check(scope.board===mixedScope.board&&secret===currentSecret&&!signal.aborted,"exact mixed admission scope");
+      return attachmentGrant;
+    },openPilotPdfPreview);
+  try{
+    window.fetch=async (input,init)=>{
+      const url=String(input);
+      if(!url.startsWith("http://127.0.0.1:12345/api/v1/boards/"))return realFetch.call(window,input,init);
+      const entry=attachmentGrant.assets.find(e=>url==="http://127.0.0.1:12345/api/v1/boards/"+mixedScope.board+"/assets/"+e.id);
+      check(!!entry&&init.headers.Authorization==="Bearer "+currentSecret&&init.credentials==="omit"&&init.redirect==="error"&&init.cache==="no-store","mixed authenticated asset GET");
+      attachmentCalls.push(entry.id);
+      return new Response(entry.id==="photo"?pngBytes:pdfBytes,{headers:{"content-type":entry.mime,"content-length":String(entry.size)}});
+    };
+    await combined.prepare(currentSecret,new AbortController().signal);
+    const oldPage=combined.pdfUrl("sheet",2),oldRaster=combined.rasterUrl("photo");
+    async function checkMixedPixel(url,expected){
+      const response=await fetch(url),blob=await response.blob();
+      check(blob.type==="image/png","mixed resource exposes only decoded PNG");
+      const bitmap=await createImageBitmap(blob),sample=document.createElement("canvas");
+      try{sample.width=bitmap.width;sample.height=bitmap.height;const ctx=sample.getContext("2d");ctx.drawImage(bitmap,0,0);
+        check([...ctx.getImageData(Math.floor(bitmap.width/2),Math.floor(bitmap.height/2),1,1).data].join(",")===expected,"mixed PDF exact page pixels");
+      }finally{bitmap.close();sample.width=sample.height=0}
+    }
+    await checkMixedPixel(oldPage,"0,0,255,255");await checkMixedPixel(combined.pdfUrl("sheet",1),"255,0,0,255");
+    check(attachmentCalls.join(",")==="photo,sheet","one GET per file despite repeated pages");
+    currentSecret="fixture-two";await combined.prepare(currentSecret,new AbortController().signal);
+    check(combined.pdfUrl("sheet",2)!==oldPage&&combined.rasterUrl("photo")!==oldRaster,"fresh mixed generation");
+    for(const url of [oldPage,oldRaster]){let revoked=false;try{await fetch(url)}catch{revoked=true}check(revoked,"old mixed URL revoked")}
+    await checkMixedPixel(combined.pdfUrl("sheet",2),"0,0,255,255");
+    check(attachmentCalls.join(",")==="photo,sheet,photo,sheet","fresh GET per file per connection");
+  }finally{combined.revoke();window.fetch=realFetch}
+  // Real SVG nodes: ordinary objects move in their existing world-space
+  // slots, while ink and neighboring content retain their exact nodes/order.
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  const poseWorld=document.createElementNS(svg.namespaceURI,"g");svg.appendChild(poseWorld);document.body.appendChild(svg);
+  const poseStore=createConfirmedInkStore(undefined,true);
+  const sources=new Map([["note",{body:{id:"note",kind:"text",x:10,y:20,width:100,height:40},hidden:false,groupId:null}],
+    ["shape",{body:{id:"shape",kind:"shape",x:40,y:50,width:40,height:30},hidden:false,groupId:null}]]);
+  let renders=0;
+  let submitted=null;
+  const localPoseMove=createStreamingObjectMove({store:poseStore,bounds:()=>({width:100,height:40,locked:false}),
+    canEdit:()=>true,newId:()=>"local-pose",clock:{set:fn=>setTimeout(fn,0),clear:id=>clearTimeout(id)},
+    enqueue:async ops=>{submitted={wire:JSON.stringify({operations:ops})};return submitted},
+    onError:error=>{throw error},onChange:()=>{}});
+  const poseRenderer=mountMixedInkRenderer(poseWorld,poseStore,{localObjectMove:localPoseMove,renderLegacy(body,doc){
+    renders++;const g=doc.createElementNS(svg.namespaceURI,"g");
+    g.setAttribute("transform","translate("+body.x+" "+body.y+") rotate(30)");
+    const rect=doc.createElementNS(svg.namespaceURI,"rect");rect.setAttribute("width","20");rect.setAttribute("height","10");g.appendChild(rect);return g;
+  }});
+  const poseSnapshot=(seq,g,x,y)=>{
+    poseStore.apply({type:"snapshot_begin",sequence:seq,stroke_count:1,object_count:2});
+    poseStore.apply({type:"snapshot_part",sequence:seq,records:[{id:"ink",offset:0,points:[[0,0]],stroke:meta("pen",1,true)}]});
+    poseStore.apply({type:"object_pose_part",sequence:seq,records:[{id:"note",generation:g,x,y},{id:"shape",generation:1,x:40,y:50}]});
+    poseStore.apply({type:"snapshot_end",sequence:seq});
+  };
+  const entries=[{id:"note",layer:"legacy"},{id:"ink",layer:"ink"},{id:"shape",layer:"legacy"}];
+  const installPose=seq=>poseRenderer.install({revision:1,inkSequence:seq,legacyVersion:1,entries},{version:1,items:sources});
+  try{
+    poseSnapshot(1,1,10,20);installPose(1);
+    const root=poseWorld.firstElementChild,slot=root.children[0],content=slot.firstElementChild,ink=root.children[1],shape=root.children[2];
+    const originalTransform=content.getAttribute("transform");
+    const before=poseRenderer.metrics();
+    localPoseMove.begin(["note"]);localPoseMove.update(90,100);
+    await nextFrame();
+    check(slot.getAttribute("transform")==="translate(90 100)"&&slot.firstElementChild===content,"local pointer prediction in exact same slot");
+    check(submitted&&localPoseMove.isBusy(),"ordinary motion queued before finish");
+    poseStore.apply(page(2,{type:"object_pose",id:"note",generation:2,x:100,y:120,own_op_id:"local-pose"}));
+    localPoseMove.finish();localPoseMove.appliedBatch(submitted);
+    await nextFrame();
+    check(slot.getAttribute("transform")==="translate(90 100)","ordinary pose applied");
+    check(slot.firstElementChild===content&&content.getAttribute("transform")===originalTransform&&
+      root.children[1]===ink&&root.children[2]===shape&&renders===2,"ordinary motion retains content and order");
+    check(poseRenderer.metrics().reconciles===before.reconciles,"motion does not reconcile inventory");
+    poseSnapshot(4,3,200,220);installPose(4);
+    check(root.children[0]===slot&&slot.firstElementChild===content&&renders===2,"snapshot retains same slot");
+    check(slot.getAttribute("transform")==="translate(190 200)","reconnect restores absolute coordinates");
+  }finally{localPoseMove.dispose();poseRenderer.dispose();svg.remove()}
+  window.result={ok:true,objectPoseSlots:true,pdfPreview:true,mixedAttachments:true,mixedSlots,mixedStreaming,mixedLocal,mixedGestureSlots,mixedGestureRenderer,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
+}catch(error){window.result={error:String(error?.stack??error)}}
+</script></body></html>

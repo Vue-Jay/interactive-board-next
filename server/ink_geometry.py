@@ -1,0 +1,112 @@
+"""Indexed ink geometry projection for the experimental durable journal.
+
+The transaction owner must hold the per-board stream lock. Every update is
+atomic with the operation/receipt. Replay stays independent for verification.
+"""
+from __future__ import annotations
+
+import json
+from uuid import UUID
+
+from ink_operations import (MAX_PACKET_POINTS, InkStyle, InvalidInkOperation,
+                            _bounds, _points, next_transform)
+
+
+class InkGeometryError(ValueError):
+    pass
+
+
+def encode(value):
+    return json.dumps(value,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+
+
+def decode(value):
+    return json.loads(value) if isinstance(value,str) else value
+
+
+async def create_geometry(conn,board_id,stroke_id,style: InkStyle,points):
+    await conn.execute(
+        """INSERT INTO ink_vnext_geometry(board_id,stroke_id,style,raw_bounds)
+           VALUES($1,$2,$3::jsonb,$4::jsonb)""",
+        board_id,stroke_id,encode({"kind":style.kind,"color":style.color,"weight":style.weight}),
+        encode(_bounds(tuple(points))))
+    await conn.executemany(
+        """INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
+           VALUES($1,$2,$3,$4::jsonb)""",
+        [(board_id,stroke_id,start,encode(points[start:start+MAX_PACKET_POINTS]))
+         for start in range(0,len(points),MAX_PACKET_POINTS)])
+
+
+async def geometry_row(conn,board_id,stroke_id):
+    row=await conn.fetchrow(
+        """SELECT style,raw_bounds,translation,erased_by,cut_children,rotation FROM ink_vnext_geometry
+           WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id)
+    if row is None:
+        raise InkGeometryError("missing_indexed_geometry")
+    return row
+
+
+async def append_geometry(conn,board_id,stroke_id,offset,points):
+    row=await geometry_row(conn,board_id,stroke_id)
+    if row["erased_by"] is not None or decode(row["translation"])!=[0,0] or row["rotation"]!=0:
+        raise InkGeometryError("invalid_append_projection")
+    a,b,c,d=decode(row["raw_bounds"])
+    x,y,z,w=_bounds(points)
+    await conn.execute(
+        """INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
+           VALUES($1,$2,$3,$4::jsonb)""",board_id,stroke_id,offset,encode(points))
+    await conn.execute(
+        """UPDATE ink_vnext_geometry SET raw_bounds=$3::jsonb
+           WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id,
+        encode((min(a,x),min(b,y),max(c,z),max(d,w))))
+
+
+async def load_raw_points(conn,board_id,stroke_id,count,row):
+    """Only this stroke's indexed chunks, never another stroke or the log."""
+    chunks=await conn.fetch(
+        """SELECT start_offset,points FROM ink_vnext_chunks
+           WHERE board_id=$1 AND stroke_id=$2 ORDER BY start_offset""",board_id,stroke_id)
+    points=[]
+    for chunk in chunks:
+        if chunk["start_offset"]!=len(points):
+            raise InkGeometryError("geometry_chunk_gap")
+        points.extend(_points(decode(chunk["points"])))
+        if len(points)>count:
+            raise InkGeometryError("geometry_point_count")
+    if len(points)!=count or not points:
+        raise InkGeometryError("geometry_point_count")
+    if tuple(decode(row["raw_bounds"]))!=_bounds(tuple(points)):
+        raise InkGeometryError("geometry_bounds")
+    return points
+
+
+async def transform_geometry(conn,board_id,stroke_id,op):
+    row=await geometry_row(conn,board_id,stroke_id)
+    if row["erased_by"] is not None:
+        raise InkGeometryError("invalid_translation_projection")
+    shift,angle=next_transform(tuple(decode(row["raw_bounds"])),tuple(decode(row["translation"])),row["rotation"],op)
+    await conn.execute(
+        """UPDATE ink_vnext_geometry SET translation=$3::jsonb,rotation=$4
+           WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id,encode(shift),angle)
+    return shift,angle
+
+
+async def mark_erased(conn,board_id,stroke_id,actor: UUID):
+    row=await geometry_row(conn,board_id,stroke_id)
+    if row["erased_by"] is not None:
+        raise InkGeometryError("already_erased_geometry")
+    await conn.execute(
+        """UPDATE ink_vnext_geometry SET erased_by=$3
+           WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id,actor)
+
+
+async def restore_geometry(conn,board_id,stroke_id,actor: UUID,*,cut=False):
+    # Missing geometry is intentional for split tombstones; never resurrect
+    # their source while descendants remain live.
+    restored=await conn.fetchval(
+        """UPDATE ink_vnext_geometry SET erased_by=NULL,cut_children=NULL
+           WHERE board_id=$1 AND stroke_id=$2 AND erased_by=$3
+             AND (cut_children IS NOT NULL)=$4
+           RETURNING stroke_id""",board_id,stroke_id,actor,cut)
+    if restored is None:
+        raise InvalidInkOperation("restore_not_allowed")

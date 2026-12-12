@@ -1,0 +1,184 @@
+/** Real Chromium/React SVG regression; no production board or network traffic. */
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {createServer} from 'vite';
+
+const chromePath=process.env.CHROME_PATH||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(existsSync);
+assert.ok(chromePath,'Chromium is required for this browser regression');
+const server=await createServer({server:{host:'127.0.0.1',port:0}});
+const profile=await mkdtemp(path.join(tmpdir(),'lektrus-vnext-renderer-'));
+let chrome,ws;
+try{
+  await server.listen();
+  const url=`http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/ink-vnext-renderer.html`;
+  const response=await fetch(url,{signal:AbortSignal.timeout(10000)});
+  assert.equal(response.status,200,'Vite fixture must be reachable before launching Chrome');
+  // Chrome allocates its own debugging port; avoid racing another process
+  // for a port released between net.listen() and Chrome startup.
+  let debugPort;
+  let startupLog='';
+  chrome=spawn(chromePath,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
+    '--no-first-run','--disable-extensions','--remote-allow-origins=*',
+    '--remote-debugging-port=0','--no-proxy-server',`--user-data-dir=${profile}`,'about:blank'],{stdio:['ignore','ignore','pipe']});
+  chrome.stderr.on('data',chunk=>{if(startupLog.length<6000)startupLog+=String(chunk)});
+  let target;
+  const targetDeadline=Date.now()+60000;
+  while(!target&&Date.now()<targetDeadline){
+    if(chrome.exitCode!==null||chrome.signalCode!==null)throw Error(`Chromium exited before startup: ${startupLog}`);
+    try{
+      if(!debugPort){
+        const portFile=await readFile(path.join(profile,'DevToolsActivePort'),'utf8');
+        debugPort=Number(portFile.split('\n')[0]);
+        if(!Number.isInteger(debugPort)||debugPort<=0)throw Error('Invalid debugging port');
+      }
+      const pages=await fetch(`http://127.0.0.1:${debugPort}/json/list`,{signal:AbortSignal.timeout(2500)}).then(r=>r.json());
+      target=pages.find(page=>page.type==='page'&&page.url==='about:blank');
+    }catch(error){
+      if(error.code!=='ENOENT'&&error.name!=='TimeoutError'&&!(error instanceof TypeError))throw error;
+    }
+    if(!target)await delay(150);
+  }
+  assert.ok(target,`Browser fixture not found: ${startupLog}`);
+  ws=new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true})});
+  let id=0;
+  const call=(method,params={})=>new Promise((resolve,reject)=>{
+    const requestId=++id;
+    const timeout=setTimeout(()=>{ws.removeEventListener('message',receive);reject(Error('CDP evaluation timed out'))},5000);
+    function receive(event){
+      const data=JSON.parse(event.data);
+      if(data.id!==requestId)return;
+      clearTimeout(timeout);ws.removeEventListener('message',receive);
+      if(data.error||data.result?.exceptionDetails)reject(Error(JSON.stringify(data.error||data.result.exceptionDetails)));
+      else resolve(data.result);
+    }
+    ws.addEventListener('message',receive);
+    ws.send(JSON.stringify({id:requestId,method,params}));
+  });
+  const navigation=await call('Page.navigate',{url});
+  assert.ok(!navigation.errorText,navigation.errorText);
+  let result;
+  const renderDeadline=Date.now()+60000;
+  while(!result&&Date.now()<renderDeadline){
+    try{
+      const evaluated=await call('Runtime.evaluate',{expression:'window.result',returnByValue:true});
+      result=evaluated?.result?.value;
+    }catch(error){
+      if(!/context|navigat/i.test(String(error)))throw error;
+    }
+    if(!result)await delay(150);
+  }
+  assert.ok(result,'Browser regression did not finish');
+  assert.ok(!result.error,result.error);
+  assert.equal(result.ok,true);
+  assert.equal(result.packets,200);
+  assert.equal(result.initialStrokes,10000);
+  assert.equal(result.idbReopen,true);
+  assert.equal(result.mixedBaseline,true);
+  assert.equal(result.pdfPreview,true);
+  assert.equal(result.mixedAttachments,true);
+  assert.equal(result.mixedSlots,true);
+  assert.equal(result.objectPoseSlots,true);
+  assert.equal(result.mixedStreaming.interleavedPackets,400);
+  assert.equal(result.mixedStreaming.initialStrokes,1000);
+  assert.equal(result.mixedStreaming.wireRenderer,true);
+  assert.equal(result.mixedLocal,true);
+  assert.equal(result.mixedGestureSlots,true);
+  assert.equal(result.mixedGestureRenderer,true);
+  console.log('Ink vNext real Chromium:',JSON.stringify(result));
+  // Real trusted mouse/touch input on a separately mounted composed session.
+  // Network authority is controlled in-process; actual IndexedDB, Web Locks,
+  // pointer capture, screen matrix and SVG rendering run in Chromium.
+  const surfaceUrl=new URL('/tests/fixtures/ink-vnext-surface.html',url).href;
+  await call('Page.bringToFront');
+  const nav=await call('Page.navigate',{url:surfaceUrl});
+  assert.ok(!nav.errorText,nav.errorText);
+  async function evaluate(expression){
+    const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+    return r.result.value;
+  }
+  async function until(expression,label){
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){
+      let value;
+      try{value=await evaluate(expression)}catch(error){if(!/context|navigat/i.test(String(error)))throw error}
+      if(value)return value;
+      await delay(30);
+    }
+    throw Error(label+' '+JSON.stringify(await evaluate('window.fixtureError??{status:window.fixture?.status(),view:window.fixture?.view(),dom:window.fixture?.dom(),errors:window.fixture?.errors(),events:window.fixture?.events()}')));
+  }
+  await until('window.fixtureError || window.fixture?.status().writable','surface startup');
+  assert.equal(await evaluate('window.fixtureError??null'),null);
+  const mouse=(type,x,y,buttons)=>call('Input.dispatchMouseEvent',{type,x,y,button:type==='mouseMoved'?'none':'left',buttons,clickCount:1});
+  await mouse('mouseMoved',40,50,0);
+  await mouse('mousePressed',40,50,1);
+  await until('window.fixture.status().pointer==="draw"','primary pointer down');
+  await mouse('mouseMoved',60,70,1);
+  await until('window.fixture.dom().length===1 && window.fixture.dom()[0].d.includes("20 20")','local pen visible before release and ACK');
+  assert.deepEqual((await evaluate('window.fixture.view()'))[0].points,[[10,10],[20,20]]);
+  await mouse('mouseReleased',80,90,0);
+  // Drain all draw packets including the final release point.
+  const drain=async()=>{
+    const deadline=Date.now()+15000;
+    while(Date.now()<deadline){
+      if(await evaluate('window.fixture.pending()'))await evaluate('window.fixture.commit()');
+      const s=await evaluate('window.fixture.status()');
+      if(!s.pendingDraw&&!s.move&&!s.erase&&!s.history.pending&&!s.inFlight)return;
+      await delay(30);
+    }
+    throw Error('session drain timed out '+JSON.stringify(await evaluate('window.fixture.status()')));
+  };
+  await drain();
+  const drawn=(await evaluate('window.fixture.view()'))[0];
+  assert.deepEqual(drawn.points,[[10,10],[20,20],[30,30]]);
+  assert.equal(drawn.finished,true);
+  await evaluate('window.fixture.move()');
+  await mouse('mouseMoved',60,70,0);
+  await mouse('mousePressed',60,70,1);
+  await until('window.fixture.status().pointer==="move"','move pointer down');
+  await mouse('mouseMoved',100,110,1);
+  await until('window.fixture.dom()[0]?.transform==="translate(20 20) rotate(0)"','local group movement');
+  await mouse('mouseReleased',120,130,0);
+  await drain();
+  assert.deepEqual((await evaluate('window.fixture.view()'))[0].translation,[30,30]);
+  async function shortcut(key){
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key,code:'Key'+key.toUpperCase(),modifiers:2});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',key,code:'Key'+key.toUpperCase(),modifiers:2});
+    await drain();
+  }
+  await shortcut('z');
+  assert.deepEqual((await evaluate('window.fixture.view()'))[0].translation,[0,0]);
+  await shortcut('z');
+  assert.deepEqual(await evaluate('window.fixture.view()'),[]);
+  await shortcut('y');
+  assert.equal((await evaluate('window.fixture.view()'))[0].id,drawn.id);
+  // Return to drawing and issue a real touch gesture. The browser emits
+  // pointer events with primary touch identity, not a synthetic JS click.
+  await evaluate('window.fixture.draw()');
+  await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:200,y:150}]});
+  await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:220,y:170}]});
+  await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await drain();
+  assert.equal((await evaluate('window.fixture.view()')).length,2);
+  assert.deepEqual((await evaluate('window.fixture.view()'))[1].points,[[90,60],[100,70]]);
+  assert.deepEqual(await evaluate('window.fixture.errors()'),[]);
+  const finished=await evaluate('window.fixture.finish()');
+  assert.deepEqual(finished,{ok:true,lock:true,errors:[]});
+  console.log('Ink vNext real Chromium surface:',JSON.stringify(finished));
+
+}finally{
+  ws?.close();
+  if(chrome&&chrome.exitCode===null&&chrome.signalCode===null){
+    const exiting=new Promise(resolve=>chrome.once('exit',resolve));
+    chrome.kill();await exiting;
+  }
+  await server.close();
+  // Chrome's renderer subprocesses may still finish writing profile files
+  // immediately after the browser process exits. Retry the isolated cleanup.
+  await rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150});
+}

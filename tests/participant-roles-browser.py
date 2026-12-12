@@ -434,14 +434,18 @@ def check_shared_eraser_sync(browser):
     pattern=re.compile(re.escape(API+url)+r"(?:\?.*)?$")
     contexts=[browser.new_context(viewport={"width":1440,"height":900},service_workers="block") for _ in range(2)]
     teacher,pupil=[ctx.new_page() for ctx in contexts]
+    from legacy_ink_tail_trace import LegacyInkTailTrace
+    tail_trace=LegacyInkTailTrace()
+    sides={teacher:0,pupil:1}
     # Intercept the actual durable websocket path as well as legacy HTTP.
     # Never simulate loss by disabling the new protocol under test.
     controls={page:{"hold":None,"hold_all":False,"held":[],"commits":[],"motion":[],"revisions":[],"impair":False,"delayed":[],"dropped":0,"motion_seen":0,"revision_seen":0} for page in (teacher,pupil)}
     for page,control in controls.items():
-        def route_ws(route,control=control):
+        def route_ws(route,control=control,side=sides[page]):
             upstream=route.connect_to_server()
             def outgoing(message):
                 frame=json.loads(message)
+                tail_trace.event(side,"outgoing",frame)
                 if frame.get("type")=="ink_motion":
                     control["motion"].append(frame)
                 if frame.get("type")=="ink_commit":
@@ -454,6 +458,7 @@ def check_shared_eraser_sync(browser):
                 upstream.send(message)
             def incoming(message):
                 event=json.loads(message)
+                tail_trace.event(side,"received",event)
                 if event.get("type")=="document_changed":control["revisions"].append(event["version"])
                 if control["impair"] and event.get("type") in ("ink_motion","document_changed"):
                     key="motion_seen" if event["type"]=="ink_motion" else "revision_seen"
@@ -463,8 +468,12 @@ def check_shared_eraser_sync(browser):
                     # discard authoritative commit acknowledgements.
                     divisor=5 if key=="motion_seen" else 4
                     if control[key]%divisor==0:
-                        control["dropped"]+=1;return
-                    control["delayed"].append((time.monotonic()+.12,route,message));return
+                        control["dropped"]+=1
+                        tail_trace.event(side,"dropped",event)
+                        return
+                    meta={k:event[k] for k in ("type","version") if k in event}
+                    control["delayed"].append((time.monotonic()+.12,route,message,meta));return
+                tail_trace.event(side,"forwarded",event)
                 route.send(message)
             route.on_message(outgoing)
             upstream.on_message(incoming)
@@ -1147,13 +1156,16 @@ def check_shared_eraser_sync(browser):
             relay_lateness=[]
             def pump_impairment(force=False):
                 now=time.monotonic()
-                for state in controls.values():
+                for peer,state in controls.items():
                     pending=state["delayed"];state["delayed"]=[]
-                    for due,route,message in pending:
+                    for due,route,message,meta in pending:
                         if force or due<=now:
-                            relay_lateness.append(max(0,(time.monotonic()-due)*1000))
+                            late=time.monotonic()-due
+                            relay_lateness.append(max(0,late*1000))
+                            tail_trace.relay(late)
+                            tail_trace.event(sides[peer],"forwarded",meta)
                             route.send(message)
-                        else:state["delayed"].append((due,route,message))
+                        else:state["delayed"].append((due,route,message,meta))
             samples=[];dispatch_samples=[];post_dispatch_samples=[];expected_ids=set()
             for state in controls.values():state["impair"]=True
             started=time.monotonic()
@@ -1172,6 +1184,7 @@ def check_shared_eraser_sync(browser):
                         assert ink_pixels(receiver,[point])==[False],("Test location already painted",round_index,side)
                         writer.mouse.move(x,y)
                         pointer_start=time.monotonic()
+                        tail_trace.begin(round_index,side)
                         writer.mouse.down()
                         try:
                             # Measure a single extension event to the chosen
@@ -1182,12 +1195,19 @@ def check_shared_eraser_sync(browser):
                             deadline=pointer_start+5
                             while time.monotonic()<deadline:
                                 pump_impairment()
-                                if ink_pixels(receiver,[point])==[True]:break
+                                probe_started=time.monotonic()
+                                painted=ink_pixels(receiver,[point])==[True]
+                                tail_trace.probe(time.monotonic()-probe_started)
+                                if painted:break
                                 writer.wait_for_timeout(15)
-                            else:raise AssertionError(("Sustained peer raster deadline exceeded",round_index,side))
+                            else:
+                                tail_trace.end(round((time.monotonic()-pointer_start)*1000,1),dispatch_samples[-1])
+                                print("Legacy raster deadline trace:",json.dumps(tail_trace.slowest),flush=True)
+                                raise AssertionError(("Sustained peer raster deadline exceeded",round_index,side))
                             observed=time.monotonic()
                             samples.append(round((observed-pointer_start)*1000,1))
                             post_dispatch_samples.append(round((observed-dispatched)*1000,1))
+                            tail_trace.end(samples[-1],dispatch_samples[-1])
                         finally:writer.mouse.up()
                         deadline=time.monotonic()+12
                         while time.monotonic()<deadline:
@@ -1230,6 +1250,7 @@ def check_shared_eraser_sync(browser):
                 "proxy_extra_delay_p95_ms":round(sorted(relay_lateness)[int((len(relay_lateness)-1)*.95)],1),
                 "slow_frames":[{"round":i//2,"side":i%2,"total":v,"dispatch":dispatch_samples[i],"post_dispatch":post_dispatch_samples[i]} for i,v in enumerate(samples) if v>=1000]
             }),flush=True)
+            print("Legacy raster slowest sample traces:",json.dumps(tail_trace.slowest),flush=True)
             assert ordered[45]<1000 and ordered[-1]<1500,("Impaired peer raster tail regression",ordered[45],ordered[-1])
     finally:
         for ctx in contexts: ctx.close()
@@ -2310,12 +2331,32 @@ def check_undo_reconnect_sync(browser):
             teacher.get_by_label("Выберите член предложения",exact=True).select_option("predicate")
             teacher.get_by_role("button",name="читает: Не отмечать",exact=True).click()
             expect(pupil.get_by_role("button",name="читает: Сказуемое",exact=True)).to_be_visible(timeout=15000)
-            row=client.get(url).json()
-            forged=json.loads(json.dumps(row["document"]))
-            forged["items"][0]["schoolDiagram"]["words"][0]["text"]="Подмена"
+            # A visible peer preview can precede the teacher's checkpoint.
+            # Wait for the actual durable roles before testing authorization.
+            def syntax_committed(document):
+                item=next((i for i in document["items"] if i["id"]==syntax["id"]),None)
+                return item is not None and [
+                    (w.get("id"),w.get("text"),w.get("role"))
+                    for w in item.get("schoolDiagram",{}).get("words",[])
+                ]==[("a","Мама","subject"),("b","читает","predicate")]
+            wait_api(teacher,syntax_committed,"Both syntax marks not persisted")
             with httpx.Client(base_url=API,headers=headers("learner")) as learner:
-                rejected=learner.put(url,json={"expected_version":row["version"],"document":forged})
-                assert rejected.status_code==403,(rejected.status_code,rejected.text)
+                for attempt in range(5):
+                    row=client.get(url).json()
+                    assert syntax_committed(row["document"]),"Syntax fixture changed before permission probe"
+                    forged=json.loads(json.dumps(row["document"]))
+                    target=next(i for i in forged["items"] if i["id"]==syntax["id"])
+                    target["schoolDiagram"]["words"][0]["text"]="Подмена"
+                    rejected=learner.put(url,json={"expected_version":row["version"],"document":forged})
+                    if rejected.status_code!=409:
+                        # Only a genuine policy rejection passes. A successful
+                        # write or any other status fails without another try.
+                        assert rejected.status_code==403,(rejected.status_code,rejected.text)
+                        break
+                    print("Syntax permission probe CAS conflict; re-reading authoritative version",row["version"])
+                    teacher.wait_for_timeout(100*(attempt+1))
+                else:raise AssertionError("Syntax permission probe never reached a current version")
+            assert syntax_committed(client.get(url).json()["document"]),"Rejected syntax mutation changed the document"
             replace_items([])
             place={"id":"qa-place-value","kind":"graph","graphFigureId":"info-place-value","graphPurpose":"geometry","graphAxisMode":"none","x":160,"y":100,"width":620,"height":340,"text":"QA base","createdBy":author,
                    "schoolDiagram":{"kind":"place-value","title":"QA base","base":2,"digits":"","showPowers":True}}
@@ -2332,6 +2373,9 @@ def check_undo_reconnect_sync(browser):
             teacher.get_by_label("Основание",exact=True).select_option("10")
             expect(pupil.get_by_placeholder("Введите число",exact=True)).to_have_value("",timeout=15000)
             expect(pupil.get_by_text("Основание: 10",exact=True)).to_be_visible(timeout=15000)
+            # Do not race a peer's response against the teacher's still
+            # pending base replacement; UI preview is not a durable commit.
+            wait_api(teacher,lambda d:any(i["id"]==place["id"] and i.get("schoolDiagram",{}).get("base")==10 and i.get("schoolDiagram",{}).get("digits")=="" for i in d["items"]),"Teacher base replacement not persisted")
             pupil.get_by_placeholder("Введите число",exact=True).fill("98")
             expect(teacher.get_by_placeholder("Введите число",exact=True)).to_have_value("98",timeout=15000)
             # A live peer preview is not a durable acknowledgement. Verify the
