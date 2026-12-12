@@ -356,6 +356,13 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             # Group movement remains streamed while both legacy attachments
             # retain their original slots and resource generation.
             from playwright.async_api import expect
+            # A committed finish in PostgreSQL is not proof that the local
+            # outbox has retired its draw (ACK plus applied watermark).
+            # The actual UI deliberately rejects edit admission until then.
+            # Wait on the same readiness gate, not a sleep or a longer
+            # peer-delivery timeout. Check both writers after held drawing.
+            for mount in (a,b):
+                await expect(mount).to_have_attribute("data-ink-edit-ready","true",timeout=15000)
             keys=sorted(settled._strokes)
             await a.get_by_role("button",name="Перемещение",exact=True).click()
             async def hit(key):
@@ -371,13 +378,28 @@ async def check_frozen_pdf_preview(client,pool,browser,origin,page_url,teacher,s
             finally:
                 await page.keyboard.up("Shift")
             await a.locator('[data-pilot-selection-count="2"]').wait_for(timeout=10000)
+            await expect(a).to_have_attribute("data-ink-edit-ready","true",timeout=15000)
             mx,my=await hit(keys[0])
             await page.mouse.move(mx,my)
             await page.mouse.down()
             try:
+                # A rejected pointer-down must not be misreported as a
+                # slow peer. A real admitted gesture makes edit readiness false.
+                await expect(a).to_have_attribute("data-ink-edit-ready","false",timeout=15000)
                 await page.mouse.move(mx+20,my+20)
-                for key in keys:
-                    await b.locator(f'[data-ink-id="{key}"][transform="translate(20 20) rotate(0)"]').wait_for(timeout=15000)
+                try:
+                    for key in keys:
+                        await b.locator(f'[data-ink-id="{key}"][transform="translate(20 20) rotate(0)"]').wait_for(timeout=15000)
+                except Exception:
+                    # Only bounded synthetic stroke transforms/status, no
+                    # token, grant, attachment URL or full board content.
+                    for index,mount in enumerate((a,b)):
+                        print("PDF held move failure",index,await mount.evaluate("""(node,ids)=>({
+                          state:node.getAttribute('data-ink-pilot-state'),
+                          editReady:node.getAttribute('data-ink-edit-ready'),
+                          transforms:ids.map(id=>[id,node.querySelector('[data-ink-id="'+id+'"]')?.getAttribute('transform')])
+                        })""",keys),flush=True)
+                    raise
                 assert await check_mount(a)==old_urls
             finally:
                 await page.mouse.up()
