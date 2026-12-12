@@ -108,6 +108,27 @@ pipe.close();
 console.log("Ink vNext bounded pipeline: four in flight, ordered retirement, exact replay and rejection barrier verified");
 
 
+// A later receipt cannot fill a missing head, even with full snapshot coverage.
+// Exercise the actual transport with an injected socket and in-memory FIFO.
+for(const reordered of [true,false]){
+  queue.length=0;timers.clear();
+  const retired=[];
+  const transport=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",
+    outbox:{...outbox,async remove(b,n){retired.push([b.requestId,n]);await outbox.remove(b)}},
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},
+    cancel:id=>timers.delete(id)});
+  const head=await transport.enqueue([{...op,op_id:"first"}]);
+  const tail=await transport.enqueue([{...op,op_id:"second"}]);
+  transport.start();await tick();
+  const s=sockets.at(-1);s.open();ready(s);snapshot(s,9);caught(s,9);await tick();
+  if(!reordered){ack(s,head,1);await tick()}
+  ack(s,reordered?tail:head,2);await tick();
+  assert.equal(transport.getState(),"offline");
+  assert.deepEqual(retired,reordered?[]:[[head.requestId,1]]);
+  assert.deepEqual(queue,reordered?[head,tail]:[tail]);
+  transport.close();
+}
+
 // C3 negative GC witness, paired with the disposable PostgreSQL test.
  // A current snapshot cursor cannot prove local ACK retirement. The actual
  // rejection from the unfenced receipt deletion must preserve both FIFO rows.

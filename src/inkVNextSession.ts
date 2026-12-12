@@ -59,7 +59,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     enqueue:ops=>tracked(()=>outbox.enqueue(ops)),
     first:()=>tracked(()=>outbox.first()),
     peek:n=>tracked(()=>outbox.peek(n)),
-    remove:b=>tracked(()=>outbox.remove(b)),
+    remove:(b,through)=>tracked(()=>outbox.remove(b,through)),
   };
   async function checkRecovered(){
     if(recovered||closed||blocked)return;

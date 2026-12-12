@@ -73,13 +73,56 @@ try{
     check(txModes.length===4&&txModes.every(m=>m==="readonly"),"recovery uses only readonly transactions");
   }finally{recovery?.close();IDBDatabase.prototype.transaction=originalTransaction}
   for(const scope of [foreignWriter,foreignBoard,foreignAccount])scope.close();
-  await otherEpoch.remove(versioned);
+  await otherEpoch.remove(versioned,1);
   otherEpoch.close();
-  await reopened.remove(queued);
+  let skipped=false;
+  try{await reopened.remove(second,2)}catch(e){skipped=e.message==="outbox_not_head"}
+  check(skipped&&(await reopened.first()).requestId===queued.requestId,"cannot retire past a hole");
+  // Abort after the delete request was scheduled. Both meta and row must roll back.
+  const put=IDBObjectStore.prototype.put;
+  let aborted=false;
+  try{
+    IDBObjectStore.prototype.put=function(...args){
+      const req=Reflect.apply(put,this,args);
+      if(this.name==="meta"&&args[0].scope===queued.scope)this.transaction.abort();
+      return req;
+    };
+    await reopened.remove(queued,1);
+  }catch{aborted=true}finally{IDBObjectStore.prototype.put=put}
+  check(aborted&&(await reopened.first()).wire===queued.wire,"aborted retirement retains head");
+  await reopened.remove(queued,1);
+  await reopened.remove(queued,1); // uncertain local completion
   check((await reopened.first()).wire===second.wire,"FIFO after first removal");
-  await reopened.remove(second);
+  await reopened.remove(second,2);
   check(!await reopened.first(),"queue empty after receipts");
   reopened.close();
+  const afterDrain=await openInkOutbox("teacher","board","writer");
+  const third=await afterDrain.enqueue(isolationOp);
+  const writer=queued.requestId.split("_")[1];
+  check(queued.requestId.startsWith("q1_"+writer+"_1_")&&second.requestId.startsWith("q1_"+writer+"_2_")&&
+    third.requestId.startsWith("q1_"+writer+"_3_")&&versioned.requestId.split("_")[1]!==writer,
+    "non-reused writer prefix across IDB reopen and separate epochs");
+  // Simulate an older v1 client rewriting meta while a numbered row survives.
+  const legacyMeta=()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open("lektrus-ink-vnext-outbox",1);
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction("meta","readwrite");
+      tx.objectStore("meta").put({scope:third.scope,count:1,bytes:third.bytes});
+      tx.oncomplete=()=>{db.close();resolve()};
+      tx.onabort=()=>{db.close();reject(tx.error)};
+    };
+  });
+  await legacyMeta();
+  const oldSuffix=await afterDrain.enqueue([{...isolationOp[0],op_id:"old-suffix"}]);
+  check(!oldSuffix.requestId.startsWith("q1_")&&(await afterDrain.first()).wire===third.wire,"v1 drain unchanged");
+  await afterDrain.remove(third,3);
+  await afterDrain.remove(oldSuffix,4);
+  const renewed=await afterDrain.enqueue([{...isolationOp[0],op_id:"new-scope"}]);
+  check(renewed.requestId.startsWith("q1_")&&renewed.requestId.split("_")[1]!==writer&&
+    renewed.requestId.split("_")[2]==="1","v1 downgrade never reuses a prefix");
+  await afterDrain.remove(renewed,5);
+  afterDrain.close();
   // 10k unrelated confirmed strokes, 200 append packets to one stroke.
   store.apply({type:"snapshot_begin",sequence:0,stroke_count:10000});
   for(let i=0;i<10000;i+=100){

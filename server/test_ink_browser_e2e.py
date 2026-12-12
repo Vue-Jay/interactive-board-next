@@ -2100,6 +2100,7 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
                         await asyncio.sleep(.05)
                     else:
                         pytest.fail("restarted gateway leaked connections")
+                    await _check_compacted_fifo(b,configs[1],pool,board)
                     print("ink gateway restart evidence",json.dumps({"sigkill":True,"restarted":True,
                         "contexts":2,"recovery_ms":round(recovery_ms,1),"same_pages":True,
                         "duplicate_receipts":len(barrier["sequences"]),"offline_batches":len(queued),
@@ -2111,6 +2112,53 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
                 await stop(process)
             for log in logs:
                 log.close()
+
+
+async def _check_compacted_fifo(page,config,pool,board):
+    """Actual IDB + gateway retry. Keep the existing receipts and tombstone."""
+    from test_ink_operations import erase
+    config={**config,"writer":"retention-writer"}
+    async def enqueue(ops):
+        return await page.evaluate("""async ([c,ops])=>{
+            const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
+            const box=await openInkOutbox(c.author,c.board,c.writer);
+            try{return await box.enqueue(ops)}finally{box.close()}
+        }""",[config,ops])
+    old=await enqueue([begin("discarded","before-cut"),finish("discarded","before-end",1)])
+    # Commit the exact bytes without handing any ACK to the offline browser.
+    receipts=await append_batch(pool,board,STUDENT,json.loads(old["wire"])["operations"],authorize=authorize)
+    discard={"type":"discard_undo","op_id":"discard-old","stroke_id":"discarded","generation":1}
+    await append_batch(pool,board,TEACHER,[erase("discarded","cut-old"),discard],authorize=authorize)
+    assert await compact(pool,board)
+    before=await recover(pool,board)
+    assert before.get("discarded") is None and before.archived_points==0
+    assert before._tombstones["discarded"]==1
+    assert not await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)
+    tail=await enqueue([begin("offline","offline-start"),finish("offline","offline-end",1)])
+    sent,acks=[],[]
+    def capture(ws):
+        ws.on("framesent",lambda raw:sent.append(raw) if json.loads(raw)["type"]=="submit" else None)
+        ws.on("framereceived",lambda raw:acks.append(json.loads(raw)) if json.loads(raw)["type"]=="ack" else None)
+    page.on("websocket",capture)
+    await page.reload()
+    await page.wait_for_function("window.networkInk")
+    await page.evaluate("c=>window.networkInk.open(c)",config)
+    await page.wait_for_function("""()=>{
+        const s=window.networkInk.status();
+        return s.writable&&s.inFlight===0&&window.networkInk.absent("discarded")&&
+            window.networkInk.view().some(x=>x.id==="offline"&&x.finished);
+    }""",timeout=15000)
+    assert sent==[old["wire"],tail["wire"]]
+    assert [a["request_id"] for a in acks]==[old["requestId"],tail["requestId"]]
+    assert acks[0]["receipts"]==[dict(op_id=r.op_id,sequence=r.sequence,duplicate=True) for r in receipts]
+    assert [r["duplicate"] for r in acks[1]["receipts"]]==[False,False]
+    assert await page.evaluate("window.networkInk.durableRows()")==[]
+    after=await recover(pool,board)
+    assert after.sequence==before.sequence+2 and after.get("offline").finished
+    assert after.get("discarded") is None and after._tombstones==before._tombstones
+    await audit_index(pool,board)
+    await page.evaluate("window.networkInk.close()")
+    print("C3 Chromium IDB + PostgreSQL: compacted old draw duplicate, offline suffix once, no resurrection PASS")
 
 async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student,url,ws_url,first,first_log,markers,http,health_url):
     """Kill a real browser process only after its local queue is durable."""
@@ -2162,6 +2210,9 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
             assert await b.evaluate("window.networkInk.status().inFlight")>=1
             original=await b.evaluate(read_queue)
             assert len(original["rows"])==1
+            prefix=original["meta"][0]["prefix"]
+            assert (prefix["issued"],prefix["retired"],prefix["receiptThrough"])==(2,1,1)
+            assert prefix["lastRequest"].startswith(f"q1_{prefix['writer']}_1_")
             assert json.loads(original["rows"][0]["wire"])["operations"]==barrier["frames"]
             # Keep the server running; cancel this connection while the
             # lost-ACK batch remains durable, and finish the held gesture.
@@ -2178,6 +2229,11 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
                 pytest.fail("offline finish not persisted")
             assert queued["rows"][0]==original["rows"][0]
             assert len(queued["meta"])==1
+            # The append committed on the server but its ACK never arrived.
+            pending=queued["meta"][0]["prefix"]
+            assert pending=={**prefix,"issued":1+len(queued["rows"])}
+            assert all(row["requestId"].startswith(f"q1_{prefix['writer']}_{n}_")
+                       for n,row in enumerate(queued["rows"],2))
             assert queued["meta"][0]["count"]==len(queued["rows"])
             assert queued["meta"][0]["bytes"]==sum(row["bytes"] for row in queued["rows"])
             frames=[op for row in queued["rows"] for op in json.loads(row["wire"])["operations"]]
@@ -2231,6 +2287,8 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
             empty=await b.evaluate(read_queue)
             assert empty["rows"]==[] and len(empty["meta"])==1
             assert empty["meta"][0]["count"]==empty["meta"][0]["bytes"]==0
+            assert empty["meta"][0]["prefix"]=={**pending,"retired":pending["issued"],
+                "lastRequest":queued["rows"][-1]["requestId"],"receiptThrough":4}
             replayed=await markers(first_log,"replayed")
             assert replayed[0]["receipts"]==[{"sequence":n,"duplicate":True} for n in barrier["sequences"]]
             assert [op for record in replayed for op in record["frames"]]==frames

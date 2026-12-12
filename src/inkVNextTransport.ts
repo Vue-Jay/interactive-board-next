@@ -198,7 +198,7 @@ export function createInkTransport(options:Options){
       for(const entry of pending.values()){
         if(entry.ack===undefined||store.getSequence()<entry.ack)break;
         const batch=entry.batch,applied=entry.ack;
-        await outbox.remove(batch);
+        await outbox.remove(batch,applied);
         // Only actual durable prefix progress resets the explicit-rejection
         // budget. A fresh socket/caught_up, ACK alone or peer echo cannot.
         rejectionBudget.progress();

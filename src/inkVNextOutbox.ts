@@ -8,14 +8,17 @@ export interface InkOutbox {
   enqueue(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   first():Promise<QueuedInkBatch|undefined>;
   peek(limit:number):Promise<readonly QueuedInkBatch[]>;
-  remove(batch:QueuedInkBatch):Promise<void>;
+  remove(batch:QueuedInkBatch,receiptThrough:number):Promise<void>;
 }
 export const OUTBOX_MAX_BYTES=32*1024*1024;
 export const OUTBOX_MAX_BATCHES=2048;
 const MAX_BATCH_BYTES=512*1024;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 export function makeInkBatch(scope:string,requestId:string,operations:readonly Record<string,unknown>[]){
-  if(!IDENT.test(requestId)||!Array.isArray(operations)||operations.length<1||operations.length>INK_CUT_HISTORY_MAX||
+  return serializeBatch(scope,requestId,serializeOperations(operations));
+}
+function serializeOperations(operations:readonly Record<string,unknown>[]){
+  if(!Array.isArray(operations)||operations.length<1||operations.length>INK_CUT_HISTORY_MAX||
     (operations.length>INK_BATCH_MAX&&!validInkBatchTypes(operations.map(op=>op?.type))))
     throw new Error("invalid_outbox_batch");
   const ids=new Set<string>();
@@ -30,10 +33,35 @@ export function makeInkBatch(scope:string,requestId:string,operations:readonly R
   });
   const encoder=new TextEncoder();
   if(encoder.encode(body).length>MAX_BATCH_BYTES)throw new Error("outbox_batch_too_large");
+  return body;
+}
+function serializeBatch(scope:string,requestId:string,body:string){
+  if(!IDENT.test(requestId))throw new Error("invalid_outbox_batch");
+  const encoder=new TextEncoder();
   const wire='{"type":"submit","request_id":'+JSON.stringify(requestId)+',"operations":'+body+'}';
   return {scope,requestId,wire,bytes:encoder.encode(wire).length};
 }
-type Meta={scope:string;count:number;bytes:number};
+// Writer names are shared across installations. Allocate a random incarnation
+// per empty scope, independently of IDB's non-contiguous global primary key.
+// The final nonce distinguishes divergent batches from a restored profile.
+type Prefix={writer:string;issued:number;retired:number;lastRequest:string|null;receiptThrough:number};
+type Meta={scope:string;count:number;bytes:number;prefix?:Prefix};
+const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+function matchesOrdinal(id:string,writer:string,n:number){
+  const start="q1_"+writer+"_"+n+"_";
+  return id.startsWith(start)&&UUID4.test(id.slice(start.length));
+}
+function checkedPrefix(meta:Meta){
+  const p=meta.prefix;
+  if(p===undefined)return; // v1 rows, including writes by a downgraded client
+  if(!p||!UUID4.test(p.writer)||!Number.isSafeInteger(p.issued)||!Number.isSafeInteger(p.retired)||
+    p.retired<0||p.issued<p.retired||p.issued-p.retired!==meta.count||
+    !Number.isSafeInteger(p.receiptThrough)||(p.retired===0?
+      p.lastRequest!==null||p.receiptThrough!==0:
+      p.receiptThrough<1||typeof p.lastRequest!=="string"||!matchesOrdinal(p.lastRequest,p.writer,p.retired)))
+    throw Error("outbox_corrupt_prefix");
+  return p;
+}
 export type RetainedInkOutbox=Readonly<{epoch:number|null;count:number;bytes:number}>;
 const DB="lektrus-ink-vnext-outbox";
 function request<T>(req:IDBRequest<T>):Promise<T>{
@@ -167,29 +195,52 @@ export async function openInkOutbox(account:string,board:string,writer:string,
   return {
     listRetained,readRetained,readCurrent:()=>recovery.readScope(epoch??null),
     async enqueue(operations:readonly Record<string,unknown>[]){
-      const batch=makeInkBatch(scope,crypto.randomUUID(),operations);
+      const body=serializeOperations(operations);
       return write(async(q,m)=>{
         const meta:Meta=(await request(m.get(scope)))??{scope,count:0,bytes:0};
+        // Never number an existing untracked suffix or infer its history.
+        // Old clients rewrite meta without prefix; drain those bytes as v1.
+        const prefix=checkedPrefix(meta)??(meta.count===0?
+          {writer:crypto.randomUUID(),issued:0,retired:0,lastRequest:null,receiptThrough:0}:undefined);
+        if(prefix&&prefix.issued===Number.MAX_SAFE_INTEGER)throw Error("outbox_sequence_exhausted");
+        const nonce=crypto.randomUUID();
+        const batch=serializeBatch(scope,prefix?"q1_"+prefix.writer+"_"+(++prefix.issued)+"_"+nonce:nonce,body);
         if(meta.count>=OUTBOX_MAX_BATCHES||meta.bytes+batch.bytes>OUTBOX_MAX_BYTES)
           throw new Error("outbox_capacity");
         const key=Number(await request(q.add(batch)));
-        await request(m.put({scope,count:meta.count+1,bytes:meta.bytes+batch.bytes}));
+        await request(m.put({scope,count:meta.count+1,bytes:meta.bytes+batch.bytes,prefix}));
         return Object.freeze({...batch,key});
       });
     },
     first:async()=> (await peek(1))[0],
     peek,
-    async remove(batch:QueuedInkBatch){
+    async remove(batch:QueuedInkBatch,receiptThrough:number){
+      if(!Number.isSafeInteger(receiptThrough)||receiptThrough<1)throw Error("invalid_receipt_watermark");
       if(batch.scope!==scope)throw new Error("outbox_scope_mismatch");
       await write(async(q,m)=>{
-        const row=await request(q.get(batch.key)) as QueuedInkBatch|undefined;
-        if(!row)return; // idempotent after uncertain local deletion
+        // Check the actual FIFO head in the same transaction as deletion.
+        // A missing row on an uncertain retry never advances the prefix.
+        const [row,meta]=await Promise.all([
+          request<QueuedInkBatch|undefined>(q.index("scope").get(scope)),
+          request<Meta|undefined>(m.get(scope)),
+        ]);
+        if(row?.key!==batch.key){
+          if(!await request(q.get(batch.key)))return;
+          throw Error("outbox_not_head");
+        }
         if(row.scope!==scope||row.wire!==batch.wire||row.requestId!==batch.requestId)
           throw new Error("outbox_identity_mismatch");
-        const meta:Meta|undefined=await request(m.get(scope));
         if(!meta||meta.count<1||meta.bytes<row.bytes)throw new Error("outbox_corrupt_meta");
-        await request(q.delete(batch.key));
-        await request(m.put({scope,count:meta.count-1,bytes:meta.bytes-row.bytes}));
+        const prefix=checkedPrefix(meta);
+        if(prefix){
+          if(!matchesOrdinal(row.requestId,prefix.writer,prefix.retired+1))throw Error("outbox_prefix_gap");
+          prefix.retired++;
+          prefix.lastRequest=row.requestId;
+          // This is the last batch's exact ACK watermark, not a board cursor.
+          prefix.receiptThrough=receiptThrough;
+        }
+        await Promise.all([request(q.delete(batch.key)),
+          request(m.put({scope,count:meta.count-1,bytes:meta.bytes-row.bytes,prefix}))]);
       });
     },
     close:()=>db.close(),
