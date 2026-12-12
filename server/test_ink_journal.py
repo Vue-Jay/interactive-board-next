@@ -2787,3 +2787,74 @@ async def test_real_postgresql_crash_recovery(monkeypatch):
                 owned = None
             if owned and re.fullmatch(r"[a-f0-9]{64}", owned):
                 await docker("rm", "-f", "-v", owned)
+
+
+@pytest.mark.asyncio
+async def test_shared_page_retains_immutable_prefix_across_append_not_unknown_invalidation(client,monkeypatch):
+    import ink_room as module
+    target=await fixture(client)
+    pool=app.state.pool
+    room=module.InkRoom(pool,target,poll_seconds=10)
+    original=module.read_page
+    fetched=asyncio.Event()
+    release=asyncio.Event()
+    calls=0
+    checks=[]
+    async def gated(*args,**kwargs):
+        nonlocal calls
+        calls+=1
+        page=await original(*args,**kwargs)
+        if calls==1:
+            fetched.set()
+            await release.wait()
+        return page
+    async def checked(conn,board,actor):
+        checks.append(actor)
+        await authorize_read(conn,board,actor)
+    monkeypatch.setattr(module,"read_page",gated)
+    pending=None
+    try:
+        await room.submit(TEACHER,[begin()],authorize=authorize)
+        pending=asyncio.create_task(room._shared_page(TEACHER,0,checked))
+        await asyncio.wait_for(fetched.wait(),5)
+        # SQL read completed at head 1; append 2 before the read returns.
+        await room.submit(TEACHER,[append()],authorize=authorize)
+        release.set()
+        first=await asyncio.wait_for(pending,5)
+        assert first.head==first.next_sequence==1
+        # Another subscriber whose already-authorized watermark was 1
+        # can reuse this exact prefix without a second payload fetch.
+        assert await room._payload_page(STUDENT,0,{"head":1}) is first
+        assert calls==1
+        # A genuinely fresh authorized read must see the newer head.
+        second=await room._shared_page(STUDENT,0,checked)
+        assert second.head==second.next_sequence==2 and calls==2
+        # A known append preserves the old immutable page only for
+        # readers with the matching earlier watermark.
+        await room.submit(TEACHER,[finish()],authorize=authorize)
+        assert await room._payload_page(TEACHER,0,{"head":2}) is second
+        third=await room._shared_page(TEACHER,0,checked)
+        assert third.head==third.next_sequence==3 and calls==3
+        assert checks==[TEACHER,STUDENT,TEACHER]
+        # Unknown invalidations still force a new payload read.
+        room._invalidate()
+        assert not room._pages
+        assert await room._shared_page(TEACHER,0,checked) is not third
+        assert calls==4
+        # External compaction and revoked membership still win over
+        # a non-expired cache (existing public authorization path).
+        assert await compact(pool,target)
+        stale=await room._shared_page(TEACHER,0,checked)
+        assert stale.snapshot_required and calls==4
+        async with pool.acquire() as conn:
+            await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",target,STUDENT)
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException):
+            await room._shared_page(STUDENT,0,checked)
+        assert calls==4
+    finally:
+        release.set()
+        if pending is not None:
+            pending.cancel()
+            await asyncio.gather(pending,return_exceptions=True)
+        await room.aclose()

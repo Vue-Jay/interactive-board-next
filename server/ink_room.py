@@ -37,8 +37,9 @@ class InkRoom:
     A slow receiver cannot hold the read lock during transport I/O. Pages
     are immutable committed prefixes, keyed by their transaction-end cursor.
     A fresh stream watermark prevents reuse across external compaction or
-    newer external commits. Pages also expire on the polling interval;
-    every local commit invalidates the cache without waiting for a reader.
+    newer external commits. Pages also expire on the polling interval.
+    Known appends wake readers but need not discard immutable prefixes;
+    unknown invalidations (including compaction) clear the cache.
     """
 
     def __init__(self,pool,board_id: UUID,*,max_writers=32,max_subscribers=64,
@@ -159,8 +160,14 @@ class InkRoom:
 
     def _invalidate(self,head=None):
         self._commit_wakeup.mark(head)
-        self._cache_epoch+=1
-        self._pages.clear()
+        if head is None:
+            # Compaction/unknown invalidation can change the readable
+            # prefix boundary. Do not retain or reinsert in-flight pages.
+            self._cache_epoch+=1
+            self._pages.clear()
+        # A known append only extends the immutable journal. Each reader
+        # still checks fresh actor authorization and the MVCC watermark.
+        # A page with an older head cannot satisfy a newer watermark.
         for wake in tuple(self._wakeups):
             wake.set()
 
@@ -214,8 +221,10 @@ class InkRoom:
             async with self._delivery_slot("payload"):
                 with self._diagnostics.phase("read_page"):
                     page=await read_page(self.pool,self.board_id,actor,after,authorize=_trusted_read)
-            # If a local commit raced this read, the result is still a valid
-            # prefix, but must not be reinserted into the invalidated cache.
+            # A known append racing this read preserves the committed
+            # prefix. Other readers with the same fresh watermark may
+            # reuse it; readers observing a newer head must fetch again.
+            # Unknown invalidation/compaction still prevents reinsertion.
             if epoch==self._cache_epoch and not self._closed:
                 self._pages[after]=(asyncio.get_running_loop().time()+self.poll_seconds,page)
                 self._pages.move_to_end(after)
