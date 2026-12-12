@@ -53,6 +53,18 @@ assert.equal(ink.normalizeInkPreferences({pen:{color:"#000000",size:100}}).pen.s
 assert.equal(ink.normalizeInkPreferences({marker:{color:"#000000",size:100}}).marker.size,48);
 const editor=fs.readFileSync("src/LectrisObjectEditor.tsx","utf8");
 assert.match(editor,/pen:\[1,3,6,12,22\]/);
+const legacyEraser=editor.match(/eraser:\[([\d,]+)\]/);
+assert.ok(legacyEraser);
+assert.deepEqual(Array.from(ink.PILOT_ERASER_DIAMETERS),legacyEraser[1].split(",").map(Number));
+assert.equal(ink.DEFAULT_ERASER_DIAMETER,22);
+for(const diameter of [...ink.PILOT_ERASER_DIAMETERS,22]){
+ for(const zoom of [.1,.25,.5,1,1.2,2,4,8]){
+  assert.ok(Math.abs(ink.eraserWorldRadius(diameter,zoom)*2*zoom-diameter)<1e-10);
+ }
+}
+for(const [diameter,zoom] of [[0,1],[93,1],[NaN,1],[16,0],[16,9],[16,Infinity],[16,NaN]]){
+ assert.throws(()=>ink.eraserWorldRadius(diameter,zoom),/invalid_pilot_eraser_size/);
+}
 assert.match(editor,/onClick=\{\(\)=>updateWidth\(size\)\}/);
 assert.match(editor,/data-eraser-mode="partial" aria-pressed=\{value==="partial"\}/,
  "Partial eraser must be a directly selectable, clearly marked mode");

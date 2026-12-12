@@ -235,8 +235,15 @@ async def configure_matched_erasers(mode,pages):
             await page.locator('[data-interface-control="eraser"]:visible').first.click()
             await set_legacy_brush(page)
         else:
-            # Pilot's cut tool is a fixed 8-world-unit radius.
             await page.get_by_role("button",name="Ластик",exact=True).click()
+            # Ordinary route defaults to 22px; explicitly select matched
+            # 16px using its public UI. Isolated fixture remains fixed at 8.
+            settings=page.get_by_role("button",name="Настройки ластика",exact=True)
+            if await settings.count():
+                await settings.click()
+                await page.get_by_role("button",name="16 пикселей",exact=True).click()
+                await page.get_by_role("button",name="Готово с настройками",exact=True).click()
+                assert await page.locator("[data-pilot-eraser-diameter]").get_attribute("data-pilot-eraser-diameter")=="16"
 
 
 async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE_DY,
@@ -553,6 +560,9 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
         await require_legacy_brush(actor)
     else:
         await actor.get_by_role("button",name="Ластик",exact=True).click()
+        diameter=actor.locator("[data-pilot-eraser-diameter]")
+        if await diameter.count():
+            assert await diameter.get_attribute("data-pilot-eraser-diameter")=="16"
     ends=[check(x,cut_y,True) for x in (cut_x-70,cut_x+80)]
     center=check(cut_x,cut_y,True)
     cut=await edit("partial_erase",await screen(cut_x,cut_y-cut_sweep),await screen(cut_x,cut_y+cut_sweep),

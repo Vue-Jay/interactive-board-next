@@ -2691,6 +2691,7 @@ async def check_normal_app_recovery_and_mobile(pool,chromium,pages,origin,api_or
         await mobile.close()
     print("Normal App recovery and mobile: exact FIFO replay, role downgrade retains/export pending, desktop and rotated mobile observer receive held teacher stroke PASS",flush=True)
     await check_normal_app_brush_preferences(pool,board,teacher_page,peer)
+    await check_normal_app_eraser_size(pool,board,teacher_page,peer)
 
 
 async def check_normal_app_brush_preferences(pool,board,teacher,observer):
@@ -2757,3 +2758,88 @@ async def check_normal_app_brush_preferences(pool,board,teacher,observer):
     assert await mount.get_by_label("Толщина штриха",exact=True).input_value()=="48"
     await mount.get_by_role("button",name="Готово с настройками",exact=True).click()
     print("Normal App brush preferences: held pen/marker style, durable identity, per-tool/account settings and reload PASS",flush=True)
+
+
+async def check_normal_app_eraser_size(pool,board,teacher,observer):
+    """Check actual SVG projection, exact server cut geometry and personal history."""
+    mount=teacher.locator('[data-board-ink-pilot="true"]')
+    view=observer.locator('[data-board-ink-observer="true"]')
+    surface=mount.get_by_label("Тестовая доска")
+    ready="""()=>document.querySelector('[data-board-ink-pilot]')?.dataset.inkEditReady==="true" """
+    await mount.get_by_role("button",name="Карандаш",exact=True).click()
+    await mount.get_by_role("button",name="Настройки штриха",exact=True).click()
+    await mount.get_by_label("Толщина штриха",exact=True).press("Home")
+    await mount.get_by_role("button",name="Готово с настройками",exact=True).click()
+    # A fresh isolated region, away from the comparison geometry.
+    bounds=await surface.bounding_box()
+    assert bounds and bounds["width"]>1100 and bounds["height"]>400
+    x,y=bounds["x"]+1000,bounds["y"]+300
+    await teacher.mouse.move(x,y)
+    # Zoom by wheel around the target region; read the actual world transform.
+    await teacher.mouse.wheel(0,-346.5735902799726)
+    matrix="""el=>{const m=el.querySelector(':scope > g').getScreenCTM();return Math.hypot(m.a,m.b)}"""
+    await teacher.wait_for_function("""()=>{const m=document.querySelector('[data-board-ink-pilot] svg > g')?.getScreenCTM();return m&&Math.hypot(m.a,m.b)>1.9}""")
+    zoom=await surface.evaluate(matrix)
+    assert 1.9<zoom<2.1
+    before=await recover(pool,board)
+    await teacher.mouse.move(x-100,y)
+    await teacher.mouse.down()
+    try:await teacher.mouse.move(x+100,y,steps=12)
+    finally:await teacher.mouse.up()
+    await teacher.wait_for_function(ready,timeout=20000)
+    drawn=await recover(pool,board)
+    new_ids=set(drawn._strokes)-set(before._strokes)
+    assert len(new_ids)==1
+    stroke_id=next(iter(new_ids))
+    stroke=drawn.get(stroke_id)
+    assert stroke.finished and stroke.style.weight==.5 and stroke.author==str(TEACHER)
+    original=tuple(map(tuple,stroke.all_points()))
+    await view.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
+    await mount.get_by_role("button",name="Ластик",exact=True).click()
+    settings=mount.get_by_role("button",name="Настройки ластика",exact=True)
+    await settings.click()
+    assert await mount.locator("[data-pilot-eraser-diameter]").get_attribute("data-pilot-eraser-diameter")=="22"
+    for size in (6,16,55,92,32):
+        button=mount.get_by_role("button",name=f"{size} пикселей",exact=True)
+        await button.click()
+        assert await button.get_attribute("aria-pressed")=="true"
+        assert await mount.locator("[data-pilot-eraser-diameter]").get_attribute("data-pilot-eraser-diameter")==str(size)
+    await mount.get_by_role("button",name="Готово с настройками",exact=True).click()
+    await teacher.mouse.move(x,y)
+    await teacher.mouse.down()
+    try:
+        # A single stationary circular cut; verify before release.
+        for _ in range(150):
+            cut=await recover(pool,board)
+            if cut.get(stroke_id) is None:break
+            await asyncio.sleep(.1)
+        else:pytest.fail("configured zoomed eraser did not cut while held")
+        children=set(cut._strokes)-set(drawn._strokes)
+        assert len(children)==2 and set(drawn._strokes)-set(cut._strokes)=={stroke_id}
+        fragments=sorted([tuple(map(tuple,cut.get(key).all_points())) for key in children])
+        gap=fragments[1][0][0]-fragments[0][-1][0]
+        assert abs(gap-(32/zoom+stroke.style.weight))<.2,(gap,zoom,fragments)
+        for key in children:
+            assert cut.get(key).author==stroke.author
+            await view.locator(f'[data-ink-id="{key}"]').wait_for(timeout=15000)
+        await view.locator(f'[data-ink-id="{stroke_id}"]').wait_for(state="detached",timeout=15000)
+        assert await mount.locator(f'[data-ink-id="{stroke_id}"]').count()==0
+    finally:await teacher.mouse.up()
+    await teacher.wait_for_function(ready,timeout=20000)
+    await mount.get_by_role("button",name="Отменить",exact=True).click()
+    await teacher.wait_for_function(ready,timeout=20000)
+    undone=await recover(pool,board)
+    restored=undone.get(stroke_id)
+    assert restored and restored.generation>stroke.generation
+    assert tuple(map(tuple,restored.all_points()))==original
+    assert set(undone._strokes)==set(drawn._strokes)
+    await view.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
+    await mount.get_by_role("button",name="Повторить",exact=True).click()
+    await teacher.wait_for_function(ready,timeout=20000)
+    redone=await recover(pool,board)
+    assert redone.get(stroke_id) is None
+    new_children=set(redone._strokes)-set(drawn._strokes)
+    assert len(new_children)==2 and not new_children.intersection(children)
+    assert sorted([tuple(map(tuple,redone.get(key).all_points())) for key in new_children])==fragments
+    for key in new_children:await view.locator(f'[data-ink-id="{key}"]').wait_for(timeout=15000)
+    print("Normal App eraser size: five presets, zoom-adjusted held cut, durable fragments and personal undo/redo PASS",flush=True)

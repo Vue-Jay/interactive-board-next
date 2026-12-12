@@ -67,3 +67,13 @@ export function inkStrokeStyle(value: InkPreferences, kind: InkTool) {
   const settings = normalizeTool(value[kind], kind);
   return { kind, color: settings.color, weight: settings.size };
 }
+
+/** Same screen-pixel diameters as the ordinary board. The 22px initial
+ * diameter is retained even though it is between the selectable presets. */
+export const PILOT_ERASER_DIAMETERS=[6,16,32,55,92] as const;
+export const DEFAULT_ERASER_DIAMETER=22;
+export function eraserWorldRadius(diameter:number,zoom:number):number {
+  if(!Number.isFinite(diameter)||diameter<6||diameter>92||!Number.isFinite(zoom)||zoom<.1||zoom>8)
+    throw Error("invalid_pilot_eraser_size");
+  return diameter/(2*zoom);
+}
