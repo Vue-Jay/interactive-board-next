@@ -1731,5 +1731,22 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"epoch":4,"head":3}
         reverse=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=3)
         assert reverse["document"]["items"][0]=={**original["items"][0],"x":220,"y":240}
+        assert reverse["document"]["items"][1]==original["items"][1]
+        assert (await client.get(url,headers=owner)).json()["document"]==original
+        from ink_legacy_rollback_stage import stage_legacy_rollback
+        from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+        stage=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=3,
+            expected_source_version=1,expected_document_digest=reverse["documentDigest"])
+        assert stage["version"]==2 and stage["epoch"]==5
+        assert (await client.get(url,headers=owner)).json()["document"]==reverse["document"]
+        policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+        released=await release_staged_legacy(pool,board,token,expected_epoch=5,expected_head=3,
+            expected_version=2,expected_digest=reverse["documentDigest"],**policy)
+        grant=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],expected_version=2,
+            expected_digest=reverse["documentDigest"],**policy)
+        assert grant["document"]==reverse["document"]
+        assert (await recover(pool,board)).object_poses["motion-note"].generation==3
+        await audit_index(pool,board)
+        assert (await client.get(entry_url,headers=owner)).status_code==409
     finally:
         await resumed.aclose()

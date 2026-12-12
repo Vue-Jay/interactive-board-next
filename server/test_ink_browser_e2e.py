@@ -2301,7 +2301,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
     ordinary=[
         {"id":"comparison-motion-note","kind":"text","text":"Motion note","createdBy":str(TEACHER),
          "x":900,"y":100,"width":100,"height":40,"rotation":20,"color":"#123456"},
-        {"id":"comparison-motion-shape","kind":"shape","shapeType":"rectangle","createdBy":str(TEACHER),
+        {"id":"comparison-motion-shape","kind":"shape","shapeType":"rectangle","text":"","createdBy":str(TEACHER),
          "x":900,"y":240,"width":100,"height":50,"rotation":0,"color":"#345678"},
     ] if sustained else []
     source={"version":1,"title":"Paired comparison","view":{"x":0,"y":0,"zoom":1},"items":items+ordinary}
@@ -2404,7 +2404,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                             "if(!localStorage.getItem('lectris.ink-preferences.v1."+str(actor)+"'))"
                                             "localStorage.setItem('lectris.ink-preferences.v1."+str(actor)+"',"+json.dumps(json.dumps(brush))+")")
                                         await page.goto(origin+"/board/"+str(pilot))
-                                        await page.wait_for_function("""()=>document.querySelector('[data-board-ink-pilot] [role="status"]')?.textContent==="Готово" """,timeout=120000)
+                                        await wait_normal_motion_ready(page,timeout=120000)
                                         assert await page.locator("section.board").count()==0
                                         assert await page.locator('[data-ink-id^="comparison-base-"]').count()==background_count
                                         assert await page.locator('[data-ink-id^="comparison-target-"]').count()==len(targets)
@@ -2525,6 +2525,30 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
 
 
 
+async def wait_normal_motion_ready(page, *, timeout=30000):
+    """Do not hide a deterministic client admission error behind a timeout.
+    Record only visible status and error text; never tokens or source data.
+    """
+    probe="""()=>{
+        const root=document.querySelector('[data-board-ink-pilot]');
+        const status=root?.querySelector('[role="status"]')?.textContent??null;
+        const error=root?.querySelector('[role="alert"]')?.textContent??null;
+        return {status,error,state:root?.dataset.inkPilotState??null,
+                ready:root?.dataset.inkEditReady==="true"};
+    }"""
+    try:
+        await page.wait_for_function("""()=>{
+            const root=document.querySelector('[data-board-ink-pilot]');
+            return root?.dataset.inkEditReady==="true"||
+                root?.dataset.inkPilotState==="blocked"||
+                !!root?.querySelector('[role="alert"]');
+        }""",timeout=timeout)
+    except Exception as error:
+        raise AssertionError(f"normal App readiness: {await page.evaluate(probe)}") from error
+    state=await page.evaluate(probe)
+    assert state["ready"] and not state["error"],state
+
+
 async def check_normal_app_ordinary_motion(pool,pages,board):
     """Ordinary route only: actual pointer capture, common committed stream,
     independent personal history, second role touch and moved-source reload.
@@ -2536,8 +2560,7 @@ async def check_normal_app_ordinary_motion(pool,pages,board):
     shape="comparison-motion-shape"
     selector=lambda key:f'[data-mixed-id="{key}"][data-mixed-motion="true"]'
     async def ready(page):
-        await page.locator('[data-board-ink-pilot][data-ink-edit-ready="true"]').wait_for(timeout=30000)
-        assert await page.locator('[data-board-ink-pilot] [role="alert"]').count()==0
+        await wait_normal_motion_ready(page)
     async def hit(page,key):
         await page.get_by_role("button",name="Перемещение",exact=True).click()
         await ready(page)

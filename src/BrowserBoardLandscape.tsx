@@ -197,7 +197,8 @@ export function BrowserBoardFrameEntry(){
       startedAt:prepared.startedAt-performance.timeOrigin,documentReadyAt:prepared.documentReadyAt-performance.timeOrigin}}:payload;
    setState(old=>({payload:localPayload,pilot:pilot&&old.pilot?.board===pilot.board&&old.pilot.author===pilot.author&&
       old.pilot.pilotEpoch===pilot.pilotEpoch&&old.pilot.legacyVersion===pilot.legacyVersion&&old.pilot.sourceDigest===pilot.sourceDigest&&
-      old.pilot.canWrite===pilot.canWrite&&old.pilot.applicationOrigin===pilot.applicationOrigin&&
+      old.pilot.canWrite===pilot.canWrite&&(old.pilot.objectMotion===true)===(pilot.objectMotion===true)&&
+      old.pilot.applicationOrigin===pilot.applicationOrigin&&
       old.pilot.url===pilot.url&&old.pilot.writer===pilot.writer?old.pilot:pilot,demo:route.kind==="demo"&&event.data.demo===true}));
   };
   window.addEventListener("message",receive);
