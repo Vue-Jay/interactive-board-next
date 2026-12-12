@@ -31,7 +31,9 @@ from ink_batch_limits import MAX_BATCH, MAX_CUT_HISTORY_BATCH, valid_batch_shape
 from ink_write_diagnostics import write_context,write_phase
 from ink_cut_compute import compute_cut
 from ink_object_motion_replay import decode_poses, encode_poses, replay_translation
-from ink_object_pose_index import audit_initial_pose_index
+from ink_object_pose_index import audit_initial_pose_index, read_object_poses, apply_indexed_translation
+from ink_object_motion import parse_object_translation, prepare_object_translations
+from ink_role_policy import ink_participant_capabilities
 
 MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
@@ -99,7 +101,8 @@ def _calculate_cut(raw,translation,rotation,style,op):
 
 
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
-                       *, authorize: Authorize, authorize_batch=None, pilot_epoch=None) -> list[InkReceipt]:
+                       *, authorize: Authorize, authorize_batch=None, pilot_epoch=None,
+                       authorize_object_motion=None) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
 
     No operation replays a board or scans its other strokes. Translation
@@ -112,16 +115,24 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         raise InkJournalError("missing_trusted_context")
     if not valid_batch_shape(frames):
         raise InkJournalError("invalid_batch")
+    # Only explicit internal callers can opt in. Current socket/room
+    # admission has no such callback; never grant motion by wire type alone.
+    object_motion=all(isinstance(frame,dict) and frame.get("type")=="object_translate" for frame in frames)
+    if object_motion and (not callable(authorize_object_motion) or len(frames)>MAX_BATCH):
+        raise InkJournalError("object_motion_not_enabled")
     prepared = []
     total_bytes = 0
     for frame in frames:
-        op = parse_ink_operation(frame)
+        op = parse_object_translation(frame) if object_motion else parse_ink_operation(frame)
         encoded = _encode(frame)
         raw = encoded.encode("utf-8")
         total_bytes += len(raw)
         if total_bytes > MAX_BATCH_BYTES:
             raise InkJournalError("batch_too_large")
         prepared.append((op, encoded, hashlib.sha256(raw).hexdigest()))
+    if object_motion and (len({op.op_id for op,_,_ in prepared})!=len(prepared)
+            or len({op.object_id for op,_,_ in prepared})!=len(prepared)):
+        raise InkJournalError("duplicate_object_motion_target")
     receipts = []
     committed = []
     async with (write_context(pool.acquire(),"pool_acquire","pool_release") as conn,
@@ -164,24 +175,47 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         guarded = stream["guard_count"] > 0
         automatic_order = stream["mixed_order_auto"]
         order_changes = []
+        if object_motion:
+            if not managed_pilot or not automatic_order or not await conn.fetchval(
+                    """SELECT i.object_pose_index_ready AND s.object_pose_checkpoint IS NOT NULL
+                       FROM ink_vnext_imports i JOIN ink_vnext_streams s USING(board_id)
+                       WHERE i.board_id=$1""", board_id):
+                raise InkJournalError("object_pose_checkpoint_required")
+            ids=[op.object_id for op,_,_ in prepared]
+            poses=await read_object_poses(conn,board_id,ids)
+            reserved=await conn.fetch("""SELECT object_id FROM ink_vnext_object_guards
+                WHERE board_id=$1 AND guard_type='nonink' AND object_id=ANY($2::text[])""",board_id,ids)
+            reserved_ids={row["object_id"] for row in reserved}
         for op, encoded, digest in prepared:
             with write_phase("receipt_lookup"):
                 receipt = await conn.fetchrow(
                     """SELECT sequence,digest FROM ink_vnext_receipts
                        WHERE board_id=$1 AND actor=$2 AND op_id=$3""",
                     board_id, actor, op.op_id)
-            with write_phase("stroke_lookup"):
-                current = await conn.fetchrow(
-                    """SELECT generation,author,point_count,finished,erased
-                       FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",
-                    board_id, op.stroke_id)
-            # Authorization is not bypassed by idempotence; an old receipt
-            # must not reveal a board to a revoked participant.
-            with write_phase("authorize"):
-                await authorize(conn, board_id, actor, op, current, receipt is not None)
-            if guarded:
-                with write_phase("guards"):
-                    await require_unprotected(conn,board_id,affected_ink_ids(op))
+            if object_motion:
+                # The embedding callback must authenticate the session and
+                # seat under the board lock, including for duplicate receipts.
+                role,participant=await authorize_object_motion(conn,board_id,actor)
+                if not ink_participant_capabilities(role,participant)[1]:
+                    raise PermissionError("read_only")
+                current=poses.get(op.object_id)
+                if current is None or op.object_id not in reserved_ids:
+                    raise InkJournalError("unsupported_object_motion_target")
+                if current.locked:
+                    raise PermissionError("protected_object")
+            else:
+                with write_phase("stroke_lookup"):
+                    current = await conn.fetchrow(
+                        """SELECT generation,author,point_count,finished,erased
+                           FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",
+                        board_id, op.stroke_id)
+                # Authorization is not bypassed by idempotence; an old receipt
+                # must not reveal a board to a revoked participant.
+                with write_phase("authorize"):
+                    await authorize(conn, board_id, actor, op, current, receipt is not None)
+                if guarded:
+                    with write_phase("guards"):
+                        await require_unprotected(conn,board_id,affected_ink_ids(op))
             if receipt is not None:
                 if receipt["digest"] != digest:
                     raise InkJournalError("operation_id_conflict")
@@ -190,7 +224,11 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             if head >= MAX_SEQUENCE or head - stream["checkpoint_sequence"] >= MAX_TAIL:
                 raise InkJournalError("checkpoint_required")
             public_effect=None
-            if op.kind == "begin":
+            if object_motion:
+                updated=prepare_object_translations(poses,[_decode(encoded)],
+                    role=role,participant=participant)[op.object_id]
+                await apply_indexed_translation(conn,board_id,current,updated)
+            elif op.kind == "begin":
                 if current is not None or op.generation != 1:
                     raise InvalidInkOperation("stroke_identity_conflict")
                 if strokes >= stroke_limit or points + len(op.points) > point_limit:
@@ -399,7 +437,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             # over-budget operation rolls back the complete batch.
             if managed_pilot and pilot_encoded_upper_bound(reserved_bytes,strokes,points)>MAX_DOCUMENT_BYTES:
                 raise InvalidInkOperation("pilot_encoded_capacity")
-            if automatic_order:
+            if automatic_order and not object_motion:
                 if op.kind in ("begin", "erase"):
                     order_changes.append((op.kind, op.stroke_id, []))
                 elif op.kind == "discard_undo":
@@ -411,7 +449,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 elif op.kind in ("restore", "undo_cut", "undo_cut_tree"):
                     order_changes.append(("restore", op.stroke_id, [key for key, _ in children + consumed]))
             head += 1
-            membership_head = membership_head_after(membership_head, head, op.kind)
+            membership_head = membership_head_after(membership_head, head, "object_translate" if object_motion else op.kind)
             committed.append((head,encoded,public_effect))
             with write_phase("receipt_insert"):
                 await conn.execute(

@@ -1410,3 +1410,103 @@ async def test_frozen_activation_seeds_only_audited_object_poses_atomically(clie
     await audit_index(pool,board)
     assert (await recover(pool,board)).sequence==1
     assert (await client.get(url,headers=owner)).json()["document"]==original
+
+
+@pytest.mark.asyncio
+async def test_internal_object_motion_uses_one_journal_and_recovers_after_compaction(client):
+    from ink_legacy_backfill import read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from app import lookup_board_session_on_connection
+    from test_ink_operations import finish
+    from ink_object_pose_index import read_object_poses
+    board=await fixture(client,writer_mode=None)
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    token=teacher["access_token"]
+    url=f"/api/v1/boards/{board}/document"
+    note={"id":"motion-note","kind":"text","text":"Lesson","x":10,"y":20,
+          "width":100,"height":40,"rotation":30,"createdBy":str(TEACHER)}
+    shape={**note,"id":"motion-shape","kind":"shape","createdBy":str(STUDENT)}
+    locked={**shape,"id":"motion-locked","locked":True}
+    response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Motion journal","items":[note,shape,locked]}})
+    assert response.status_code==200,response.text
+    original=(await client.get(url,headers=owner)).json()["document"]
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,board,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
+    await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    async def authorize_motion(conn,target,actor):
+        assert target==board and actor==STUDENT
+        _,role=await board_access(conn,target,actor,lock=True)
+        fresh=await lookup_board_session_on_connection(conn,target,student["access_token"])
+        if fresh["id"]!=actor or fresh["role"]!=role:
+            raise PermissionError("session_mismatch")
+        return role,fresh["participant_role"]
+    def move(key,op,generation=1,x=120,y=140):
+        return dict(type="object_translate",object_id=key,op_id=op,generation=generation,x=x,y=y)
+    async def send(*frames,epoch=1):
+        return await append_batch(pool,board,STUDENT,list(frames),authorize=authorize,
+                                  authorize_object_motion=authorize_motion,pilot_epoch=epoch)
+    a=move("motion-note","move-a")
+    b=move("motion-shape","move-b",x=-50)
+    with pytest.raises(InkJournalError,match="object_motion_not_enabled"):
+        await append_batch(pool,board,STUDENT,[a],authorize=authorize,pilot_epoch=1)
+    with pytest.raises(PermissionError,match="protected_object"):
+        await send(a,move("motion-locked","locked"))
+    assert (await recover(pool,board)).sequence==1
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==0
+        assert (await read_object_poses(conn,board,["motion-note"]))["motion-note"].x==10
+    receipts=await send(a,b)
+    assert [r.sequence for r in receipts]==[2,3] and not any(r.duplicate for r in receipts)
+    assert all(r.duplicate for r in await send(a,b))
+    with pytest.raises(InkJournalError,match="operation_id_conflict"):
+        await send({**a,"x":121})
+    with pytest.raises(ValueError,match="stale_object_motion_generation"):
+        await send(move("motion-note","stale"))
+    await append_batch(pool,board,TEACHER,[begin("new-pen","pen-start"),finish("new-pen","pen-end",offset=1)],
+                       authorize=authorize,pilot_epoch=1)
+    c=move("motion-note","move-c",generation=2,x=220)
+    assert (await send(c))[0].sequence==6
+    room=await recover(pool,board)
+    assert room.sequence==6 and room.get("new-pen") is not None
+    assert room.object_poses["motion-note"].generation==3 and room.object_poses["motion-note"].x==220
+    assert room.object_poses["motion-shape"].x==-50
+    async with pool.acquire() as conn:
+        indexed=await read_object_poses(conn,board,["motion-note","motion-shape","motion-locked"])
+        assert indexed==room.object_poses
+        order=await conn.fetchrow("SELECT object_order,membership_head FROM ink_vnext_mixed_orders WHERE board_id=$1",board)
+        assert json.loads(order["object_order"])==["motion-note","motion-shape","motion-locked","new-pen"]
+        assert order["membership_head"]==4
+    await audit_index(pool,board)
+    async def read(conn,target,actor):
+        await board_access(conn,target,actor)
+    page=await read_page(pool,board,STUDENT,1,authorize=read,max_records=1)
+    assert [record.sequence for record in page.batches[0]]==[2,3]
+    assert json.loads(page.batches[0][0].payload_json)==a
+    assert await compact(pool,board)
+    recovered=await recover(pool,board)
+    assert recovered.snapshot()==room.snapshot() and recovered.object_poses==room.object_poses
+    assert (await send(a))[0].duplicate
+    await audit_index(pool,board)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE ink_vnext_object_poses SET x=x+1 WHERE board_id=$1 AND object_id='motion-note'",board)
+        with pytest.raises(ValueError,match="object_pose_index_mismatch"):
+            await audit_index(pool,board)
+        await conn.execute("UPDATE ink_vnext_object_poses SET x=x-1 WHERE board_id=$1 AND object_id='motion-note'",board)
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":6}
+    with pytest.raises(ValueError,match="object_motion_delivery_not_enabled"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=6)
+    exported=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=6)
+    original_by_id={item["id"]:item for item in original["items"]}
+    assert exported["document"]["items"][:3]==[
+        {**original_by_id["motion-note"],"x":220,"y":140},
+        {**original_by_id["motion-shape"],"x":-50,"y":140},
+        original_by_id["motion-locked"]]
+    assert (await client.get(url,headers=owner)).json()["document"]==original
