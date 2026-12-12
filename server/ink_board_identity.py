@@ -116,6 +116,6 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
 
         return SocketIdentity(actor, read, write, seat_lease,
             authorize_object_motion=authorize_motion if object_motion else None,
-            read_fenced=read_fenced)
+            read_fenced=read_fenced, authorize_retirement=fresh_writer)
 
     return authenticate

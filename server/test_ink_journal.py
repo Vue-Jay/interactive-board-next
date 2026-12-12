@@ -3364,3 +3364,103 @@ async def test_c3_observed_q1_prefix_does_not_exclusively_own_operation_ids(clie
     assert after._tombstones==before._tombstones
     await audit_index(pool,target)
     print("C3 q1 alias boundary: two observed queue prefixes share receipts; opaque retry and fresh suffix preserved PASS")
+
+
+@pytest.mark.asyncio
+async def test_c3_bound_draw_packed_replay_after_compaction(client):
+    import os
+    from ink_draw_receipts import draw_ids
+    from ink_journal import confirm_queue_prefix, audit_index
+
+    board = await fixture(client)
+    pool = app.state.pool
+    writer = uuid4()
+    one, two, three = (f"q1_{writer}_{n}_{uuid4()}" for n in (1, 2, 3))
+
+    def packet(request, key):
+        first, last = draw_ids(board, STUDENT, None, request, 2)
+        return [begin(key, first), finish(key, last, 1)]
+
+    async def send(request, ops, db=pool, actor=STUDENT):
+        return await append_batch(db, board, actor, ops, request_id=request, authorize=authorize)
+
+    async def access(conn, target, uid):
+        await authorize(conn, target, uid, None, None, False)
+
+    async def confirm(request, through, writer_access=access):
+        async with pool.acquire() as conn:
+            return await confirm_queue_prefix(conn, board, STUDENT, request, through,
+                authorize=access, observe=True, authorize_writer=writer_access)
+
+    async def count():
+        return await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND queue_bound", board)
+
+    old, next_draw, suffix = packet(one, "old"), packet(two, "two"), packet(three, "suffix")
+    receipts = await send(one, old)
+    assert [r.sequence for r in receipts] == [1, 2]
+    await append_batch(pool, board, TEACHER, [erase("old","erase-old"),
+        {"type":"discard_undo","op_id":"discard-old","stroke_id":"old","generation":1}], authorize=authorize)
+    assert await compact(pool, board)
+    assert await count() == 2  # committed and checkpointed, no post-IDB report
+    assert await confirm(two, 2) is None and await confirm(one, 1) is None
+    assert await count() == 2
+    async def denied(*args):
+        raise PermissionError("revoked")
+    with pytest.raises(PermissionError, match="revoked"):
+        await confirm(one, 2, denied)
+    assert await count() == 2
+    assert not await pool.fetchval("SELECT retirement_observed FROM ink_vnext_queue_batches WHERE board_id=$1",board)
+    before = await recover(pool, board)
+    assert before.get("old") is None and before._tombstones["old"] == 1
+    # A corrupt witness must roll back both DELETE and observation, even
+    # after DELETE RETURNING has already removed all matching receipts.
+    digest=await pool.fetchval("SELECT batch_digest FROM ink_vnext_queue_batches WHERE board_id=$1",board)
+    await pool.execute("UPDATE ink_vnext_queue_batches SET batch_digest=$2 WHERE board_id=$1",board,"0"*64)
+    with pytest.raises(ValueError,match="draw_receipt_mismatch"):
+        await confirm(one, 2)
+    assert await count() == 2
+    assert not await pool.fetchval("SELECT retirement_observed OR packed FROM ink_vnext_queue_batches WHERE board_id=$1",board)
+    await pool.execute("UPDATE ink_vnext_queue_batches SET batch_digest=$2 WHERE board_id=$1",board,digest)
+    assert await confirm(one, 2) == 2 and await count() == 0
+    assert await confirm(one, 2) == 2  # retirement response lost
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=2) as fresh:
+        late = await send(one, old, fresh)
+        assert [(r.sequence,r.duplicate) for r in late] == [(1,True),(2,True)]
+        assert (await recover(fresh, board)).snapshot() == before.snapshot()
+        for alias in (None, "legacy", f"q1_{uuid4()}_1_{uuid4()}", two):
+            with pytest.raises(InkJournalError, match="draw_queue_scope_mismatch"):
+                await send(alias, old, fresh)
+        with pytest.raises(InkJournalError, match="draw_queue_scope_mismatch"):
+            await send(one, old, fresh, TEACHER)
+        with pytest.raises(InkJournalError, match="draw_queue_scope_mismatch"):
+            await send(one, old[:1], fresh)
+        with pytest.raises(InkJournalError, match="operation_id_conflict"):
+            await send(one, [{**old[0], "color":"#000000"}, old[1]], fresh)
+        for target, epoch in ((uuid4(),None),(board,1)):
+            forged=[{**op,"op_id":key} for op,key in zip(old,draw_ids(target,STUDENT,epoch,one,2))]
+            with pytest.raises(InkJournalError, match="draw_queue_scope_mismatch"):
+                await send(one, forged, fresh)
+        with pytest.raises(asyncpg.CheckViolationError):
+            # A rolled-back server does not know how to pack or reconstruct.
+            await fresh.execute("""INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
+                VALUES($1,$2,$3,1,$4)""", board, STUDENT, old[0]["op_id"], "0"*64)
+        await fresh.execute("UPDATE board_members SET role='viewer' WHERE board_id=$1 AND user_id=$2", board, STUDENT)
+        with pytest.raises(PermissionError, match="read_only"):
+            await send(one, old, fresh)
+        with pytest.raises(PermissionError, match="read_only"):
+            await send(one, [{**old[0], "color":"#000000"}, old[1]], fresh)
+        await fresh.execute("UPDATE board_members SET role='editor' WHERE board_id=$1 AND user_id=$2", board, STUDENT)
+        assert [r.sequence for r in await send(two, next_draw, fresh)] == [5,6]
+        assert await compact(fresh, board)
+        proof, retry, new = await asyncio.gather(confirm(two,6), send(two,next_draw), send(three,suffix,fresh))
+        assert proof==6 and all(r.duplicate for r in retry)
+        assert [r.sequence for r in new] == [7,8] and await count()==2
+        # A fork can never invalidate the exact old packed receipt.
+        fork=f"q1_{writer}_1_{uuid4()}"
+        assert not any(r.duplicate for r in await send(fork, packet(fork,"fork")))
+        assert await confirm(three,8) is None
+        assert all(r.duplicate for r in await send(one,old,fresh))
+        state=await recover(fresh,board)
+        assert state.sequence==10 and state.get("old") is None and state.get("suffix").finished
+        await audit_index(fresh,board)
+    print("C3 D2: individual receipts removed, exact retry, alias refusal, fork and concurrent suffix PASS")

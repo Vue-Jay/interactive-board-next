@@ -50,6 +50,7 @@ class SocketIdentity:
     # Optional identity-specific fresh session+fence+watermark statement.
     # Only the trusted gateway supplies the bound epoch to this callback.
     read_fenced: Callable | None = None
+    authorize_retirement: Callable | None = None
 
 
 class BadFrame(ValueError):
@@ -332,6 +333,11 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     if identity.seat_lease is None:
                         raise PermissionError("seat_policy_required")
                     await leases.enter_async_context(identity.seat_lease(conn,participant_seats))
+                draw_bound = board_bound and identity.authorize_retirement is not None and await conn.fetchval("""
+                    SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('ink_vnext_queue_batches')
+                        AND attname='packed' AND NOT attisdropped) AND EXISTS(
+                        SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('ink_vnext_receipts')
+                        AND conname='ink_vnext_bound_draw')""")
         room=await leases.enter_async_context(acquire_room())
         if room.object_motion != requested_motion:
             raise PermissionError("object_motion_room_mismatch")
@@ -384,6 +390,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 room._observe("snapshot_total",clock()-started,error=failure)
 
         await send({"type":"ready","protocol":PROTOCOL,"queue_retirement_observation":True,
+                    **({"draw_receipts":2} if draw_bound else {}),
                     **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
                     **({"board_id":str(board_id)} if board_bound else {}),
                     **({"object_motion":True} if requested_motion else {})})
@@ -435,6 +442,10 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     continue
                 if frame.get("type") in ("queue_confirm","queue_retire"):
                     observe=frame["type"]=="queue_retire"
+                    async def authorize_writer(conn,target,uid):
+                        if identity.authorize_batch is not None:
+                            await identity.authorize_batch(conn,target,uid)
+                        await identity.authorize_retirement(conn,target,uid)
                     if (set(frame)!={"type","request_id","receipt_through"}
                             or parse_queue_request(frame["request_id"]) is None
                             or type(frame["receipt_through"]) is not int
@@ -444,7 +455,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         async with room._connection("read") as conn:
                             watermark=await confirm_queue_prefix(conn,board_id,actor,
                                 frame["request_id"],frame["receipt_through"],
-                                authorize=identity.read,pilot_epoch=identity.pilot_epoch,observe=observe)
+                                authorize=identity.read,pilot_epoch=identity.pilot_epoch,observe=observe,
+                                authorize_writer=authorize_writer if draw_bound else None)
                     # Observation is committed before the response; a lost
                     # response can be replayed. Never reinterpret an old ACK.
                     await send({"type":"queue_retirement_observed" if observe else "queue_confirmed",

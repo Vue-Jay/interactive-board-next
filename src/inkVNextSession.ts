@@ -57,6 +57,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   }
   const trackedOutbox:InkOutbox={
     enqueue:ops=>tracked(()=>outbox.enqueue(ops)),
+    ...(outbox.enqueueDraw?{enqueueDraw:(ops:readonly Record<string,unknown>[])=>tracked(()=>outbox.enqueueDraw!(ops))}:{}),
     first:()=>tracked(()=>outbox.first()),
     peek:n=>tracked(()=>outbox.peek(n)),
     remove:(b,through)=>tracked(()=>outbox.remove(b,through)),
@@ -119,6 +120,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     objectBounds:options.objectBounds,canRun:()=>writable()&&idle(),onChange:notify,onError:report,
     onObjectError:()=>fail("object_history_conflict")});
   const local=createLocalInkProjection({store,author:options.author,enqueue,newId:uid,clock,
+    canBindDraw:transport.canBindDraw,enqueueDraw:ops=>transport.enqueue(ops,true),
     inFlightCount:()=>state==="online"?transport.getInFlightCount():0,
     onCompleted:history.recordDraw,onError:report});
   const move=createStreamingInkMove({confirmed:store,base:local,enqueue,newId:uid,clock,

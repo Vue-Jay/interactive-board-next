@@ -29,6 +29,8 @@ function chunk(previous:InkChunk|null,points:readonly InkPoint[]):InkChunk{
 type Options={
   store:ConfirmedInkStore;author:string;
   enqueue:(operations:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
+  canBindDraw?:()=>boolean;
+  enqueueDraw?:(drafts:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
   inFlightCount?:()=>number;
   onCompleted?:(stroke:ConfirmedStroke)=>void;
@@ -170,6 +172,9 @@ export function createLocalInkProjection(options:Options){
     // On IDB failure the in-memory samples are retained and explicitly blocked.
     const run=async()=>{
       while(dirty.size&&!disposed&&!failed){
+        // Draw reconciliation uses stroke_id. Only these new operations
+        // can defer ID allocation until IDB assigns the queue position.
+        const allocate=options.canBindDraw?.()?options.enqueueDraw:undefined;
         const ops:Record<string,unknown>[]=[];
         const advances:{key:string;entry:Local;sent:number;finished:boolean;begin:boolean}[]=[];
         for(const key of dirty){
@@ -179,16 +184,16 @@ export function createLocalInkProjection(options:Options){
           const s=entry.stroke;
           if(!begin&&ops.length<32){
             const p=entry.points.slice(0,PACKET);
-            ops.push({type:"begin",op_id:opId(),stroke_id:key,generation:1,kind:s.kind,color:s.color,weight:s.weight,points:p});
+            ops.push({type:"begin",...(allocate?{}:{op_id:opId()}),stroke_id:key,generation:1,kind:s.kind,color:s.color,weight:s.weight,points:p});
             sent=p.length;begin=true;
           }
           while(sent<entry.points.length&&ops.length<32){
             const p=entry.points.slice(sent,sent+PACKET);
-            ops.push({type:"append",op_id:opId(),stroke_id:key,generation:1,offset:sent,points:p});
+            ops.push({type:"append",...(allocate?{}:{op_id:opId()}),stroke_id:key,generation:1,offset:sent,points:p});
             sent+=p.length;
           }
           if(s.finished&&sent===s.count&&!finished&&ops.length<32){
-            ops.push({type:"finish",op_id:opId(),stroke_id:key,generation:1,offset:sent});
+            ops.push({type:"finish",...(allocate?{}:{op_id:opId()}),stroke_id:key,generation:1,offset:sent});
             finished=true;
           }
           advances.push({key,entry,sent,finished,begin});
@@ -196,7 +201,7 @@ export function createLocalInkProjection(options:Options){
         }
         if(!ops.length){for(const a of advances)dirty.delete(a.key);break}
         lastDispatch=now();
-        await options.enqueue(ops);
+        await (allocate??options.enqueue)(ops);
         for(const a of advances){
           if(locals.get(a.key)!==a.entry)continue;
           a.entry.sent=a.sent;a.entry.finishSent=a.finished;a.entry.queuedBegin=a.begin;

@@ -1,4 +1,4 @@
-"""Server evidence of processed q1 batches; NOT a receipt-retirement fence."""
+"""Processed q1 evidence. Only bound D2 rows can replace detailed receipts."""
 import hashlib
 import re
 from uuid import UUID
@@ -24,13 +24,21 @@ def confirmed_watermark(row, ordinal, claimed):
     return None
 
 
-async def record_processed_batch(conn, board, actor, epoch, request_id, prepared, receipts):
+async def record_processed_batch(conn, board, actor, epoch, request_id, prepared, receipts, *, bound=False):
     parsed = parse_queue_request(request_id)
     if parsed is None:
         return
     writer, ordinal = parsed
     # Bind the ordered canonical operation digests, not untrusted ACK data.
     digest = hashlib.sha256("".join(item[2] for item in prepared).encode("ascii")).hexdigest()
+    if bound and not any(r.duplicate for r in receipts):
+        # Only a completely fresh batch has an uninterrupted sequence range.
+        await conn.execute("""INSERT INTO ink_vnext_queue_batches AS q
+            (board_id,actor,epoch,writer,ordinal,request_id,batch_digest,receipt_through,draw_count)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+            ON CONFLICT(board_id,actor,epoch,writer,ordinal) DO UPDATE SET conflicted=true""",
+            board, actor, epoch or 0, writer, ordinal, request_id, digest, receipts[-1].sequence, len(receipts))
+        return
     await conn.execute("""INSERT INTO ink_vnext_queue_batches AS q
         (board_id,actor,epoch,writer,ordinal,request_id,batch_digest,receipt_through,conflicted)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)

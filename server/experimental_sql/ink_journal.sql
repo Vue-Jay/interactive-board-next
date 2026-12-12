@@ -213,3 +213,22 @@ CREATE TABLE IF NOT EXISTS ink_vnext_object_poses (
 -- stream and cannot admit ordinary-object motion.
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS object_pose_checkpoint jsonb
     CHECK(jsonb_typeof(object_pose_checkpoint)='array' AND jsonb_array_length(object_pose_checkpoint)<=10000);
+
+-- D2 draw IDs fit the original wire alphabet and length. A downgraded
+-- writer cannot reinsert one after the exact batch receipt was packed.
+-- NOT VALID leaves any pre-existing arbitrary legacy ID untouched.
+ALTER TABLE ink_vnext_receipts ADD COLUMN IF NOT EXISTS queue_bound boolean NOT NULL DEFAULT false;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ink_vnext_receipts'::regclass
+                   AND conname='ink_vnext_bound_draw') THEN
+        ALTER TABLE ink_vnext_receipts ADD CONSTRAINT ink_vnext_bound_draw
+            CHECK (queue_bound OR op_id !~ '^d2_[A-Za-z0-9_-]{110}$') NOT VALID;
+    END IF;
+END $$;
+ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS draw_count smallint
+    CHECK (draw_count BETWEEN 1 AND 32 AND receipt_through>=draw_count);
+ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS packed boolean NOT NULL DEFAULT false
+    CHECK (NOT packed OR draw_count IS NOT NULL);
+CREATE INDEX IF NOT EXISTS ink_vnext_draw_to_pack ON ink_vnext_queue_batches
+    (board_id,actor,epoch,writer,ordinal) WHERE draw_count IS NOT NULL AND NOT packed AND NOT conflicted;

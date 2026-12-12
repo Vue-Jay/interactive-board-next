@@ -6,6 +6,7 @@ import {validInkBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCu
 export type QueuedInkBatch=Readonly<{key:number;scope:string;requestId:string;wire:string;bytes:number}>;
 export type RetiredInkPrefix=Readonly<{requestId:string;receiptThrough:number}>;
 export interface InkOutbox {
+  enqueueDraw?(drafts:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   enqueue(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   first():Promise<QueuedInkBatch|undefined>;
   peek(limit:number):Promise<readonly QueuedInkBatch[]>;
@@ -154,6 +155,21 @@ export async function openInkRecovery(account:string,board:string,writer:string,
   return {list:reads.listScopes,read:reads.readScope,close:()=>db.close()};
 }
 
+// Binary layout is shared with server/ink_draw_receipts.py. All fields are
+// fixed width. Allocate once inside the transaction assigning the q1 ordinal.
+// Keep the existing public own_op_id and immutable submit wire formats.
+function drawId(board:string,actor:string,writer:string,nonce:string,epoch:number,ordinal:number,count:number,index:number){
+  const bytes=new Uint8Array(82),view=new DataView(bytes.buffer);
+  for(const [slot,uuid] of [board,actor,writer,nonce].entries()){
+    const raw=uuid.replaceAll("-","");
+    if(!/^[a-f0-9]{32}$/i.test(raw))throw Error("invalid_draw_scope");
+    for(let i=0;i<16;i++)bytes[slot*16+i]=parseInt(raw.slice(i*2,i*2+2),16);
+  }
+  view.setBigUint64(64,BigInt(epoch));view.setBigUint64(72,BigInt(ordinal));
+  bytes[80]=count;bytes[81]=index;
+  return "d2_"+btoa(String.fromCharCode(...bytes)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+}
+
 export async function openInkOutbox(account:string,board:string,writer:string,
                                     factory:IDBFactory=indexedDB,epoch?:number){
   const scope=inkOutboxScope(account,board,writer,epoch);
@@ -194,25 +210,36 @@ export async function openInkOutbox(account:string,board:string,writer:string,
     if(epoch===undefined||old===epoch)throw Error("outbox_recovery_scope_mismatch");
     return recovery.readScope(old);
   }
+  async function persist(payload:string|readonly Record<string,unknown>[]){
+    return write(async(q,m)=>{
+      const meta:Meta=(await request(m.get(scope)))??{scope,count:0,bytes:0};
+      // Never number an existing untracked suffix or infer its history.
+      // Old clients rewrite meta without prefix; drain those bytes as v1.
+      const prefix=checkedPrefix(meta)??(meta.count===0?
+        {writer:crypto.randomUUID(),issued:0,retired:0,lastRequest:null,receiptThrough:0}:undefined);
+      if(prefix&&prefix.issued===Number.MAX_SAFE_INTEGER)throw Error("outbox_sequence_exhausted");
+      const nonce=crypto.randomUUID();
+      const requestId=prefix?"q1_"+prefix.writer+"_"+(++prefix.issued)+"_"+nonce:nonce;
+      const body=typeof payload==="string"?payload:serializeOperations(payload.map((draft,i)=>({
+        ...draft,op_id:prefix?drawId(board,account,prefix.writer,nonce,epoch??0,prefix.issued,payload.length,i):crypto.randomUUID(),
+      })));
+      const batch=serializeBatch(scope,requestId,body);
+      if(meta.count>=OUTBOX_MAX_BATCHES||meta.bytes+batch.bytes>OUTBOX_MAX_BYTES)
+        throw new Error("outbox_capacity");
+      const key=Number(await request(q.add(batch)));
+      await request(m.put({scope,count:meta.count+1,bytes:meta.bytes+batch.bytes,prefix}));
+      return Object.freeze({...batch,key});
+    });
+  }
   return {
     listRetained,readRetained,readCurrent:()=>recovery.readScope(epoch??null),
     async enqueue(operations:readonly Record<string,unknown>[]){
-      const body=serializeOperations(operations);
-      return write(async(q,m)=>{
-        const meta:Meta=(await request(m.get(scope)))??{scope,count:0,bytes:0};
-        // Never number an existing untracked suffix or infer its history.
-        // Old clients rewrite meta without prefix; drain those bytes as v1.
-        const prefix=checkedPrefix(meta)??(meta.count===0?
-          {writer:crypto.randomUUID(),issued:0,retired:0,lastRequest:null,receiptThrough:0}:undefined);
-        if(prefix&&prefix.issued===Number.MAX_SAFE_INTEGER)throw Error("outbox_sequence_exhausted");
-        const nonce=crypto.randomUUID();
-        const batch=serializeBatch(scope,prefix?"q1_"+prefix.writer+"_"+(++prefix.issued)+"_"+nonce:nonce,body);
-        if(meta.count>=OUTBOX_MAX_BATCHES||meta.bytes+batch.bytes>OUTBOX_MAX_BYTES)
-          throw new Error("outbox_capacity");
-        const key=Number(await request(q.add(batch)));
-        await request(m.put({scope,count:meta.count+1,bytes:meta.bytes+batch.bytes,prefix}));
-        return Object.freeze({...batch,key});
-      });
+      return persist(serializeOperations(operations));
+    },
+    async enqueueDraw(drafts:readonly Record<string,unknown>[]){
+      if(!drafts.length||drafts.length>INK_BATCH_MAX||drafts.some(op=>
+          "op_id" in op||!["begin","append","finish"].includes(String(op.type))))throw Error("invalid_draw_draft");
+      return persist(structuredClone(drafts));
     },
     first:async()=> (await peek(1))[0],
     peek,
@@ -220,7 +247,8 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       const tx=db.transaction("meta","readonly"),finished=done(tx);void finished.catch(()=>{});
       const meta=await request<Meta|undefined>(tx.objectStore("meta").get(scope));
       await finished;
-      if(!meta)return null;
+      // Deliver retained work first, including its explicit permission failure.
+      if(!meta||meta.count)return null;
       const prefix=checkedPrefix(meta);
       return prefix?.lastRequest?Object.freeze({requestId:prefix.lastRequest,receiptThrough:prefix.receiptThrough}):null;
     },

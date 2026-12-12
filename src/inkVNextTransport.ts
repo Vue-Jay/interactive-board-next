@@ -79,6 +79,7 @@ export function createInkTransport(options:Options){
   type Flight={batch:QueuedInkBatch;ack?:number;timeout:number};
   const pending=new Map<string,Flight>();
   const rejectionBudget=createInkRejectionBudget();
+  let drawBound=false;
   const confirmation=createQueueConfirmation({
     read:outbox?.retiredPrefix?()=>outbox.retiredPrefix!():undefined,
     canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&pending.size===0&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
@@ -97,7 +98,7 @@ export function createInkTransport(options:Options){
     try{options.connectionAdmission?.revoke()}catch{/* continue closing the socket */}
     clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);clearTimer(rotation);
     watch=heartbeat=retry=rotation=undefined;credential=undefined;
-    ready=caught=false;guardDeferred=false;
+    ready=caught=drawBound=false;guardDeferred=false;
     clearTimer(bufferRetry);clearTimer(bufferDeadline);bufferRetry=bufferDeadline=undefined;
     for(const entry of pending.values())clearTimer(entry.timeout);
     pending.clear();store.abortSnapshot();
@@ -275,6 +276,7 @@ export function createInkTransport(options:Options){
       if(frame.object_motion!==(objectMotion?true:undefined)){block("object_motion_capability_mismatch");return}
       if(!matchesInkBoard(expectedBoard,frame.board_id)){block("pilot_board_mismatch");return}
       if(frame.queue_retirement_observation===true)confirmation.enable();
+      drawBound=!!expectedBoard&&frame.draw_receipts===2&&!!outbox?.enqueueDraw;
       ready=true;setState("syncing");arm();return;
     }
     if(!ready)throw new Error("missing_ready");
@@ -398,11 +400,13 @@ export function createInkTransport(options:Options){
     isMixedAdmitted:()=>mixedAdmitted,
     isLockedInk:(id:string)=>guard?.isLocked(id)??false,
     start:()=>{if(!stopped&&!blocked&&!ws&&retry===undefined&&state!=="connecting")void connect()},
-    async enqueue(operations:readonly Record<string,unknown>[]){
+    canBindDraw:()=>drawBound,
+    async enqueue(operations:readonly Record<string,unknown>[],bindDraw=false){
       if(!outbox)throw new Error("transport_read_only");
       if(stopped||blocked)throw new Error("transport_not_writable");
       try{
-        const batch=await outbox.enqueue(operations);
+        if(bindDraw&&(!drawBound||!outbox.enqueueDraw))throw Error("draw_binding_not_negotiated");
+        const batch=await (bindDraw?outbox.enqueueDraw!(operations):outbox.enqueue(operations));
         void pump();return batch;
       }catch(error){block("outbox_storage_error");throw error}
     },

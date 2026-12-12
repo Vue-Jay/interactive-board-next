@@ -59,6 +59,7 @@ window.networkInk={
     },world,shared.visiblePilotRasterIds(legacy),location.hostname):undefined;
     if(!assets)world.style.visibility="visible";
     session=await openOwnedInkSession({
+      expectedBoard:config.expectedBoard,
       author:config.author,board:config.board,writer:config.writer,url:config.url,pilotEpoch:config.mixedOrder?.epoch,
       token:async()=>{if(gate)await gate.promise;return config.token},
       socket:url=>{socket=new WebSocket(url);

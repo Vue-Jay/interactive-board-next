@@ -95,6 +95,10 @@ try{
   await reopened.remove(queued,1);
   await reopened.remove(queued,1); // uncertain local completion
   check((await reopened.first()).wire===second.wire,"FIFO after first removal");
+  check(await reopened.retiredPrefix()===null,"do not report ahead of a retained suffix");
+  let refused=false;
+  try{await reopened.enqueueDraw(isolationOp)}catch(e){refused=e.message==="invalid_draw_draft"}
+  check(refused&&(await reopened.first()).wire===second.wire,"never rename an existing operation");
   await reopened.remove(second,2);
   check(!await reopened.first(),"queue empty after receipts");
   reopened.close();

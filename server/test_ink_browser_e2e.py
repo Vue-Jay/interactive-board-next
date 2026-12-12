@@ -2115,16 +2115,36 @@ async def test_real_browser_recovers_after_gateway_process_death(client,tmp_path
 
 
 async def _check_compacted_fifo(page,config,pool,board):
-    """Actual IDB + gateway retry. Keep the existing receipts and tombstone."""
+    """Actual IDB + gateway retry. Restore an old IDB profile after receipt packing."""
     from test_ink_operations import erase
-    config={**config,"writer":"retention-writer"}
-    async def enqueue(ops):
+    config={**config,"writer":"retention-writer","expectedBoard":str(board)}
+    async def enqueue(key):
+        ops=[{"type":"begin","stroke_id":key,"generation":1,"kind":"pen","color":"#123456",
+              "weight":3,"points":[[0,0]]},
+             {"type":"finish","stroke_id":key,"generation":1,"offset":1}]
         return await page.evaluate("""async ([c,ops])=>{
             const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
             const box=await openInkOutbox(c.author,c.board,c.writer);
-            try{return await box.enqueue(ops)}finally{box.close()}
+            try{return await box.enqueueDraw(ops)}finally{box.close()}
         }""",[config,ops])
-    old=await enqueue([begin("discarded","before-cut"),finish("discarded","before-end",1)])
+    old=await enqueue("discarded")
+    backup="""([row,meta])=>new Promise((resolve,reject)=>{
+        const req=indexedDB.open("lektrus-ink-vnext-outbox",1);
+        req.onerror=()=>reject(req.error);
+        req.onsuccess=()=>{
+            const db=req.result,tx=db.transaction(["queue","meta"],meta?"readwrite":"readonly");
+            const m=tx.objectStore("meta"),q=tx.objectStore("queue"),prior=m.get(row.scope);
+            tx.onabort=()=>{db.close();reject(tx.error)};
+            tx.oncomplete=()=>{db.close();resolve(prior.result)};
+            if(meta)prior.onsuccess=()=>{
+                if(prior.result.count!==0||prior.result.prefix.retired!==2){tx.abort();return}
+                q.add(row);m.put(meta);
+            };
+        };
+    })"""
+    saved=await page.evaluate(backup,[old,None])
+    assert saved["count"]==1 and saved["prefix"]["retired"]==0
+    assert all(op["op_id"].startswith("d2_") for op in json.loads(old["wire"])["operations"])
     # Commit the exact bytes without handing any ACK to the offline browser.
     receipts=await append_batch(pool,board,STUDENT,json.loads(old["wire"])["operations"],authorize=authorize,
                                 request_id=old["requestId"])
@@ -2135,7 +2155,7 @@ async def _check_compacted_fifo(page,config,pool,board):
     assert before.get("discarded") is None and before.archived_points==0
     assert before._tombstones["discarded"]==1
     assert not await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)
-    tail=await enqueue([begin("offline","offline-start"),finish("offline","offline-end",1)])
+    tail=await enqueue("offline")
     sent,acks,claims,observed=[],[],[],[]
     def capture(ws):
         ws.on("framesent",lambda raw:claims.append(json.loads(raw)) if json.loads(raw)["type"]=="queue_retire" else None)
@@ -2191,7 +2211,34 @@ async def _check_compacted_fifo(page,config,pool,board):
     assert (await recover(pool,board)).snapshot()==after.snapshot()
     await audit_index(pool,board)
     await page.evaluate("window.networkInk.close()")
-    print("C3 Chromium IDB + PostgreSQL: compacted old draw duplicate, offline suffix once, no resurrection, durable retirement observation replay PASS")
+    assert await pool.fetchval("""SELECT packed FROM ink_vnext_queue_batches
+        WHERE board_id=$1 AND actor=$2 AND request_id=$3""",board,STUDENT,old["requestId"])
+    assert not await pool.fetchval("""SELECT count(*) FROM ink_vnext_receipts
+        WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[])""",board,STUDENT,[r.op_id for r in receipts])
+    # Restore a snapshot including its old ordinal counter. A fresh, distinct
+    # nonce at ordinal two must not be discarded as an already seen packet.
+    await page.evaluate(backup,[old,saved])
+    fresh=await enqueue("extra")
+    assert fresh["requestId"]!=tail["requestId"]
+    assert fresh["requestId"].rsplit("_",1)[0]==tail["requestId"].rsplit("_",1)[0]
+    await page.reload()
+    await page.wait_for_function("window.networkInk")
+    await page.evaluate("c=>window.networkInk.open(c)",config)
+    await page.wait_for_function("""()=>{
+        const s=window.networkInk.status();
+        return s.writable&&s.inFlight===0&&window.networkInk.absent("discarded")&&
+            ["offline","extra"].every(id=>window.networkInk.view().some(x=>x.id===id&&x.finished));
+    }""",timeout=15000)
+    assert sent==[old["wire"],tail["wire"],old["wire"],fresh["wire"]]
+    assert len(acks)==4 and acks[2]==acks[0]
+    assert [r["duplicate"] for r in acks[3]["receipts"]]==[False,False]
+    assert await page.evaluate("window.networkInk.durableRows()")==[]
+    restored=await recover(pool,board)
+    assert restored.sequence==after.sequence+2 and restored.get("extra").finished and restored.get("offline").finished
+    assert restored.get("discarded") is None and restored._tombstones==before._tombstones
+    await audit_index(pool,board)
+    await page.evaluate("window.networkInk.close()")
+    print("C3 Chromium IDB + PostgreSQL: compacted and packed old draw duplicate, restored profile suffix once, no resurrection, durable retirement observation replay PASS")
 
 async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student,url,ws_url,first,first_log,markers,http,health_url):
     """Kill a real browser process only after its local queue is durable."""
@@ -2208,7 +2255,7 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
             tx.onabort=()=>{db.close();reject(tx.error)};
         };
     })"""
-    configs=[{"author":str(uid),"board":str(board),"writer":"crash-writer",
+    configs=[{"author":str(uid),"board":str(board),"expectedBoard":str(board),"writer":"crash-writer",
         "url":ws_url,"token":auth["access_token"],"color":color}
         for uid,auth,color in [(TEACHER,teacher,"#123456"),(STUDENT,student,"#aa3300")]]
     async def open_fixture(page):
@@ -2245,6 +2292,7 @@ async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student
             assert len(original["rows"])==1
             prefix=original["meta"][0]["prefix"]
             assert (prefix["issued"],prefix["retired"],prefix["receiptThrough"])==(2,1,1)
+            assert barrier["frames"][0]["op_id"].startswith("d2_")
             assert prefix["lastRequest"].startswith(f"q1_{prefix['writer']}_1_")
             assert json.loads(original["rows"][0]["wire"])["operations"]==barrier["frames"]
             # Keep the server running; cancel this connection while the

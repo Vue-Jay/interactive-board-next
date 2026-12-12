@@ -34,6 +34,7 @@ from ink_object_motion_replay import decode_poses, encode_poses, replay_translat
 from ink_object_pose_index import audit_initial_pose_index, read_object_poses, apply_indexed_translation
 from ink_object_motion import parse_object_translation, prepare_object_translations
 from ink_role_policy import ink_participant_capabilities
+from ink_draw_receipts import resolve_draw, pack_draws
 from ink_queue_prefix import record_processed_batch, read_processed_prefix, observe_retirement
 
 MAX_TAIL = 8192
@@ -193,12 +194,20 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             reserved=await conn.fetch("""SELECT object_id FROM ink_vnext_object_guards
                 WHERE board_id=$1 AND guard_type='nonink' AND object_id=ANY($2::text[])""",board_id,ids)
             reserved_ids={row["object_id"] for row in reserved}
+        scope_error = None
+        try:
+            bound, packed_start = await resolve_draw(conn,board_id,actor,pilot_epoch,request_id,prepared)
+        except ValueError as exc:
+            # Reject only after fresh authorization, including digest mismatches.
+            bound, packed_start, scope_error = False, None, exc
         for op, encoded, digest in prepared:
             with write_phase("receipt_lookup"):
-                receipt = await conn.fetchrow(
+                # Packed receipts still traverse all fresh per-object checks.
+                receipt = ({"sequence":packed_start+len(receipts),"digest":digest}
+                           if packed_start is not None else await conn.fetchrow(
                     """SELECT sequence,digest FROM ink_vnext_receipts
                        WHERE board_id=$1 AND actor=$2 AND op_id=$3""",
-                    board_id, actor, op.op_id)
+                    board_id, actor, op.op_id))
             if object_motion:
                 # The embedding callback must authenticate the session and
                 # seat under the board lock, including for duplicate receipts.
@@ -224,6 +233,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if guarded:
                     with write_phase("guards"):
                         await require_unprotected(conn,board_id,affected_ink_ids(op))
+            if scope_error is not None:
+                raise InkJournalError(str(scope_error)) from scope_error
             if receipt is not None:
                 if receipt["digest"] != digest:
                     raise InkJournalError("operation_id_conflict")
@@ -464,6 +475,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             committed.append((head,encoded,public_effect))
             with write_phase("receipt_insert"):
                 await conn.execute(
+                    """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest,queue_bound)
+                       VALUES($1,$2,$3,$4,$5,true)""" if bound else
                     """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
                        VALUES($1,$2,$3,$4,$5)""", board_id, actor, op.op_id, head, digest)
             receipts.append(InkReceipt(op.op_id, head, False))
@@ -487,14 +500,14 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         # outcome. Old opaque request IDs do not acquire a numbered history.
         if request_id is not None:
             with write_phase("queue_prefix"):
-                await record_processed_batch(conn,board_id,actor,pilot_epoch,request_id,prepared,receipts)
+                await record_processed_batch(conn,board_id,actor,pilot_epoch,request_id,prepared,receipts,bound=bound)
     return receipts
 
 
-async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authorize,pilot_epoch=None,observe=False):
-    """Verify a claim and optionally record its observation, never delete data."""
+async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authorize,pilot_epoch=None,observe=False,authorize_writer=None):
+    """Observe a verified claim. Only exact D2 batch witnesses may replace receipts."""
     async with conn.transaction():
-        stream=await conn.fetchrow("""SELECT writer_mode,requires_pilot_epoch
+        stream=await conn.fetchrow("""SELECT writer_mode,requires_pilot_epoch,checkpoint_sequence
             FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""",board_id)
         if stream is None:
             raise InkJournalError("stream_not_initialized")
@@ -507,6 +520,9 @@ async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authoriz
         watermark=await read_processed_prefix(conn,board_id,actor,pilot_epoch,request_id,claimed)
         if observe and watermark is not None:
             await observe_retirement(conn,board_id,actor,pilot_epoch,request_id)
+            if authorize_writer is not None and stream["checkpoint_sequence"]:
+                await pack_draws(conn,board_id,actor,pilot_epoch,request_id,
+                                 stream["checkpoint_sequence"],authorize_writer)
         return watermark
 
 

@@ -79,7 +79,7 @@ class InkPilotGateway:
                     await identity.read(conn,target,actor)
                     return await read_fenced_watermark(conn,target,epoch)
                 return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch,epoch,
-                    identity.authorize_object_motion,read_watermark)
+                    identity.authorize_object_motion,read_watermark,authorize_retirement=identity.authorize_retirement)
             if identity.authorize_object_motion is not None:
                 raise PermissionError("object_motion_scope_required")
             async with self.registry.pool.acquire() as conn:
@@ -93,7 +93,8 @@ class InkPilotGateway:
                 await identity.read(conn,target,actor)
                 return await read_fenced_watermark(conn,target,None)
             return SocketIdentity(identity.actor,read_unversioned,identity.write,
-                identity.seat_lease,identity.authorize_batch,read_watermark=read_watermark)
+                identity.seat_lease,identity.authorize_batch,read_watermark=read_watermark,
+                authorize_retirement=identity.authorize_retirement)
         try:
             await _serve_ink_socket(ws,pool=self.registry.pool,board_id=board_id,
                 acquire_room=lambda:self.registry.lease(board_id),
