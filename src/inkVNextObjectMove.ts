@@ -124,7 +124,7 @@ export function createStreamingObjectMove(options:Options){
   return {begin,update,finish,appliedBatch,isBusy:()=>!!active,
     getProjected:(id:string)=>active?.target.get(id),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
-    onBlocked(reason:string){if(!blocked){blocked=true;clear();const g=active;
+    onBlocked(_reason:string){if(!blocked){blocked=true;clear();const g=active;
       if(g){retained={ids:[...g.origin.keys()],delta:g.delta,operations:g.flight?.ops??[],queued:g.flight?.queued??false};active=null;publish(new Set(g.origin.keys()))}}},
     recovery:()=>retained??(active?{ids:[...active.origin.keys()],delta:active.delta,operations:active.flight?.ops??[],queued:active.flight?.queued??false}:null),
     dispose(){disposed=true;clear();unsubscribe();listeners.clear();active=null}};

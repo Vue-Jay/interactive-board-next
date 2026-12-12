@@ -261,3 +261,37 @@ assert.equal(roundTrip[0].hidden,true);
 assert.equal("tail" in roundTrip[0].stroke,false);
 assert.deepEqual(roundTrip[0].points.at(-1),[49999,1]);
 console.log("Ink vNext recovery export: blocked-only, original samples, immutable FIFO and bounded-depth long stroke");
+
+
+// Explicit negotiated ordinary movement is owned by the existing session and FIFO.
+{
+  queue.length=0;timers.clear();
+  const board="00000000-0000-0000-0000-000000000001";
+  const s=createInkSession({author:"teacher",url:"ws://localhost/ink",token:async()=>"token",pilotEpoch:1,expectedBoard:board,
+    objectMotion:true,objectBounds:id=>({width:100,height:40,locked:id==="locked"}),
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:i=>timers.delete(i),
+    newId:()=>"ordinary"+(++id),canDraw:()=>true,canEdit:()=>true},outbox);
+  s.start();await tick();const socket=sockets.at(-1);socket.open();
+  socket.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:1,board_id:board,object_motion:true});
+  socket.message({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:2});
+  socket.message({type:"object_pose_part",sequence:1,records:[{id:"note",generation:1,x:10,y:20},{id:"locked",generation:1,x:0,y:0}]});
+  socket.message({type:"snapshot_end",sequence:1});socket.message({type:"caught_up",sequence:1});
+  await tick();assert.equal(s.canStartGesture("objectMove"),true);
+  assert.throws(()=>s.beginObjectMove(["locked"]),/target_unavailable/);
+  s.beginObjectMove(["note"]);s.updateObjectMove(10,20);
+  assert.equal(s.mixedObjectMove().getProjected("note").x,20);
+  assert.equal(s.status().pointer,"objectMove");assert.equal(s.canStartGesture("draw"),false);
+  fireTimer(40);await tick();assert.equal(queue.length,1);
+  const batch=queue[0],op=JSON.parse(batch.wire).operations[0];
+  assert.equal(op.type,"object_translate");assert.equal(op.generation,1);
+  socket.message({type:"operations",head:2,through:2,batches:[[{sequence:2,effect:{
+    type:"object_pose",id:"note",generation:2,x:20,y:40,own_op_id:op.op_id}}]]});
+  assert.equal(s.status().pointer,"objectMove");assert.equal(queue.length,1);
+  s.finishObjectMove();
+  socket.message({type:"ack",request_id:batch.requestId,receipts:[{op_id:op.op_id,sequence:2,duplicate:false}]});
+  await tick();assert.equal(queue.length,0);assert.equal(s.status().move,false);
+  assert.equal(s.mixedObjectMove().getProjected("note"),undefined);
+  assert.equal(s.canStartGesture("draw"),true);assert.equal(s.canUndo(),false);
+  await s.close();assert.equal(timers.size,0);
+  console.log("Negotiated object gesture uses session admission, durable queue and applied watermark PASS");
+}

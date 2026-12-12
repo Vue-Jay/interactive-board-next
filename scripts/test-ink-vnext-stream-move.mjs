@@ -107,3 +107,56 @@ apply(batches.at(-1));fast.appliedBatch(batches.at(-1));await tick();
 assert.equal(fast.isBusy(),false);
 fast.dispose();
 console.log("Ink vNext streaming group: peer movement before release, coalescing, ACK gate, remaining cadence, final flush and conflict protection");
+
+
+// Ordinary-object streaming uses the same durable retirement contract.
+{
+  const {createStreamingObjectMove}=load("inkVNextObjectMove");
+  const a=createConfirmedInkStore(undefined,true),b=createConfirmedInkStore(undefined,true);
+  for(const view of [a,b]){
+    view.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:3});
+    view.apply({type:"object_pose_part",sequence:1,records:[
+      {id:"note",generation:1,x:10,y:20},{id:"shape",generation:1,x:50,y:60},{id:"locked",generation:1,x:1,y:2}]});
+    view.apply({type:"snapshot_end",sequence:1});
+  }
+  const sent=[],errors=[],completed=[],pending=new Map();let stamp=0,clockId=0,uid=0,cursor=2;
+  const controller=createStreamingObjectMove({store:a,newId:()=>"object"+(++uid),
+    clock:{now:()=>stamp,set(fn,ms){pending.set(++clockId,{fn,ms});return clockId},clear:id=>pending.delete(id)},
+    canEdit:()=>true,bounds:id=>({width:100,height:40,locked:id==="locked"}),
+    enqueue:async ops=>{const batch={...makeInkBatch("test","ordinary"+uid,ops),key:uid};sent.push(batch);return batch},
+    onChange:()=>{},onError:e=>errors.push(String(e)),onCompleted:(before,after)=>completed.push([before,after])});
+  const advance=async()=>{const item=[...pending][0];assert.ok(item);pending.delete(item[0]);stamp+=item[1].ms;item[1].fn();await tick()};
+  function echo(batch){
+    const ops=JSON.parse(batch.wire).operations;
+    const packet=page(cursor,...ops.map(op=>({type:"object_pose",id:op.object_id,generation:op.generation+1,x:op.x,y:op.y})));
+    cursor+=ops.length;a.apply(packet);b.apply(packet);
+  }
+  assert.throws(()=>controller.begin(["note","locked"]),/target_unavailable/);
+  controller.begin(["note","shape"]);controller.update(10,20);controller.update(12,21);
+  assert.equal(controller.getProjected("note").x,22);
+  assert.equal(pending.size,1);await advance();assert.equal(sent.length,1);
+  controller.update(30,40);echo(sent[0]);
+  assert.equal(b.getObjectPose("note").x,22,"peer sees committed movement during held gesture");
+  assert.equal(controller.getProjected("note").x,40,"latest local prediction is stable");
+  assert.equal(sent.length,1,"echo alone is not retirement");
+  stamp+=150;controller.appliedBatch(sent[0]);await tick();
+  assert.equal(sent.length,2);
+  assert.equal(JSON.parse(sent[1].wire).operations[0].generation,2);
+  assert.equal(JSON.parse(sent[1].wire).operations[0].x,40);
+  controller.update(35,45);controller.finish();
+  echo(sent[1]);controller.appliedBatch(sent[1]);await tick();assert.equal(sent.length,3);
+  echo(sent[2]);controller.appliedBatch(sent[2]);await tick();
+  assert.equal(controller.isBusy(),false);assert.equal(controller.getProjected("note"),undefined);
+  assert.equal(a.getObjectPose("note").x,45);assert.equal(b.getObjectPose("shape").y,105);
+  assert.equal(completed.length,1);assert.equal(completed[0][0].get("note").x,10);assert.equal(completed[0][1].get("note").x,45);
+  controller.begin(["note"]);controller.update(1,1);await advance();
+  const retained=sent.at(-1),before=a.getObjectPose("note");
+  const packet=page(cursor++,{type:"object_pose",id:"note",generation:before.generation+1,x:500,y:500});
+  a.apply(packet);b.apply(packet);
+  assert.ok(errors.some(e=>e.includes("conflict")));assert.equal(controller.isBusy(),false);
+  assert.equal(controller.getProjected("note"),undefined);
+  assert.equal(controller.recovery().operations[0].op_id,JSON.parse(retained.wire).operations[0].op_id);
+  assert.equal(pending.size,0);assert.equal(a.getObjectPose("note").x,500);
+  controller.dispose();
+  console.log("Ordinary object streaming: group pre-release peer delivery, bounded coalescing, retirement and conflict retention PASS");
+}
