@@ -314,8 +314,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     await conn.execute(
                         """UPDATE ink_vnext_strokes SET generation=generation+1
                            WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id)
-                elif op.kind in ("cut_circle","cut_sweep"):
-                    if op.offset!=current["point_count"]:
+                elif op.kind in ("cut_circle","cut_sweep","cut_whole"):
+                    if op.offset!=current["point_count"] or (op.kind=="cut_whole" and not current["finished"]):
                         raise InvalidInkOperation("stroke_offset_or_finished")
                     if await conn.fetchval(
                         """SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes
@@ -402,7 +402,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     order_changes.append((op.kind, op.stroke_id, []))
                 elif op.kind == "discard_undo":
                     order_changes.append(("discard", op.stroke_id, []))
-                elif op.kind in ("cut_circle", "cut_sweep"):
+                elif op.kind in ("cut_circle", "cut_sweep", "cut_whole"):
                     order_changes.append(("cut", op.stroke_id, [key for key, _ in fragments]))
                 elif op.kind == "split":
                     order_changes.append(("split", op.stroke_id, keys))

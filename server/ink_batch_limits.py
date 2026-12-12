@@ -11,5 +11,5 @@ def valid_batch_shape(frames):
     if not all(isinstance(frame, dict) for frame in frames):
         return False
     kinds = [frame.get("type") for frame in frames]
-    return (all(kind == "cut_sweep" for kind in kinds)
+    return (all(kind in ("cut_sweep", "cut_whole") for kind in kinds)
             or all(kind in ("undo_cut", "undo_cut_tree") for kind in kinds))

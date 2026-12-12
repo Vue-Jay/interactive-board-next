@@ -490,3 +490,59 @@ async def test_cut_execution_paths_preserve_exact_fragments(monkeypatch,swept):
     # Force exactly the same geometry through the executor as well.
     monkeypatch.setattr(scheduler,"INLINE_CUT_POINTS",0)
     assert await scheduler.compute_cut(raw,calculate)==expected
+
+
+def whole_cut(stroke="a",op="whole",generation=1,offset=2,x=0,y=0,end_x=0,end_y=0,radius=2):
+    return {"type":"cut_whole","stroke_id":stroke,"op_id":op,"generation":generation,
+            "offset":offset,"x":x,"y":y,"end_x":end_x,"end_y":end_y,"radius":radius,"children":[]}
+
+
+def test_whole_cut_replay_hit_and_personal_restore():
+    room=InkReplay()
+    apply(room,1,"teacher",begin(points=[[-100,0],[100,0]]))
+    with pytest.raises(InvalidInkOperation,match="stroke_offset_or_finished"):
+        apply(room,2,"student",whole_cut())
+    apply(room,2,"teacher",finish())
+    before=room.snapshot()
+    with pytest.raises(InvalidInkOperation,match="empty_cut"):
+        apply(room,3,"student",whole_cut(y=50,end_y=50))
+    assert room.snapshot()==before
+    apply(room,3,"student",whole_cut())
+    assert room.get("a") is None and room.point_count==0 and room.archived_points==2
+    assert room.snapshot()["cut_children"]["a"]==[]
+    room=InkReplay.from_snapshot(room.snapshot())
+    undo={"type":"undo_cut","op_id":"undo-whole","stroke_id":"a","generation":2,"erased_generation":1}
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        apply(room,4,"teacher",undo)
+    apply(room,4,"student",undo)
+    assert room.get("a").author=="teacher" and room.get("a").generation==2
+    assert room.get("a").all_points()==[(-100,0),(100,0)]
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        apply(room,5,"student",whole_cut(op="stale"))
+    apply(room,5,"student",whole_cut(op="redo-whole",generation=2))
+    assert room.get("a") is None
+
+
+def test_whole_cut_rejects_children():
+    frame=whole_cut()
+    frame["children"]=["unexpected"]
+    with pytest.raises(InvalidInkOperation,match="invalid_whole_children"):
+        parse_ink_operation(frame)
+
+
+@pytest.mark.parametrize("start,end,radius",[
+    ((0,0),(0,0),2),((0,-10),(0,10),2),((20,20),(25,25),1),
+    ((0,2),(0,2),2),((0,2),(10,2),2),((2,0),(8,0),.1)])
+@pytest.mark.parametrize("points",[
+    [(-10,0),(10,0)],[(0,0)],[(0,0),(0,0)],[(0,0),(1,1),(3,-1),(10,0)]])
+def test_whole_hit_agrees_with_partial_geometry(points,start,end,radius):
+    from ink_clipping import clip_capsule,hits_capsule
+    assert hits_capsule(points,start,end,radius)==(clip_capsule(points,start,end,radius) is not None)
+
+
+def test_whole_hit_does_not_allocate_unbounded_fragments():
+    from ink_clipping import hits_capsule,clip_capsule
+    points=[((-1 if i%2 else 1)*10,i/100) for i in range(100)]
+    with pytest.raises(ValueError,match="cut_fragment_capacity"):
+        clip_capsule(points,(0,-1),(0,2),1)
+    assert hits_capsule(points,(0,-1),(0,2),1)

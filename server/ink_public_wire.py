@@ -38,7 +38,7 @@ def _public_page(page: JournalPage, actor: UUID):
         for record in group:
             payload=json.loads(record.payload_json)
             kind=payload["type"]
-            if kind in ("restore","undo_cut","undo_cut_tree","cut_circle","cut_sweep","split"):
+            if kind in ("restore","undo_cut","undo_cut_tree","cut_circle","cut_sweep","cut_whole","split"):
                 if record.public_effect_json is None:
                     raise Resnapshot("missing_effect")
                 effect=json.loads(record.public_effect_json)

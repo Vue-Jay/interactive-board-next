@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import re
 from typing import Any
-from ink_clipping import clip_circle, clip_capsule
+from ink_clipping import clip_circle, clip_capsule, hits_capsule
 import math
 
 MAX_PACKET_POINTS = 200
@@ -112,6 +112,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         "restore": {"erased_generation"},
         "cut_circle": {"offset", "x", "y", "radius", "children"},
         "cut_sweep": {"offset", "x", "y", "end_x", "end_y", "radius", "children"},
+        "cut_whole": {"offset", "x", "y", "end_x", "end_y", "radius", "children"},
         "rotate": {"x", "y", "millidegrees"},
         "undo_cut": {"erased_generation"},
         "undo_cut_tree": {"erased_generation", "descendants"},
@@ -124,7 +125,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
     if not _integer(frame["generation"], 1, MAX_SEQUENCE):
         raise InvalidInkOperation("invalid_generation")
     offset = frame.get("offset")
-    if kind in ("append", "finish", "split", "cut_circle", "cut_sweep") and not _integer(offset, 1, MAX_BOARD_POINTS):
+    if kind in ("append", "finish", "split", "cut_circle", "cut_sweep", "cut_whole") and not _integer(offset, 1, MAX_BOARD_POINTS):
         raise InvalidInkOperation("invalid_offset")
     style = None
     if kind == "begin":
@@ -165,7 +166,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         if frame["dx"] == 0 and frame["dy"] == 0:
             raise InvalidInkOperation("empty_translation")
         shift = (frame["dx"], frame["dy"])
-    elif kind in ("cut_circle","cut_sweep"):
+    elif kind in ("cut_circle","cut_sweep","cut_whole"):
         if (not all(_number(frame[k],-MAX_COORDINATE,MAX_COORDINATE) for k in ("x","y"))
                 or not _number(frame["radius"],0,10000) or frame["radius"]==0):
             raise InvalidInkOperation("invalid_cut_circle")
@@ -177,7 +178,9 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         shift=(frame["x"],frame["y"])
         radius=frame["radius"]
         child_ids=tuple(children)
-        if kind=="cut_sweep":
+        if kind=="cut_whole" and children:
+            raise InvalidInkOperation("invalid_whole_children")
+        if kind in ("cut_sweep","cut_whole"):
             if not all(_number(frame[k],-MAX_COORDINATE,MAX_COORDINATE) for k in ("end_x","end_y")):
                 raise InvalidInkOperation("invalid_cut_sweep")
             sweep_end=(frame["end_x"],frame["end_y"])
@@ -340,6 +343,11 @@ def next_transform(bounds,shift,angle,op):
 
 def circle_children(world,style,op):
     assert op.shift is not None and op.radius is not None
+    if op.kind=="cut_whole":
+        assert op.sweep_end is not None
+        if not hits_capsule(world,op.shift,op.sweep_end,op.radius+style.weight/2):
+            raise InvalidInkOperation("empty_cut")
+        return []
     try:
         radius=op.radius+style.weight/2
         runs=(clip_capsule(world,op.shift,op.sweep_end,radius,MAX_FRAGMENTS,MAX_BOARD_POINTS)
@@ -486,8 +494,8 @@ class InkReplay:
                     raise InvalidInkOperation("translation_not_allowed")
                 shift,angle=next_transform(current.bounds,current.translation,current.rotation,op)
                 self._strokes[op.stroke_id] = replace(current,generation=current.generation+1,translation=shift,rotation=angle)
-            elif op.kind in ("cut_circle","cut_sweep"):
-                if op.offset!=current.count:
+            elif op.kind in ("cut_circle","cut_sweep","cut_whole"):
+                if op.offset!=current.count or (op.kind=="cut_whole" and not current.finished):
                     raise InvalidInkOperation("stroke_offset_or_finished")
                 if any(key in self._strokes or key in self._tombstones for key in op.child_ids):
                     raise InvalidInkOperation("stroke_identity_conflict")

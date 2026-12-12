@@ -182,3 +182,30 @@ def clip_capsule(points,start,end,radius,max_fragments=32,max_points=500_000):
             add(b)
     flush()
     return runs if changed else None
+
+
+def hits_capsule(points,start,end,radius):
+    """Same open swept-disk intersection as clipping, without allocating fragments."""
+    dx,dy=end[0]-start[0],end[1]-start[1]
+    axis_len=math.hypot(dx,dy)
+    ex,ey=(dx/axis_len,dy/axis_len) if axis_len else (0,0)
+    def inside(p):
+        vx,vy=p[0]-start[0],p[1]-start[1]
+        along=max(0,min(axis_len,vx*ex+vy*ey))
+        return (vx-along*ex)**2+(vy-along*ey)**2<radius*radius
+    if len(points)==1:
+        return inside(points[0])
+    for a,b in zip(points,points[1:]):
+        x,y=b[0]-a[0],b[1]-a[1]
+        seg=math.hypot(x,y)
+        if not seg:
+            if inside(a):
+                return True
+            continue
+        unit=(x/seg,y/seg)
+        if _circle_interval(a,unit,seg,start,radius) is not None:
+            return True
+        if axis_len and (_circle_interval(a,unit,seg,end,radius) is not None
+                         or _strip_interval(a,unit,seg,start,end,radius) is not None):
+            return True
+    return False

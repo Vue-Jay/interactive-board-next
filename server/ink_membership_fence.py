@@ -1,6 +1,6 @@
 """Independent committed ink membership watermark (not an order revision)."""
 
-MEMBERSHIP_OPERATIONS = frozenset({"begin", "erase", "split", "cut_circle", "cut_sweep",
+MEMBERSHIP_OPERATIONS = frozenset({"begin", "erase", "split", "cut_circle", "cut_sweep", "cut_whole",
                                    "restore", "undo_cut", "undo_cut_tree"})
 
 

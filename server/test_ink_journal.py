@@ -2548,3 +2548,33 @@ async def test_two_document_scoped_geometry_receipts_and_recovery(client):
     assert all(r.duplicate for r in await append_batch(pool,a,TEACHER,left,authorize=authorize))
     assert (await recover(pool,a)).get("a") is None
     assert (await recover(pool,b)).snapshot()==untouched
+
+
+@pytest.mark.asyncio
+async def test_whole_cut_journal_atomic_personal_history(client):
+    from test_ink_operations import whole_cut
+    import ink_journal as journal
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin(points=[[-100,0],[100,0]]),finish(),
+        begin("b","b1",points=[[-100,20],[100,20]]),finish("b","b2")],authorize=authorize)
+    before=(await recover(pool,target)).snapshot()
+    first=whole_cut()
+    miss=whole_cut("b","miss")
+    with pytest.raises(InvalidInkOperation,match="empty_cut"):
+        await append_batch(pool,target,STUDENT,[first,miss],authorize=authorize)
+    assert (await recover(pool,target)).snapshot()==before
+    second=whole_cut("b","whole-b",y=20,end_y=20)
+    await append_batch(pool,target,STUDENT,[first,second],authorize=authorize)
+    await journal.audit_index(pool,target)
+    await compact(pool,target)
+    assert all(r.duplicate for r in await append_batch(pool,target,STUDENT,[first,second],authorize=authorize))
+    undo=[{"type":"undo_cut","op_id":"undo-"+key,"stroke_id":key,"generation":2,"erased_generation":1}
+          for key in ("a","b")]
+    with pytest.raises(InvalidInkOperation,match="restore_not_allowed"):
+        await append_batch(pool,target,TEACHER,undo,authorize=authorize)
+    await append_batch(pool,target,STUDENT,undo,authorize=authorize)
+    room=await recover(pool,target)
+    assert room.point_count==4 and room.archived_points==0
+    assert all(room.get(key).author==str(TEACHER) and room.get(key).generation==2 for key in ("a","b"))
+    await journal.audit_index(pool,target)
