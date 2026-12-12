@@ -112,3 +112,25 @@ for(const target of [config.url.replace("lektrus.test","evil.test"),config.url.r
   assert.throws(()=>url(target,"localhost",appBoard,origin),/application_ink_endpoint/);
 for(const patch of [{account:"other"},{board:appActor},{canObserve:true},{admission:{...good.admission,state:"suspended"}},{source:{...source,sourceDigest:"bad"}}])
   assert.throws(()=>exports.classifyApplicationEntry({...real,...patch},appBoard,appActor,origin),/application_ink_/);
+
+
+// Application capability is granted by the authenticated envelope, not URL,
+// local settings or the static source. Reauthorization must match it exactly.
+const motion={...real,objectMotion:true};
+const opted=exports.classifyApplicationEntry(motion,appBoard,appActor,origin);
+assert.equal(opted.objectMotion,true);
+assert.equal(config.objectMotion,undefined);
+assert.equal(select(motion,opted).kind,"pilot");
+assert.equal(select(real,opted).kind,"recovery","downgrade denied on reconnect");
+assert.equal(select(motion,config).kind,"recovery","unexpected capability change denied");
+assert.equal(exports.classifyApplicationEntry({...motion,canWrite:false,canObserve:true},appBoard,appActor,origin).objectMotion,true);
+for(const objectMotion of [false,null,1,"true",{},[]]){
+  assert.throws(()=>exports.classifyApplicationEntry({...real,objectMotion},appBoard,appActor,origin),/application_ink_capability/);
+  assert.equal(select({...real,objectMotion},config).kind,"recovery");
+}
+const pdfSource={...source,document:{items:[{id:"pdf",kind:"pdf"}]},rasterAssets:undefined};
+const pdfEnvelope={...motion,source:pdfSource,attachmentGrant:{board:appBoard,author:appActor,pilotEpoch:good.admission.epoch,
+  legacyVersion:good.admission.version,sourceDigest:source.sourceDigest,assets:[],pdfEvidence:{sheet:{pageCount:1}}}};
+assert.equal(exports.classifyApplicationEntry(pdfEnvelope,appBoard,appActor,origin).objectMotion,true);
+assert.throws(()=>exports.classifyApplicationEntry({...pdfEnvelope,objectMotion:"true"},appBoard,appActor,origin),/application_ink_capability/);
+console.log("Application ordinary motion capability: strict board grant, observer, reconnect mismatch and PDF admission PASS");

@@ -1529,7 +1529,7 @@ async def test_internal_object_motion_uses_one_journal_and_recovers_after_compac
 
 
 @pytest.mark.asyncio
-async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(client):
+async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(client, monkeypatch):
     import socket
     import uvicorn
     import websockets
@@ -1558,8 +1558,33 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
     assert await backfill_frozen_ink(pool,board,token,expected_version=1)
     projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
     await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
-    gateway=create_application_gateway(pool,frozenset({board}),["https://lektrus.example"],
-                                        legacy_busy=lambda _:False,object_motion=True)
+    from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
+    from ink_pilot_source_grant import read_controlled_writer_entry
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from uuid import uuid4
+    other=uuid4()
+    with pytest.raises(ValueError,match="object_motion_board_not_allowlisted"):
+        create_application_gateway(pool,{board},["https://lektrus.example"],
+                                   legacy_busy=lambda _:False,object_motion_boards={other})
+    gateway=create_application_gateway(pool,{board,other},["https://lektrus.example"],
+                                        legacy_busy=lambda _:False,object_motion_boards={board})
+    assert gateway.object_motion_boards==frozenset({board})
+    async with gateway.registry.lease(other) as ordinary_room:
+        assert ordinary_room.object_motion is False
+    async with gateway.registry.lease(board) as motion_room:
+        assert motion_room.object_motion is True
+    monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
+    entry_url=f"/api/v1/boards/{board}/ink-vnext/entry"
+    for session in (teacher,student):
+        response=await client.get(entry_url,headers={"Authorization":"Bearer "+session["access_token"]})
+        assert response.status_code==200,response.text
+        grant=response.json()
+        assert grant["objectMotion"] is True and grant["canWrite"] is True
+        assert grant["source"]["document"]==original
+        assert grant["admission"]["epoch"]==1
+        assert response.headers["cache-control"]=="no-store"
+    old_grant=await read_controlled_writer_entry(pool,board,token,object_motion=False)
+    assert "objectMotion" not in old_grant
     isolated=FastAPI()
     @isolated.websocket("/ink/{target}")
     async def route(ws: WebSocket,target: UUID):
@@ -1681,5 +1706,30 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
     try:
         with pytest.raises(PermissionError,match="object_motion_delivery_not_enabled"):
             await old_gateway.authenticate(board,token)
+        monkeypatch.setattr(app.state,"ink_vnext_gateway",old_gateway)
+        response=await client.get(entry_url,headers=owner)
+        assert response.status_code==403,response.text
     finally:
         await old_gateway.aclose()
+    # Owner must explicitly select motion-capable resume. Audit first,
+    # preserve journal, and invalidate every prior epoch.
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":3}
+    with pytest.raises(ValueError,match="object_motion_delivery_not_enabled"):
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=3)
+    with pytest.raises(PermissionError):
+        await resume_imported_pilot(pool,board,student["access_token"],expected_epoch=2,expected_head=3,object_motion=True)
+    assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=3,object_motion=True)=={"epoch":3,"head":3}
+    resumed=create_application_gateway(pool,{board},["https://lektrus.example"],
+                                       legacy_busy=lambda _:False,object_motion_boards={board})
+    try:
+        monkeypatch.setattr(app.state,"ink_vnext_gateway",resumed)
+        response=await client.get(entry_url,headers=owner)
+        assert response.status_code==200,response.text
+        assert response.json()["objectMotion"] is True and response.json()["admission"]["epoch"]==3
+        assert (await recover(pool,board)).object_poses["motion-note"].generation==3
+        await audit_index(pool,board)
+        assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"epoch":4,"head":3}
+        reverse=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=3)
+        assert reverse["document"]["items"][0]=={**original["items"][0],"x":220,"y":240}
+    finally:
+        await resumed.aclose()
