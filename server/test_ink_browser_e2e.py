@@ -2502,6 +2502,14 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                 await asyncio.gather(*(c.close() for c in contexts))
                         assert (await read(pilot))["document"]==original["document"]
                         await audit_index(pool,pilot)
+                        if sustained:
+                            # All vNext browser contexts have closed. Stop the
+                            # application gateway before opening a fresh legacy
+                            # grant, so no old socket is allowed to coexist.
+                            await application_gateway.aclose()
+                            app.state.ink_vnext_gateway=None
+                            application_gateway=None
+                            await check_normal_app_ordinary_rollback(client,pool,chromium,url,api_origin,pilot,teacher,owner,original)
                         print("Actual BoardApp sustained mixed:" if sustained else "Actual BoardApp paired comparison:",json.dumps({"scene_strokes":1000,
                             "scene_points":20000,"ordinary_objects":len(ordinary),"participants":2,"configured_rtt_ms":rtt_ms,
                             "one_way_jitter_ms":jitter_ms,"echo_rtt_ms":echo_rtt_ms,"viewport":[1200,840],
@@ -2523,6 +2531,69 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                 except asyncio.TimeoutError:
                     vite.kill();await vite.wait()
 
+
+
+async def check_normal_app_ordinary_rollback(client,pool,chromium,url,api_origin,board,teacher,owner,original):
+    from ink_pilot_lifecycle import suspend_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+    from ink_order_slots import decode
+    token=teacher["access_token"]
+    room=await recover(pool,board)
+    head=room.sequence
+    ids=("comparison-motion-note","comparison-motion-shape")
+    poses={key:room.object_poses[key] for key in ids}
+    assert abs(poses[ids[0]].x-936)<1.1 and abs(poses[ids[0]].y-124)<1.1
+    assert abs(poses[ids[1]].x-870)<1.1 and abs(poses[ids[1]].y-270)<1.1
+    assert all(stroke.finished for stroke in room._strokes.values())
+    assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":head}
+    candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=head)
+    items=candidate["document"]["items"]
+    async with pool.acquire() as conn:
+        order=decode(await conn.fetchval("SELECT object_order FROM ink_vnext_mixed_orders WHERE board_id=$1",board))
+    assert [item["id"] for item in items]==order
+    old={item["id"]:item for item in original["document"]["items"]}
+    moved={key:{**old[key],"x":poses[key].x,"y":poses[key].y} for key in ids}
+    assert {item["id"]:item for item in items if item["id"] in ids}==moved
+    stage=await stage_legacy_rollback(pool,board,token,expected_epoch=2,expected_head=head,
+        expected_source_version=original["version"],expected_document_digest=candidate["documentDigest"])
+    restored=await client.get(f"/api/v1/boards/{board}/document",headers=owner)
+    assert restored.status_code==200 and restored.json()["document"]==candidate["document"]
+    policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+    released=await release_staged_legacy(pool,board,token,expected_epoch=stage["epoch"],expected_head=head,
+        expected_version=stage["version"],expected_digest=stage["documentDigest"],**policy)
+    grant=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],expected_version=stage["version"],
+        expected_digest=stage["documentDigest"],**policy)
+    assert grant["document"]==candidate["document"]
+    context=await chromium.new_context(viewport={"width":1200,"height":840},service_workers="block")
+    try:
+        page=await context.new_page()
+        await page.goto(url)
+        await page.wait_for_function("window.networkInk")
+        # Existing clean rollback BoardApp path: actual granted legacy editor,
+        # not a synthetic rendering of the candidate. Old drafts stay quarantined.
+        await page.evaluate("config=>window.networkInk.openRollbackEditor(config)",
+            dict(**grant,board=str(board),actor=str(TEACHER),token=token,apiOrigin=api_origin))
+        await page.locator('section[aria-label="Доска"]').wait_for(timeout=30000)
+        for key in ids:
+            node=page.locator(f'.board-object[data-object="{key}"]')
+            await node.wait_for(timeout=20000)
+            pos=await node.evaluate("""node=>({x:parseFloat(node.style.left),y:parseFloat(node.style.top),
+                width:parseFloat(node.style.width),height:parseFloat(node.style.height),rotation:node.style.transform})""")
+            expected=moved[key]
+            assert all(abs(pos[field]-expected[field])<1e-5 for field in ("x","y","width","height")),pos
+            assert pos["rotation"]==(f"rotate({expected['rotation']}deg)" if expected.get("rotation") else "")
+        actual_order=await page.locator(".board-object[data-object]").evaluate_all(
+            "(nodes,ids)=>nodes.map(n=>n.getAttribute('data-object')).filter(id=>ids.includes(id))",list(ids))
+        assert actual_order==[key for key in order if key in ids]
+        assert await page.locator('[data-object="stale-draft-object"]').count()==0
+        assert await page.locator('[data-board-ink-pilot]').count()==0
+        await page.evaluate("window.rollbackTestExit()")
+    finally:
+        await context.close()
+    assert (await recover(pool,board)).sequence==head
+    print("Ordinary motion rollback: staged exact committed order and positions, fresh legacy BoardApp rendering PASS",flush=True)
 
 
 async def wait_normal_motion_ready(page, *, timeout=30000):
