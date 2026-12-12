@@ -29,7 +29,7 @@ class _Entry:
 class InkRoomRegistry:
     def __init__(self,pool,*,max_rooms=64,max_connections=256,
                  max_room_connections=64,idle_seconds=30,
-                 max_checkpoints=2,max_snapshots=2,room_options=None):
+                 max_checkpoints=2,max_snapshots=2,room_options=None,object_motion_boards=None):
         if not (type(max_rooms) is int and 1<=max_rooms<=1024
                 and type(max_connections) is int and 1<=max_connections<=4096
                 and type(max_room_connections) is int and 1<=max_room_connections<=256
@@ -49,6 +49,10 @@ class InkRoomRegistry:
         self._room_options=dict(room_options or {})
         if any(key in self._room_options for key in ("checkpoint_slots","snapshot_slots","max_subscribers","pool_admission")):
             raise ValueError("registry_owns_room_limits")
+        self._motion_boards=None if object_motion_boards is None else frozenset(object_motion_boards)
+        if self._motion_boards is not None and ("object_motion" in self._room_options or
+                any(not isinstance(board,UUID) for board in self._motion_boards)):
+            raise ValueError("invalid_registry_motion_boards")
         self._entries: dict[UUID,_Entry]={}
         self._connections=0
         self._lock=asyncio.Lock()
@@ -95,10 +99,13 @@ class InkRoomRegistry:
                             break
                 if len(self._entries)>=self.max_rooms:
                     raise InkJournalError("registry_room_capacity")
+                options=dict(self._room_options)
+                if self._motion_boards is not None:
+                    options["object_motion"]=board_id in self._motion_boards
                 entry=_Entry(InkRoom(self.pool,board_id,
                     max_subscribers=self.max_room_connections,
                     checkpoint_slots=self._slots,snapshot_slots=self._snapshot_slots,
-                    pool_admission=self._pool_admission,**self._room_options))
+                    pool_admission=self._pool_admission,**options))
                 self._entries[board_id]=entry
             if entry.leases>=self.max_room_connections:
                 raise InkJournalError("registry_board_connection_capacity")

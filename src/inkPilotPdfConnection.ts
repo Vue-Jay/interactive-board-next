@@ -29,6 +29,8 @@ export function createPilotPdfConnection(config:BoardInkPilotProps,root:SVGGElem
         !record(value.admission)||value.admission.state!=="pilot"||value.admission.epoch!==scope.pilotEpoch||
         value.admission.version!==scope.legacyVersion||
         (canWrite?value.canWrite!==true:!(value.canWrite===false&&value.canObserve===true))||
+        (value.objectMotion!==undefined&&value.objectMotion!==true)||
+        (value.objectMotion===true)!==(config.objectMotion===true)||
         !record(value.source)||value.source.epoch!==scope.pilotEpoch||value.source.version!==scope.legacyVersion||
         value.source.sourceDigest!==scope.sourceDigest||canonicalJson(value.source.document)!==document||
         JSON.stringify(value.source.importedInkIds)!==imported)throw Error("pilot_pdf_connection_denied");

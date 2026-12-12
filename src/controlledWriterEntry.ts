@@ -3,7 +3,7 @@ import type {PilotRasterEntry} from "./inkPilotRasterAssets";
 const loopback=(host:string)=>["localhost","127.0.0.1","[::1]"].includes(host);
 const positive=(v:unknown):v is number=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
-export type EntryScope={board:string;author:string;pilotEpoch:number;legacyVersion:number};
+export type EntryScope={board:string;author:string;pilotEpoch:number;legacyVersion:number;objectMotion?:boolean};
 export type PilotSource={epoch:number;version:number;document:Record<string,unknown>;importedInkIds:string[];sourceDigest:string;rasterAssets:PilotRasterEntry[]};
 export type EntryDecision={kind:"pilot"|"observer";source:PilotSource}|{kind:"recovery";reason:string;authenticated:boolean};
 const recovery=(reason:string,authenticated=false):EntryDecision=>({kind:"recovery",reason,authenticated});
@@ -39,6 +39,8 @@ export function classifyControlledEntry(raw:unknown,scope:EntryScope):EntryDecis
   if(!record(raw)||raw.board!==scope.board||raw.account!==scope.author)
     return recovery("scope");
   if(raw.protocol!==1)return recovery("protocol",true);
+  if((raw.objectMotion!==undefined&&raw.objectMotion!==true)||
+    (raw.objectMotion===true)!==(scope.objectMotion===true))return recovery("protocol",true);
   const a=raw.admission;
   if(!record(a))return recovery("invalid",true);
   if(a.state!=="pilot")return recovery("unavailable",true);
@@ -115,7 +117,9 @@ export function classifyApplicationEntry(raw:unknown,board:string,author:string,
     !positive(raw.admission.epoch)||!positive(raw.admission.version)||
     !((raw.canWrite===true&&raw.canObserve===false)||(raw.canWrite===false&&raw.canObserve===true)))
     throw Error("application_ink_admission");
-  const scope={board,author,pilotEpoch:raw.admission.epoch,legacyVersion:raw.admission.version};
+  if(raw.objectMotion!==undefined&&raw.objectMotion!==true)throw Error("application_ink_capability");
+  const scope={board,author,pilotEpoch:raw.admission.epoch,legacyVersion:raw.admission.version,
+    ...(raw.objectMotion===true?{objectMotion:true}:{})};
   const source=raw.source;
   if(!record(source)||source.epoch!==scope.pilotEpoch||source.version!==scope.legacyVersion||
     !record(source.document)||!Array.isArray(source.document.items)||

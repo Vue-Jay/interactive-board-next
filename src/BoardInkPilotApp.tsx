@@ -226,7 +226,9 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
     data-ink-draw-ready={writable&&readiness.draw} data-ink-edit-ready={writable&&readiness.edit} style={{display:"flex",flexDirection:"column",height:"100dvh",background:"#f7f7f8"}}>
     <header style={{display:"flex",alignItems:"center",gap:8,padding:8,flexWrap:"wrap"}}>
       <strong>Доска Lektrus · {config.applicationOrigin?"новый движок (пилот)":"тестовый движок"}</strong>
-      {config.applicationOrigin&&<span>Доступны инструменты штрихов; остальные объекты только для просмотра.</span>}
+      {config.applicationOrigin&&<span>{config.objectMotion?
+        "Доступны инструменты штрихов и перемещение поддерживаемых текста и фигур; остальные объекты только для просмотра.":
+        "Доступны инструменты штрихов; остальные объекты только для просмотра."}</span>}
       <span role="status" style={{minWidth:190}}>{finishing?"Сохранение действия…":writable?"Готово":status==="blocked"?"Доступ закрыт":!config.canWrite&&status==="online"?"Только просмотр":"Ожидание синхронизации"}</span>
       {(["pen","marker","cut","move"] as const).map((kind,i)=><button type="button" key={kind} aria-pressed={tool===kind}
         disabled={!writable} onClick={()=>choose(kind)}>{["Карандаш","Маркер","Ластик","Перемещение"][i]}</button>)}

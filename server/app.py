@@ -144,9 +144,15 @@ async def lifespan(app: FastAPI):
             else:
                 await conn.fetchval("SELECT 1")
         ink_setting = os.getenv("LEKTRUS_INK_VNEXT_BOARDS", "")
+        motion_setting = os.getenv("LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS", "")
+        if motion_setting.strip() and not ink_setting.strip():
+            raise ValueError("object_motion_board_not_allowlisted")
         if ink_setting.strip():
             from ink_application_gateway import parse_application_boards, create_application_gateway
             ink_boards = parse_application_boards(ink_setting)
+            motion_boards = parse_application_boards(motion_setting)
+            if not motion_boards<=ink_boards:
+                raise ValueError("object_motion_board_not_allowlisted")
             # Never auto-install the experimental schema. A misconfigured
             # enabled service must fail startup rather than select legacy.
             async with app.state.pool.acquire() as conn:
@@ -155,7 +161,7 @@ async def lifespan(app: FastAPI):
                 await conn.fetchval("SELECT count(*) FROM ink_vnext_rollback_stages WHERE FALSE")
             app.state.ink_vnext_gateway = create_application_gateway(
                 app.state.pool, ink_boards, allowed_origins(),
-                legacy_busy=lambda board: bool(_subscribers.get(board)))
+                legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards)
             async def reap_ink_rooms():
                 while True:
                     await asyncio.sleep(30)
@@ -839,7 +845,8 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
     from ink_pilot_source_grant import read_controlled_writer_entry
     try:
         result = await read_controlled_writer_entry(request.app.state.pool, board_id,
-                                                    authorization[7:], allow_pdf=True)
+                                                    authorization[7:], allow_pdf=True,
+                                                    object_motion=board_id in gateway.object_motion_boards)
     except PermissionError:
         error(403, "Доступ к доске закрыт.")
     except ValueError:

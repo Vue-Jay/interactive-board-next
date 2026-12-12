@@ -110,8 +110,10 @@ async def read_suspended_recovery(pool, board, token, *, expected_epoch, expecte
         return await _audited_recovery(conn,board,stream,expected_epoch,allow_pdf=allow_pdf)
 
 
-async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_head, allow_pdf=False):
+async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_head, allow_pdf=False, object_motion=False):
     """Audit the preserved state before granting a fresh epoch. Never unfreeze legacy."""
+    if type(object_motion) is not bool:
+        raise ValueError("invalid_object_motion_capability")
     validate_lifecycle_request(board,expected_epoch,expected_head)
     if expected_head is None:
         raise ValueError("invalid_pilot_lifecycle_fence")
@@ -132,8 +134,10 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
                 from ink_object_motion_replay import motion_coordinate_reserve
                 expected=(*expected[:2],expected[2]+motion_coordinate_reserve(
                     initial_object_poses(document,manifest.reserved_ids)))
-                if any(p["generation"]>1 for p in bundle["objectPoses"]):
+                if not object_motion and any(p["generation"]>1 for p in bundle["objectPoses"]):
                     raise ValueError("object_motion_delivery_not_enabled")
+            elif object_motion:
+                raise ValueError("object_pose_checkpoint_required")
             stored=(stream["pilot_reserved_objects"],stream["pilot_reserved_points"],stream["pilot_reserved_bytes"])
             # Missing/changed reservations cannot open a writer. Read-only
             # export remains available even for a pre-reservation pilot.

@@ -21,12 +21,16 @@ class InkPilotGateway:
     def __init__(self,registry: InkRoomRegistry,*,boards: frozenset[UUID],
                  allowed_origins: frozenset[str],
                  authenticate: Callable[[UUID,str],Awaitable[SocketIdentity]],
-                 max_handshakes: int=32, require_frozen_legacy: bool=False):
+                 max_handshakes: int=32, require_frozen_legacy: bool=False,object_motion_boards=frozenset()):
         if (not boards or any(not isinstance(board,UUID) for board in boards)
                 or not allowed_origins or any(not isinstance(origin,str) or not origin for origin in allowed_origins)
                 or not callable(authenticate) or type(require_frozen_legacy) is not bool
                 or type(max_handshakes) is not int or not 1<=max_handshakes<=256):
             raise ValueError("invalid_ink_pilot_gateway")
+        motion=frozenset(object_motion_boards)
+        if not motion<=boards or (motion and not require_frozen_legacy):
+            raise ValueError("invalid_gateway_motion_scope")
+        self.object_motion_boards=motion
         self.registry=registry
         self.boards=frozenset(boards)
         self.origins=frozenset(allowed_origins)
