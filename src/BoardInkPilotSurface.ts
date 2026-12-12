@@ -16,7 +16,7 @@ export function mountBoardInkPilotSurface(surface:SVGSVGElement,world:SVGGElemen
   let renderer:ReturnType<typeof mountMixedInkRenderer>|undefined;
   const adapter=mountInkSurface(surface,world,session,{tool,onError,mountRenderer(target){
     const mounted=mountMixedInkRenderer(target,confirmed,{localDraw:session.mixedLocalDraw()??undefined,
-      localGestures:session.mixedLocalGestures()??undefined,renderLegacy,onError});
+      localGestures:session.mixedLocalGestures()??undefined,localObjectMove:session.mixedObjectMove()??undefined,renderLegacy,onError});
     renderer=mounted;
     return {metrics:mounted.metrics,dispose:mounted.dispose,setCamera(x,y,zoom){
       if(![x,y,zoom].every(Number.isFinite)||zoom<=0)throw Error("invalid_camera");

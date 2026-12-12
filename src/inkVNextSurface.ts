@@ -11,6 +11,7 @@ type Session=ReturnType<typeof createInkSession>;
 export type InkSurfaceTool=
   |{kind:"draw";style:{kind:"pen"|"marker";color:string;weight:number}}
   |{kind:"move";ids:readonly string[]}
+  |{kind:"objectMove";ids:readonly string[]}
   |{kind:"cut";radius:number;mode?:StreamingEraserMode};
 type SurfaceRenderer={setCamera:(x:number,y:number,zoom:number)=>void;metrics:()=>{frames:number;updates:number;strokes:number};dispose:()=>void};
 type Options={tool:(event:PointerEvent)=>InkSurfaceTool|null;onError?:(error:unknown)=>void;
@@ -45,6 +46,7 @@ export function mountInkSurface(surface:SVGSVGElement,world:SVGGElement,session:
     try{
       if(g.kind==="draw")void session.finishDraw().catch(report);
       else if(g.kind==="move")session.finishMove();
+      else if(g.kind==="objectMove")session.finishObjectMove();
       else session.finishErase();
     }catch(error){report(error)}
     finally{release(g.id)}
@@ -60,6 +62,7 @@ export function mountInkSurface(surface:SVGSVGElement,world:SVGGElement,session:
       try{
         if(tool.kind==="draw")session.startDraw(tool.style,p);
         else if(tool.kind==="move")session.beginMove(tool.ids);
+        else if(tool.kind==="objectMove")session.beginObjectMove(tool.ids);
         else session.beginErase(p,tool.radius,tool.mode);
       }catch(error){release(e.pointerId);throw error}
       active={id:e.pointerId,kind:tool.kind,start:p,last:p};
@@ -83,9 +86,9 @@ export function mountInkSurface(surface:SVGSVGElement,world:SVGGElement,session:
     if(!points.length)return;
     if(g.kind==="draw"){
       for(let i=0;i<points.length;i+=200)session.appendDraw(points.slice(i,i+200));
-    }else if(g.kind==="move"){
-      const p=points[points.length-1];
-      session.updateMove(p[0]-g.start[0],p[1]-g.start[1]);
+    }else if(g.kind==="move"||g.kind==="objectMove"){
+      const p=points[points.length-1],dx=p[0]-g.start[0],dy=p[1]-g.start[1];
+      if(g.kind==="move")session.updateMove(dx,dy);else session.updateObjectMove(dx,dy);
     }else for(const p of points)session.updateErase(p);
   }
   function move(e:PointerEvent){

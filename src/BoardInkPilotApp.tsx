@@ -22,7 +22,7 @@ import "./App.css";
 
 export type BoardInkPilotProps={
   board:string;author:string;writer:string;url:string;token:()=>Promise<string>;applicationOrigin?:string;
-  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:PilotRasterGrant;pdfAttachmentGrant?:unknown;pilotEpoch:number;canWrite:boolean;onExit:()=>void;
+  legacyVersion:number;legacyDocument:unknown;importedInkIds?:readonly string[];sourceDigest?:string;rasterGrant?:PilotRasterGrant;pdfAttachmentGrant?:unknown;pilotEpoch:number;canWrite:boolean;objectMotion?:boolean;onExit:()=>void;
 };
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Host=ReturnType<typeof mountBoardInkPilotSurface>;
@@ -83,6 +83,13 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         if(!assets)world.current!.style.visibility="visible";
         const opened=await openOwnedInkSession({
           author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
+          objectMotion:config.objectMotion,
+          objectBounds:id=>{
+            const entry=legacy.items.get(id),body=entry?.body as {kind?:string;width?:number;height?:number;locked?:boolean}|undefined;
+            if(!entry||entry.hidden||entry.groupId!==null||!body||!(body.kind==="text"||body.kind==="shape")||
+              typeof body.width!=="number"||typeof body.height!=="number")return undefined;
+            return {width:body.width,height:body.height,locked:body.locked===true};
+          },
           canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
           connectionAdmission:assets,
           mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{
@@ -111,19 +118,29 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
               }
               return chosen;
             }
-            const target=event.target instanceof Element?event.target.closest("[data-ink-id]"):null;
-            const id=target?.getAttribute("data-ink-id");
+            const target=event.target instanceof Element?event.target:null;
+            const ink=target?.closest("[data-ink-id]")?.getAttribute("data-ink-id");
+            const ordinary=config.objectMotion?target?.closest('[data-mixed-motion="true"]')?.getAttribute("data-mixed-id"):null;
+            const id=ink??ordinary;
             const view=opened.mixedConfirmedView();
-            if(!id||!view?.get(id)||opened.isLockedInk(id))return null;
+            if(!id||!view)return null;
+            const isObject=!!ordinary&&!ink;
+            const eligible=(key:string)=>isObject?!!view.getObjectPose(key)&&
+              (legacy.items.get(key)?.body as {locked?:boolean}|undefined)?.locked!==true:
+              !!view.get(key)&&!opened.isLockedInk(key);
+            if(!eligible(id))return null;
+            // Do not mix ink and ordinary targets in one unsupported batch.
+            if([...selected.current].some(key=>!eligible(key)))selected.current.clear();
             if(event.shiftKey){
               if(selected.current.has(id))selected.current.delete(id);else selected.current.add(id);
               setSelectionCount(selected.current.size);return null;
             }
-            if(!opened.canStartGesture("move"))return null;
+            const kind=isObject?"objectMove":"move";
+            if(!opened.canStartGesture(kind))return null;
             if(!selected.current.has(id)){selected.current.clear();selected.current.add(id)}
-            const ids=[...selected.current].filter(key=>!!view.get(key)&&!opened.isLockedInk(key));
+            const ids=[...selected.current].filter(eligible);
             selected.current=new Set(ids);setSelectionCount(ids.length);
-            return ids.length?{kind:"move",ids}:null;
+            return ids.length?{kind,ids}:null;
           },report,(body,doc)=>renderBoardInkLegacy(body,doc,assets&&("rasterUrl" in assets?assets.rasterUrl:assets.url),assets&&"pdfUrl" in assets?assets.pdfUrl:undefined));
         camera=mountInkPilotCamera(svg.current!,world.current!,legacy.view,{
           canNavigate:()=>!!host&&!host.adapter.pointerActive()&&opened.status().state!=="blocked",
@@ -255,7 +272,8 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       {retained.map(row=><span key={row.epoch??"unversioned"}>Сохранены операции другой версии: {row.count}. <button type="button" onClick={()=>void exportRetained(row.epoch)}>Выгрузить JSON</button></span>)}
       {error&&<span role="alert">{error}</span>}
     </header>
-    {tool==="move"&&<style>{`[data-board-ink-pilot] [data-mixed-layer="ink"] > [data-ink-id] { pointer-events: visibleStroke; }`}</style>}
+    {tool==="move"&&<style>{`[data-board-ink-pilot] [data-mixed-layer="ink"] > [data-ink-id] { pointer-events: visibleStroke; }
+      [data-board-ink-pilot] [data-mixed-motion="true"] > g > foreignObject { pointer-events: all; }`}</style>}
     <svg ref={svg} aria-label="Тестовая доска" style={{width:"100%",flex:1,minHeight:0,background:"#fff",cursor:finishing?"wait":undefined}}><g ref={world}/></svg>
   </main>;
 }

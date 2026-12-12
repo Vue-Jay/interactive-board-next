@@ -8,6 +8,6 @@ export function checkedInkBoard(value:unknown):string|undefined{
 export function matchesInkBoard(expected:string|undefined,actual:unknown){
   return expected===undefined||actual===expected;
 }
-export function inkPilotMountKey(scope:{board:string;author:string;writer:string;pilotEpoch:number;legacyVersion:number;url:string}){
-  return JSON.stringify([scope.board,scope.author,scope.writer,scope.pilotEpoch,scope.legacyVersion,scope.url]);
+export function inkPilotMountKey(scope:{board:string;author:string;writer:string;pilotEpoch:number;legacyVersion:number;url:string;objectMotion?:boolean}){
+  return JSON.stringify([scope.board,scope.author,scope.writer,scope.pilotEpoch,scope.legacyVersion,scope.url,...(scope.objectMotion===true?["object_motion"]:[])]);
 }

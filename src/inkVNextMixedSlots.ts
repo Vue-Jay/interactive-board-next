@@ -108,6 +108,7 @@ export function mountMixedSlots(world:SVGGElement,render:(layer:MixedOwner,body:
     const slot=slots.get(id);
     check(slot&&slot.layer==="legacy"&&!slot.entry.hidden&&slot.entry.groupId===null&&
       slot.content&&slot.node.parentNode===root,"mixed_pose_slot");
+    slot.node.setAttribute("data-mixed-motion","true");
     if(dx===0&&dy===0)slot.node.removeAttribute("transform");
     else slot.node.setAttribute("transform","translate("+dx+" "+dy+")");
   }

@@ -3,7 +3,7 @@
  * second writer or per-packet inventory scan. Optional local freehand nodes
  * retain the same identity and are adopted by the committed slot.
  */
-import type {ConfirmedInkStore,ConfirmedStroke} from "./inkVNextStore";
+import type {ConfirmedInkStore,ConfirmedStroke,ConfirmedObjectPose} from "./inkVNextStore";
 import {createStreamingInkNode} from "./inkVNextRenderer";
 import {mountMixedSlots,type MixedSlotBody} from "./inkVNextMixedSlots";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
@@ -15,7 +15,8 @@ type LocalDraw={getPending:(id:string)=>ConfirmedStroke|undefined;
   subscribeChanges:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>()=>void};
 type LocalGestures={getMove:(id:string)=>ConfirmedStroke|undefined;getCut:(id:string)=>readonly ConfirmedStroke[]|undefined;
   subscribeChanges:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>()=>void};
-type Options={localDraw?:LocalDraw;localGestures?:LocalGestures;renderLegacy:(body:LegacyBody,doc:Document)=>SVGElement;
+type Options={localDraw?:LocalDraw;localGestures?:LocalGestures;
+  localObjectMove?:{getProjected:(id:string)=>ConfirmedObjectPose|undefined;subscribeChanges:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>()=>void};renderLegacy:(body:LegacyBody,doc:Document)=>SVGElement;
   clock?:Clock;onError?:(error:unknown)=>void;onWaiting?:(waiting:boolean)=>void};
 type Store=Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"subscribeChanges">&
   Partial<Pick<ConfirmedInkStore,"objectMotion"|"getObjectPose"|"getObjectPoseIds"|"subscribeObjectPoses">>;
@@ -48,18 +49,19 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
       typeof body.height==="number"&&Number.isFinite(body.height)&&body.height>0,"mixed_pose_source");
     return {x:body.x,y:body.y,width:body.width,height:body.height,locked:body.locked===true};
   }
-  function poseOffset(id:string,base:PoseSource|undefined){
-    const pose=store.getObjectPose?.(id);
+  function poseOffset(id:string,base:PoseSource|undefined,local=false){
+    const confirmed=store.getObjectPose?.(id),prediction=local?options.localObjectMove?.getProjected(id):undefined;
+    const pose=prediction??confirmed;
     check(base&&pose,"mixed_pose_source");
     const radius=(base.width+base.height)/2;
     check(Math.abs(pose.x+base.width/2)+radius<=10000000&&
       Math.abs(pose.y+base.height/2)+radius<=10000000&&
       (!base.locked||pose.generation===1)&&
-      (pose.generation!==1||(pose.x===base.x&&pose.y===base.y)),"mixed_pose_geometry");
+      (prediction!==undefined||pose.generation!==1||(pose.x===base.x&&pose.y===base.y)),"mixed_pose_geometry");
     return {id,dx:pose.x-base.x,dy:pose.y-base.y};
   }
   function syncPoses(){
-    const offsets=[...poseDirty].map(id=>poseOffset(id,poseSources.get(id)));
+    const offsets=[...poseDirty].map(id=>poseOffset(id,poseSources.get(id),true));
     for(const {id,dx,dy} of offsets)mounted.setObjectOffset(id,dx,dy);
     poseDirty.clear();
   }
@@ -229,6 +231,11 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     if(snapshot){suspended=true;setWaiting(true)}
     if(!suspended&&poseDirty.size)schedule();
   }):undefined;
+  const unbindObjectMove=options.localObjectMove?.subscribeChanges(keys=>{
+    if(disposed)return;
+    for(const id of keys)poseDirty.add(id);
+    if(!suspended&&poseDirty.size)schedule();
+  });
   const unbindLocal=options.localDraw?.subscribeChanges((keys,snapshot)=>{
     if(disposed)return;
     if(snapshot)for(const id of pending.keys())dirty.add(id);
@@ -248,7 +255,7 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     },
     metrics:()=>({reconciles,updates,frames,strokes:handles.size}),
     dispose(){
-      if(disposed)return;check(!busy,"mixed_renderer_unavailable");disposed=true;unsubscribe();unbindPoses?.();unbindLocal?.();unbindGestures?.();
+      if(disposed)return;check(!busy,"mixed_renderer_unavailable");disposed=true;unsubscribe();unbindPoses?.();unbindObjectMove?.();unbindLocal?.();unbindGestures?.();
       if(scheduled!==undefined)clock.cancel(scheduled);
       poseDirty.clear();poseSources.clear();dirty.clear();blocked.clear();handles.clear();wrappers.clear();pending.clear();cuts.clear();previewOwners.clear();mounted.dispose();
     }};
