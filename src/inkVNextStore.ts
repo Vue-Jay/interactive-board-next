@@ -169,6 +169,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
             current.poses.size<current.expectedObjects,"object_pose_identity");
           const previous=poses.get(pose.id);
           if(initialized)requireInk(previous&&pose.generation>=previous.generation&&
+            pose.generation-previous.generation<=current.sequence-seq&&
             (pose.generation!==previous.generation||(pose.x===previous.x&&pose.y===previous.y)),"object_pose_regressed");
           current.poses.set(pose.id,pose);
         }

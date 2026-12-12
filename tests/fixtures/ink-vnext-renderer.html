@@ -4,6 +4,7 @@
 <script type="module">
 import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
 import {mountInkRenderer,createFrozenInkNode} from "/src/inkVNextRenderer.ts";
+import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
 import {runMixedSlotsRegression} from "./ink-vnext-mixed-slots.js";
 import {runMixedStreamingRegression} from "./ink-vnext-mixed-stream.js";
 import {runMixedLocalRegression} from "./ink-vnext-mixed-local.js";
@@ -301,6 +302,42 @@ try{
     await checkMixedPixel(combined.pdfUrl("sheet",2),"0,0,255,255");
     check(attachmentCalls.join(",")==="photo,sheet,photo,sheet","fresh GET per file per connection");
   }finally{combined.revoke();window.fetch=realFetch}
-  window.result={ok:true,pdfPreview:true,mixedAttachments:true,mixedSlots,mixedStreaming,mixedLocal,mixedGestureSlots,mixedGestureRenderer,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
+  // Real SVG nodes: ordinary objects move in their existing world-space
+  // slots, while ink and neighboring content retain their exact nodes/order.
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  const poseWorld=document.createElementNS(svg.namespaceURI,"g");svg.appendChild(poseWorld);document.body.appendChild(svg);
+  const poseStore=createConfirmedInkStore(undefined,true);
+  const sources=new Map([["note",{body:{id:"note",kind:"text",x:10,y:20,width:100,height:40},hidden:false,groupId:null}],
+    ["shape",{body:{id:"shape",kind:"shape",x:40,y:50,width:40,height:30},hidden:false,groupId:null}]]);
+  let renders=0;
+  const poseRenderer=mountMixedInkRenderer(poseWorld,poseStore,{renderLegacy(body,doc){
+    renders++;const g=doc.createElementNS(svg.namespaceURI,"g");
+    g.setAttribute("transform","translate("+body.x+" "+body.y+") rotate(30)");
+    const rect=doc.createElementNS(svg.namespaceURI,"rect");rect.setAttribute("width","20");rect.setAttribute("height","10");g.appendChild(rect);return g;
+  }});
+  const poseSnapshot=(seq,g,x,y)=>{
+    poseStore.apply({type:"snapshot_begin",sequence:seq,stroke_count:1,object_count:2});
+    poseStore.apply({type:"snapshot_part",sequence:seq,records:[{id:"ink",offset:0,points:[[0,0]],stroke:meta("pen",1,true)}]});
+    poseStore.apply({type:"object_pose_part",sequence:seq,records:[{id:"note",generation:g,x,y},{id:"shape",generation:1,x:40,y:50}]});
+    poseStore.apply({type:"snapshot_end",sequence:seq});
+  };
+  const entries=[{id:"note",layer:"legacy"},{id:"ink",layer:"ink"},{id:"shape",layer:"legacy"}];
+  const installPose=seq=>poseRenderer.install({revision:1,inkSequence:seq,legacyVersion:1,entries},{version:1,items:sources});
+  try{
+    poseSnapshot(1,1,10,20);installPose(1);
+    const root=poseWorld.firstElementChild,slot=root.children[0],content=slot.firstElementChild,ink=root.children[1],shape=root.children[2];
+    const originalTransform=content.getAttribute("transform");
+    const before=poseRenderer.metrics();
+    poseStore.apply(page(2,{type:"object_pose",id:"note",generation:2,x:100,y:120}));
+    await nextFrame();
+    check(slot.getAttribute("transform")==="translate(90 100)","ordinary pose applied");
+    check(slot.firstElementChild===content&&content.getAttribute("transform")===originalTransform&&
+      root.children[1]===ink&&root.children[2]===shape&&renders===2,"ordinary motion retains content and order");
+    check(poseRenderer.metrics().reconciles===before.reconciles,"motion does not reconcile inventory");
+    poseSnapshot(4,3,200,220);installPose(4);
+    check(root.children[0]===slot&&slot.firstElementChild===content&&renders===2,"snapshot retains same slot");
+    check(slot.getAttribute("transform")==="translate(190 200)","reconnect restores absolute coordinates");
+  }finally{poseRenderer.dispose();svg.remove()}
+  window.result={ok:true,objectPoseSlots:true,pdfPreview:true,mixedAttachments:true,mixedSlots,mixedStreaming,mixedLocal,mixedGestureSlots,mixedGestureRenderer,packets:200,initialStrokes:10000,idbReopen:true,mixedBaseline:true,metrics:renderer.metrics()};
 }catch(error){window.result={error:String(error?.stack??error)}}
 </script></body></html>

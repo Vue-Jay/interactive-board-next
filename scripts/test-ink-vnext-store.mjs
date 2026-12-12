@@ -146,3 +146,60 @@ assert.throws(()=>unowned.apply({type:"snapshot_part",sequence:5,records:[{id:"b
   points:[[0,0]],stroke:{...imported,count:1,finished:false}}]}),/invalid_id/);
 assert.equal(unowned.get("new").author,"teacher");
 console.log("Ink vNext unowned legacy stroke: null provenance, atomic cut/restore and strict new author passed");
+
+
+// Ordinary poses share the same sequence and transactional page as ink, but
+// never change ink membership or enter ink hit-test/undo subscriptions.
+{
+  const motion=createConfirmedInkStore(undefined,true);
+  const a={id:"note",generation:1,x:10,y:20},b={id:"shape",generation:1,x:40,y:50};
+  const effect=(p,generation,x,y)=>({type:"object_pose",id:p.id,generation,x,y});
+  motion.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:2});
+  motion.apply({type:"object_pose_part",sequence:1,records:[a,b]});
+  assert.equal(motion.getObjectPose("note"),undefined);
+  motion.apply({type:"snapshot_end",sequence:1});
+  assert.deepEqual(clone(motion.getObjectPose("note")),a);
+  const stable=motion.getObjectPose("shape"),inkIds=motion.getIds(),poseIds=motion.getObjectPoseIds();
+  let called=0,members=0;
+  const off=motion.subscribeObjectPoses((keys,snapshot)=>{
+    called++;
+    if(!snapshot){assert.ok(keys.has("note"));assert.equal(motion.getSequence(),3);assert.ok(motion.get("p"))}
+  });
+  motion.subscribeMembership(()=>members++);
+  const first=effect(a,2,100,200);
+  assert.throws(()=>motion.apply(page(2,first,effect(b,3,200,100))),/stale_object_pose/);
+  assert.equal(motion.getObjectPose("note").generation,1);
+  assert.equal(motion.getSequence(),1);assert.equal(called,0);
+  assert.throws(()=>motion.apply(page(2,first,begin("shape"))),/ink_capacity/);
+  assert.equal(motion.getObjectPose("note").generation,1);
+  motion.apply(page(2,first,begin("p")));
+  assert.equal(motion.getObjectPose("note").x,100);
+  assert.equal(motion.getObjectPose("shape"),stable);assert.equal(motion.getObjectPoseIds(),poseIds);
+  assert.notEqual(motion.getIds(),inkIds);assert.equal(called,1);assert.equal(members,1);
+  off();
+  const afterInk=motion.getIds(),p=motion.get("p");
+  const applied=motion.apply(page(4,{...effect(a,3,110,220),own_op_id:"move"}));
+  assert.deepEqual(clone(applied.ownOperations),["move"]);
+  assert.equal(motion.get("p"),p);assert.equal(motion.getIds(),afterInk);assert.equal(members,1);
+  assert.throws(()=>motion.apply(page(5,effect(a,3,99,99))),/stale_object_pose/);
+  assert.throws(()=>motion.apply(page(5,effect({id:"missing"},2,99,99))),/stale_object_pose/);
+  assert.throws(()=>motion.apply(page(5,{...effect(a,4,99,99),author:"fake"})),/invalid_object_pose_fields/);
+  assert.equal(motion.getSequence(),4);
+  // A truncated or contradictory replacement snapshot is never installed.
+  motion.apply({type:"snapshot_begin",sequence:5,stroke_count:0,object_count:2});
+  motion.apply({type:"object_pose_part",sequence:5,records:[{...a,generation:4,x:200}]});
+  assert.throws(()=>motion.apply({type:"snapshot_end",sequence:5}),/incomplete_object_snapshot/);
+  assert.equal(motion.getSequence(),4);assert.equal(motion.getObjectPose("note").x,110);
+  motion.apply({type:"snapshot_begin",sequence:5,stroke_count:0,object_count:2});
+  assert.throws(()=>motion.apply({type:"object_pose_part",sequence:5,records:[a,b]}),/object_pose_regressed/);
+  motion.apply({type:"snapshot_begin",sequence:6,stroke_count:0,object_count:2});
+  motion.apply({type:"object_pose_part",sequence:6,records:[{...a,generation:4,x:200,y:300},b]});
+  assert.equal(motion.getObjectPose("note").x,110);
+  motion.apply({type:"snapshot_end",sequence:6});
+  assert.equal(motion.getObjectPose("note").x,200);assert.equal(motion.getSequence(),6);
+  const old=createConfirmedInkStore();
+  assert.throws(()=>old.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:2}),/capability_mismatch/);
+  old.apply({type:"snapshot_begin",sequence:1,stroke_count:0});old.apply({type:"snapshot_end",sequence:1});
+  assert.throws(()=>old.apply(page(2,first)),/invalid_object_pose_fields/);
+  console.log("Object poses: atomic common sequence, sparse identity, snapshot recovery and legacy negotiation PASS");
+}

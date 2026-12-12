@@ -35,22 +35,32 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
     cuts.delete(id);
   }
   let legacyIds=new Set<string>();
-  let poseSources=new Map<string,{x:number;y:number}>();
+  type PoseSource={x:number;y:number;locked:boolean;width:number;height:number};
+  let poseSources=new Map<string,PoseSource>();
   const poseDirty=new Set<string>();
   const motion=store.objectMotion?.()===true;
   function poseSource(id:string,legacy:LegacyProjection){
     const entry=legacy.items.get(id),body=entry?.body as (LegacyBody&{kind?:string;x?:number;y?:number;width?:number;height?:number;locked?:boolean})|undefined;
     check(entry&&!entry.hidden&&entry.groupId===null&&body&&
       (body.kind==="text"||body.kind==="shape")&&typeof body.x==="number"&&Number.isFinite(body.x)&&
-      typeof body.y==="number"&&Number.isFinite(body.y),"mixed_pose_source");
-    return {x:body.x,y:body.y};
+      typeof body.y==="number"&&Number.isFinite(body.y)&&
+      typeof body.width==="number"&&Number.isFinite(body.width)&&body.width>0&&
+      typeof body.height==="number"&&Number.isFinite(body.height)&&body.height>0,"mixed_pose_source");
+    return {x:body.x,y:body.y,width:body.width,height:body.height,locked:body.locked===true};
+  }
+  function poseOffset(id:string,base:PoseSource|undefined){
+    const pose=store.getObjectPose?.(id);
+    check(base&&pose,"mixed_pose_source");
+    const radius=(base.width+base.height)/2;
+    check(Math.abs(pose.x+base.width/2)+radius<=10000000&&
+      Math.abs(pose.y+base.height/2)+radius<=10000000&&
+      (!base.locked||pose.generation===1)&&
+      (pose.generation!==1||(pose.x===base.x&&pose.y===base.y)),"mixed_pose_geometry");
+    return {id,dx:pose.x-base.x,dy:pose.y-base.y};
   }
   function syncPoses(){
-    for(const id of poseDirty){
-      const base=poseSources.get(id),pose=store.getObjectPose?.(id);
-      check(base&&pose,"mixed_pose_source");
-      mounted.setObjectOffset(id,pose.x-base.x,pose.y-base.y);
-    }
+    const offsets=[...poseDirty].map(id=>poseOffset(id,poseSources.get(id)));
+    for(const {id,dx,dy} of offsets)mounted.setObjectOffset(id,dx,dy);
     poseDirty.clear();
   }
   const pendingRoot=options.localDraw?world.ownerDocument.createElementNS("http://www.w3.org/2000/svg","g"):undefined;
@@ -160,10 +170,13 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
         check(store.get(id),"mixed_missing_confirmed_stroke");
         next.set(id,wrappers.get(id)??Object.freeze({body:Object.freeze({id}),hidden:false,groupId:null}));
       }
-      const sources=new Map<string,{x:number;y:number}>();
+      const sources=new Map<string,PoseSource>();
       if(motion){
         check(store.getObjectPoseIds&&store.getObjectPose&&store.subscribeObjectPoses,"mixed_pose_store");
-        for(const id of store.getObjectPoseIds())sources.set(id,poseSource(id,legacy));
+        for(const id of store.getObjectPoseIds()){
+          const source=poseSource(id,legacy);
+          poseOffset(id,source);sources.set(id,source);
+        }
       }
       staging=new Map();
       const accepted=mounted.reconcile({...frame,inkSequence:head},{inkSequence:head,legacyVersion:legacy.version,

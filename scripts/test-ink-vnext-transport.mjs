@@ -451,3 +451,37 @@ await import("./test-ink-pilot-camera.mjs");
   assert.equal(queue[0],retained);denied.close();queue.length=0;
   console.log("Connection admission: same token, no early socket, revoke, timeout and retained FIFO PASS");
 }
+
+
+{
+  queue.length=0;timers.clear();
+  const board="00000000-0000-0000-0000-000000000001";
+  const config={url:"ws://localhost/ink",token:async()=>"token",pilotEpoch:1,expectedBoard:board,objectMotion:true,
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)};
+  assert.throws(()=>createInkTransport({...config,expectedBoard:undefined}),/scope_required/);
+  const h=createInkTransport(config);
+  const negotiated=s=>s.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:1,board_id:board,object_motion:true});
+  const poseSnapshot=(s,n,generation,x)=>{
+    s.message({type:"snapshot_begin",sequence:n,stroke_count:0,object_count:1});
+    s.message({type:"object_pose_part",sequence:n,records:[{id:"note",generation,x,y:20}]});
+    s.message({type:"snapshot_end",sequence:n});caught(s,n);
+  };
+  h.start();await tick();let s=sockets.at(-1);s.open();
+  assert.equal(JSON.parse(s.sent[0]).object_motion,true);
+  negotiated(s);poseSnapshot(s,1,1,10);
+  assert.equal(h.getState(),"online");
+  s.message({type:"operations",head:2,through:2,batches:[[{sequence:2,effect:{type:"object_pose",id:"note",generation:2,x:30,y:20}}]]});
+  assert.equal(h.store.getObjectPose("note").x,30);
+  s.disconnect();await tick();
+  const retry=[...timers].find(([,v])=>v.ms===250);assert.ok(retry);
+  timers.delete(retry[0]);retry[1].fn();await tick();s=sockets.at(-1);s.open();
+  assert.equal(JSON.parse(s.sent[0]).after,2);
+  negotiated(s);poseSnapshot(s,4,3,90);
+  assert.equal(h.store.getObjectPose("note").x,90);assert.equal(h.getState(),"online");
+  h.close();
+  const incompatible=createInkTransport(config);incompatible.start();await tick();
+  s=sockets.at(-1);s.open();s.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:1,board_id:board});
+  assert.equal(incompatible.getState(),"blocked");assert.equal(incompatible.store.hasSnapshot(),false);
+  incompatible.close();
+  console.log("Object motion negotiation, reconnect cursor and replacement snapshot PASS");
+}
