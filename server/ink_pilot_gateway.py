@@ -69,7 +69,10 @@ class InkPilotGateway:
                     # the stream lock, before receipts, without a second query.
                     if identity.authorize_batch is not None:
                         await identity.authorize_batch(conn,target,actor)
-                return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch,epoch)
+                return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch,epoch,
+                    identity.authorize_object_motion)
+            if identity.authorize_object_motion is not None:
+                raise PermissionError("object_motion_scope_required")
             async with self.registry.pool.acquire() as conn:
                 await require_unversioned_stream(conn,board_id)
             async def read_unversioned(conn,target,actor):

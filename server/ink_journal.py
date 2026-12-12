@@ -123,7 +123,13 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     prepared = []
     total_bytes = 0
     for frame in frames:
-        op = parse_object_translation(frame) if object_motion else parse_ink_operation(frame)
+        if object_motion:
+            try:
+                op=parse_object_translation(frame)
+            except ValueError as exc:
+                raise InkJournalError(str(exc)) from exc
+        else:
+            op=parse_ink_operation(frame)
         encoded = _encode(frame)
         raw = encoded.encode("utf-8")
         total_bytes += len(raw)
@@ -195,7 +201,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             if object_motion:
                 # The embedding callback must authenticate the session and
                 # seat under the board lock, including for duplicate receipts.
-                role,participant=await authorize_object_motion(conn,board_id,actor)
+                with write_phase("authorize"):
+                    role,participant=await authorize_object_motion(conn,board_id,actor)
                 if not ink_participant_capabilities(role,participant)[1]:
                     raise PermissionError("read_only")
                 current=poses.get(op.object_id)
@@ -225,8 +232,11 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 raise InkJournalError("checkpoint_required")
             public_effect=None
             if object_motion:
-                updated=prepare_object_translations(poses,[_decode(encoded)],
-                    role=role,participant=participant)[op.object_id]
+                try:
+                    updated=prepare_object_translations(poses,[_decode(encoded)],
+                        role=role,participant=participant)[op.object_id]
+                except ValueError as exc:
+                    raise InkJournalError(str(exc)) from exc
                 await apply_indexed_translation(conn,board_id,current,updated)
             elif op.kind == "begin":
                 if current is not None or op.generation != 1:

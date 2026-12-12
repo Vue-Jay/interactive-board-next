@@ -13,8 +13,8 @@ from ink_socket import SocketIdentity
 from ink_role_policy import ink_participant_capabilities
 
 
-def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=False):
-    if not callable(authorize_object) or type(require_eligible_read) is not bool:
+def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=False, object_motion=False):
+    if not callable(authorize_object) or type(require_eligible_read) is not bool or type(object_motion) is not bool:
         raise ValueError("ink_object_policy_required")
 
     def check_read_role(row):
@@ -70,7 +70,7 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             check_bound_role(fresh)
             check_seat(fresh)
 
-        async def write(conn, target, uid, op, current, duplicate):
+        async def fresh_writer(conn,target,uid):
             check_scope(target, uid)
             # Retain the existing board-row lock/seat admission. Read the
             # effective session role after acquiring the lock: no reliance on
@@ -89,8 +89,21 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             if fresh["participant_role"] is None:
                 fresh = dict(fresh)
                 fresh["participant_role"] = participant
-            await authorize_object(conn, target, fresh, op, current, duplicate)
+            return fresh
 
-        return SocketIdentity(actor, read, write, seat_lease)
+        async def write(conn,target,uid,op,current,duplicate):
+            fresh=await fresh_writer(conn,target,uid)
+            await authorize_object(conn,target,fresh,op,current,duplicate)
+
+        async def authorize_motion(conn,target,uid):
+            # Motion uses the same bound session, board lock, current
+            # participant role and seat as ink; the journal checks the pose.
+            if bound_seats is None:
+                raise PermissionError("seat_policy_required")
+            fresh=await fresh_writer(conn,target,uid)
+            return fresh["role"],fresh["participant_role"]
+
+        return SocketIdentity(actor, read, write, seat_lease,
+            authorize_object_motion=authorize_motion if object_motion else None)
 
     return authenticate

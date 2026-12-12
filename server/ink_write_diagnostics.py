@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from time import perf_counter
 
 KINDS=frozenset(("begin","append","finish","translate","rotate","cut_circle",
-    "cut_sweep","split","erase","restore","undo_cut","undo_cut_tree","discard_undo"))
+    "cut_sweep","split","erase","restore","undo_cut","undo_cut_tree","discard_undo","object_translate"))
 PHASES=frozenset(("room_lock_wait","room_lock_release","append_total","pool_acquire",
     "pool_release","transaction_start","transaction_end","stream_lock","epoch",
     "authorize_batch","authorize","guards","cut_load","cut_compute","order_update",

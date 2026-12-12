@@ -45,12 +45,15 @@ class InkRoom:
                  poll_seconds=0.25,send_timeout=2.0,cache_pages=4,
                  checkpoint_threshold=MAX_TAIL//2,checkpoint_slots: asyncio.Semaphore | None=None,
                  snapshot_slots: asyncio.Semaphore | None=None,
-                 pool_admission: InkPoolAdmission | None=None):
+                 pool_admission: InkPoolAdmission | None=None,object_motion=False):
         if not (1<=max_writers<=128 and 1<=max_subscribers<=256
                 and 0<poll_seconds<=10 and 0<send_timeout<=30
                 and type(cache_pages) is int and 1<=cache_pages<=8
                 and type(checkpoint_threshold) is int and 1<=checkpoint_threshold<MAX_TAIL):
             raise ValueError("invalid_room_limits")
+        if type(object_motion) is not bool:
+            raise ValueError("invalid_object_motion_mode")
+        self.object_motion=object_motion
         self.pool=pool
         self._pool_admission=pool_admission if pool_admission is not None else InkPoolAdmission(pool)
         self.board_id=board_id
@@ -269,7 +272,10 @@ class InkRoom:
         finally:
             self._maintenance=None
 
-    async def submit(self,actor: UUID,frames,*,authorize: Authorize,authorize_batch=None,pilot_epoch=None):
+    async def submit(self,actor: UUID,frames,*,authorize: Authorize,authorize_batch=None,pilot_epoch=None,
+                     authorize_object_motion=None):
+        if authorize_object_motion is not None and not self.object_motion:
+            raise InkJournalError("object_motion_not_enabled")
         if self._closed:
             raise InkJournalError("room_closed")
         if self._writers>=self.max_writers:
@@ -284,7 +290,8 @@ class InkRoom:
                         with write_phase("append_total"):
                             receipts=await append_batch(self.pool,self.board_id,actor,frames,authorize=authorize,
                                 **({"authorize_batch":authorize_batch} if authorize_batch is not None else {}),
-                                **({"pilot_epoch":pilot_epoch} if pilot_epoch is not None else {}))
+                                **({"pilot_epoch":pilot_epoch} if pilot_epoch is not None else {}),
+                                **({"authorize_object_motion":authorize_object_motion} if authorize_object_motion is not None else {}))
                     except InkJournalError as exc:
                         if str(exc)=="checkpoint_required":
                             self._request_maintenance(urgent=True)

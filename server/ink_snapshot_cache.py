@@ -13,6 +13,7 @@ SNAPSHOT_TTL = 3.0
 class LiveView:
     sequence: int
     _strokes: MappingProxyType
+    object_poses: MappingProxyType | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,13 +23,22 @@ class SnapshotBundle:
     view: LiveView | None
 
 
-def pack_snapshot(state, packets, *, max_bytes=MAX_CACHED_SNAPSHOT_BYTES):
+def pack_snapshot(state, packets, *, max_bytes=MAX_CACHED_SNAPSHOT_BYTES, include_object_poses=False):
     """Share immutable public bytes when small; otherwise share only live geometry.
 
     Strokes and chunks are immutable. Never retain the recovered archive or
     tombstones in a cached or in-flight public snapshot.
     """
-    view = LiveView(state.sequence, MappingProxyType(dict(state._strokes)))
+    poses=getattr(state,"object_poses",None)
+    if include_object_poses:
+        if poses is None:
+            raise ValueError("object_pose_checkpoint_required")
+        poses=MappingProxyType(dict(poses))
+    else:
+        if poses is not None and any(p.generation>1 for p in poses.values()):
+            raise ValueError("object_motion_delivery_not_enabled")
+        poses=None
+    view = LiveView(state.sequence, MappingProxyType(dict(state._strokes)),poses)
     frames = []
     used = 0
     for frame in packets(view):

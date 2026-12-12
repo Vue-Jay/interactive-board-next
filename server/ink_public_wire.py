@@ -29,7 +29,7 @@ def encode(value):
     return json.dumps(value,ensure_ascii=False,separators=(",",":"),allow_nan=False)
 
 
-def _public_page(page: JournalPage, actor: UUID):
+def _public_page(page: JournalPage, actor: UUID, *, object_motion=False):
     if page.snapshot_required:
         raise Resnapshot("page_requires_snapshot")
     batches=[]
@@ -51,6 +51,18 @@ def _public_page(page: JournalPage, actor: UUID):
                 effect=json.loads(record.public_effect_json)
                 if effect["type"]!="transform_stroke":
                     raise Resnapshot("effect_mismatch")
+            elif kind=="object_translate" and object_motion:
+                from ink_object_motion import parse_object_translation
+                try:
+                    op=parse_object_translation(payload)
+                except ValueError as exc:
+                    raise Resnapshot("effect_mismatch") from exc
+                if record.public_effect_json is not None:
+                    raise Resnapshot("effect_mismatch")
+                # The committed absolute position is authoritative. The
+                # generation on wire is the resulting, not expected, one.
+                effect={"type":"object_pose","id":op.object_id,"generation":op.generation+1,
+                        "x":op.x,"y":op.y}
             elif kind=="discard_undo":
                 # Advance sequence, but disclose no private undo information.
                 effect={"type":"noop"}
@@ -71,11 +83,16 @@ def _public_page(page: JournalPage, actor: UUID):
     return packet,encoded
 
 
-def public_page(page: JournalPage, actor: UUID):
+def public_page(page: JournalPage, actor: UUID, *, object_motion=False):
     """Decoded compatibility view, with the original wire-size guard."""
-    return _public_page(page,actor)[0]
+    return _public_page(page,actor,object_motion=object_motion)[0]
 
 
-def encoded_public_page(page: JournalPage, actor: UUID):
+def encoded_public_page(page: JournalPage, actor: UUID, *, object_motion=False):
     """Send the exact string that passed the size check; do not encode again."""
-    return _public_page(page,actor)[1]
+    return _public_page(page,actor,object_motion=object_motion)[1]
+
+
+def public_object_pose(pose):
+    # Source metadata/content/author/lock stays in the audited source.
+    return {"id":pose.object_id,"generation":pose.generation,"x":pose.x,"y":pose.y}

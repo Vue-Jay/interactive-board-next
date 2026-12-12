@@ -27,7 +27,7 @@ from ink_write_diagnostics import write_phase
 from ink_room_registry import InkRoomRegistry
 from ink_socket_scope import scoped_hello
 from ink_snapshot_cache import finish_started, pack_snapshot
-from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, encoded_public_page
+from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, encoded_public_page, public_object_pose
 
 PROTOCOL="lektrus-ink-v1"
 MAX_INPUT_BYTES=MAX_BATCH_BYTES+4096
@@ -42,6 +42,7 @@ class SocketIdentity:
     seat_lease: Callable | None = None
     authorize_batch: Callable | None = None
     pilot_epoch: int | None = None
+    authorize_object_motion: Callable | None = None
 
 
 class BadFrame(ValueError):
@@ -92,6 +93,15 @@ def negotiated_hello(frame):
     return token, after, epoch
 
 
+def motion_hello(frame):
+    """Preserve the strict original parser; negotiate an explicit capability."""
+    if "object_motion" not in frame:
+        return frame,False
+    if frame["object_motion"] is not True:
+        raise BadFrame("invalid_object_motion_capability")
+    return {key:value for key,value in frame.items() if key!="object_motion"},True
+
+
 def _point_parts(stroke):
     # Walk immutable chunk references, never flatten all point coordinates.
     chunks=[]
@@ -110,10 +120,16 @@ def _point_parts(stroke):
         yield part
 
 
-def snapshot_packets(room):
+def snapshot_packets(room, *, object_motion=False):
     """Encode each bounded live-only frame once; called outside the event loop."""
     seq=room.sequence
-    yield encode({"type":"snapshot_begin","sequence":seq,"stroke_count":len(room._strokes)})
+    poses=getattr(room,"object_poses",None)
+    if object_motion and poses is None:
+        raise InkJournalError("object_pose_checkpoint_required")
+    if not object_motion and poses is not None and any(p.generation>1 for p in poses.values()):
+        raise InkJournalError("object_motion_delivery_not_enabled")
+    yield encode({"type":"snapshot_begin","sequence":seq,"stroke_count":len(room._strokes),
+                  **({"object_count":len(poses)} if object_motion else {})})
     prefix=encode({"type":"snapshot_part","sequence":seq})[:-1]+',"records":['
     suffix=']}'
     base=len(prefix.encode("utf-8"))+len(suffix)
@@ -141,12 +157,29 @@ def snapshot_packets(room):
             start+=len(points)
     if records:
         yield prefix+','.join(records)+suffix
+    if object_motion:
+        # Fixed-size records and explicit frame byte guard; the same snapshot
+        # sequence covers both ink and poses. No private source bodies.
+        records=[]
+        for pose in poses.values():
+            records.append(public_object_pose(pose))
+            if len(records)==128:
+                packet=encode({"type":"object_pose_part","sequence":seq,"records":records})
+                if len(packet.encode("utf-8"))>MAX_SNAPSHOT_FRAME:
+                    raise InkJournalError("oversized_snapshot_part")
+                yield packet
+                records=[]
+        if records:
+            packet=encode({"type":"object_pose_part","sequence":seq,"records":records})
+            if len(packet.encode("utf-8"))>MAX_SNAPSHOT_FRAME:
+                raise InkJournalError("oversized_snapshot_part")
+            yield packet
     yield encode({"type":"snapshot_end","sequence":seq})
 
 
-def snapshot_frames(room):
+def snapshot_frames(room, *, object_motion=False):
     """Decoded compatibility view for internal callers/tests, not the wire path."""
-    for packet in snapshot_packets(room):
+    for packet in snapshot_packets(room,object_motion=object_motion):
         yield json.loads(packet)
 
 
@@ -224,6 +257,9 @@ async def shared_snapshot(room, actor, authorize):
                 started=clock()
                 failure=None
                 try:
+                    if room.object_motion:
+                        return await asyncio.to_thread(pack_snapshot,state,
+                            lambda view:snapshot_packets(view,object_motion=True),include_object_poses=True)
                     return await asyncio.to_thread(pack_snapshot,state,snapshot_packets)
                 except BaseException as error:
                     failure=error
@@ -267,10 +303,15 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
     try:
         raw_hello=await asyncio.wait_for(receive_frame(ws,8192),timeout=5)
         bound_hello,board_bound=scoped_hello(raw_hello,board_id)
+        bound_hello,requested_motion=motion_hello(bound_hello)
         token,after,requested_epoch=negotiated_hello(bound_hello)
         identity=await asyncio.wait_for(authenticate(token),timeout=5)
         if requested_epoch != identity.pilot_epoch:
             raise PermissionError("pilot_epoch_mismatch")
+        if requested_motion != callable(identity.authorize_object_motion):
+            raise PermissionError("object_motion_capability_mismatch")
+        if requested_motion and (not board_bound or requested_epoch is None):
+            raise PermissionError("object_motion_scope_required")
         actor=identity.actor
         if not isinstance(actor,UUID):
             raise PermissionError("invalid_identity")
@@ -285,6 +326,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         raise PermissionError("seat_policy_required")
                     await leases.enter_async_context(identity.seat_lease(conn,participant_seats))
         room=await leases.enter_async_context(acquire_room())
+        if room.object_motion != requested_motion:
+            raise PermissionError("object_motion_room_mismatch")
         diagnostic=leases.enter_context(room._diagnostics.context("initial" if after is None else "resume"))
         on_admitted()
 
@@ -320,7 +363,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 else:
                     # Large boards share the live-only immutable view but
                     # keep frame encoding bounded rather than caching bytes.
-                    packets=snapshot_packets(bundle.view)
+                    packets=snapshot_packets(bundle.view,object_motion=requested_motion)
                     while True:
                         packet=await next_snapshot_packet(room,packets)
                         if packet is None:
@@ -335,14 +378,15 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
 
         await send({"type":"ready","protocol":PROTOCOL,
                     **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
-                    **({"board_id":str(board_id)} if board_bound else {})})
+                    **({"board_id":str(board_id)} if board_bound else {}),
+                    **({"object_motion":True} if requested_motion else {})})
         if after is None:
             after=await snapshot()
 
         async def deliver_loop(cursor,state):
             while True:
                 async def forward(page):
-                    await send_encoded(encoded_public_page(page,actor))
+                    await send_encoded(encoded_public_page(page,actor,object_motion=requested_motion))
                 try:
                     async def caught_up(sequence):
                         await send({"type":"caught_up","sequence":sequence})
@@ -405,7 +449,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 try:
                     receipts=await room.submit(actor,frame["operations"],authorize=identity.write,
                         **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}),
-                        **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}))
+                        **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
+                        **({"authorize_object_motion":identity.authorize_object_motion} if requested_motion else {}))
                 except (InvalidInkOperation,InkJournalError) as exc:
                     await send({"type":"rejected","request_id":request,"reason":str(exc)})
                     # A dependent submit may already be buffered by WebSocket.
