@@ -2760,10 +2760,74 @@ async def check_normal_app_brush_preferences(pool,board,teacher,observer):
     print("Normal App brush preferences: held pen/marker style, durable identity, per-tool/account settings and reload PASS",flush=True)
 
 
+# Playwright visible uses a nonempty geometric bounding box. A horizontal
+# SVG path has height zero even with a nonzero, actually painted stroke.
+# Probe the actual rendered path instead of changing the fixture's geometry,
+# waiting longer, or accepting mere DOM attachment.
+HORIZONTAL_INK_PROBE = """({root,id,color,weight,first,last,length})=>{
+    const mount=document.querySelector(root),svg=mount?.querySelector("svg");
+    const world=svg?.querySelector(":scope > g");
+    const nodes=world?.querySelectorAll('[data-ink-id="'+CSS.escape(id)+'"]');
+    if(!nodes||nodes.length!==1)return false;
+    const node=nodes[0],paths=node.querySelectorAll("path");
+    if(paths.length!==1||node.getAttribute("stroke")!==color||
+       Number(node.getAttribute("stroke-width"))!==weight)return false;
+    const path=paths[0],style=getComputedStyle(path);
+    const rgb="rgb("+[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)).join(", ")+")";
+    if(style.stroke!==rgb||parseFloat(style.strokeWidth)!==weight||
+       !(Number(style.strokeOpacity)>0))return false;
+    for(let el=path;el;el=el.parentElement){
+        const css=getComputedStyle(el);
+        if(css.display==="none"||css.visibility!=="visible"||!(Number(css.opacity)>0))return false;
+        if(el===mount)break;
+    }
+    const matrix=path.getScreenCTM(),worldMatrix=world.getScreenCTM();
+    if(!matrix||!worldMatrix)return false;
+    const actualLength=path.getTotalLength();
+    if(!(actualLength>0)||Math.abs(actualLength-length)>.05)return false;
+    const localToWorld=worldMatrix.inverse().multiply(matrix);
+    for(const [distance,expected] of [[0,first],[actualLength,last]]){
+        const point=path.getPointAtLength(distance).matrixTransform(localToWorld);
+        if(Math.hypot(point.x-expected[0],point.y-expected[1])>.05)return false;
+    }
+    const rect=svg.getBoundingClientRect();
+    for(const fraction of [.25,.5,.75]){
+        const point=path.getPointAtLength(actualLength*fraction);
+        if(!path.isPointInStroke(point))return false;
+        const screen=point.matrixTransform(matrix);
+        if(!(screen.x>Math.max(rect.left,0)&&screen.x<Math.min(rect.right,innerWidth)
+            &&screen.y>Math.max(rect.top,0)&&screen.y<Math.min(rect.bottom,innerHeight)))return false;
+    }
+    return true;
+}"""
+
+
+async def require_horizontal_ink(page, root, stroke):
+    from math import hypot
+    points=tuple(map(tuple,stroke.all_points()))
+    assert 2<=len(points)<=128 and max(p[1] for p in points)-min(p[1] for p in points)<1e-6
+    length=sum(hypot(b[0]-a[0],b[1]-a[1]) for a,b in zip(points,points[1:]))
+    assert length>0
+    await page.wait_for_function(HORIZONTAL_INK_PROBE,arg={
+        "root":root,"id":stroke.stroke_id,"color":stroke.style.color,"weight":stroke.style.weight,
+        "first":points[0],"last":points[-1],"length":length},timeout=15000)
+
+
 async def check_normal_app_eraser_size(pool,board,teacher,observer):
     """Check actual SVG projection, exact server cut geometry and personal history."""
-    mount=teacher.locator('[data-board-ink-pilot="true"]')
-    view=observer.locator('[data-board-ink-observer="true"]')
+    writer_root='[data-board-ink-pilot="true"]'
+    observer_root='[data-board-ink-observer="true"]'
+    mount=teacher.locator(writer_root)
+    view=observer.locator(observer_root)
+    async def require_both(stroke):
+        await asyncio.gather(require_horizontal_ink(teacher,writer_root,stroke),
+                             require_horizontal_ink(observer,observer_root,stroke))
+    def unchanged(state,baseline,excluded):
+        for key in set(baseline._strokes)-excluded:
+            a,b=state.get(key),baseline.get(key)
+            assert a is not None
+            assert (a.author,a.generation,a.style,a.finished,tuple(a.all_points()))==(
+                b.author,b.generation,b.style,b.finished,tuple(b.all_points()))
     surface=mount.get_by_label("Тестовая доска")
     ready="""()=>document.querySelector('[data-board-ink-pilot]')?.dataset.inkEditReady==="true" """
     await mount.get_by_role("button",name="Карандаш",exact=True).click()
@@ -2794,7 +2858,8 @@ async def check_normal_app_eraser_size(pool,board,teacher,observer):
     stroke=drawn.get(stroke_id)
     assert stroke.finished and stroke.style.weight==.5 and stroke.author==str(TEACHER)
     original=tuple(map(tuple,stroke.all_points()))
-    await view.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
+    unchanged(drawn,before,set())
+    await require_both(stroke)
     await mount.get_by_role("button",name="Ластик",exact=True).click()
     settings=mount.get_by_role("button",name="Настройки ластика",exact=True)
     await settings.click()
@@ -2819,11 +2884,12 @@ async def check_normal_app_eraser_size(pool,board,teacher,observer):
         fragments=sorted([tuple(map(tuple,cut.get(key).all_points())) for key in children])
         gap=fragments[1][0][0]-fragments[0][-1][0]
         assert abs(gap-(32/zoom+stroke.style.weight))<.2,(gap,zoom,fragments)
+        unchanged(cut,drawn,{stroke_id})
         for key in children:
-            assert cut.get(key).author==stroke.author
-            await view.locator(f'[data-ink-id="{key}"]').wait_for(timeout=15000)
+            assert cut.get(key).author==stroke.author and cut.get(key).style==stroke.style
+            await require_both(cut.get(key))
         await view.locator(f'[data-ink-id="{stroke_id}"]').wait_for(state="detached",timeout=15000)
-        assert await mount.locator(f'[data-ink-id="{stroke_id}"]').count()==0
+        await mount.locator(f'[data-ink-id="{stroke_id}"]').wait_for(state="detached",timeout=15000)
     finally:await teacher.mouse.up()
     await teacher.wait_for_function(ready,timeout=20000)
     await mount.get_by_role("button",name="Отменить",exact=True).click()
@@ -2833,7 +2899,12 @@ async def check_normal_app_eraser_size(pool,board,teacher,observer):
     assert restored and restored.generation>stroke.generation
     assert tuple(map(tuple,restored.all_points()))==original
     assert set(undone._strokes)==set(drawn._strokes)
-    await view.locator(f'[data-ink-id="{stroke_id}"]').wait_for(timeout=15000)
+    assert restored.author==stroke.author and restored.style==stroke.style
+    unchanged(undone,drawn,{stroke_id})
+    await require_both(restored)
+    for key in children:
+        for root in (mount,view):
+            await root.locator(f'[data-ink-id="{key}"]').wait_for(state="detached",timeout=15000)
     await mount.get_by_role("button",name="Повторить",exact=True).click()
     await teacher.wait_for_function(ready,timeout=20000)
     redone=await recover(pool,board)
@@ -2841,5 +2912,11 @@ async def check_normal_app_eraser_size(pool,board,teacher,observer):
     new_children=set(redone._strokes)-set(drawn._strokes)
     assert len(new_children)==2 and not new_children.intersection(children)
     assert sorted([tuple(map(tuple,redone.get(key).all_points())) for key in new_children])==fragments
-    for key in new_children:await view.locator(f'[data-ink-id="{key}"]').wait_for(timeout=15000)
+    unchanged(redone,drawn,{stroke_id})
+    for key in new_children:
+        assert redone.get(key).author==stroke.author and redone.get(key).style==stroke.style
+        await require_both(redone.get(key))
+    for root in (mount,view):
+        await root.locator(f'[data-ink-id="{stroke_id}"]').wait_for(state="detached",timeout=15000)
+    assert await mount.locator('[role="alert"]').count()==0
     print("Normal App eraser size: five presets, zoom-adjusted held cut, durable fragments and personal undo/redo PASS",flush=True)
