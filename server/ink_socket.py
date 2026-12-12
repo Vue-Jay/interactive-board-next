@@ -43,6 +43,9 @@ class SocketIdentity:
     authorize_batch: Callable | None = None
     pilot_epoch: int | None = None
     authorize_object_motion: Callable | None = None
+    # Internal gateway callback: fresh identity and fence plus watermark
+    # in the room's existing repeatable-read transaction. Not wire input.
+    read_watermark: Callable | None = None
 
 
 class BadFrame(ValueError):
@@ -391,7 +394,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     async def caught_up(sequence):
                         await send({"type":"caught_up","sequence":sequence})
                         state.lifecycle="live"
-                    await room.deliver(actor,cursor,authorize=identity.read,send=forward,caught_up=caught_up)
+                    await room.deliver(actor,cursor,authorize=identity.read,send=forward,caught_up=caught_up,
+                        **({"read_watermark":identity.read_watermark} if identity.read_watermark is not None else {}))
                     return
                 except Resnapshot as exc:
                     # Fixed internal reason labels only, no object or actor IDs.

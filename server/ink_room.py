@@ -171,7 +171,7 @@ class InkRoom:
         for wake in tuple(self._wakeups):
             wake.set()
 
-    async def _shared_page(self,actor,after,authorize):
+    async def _shared_page(self,actor,after,authorize,*,read_watermark=None):
         if (not callable(authorize) or not isinstance(actor,UUID)
                 or type(after) is not int or not 0<=after<=MAX_SEQUENCE):
             raise InkJournalError("invalid_read_cursor")
@@ -180,12 +180,18 @@ class InkRoom:
         # Another process can compact without invalidating our local cache.
         # A cached pre-compaction page must never mask a stale cursor.
         async with self._connection("read") as conn, conn.transaction(isolation="repeatable_read",readonly=True):
-            with self._diagnostics.phase("read_authorize"):
-                await authorize(conn,self.board_id,actor)
-            with self._diagnostics.phase("read_watermark"):
-                stream=await conn.fetchrow(
-                    "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
-                    self.board_id)
+            if read_watermark is None:
+                with self._diagnostics.phase("read_authorize"):
+                    await authorize(conn,self.board_id,actor)
+                with self._diagnostics.phase("read_watermark"):
+                    stream=await conn.fetchrow(
+                        "SELECT head,checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",
+                        self.board_id)
+            else:
+                # The trusted gateway callback includes actor authorization
+                # and the full protocol fence. Keep the same MVCC snapshot.
+                with self._diagnostics.phase("read_authorize_watermark"):
+                    stream=await read_watermark(conn,self.board_id,actor)
         self._counters["authorized_reads"]+=1
         if self._closed:
             raise InkJournalError("room_closed")
@@ -330,7 +336,8 @@ class InkRoom:
 
     async def deliver(self,actor: UUID,after: int,*,authorize: AuthorizeRead,
                       send: Callable[[JournalPage],Awaitable[None]],
-                      caught_up: Callable[[int],Awaitable[None]] | None = None) -> None:
+                      caught_up: Callable[[int],Awaitable[None]] | None = None,
+                      read_watermark: Callable | None = None) -> None:
         if self._closed:
             raise InkJournalError("room_closed")
         if len(self._wakeups)>=self.max_subscribers:
@@ -343,7 +350,8 @@ class InkRoom:
                 unknown_before=self._commit_wakeup.unknown_epoch
                 # Bound pool, authorization, read-lock and query stalls alike.
                 # The socket maps expiry to retryable 1013; no stale auth used.
-                page=await self._bounded("read",lambda:self._shared_page(actor,after,authorize))
+                page=await self._bounded("read",lambda:self._shared_page(actor,after,authorize,
+                    **({"read_watermark":read_watermark} if read_watermark is not None else {})))
                 if page.snapshot_required:
                     await self._bounded("delivery_send",lambda:send(page))
                     return

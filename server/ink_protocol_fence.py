@@ -77,17 +77,42 @@ async def set_legacy_freeze(pool, board, token, *, expected_version, freeze):
         return True
 
 
+_PILOT_STREAM_FROM = """FROM boards b
+        JOIN ink_vnext_streams s ON s.board_id=b.id
+        WHERE b.id=$1 AND b.ink_vnext_legacy_frozen
+        AND s.writer_mode='isolated_test' AND s.mixed_order_auto
+        AND b.ink_vnext_pilot_epoch>0"""
+
+
+async def read_fenced_watermark(conn, board, epoch):
+    """Same fence as the socket read policy, plus its journal watermark.
+
+    Call only after fresh actor authorization in the room's repeatable-read
+    transaction. Never cache this result or reuse it for pre-send auth.
+    """
+    if epoch is None:
+        row = await conn.fetchrow("""SELECT head,checkpoint_sequence,requires_pilot_epoch
+            FROM ink_vnext_streams WHERE board_id=$1""", board)
+        if row is None or row["requires_pilot_epoch"] is not False:
+            raise PermissionError("pilot_epoch_required")
+        return row
+    row = await conn.fetchrow("SELECT b.ink_vnext_pilot_epoch,s.head,s.checkpoint_sequence "
+                              + _PILOT_STREAM_FROM, board)
+    current = None if row is None else row["ink_vnext_pilot_epoch"]
+    if type(current) is not int or not 1 <= current <= MAX_SEQUENCE:
+        raise PermissionError("pilot_legacy_not_frozen")
+    if current != epoch:
+        raise PermissionError("pilot_epoch_changed")
+    return row
+
+
 async def read_pilot_epoch(conn, board, *, lock=False):
     """Only a frozen, explicitly enabled disposable pilot has a positive epoch.
 
     The caller of lock=True already holds the stream lock. The board lock
     serializes epoch rotation and legacy writes with the complete ink batch.
     """
-    query = """SELECT b.ink_vnext_pilot_epoch FROM boards b
-        JOIN ink_vnext_streams s ON s.board_id=b.id
-        WHERE b.id=$1 AND b.ink_vnext_legacy_frozen
-        AND s.writer_mode='isolated_test' AND s.mixed_order_auto
-        AND b.ink_vnext_pilot_epoch>0"""
+    query = "SELECT b.ink_vnext_pilot_epoch " + _PILOT_STREAM_FROM
     if lock:
         query += " FOR UPDATE OF b"
     epoch = await conn.fetchval(query, board)

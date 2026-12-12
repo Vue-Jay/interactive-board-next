@@ -2911,3 +2911,37 @@ async def test_cached_authorized_page_does_not_wait_for_unrelated_payload_fetch(
             pending.cancel()
             await asyncio.gather(pending,return_exceptions=True)
         await room.aclose()
+
+@pytest.mark.asyncio
+async def test_fenced_watermark_real_pg_cache_revocation_and_external_checkpoint(client):
+    from ink_protocol_fence import read_fenced_watermark
+    from ink_room import InkRoom
+    from fastapi import HTTPException
+    target=await fixture(client)
+    pool=app.state.pool
+    room=InkRoom(pool,target,poll_seconds=10)
+    calls=[]
+    async def fresh(conn,board,actor):
+        calls.append(actor)
+        await authorize_read(conn,board,actor)
+        return await read_fenced_watermark(conn,board,None)
+    async def fallback(*args):
+        pytest.fail("combined watermark unexpectedly fell back")
+    try:
+        for frame in (begin(),append(),finish()):
+            await room.submit(TEACHER,[frame],authorize=authorize)
+        first=await room._shared_page(STUDENT,0,fallback,read_watermark=fresh)
+        assert first.head==first.next_sequence==3
+        assert await room._shared_page(STUDENT,0,fallback,read_watermark=fresh) is first
+        assert (await room._shared_page(STUDENT,3,fallback,read_watermark=fresh)).batches==()
+        with pytest.raises(InkJournalError,match="future_read_cursor"):
+            await room._shared_page(STUDENT,4,fallback,read_watermark=fresh)
+        assert await compact(pool,target)
+        stale=await room._shared_page(STUDENT,0,fallback,read_watermark=fresh)
+        assert stale.snapshot_required and calls==[STUDENT]*5
+        async with pool.acquire() as conn:
+            await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",target,STUDENT)
+        with pytest.raises(HTTPException):
+            await room._shared_page(STUDENT,3,fallback,read_watermark=fresh)
+    finally:
+        await room.aclose()

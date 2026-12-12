@@ -180,3 +180,77 @@ def test_motion_hello_does_not_change_original_negotiation():
     clean,enabled=motion_hello(extended)
     assert enabled is True and clean==frame and extended["object_motion"] is True
     assert negotiated_hello(clean)==("token",None,1)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("managed",[False,True])
+async def test_gateway_combined_authorized_watermark_preserves_fence(monkeypatch,managed):
+    board,actor=uuid4(),uuid4()
+    calls=[]
+    epoch=7
+    imported=managed
+    denied=False
+    frozen=True
+
+    async def fetchval(query,target):
+        assert target==board
+        calls.append("fence")
+        return imported if "requires_pilot_epoch" in query else epoch
+
+    async def fetchrow(query,target):
+        assert target==board and "head" in query and "checkpoint_sequence" in query
+        calls.append("watermark")
+        if managed:
+            assert "ink_vnext_legacy_frozen" in query and "s.writer_mode='isolated_test'" in query and "s.mixed_order_auto" in query
+            return dict(ink_vnext_pilot_epoch=epoch,head=11,checkpoint_sequence=3) if frozen else None
+        assert "requires_pilot_epoch" in query
+        return dict(requires_pilot_epoch=imported,head=11,checkpoint_sequence=3)
+
+    conn=SimpleNamespace(fetchval=fetchval,fetchrow=fetchrow)
+    @asynccontextmanager
+    async def acquire():
+        yield conn
+
+    async def read(connection,target,uid):
+        assert connection is conn and target==board and uid==actor
+        calls.append("actor")
+        if denied:
+            raise PermissionError("revoked")
+
+    async def authenticate(target,token):
+        return ink_pilot_gateway.SocketIdentity(actor,read,lambda *args:None)
+
+    async def serve(_ws,**kwargs):
+        nonlocal denied,epoch,imported,frozen
+        bound=await kwargs["authenticate"]("token")
+        kwargs["on_admitted"]()
+        calls.clear()
+        result=await bound.read_watermark(conn,board,actor)
+        assert (result["head"],result["checkpoint_sequence"])==(11,3)
+        assert calls==["actor","watermark"]
+        calls.clear()
+        # Pre-send authorization still performs the separate fresh fence.
+        await bound.read(conn,board,actor)
+        assert calls==["actor","fence"]
+        calls.clear()
+        denied=True
+        with pytest.raises(PermissionError,match="revoked"):
+            await bound.read_watermark(conn,board,actor)
+        assert calls==["actor"]
+        denied=False
+        if managed:
+            epoch=8
+            with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+                await bound.read_watermark(conn,board,actor)
+            frozen=False
+            with pytest.raises(PermissionError,match="pilot_legacy_not_frozen"):
+                await bound.read_watermark(conn,board,actor)
+        else:
+            imported=True
+            with pytest.raises(PermissionError,match="pilot_epoch_required"):
+                await bound.read_watermark(conn,board,actor)
+
+    monkeypatch.setattr(ink_pilot_gateway,"_serve_ink_socket",serve)
+    registry=SimpleNamespace(pool=SimpleNamespace(acquire=acquire),participant_seats=None)
+    gateway=ink_pilot_gateway.InkPilotGateway(registry,boards=frozenset({board}),
+        allowed_origins=frozenset({"http://localhost"}),authenticate=authenticate,require_frozen_legacy=managed)
+    await gateway.serve(SimpleNamespace(headers={"origin":"http://localhost"}),board)
