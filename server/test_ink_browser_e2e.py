@@ -29,6 +29,7 @@ from ink_test_network import calibrate, delayed_port
 from ink_test_netem import kernel_netem
 from ink_compare_profiles import COMPARISON_PROFILES, SUSTAINED_PROFILE, ComparisonRoutes
 from ink_test_phase_trace import PhaseTrace, calibrate_clock
+from ink_test_cpu_layout import H5CpuLayout
 from ink_test_classroom import seed_browser_students
 from ink_test_guard_browser import GuardWireMetrics, guard_window, guarded_gestures
 from ink_test_guard_roles import guarded_role_transitions
@@ -329,7 +330,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
             allow_methods=["GET","PUT","OPTIONS"],allow_headers=["Authorization","Content-Type","X-Lektrus-Rollback-Grant"])
         isolated.mount("/",app)
 
+    cpu_layout=H5CpuLayout(os.environ.get("LEKTRUS_H5_CPU_LAYOUT","shared") if participant_count==30 else "shared")
     async with AsyncExitStack() as resources:
+        resources.enter_context(cpu_layout)
         listener=resources.enter_context(socket.socket())
         listener.bind(("127.0.0.1",0))
         listener.listen(128)
@@ -350,9 +353,10 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
         log_path=tmp_path/"vite-ink.log"
         with log_path.open("wb") as log:
             try:
-                vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
-                    "--host","127.0.0.1","--port",str(web_port),"--strictPort",cwd=ROOT,
-                    stdout=log,stderr=asyncio.subprocess.STDOUT)
+                with cpu_layout.children():
+                    vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
+                        "--host","127.0.0.1","--port",str(web_port),"--strictPort",cwd=ROOT,
+                        stdout=log,stderr=asyncio.subprocess.STDOUT)
                 async with httpx.AsyncClient(timeout=2) as http:
                     for _ in range(150):
                         if server_task.done():
@@ -368,7 +372,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         await asyncio.sleep(.1)
                     else:
                         pytest.fail("gateway/Vite startup failed: "+log_path.read_text())
-                async with async_playwright() as pw:
+                async with cpu_layout.playwright(async_playwright()) as pw:
                     browser=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
                         "--disable-background-timer-throttling","--disable-renderer-backgrounding",
                         "--disable-backgrounding-occluded-windows"])
@@ -435,7 +439,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                         classroom=None
                         if participant_count==30:
                             classroom={"admitted":await assert_classroom_online(),
-                                       "pool_max_size":pool.get_max_size(),"online_checkpoints":0}
+                                       "pool_max_size":pool.get_max_size(),"online_checkpoints":0,
+                                       "cpu_layout":cpu_layout.metadata()}
                         print(f"ink all {participant_count} contexts admitted and scene matched",flush=True)
                         pool_windows={"admitted":pool_window()}
                         if netem:
@@ -653,6 +658,7 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 assert all(n>0 for n in reads_before),reads_before # probe sees actual initial IDB reads
                                 classroom_before=registry._entries[board].room.metrics()
                             guard_before=[m.snapshot() for m in guard_metrics]
+                            cpu_before=cpu_layout.sample() if classroom is not None else None
                             started=perf_counter()
                             next_progress=started+30
                             step=0
@@ -694,6 +700,8 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                             for page in pages))==[background_count+5]*participant_count
                                 await asyncio.sleep(.1)
                             elapsed=perf_counter()-started
+                            if cpu_before is not None:
+                                classroom["cpu_window"]=cpu_layout.window(cpu_before,cpu_layout.sample())
                             if guarded:
                                 guard_evidence={"unchanged_refresh_window":guard_window(
                                     guard_before,[m.snapshot() for m in guard_metrics],elapsed)}

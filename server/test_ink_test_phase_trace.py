@@ -89,3 +89,43 @@ def test_thirty_context_phase_trace_is_bounded_and_reports_every_peer():
     assert [row["n"] for row in rows] == [1,1]+[2]*28
     assert rows[-1]["max"] == 109 and not rows[-1]["writer"]
     assert result["slowest_peer_samples"][0]["peer_index"] == 29
+
+
+def test_h5_cpu_window_keeps_thread_and_process_cpu_separate():
+    from ink_test_cpu_layout import H5CpuLayout
+    before={"wall_ns":0,"thread_cpu_ns":10,"process_cpu_ns":20,"schedstat":[100,200,5]}
+    after={"wall_ns":10_000_000,"thread_cpu_ns":2_000_010,
+           "process_cpu_ns":5_000_020,"schedstat":[2_000_100,3_000_200,9]}
+    assert H5CpuLayout.window(before,after)=={
+        "wall_ms":10.0,"event_loop_cpu_ms":2.0,"python_process_cpu_ms":5.0,
+        "linux_schedstat":{"runtime_ms":2.0,"runnable_wait_ms":3.0,"timeslices":4}}
+    after["schedstat"]=None
+    assert H5CpuLayout.window(before,after)["linux_schedstat"] is None
+
+
+def test_h5_cpu_split_child_inheritance_and_exception_restore():
+    import os
+    import json
+    import subprocess
+    import sys
+    from ink_test_cpu_layout import H5CpuLayout
+    if not hasattr(os,"sched_getaffinity") or len(os.sched_getaffinity(0))<2:
+        # Validate rejection, not a fake successful isolation.
+        with pytest.raises(ValueError,match="two_logical_cpus"):
+            H5CpuLayout("split")
+        return
+    original=sorted(os.sched_getaffinity(0))
+    with pytest.raises(RuntimeError,match="test restore"):
+        with H5CpuLayout("split") as layout:
+            assert sorted(os.sched_getaffinity(0))==original[:1]
+            with layout.children():
+                output=subprocess.check_output([sys.executable,"-c",
+                    "import os,json;print(json.dumps(sorted(os.sched_getaffinity(0))))"],text=True)
+                assert json.loads(output)==original[1:]
+            assert sorted(os.sched_getaffinity(0))==original[:1]
+            raise RuntimeError("test restore")
+    assert sorted(os.sched_getaffinity(0))==original
+    with H5CpuLayout("shared") as layout:
+        with layout.children():
+            assert sorted(os.sched_getaffinity(0))==original
+        assert layout.metadata()["event_loop_logical_cpus"]==original
