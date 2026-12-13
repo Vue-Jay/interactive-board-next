@@ -353,3 +353,20 @@ console.log("Board-local participant roles: explicit role matrix passed");
 assert.match(app,/if\(!canEdit\|\|!latest\|\|latest.graphFigureId!=="contour-atlas"\|\|/);
 assert.match(app,/const allowed=isStudent\?restrictStudentDiagramChange\(latest.schoolDiagram,merged\):merged;\s*if\(!allowed\|\|allowed.kind!=="atlas"\|\|!isSchoolDiagram\(allowed\)\)return;/);
 assert.match(app,/if\(!canEdit\|\|!current\|\|current.locked\|\|current.graphFigureId!=="geo-matching"/);
+
+// Administration navigation is internal-only; return context is separate from rights.
+const navApi={};
+new Function("exports",ts.transpileModule(read("src/adminBoardNavigation.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(navApi);
+const boardId="00000000-0000-4000-8000-000000000001",userId="00000000-0000-4000-8000-000000000002";
+for(const tab of navApi.ADMIN_TABS){
+ const context={tab,userId:tab==="users"?userId:null,userQuery:"teacher",boardQuery:"geometry"};
+ const target=navApi.adminBoardPath(boardId,context);
+ assert.equal(navApi.adminBoardReturnPath(target.split("?")[1]),navApi.adminHomePath(context));
+ assert.deepEqual(navApi.adminBoardContext(navApi.adminHomePath(context).split("?")[1],context),context);
+}
+assert.equal(navApi.adminBoardReturnPath("?admin-inspect=1&admin-tab=https://evil.test&admin-user=../bad"),"/app?section=admin&admin-tab=users");
+assert.equal(navApi.adminBoardReturnPath("?admin-tab=boards"),null);
+assert.throws(()=>navApi.adminBoardPath("../bad",{tab:"boards",userId:null}));
+assert.match(read("src/App.tsx"),/onOpenBoard=\{openAdminBoard\}/);
+assert.doesNotMatch(read("src/App.tsx"),/void openBoard\(board,\(\)=>true\)/);
+console.log("Admin board navigation: validated return paths, context and normal board entry PASS");

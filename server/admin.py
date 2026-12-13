@@ -491,7 +491,15 @@ def make_admin_router(current_user) -> APIRouter:
                 """SELECT b.id,b.owner_id,b.title,b.created_at,b.updated_at,b.deleted_at,
                           coalesce(u.display_name,'Пользователь') AS owner_name,
                           coalesce(u.email,'') AS owner_email,
-                          (SELECT count(*) FROM board_members m WHERE m.board_id=b.id) AS member_count
+                          (SELECT count(*) FROM board_members m WHERE m.board_id=b.id) AS member_count,
+                          CASE
+                              WHEN COALESCE((to_jsonb(b)->>'ink_vnext_native')::boolean,false) THEN 'native'
+                              WHEN NOT (to_jsonb(b) ? 'ink_vnext_legacy_frozen') AND NOT (to_jsonb(b) ? 'ink_vnext_pilot_epoch') THEN 'legacy'
+                              WHEN NOT (to_jsonb(b) ? 'ink_vnext_legacy_frozen') OR NOT (to_jsonb(b) ? 'ink_vnext_pilot_epoch') THEN 'unknown'
+                              WHEN (to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean IS FALSE AND (to_jsonb(b)->>'ink_vnext_pilot_epoch')::bigint=0 THEN 'legacy'
+                              WHEN (to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean IS TRUE AND (to_jsonb(b)->>'ink_vnext_pilot_epoch')::bigint>0 THEN 'imported'
+                              WHEN (to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean IS TRUE THEN 'frozen'
+                              ELSE 'unknown' END AS engine_marker
                      FROM boards b LEFT JOIN account_users u ON u.id=b.owner_id
                     WHERE b.deleted_at IS NULL ORDER BY b.updated_at DESC LIMIT 5000"""
             )
@@ -499,10 +507,17 @@ def make_admin_router(current_user) -> APIRouter:
             "id": str(row["id"]), "owner_id": str(row["owner_id"]),
             "title": row["title"], "owner_name": row["owner_name"],
             "owner_email": row["owner_email"], "member_count": row["member_count"],
+            "engine_marker": row["engine_marker"],
             "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "deleted_at": row["deleted_at"].isoformat() if row["deleted_at"] else None,
         } for row in rows]
+
+    @router.get("/api/v1/admin/boards/{board_id}/migration-preflight")
+    async def admin_migration_preflight(board_id: UUID, request: Request, user=Depends(current_user)):
+        require_admin(user)
+        from admin_board_migration import preliminary_board_check
+        return await preliminary_board_check(request.app.state.pool, board_id)
 
     @router.get("/api/v1/admin/users/{user_id}/boards")
     async def admin_list_user_workspace(user_id: UUID, request: Request,
@@ -513,7 +528,15 @@ def make_admin_router(current_user) -> APIRouter:
                 """SELECT DISTINCT b.id,b.owner_id,b.title,b.created_at,b.updated_at,b.deleted_at,
                           coalesce(u.display_name,'Пользователь') AS owner_name,
                           coalesce(u.email,'') AS owner_email,
-                          (SELECT count(*) FROM board_members m WHERE m.board_id=b.id) AS member_count
+                          (SELECT count(*) FROM board_members m WHERE m.board_id=b.id) AS member_count,
+                          CASE
+                              WHEN COALESCE((to_jsonb(b)->>'ink_vnext_native')::boolean,false) THEN 'native'
+                              WHEN NOT (to_jsonb(b) ? 'ink_vnext_legacy_frozen') AND NOT (to_jsonb(b) ? 'ink_vnext_pilot_epoch') THEN 'legacy'
+                              WHEN NOT (to_jsonb(b) ? 'ink_vnext_legacy_frozen') OR NOT (to_jsonb(b) ? 'ink_vnext_pilot_epoch') THEN 'unknown'
+                              WHEN (to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean IS FALSE AND (to_jsonb(b)->>'ink_vnext_pilot_epoch')::bigint=0 THEN 'legacy'
+                              WHEN (to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean IS TRUE AND (to_jsonb(b)->>'ink_vnext_pilot_epoch')::bigint>0 THEN 'imported'
+                              WHEN (to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean IS TRUE THEN 'frozen'
+                              ELSE 'unknown' END AS engine_marker
                      FROM boards b LEFT JOIN account_users u ON u.id=b.owner_id
                      LEFT JOIN board_members mine ON mine.board_id=b.id AND mine.user_id=$1
                     WHERE b.deleted_at IS NULL AND (b.owner_id=$1 OR mine.user_id=$1)
@@ -524,6 +547,7 @@ def make_admin_router(current_user) -> APIRouter:
             "id": str(row["id"]), "owner_id": str(row["owner_id"]),
             "title": row["title"], "owner_name": row["owner_name"],
             "owner_email": row["owner_email"], "member_count": row["member_count"],
+            "engine_marker": row["engine_marker"],
             "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "deleted_at": row["deleted_at"].isoformat() if row["deleted_at"] else None,

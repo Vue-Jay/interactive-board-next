@@ -222,6 +222,7 @@ try{
   await toggle("admin-b");
   await wait('!document.querySelector(".admin-user-workspace")',"Second click must collapse boards");
   await toggle("admin-a");await hasBoard("admin-a","Доска Алексея");
+  assert.equal(await evaluate('document.querySelector(".admin-user-workspace .admin-board-id code").textContent'),"board-a");
   for(const [width,height] of [[1440,900],[768,1024],[390,844]]){
    await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
    await delay(200);
@@ -238,7 +239,7 @@ try{
    await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
    await delay(180);
    const g=await evaluate(`(()=>{const p=document.querySelector(".admin-redesign"),n=p.querySelector(".admin-section-nav"),r=n.getBoundingClientRect(),h=p.querySelector(".admin-heading").getBoundingClientRect(),b=p.querySelector(".admin-back").getBoundingClientRect();return {tabs:n.querySelectorAll("button").length,visible:[...n.querySelectorAll("button")].every(el=>{const q=el.getBoundingClientRect();return q.left>=r.left&&q.right<=r.right+1&&q.height>=39}),overflow:n.scrollWidth>n.clientWidth+2,backAbove:b.bottom<=h.top+1,cardOverflow:[...p.querySelectorAll(".admin-user-card")].some(el=>el.scrollWidth>el.clientWidth+2)}})()`);
-   assert.deepEqual(g,{tabs:7,visible:true,overflow:false,backAbove:true,cardOverflow:false},"Admin layout "+width);
+   assert.deepEqual(g,{tabs:8,visible:true,overflow:false,backAbove:true,cardOverflow:false},"Admin layout "+width);
   }
   await click(".admin-control-panel summary");
   await wait('document.querySelectorAll(".admin-mode-switch input[role=switch]").length===2',"Admin switches not rendered");
@@ -253,7 +254,7 @@ try{
   assert.equal(await evaluate('document.querySelector(".admin-user-settings").open'),true);
   assert.ok(await evaluate('document.querySelector(".admin-user-grant").scrollWidth<=document.querySelector(".admin-user-grant").clientWidth+2'),"Tariff form overflow");
   await click(".admin-user-settings summary");
-  for(const [index,selector] of [[2,".admin-board-list"],[3,".admin-mail"],[4,".admin-news-panel"],[5,".finance-panel"],[6,".storage-admin"],[7,".admin-maintenance"],[1,".admin-users-list"]]){
+  for(const [index,selector] of [[2,".admin-board-list"],[3,".admin-mail"],[4,".admin-news-panel"],[5,".finance-panel"],[6,".storage-admin"],[7,".admin-maintenance"],[8,".admin-migration-panel"],[1,".admin-users-list"]]){
    await click(".admin-section-nav button:nth-child("+index+")");
    await wait(`!!document.querySelector(${JSON.stringify(selector)})`,"Admin tab did not open: "+selector);
    assert.equal(await evaluate('document.querySelectorAll(".admin-section-nav button[aria-pressed=true]").length'),1);

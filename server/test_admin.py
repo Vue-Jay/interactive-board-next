@@ -227,7 +227,13 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
 
     boards = await client.get("/api/v1/admin/boards", headers=admin)
     assert boards.status_code == 200, boards.text
-    assert any(row["id"] == str(board_id) and row["member_count"] == 1 for row in boards.json())
+    assert any(row["id"] == str(board_id) and row["member_count"] == 1 and row["engine_marker"] == "legacy" for row in boards.json())
+    preflight_path = f"/api/v1/admin/boards/{board_id}/migration-preflight"
+    assert (await client.get(preflight_path, headers=ordinary_student)).status_code == 403
+    preliminary = await client.get(preflight_path, headers=admin)
+    assert preliminary.status_code == 200, preliminary.text
+    assert preliminary.json()["status"] == "blocked"
+    assert preliminary.json()["reason"] == "no_document"
 
     workspace = await client.get(
         f"/api/v1/admin/users/{STUDENT}/boards", headers=admin
@@ -247,6 +253,11 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["version"] == 1
+    before = (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json()
+    preliminary = await client.get(preflight_path, headers=admin)
+    assert preliminary.status_code == 200, preliminary.text
+    assert preliminary.json()["version"] == 1
+    assert (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json() == before
 
     until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
     grant = await client.patch(

@@ -11,15 +11,16 @@ import AdminMaintenancePanel from "./AdminMaintenancePanel";
 import AdminFinancePanel from "./AdminFinancePanel";
 import AdminStoragePanel from "./AdminStoragePanel";
 import AdminGuestsPanel from "./AdminGuestsPanel";
+import {adminBoardContext,type AdminTab,type AdminBoardContext} from "./adminBoardNavigation";
+import AdminBoardMigrationPanel from "./AdminBoardMigrationPanel";
 import "./AdminScreen.css";
 
 type RolePreview="actual"|"teacher"|"student";
-type Props={user:AuthUser;onBack:()=>void;onOpenBoard:(board:BoardSummary)=>void;onOpenLayout:()=>Promise<void>;invisible:boolean;onInvisibleChange:(value:boolean)=>void;adminEdit:boolean;onAdminEditChange:(value:boolean)=>void;rolePreview:RolePreview;onRolePreviewChange:(role:RolePreview)=>void;onCheckRegistration:()=>void};
+type Props={user:AuthUser;onBack:()=>void;onOpenBoard:(board:BoardSummary,context:AdminBoardContext)=>void;onOpenLayout:()=>Promise<void>;invisible:boolean;onInvisibleChange:(value:boolean)=>void;adminEdit:boolean;onAdminEditChange:(value:boolean)=>void;rolePreview:RolePreview;onRolePreviewChange:(role:RolePreview)=>void;onCheckRegistration:()=>void};
 const fmt=(x:string|null,withTime=false)=>x?new Intl.DateTimeFormat("ru-RU",withTime?{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}:{day:"2-digit",month:"long",year:"numeric"}).format(new Date(x)):"—";
 const PLAN_LABEL:Record<SubscriptionPlan,string>={free:"Бесплатный",pro:"PRO"};
 const isoDate=(days:number)=>{const d=new Date();d.setDate(d.getDate()+days);return d.toISOString().slice(0,10)};
 
-type AdminTab="users"|"boards"|"feedback"|"news"|"maintenance"|"finance"|"storage";
 type AdminIconName=AdminTab|"back"|"refresh"|"settings"|"chevron"|"search"|"edit"|"eye"|"shield";
 const adminIcons:Record<AdminIconName,string>={
  users:"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-4M16 3a4 4 0 0 1 0 8",
@@ -29,17 +30,19 @@ const adminIcons:Record<AdminIconName,string>={
  finance:"M4 20h16M7 16V9m5 7V4m5 12v-5",
  storage:"M4 5h16l2 9H2l2-9ZM2 14v5h20v-5M6 17h.01M10 17h.01",
  maintenance:"M14 6a5 5 0 0 0-6 6L3 17l4 4 5-5a5 5 0 0 0 6-6l-3 3-4-4 3-3Z",
+ migration:"M3 7h15m-4-4 4 4-4 4M21 17H6m4-4-4 4 4 4",
  back:"M19 12H5m7-7-7 7 7 7",refresh:"M20 11a8 8 0 1 0-2 6M20 4v7h-7",settings:"M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M10 15v6",chevron:"m9 18 6-6-6-6",search:"M15 15l5 5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",edit:"m14 5 5 5M4 20l5-1L21 7l-5-5L4 14z",eye:"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0",shield:"M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11ZM9 12l2 2 4-4"
 };
 function AdminIcon({name}:{name:AdminIconName}){return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={adminIcons[name]}/></svg>}
-const adminTabs:readonly [AdminTab,string][]=[["users","Пользователи"],["boards","Доски"],["feedback","Почта"],["news","Новости"],["finance","Финансы"],["storage","Хранилище"],["maintenance","Техработы"]];
+const adminTabs:readonly [AdminTab,string][]=[["users","Пользователи"],["boards","Доски"],["feedback","Почта"],["news","Новости"],["finance","Финансы"],["storage","Хранилище"],["maintenance","Техработы"],["migration","Миграция"]];
 
 export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisible,onInvisibleChange,adminEdit,onAdminEditChange,rolePreview,onRolePreviewChange,onCheckRegistration}:Props){
- const [tab,setTab]=useState<AdminTab>(()=>new URLSearchParams(window.location.search).get("mail")==="1"?"feedback":"users");
+ const [initialContext]=useState(()=>adminBoardContext(window.location.search,window.history.state?.lektrusAdminContext));
+ const [tab,setTab]=useState<AdminTab>(initialContext.tab);
  const [users,setUsers]=useState<AdminUser[]>([]),[requests,setRequests]=useState<Array<TeacherRequest&{isPreview?:boolean}>>([]),[boards,setBoards]=useState<AdminBoardSummary[]>([]);
  const [usersTab,setUsersTab]=useState<"registered"|"guests">("registered"),[guestRefresh,setGuestRefresh]=useState(0);
  const [refreshing,setRefreshing]=useState(false),[loaded,setLoaded]=useState(false);
- const [busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[query,setQuery]=useState(""),[boardQuery,setBoardQuery]=useState("");
+ const [busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[query,setQuery]=useState(initialContext.userQuery),[boardQuery,setBoardQuery]=useState(initialContext.boardQuery);
  const [sort,setSort]=useState("newest"),[roleFilter,setRoleFilter]=useState("all");
  const [previewUserId,setPreviewUserId]=useState<string|null>(null);
  const [workspaceBoards,setWorkspaceBoards]=useState<AdminBoardSummary[]>([]);
@@ -60,7 +63,10 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
   finally{if(request===workspaceRequest.current)setWorkspaceLoading(false)}
  };
  const toggleWorkspace=(userId:string)=>{if(previewUserId===userId)closeWorkspace();else void openWorkspace(userId)};
- const filteredBoards=useMemo(()=>{const q=boardQuery.trim().toLocaleLowerCase("ru");return !q?boards:boards.filter(x=>`${x.title} ${x.ownerName} ${x.ownerEmail}`.toLocaleLowerCase("ru").includes(q))},[boards,boardQuery]);
+ useEffect(()=>{if(initialContext.userId)void openWorkspace(initialContext.userId)},[initialContext.userId]);
+ const openFromAdmin=(board:BoardSummary)=>onOpenBoard(board,{tab,userId:tab==="users"?previewUserId:null,userQuery:query,boardQuery});
+ const copyBoardId=async(id:string)=>{try{await navigator.clipboard.writeText(id);setNotice("ID доски скопирован.")}catch{setNotice("Не удалось скопировать ID. Его можно выделить вручную.")}};
+ const filteredBoards=useMemo(()=>{const q=boardQuery.trim().toLocaleLowerCase("ru");return !q?boards:boards.filter(x=>`${x.title} ${x.ownerName} ${x.ownerEmail} ${x.id}`.toLocaleLowerCase("ru").includes(q))},[boards,boardQuery]);
  const review=async(id:string,approve:boolean)=>{setBusy(id);try{await reviewTeacherRequest(id,approve);setNotice(approve?"Преподаватель одобрен":"Доступ преподавателя отозван");await load()}catch(e){setNotice(e instanceof Error?e.message:"Не удалось изменить доступ")}finally{setBusy("")}};
  const grant=async(x:AdminUser)=>{const draft=drafts[x.userId]??{plan:x.subscriptionPlan,until:isoDate(30)};setBusy(x.userId);try{await adminSetSubscription(x.userId,draft.plan,draft.plan==="free"?null:new Date(`${draft.until}T23:59:59`).toISOString());setNotice(draft.plan==="free"?`Тариф ${x.name} сброшен на бесплатный`:`${PLAN_LABEL[draft.plan]} выдан пользователю ${x.name}`);await load()}catch(e){setNotice(e instanceof Error?e.message:"Не удалось изменить тариф")}finally{setBusy("")}};
  const removeUser=async(x:AdminUser)=>{
@@ -109,15 +115,15 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
       {expanded&&<section id={panelId} className="admin-user-workspace" aria-label={`Доски пользователя ${x.name}`} aria-busy={workspaceLoading}>
        <div className="admin-user-workspace-head"><h3>Доски пользователя</h3>{!workspaceLoading&&!workspaceError&&<span>{workspaceBoards.length}</span>}</div>
        {workspaceLoading?<div className="boards-empty" role="status">Загрузка досок…</div>:workspaceError?<div className="admin-user-workspace-error" role="alert"><span>{workspaceError}</span><button type="button" className="boards-secondary" onClick={()=>void openWorkspace(x.userId)}>Повторить</button></div>:workspaceBoards.length===0?<div className="boards-empty">Доступных досок нет.</div>:
-        <div className="admin-board-list">{workspaceBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><span>Владелец: {board.ownerName}</span><small>Обновлена {fmt(board.updatedAt,true)}</small></div></div><button type="button" className="students-primary" onClick={()=>onOpenBoard(board)}>{adminEdit?"Редактировать":"Просмотреть"}</button></article>)}</div>}
+        <div className="admin-board-list">{workspaceBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><div className="admin-board-id"><code>{board.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void copyBoardId(board.id)}>Копировать ID</button></div><span>Владелец: {board.ownerName}</span><small>Обновлена {fmt(board.updatedAt,true)}</small></div></div><button type="button" className="students-primary" onClick={()=>openFromAdmin(board)}>{adminEdit?"Редактировать":"Просмотреть"}</button></article>)}</div>}
       </section>}
     </article>})}</div>
         {loaded&&filtered.length===0&&<div className="boards-empty"><strong>Пользователи не найдены</strong><span>Измени строку поиска.</span></div>}
    </>}</>:tab==="boards"?<>
-    <div className="admin-users-toolbar"><div><h2>Все доски</h2><span>{adminEdit?"Режим редактирования включён":"Режим просмотра чужих досок"} · {filteredBoards.length} из {boards.length}</span></div><input type="search" aria-label="Поиск досок" value={boardQuery} onChange={e=>setBoardQuery(e.target.value)} placeholder="Название, владелец или email"/></div>
-    <div className="admin-board-list">{filteredBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><span>{board.ownerName}{board.ownerEmail?` · ${board.ownerEmail}`:""}</span><small>Обновлена {fmt(board.updatedAt,true)} · участников: {board.memberCount}</small></div></div><button type="button" className="students-primary" onClick={()=>onOpenBoard(board)}>Открыть</button></article>)}</div>
+    <div className="admin-users-toolbar"><div><h2>Все доски</h2><span>{adminEdit?"Режим редактирования включён":"Режим просмотра чужих досок"} · {filteredBoards.length} из {boards.length}</span></div><input type="search" aria-label="Поиск досок" value={boardQuery} onChange={e=>setBoardQuery(e.target.value)} placeholder="Название, владелец, email или ID"/></div>
+    <div className="admin-board-list">{filteredBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><div className="admin-board-id"><code>{board.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void copyBoardId(board.id)}>Копировать ID</button></div><span>{board.ownerName}{board.ownerEmail?` · ${board.ownerEmail}`:""}</span><small>Обновлена {fmt(board.updatedAt,true)} · участников: {board.memberCount}</small></div></div><button type="button" className="students-primary" onClick={()=>openFromAdmin(board)}>Открыть</button></article>)}</div>
     {loaded&&filteredBoards.length===0&&<div className="boards-empty"><strong>Доски не найдены</strong><span>Измени строку поиска.</span></div>}
-   </>:tab==="news"?<AdminNewsPanel/>:tab==="finance"?<AdminFinancePanel/>:tab==="storage"?<AdminStoragePanel/>:tab==="maintenance"?<AdminMaintenancePanel users={users}/>:<AdminMailPanel onUnread={setUnread}/>}
+   </>:tab==="migration"?<AdminBoardMigrationPanel boards={boards} loaded={loaded} onOpenBoard={openFromAdmin}/>:tab==="news"?<AdminNewsPanel/>:tab==="finance"?<AdminFinancePanel/>:tab==="storage"?<AdminStoragePanel/>:tab==="maintenance"?<AdminMaintenancePanel users={users}/>:<AdminMailPanel onUnread={setUnread}/>}
   </section>
  </main>
 }
