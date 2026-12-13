@@ -1,5 +1,7 @@
-"""Lossless packing of complete, fresh draw batches into existing q1 evidence.
+"""Lossless packing of complete, fresh bound ink batches into q1 evidence.
 
+D2 is the existing fixed-width operation-ID namespace. The original drawing
+client is unchanged; bounded edit batches can now use the same exact proof.
 A compressed receipt still contains the ordered canonical batch digest,
 exact request and final sequence. It is not safe to delete that row.
 """
@@ -11,6 +13,11 @@ from uuid import UUID
 from ink_queue_prefix import parse_queue_request
 
 _RESERVED = re.compile(r"d2_[A-Za-z0-9_-]{110}")
+_DRAW_KINDS = frozenset(("begin", "append", "finish"))
+# These operations already have full transactional admission, replay and
+# immutable wire semantics. No new operation kind or object-motion admission.
+_EDIT_KINDS = frozenset(("translate", "erase", "restore", "cut_sweep", "cut_whole",
+                         "undo_cut", "undo_cut_tree"))
 
 
 def draw_ids(board, actor, epoch, request, count):
@@ -33,7 +40,7 @@ async def resolve_draw(conn, board, actor, epoch, request, prepared):
         return False, None
     parsed = parse_queue_request(request)
     if (not parsed or len(ids) > 32
-            or any(getattr(op, "kind", None) not in ("begin", "append", "finish") for op, _, _ in prepared)
+            or any(getattr(op, "kind", None) not in _DRAW_KINDS | _EDIT_KINDS for op, _, _ in prepared)
             or ids != draw_ids(board, actor, epoch, request, len(ids))):
         # An arbitrary legacy ID could predate reservation. Only allow
         # exact, still-receipted old IDs; never create a new alias.

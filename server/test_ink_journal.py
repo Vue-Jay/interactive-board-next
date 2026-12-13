@@ -3908,3 +3908,119 @@ async def test_c3_pack_directly_observed_draws_after_fork_and_checkpoint(client)
         assert state.get("historic-offline").finished
         await audit_index(fresh,board)
     print("C3 historical D2: forked prefix, exact physical packing, rollback, concurrent suffix and recovery PASS")
+
+
+@pytest.mark.asyncio
+async def test_c3_bound_ink_edits_mixed_batch_packing_exact_replay_and_history(client):
+    """Server compatibility first: the client does not yet allocate edit D2 IDs."""
+    import os
+    from ink_draw_receipts import draw_ids
+    from ink_journal import confirm_queue_prefix, audit_index
+    from test_ink_operations import translate, restore, cut_sweep, undo_cut
+
+    board = await fixture(client)
+    pool = app.state.pool
+    writer = uuid4()
+    one,two,three,four = (f"q1_{writer}_{n}_{uuid4()}" for n in range(1,5))
+    def bind(request,frames,actor=STUDENT,epoch=None,target=board):
+        return [{**f,"op_id":op_id} for f,op_id in
+                zip(frames,draw_ids(target,actor,epoch,request,len(frames)))]
+    async def send(request,frames,db=pool,actor=STUDENT):
+        return await append_batch(db,board,actor,frames,authorize=authorize,request_id=request)
+    async def access(conn,target,actor):
+        await authorize(conn,target,actor,None,None,False)
+    async def confirm(request,through,db=pool):
+        async with db.acquire() as conn:
+            return await confirm_queue_prefix(conn,board,STUDENT,request,through,
+                authorize=access,observe=True,authorize_writer=access)
+    async def details(db=pool):
+        return await db.fetchval("""SELECT count(*) FROM ink_vnext_receipts
+            WHERE board_id=$1 AND actor=$2 AND queue_bound""",board,STUDENT)
+
+    initial = []
+    for key in ("bound-move","bound-erase","bound-cut"):
+        points=[[-10,0],[10,0]] if key=="bound-cut" else [[0,0]]
+        initial += [begin(key,key+"-b",points),finish(key,key+"-f",len(points))]
+    await send(None,initial,actor=TEACHER)
+    edits = bind(one,[translate("bound-move",dx=8,dy=2),
+        erase("bound-erase"),cut_sweep("bound-cut",children=["bound-left","bound-right"])])
+    # Alternate actor, epoch, board, envelope, batch order and length cannot
+    # create a fresh alias for a reserved ID. Failed requests change nothing.
+    for req,frames,actor in ((None,edits,STUDENT),(two,edits,STUDENT),(one,edits,TEACHER),
+        (one,bind(one,edits,epoch=1),STUDENT),(one,bind(one,edits,target=uuid4()),STUDENT),
+        (one,list(reversed(edits)),STUDENT),(one,edits[:2],STUDENT),
+        (one,[edits[0],{**edits[1],"op_id":"opaque-edit"},edits[2]],STUDENT)):
+        with pytest.raises(InkJournalError,match="draw_queue_scope_mismatch"):
+            await send(req,frames,actor=actor)
+    # A rejected second operation rolls back the valid translate and its ID.
+    bad = bind(one,[translate("bound-move",dx=8,dy=2),erase("missing")])
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        await send(one,bad)
+    assert (await recover(pool,board)).sequence==6 and await details()==0
+    assert not await pool.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_queue_batches WHERE board_id=$1)",board)
+
+    ack=await send(one,edits)
+    assert [r.sequence for r in ack]==[7,8,9] and not any(r.duplicate for r in ack)
+    state=await recover(pool,board)
+    assert state.get("bound-move").translation==(8,2)
+    assert state.get("bound-erase") is None and state.get("bound-cut") is None
+    assert set(state._strokes)=={"bound-move","bound-left","bound-right"}
+    assert await compact(pool,board) and await details()==3
+    assert await confirm(one,9)==9 and await details()==0
+    assert await confirm(one,9)==9  # lost confirmation response
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==6
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)==0
+
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=2) as fresh:
+        repeated=await send(one,edits,fresh)
+        assert [(r.op_id,r.sequence,r.duplicate) for r in repeated]==[(r.op_id,r.sequence,True) for r in ack]
+        assert (await recover(fresh,board)).snapshot()==state.snapshot()
+        for request,frames in ((None,edits),(two,edits),(one,edits[:2])):
+            with pytest.raises(InkJournalError,match="draw_queue_scope_mismatch"):
+                await send(request,frames,fresh)
+        with pytest.raises(InkJournalError,match="operation_id_conflict"):
+            await send(one,[{**edits[0],"dx":9},*edits[1:]],fresh)
+        with pytest.raises(asyncpg.CheckViolationError):
+            # A pre-compatibility binary cannot recreate a packed receipt.
+            await fresh.execute("""INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
+                VALUES($1,$2,$3,7,$4)""",board,STUDENT,edits[0]["op_id"],"0"*64)
+        await fresh.execute("UPDATE board_members SET role='viewer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+        with pytest.raises(PermissionError,match="read_only"):
+            await send(one,edits,fresh)
+        await fresh.execute("UPDATE board_members SET role='editor' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+
+        # Undo from a new queue packet, then redo with new fragment IDs.
+        undo=bind(two,[translate("bound-move",generation=2,dx=-8,dy=-2),
+            restore("bound-erase"),undo_cut("bound-cut")])
+        undone=await send(two,undo,fresh)
+        assert [r.sequence for r in undone]==[10,11,12]
+        restored=await recover(fresh,board)
+        assert restored.get("bound-move").translation==(0,0)
+        assert restored.get("bound-erase").generation==2
+        assert restored.get("bound-cut").all_points()==[(-10,0),(10,0)]
+        assert "bound-left" in restored._tombstones and "bound-right" in restored._tombstones
+        assert await compact(fresh,board)
+        redo=bind(three,[translate("bound-move",generation=3,dx=8,dy=2),
+            {**erase("bound-erase"),"generation":2},
+            cut_sweep("bound-cut",generation=2,children=["bound-left2","bound-right2"])])
+        proof,redone=await asyncio.gather(confirm(two,12),send(three,redo,fresh))
+        assert proof==12 and [r.sequence for r in redone]==[13,14,15]
+        assert await details(fresh)==3
+        assert await compact(fresh,board)
+        assert await confirm(three,15,fresh)==15 and await details(fresh)==0
+        # A new ordinary offline draw may still be applied exactly once.
+        pending=bind(four,[begin("bound-offline","unused"),finish("bound-offline","unused2",1)])
+        new=await send(four,pending,fresh)
+        assert [r.sequence for r in new]==[16,17]
+        for request,frames,expected in ((one,edits,ack),(two,undo,undone),(three,redo,redone),(four,pending,new)):
+            retry=await send(request,frames,fresh)
+            assert [(r.op_id,r.sequence,r.duplicate) for r in retry]==[(r.op_id,r.sequence,True) for r in expected]
+        final=await recover(fresh,board)
+        assert final.sequence==17 and final.get("bound-move").translation==(8,2)
+        assert final.get("bound-erase") is None and final.get("bound-cut") is None
+        assert final.get("bound-offline").finished
+        assert set(final._strokes)=={"bound-move","bound-left2","bound-right2","bound-offline"}
+        assert await compact(fresh,board)
+        assert (await recover(fresh,board)).snapshot()==final.snapshot()
+        await audit_index(fresh,board)
+    print("C3 bound edits: mixed operation receipts physically packed, exact retries, undo/redo, fresh suffix PASS")
