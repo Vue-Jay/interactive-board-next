@@ -222,6 +222,8 @@ export default function App() {
   const changeAdminInvisible=useCallback((value:boolean)=>{setAdminInvisible(value);try{localStorage.setItem("onlinerepetitor.adminInvisible",value?"1":"0")}catch{}},[]);
   const [activeBoard, setActiveBoard] = useState<BoardSummary | null>(null);
   const [pilotBoard,setPilotBoard]=useState<{route:AppRoute;entry:ApplicationInkEntry}|null>(null);
+  const [rollbackEntry,setRollbackEntry]=useState<{route:AppRoute;actor:string}|null>(null);
+  const applicationRollback=!!rollbackEntry&&rollbackEntry.route===route&&rollbackEntry.actor===authUser?.id;
   const activePilot=pilotBoard?.route===route&&route.kind==="board"&&pilotBoard.entry.board===route.boardId.toLowerCase()&&
     pilotBoard.entry.author===authUser?.id?pilotBoard.entry:null;
   const [preparedBoard,setPreparedBoard]=useState<PreparedBoard|null>(null);
@@ -746,6 +748,7 @@ export default function App() {
     const entryAbort=new AbortController();
     setActiveBoard(null);
     setPilotBoard(null);
+    setRollbackEntry(null);
     setPreparedBoard(null);
     setBoardLoadError(null);
     setSharePasswordRequired(false);
@@ -793,6 +796,16 @@ export default function App() {
         if(selfhost){
           try{entry=await readBoardWithRetry(()=>getSelfhostBoardEntry(authUser,boardId,entryAbort.signal),()=>alive)}
           catch(error){
+            if(error instanceof SelfhostHttpError&&error.code==="ink_native_rollback_entry_required"){
+              const board=await getBoardForUser(authUser,boardId);
+              if(!alive)return;
+              if(!board)throw Error("Доска недоступна.");
+              // No ordinary openBoard draft hydration or delta cache across
+              // a rollback epoch. The mounted editor obtains its own grant.
+              setPreparedBoard(null);setRemoteVersion(null);
+              setRollbackEntry({route,actor:authUser.id});setActiveBoard(board);
+              setBoardMountKey(key=>key+1);clearPendingBoardPath();setBoardLoading(false);return;
+            }
             if(!(error instanceof SelfhostHttpError&&error.code==="ink_writer_admission_required"))throw error;
             if(!alive)return;
             const pilot=await readApplicationInkEntry(boardId.toLowerCase(),authUser.id,entryAbort.signal);
@@ -878,6 +891,8 @@ export default function App() {
 
   if (nativeBoardOpening && !nativeLandscapeReady) return <BoardLoadingScreen/>;
 
+  // Never mount ordinary legacy persistence for a stale rollback selection during navigation.
+  if(rollbackEntry&&!applicationRollback)return <BoardLoadingScreen/>;
   const returnFromBoard=()=>{setPilotBoard(null);if(authUser.guestBoardId){logout();return;}setActiveBoard(null);if(adminInspecting||new URLSearchParams(window.location.search).get("layout-editor")==="1"){setAdminInspecting(false);navigate("/?section=admin");}else navigate("/")};
   if(activePilot&&appRolePreview!=="actual")return <main role="alert">Новый движок доступен только в фактической роли. <button onClick={returnFromBoard}>К доскам</button></main>;
   if(wantsBrowserBoardLandscape()&&!boardLoadError&&(route.kind==="board"||(adminInspecting&&activeBoard))){
@@ -886,7 +901,7 @@ export default function App() {
     // and subsequent real screen rotations. The parent alone loads the board.
     const payload=activeBoard?.id.toLowerCase()===id.toLowerCase()?{authUser,boardSummary:activeBoard.planReadOnly?{...activeBoard,role:"viewer" as const,participantRole:"observer" as const}:activeBoard,accountRole,isAppAdmin,
       globalRolePreview:appRolePreview,adminMaintenance:adminInspecting&&isAppAdmin&&adminEdit,
-      adminInvisible,initialRemoteVersion:remoteVersion,selfhostMode:isSelfhostBackendEnabled(),mountKey:boardMountKey,
+      adminInvisible,initialRemoteVersion:remoteVersion,selfhostMode:isSelfhostBackendEnabled(),applicationRollback,mountKey:boardMountKey,
       initialPrepared:preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?
         {...preparedBoard,startedAt:performance.timeOrigin+preparedBoard.startedAt,documentReadyAt:performance.timeOrigin+preparedBoard.documentReadyAt}:undefined}:undefined;
     const path=route.kind==="board"?window.location.pathname+window.location.search+window.location.hash:`/board/${id}`;
@@ -959,6 +974,7 @@ export default function App() {
       adminMaintenance={adminInspecting && isAppAdmin && adminEdit}
       adminInvisible={adminInvisible}
       initialRemoteVersion={remoteVersion}
+      applicationRollback={applicationRollback}
       initialPrepared={preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?preparedBoard:undefined}
       selfhostMode={isSelfhostBackendEnabled()}
       onBoardChanged={boardChanged}

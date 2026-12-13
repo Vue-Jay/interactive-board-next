@@ -213,7 +213,7 @@ async function responseError(response:Response):Promise<SelfhostHttpError>{
       Array.isArray(data.detail)?data.detail.map(x=>x.msg).join("; "):data.detail?.message||data.message||"";
     if(typeof data.detail==="object"&&!Array.isArray(data.detail)){
       if(data.detail?.code==="plan_limit"){code=data.detail.code;notifyPlanLimit(data.detail);}
-      else if(data.detail?.code==="ink_writer_admission_required")code=data.detail.code;
+      else if(data.detail?.code==="ink_writer_admission_required"||data.detail?.code==="ink_native_rollback_entry_required")code=data.detail.code;
     }
   }catch{/* Do not display unsafe arbitrary response bodies. */}
   return new SelfhostHttpError(response.status,detail||("Ошибка сервера: HTTP "+response.status),code);

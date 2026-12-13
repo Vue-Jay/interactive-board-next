@@ -565,7 +565,8 @@ async def board_access(conn: asyncpg.Connection, board_id: UUID, user_id: UUID,
     # Only ordinary board entry needs protocol discovery. Keep the existing
     # per-operation authorization query unchanged and support pre-fence DBs.
     protocol_columns = (",to_jsonb(boards) ? 'ink_vnext_legacy_frozen' AS has_ink_fence"
-                        ",to_jsonb(boards) ? 'ink_vnext_pilot_epoch' AS has_ink_epoch") if entry_protocol else ""
+                        ",to_jsonb(boards) ? 'ink_vnext_pilot_epoch' AS has_ink_epoch"
+                        ",COALESCE((to_jsonb(boards)->>'ink_vnext_native')::boolean,false) AS native_ink") if entry_protocol else ""
     board = await conn.fetchrow(
         "SELECT id,owner_id,title,created_at,updated_at,deleted_at,is_pilot"
         + protocol_columns + " FROM boards WHERE id=$1" + suffix, board_id,
@@ -811,7 +812,9 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
                     if board["has_ink_fence"] and board["has_ink_epoch"]
                     else {"state":"blocked","epoch":None,"version":None})
                 if admission["state"] != "legacy":
-                    raise HTTPException(409, detail={"code":"ink_writer_admission_required",
+                    code=("ink_native_rollback_entry_required" if board["native_ink"] and
+                          admission["state"]=="rollback_grant_required" else "ink_writer_admission_required")
+                    raise HTTPException(409, detail={"code":code,
                         "message":"Доска переведена на другой режим синхронизации. Обычный редактор недоступен.",
                         "admission":admission},headers={"Cache-Control":"no-store"})
         def entry_state(version):
@@ -861,6 +864,44 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
         return document_view(row, board_id, {**initial_subject, **summary,
             **entry_state(row["version"] if row is not None else 0),
             **({"ink_point_deltas": True} if ink_point_deltas else {})})
+
+@app.post("/api/v1/boards/{board_id}/legacy-rollback/entry")
+async def application_native_rollback_entry(board_id: UUID, request: Request,
+                                            authorization: str | None = Header(None)):
+    """Fresh, scoped admission only AFTER owner suspension, stage and release.
+    Never release a board here, never unfreeze the ordinary legacy writer.
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        error(401,"Требуется авторизация.")
+    token=authorization[7:]
+    pool=request.app.state.pool
+    from ink_writer_admission import read_admission_on_connection
+    from ink_legacy_writer_release import (issue_legacy_editor_grant,document_digest,
+                                            HISTORY_POLICY,PENDING_POLICY)
+    try:
+        async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+            identity=await lookup_board_session_on_connection(conn,board_id,token)
+            if identity["role"] not in ("owner","editor") or identity.get("native_ink") is not True:
+                error(403,"Доступ к восстановлению закрыт.")
+            admission=await read_admission_on_connection(conn,board_id)
+            if admission["state"]!="rollback_grant_required":
+                error(409,"Обратный перенос ещё не завершён.")
+            row=await conn.fetchrow("""SELECT version,lektrus_board_document(d) AS document
+                FROM board_documents d WHERE board_id=$1""",board_id)
+            if row is None or row["version"]!=admission["version"]:
+                error(409,"Версия восстановления изменилась.")
+            from ink_order_slots import decode
+            digest=await asyncio.to_thread(document_digest,decode(row["document"]))
+        result=await issue_legacy_editor_grant(pool,board_id,token,
+            expected_epoch=admission["epoch"],expected_version=admission["version"],
+            expected_digest=digest,history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY,allow_pdf=True)
+    except PermissionError:
+        error(403,"Доступ к восстановлению закрыт.")
+    except ValueError:
+        error(409,"Состояние восстановления изменилось. Откройте доску заново.")
+    return JSONResponse({**result,"board":str(board_id),"actor":str(identity["id"])},
+                        headers={"Cache-Control":"no-store"})
+
 
 @app.get("/api/v1/boards/{board_id}/ink-vnext/entry")
 async def application_ink_entry(board_id: UUID, request: Request, authorization: str | None = Header(None)):

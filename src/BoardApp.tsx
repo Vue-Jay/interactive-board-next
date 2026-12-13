@@ -24,6 +24,9 @@ import "./App.css";
 import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} from "./BoardObjectVisuals";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {prepareLegacyRollback,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
+import {applicationInkToken} from "./applicationInkEntry";
+import {selfhostOrigin,cachedSelfhostSession} from "./selfhostApi";
+import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
 const ControlledWriterEntry=lazy(()=>import("./ControlledWriterEntry"));
 import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
@@ -9709,7 +9712,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
         </div>
         <div className="topbar-right">
-          {rollbackEditor&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>}
+          {rollbackEditor&&<><LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>
+            <InkRetainedRecoveryMenu board={boardSummary.id} account={authUser.id} writer="application-ink-v1"/></>}
           {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label="Только просмотр" title={boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>Только просмотр</span></span>}
           {!layoutEditing&&canEdit&&adminMaintenance&&rolePreview==="actual"&&<span className="board-access-status is-admin" role="status" title="Изменения сохраняются от вашего имени"><Icon name="settings" size={16}/><span>Администратор</span></span>}
           <details className="lectris-layout-picker" data-dismiss-outside>
@@ -12522,7 +12526,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 }
 
 
-export type LegacyBoardProps=Omit<Parameters<typeof LegacyBoardApp>[0],"rollbackEditor"|"authorityEditor">;
+export type LegacyBoardProps=Omit<Parameters<typeof LegacyBoardApp>[0],"rollbackEditor"|"authorityEditor">&{applicationRollback?:boolean};
 export type AuthorityEditorProps={authorityEditor:BoardAppAuthorityEditor;editor:LegacyBoardProps};
 
 // Mounted only by the authenticated native authority host or controlled fixture.
@@ -12536,18 +12540,56 @@ function ControlledAuthorityBoard({authorityEditor,editor}:AuthorityEditorProps)
     demoMode={true} demoInitialDocument={document} isAppAdmin={false} adminMaintenance={false}
     globalRolePreview="actual" onGlobalRolePreviewChange={undefined} authorityEditor={authorityEditor}/>;
 }
-type RollbackProps={rollbackGrant:LegacyRollbackGrant;editor:LegacyBoardProps};
+type RollbackProps={rollbackGrant:LegacyRollbackGrant;editor:LegacyBoardProps;application?:true};
 
-function FreshRollbackBoard({rollbackGrant,editor}:RollbackProps){
+function FreshRollbackBoard({rollbackGrant,editor,application}:RollbackProps){
   const [prepared]=useState(()=>{
     const startedAt=performance.now();
     const transport=prepareLegacyRollback(rollbackGrant,editor.boardSummary.id,editor.authUser.id,
-      window.location.hostname,crypto.randomUUID());
+      window.location.hostname,crypto.randomUUID(),application?{origin:selfhostOrigin(),token:()=>applicationInkToken(editor.authUser.id)}:undefined);
     const document=parseDocument(JSON.stringify(rollbackGrant.document));
     return {transport,initial:{document,acknowledged:document,startedAt,documentReadyAt:performance.now()}};
   });
   return <LegacyBoardApp {...editor} demoMode={false} demoInitialDocument={undefined} selfhostMode={true}
     initialRemoteVersion={prepared.transport.version} initialPrepared={prepared.initial} rollbackEditor={prepared.transport}/>;
+}
+
+/** Normal authenticated route, never a fallback after a socket error.
+ * The server has already released this native board. No grant travels in
+ * the parent iframe payload, URL, shared socket or persisted draft. */
+function ApplicationRollbackBoard(editor:LegacyBoardProps){
+  const [grant,setGrant]=useState<LegacyRollbackGrant|null>(null);
+  const [failed,setFailed]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  const {id:board}=editor.boardSummary,{id:actor}=editor.authUser;
+  useEffect(()=>{
+    const controller=new AbortController();
+    setGrant(null);setFailed(false);
+    void (async()=>{
+      try{
+        const origin=selfhostOrigin(),token=await applicationInkToken(actor);
+        if(controller.signal.aborted)return;
+        const response=await fetch(origin+"/api/v1/boards/"+encodeURIComponent(board)+"/legacy-rollback/entry",{
+          method:"POST",headers:{Authorization:"Bearer "+token},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+        if(!response.ok)throw Error("rollback_entry_denied");
+        const raw=await response.json();
+        if(controller.signal.aborted)return;
+        if(raw.board!==board||raw.actor!==actor||cachedSelfhostSession()?.user.id!==actor||
+          !Number.isSafeInteger(raw.epoch)||raw.epoch<1||!Number.isSafeInteger(raw.version)||raw.version<1||
+          typeof raw.grant!=="string"||!(/^[a-f0-9]{64}$/).test(raw.grant)||!Array.isArray(raw.document?.items))
+          throw Error("rollback_entry_invalid");
+        setGrant({board,actor,epoch:raw.epoch,version:raw.version,document:raw.document,grant:raw.grant,token,apiOrigin:origin});
+      }catch{if(!controller.signal.aborted)setFailed(true)}
+    })();
+    return()=>controller.abort();
+  },[board,actor,attempt]);
+  if(editor.globalRolePreview&&editor.globalRolePreview!=="actual")return <main role="alert">Откройте доску в фактической роли. <button onClick={editor.onBackToBoards}>К доскам</button></main>;
+  if(failed)return <main role="alert">Не удалось получить разрешение на восстановленную доску. <button onClick={()=>setAttempt(n=>n+1)}>Повторить</button><button onClick={editor.onBackToBoards}>К доскам</button></main>;
+  if(!grant||grant.board!==board||grant.actor!==actor)return <div role="status">Открываем восстановленную доску…</div>;
+  return <div data-board-authority="legacy-rollback" style={{display:"contents"}}>
+    <div role="status" style={{position:"fixed",bottom:4,left:8,zIndex:20,pointerEvents:"none"}}>Старый редактор · прежние очереди не отправляются. Проверьте несохранённые операции в меню.</div>
+    <FreshRollbackBoard key={grant.grant} rollbackGrant={grant} editor={editor} application/>
+  </div>;
 }
 
 /** Separate component trees: a pilot never mounts legacy persistence effects.
@@ -12559,5 +12601,6 @@ export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotP
   if("controlledInkPilot" in props)return <Suspense fallback={<div role="status">Проверка допуска…</div>}><ControlledWriterEntry config={props.controlledInkPilot}/></Suspense>;
   if("inkPilot" in props)return <Suspense fallback={<div role="status">Загружаем тестовую доску…</div>}><BoardInkPilotApp config={props.inkPilot}/></Suspense>;
   if("rollbackGrant" in props)return <FreshRollbackBoard key={props.rollbackGrant.grant} {...props}/>;
+  if(props.applicationRollback)return <ApplicationRollbackBoard key={props.boardSummary.id+":"+props.authUser.id} {...props}/>;
   return <LegacyBoardApp {...props}/>;
 }

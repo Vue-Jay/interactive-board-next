@@ -759,6 +759,9 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 after_clocks=await asyncio.gather(*(calibrate_clock(page) for page in pages))
                                 sustained["correlated_phases"]=phase_trace.summarize(long_ids,
                                     [config["author"] for config in configs],phase_offsets,captures,before_clocks,after_clocks)
+                                # Existing bounded server transaction diagnostics, now
+                                # from the same measured two/five/thirty-context run.
+                                sustained["server_write_evidence"]=registry._entries[board].room._write_diagnostics.metrics()
                         sustained_erase=None
                         if erase_seconds:
                             # Single held pointer for five minutes. Thirty
@@ -3957,6 +3960,103 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert (await recover(pool,board)).object_poses==final_poses
                         await audit_index(pool,imported)
                         print("Imported ordinary App: preserved source and verified image, teacher/student, held drawing and text/image translation, compact/reload, one writer PASS",flush=True)
+                        # I4: actual fresh board with both authors, real PDF and
+                        # approved student asset. Leave the imported fixture alone.
+                        from ink_pilot_lifecycle import suspend_imported_pilot
+                        from ink_legacy_rollback import read_legacy_rollback_candidate
+                        from ink_legacy_rollback_stage import stage_legacy_rollback
+                        from ink_legacy_writer_release import release_staged_legacy,HISTORY_POLICY,PENDING_POLICY
+                        from ink_journal import InkJournalError
+                        assert (await client.post(f"/api/v1/boards/{board}/legacy-rollback/entry",headers=owner)).status_code==409
+                        committed=await recover(pool,board)
+                        head=committed.sequence
+                        assert all(stroke.finished for stroke in committed._strokes.values())
+                        # Preserve a valid uncommitted offline batch in the old
+                        # student scope while no native session is mounted there.
+                        pending=[begin("retained-offline-native","retained-offline-begin",[[950,650],[980,650]]),
+                                 finish("retained-offline-native","retained-offline-finish",2)]
+                        old_scope={"account":str(STUDENT),"board":str(board),"writer":"application-ink-v1","epoch":1}
+                        retained=await b.evaluate("""async ({scope,ops})=>{
+                          const {openInkOutbox}=await import("/src/inkVNextOutbox.ts");
+                          const outbox=await openInkOutbox(scope.account,scope.board,scope.writer,indexedDB,scope.epoch);
+                          try{return await outbox.enqueue(ops)}finally{outbox.close()}
+                        }""",{"scope":old_scope,"ops":pending})
+                        suspended=await suspend_imported_pilot(pool,board,token,expected_epoch=1)
+                        assert suspended=={"epoch":2,"head":head}
+                        assert (await client.post(f"/api/v1/boards/{board}/legacy-rollback/entry",headers=owner)).status_code==409
+                        candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=head,allow_pdf=True)
+                        staged=await stage_legacy_rollback(pool,board,token,expected_epoch=2,expected_head=head,
+                            expected_source_version=candidate["sourceVersion"],expected_document_digest=candidate["documentDigest"],allow_pdf=True)
+                        assert (await client.post(f"/api/v1/boards/{board}/legacy-rollback/entry",headers=owner)).status_code==409
+                        released=await release_staged_legacy(pool,board,token,expected_epoch=staged["epoch"],expected_head=head,
+                            expected_version=staged["version"],expected_digest=staged["documentDigest"],
+                            history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY,allow_pdf=True)
+                        assert released["state"]=="grant_required"
+                        document_url=f"/api/v1/boards/{board}/document"
+                        initial=(await client.get(document_url,headers=owner)).json()
+                        assert initial["document"]==candidate["document"]
+                        assert (await client.put(document_url,headers=owner,json={"expected_version":initial["version"],
+                            "document":initial["document"]})).status_code==409
+                        with pytest.raises(InkJournalError,match="ink_protocol_write_disabled"):
+                            await append_batch(pool,board,STUDENT,pending,authorize=authorize,pilot_epoch=1)
+                        assert (await client.get(f"/api/v1/boards/{board}/ink-vnext/entry",headers=owner)).status_code!=200
+                        assert (await client.post(f"/api/v1/boards/{board}/legacy-rollback/entry")).status_code==401
+                        await asyncio.gather(*(page.goto(origin+"/board/"+str(board)) for page in pages))
+                        async def rollback_ready(page):
+                            await page.locator('[data-board-authority="legacy-rollback"] section.board').wait_for(timeout=90000)
+                            assert not await page.locator('[data-board-authority="vnext"]').count()
+                            await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=15000)
+                            await loaded(page)
+                            await approved_visible(page)
+                            await pdf_visible(page,2)
+                        await asyncio.gather(*(rollback_ready(page) for page in pages))
+                        assert not await b.get_by_role("button",name="Добавить участника",exact=True).count()
+                        await b.get_by_label("Несохранённые операции нового движка",exact=True).click()
+                        await b.get_by_role("button",name="Проверить очереди операций").click()
+                        async with b.expect_download(timeout=15000) as downloaded:
+                            await b.get_by_role("button",name="Выгрузить очередь эпохи 1").click()
+                        report=json.loads((await (await downloaded.value).path()).read_text(encoding="utf-8"))
+                        assert report["batches"]==[retained]
+                        await b.get_by_label("Несохранённые операции нового движка",exact=True).click()
+                        def document_items(row):
+                            d=row["document"]
+                            return {i["id"]:i for i in d["items"]+[entry["stroke"] for entry in d.get("ink",[])]}
+                        originals=document_items(initial)
+                        previous=initial
+                        for actor,peer,y,author in ((a,b,680,TEACHER),(b,a,735,STUDENT)):
+                            await actor.locator('[data-interface-control="pen"]:visible').first.click()
+                            await drag(actor,(350,y),(530,y));await actor.mouse.up()
+                            for _ in range(150):
+                                row=(await client.get(document_url,headers=owner)).json()
+                                if row["version"]>previous["version"]:break
+                                await asyncio.sleep(.1)
+                            else:pytest.fail("fresh rollback legacy write not persisted")
+                            await pixel(peer,[check(510,y)])
+                            before_items,after_items=document_items(previous),document_items(row)
+                            new_ids=set(after_items)-set(before_items)
+                            assert len(new_ids)==1 and set(before_items)<=set(after_items)
+                            assert after_items[next(iter(new_ids))]["createdBy"]==str(author)
+                            assert all(after_items[key].get("createdBy")==item.get("createdBy") and
+                                       after_items[key]["kind"]==item["kind"] and
+                                       after_items[key].get("assetId")==item.get("assetId")
+                                       for key,item in originals.items())
+                            previous=row
+                        assert (await recover(pool,board)).sequence==head
+                        await audit_index(pool,board)
+                        await asyncio.gather(*(page.reload() for page in pages))
+                        await asyncio.gather(*(rollback_ready(page) for page in pages))
+                        for page in pages:await pixel(page,[check(510,680),check(510,735)])
+                        assert (await client.get(document_url,headers=owner)).json()["document"]==previous["document"]
+                        assert (await client.get(path,headers=member)).content==png.getvalue()
+                        assert (await client.get(pdf_path,headers=member)).content==pdf.getvalue()
+                        assert (await recover(pool,board)).sequence==head
+                        assert await b.evaluate("""async scope=>{
+                          const {openInkRecovery}=await import("/src/inkVNextOutbox.ts");
+                          const reader=await openInkRecovery(scope.account,scope.board,scope.writer);
+                          try{return (await reader.read(scope.epoch)).batches}finally{reader.close()}
+                        }""",old_scope)==[retained]
+                        assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
+                        print("Native I4: normal rollback route, two legacy writers under scoped grants, retained old FIFO export, native head frozen, reload and original attachments PASS",flush=True)
                         await asyncio.gather(*(c.close() for c in contexts))
                     finally:await chromium.close()
         finally:

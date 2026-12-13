@@ -19,10 +19,13 @@ export function rollbackStorageScope(base:string,epoch:number,instance:string){
   return base+".rollback."+epoch+"."+instance;
 }
 
-export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,actor:string,pageHost:string,instance:string){
+export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,actor:string,pageHost:string,instance:string,
+    application?:{origin:string;token:()=>Promise<string>}){
   const origin=new URL(grant.apiOrigin);
-  if(!loopback(pageHost)||!loopback(origin.hostname)||!["http:","https:"].includes(origin.protocol)||
-    origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash)
+  const validEndpoint=application?origin.origin===application.origin&&grant.apiOrigin===application.origin&&
+    (origin.protocol==="https:"||origin.protocol==="http:"&&loopback(pageHost)&&loopback(origin.hostname)):
+    loopback(pageHost)&&loopback(origin.hostname)&&["http:","https:"].includes(origin.protocol);
+  if(!validEndpoint||origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash)
     throw Error("rollback_loopback_only");
   if(!uuid(board)||!uuid(actor)||grant.board!==board||grant.actor!==actor||
     !positive(grant.epoch)||!positive(grant.version)||typeof grant.grant!=="string"||
@@ -38,8 +41,10 @@ export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,act
     if(signal?.aborted)abort();else signal?.addEventListener("abort",abort,{once:true});
     const timer=setTimeout(abort,15000);
     try{
+      const bearer=application?await application.token():token;
+      if(controller.signal.aborted)throw Error("rollback_cancelled");
       const response=await fetch(path,{...init,signal:controller.signal,cache:"no-store",
-        credentials:"omit",redirect:"error",headers:{Authorization:"Bearer "+token,
+        credentials:"omit",redirect:"error",headers:{Authorization:"Bearer "+bearer,
           ...init.headers}});
       if(!response.ok)throw Error("rollback_http_"+response.status);
       return await response.json() as T;
@@ -66,8 +71,10 @@ export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,act
     if(signal?.aborted)abort();else signal?.addEventListener("abort",abort,{once:true});
     const timer=setTimeout(abort,30000);
     try{
+      const bearer=application?await application.token():token;
+      if(controller.signal.aborted)throw Error("rollback_cancelled");
       const response=await fetch(origin.origin+"/api/v1/boards/"+board+"/assets/"+encodeURIComponent(id),
-        {headers:{Authorization:"Bearer "+token},credentials:"omit",redirect:"error",cache:"no-store",signal:controller.signal});
+        {headers:{Authorization:"Bearer "+bearer},credentials:"omit",redirect:"error",cache:"no-store",signal:controller.signal});
       if(!response.ok)throw Error("rollback_asset_http_"+response.status);
       if(response.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!==mime)throw Error("rollback_asset_mime");
       const blob=await response.blob();
