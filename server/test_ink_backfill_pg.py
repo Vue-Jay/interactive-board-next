@@ -1797,6 +1797,7 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         assert response.status_code==200,response.text
         assert response.json()["objectMotion"] is True and response.json()["admission"]["epoch"]==3
         assert response.json().get("nativeBoard") is not True
+        assert response.json()["importedEditor"] is True
         assert response.json()["source"]["document"]==original
         fresh=await client.post("/api/v1/boards",headers=owner,json={"title":"New beside imported"})
         assert fresh.status_code==201,fresh.text

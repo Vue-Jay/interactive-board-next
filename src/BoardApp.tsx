@@ -2140,7 +2140,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
-  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape"].includes(id)||id==="media"&&canEdit)&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
+  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape"].includes(id)||id==="media"&&canEdit)&&
+    (authorityEditor?.nativeObjects!==false||["select","hand","lasso","pen","marker","eraser"].includes(id))&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
@@ -4392,6 +4393,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice("Это изменение защищено преподавателем");return;
     }
     if(authorityEditor){
+      if(authorityEditor.nativeObjects===false){setNotice("Изменение содержимого перенесённых объектов пока недоступно.");return;}
       const session=authorityEditor.session;
       const before=new Map(current.map(item=>[item.id,item]));
       const after=new Map(normalized.map(item=>[item.id,item]));
@@ -4592,6 +4594,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setEditing(null);
   };
   const startEdit = (item: Item) => {
+    if(authorityEditor?.nativeObjects===false){setNotice("Изменение текста перенесённых объектов пока недоступно.");return;}
     if (!canEdit) { setNotice("У вас доступ только для просмотра"); return; }
     if (item.kind !== "text" && item.kind !== "frame" && item.kind !== "comment") return;
     const stored=itemsRef.current.find(candidate=>candidate.id===item.id)??item;
@@ -4934,7 +4937,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       : [item.id];
 
   useEffect(()=>{
-    if(rollbackEditor||demoMode&&!authorityEditor||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode&&!authorityEditor||authorityEditor?.nativeObjects===false||layoutEditing||!boardRealtimeAwake)return;
     const onRequest=(request:AttachmentApprovalRequest)=>{
         if(isStudent){
           // A server snapshot restores pending uploads on a different device.
@@ -4988,6 +4991,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake,authorityEditor]);
 
   const addMediaFile = async (file: File, position?: Point, offset = 0) => {
+    if(authorityEditor?.nativeObjects===false)throw Error("Загрузка вложений на перенесённую доску пока недоступна.");
     if(authorityEditor&&!["image/png","image/jpeg","image/webp","application/pdf"].includes(file.type))
       throw new Error("На новой доске можно добавить PNG, JPEG, WebP или PDF.");
     if (!canEdit) throw new Error("У вас доступ только для просмотра");

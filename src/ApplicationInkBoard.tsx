@@ -13,5 +13,5 @@ export default function ApplicationInkBoard({entry,onExit}:{entry:ApplicationInk
   try{valid=entry.applicationOrigin===selfhostOrigin()&&entry.url===applicationSocketUrl(entry.applicationOrigin,entry.board)&&
     cachedSelfhostSession()?.user.id===entry.author}catch{}
   if(!valid)return <main role="alert">Доступ к доске закрыт. <button onClick={onExit}>К доскам</button></main>;
-  return <Suspense fallback={<div role="status">Подключаем новый движок…</div>}>{entry.nativeBoard?<Native config={config}/>:<Pilot config={config}/>}</Suspense>;
+  return <Suspense fallback={<div role="status">Подключаем новый движок…</div>}>{entry.nativeBoard||entry.importedEditor?<Native config={config}/>:<Pilot config={config}/>}</Suspense>;
 }

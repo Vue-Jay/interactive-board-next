@@ -875,6 +875,20 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
         error(409, "Новый режим синхронизации недоступен.")
     if gateway.new_boards and board_id not in gateway.boards:
         result["nativeBoard"]=True
+    elif gateway.new_boards and gateway.motion_enabled(board_id):
+        # Only the already-supported, attachment-free imported inventory
+        # may enter the ordinary editor. Keep other imported grants unchanged.
+        from ink_mixed_manifest import mixed_manifest
+        from ink_object_pose_index import initial_object_poses
+        source=result["source"]
+        document=source["document"]
+        manifest=mixed_manifest(document)
+        if (not manifest.asset_ids and all(
+                obj.kind in ("pen","marker","text","shape") and not obj.hidden
+                and not obj.group_id and not obj.nested_points
+                for obj in manifest.objects)
+                and set(initial_object_poses(document,manifest.reserved_ids))==set(manifest.reserved_ids)):
+            result["importedEditor"]=True
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
 
 

@@ -3525,7 +3525,27 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     origin=f"http://127.0.0.1:{web_port}"
     monkeypatch.setenv("LEKTRUS_DEPLOYMENT_ORIGINS",origin)
     from app import _subscribers
-    gateway=create_application_gateway(pool,[],[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),new_boards=True)
+    # A legacy document is saved and activated through the existing import
+    # path before enabling the combined gateway. No production data.
+    from ink_protocol_fence import set_legacy_freeze
+    from ink_legacy_backfill import backfill_frozen_ink,read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    imported=await fixture(client,writer_mode=None)
+    original={"version":1,"title":"Imported ordinary lesson","view":{"x":0,"y":0,"zoom":1},"items":[
+        {"id":"old-note","kind":"text","text":"Старый текст","x":400,"y":180,"width":200,"height":80,"createdBy":str(TEACHER)},
+        {"id":"old-shape","kind":"shape","shapeType":"rectangle","text":"","x":750,"y":200,"width":120,"height":100,"color":"#202124","createdBy":str(TEACHER)},
+        {"id":"old-ink","kind":"pen","text":"","x":350,"y":400,"width":180,"height":4,"points":[{"x":0,"y":2},{"x":180,"y":2}],"weight":4,"color":"#123456","createdBy":str(TEACHER)}]}
+    old_url=f"/api/v1/boards/{imported}/document"
+    saved=await client.put(old_url,headers=owner,json={"expected_version":0,"document":original})
+    assert saved.status_code==200,saved.text
+    original=(await client.get(old_url,headers=owner)).json()["document"]
+    token=teacher["access_token"]
+    assert await set_legacy_freeze(pool,imported,token,expected_version=1,freeze=True)
+    assert await backfill_frozen_ink(pool,imported,token,expected_version=1)
+    projection=await read_frozen_mixed_projection(pool,imported,token,expected_version=1)
+    await activate_frozen_import(pool,imported,token,expected_version=1,expected_digest=projection["source_digest"])
+    gateway=create_application_gateway(pool,{imported},[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),
+        object_motion_boards={imported},new_boards=True)
     assert app.state.ink_vnext_gateway is None
     app.state.ink_vnext_gateway=gateway
     # The application CORS middleware captures its origins at import time.
@@ -3627,7 +3647,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert created.status==201,(created.status,await created.text())
                         board=UUID((await created.json())["id"])
                         await a.wait_for_url(origin+"/board/"+str(board),timeout=30000)
-                        assert gateway.boards==frozenset() and await gateway.allows_board(board)
+                        assert gateway.boards==frozenset({imported}) and board not in gateway.boards and await gateway.allows_board(board)
                         await ready(a)
                         assert (await recover(pool,board)).sequence==1
                         # Standard editor invite dialog, real authenticated member endpoint.
@@ -3861,6 +3881,41 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
                         await audit_index(pool,board)
                         print("Native student attachments: durable request, preview, atomic teacher approval, undo/redo, rejection, reload and one writer PASS",flush=True)
+                        # Switch both real browser sessions to the imported
+                        # document while the fresh board remains native.
+                        await asyncio.gather(*(page.goto(origin+"/board/"+str(imported)) for page in pages))
+                        await asyncio.gather(*(ready(page) for page in pages))
+                        for page in pages:
+                            await page.get_by_text("Старый текст",exact=True).first.wait_for(timeout=10000)
+                            await page.locator(".object-shape").wait_for(timeout=10000)
+                            await pixel(page,[check(430,402)])
+                        before=(await recover(pool,imported)).object_poses["old-note"]
+                        await choose(b,"select")
+                        await drag(b,(470,210),(510,250))
+                        try:
+                            await wait_room(imported,lambda room:room.object_poses["old-note"].x!=before.x)
+                        finally:await b.mouse.up()
+                        await ready(b)
+                        moved=(await recover(pool,imported)).object_poses["old-note"]
+                        assert moved.generation>before.generation
+                        await choose(a,"pen")
+                        await drag(a,(350,500),(530,500))
+                        try:
+                            await pixel(b,[check(510,500)])
+                            await wait_room(imported,lambda room:any(not stroke.finished for stroke in room._strokes.values()))
+                        finally:await a.mouse.up()
+                        await ready(a)
+                        assert await compact(pool,imported)
+                        await asyncio.gather(*(page.reload() for page in pages))
+                        await asyncio.gather(*(ready(page) for page in pages))
+                        await pixel(b,[check(510,500),check(430,402)])
+                        assert (await recover(pool,imported)).object_poses["old-note"]==moved
+                        assert (await client.get(old_url,headers=owner)).json()["document"]==original
+                        assert not writes,writes
+                        assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
+                        assert (await recover(pool,board)).object_poses==final_poses
+                        await audit_index(pool,imported)
+                        print("Imported ordinary App: preserved source, teacher/student, held drawing and object translation, compact/reload, one writer PASS",flush=True)
                         await asyncio.gather(*(c.close() for c in contexts))
                     finally:await chromium.close()
         finally:
