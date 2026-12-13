@@ -3464,3 +3464,85 @@ async def test_c3_bound_draw_packed_replay_after_compaction(client):
         assert state.sequence==10 and state.get("old") is None and state.get("suffix").finished
         await audit_index(fresh,board)
     print("C3 D2: individual receipts removed, exact retry, alias refusal, fork and concurrent suffix PASS")
+
+
+@pytest.mark.asyncio
+async def test_c3_pack_window_is_atomic_across_batches_and_resumes_after_lost_reply(client):
+    from ink_draw_receipts import draw_ids
+    from ink_journal import confirm_queue_prefix, audit_index
+
+    board = await fixture(client)
+    pool = app.state.pool
+    writer = uuid4()
+    packets = []
+    end = 0
+
+    async def access(conn, target, uid):
+        await authorize(conn, target, uid, None, None, False)
+
+    async def submit(request, ops):
+        return await append_batch(pool, board, STUDENT, ops, request_id=request, authorize=authorize)
+
+    # Ordinals do not imply journal ordering. Interleave a different author
+    # and commit the first two requests out of order.
+    for n in [2, 1, *range(3, 34)]:
+        key = f"pack-{n}"
+        request = f"q1_{writer}_{n}_{uuid4()}"
+        count = 2 + n % 2
+        ids = draw_ids(board, STUDENT, None, request, count)
+        ops = [begin(key, ids[0])]
+        if count == 3:
+            ops.append(append(key, ids[1], 1, [[12, 14]]))
+        ops.append(finish(key, ids[-1], count - 1))
+        receipts = await submit(request, ops)
+        end = receipts[-1].sequence
+        packets.append((request, ops, [r.sequence for r in receipts]))
+        if n == 7:
+            await append_batch(pool, board, TEACHER, [erase(key, "remove-seven")], authorize=authorize)
+    assert await compact(pool, board)
+    async def confirm():
+        async with pool.acquire() as conn:
+            return await confirm_queue_prefix(conn, board, STUDENT, request, end,
+                authorize=access, observe=True, authorize_writer=access)
+
+    async def counts():
+        return tuple(await pool.fetchrow("""SELECT
+            (SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND queue_bound),
+            count(*) FILTER (WHERE packed),count(*) FILTER (WHERE retirement_observed)
+            FROM ink_vnext_queue_batches WHERE board_id=$1""", board))
+
+    # A bad digest at the far end must undo every earlier deletion.
+    digest = await pool.fetchval("SELECT batch_digest FROM ink_vnext_queue_batches WHERE board_id=$1 AND ordinal=32", board)
+    change = "UPDATE ink_vnext_queue_batches SET batch_digest=$2 WHERE board_id=$1 AND ordinal=32"
+    await pool.execute(change, board, "0"*64)
+    with pytest.raises(ValueError, match="draw_receipt_mismatch"):
+        await confirm()
+    assert await counts() == (83, 0, 0)
+    await pool.execute(change, board, digest)
+    # A missing update must not leave the deleted receipts unprotected.
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("""CREATE FUNCTION pg_temp.skip_one_pack() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.ordinal=32 AND NEW.packed THEN RETURN NULL; END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER skip_one_pack BEFORE UPDATE OF packed ON ink_vnext_queue_batches
+            FOR EACH ROW EXECUTE FUNCTION pg_temp.skip_one_pack()""")
+        try:
+            with pytest.raises(ValueError, match="draw_receipt_mismatch"):
+                await confirm_queue_prefix(conn, board, STUDENT, request, end,
+                    authorize=access, observe=True, authorize_writer=access)
+        finally:
+            await conn.execute("DROP TRIGGER skip_one_pack ON ink_vnext_queue_batches")
+    assert await counts() == (83, 0, 0)
+    assert await confirm() == end
+    assert await counts() == (3, 32, 1)
+    assert await confirm() == end  # client did not receive the first response
+    assert await counts() == (0, 33, 1)
+    for old_request, old_ops, expected in reversed(packets):
+        replay = await submit(old_request, old_ops)
+        assert [r.sequence for r in replay] == expected and all(r.duplicate for r in replay)
+    state = await recover(pool, board)
+    assert state.sequence == end and state.get("pack-7") is None
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1", board) == 1
+    await audit_index(pool, board)

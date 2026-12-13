@@ -65,17 +65,30 @@ async def pack_draws(conn, board, actor, epoch, request, checkpoint, authorize_w
     if not rows:
         return
     await authorize_writer(conn, board, actor)
+    # At most 32 batches of 32 IDs. Hold the stream lock across two writes
+    # regardless of window size. Journal order may differ from queue order.
+    expected = {}
     for row in rows:
-        count = row["draw_count"]
-        ids = draw_ids(board, actor, epoch, row["request_id"], count)
-        end = row["receipt_through"]
-        deleted = await conn.fetch("""DELETE FROM ink_vnext_receipts WHERE board_id=$1 AND actor=$2
-            AND queue_bound AND op_id=ANY($3::text[]) RETURNING op_id,sequence,digest""", board, actor, ids)
-        ordered = sorted(deleted, key=lambda r: r["sequence"])
-        if ([(r["op_id"],r["sequence"]) for r in ordered] != list(zip(ids,range(end-count+1,end+1)))
+        ordinal = row["ordinal"]
+        if parse_queue_request(row["request_id"]) != (writer, ordinal):
+            raise ValueError("draw_receipt_mismatch")
+        expected[ordinal] = draw_ids(board, actor, epoch, row["request_id"], row["draw_count"])
+    ids = [key for batch in expected.values() for key in batch]
+    deleted = await conn.fetch("""DELETE FROM ink_vnext_receipts WHERE board_id=$1 AND actor=$2
+        AND queue_bound AND op_id=ANY($3::text[]) RETURNING op_id,sequence,digest""", board, actor, ids)
+    by_id = {r["op_id"]: r for r in deleted}
+    if len(by_id) != len(ids):
+        raise ValueError("draw_receipt_mismatch")
+    for row in rows:
+        batch = expected[row["ordinal"]]
+        start = row["receipt_through"] - len(batch) + 1
+        ordered = [by_id[key] for key in batch]
+        if (any(r["sequence"] != start+i for i, r in enumerate(ordered))
                 or hashlib.sha256("".join(r["digest"] for r in ordered).encode("ascii")).hexdigest()
                 != row["batch_digest"]):
-            raise ValueError("draw_receipt_mismatch")  # abort entire transaction
-        await conn.execute("""UPDATE ink_vnext_queue_batches SET packed=true
-            WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal=$5""",
-            *scope, row["ordinal"])
+            raise ValueError("draw_receipt_mismatch")
+    packed = await conn.fetch("""UPDATE ink_vnext_queue_batches SET packed=true
+        WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal=ANY($5::bigint[])
+        AND NOT packed AND NOT conflicted RETURNING ordinal""", *scope, list(expected))
+    if {r["ordinal"] for r in packed} != expected.keys():
+        raise ValueError("draw_receipt_mismatch")  # roll back the entire window
