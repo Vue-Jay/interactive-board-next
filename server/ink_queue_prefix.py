@@ -81,3 +81,32 @@ async def observe_retirement(conn, board, actor, epoch, request_id):
         WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal=$5
         AND request_id=$6 AND NOT conflicted AND NOT retirement_observed""",
         board, actor, epoch or 0, writer, ordinal, request_id)
+
+
+async def prune_observed_fork_suffix(conn, board, checkpoint):
+    """Remove redundant *q1 evidence*, never operation receipts or identities.
+
+    Caller holds the stream row lock in the checkpoint transaction. A retained
+    earlier conflict permanently prevents confirmation of every later ordinal
+    in the same board/actor/epoch/writer scope. A previously observed, covered
+    row with no D2 witness cannot restore that proof and is not consulted for
+    exact operation replay. Keep every conflict anchor, every D2 witness and
+    every unobserved row. The old writer may recreate a removed q1 row on retry;
+    the retained conflict still poisons the prefix. No new storage format.
+    """
+    await conn.execute("""WITH first_forks AS MATERIALIZED (
+        SELECT actor,epoch,writer,min(ordinal) AS first_fork
+        FROM ink_vnext_queue_batches WHERE board_id=$1 AND conflicted
+        GROUP BY actor,epoch,writer
+    ), removable AS (
+        SELECT q.actor,q.epoch,q.writer,q.ordinal
+        FROM first_forks f JOIN ink_vnext_queue_batches q
+          ON q.board_id=$1 AND q.actor=f.actor AND q.epoch=f.epoch AND q.writer=f.writer
+        WHERE q.ordinal>f.first_fork AND q.retirement_observed
+          AND q.receipt_through<=$2 AND q.draw_count IS NULL
+          AND NOT q.packed AND NOT q.conflicted
+        ORDER BY q.actor,q.epoch,q.writer,q.ordinal LIMIT 32
+    )
+    DELETE FROM ink_vnext_queue_batches q USING removable r
+    WHERE q.board_id=$1 AND q.actor=r.actor AND q.epoch=r.epoch
+      AND q.writer=r.writer AND q.ordinal=r.ordinal""", board, checkpoint)

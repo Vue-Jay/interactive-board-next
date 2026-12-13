@@ -35,7 +35,8 @@ from ink_object_pose_index import audit_initial_pose_index, read_object_poses, a
 from ink_object_motion import parse_object_translation, prepare_object_translations
 from ink_role_policy import ink_participant_capabilities
 from ink_draw_receipts import resolve_draw, pack_draws, has_draws_awaiting_checkpoint
-from ink_queue_prefix import record_processed_batch, read_processed_prefix, observe_retirement
+from ink_queue_prefix import (record_processed_batch, read_processed_prefix, observe_retirement,
+                              prune_observed_fork_suffix)
 
 MAX_TAIL = 8192
 MAX_BATCH_BYTES = 512 * 1024
@@ -588,7 +589,8 @@ async def compact(pool, board_id: UUID) -> bool:
 
     Install that prefix atomically with deletion of covered operations. New
     writes may advance head meanwhile; keep every later operation and every
-    receipt. Concurrent compactors cannot regress the checkpoint watermark.
+    receipt. Only redundant, previously observed q1 evidence behind a retained
+    conflict may be removed. Concurrent compactors cannot regress the watermark.
     """
     room = await recover(pool, board_id)
     if room.sequence == 0:
@@ -605,6 +607,7 @@ async def compact(pool, board_id: UUID) -> bool:
         await conn.execute(
             "DELETE FROM ink_vnext_operations WHERE board_id=$1 AND sequence<=$2",
             board_id, room.sequence)
+        await prune_observed_fork_suffix(conn, board_id, room.sequence)
     return True
 
 

@@ -3646,3 +3646,155 @@ async def test_c3_prefix_observation_never_replaces_exact_rows_after_damage(clie
     assert await confirm(three,6) is None
     assert await confirm(one,2)==2
     print("C3 prefix: exact terminal, indexed fork rejection, gap after historical observation PASS")
+
+
+@pytest.mark.asyncio
+async def test_c3_prune_observed_fork_suffix_atomic_replay_and_rollback(client):
+    """Physical q1 evidence cleanup: no change to receipt or identity storage."""
+    import os
+    from ink_draw_receipts import draw_ids
+    from ink_journal import confirm_queue_prefix, audit_index
+    from test_ink_operations import restore
+
+    board = await fixture(client)
+    pool = app.state.pool
+    writer = uuid4()
+    one,two,three,four,five,six = (f"q1_{writer}_{n}_{uuid4()}" for n in range(1,7))
+    alias = f"q1_{uuid4()}_1_{uuid4()}"
+    def draw(key):
+        return [begin(key,key+"-b"),finish(key,key+"-f",1)]
+    async def send(request, frames, db=pool):
+        return await append_batch(db,board,TEACHER,frames,authorize=authorize,request_id=request)
+    async def access(conn,target,actor):
+        await authorize(conn,target,actor,None,None,False)
+    async def confirm(request, through, db=pool, pack=False):
+        async with db.acquire() as conn:
+            return await confirm_queue_prefix(conn,board,TEACHER,request,through,
+                authorize=access,observe=True,authorize_writer=access if pack else None)
+    async def rows(db=pool):
+        return [tuple(row) for row in await db.fetch("""SELECT ordinal,conflicted,retirement_observed,
+            draw_count,packed FROM ink_vnext_queue_batches
+            WHERE board_id=$1 AND actor=$2 AND epoch=0 AND writer=$3 ORDER BY ordinal""",
+            board,TEACHER,writer)]
+
+    await send(one,draw("gc-anchor"))
+    old = draw("gc-old")
+    old_ack = await send(two,old)
+    assert await confirm(two,old_ack[-1].sequence)==old_ack[-1].sequence
+    # Mixed duplicate/new operations, still using arbitrary legacy IDs.
+    mixed = [old[1],*draw("gc-mixed")]
+    mixed_ack = await send(three,mixed)
+    assert mixed_ack[0].duplicate and not any(r.duplicate for r in mixed_ack[1:])
+    assert await confirm(three,mixed_ack[-1].sequence)==mixed_ack[-1].sequence
+    d2 = [{**frame,"op_id":op_id} for frame,op_id in
+          zip(draw("gc-d2"),draw_ids(board,TEACHER,None,four,2))]
+    d2_ack = await send(four,d2)
+    assert await compact(pool,board)
+    assert await confirm(four,d2_ack[-1].sequence,pack=True)==d2_ack[-1].sequence
+    await send(five,draw("gc-unconfirmed"))
+    assert all(r.duplicate for r in await send(alias,old))
+    assert await confirm(alias,old_ack[-1].sequence)==old_ack[-1].sequence
+    assert [r[0] for r in await rows()]==[1,2,3,4,5]
+    assert (await rows())[3]==(4,False,True,2,True)
+    # A genuine fork invalidates every confirmation >= 1 but not the exact
+    # operation receipts, including the already packed D2 receipt.
+    fork = f"q1_{writer}_1_{uuid4()}"
+    await send(fork,draw("gc-fork"))
+    await send(None,[erase("gc-old","gc-erase")])
+    before = await recover(pool,board)
+    assert before.get("gc-old") is None and before._tombstones["gc-old"]==1
+    assert await confirm(two,old_ack[-1].sequence) is None
+    original_rows = await rows()
+    old_checkpoint = await pool.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",board)
+    old_tail = await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)
+    old_receipts = await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)
+    # Force failure after the checkpoint update and covered-log DELETE.
+    # An AFTER DELETE trigger ensures the q1 deletion itself is rolled back too.
+    async with pool.acquire() as conn:
+        await conn.execute("""CREATE FUNCTION c3_fail_q1_prune() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'injected q1 prune failure'; END; $$;
+            CREATE TRIGGER c3_fail_q1_prune AFTER DELETE ON ink_vnext_queue_batches
+            FOR EACH ROW EXECUTE FUNCTION c3_fail_q1_prune();""")
+    try:
+        with pytest.raises(asyncpg.PostgresError,match="injected q1 prune failure"):
+            await compact(pool,board)
+        assert await rows()==original_rows
+        assert await pool.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",board)==old_checkpoint
+        assert await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)==old_tail
+        assert (await recover(pool,board)).snapshot()==before.snapshot()
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("""DROP TRIGGER c3_fail_q1_prune ON ink_vnext_queue_batches;
+                DROP FUNCTION c3_fail_q1_prune();""")
+    # Race real independent pool transactions; either checkpoint may win.
+    pending = draw("gc-offline")
+    installed,new = await asyncio.gather(compact(pool,board),send(six,pending))
+    assert installed and not any(r.duplicate for r in new)
+    assert [r[0] for r in await rows()]==[1,4,5,6]
+    assert (await rows())[0][1] and (await rows())[1]==(4,False,True,2,True)
+    assert not (await rows())[2][2] and not (await rows())[3][2]
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==old_receipts+2
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1 AND request_id=$2",board,alias)==1
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id='gc-old' AND erased",board)==1
+    after = await recover(pool,board)
+    assert after.get("gc-old") is None and after.get("gc-offline").finished
+    # No cached state. append_batch and prefix proof are the unchanged
+    # predecessor paths, so the former binary can also reinsert q1 evidence.
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=2) as fresh:
+        for request,frames,expected in ((two,old,old_ack),(three,mixed,mixed_ack),
+                                        (four,d2,d2_ack),(six,pending,new),(None,old,old_ack)):
+            replayed = await send(request,frames,fresh)
+            assert [(r.op_id,r.sequence,r.duplicate) for r in replayed]==[
+                (r.op_id,r.sequence,True) for r in expected]
+        assert [r[0] for r in await rows(fresh)]==[1,2,3,4,5,6]
+        assert not (await rows(fresh))[1][2] and not (await rows(fresh))[2][2]
+        assert await confirm(two,old_ack[-1].sequence,fresh) is None
+        assert await confirm(three,mixed_ack[-1].sequence,fresh) is None
+        assert await confirm(alias,old_ack[-1].sequence,fresh)==old_ack[-1].sequence
+        assert (await recover(fresh,board)).snapshot()==after.snapshot()
+        with pytest.raises(InkJournalError,match="operation_id_conflict"):
+            await send(None,[{**old[0],"color":"#000000"}],fresh)
+        with pytest.raises(InvalidInkOperation,match="stroke_identity_conflict"):
+            await send(None,[begin("gc-old","gc-fresh-id")],fresh)
+        undo = restore("gc-old","gc-undo",2)
+        redo = {**erase("gc-old","gc-redo"),"generation":2}
+        await send(None,[undo],fresh)
+        assert (await recover(fresh,board)).get("gc-old").all_points()==[(0,0)]
+        await send(None,[redo],fresh)
+        assert await compact(fresh,board)
+        state = await recover(fresh,board)
+        assert state.get("gc-old") is None and state._tombstones["gc-old"]==2
+        assert state.get("gc-offline").finished
+        await audit_index(fresh,board)
+    print("C3 fork suffix: physical q1 DELETE, atomic failure, concurrent suffix, exact retry and history PASS")
+
+
+@pytest.mark.asyncio
+async def test_c3_prune_observed_fork_suffix_window_preserves_unobserved(client):
+    from ink_journal import confirm_queue_prefix, audit_index
+    board = await fixture(client)
+    pool = app.state.pool
+    writer = uuid4()
+    async def access(conn,target,actor):
+        await authorize(conn,target,actor,None,None,False)
+    for ordinal in range(1,36):
+        request=f"q1_{writer}_{ordinal}_{uuid4()}"
+        key=f"gc-window-{ordinal}"
+        ack=await append_batch(pool,board,TEACHER,[begin(key,key+"-b"),finish(key,key+"-f",1)],
+            authorize=authorize,request_id=request)
+        if 2<=ordinal<=34:
+            async with pool.acquire() as conn:
+                assert await confirm_queue_prefix(conn,board,TEACHER,request,ack[-1].sequence,
+                    authorize=access,observe=True)==ack[-1].sequence
+    await append_batch(pool,board,TEACHER,[begin("gc-window-fork","gc-window-fork-b")],
+        authorize=authorize,request_id=f"q1_{writer}_1_{uuid4()}")
+    assert await compact(pool,board)
+    async def ordinals():
+        return [r["ordinal"] for r in await pool.fetch("""SELECT ordinal FROM ink_vnext_queue_batches
+            WHERE board_id=$1 AND actor=$2 AND writer=$3 ORDER BY ordinal""",board,TEACHER,writer)]
+    assert await ordinals()==[1,34,35]
+    await append_batch(pool,board,TEACHER,[finish("gc-window-fork","gc-window-fork-f",1)],authorize=authorize)
+    assert await compact(pool,board)
+    assert await ordinals()==[1,35]
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==72
+    await audit_index(pool,board)
