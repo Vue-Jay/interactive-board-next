@@ -39,10 +39,10 @@ export default function BoardInkObserverApp({config}:{config:BoardInkPilotProps}
       if(!Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1)throw Error("invalid_pilot_epoch");
       const pdf=config.pdfAttachmentGrant!==undefined;
       const legacy=(pdf?prepareBoardInkPdfPreviewLegacy:prepareBoardInkLegacy)(config.legacyVersion,config.legacyDocument,config.importedInkIds);
-      const assets=pdf?createPilotPdfConnection(config,target,window.location.hostname):createPilotRasterConnection(config,target,visiblePilotRasterIds(legacy),window.location.hostname);
+      const assets=pdf?createPilotPdfConnection(config,target,window.location.hostname):createPilotRasterConnection(config,target,visiblePilotRasterIds(legacy),window.location.hostname,fail);
       raster=assets;
       const store=createConfirmedInkStore(fail,config.objectMotion===true);
-      renderer=mountMixedInkRenderer(target,store,{renderLegacy:(body,doc)=>renderBoardInkLegacy(body,doc,assets&&("rasterUrl" in assets?assets.rasterUrl:assets.url),assets&&"pdfUrl" in assets?assets.pdfUrl:undefined),onError:fail});
+      renderer=mountMixedInkRenderer(target,store,{renderLegacy:(body,doc)=>renderBoardInkLegacy(body,doc,assets&&("rasterUrl" in assets?assets.rasterUrl:assets.url),assets&&"pdfUrl" in assets?assets.pdfUrl:undefined,!pdf&&!!assets),onError:fail});
       camera=mountInkPilotCamera(svg.current!,target,legacy.view,{canNavigate:()=>!failed&&!cancelled,touchNavigate:()=>true,controls:readInkPilotControls(config.author),onError:fail});
       transport=createInkTransport({url:config.url,token:config.token,credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,objectMotion:config.objectMotion,store,connectionAdmission:assets,
         mixedOrder:{requireAcceptedFrame:true,onFrame:frame=>{

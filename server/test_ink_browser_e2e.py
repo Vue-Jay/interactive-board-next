@@ -1086,6 +1086,25 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
                                 pixel=screenshot.convert("RGB").getpixel((screenshot.width//2,screenshot.height//2))
                                 assert pixel==(0,0,255),("cropped raster painted pixel",pixel)
                             print("Actual BoardApp static legacy slots: raster bytes and painted crop, grouped and locked visuals, hidden identity without content, reserved collisions rejected PASS",flush=True)
+                            raster_head=(await recover(pool,board)).sequence
+                            for surface in (pilot,peer):
+                                svg=surface.get_by_label("Тестовая доска")
+                                img=surface.locator('img[data-pilot-raster-id="mixed-photo"]')
+                                source=await img.get_attribute("src")
+                                assert source.startswith("blob:")
+                                for _ in range(40):
+                                    await svg.press("ArrowRight")
+                                await surface.locator('img[data-pilot-raster-id="mixed-photo"]:not([src])').wait_for(state="attached",timeout=10000)
+                                assert await img.count()==1
+                                await svg.press("Home")
+                                await surface.locator('img[data-pilot-raster-id="mixed-photo"][src]').wait_for(state="attached",timeout=10000)
+                                assert await img.get_attribute("src")==source
+                                await assert_static_slots(surface)
+                                image=surface.locator('[data-board-pilot-object="mixed-image"] .media-host')
+                                screenshot=Image.open(io.BytesIO(await image.screenshot()))
+                                assert screenshot.convert("RGB").getpixel((screenshot.width//2,screenshot.height//2))==(0,0,255)
+                            assert (await recover(pool,board)).sequence==raster_head
+                            print("Actual BoardApp raster viewport: pan away and home in both roles, original URL/crop and no navigation writes PASS",flush=True)
                             before_pilot=await recover(pool,board)
                             bounds=await pilot.get_by_label("Тестовая доска").bounding_box()
                             assert bounds and bounds["width"]>200 and bounds["height"]>200

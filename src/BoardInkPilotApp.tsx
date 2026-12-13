@@ -79,7 +79,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
         const pdf=config.pdfAttachmentGrant!==undefined;
         const legacy=(pdf?prepareBoardInkPdfPreviewLegacy:prepareBoardInkLegacy)(config.legacyVersion,config.legacyDocument,config.importedInkIds);
         // Application mounts always reauthorize; isolated empty fixtures may skip it.
-        const assets=pdf?createPilotPdfConnection(config,world.current!,window.location.hostname):createPilotRasterConnection(config,world.current!,visiblePilotRasterIds(legacy),window.location.hostname);
+        const assets=pdf?createPilotPdfConnection(config,world.current!,window.location.hostname):createPilotRasterConnection(config,world.current!,visiblePilotRasterIds(legacy),window.location.hostname,report);
         raster=assets;
         if(!assets)world.current!.style.visibility="visible";
         const opened=await openOwnedInkSession({
@@ -142,7 +142,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
             const ids=[...selected.current].filter(eligible);
             selected.current=new Set(ids);setSelectionCount(ids.length);
             return ids.length?{kind,ids}:null;
-          },report,(body,doc)=>renderBoardInkLegacy(body,doc,assets&&("rasterUrl" in assets?assets.rasterUrl:assets.url),assets&&"pdfUrl" in assets?assets.pdfUrl:undefined));
+          },report,(body,doc)=>renderBoardInkLegacy(body,doc,assets&&("rasterUrl" in assets?assets.rasterUrl:assets.url),assets&&"pdfUrl" in assets?assets.pdfUrl:undefined,!pdf&&!!assets));
         camera=mountInkPilotCamera(svg.current!,world.current!,legacy.view,{
           canNavigate:()=>!!host&&!host.adapter.pointerActive()&&opened.status().state!=="blocked",
           touchNavigate:()=>handRef.current,controls:readInkPilotControls(config.author),

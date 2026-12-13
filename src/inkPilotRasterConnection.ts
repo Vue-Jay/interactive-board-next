@@ -3,7 +3,56 @@ import {readControlledEntry,controlledAdmissionUrl,type EntryScope} from "./cont
 import {createPilotRasterAssets,type PilotRasterGrant} from "./inkPilotRasterAssets";
 import {checkedInkBoard} from "./inkPilotBoardScope";
 type Config=EntryScope&{url:string;sourceDigest?:string;rasterGrant?:PilotRasterGrant;canWrite:boolean;applicationOrigin?:string;legacyDocument?:unknown;importedInkIds?:readonly string[]};
-export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:readonly string[],pageHost:string){
+// A frozen raster slot keeps its original bytes/URL but does not keep an
+// active DOM image source while it is well outside the viewport. This is
+// deliberately not a bound on native browser image caches or GPU memory.
+type RasterSlot={node:Element;src:string};
+const RASTER_OVERSCAN=256;
+export function mountPilotRasterViewport(root:SVGGElement,slots:readonly RasterSlot[],onError:(error:unknown)=>void){
+  const svg=root.ownerSVGElement,win=root.ownerDocument?.defaultView;
+  if(!svg||!win||!slots.length){
+    for(const {node,src} of slots)node.setAttribute("src",src);
+    return ()=>{};
+  }
+  const entries=slots.map(({node,src})=>({node,src,box:node.closest("[data-board-pilot-object]")??node}));
+  let disposed=false,frame:number|undefined;
+  function refresh(){
+    if(disposed)return;
+    const view=svg!.getBoundingClientRect();
+    // Read all geometry before DOM writes, including the rotated object box,
+    // not the larger CSS image used to implement cropping.
+    const wanted=entries.map(({box})=>{
+      const b=box.getBoundingClientRect();
+      return view.width>0&&view.height>0&&b.width>0&&b.height>0&&
+        b.right>view.left-RASTER_OVERSCAN&&b.left<view.right+RASTER_OVERSCAN&&
+        b.bottom>view.top-RASTER_OVERSCAN&&b.top<view.bottom+RASTER_OVERSCAN;
+    });
+    // Release offscreen references before attaching newly visible sources.
+    for(let i=0;i<entries.length;i++)if(!wanted[i]&&entries[i].node.hasAttribute("src"))entries[i].node.removeAttribute("src");
+    for(let i=0;i<entries.length;i++)if(wanted[i]&&entries[i].node.getAttribute("src")!==entries[i].src)
+      entries[i].node.setAttribute("src",entries[i].src);
+  }
+  function schedule(){
+    if(disposed||frame!==undefined)return;
+    frame=win!.requestAnimationFrame(()=>{frame=undefined;try{refresh()}catch(error){onError(error)}});
+  }
+  // Camera changes only; do not observe the ink subtree or scan on each
+  // accepted operation. Resize also changes the screen-space viewport.
+  const mutation=new win.MutationObserver(schedule);
+  const resize=typeof win.ResizeObserver==="function"?new win.ResizeObserver(schedule):undefined;
+  function dispose(){
+    if(disposed)return;disposed=true;
+    mutation.disconnect();resize?.disconnect();win!.removeEventListener("resize",schedule);
+    if(frame!==undefined)win!.cancelAnimationFrame(frame);
+    frame=undefined;
+  }
+  try{
+    refresh();mutation.observe(root,{attributes:true,attributeFilter:["transform"]});
+    resize?.observe(svg);win!.addEventListener("resize",schedule);
+    return dispose;
+  }catch(error){dispose();throw error}
+}
+export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:readonly string[],pageHost:string,onError?:(error:unknown)=>void){
   controlledAdmissionUrl(config.url,pageHost,config.board,config.applicationOrigin);
   if(!checkedInkBoard(config.board)||!checkedInkBoard(config.author)||
     !Number.isSafeInteger(config.pilotEpoch)||config.pilotEpoch<1||
@@ -22,8 +71,10 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
   const imported=config.applicationOrigin!==undefined?JSON.stringify(config.importedInkIds??[]):undefined;
   const images=()=>root.querySelectorAll("[data-pilot-raster-id]");
   let generation=0,assets:ReturnType<typeof createPilotRasterAssets>|undefined,prepared=false,revealed=false;
+  let stopViewport:(()=>void)|undefined;
   root.style.visibility="hidden";
   function revoke(){
+    stopViewport?.();stopViewport=undefined;
     ++generation;prepared=revealed=false;
     root.style.visibility="hidden";
     try{for(const node of Array.from(images()))node.removeAttribute("src")}
@@ -69,7 +120,7 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
         // Reused immutable mixed slots still point to the previous URL. Restore
         // their sources only after an accepted frame from the new socket.
         const nodes=Array.from(images()).map(node=>({node,src:url(node.getAttribute("data-pilot-raster-id")!)}));
-        for(const {node,src} of nodes)node.setAttribute("src",src);
+        stopViewport=mountPilotRasterViewport(root,nodes,error=>{revoke();onError?.(error)});
         revealed=true;
       }catch(error){revoke();throw error}
     }

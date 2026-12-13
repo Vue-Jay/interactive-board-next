@@ -43,7 +43,7 @@ export function visiblePilotRasterIds(legacy:ReturnType<typeof prepareBoardInkLe
   }
   return [...ids];
 }
-export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document,rasterUrl?:(id:string)=>string,pdfPreviewUrl?:(id:string,page:number)=>string):SVGElement{
+export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document,rasterUrl?:(id:string)=>string,pdfPreviewUrl?:(id:string,page:number)=>string,deferRaster=false):SVGElement{
   const item=body as Item;
   if(item.kind==="pen"||item.kind==="marker"){
     if(!item.hidden&&!item.groupId)throw Error("pilot_unowned_source_ink");
@@ -89,7 +89,7 @@ export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document,ras
     image.style.width=String(100/(crop?.width??1))+"%";image.style.height=String(100/(crop?.height??1))+"%";
     image.style.left=String(-100*(crop?.x??0)/(crop?.width??1))+"%";image.style.top=String(-100*(crop?.y??0)/(crop?.height??1))+"%";
     image.setAttribute("data-pilot-raster-id",item.assetId!);
-    image.setAttribute("src",url);media.appendChild(image);content.prepend(media);
+    if(!deferRaster)image.setAttribute("src",url);media.appendChild(image);content.prepend(media);
   }
   if(item.kind==="pdf"){
     const page=checkedPilotPdfPage(item.pdfPage),url=pdfPreviewUrl!(item.assetId!,page);

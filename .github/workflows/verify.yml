@@ -55,6 +55,7 @@ jobs:
           node scripts/test-ink-vnext-session.mjs
           node scripts/test-controlled-writer-entry.mjs
           node scripts/test-ink-pilot-raster-assets.mjs
+          node scripts/test-ink-pilot-raster-connection.mjs
           node scripts/test-ink-vnext-browser.mjs
           node scripts/test-lektrus-peer-ink-browser.mjs
       - name: Typecheck and build
