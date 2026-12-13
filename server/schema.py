@@ -1,5 +1,6 @@
 """Apply the versioned PostgreSQL schema for the Timeweb deployment."""
 from pathlib import Path
+import hashlib
 
 SCHEMA_LOCK = 4983390431404923
 
@@ -20,3 +21,36 @@ async def apply_schema(conn):
                 continue
             await conn.execute(sql_file.read_text(encoding="utf-8"))
             await conn.execute("INSERT INTO lektrus_schema_versions(filename) VALUES($1)", sql_file.name)
+
+
+async def apply_native_release_schema(conn):
+    """Explicit, versioned installation on a stopped/starting single-writer service.
+
+    Normal apply_schema never installs these files. Install both scripts in
+    one transaction under the normal migration lock. Refuse unversioned
+    existing vNext streams and unknown schema changes rather than overwrite
+    live history. Existing legacy board rows are not selected for migration.
+    """
+    folder = Path(__file__).with_name("experimental_sql")
+    scripts = [(name, (folder / name).read_bytes())
+               for name in ("ink_journal.sql", "ink_protocol_fence.sql")]
+    digest = hashlib.sha256(b"\0".join(name.encode() + b"\0" + body for name, body in scripts)).hexdigest()
+    async with conn.transaction():
+        await conn.execute("SELECT pg_advisory_xact_lock($1)", SCHEMA_LOCK)
+        await conn.execute("SET LOCAL lock_timeout = '5s'")
+        await conn.execute("""CREATE TABLE IF NOT EXISTS lektrus_native_schema_versions (
+            version integer PRIMARY KEY CHECK(version=1),
+            digest text NOT NULL CHECK(digest ~ '^[0-9a-f]{64}$'),
+            applied_at timestamptz NOT NULL DEFAULT now())""")
+        installed = await conn.fetchval("SELECT digest FROM lektrus_native_schema_versions WHERE version=1")
+        if installed is not None:
+            if installed != digest:
+                raise RuntimeError("native_release_schema_requires_explicit_upgrade")
+            return False
+        if await conn.fetchval("SELECT to_regclass('ink_vnext_streams') IS NOT NULL"):
+            if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_streams)"):
+                raise RuntimeError("native_release_schema_unversioned_streams")
+        for _, body in scripts:
+            await conn.execute(body.decode("utf-8"))
+        await conn.execute("INSERT INTO lektrus_native_schema_versions(version,digest) VALUES(1,$1)",digest)
+        return True

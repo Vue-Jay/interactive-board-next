@@ -161,7 +161,8 @@ jobs:
           start_app() {
             docker run -d --name lektrus-amvera-ci --network host -v lektrus-amvera-ci:/data \
               -e DATABASE_URL -e LEKTRUS_ALLOWED_ORIGINS -e LEKTRUS_JWT_SECRET \
-              -e LEKTRUS_APPLY_SCHEMA lektrus-amvera:ci
+              -e LEKTRUS_APPLY_SCHEMA -e LEKTRUS_INK_VNEXT_NEW_BOARDS \
+              -e LEKTRUS_INK_VNEXT_INSTALL_SCHEMA lektrus-amvera:ci
             curl --retry 12 --retry-all-errors --retry-delay 1 -fsS \
               http://127.0.0.1:8080/api/v1/health | grep '"ok":true' >/dev/null
             curl --max-time 5 -fsS http://127.0.0.1:8080/api/v1/ready | grep '"ok":true' >/dev/null
@@ -210,6 +211,104 @@ jobs:
           start_app
           docker exec -u 10001 lektrus-amvera-ci cat /data/assets/probe | grep -x persisted >/dev/null
           test "$(curl -so /dev/null -w '%{http_code}' http://127.0.0.1:8080/assets/probe)" = 404
+          # Actual release image on a separate disposable database with an
+          # existing legacy document. Exercise opt-in installation and restart.
+          docker stop lektrus-amvera-ci
+          docker rm lektrus-amvera-ci
+          python - <<'PY'
+          import asyncio, os
+          import asyncpg
+
+          async def create_database():
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              try:
+                  await conn.execute("CREATE DATABASE lektrus_native_release_ci")
+              finally:
+                  await conn.close()
+
+          asyncio.run(create_database())
+          PY
+          export DATABASE_URL="postgresql://lektrus:test-password-only@127.0.0.1:5432/lektrus_native_release_ci"
+          PYTHONPATH=server python - <<'PY'
+          import asyncio, os, json
+          from uuid import UUID
+          import asyncpg, bcrypt
+          from schema import apply_schema
+
+          async def seed_legacy():
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              owner = UUID("10000000-0000-4000-8000-000000000001")
+              board = UUID("10000000-0000-4000-8000-000000000002")
+              try:
+                  await apply_schema(conn)
+                  await conn.execute("""INSERT INTO account_users
+                      (id,email,password_hash,display_name,account_role,teacher_status,email_confirmed_at)
+                      VALUES($1,'release-ci@example.test',$2,'CI','teacher','approved',now())""",
+                      owner,bcrypt.hashpw(b"ci-native-release-password",bcrypt.gensalt(rounds=4)).decode())
+                  await conn.execute("INSERT INTO boards(id,owner_id,title) VALUES($1,$2,'Legacy before release')",board,owner)
+                  await conn.execute("""INSERT INTO board_documents(board_id,document,version,updated_by)
+                      VALUES($1,$2::jsonb,1,$3)""",board,json.dumps({"version":1,"title":"Legacy before release",
+                      "view":{"x":0,"y":0,"zoom":1},"items":[]}),owner)
+                  assert await conn.fetchval("SELECT to_regclass('ink_vnext_streams') IS NULL")
+              finally:
+                  await conn.close()
+
+          asyncio.run(seed_legacy())
+          PY
+          export LEKTRUS_INK_VNEXT_NEW_BOARDS=true LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=true
+          start_app
+          python - <<'PY'
+          import asyncio, os
+          from uuid import UUID
+          import asyncpg, httpx
+
+          async def native_release_smoke():
+              legacy = UUID("10000000-0000-4000-8000-000000000002")
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              try:
+                  async with httpx.AsyncClient(base_url="http://127.0.0.1:8080") as client:
+                      login = await client.post("/api/v1/auth/login",json={"email":"release-ci@example.test","password":"ci-native-release-password"})
+                      assert login.status_code==200,login.status_code
+                      headers={"Authorization":"Bearer "+login.json()["access_token"]}
+                      old=await client.get(f"/api/v1/boards/{legacy}/document?entry_protocol=true",headers=headers)
+                      assert old.status_code==200 and old.json()["document"]["title"]=="Legacy before release",old.status_code
+                      assert old.json()["writer_admission"]=={"state":"legacy","epoch":0,"version":1}
+                      assert not await conn.fetchval("SELECT ink_vnext_native OR ink_vnext_legacy_frozen FROM boards WHERE id=$1",legacy)
+                      assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_streams WHERE board_id=$1)",legacy)
+                      created=await client.post("/api/v1/boards",headers=headers,json={"title":"Release native smoke"})
+                      assert created.status_code==201,created.status_code
+                      new=UUID(created.json()["id"])
+                      grant=await client.get(f"/api/v1/boards/{new}/ink-vnext/entry",headers=headers)
+                      assert grant.status_code==200,grant.status_code
+                      assert grant.json()["nativeBoard"] is True and grant.json()["canWrite"] is True
+                      assert grant.json()["admission"]=={"state":"pilot","epoch":1,"version":1}
+                  assert await conn.fetchval("SELECT count(*) FROM lektrus_native_schema_versions")==1
+                  print("Amvera explicit native release: legacy unchanged, native creation PASS")
+              finally:
+                  await conn.close()
+
+          asyncio.run(native_release_smoke())
+          PY
+          docker stop lektrus-amvera-ci
+          docker rm lektrus-amvera-ci
+          start_app
+          python - <<'PY'
+          import asyncio, os
+          import asyncpg
+
+          async def check_restart():
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              try:
+                  assert await conn.fetchval("SELECT count(*) FROM lektrus_native_schema_versions")==1
+                  assert await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE head=1 AND writer_mode='isolated_test'")==1
+                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE ink_vnext_native AND ink_vnext_legacy_frozen")==1
+                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE NOT ink_vnext_native AND NOT ink_vnext_legacy_frozen")==1
+                  print("Amvera release restart: schema and both boards retained PASS")
+              finally:
+                  await conn.close()
+
+          asyncio.run(check_restart())
+          PY
 
 
 

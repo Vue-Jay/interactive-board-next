@@ -53,8 +53,12 @@ async def init(dsn, password):
         await apply_schema(conn)
         async with conn.transaction():
             await identity_fence(conn)
-            for name in ("ink_journal.sql", "ink_protocol_fence.sql"):
-                await conn.execute((Path(__file__).with_name("experimental_sql") / name).read_text())
+            # New-board startup uses the same explicit versioned installer as
+            # the release image. Historical import experiments keep their
+            # existing isolated schema and never adopt active unversioned data.
+            if os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS") != "true":
+                for name in ("ink_journal.sql", "ink_protocol_fence.sql"):
+                    await conn.execute((Path(__file__).with_name("experimental_sql") / name).read_text())
             for email, role in ((TEACHER, "teacher"), (STUDENT, "student")):
                 hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
                 await conn.execute("""INSERT INTO account_users
@@ -153,14 +157,17 @@ async def smoke_native(dsn, password):
                 "email":STUDENT,"role":"editor","participant_role":"student"})
             if invited.status_code not in (200,201):
                 raise ValueError("acceptance_invitation_failed")
-            for headers in (teacher,student):
+            for role, headers in (("owner",teacher),("student",student)):
                 response = await client.get(url+"/ink-vnext/entry",headers=headers)
                 if response.status_code != 200:
-                    raise ValueError("acceptance_native_entry_failed")
+                    raise ValueError(f"acceptance_native_entry_failed:{role}:{response.status_code}")
                 grant = response.json()
                 if not (grant.get("nativeBoard") is True and grant.get("canWrite") is True
-                        and grant.get("objectMotion") is True and grant.get("pilotEpoch")==1):
-                    raise ValueError("acceptance_native_admission_failed")
+                        and grant.get("objectMotion") is True
+                        and grant.get("admission")=={"state":"pilot","epoch":1,"version":1}
+                        and (grant.get("source") or {}).get("epoch")==1
+                        and grant.get("board")==str(board)):
+                    raise ValueError(f"acceptance_native_admission_failed:{role}")
             row = await conn.fetchrow("""SELECT b.ink_vnext_native,b.ink_vnext_legacy_frozen,
                 s.head,s.writer_mode FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
                 WHERE b.id=$1""",board)

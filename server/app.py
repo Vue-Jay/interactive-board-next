@@ -149,6 +149,14 @@ async def lifespan(app: FastAPI):
         if native_setting not in ("","false","true") or native_setting=="true" and (ink_setting.strip() or motion_setting.strip()):
             raise ValueError("native_gateway_requires_separate_scope")
         native_boards=native_setting=="true"
+        install_native=os.getenv("LEKTRUS_INK_VNEXT_INSTALL_SCHEMA","")
+        if install_native not in ("","false","true") or install_native=="true" and (
+                not native_boards or os.getenv("LEKTRUS_APPLY_SCHEMA")!="true"):
+            raise ValueError("native_release_schema_requires_explicit_scope")
+        if install_native=="true":
+            from schema import apply_native_release_schema
+            async with app.state.pool.acquire() as conn:
+                await apply_native_release_schema(conn)
         if motion_setting.strip() and not ink_setting.strip():
             raise ValueError("object_motion_board_not_allowlisted")
         if ink_setting.strip() or native_boards:
@@ -157,8 +165,8 @@ async def lifespan(app: FastAPI):
             motion_boards = parse_application_boards(motion_setting)
             if not motion_boards<=ink_boards:
                 raise ValueError("object_motion_board_not_allowlisted")
-            # Never auto-install the experimental schema. A misconfigured
-            # enabled service must fail startup rather than select legacy.
+            # Without the explicit versioned installer opt-in, an enabled
+            # service must have its schema preinstalled. Fail closed otherwise.
             async with app.state.pool.acquire() as conn:
                 await conn.fetchval("SELECT ink_vnext_pilot_epoch FROM boards LIMIT 1")
                 await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE FALSE")
