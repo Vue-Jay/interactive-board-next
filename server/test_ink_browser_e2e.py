@@ -3793,6 +3793,35 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await audit_index(pool,board)
                         print("Native objects: student text edit and live move, teacher shape and image crop, student image move, ACL, history, compact + reload PASS",flush=True)
                         print("Fresh board normal App: UI create, UI student invite, two roles held draw/move/erase, personal undo/redo, reload and one writer protocol PASS",flush=True)
+                        from pypdf import PdfWriter
+                        pdf=io.BytesIO()
+                        writer=PdfWriter()
+                        writer.add_blank_page(width=200,height=300)
+                        writer.add_blank_page(width=300,height=200)
+                        writer.write(pdf)
+                        await ready(a)
+                        await a.get_by_label("Добавить фото или PDF",exact=True).set_input_files(
+                            {"name":"lesson.pdf","mimeType":"application/pdf","buffer":pdf.getvalue()})
+                        async def pdf_visible(page,number):
+                            await page.locator(f'canvas[aria-label="lesson.pdf, страница {number}"]:visible').wait_for(timeout=15000)
+                        await asyncio.gather(*(pdf_visible(page,1) for page in pages))
+                        await ready(a)
+                        await a.get_by_role("button",name="Следующая страница PDF",exact=True).click(timeout=15000)
+                        await asyncio.gather(*(pdf_visible(page,2) for page in pages))
+                        room=await wait_room(board,lambda v:any(p.kind=="pdf" and json.loads(p.body).get("pdfPage")==2 for p in v.object_poses.values()))
+                        pdf_pose=next(p for p in room.object_poses.values() if p.kind=="pdf")
+                        pdf_path=f"/api/v1/boards/{board}/assets/"+json.loads(pdf_pose.body)["assetId"]
+                        assert (await client.get(pdf_path,headers=member)).content==pdf.getvalue()
+                        assert (await client.get(pdf_path)).status_code in (401,403)
+                        assert await compact(pool,board)
+                        await asyncio.gather(*(page.reload() for page in pages))
+                        await asyncio.gather(*(ready(page) for page in pages))
+                        await asyncio.gather(*(pdf_visible(page,2) for page in pages))
+                        assert (await recover(pool,board)).object_poses[pdf_pose.object_id]==pdf_pose
+                        assert not writes,writes
+                        assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
+                        await audit_index(pool,board)
+                        print("Native PDF: normal upload, two-role page rendering, page selection, asset ACL, compact + reload PASS",flush=True)
                         await asyncio.gather(*(c.close() for c in contexts))
                     finally:await chromium.close()
         finally:

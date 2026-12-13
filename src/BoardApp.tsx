@@ -4401,14 +4401,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       });
       if(!changes.length)return;
       const id=changes[0],old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-      if(changes.length!==1||!["text","shape","image"].includes((item??old)!.kind)||
+      if(changes.length!==1||!["text","shape","image","pdf"].includes((item??old)!.kind)||
         (old?(!pose?.body||old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text):!!pose)||
-        (isStudent&&(item??old)?.kind==="image")){
+        (isStudent&&["image","pdf"].includes((item??old)!.kind))){
         setNotice("Эта команда недоступна на новой доске.");return;
       }
       const {id:key,x,y,...body}=item??{...old!,hidden:true};
       const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
         ...(body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
+          body.kind==="pdf"?["assetId","name","mime","pdfPage"]:
           ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
       if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
          (isStudent&&old&&old.createdBy!==authUser.id)||body.text.includes("\0")){
@@ -4987,8 +4988,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake]);
 
   const addMediaFile = async (file: File, position?: Point, offset = 0) => {
-    if(authorityEditor&&(!isBoardOwner||!["image/png","image/jpeg","image/webp"].includes(file.type)))
-      throw new Error("На новой доске владелец может добавить PNG, JPEG или WebP.");
+    if(authorityEditor&&(!isBoardOwner||!["image/png","image/jpeg","image/webp","application/pdf"].includes(file.type)))
+      throw new Error("На новой доске владелец может добавить PNG, JPEG, WebP или PDF.");
     if (!canEdit) throw new Error("У вас доступ только для просмотра");
     if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name}: файл больше 50 МБ`);
     const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
@@ -5056,7 +5057,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     const inserted=commit([...itemsRef.current,{...item,notes:undefined,hidden:undefined}]);
     if(authorityEditor){
-      if(!inserted)throw Error("Не удалось добавить изображение на доску.");
+      if(!inserted)throw Error("Не удалось добавить вложение на доску.");
       await inserted;
     }
     setSelected([item.id]);
@@ -5214,7 +5215,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       y: item.y,
       pdfPage: Math.max(1, (item.pdfPage ?? 1) + 1),
       groupId: undefined,
-      locked: false,
+      locked: authorityEditor?undefined:false,
     };
     commit([...itemsRef.current, copy]);
     setSelected([copy.id]);
@@ -9825,7 +9826,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <input
             ref={mediaInput}
             type="file"
-            accept={authorityEditor?"image/png,image/jpeg,image/webp":"image/*,.pdf,application/pdf"}
+            accept={authorityEditor?"image/png,image/jpeg,image/webp,.pdf,application/pdf":"image/*,.pdf,application/pdf"}
             multiple
             hidden
             aria-label="Добавить фото или PDF"

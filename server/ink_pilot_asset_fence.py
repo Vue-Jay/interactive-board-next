@@ -105,3 +105,33 @@ async def audit_imported_pdf_preflight(conn, board, manifest, document, stored, 
         public=[{key:entry[key] for key in ("id","mime","size","sha256")} for entry in actual]
         return public,evidence
     return evidence
+
+
+def require_native_attachment_source(document, inventory, *, reason="rollback_native_assets"):
+    """Match the live native PDF and raster references, including hidden slots."""
+    from ink_pilot_pdf_preflight import plan_pdf_source, require_pdf_inventory
+    if not isinstance(inventory, list):
+        raise ValueError(reason)
+    plan = plan_pdf_source(document)
+    require_pdf_inventory(plan, inventory)
+    require_raster_source(document, [e for e in inventory if e["mime"] != "application/pdf"], reason=reason)
+    return plan
+
+
+async def audit_native_attachment_source(conn, board, document, manifest):
+    """Reuse the existing private-byte audits; no imported PDF pilot grant."""
+    import asyncio
+    from assets import assets_root
+    from ink_frozen_assets import audit_frozen_assets, verify_asset_files
+    actual = await audit_frozen_assets(conn, board, manifest, verify_files=False)
+    public = [{k:e[k] for k in ("id","mime","size","sha256")} for e in actual]
+    plan = await asyncio.to_thread(require_native_attachment_source, document, public)
+    rasters = [e for e in actual if e["mime"] != "application/pdf"]
+    pdfs = [e for e in actual if e["mime"] == "application/pdf"]
+    def verify():
+        if rasters:
+            verify_asset_files(assets_root(), board, rasters, validate_rasters=True, expanded_raster_source=True)
+        if pdfs:
+            verify_asset_files(assets_root(), board, pdfs, validate_rasters=True, pdf_plan=plan)
+    await asyncio.to_thread(verify)
+    return public

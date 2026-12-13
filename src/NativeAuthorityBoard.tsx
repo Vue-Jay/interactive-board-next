@@ -147,7 +147,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         },
         async readAsset(id,signal){
           const allowed=()=>!cancelled&&!signal?.aborted&&admitted&&opened.status().state==="online"&&
-            current?.some(item=>item.kind==="image"&&item.assetId===id);
+            current?.some(item=>(item.kind==="image"||item.kind==="pdf")&&item.assetId===id);
           if(!allowed())throw Error("native_attachment_not_admitted");
           const data=await selfhostDownloadAsset(config.board,id);
           if(!data||!allowed())throw Error("native_attachment_not_admitted");

@@ -53,18 +53,16 @@ async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False,
             or prior["source_digest"]!=stage["source_digest"]):
         raise ValueError("legacy_rollback_stage_changed")
     if stage["native_assets"] is not None:
-        from ink_pilot_asset_fence import public_raster_inventory,require_raster_source,require_exact_inventory
-        from ink_frozen_assets import audit_frozen_assets
+        from ink_pilot_asset_fence import audit_native_attachment_source,require_exact_inventory
         if mixed_manifest(source).objects or not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1",board):
             raise ValueError("native_source_required")
         current=await asyncio.to_thread(mixed_manifest,document)
-        actual=public_raster_inventory(await audit_frozen_assets(conn,board,current,validate_rasters=True))
+        actual=await audit_native_attachment_source(conn,board,document,current)
         expected=decode(stage["native_assets"])
         if allow_removed:
             present=set(current.asset_ids)
             expected=[asset for asset in expected if asset["id"] in present]
         require_exact_inventory(expected,actual)
-        await asyncio.to_thread(require_raster_source,document,actual)
         return
     def manifests():
         original,current = mixed_manifest(source),mixed_manifest(document)

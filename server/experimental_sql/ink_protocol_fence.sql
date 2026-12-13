@@ -5,6 +5,12 @@
 -- normalized objects). No legacy trigger acquires the ink stream lock.
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_legacy_frozen boolean NOT NULL DEFAULT false;
 ALTER TABLE board_assets ADD COLUMN IF NOT EXISTS native_pixels integer CHECK(native_pixels>0);
+-- Only verified native uploads carry page costs. Existing and legacy rows stay NULL.
+ALTER TABLE board_assets ADD COLUMN IF NOT EXISTS native_pdf_page_pixels integer[]
+    CHECK(native_pdf_page_pixels IS NULL OR (content_type='application/pdf'
+        AND cardinality(native_pdf_page_pixels) BETWEEN 1 AND 256
+        AND array_position(native_pdf_page_pixels,NULL) IS NULL
+        AND 0 < ALL(native_pdf_page_pixels) AND 1500000 >= ALL(native_pdf_page_pixels)));
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_native boolean NOT NULL DEFAULT false;
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_pilot_epoch bigint NOT NULL DEFAULT 0 CHECK (ink_vnext_pilot_epoch BETWEEN 0 AND 9007199254740991);
 

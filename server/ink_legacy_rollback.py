@@ -104,7 +104,8 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
             raise ValueError("native_source_required")
         original=dict(original,items=list(projected_bodies(poses).values()))
         manifest=mixed_manifest(original)
-        require_raster_source(original,bundle["nativeAssets"],reason="rollback_native_assets")
+        from ink_pilot_asset_fence import require_native_attachment_source
+        require_native_attachment_source(original,bundle["nativeAssets"])
     if any(g["guard_type"] != "nonink" for g in bundle["guards"]):
         raise ValueError("rollback_unsupported_guard")
     if (len(bundle["guards"]) != len(manifest.reserved_ids)

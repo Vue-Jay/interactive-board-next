@@ -52,7 +52,7 @@ def _position(x, y, width, height):
     return abs(cx) + radius <= MAX_COORDINATE and abs(cy) + radius <= MAX_COORDINATE
 
 
-def seed_object_pose(body, *, checkpoint=False):
+def seed_object_pose(body, *, checkpoint=False, native_pdf=False):
     """Call on a trusted source body, after source/manifest verification.
 
     Reject groups, hidden objects and embedded ink. Raster images require an
@@ -63,11 +63,11 @@ def seed_object_pose(body, *, checkpoint=False):
     if not isinstance(body, dict) or not _identifier(body.get("id")):
         raise ValueError("invalid_object_motion_identity")
     kind = body.get("kind")
-    if (not isinstance(kind, str) or kind not in MOTION_KINDS
+    if (not isinstance(kind, str) or (kind not in MOTION_KINDS and not (kind == "pdf" and native_pdf))
             or body.get("hidden", False) is not False
             or body.get("groupId") not in (None, "")
             or body.get("stickerInk") is not None
-            or (kind != "image" and body.get("assetId") is not None)):
+            or (kind not in ("image", "pdf") and body.get("assetId") is not None)):
         raise ValueError("unsupported_object_motion_target")
     if kind == "image" and not checkpoint:
         import re
@@ -79,6 +79,9 @@ def seed_object_pose(body, *, checkpoint=False):
             raise ValueError("unsupported_object_motion_target")
         from ink_pilot_raster_policy import validate_raster_geometry
         validate_raster_geometry({"items": [body]})
+    if kind == "pdf" and not checkpoint:
+        from ink_pilot_pdf_preflight import plan_pdf_source
+        plan_pdf_source({"items": [body]})
     author, locked = body.get("createdBy"), body.get("locked", False)
     if (author is not None and (not isinstance(author, str) or not 1 <= len(author) <= 128)
             or type(locked) is not bool):
@@ -125,7 +128,7 @@ def prepare_object_translations(poses: Mapping[str, ObjectPose], frames, *, role
             raise ValueError("duplicate_object_motion_target")
         seen.add(op.op_id)
         old = poses.get(op.object_id)
-        if old is None or old.object_id != op.object_id or old.kind not in MOTION_KINDS:
+        if old is None or old.object_id != op.object_id or (old.kind not in MOTION_KINDS and not (old.kind == "pdf" and old.body)):
             raise ValueError("unsupported_object_motion_target")
         if old.body:
             import json

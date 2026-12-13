@@ -132,12 +132,21 @@ def make_asset_router(current_user, board_access) -> APIRouter:
             if content_length and size != int(content_length):
                 raise HTTPException(400, "Передано не всё содержимое файла.")
 
+            pdf_costs = None
             if native:
                 from ink_pilot_raster_policy import decode_static_raster
                 try:
-                    pixels = await asyncio.to_thread(lambda: decode_static_raster(temp.read_bytes(), mime))
+                    if mime == "application/pdf":
+                        from ink_pilot_pdf_preflight import inspect_pdf_bytes, MAX_BYTES
+                        if size > MAX_BYTES:
+                            raise ValueError("pilot_pdf_bytes")
+                        evidence = await asyncio.to_thread(lambda: inspect_pdf_bytes(temp.read_bytes(), {1}, include_all_page_costs=True))
+                        pdf_costs = evidence["allPageCosts"]
+                        pixels = evidence["pixels"]
+                    else:
+                        pixels = await asyncio.to_thread(lambda: decode_static_raster(temp.read_bytes(), mime))
                 except ValueError as exc:
-                    raise HTTPException(422, "Не удалось проверить изображение.") from exc
+                    raise HTTPException(422, "Не удалось проверить вложение.") from exc
             storage_name = uuid4()
             final = file_path(root, board_id, storage_name)
             async with request.app.state.pool.acquire() as conn:
@@ -160,13 +169,20 @@ def make_asset_router(current_user, board_access) -> APIRouter:
                                 FROM ink_vnext_streams WHERE board_id=$1""", board_id):
                             raise HTTPException(409, "Запись на доску приостановлена.")
                         used = await conn.fetchrow("""SELECT count(*) AS files,coalesce(sum(size_bytes),0) AS bytes,
-                            coalesce(sum(native_pixels),0) AS pixels FROM board_assets WHERE board_id=$1""", board_id)
+                            coalesce(sum(native_pixels) FILTER (WHERE content_type<>'application/pdf'),0) AS pixels,
+                            count(*) FILTER (WHERE content_type='application/pdf') AS pdf_files,
+                            coalesce(sum(size_bytes) FILTER (WHERE content_type='application/pdf'),0) AS pdf_bytes
+                            FROM board_assets WHERE board_id=$1""", board_id)
                         if (used["files"] >= MAX_ASSETS or used["bytes"] + size > MAX_AUDIT_BYTES
-                                or used["pixels"] + pixels > MAX_RASTER_SOURCE_PIXELS):
-                            raise HTTPException(413, "Недостаточно места для изображения на доске.")
+                                or (pdf_costs is None and used["pixels"] + pixels > MAX_RASTER_SOURCE_PIXELS)):
+                            raise HTTPException(413, "Недостаточно места для вложения на доске.")
+                        if pdf_costs is not None:
+                            from ink_pilot_pdf_preflight import MAX_FILES, MAX_TOTAL_BYTES
+                            if used["pdf_files"] >= MAX_FILES or used["pdf_bytes"] + size > MAX_TOTAL_BYTES:
+                                raise HTTPException(413, "Превышен допустимый объём PDF на доске.")
                         await conn.execute("SELECT set_config('lektrus.native_asset',$1,true)", f"{board_id}/{asset_id}")
-                    columns = ",native_pixels" if native else ""
-                    values = ",$8" if native else ""
+                    columns = ",native_pixels,native_pdf_page_pixels" if native else ""
+                    values = ",$8,$9" if native else ""
                     inserted = await conn.fetchval(
                         f"""INSERT INTO board_assets
                            (board_id,asset_id,storage_name,content_type,
@@ -175,7 +191,7 @@ def make_asset_router(current_user, board_access) -> APIRouter:
                            ON CONFLICT(board_id,asset_id) DO NOTHING
                            RETURNING asset_id""",
                         board_id, asset_id, storage_name, mime,
-                        size, sha.hexdigest(), user["id"], *([pixels] if native else []),
+                        size, sha.hexdigest(), user["id"], *([pixels,pdf_costs] if native else []),
                     )
                     if inserted is None:
                         raise HTTPException(409, "Вложение с таким ID уже существует.")

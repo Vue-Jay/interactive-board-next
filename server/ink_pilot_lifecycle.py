@@ -88,16 +88,14 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
     if native:
         from ink_native_objects import projected_bodies
         from ink_mixed_manifest import mixed_manifest
-        from ink_frozen_assets import audit_frozen_assets
-        from ink_pilot_asset_fence import public_raster_inventory, require_raster_source
+        from ink_pilot_asset_fence import audit_native_attachment_source
         if original or not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1", board):
             raise ValueError("native_source_required")
         bodies=await asyncio.to_thread(projected_bodies,room.object_poses)
         original.update(bodies)
         document=dict(config["document"],items=list(bodies.values()))
         manifest=await asyncio.to_thread(mixed_manifest,document)
-        assets=public_raster_inventory(await audit_frozen_assets(conn,board,manifest,validate_rasters=True))
-        await asyncio.to_thread(require_raster_source,document,assets)
+        assets=await audit_native_attachment_source(conn,board,document,manifest)
     if set(legacy) != original-set(config["importedInkIds"]):
         raise ValueError("mixed_order_guard_mismatch")
     frame = make_order_frame(order,room._strokes,legacy,head=room.sequence,

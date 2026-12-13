@@ -1963,20 +1963,39 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
         await submit(board,dict(type="object_translate",object_id="photo",op_id="move",generation=1,x=180,y=160))
         note=dict(kind="text",createdBy=str(TEACHER),width=130,height=75,text="Проверка",color="#6064d4")
         await submit(board,dict(photo,object_id="note",op_id="write",body=note))
+        from pypdf import PdfWriter
+        pdf=io.BytesIO()
+        writer=PdfWriter()
+        writer.add_blank_page(width=200,height=300)
+        writer.add_blank_page(width=300,height=200)
+        writer.write(pdf)
+        pdf_url=url+"/assets/lesson-pdf"
+        assert (await client.post(pdf_url,headers={**owner,"content-type":"application/pdf"},content=b"broken")).status_code==422
+        assert (await client.post(pdf_url,headers={**owner,"content-type":"application/pdf"},content=pdf.getvalue())).status_code==201
+        assert (await client.get(pdf_url,headers=owner)).content==pdf.getvalue()
+        pdf_body=dict(kind="pdf",assetId="lesson-pdf",mime="application/pdf",name="lesson.pdf",
+            createdBy=str(TEACHER),width=200,height=300,text="",pdfPage=1)
+        pdf_frame=dict(photo,object_id="pdf",op_id="pdf-insert",body=pdf_body)
+        with pytest.raises(InkJournalError,match="missing_native_pdf_page"):
+            await submit(board,dict(pdf_frame,body=dict(pdf_body,pdfPage=3)))
+        await submit(board,pdf_frame)
+        with pytest.raises(InkJournalError,match="missing_native_pdf_page"):
+            await submit(board,dict(pdf_frame,generation=1,op_id="invalid-page",body=dict(pdf_body,pdfPage=3)))
+        await submit(board,dict(pdf_frame,generation=1,op_id="page-two",body=dict(pdf_body,pdfPage=2)))
         assert await compact(pool,board)
         fence=await suspend_imported_pilot(pool,board,token,expected_epoch=1)
-        assert fence=={"head":4,"epoch":2}
-        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=4,object_motion=True)
-        assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"head":4,"epoch":4}
-        candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=4)
-        assert candidate["document"]["items"]==[dict(body,id="photo",x=180,y=160),dict(note,id="note",x=50,y=70)]
-        stage=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=4,
+        assert fence=={"head":6,"epoch":2}
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=6,object_motion=True)
+        assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"head":6,"epoch":4}
+        candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=6)
+        assert candidate["document"]["items"]==[dict(body,id="photo",x=180,y=160),dict(note,id="note",x=50,y=70),dict(pdf_body,id="pdf",x=50,y=70,pdfPage=2)]
+        stage=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=6,
             expected_source_version=1,expected_document_digest=candidate["documentDigest"])
         policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
         async def release():
-            return await release_staged_legacy(pool,board,token,expected_epoch=stage["epoch"],expected_head=4,
+            return await release_staged_legacy(pool,board,token,expected_epoch=stage["epoch"],expected_head=6,
                 expected_version=2,expected_digest=candidate["documentDigest"],**policy)
-        file=next((tmp_path/str(board)).iterdir())
+        file=next(p for p in (tmp_path/str(board)).iterdir() if p.read_bytes()==png.getvalue())
         file.write_bytes(bytes(len(png.getvalue())))
         with pytest.raises(ValueError,match="mixed_asset_digest"):
             await release()
@@ -1985,14 +2004,15 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
         grant=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],expected_version=2,
             expected_digest=candidate["documentDigest"],**policy)
         assert grant["document"]==candidate["document"]
-        updated=dict(grant["document"],items=[grant["document"]["items"][0],dict(grant["document"]["items"][1],text="После отката")])
+        updated=dict(grant["document"],items=[grant["document"]["items"][0],dict(grant["document"]["items"][1],text="После отката"),grant["document"]["items"][2]])
         payload={"expected_version":2,"document":updated}
         assert (await client.put(url+"/document",headers=owner,json=payload)).status_code==409
         saved=await client.put(url+"/document",headers={**owner,"X-Lektrus-Rollback-Grant":grant["grant"]},json=payload)
         assert saved.status_code==200,saved.text
         assert (await client.get(url+"/document",headers=owner)).json()["document"]==updated
         assert (await client.get(url+"/assets/pic",headers=owner)).content==png.getvalue()
-        assert (await recover(pool,board)).sequence==4
+        assert (await client.get(pdf_url,headers=owner)).content==pdf.getvalue()
+        assert (await recover(pool,board)).sequence==6
         await audit_index(pool,board)
     finally:
         await gateway.aclose()

@@ -38,6 +38,11 @@ def native_pose(key, x, y, body, generation):
                 or not isinstance(crop, dict) or crop.keys()-{"x","y","width","height"}
                 or not _number(body.get("imageSourceAspect", 1), 1/8192, 8192)):
             raise ValueError("invalid_native_raster")
+    elif body.get("kind") == "pdf":
+        if extra - {"assetId", "name", "mime", "pdfPage"}:
+            raise ValueError("invalid_native_pdf")
+        from ink_pilot_pdf_preflight import plan_pdf_source
+        plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
     elif body.get("kind") in ("text", "shape"):
         if (extra - {"color", "shapeType", "fontSize", "lineHeight"} - _ENUMS.keys()
                 or any(k in body and body[k] not in choices for k, choices in _ENUMS.items())
@@ -51,7 +56,7 @@ def native_pose(key, x, y, body, generation):
     encoded = json.dumps(body, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     if len(encoded.encode()) > 8192 or "\\u0000" in encoded:
         raise ValueError("invalid_native_size")
-    pose = seed_object_pose(dict(body, id=key, x=x, y=y, hidden=False))
+    pose = seed_object_pose(dict(body, id=key, x=x, y=y, hidden=False), native_pdf=body["kind"] == "pdf")
     return replace(pose, body=encoded, generation=generation)
 
 
@@ -87,6 +92,31 @@ def reserve_bytes(pose):
 
 async def write_set(conn, board, actor, old, frame):
     new = prepare_set(old, frame, actor)
+    if new.kind == "pdf":
+        # The file was checked before its native upload committed. Enforce the
+        # exact referenced-page budget, including hidden redo/rollback slots,
+        # under the journal stream lock. No parser or file I/O in this path.
+        from ink_pilot_pdf_preflight import MAX_PREVIEWS, MAX_PIXELS
+        body = frame["body"]
+        asset = body["assetId"]
+        page = body.get("pdfPage") or 1
+        costs = await conn.fetchval("""SELECT native_pdf_page_pixels FROM board_assets
+            WHERE board_id=$1 AND asset_id=$2 AND content_type='application/pdf' AND created_by=$3""",
+            board, asset, UUID(new.author))
+        if not costs or not 1 <= page <= len(costs):
+            raise ValueError("missing_native_pdf_page")
+        refs = await conn.fetch("""SELECT DISTINCT p.body::jsonb->>'assetId' AS asset,
+                coalesce((p.body::jsonb->>'pdfPage')::integer,1) AS page,
+                a.native_pdf_page_pixels[coalesce((p.body::jsonb->>'pdfPage')::integer,1)] AS pixels
+            FROM ink_vnext_object_poses p LEFT JOIN board_assets a
+                ON a.board_id=p.board_id AND a.asset_id=p.body::jsonb->>'assetId'
+            WHERE p.board_id=$1 AND p.kind='pdf' AND p.object_id<>$2""",
+            board, new.object_id)
+        pages = {(r["asset"], r["page"]): r["pixels"] for r in refs}
+        pages[(asset,page)] = costs[page-1]
+        if (len(pages)>MAX_PREVIEWS or any(p is None or p<=0 for p in pages.values())
+                or sum(pages.values())>MAX_PIXELS):
+            raise ValueError("native_pdf_capacity")
     if old is None:
         if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2)", board, new.object_id):
             raise ValueError("native_identity_conflict")

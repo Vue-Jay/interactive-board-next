@@ -14,7 +14,7 @@ def encode_poses(poses):
     version = 2 if any("body" in row for row in rows) else getattr(poses, "scope_version", 1)
     if version == 2:
         return {"version": 2, "poses": rows}
-    if version != 1 or any(row["kind"] == "image" for row in rows):
+    if version != 1 or any(row["kind"] in ("image", "pdf") for row in rows):
         raise ValueError("invalid_object_pose_checkpoint")
     return rows
 
@@ -42,11 +42,11 @@ def decode_poses(raw, sequence):
             row = {k:v for k,v in row.items() if k != "body"}
             if not isinstance(body,dict):
                 raise ValueError("invalid_native_checkpoint")
-        if not isinstance(row,dict) or set(row)!=fields or (version == 1 and row["kind"] == "image"):
+        if not isinstance(row,dict) or set(row)!=fields or (version == 1 and row["kind"] in ("image", "pdf")):
             raise ValueError("invalid_object_pose_checkpoint")
         pose=seed_object_pose({"id":row["object_id"],"kind":row["kind"],
             "createdBy":row["author"],"locked":row["locked"],"x":row["x"],
-            "y":row["y"],"width":row["width"],"height":row["height"],"rotation":row["rotation"]}, checkpoint=True)
+            "y":row["y"],"width":row["width"],"height":row["height"],"rotation":row["rotation"]}, checkpoint=True, native_pdf=body is not None and row["kind"] == "pdf")
         if (pose.object_id in result or not _integer(row["generation"],1,sequence)
                 or pose.locked and row["generation"]!=1):
             raise ValueError("invalid_object_pose_checkpoint")

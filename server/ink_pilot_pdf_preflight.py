@@ -183,7 +183,7 @@ def _worker_main():
     return _inspect_pdf(data)
 
 
-def inspect_pdf_bytes(data, pages):
+def inspect_pdf_bytes(data, pages, *, include_all_page_costs=False):
     if not 8 <= len(data) <= MAX_BYTES or not data.startswith(b"%PDF-"):
         raise ValueError("pilot_pdf_bytes")
     if not pages or len(pages)>MAX_PREVIEWS or any(type(p) is not int or not 1<=p<=MAX_PAGES for p in pages):
@@ -218,7 +218,10 @@ def inspect_pdf_bytes(data, pages):
         pixels = sum(preview_pixels(*dimensions[p-1]) for p in pages)
         if pixels>MAX_PIXELS:
             raise ValueError("pilot_pdf_pixel_capacity")
-        return {"pageCount":len(dimensions),"pages":{p:dimensions[p-1] for p in sorted(pages)},"pixels":pixels}
+        evidence = {"pageCount":len(dimensions),"pages":{p:dimensions[p-1] for p in sorted(pages)},"pixels":pixels}
+        if include_all_page_costs:
+            evidence["allPageCosts"] = [preview_pixels(*size) for size in dimensions]
+        return evidence
     finally:
         _WORKER.release()
 

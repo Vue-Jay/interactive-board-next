@@ -75,9 +75,11 @@ export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generat
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
-    requireInk(native&&["text","shape","image"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
+    requireInk(native&&["text","shape","image","pdf"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
       typeof body.text==="string"&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
-      (body.kind!=="image"||typeof body.assetId==="string"),"invalid_native_body");
+      (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
+      (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||
+        typeof body.pdfPage==="number"&&Number.isInteger(body.pdfPage)&&body.pdfPage>=1&&body.pdfPage<=256)),"invalid_native_body");
     if(body.imageCrop)Object.freeze(body.imageCrop);
     Object.freeze(body);
   }
