@@ -315,3 +315,55 @@ def test_rollback_checked_raster_preserves_hidden_and_visible_bodies():
         bundle["source"]["rasterAssets"]=bad
         with pytest.raises(ValueError,match="rollback_unsupported_source"):
             project_legacy_candidate(bundle)
+
+
+def test_copy_inventory_uses_real_partition_and_never_outputs_content(tmp_path, capsys):
+    import json, io, base64
+    from PIL import Image
+    from ink_copy_inventory import main
+
+    raw = io.BytesIO()
+    Image.new("RGB",(2,3)).save(raw,"PNG")
+    payload=base64.b64encode(raw.getvalue()).decode()
+    asset = {"id":"private-asset", "mime":"image/jpeg", "name":"private.jpg",
+             "data":"data:image/png;base64,"+payload, "size":999}
+    document = doc([stroke("private-group", groupId="g"), stroke("private-pen"),
+        {"id":"label", "kind":"text", "text":"private body", "x":2, "y":1, "width":90, "height":60},
+        {"id":"photo", "kind":"image", "x":0,"y":1,"width":20,"height":30,"name":"private.png","text":"","mime":"image/png","assetId":asset["id"], "hidden":True},
+        {"id":"second", "kind":"image", "x":0,"y":1,"width":20,"height":30,"name":"private.png","text":"","mime":"image/png","assetId":asset["id"]}])
+    bundle = {"format":"onlinerepetitor-board", "version":2, "document":document, "assets":[asset]}
+    path = tmp_path / "private-title.orboard"
+    path.write_text(json.dumps(bundle))
+    saved = path.read_bytes()
+    assert main([path]) == 0
+    output = capsys.readouterr().out
+    assert "private" not in output and AUTHOR not in output and payload not in output
+    result = json.loads(output)
+    assert result["kinds"] == {"pen":2, "image":2, "text":1}
+    assert result["stream_ink"] == result["retained_ink"] == result["hidden"] == result["grouped"] == 1
+    assert result["stream_points"] == 2 and result["unlocked_pose_candidates"] == {"text":1}
+    assert result["decoded_pixels"] == 6 and result["stale_mime"] == 1
+    assert result["attachment_bytes"] == len(raw.getvalue()) and result["required_attachments"] == {"image":1}
+    assert path.read_bytes() == saved
+    # Old exports have both stale attachment metadata and a stale image
+    # source. The strict activation fence must still reject that mismatch.
+    document["items"][-1]["mime"]="image/jpeg"
+    path.write_text(json.dumps(bundle))
+    assert main([path]) == 1
+    assert json.loads(capsys.readouterr().out)["issues"] == ["pilot_raster_source_mismatch"]
+    # Old exports could omit an unavailable blob. Check hidden references
+    # and keep the count of unsupported objects even when assets are absent.
+    document["items"].pop()
+    document["items"].append({"id":"private-comment", "kind":"comment", "hidden":True})
+    broken = tmp_path / "private-invalid.orboard"
+    broken.write_text('{"private":1,"private":2}')
+    for assets in ([], [asset, asset], [{**asset, "data":"data:image/png;base64,??"}],
+                   [{**asset, "data":"data:image/jpeg;base64,"+payload}]):
+        path.write_text(json.dumps({**bundle, "assets":assets}))
+        assert main([broken, path]) == 1
+        output = capsys.readouterr().out
+        assert "private" not in output
+        invalid, incomplete = map(json.loads, output.splitlines())
+        assert invalid == {"copy":1, "issues":["unreadable_or_incompatible_copy"]}
+        assert incomplete["copy"] == 2 and incomplete["kinds"]["comment"] == 1
+        assert incomplete["issues"] == ["attachment_inventory", "static_preview_policy"]

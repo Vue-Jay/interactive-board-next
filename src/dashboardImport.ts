@@ -2,7 +2,7 @@ import { createBoard, type BoardSummary } from "./boardStore";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { putAsset } from "./assetStore";
 import { parseDocument, type DocumentData } from "./boardModel";
-import { validatePortableBundle } from "./backupStore";
+import { withStoredAttachments, type StoredAttachment, validatePortableBundle } from "./backupStore";
 import type { AuthUser } from "./authStore";
 
 type LegacyAsset={id:string;name?:string;mime?:string;data:string};
@@ -28,7 +28,7 @@ export async function inspectBoardImport(file:File):Promise<BoardImportPreview>{
 export async function importAsNewBoard(user:AuthUser,preview:BoardImportPreview,onProgress?:(s:string)=>void):Promise<BoardSummary>{
  const board=await createBoard(user,preview.title);
  try{
-  const idMap=new Map<string,string>();let n=0;
+  const idMap=new Map<string,StoredAttachment>();let n=0;
   for(const asset of preview.bundledAssets){
    if(idMap.has(asset.id)||!preview.data.items.some(i=>i.assetId===asset.id))continue;
    onProgress?.(`Вложения: ${++n}/${preview.bundledAssets.length}`);
@@ -36,10 +36,10 @@ export async function importAsNewBoard(user:AuthUser,preview:BoardImportPreview,
    const blob=await fetch(asset.data).then(r=>r.blob());
    const item=preview.data.items.find(i=>i.assetId===asset.id);
    const id=crypto.randomUUID();
-   await putAsset(id,item?.kind==="pdf"?blob.slice(0,blob.size,"application/pdf"):blob,board.id);
-   idMap.set(asset.id,id);
+   const mime=await putAsset(id,item?.kind==="pdf"?blob.slice(0,blob.size,"application/pdf"):blob,board.id,false,true);
+   idMap.set(asset.id,{assetId:id,mime});
   }
-  const data:DocumentData={...preview.data,title:preview.title,items:preview.data.items.map(i=>i.assetId&&idMap.has(i.assetId)?{...i,assetId:idMap.get(i.assetId)!}:i)};
+  const data:DocumentData={...withStoredAttachments(preview.data,idMap),title:preview.title};
   if(isRemoteBackendEnabled()){
    const current=await getRemoteBoardDocument(board.id);
    const result=await saveRemoteBoardDocument(board.id,data,current?.version??null);

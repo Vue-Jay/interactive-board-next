@@ -157,7 +157,7 @@ import { changesSinceLastVisit, recentBoardHistory } from "./boardHistoryUtils";
 import { createBoardComment, listBoardComments, listBoardCommentParticipants, setBoardCommentResolved, type BoardCommentParticipant, type BoardCommentThread } from "./commentThreadsStore";
 import { subscribeBoardComments } from "./commentRealtime";
 import { LinkMediaPlayer, resolveLinkMedia } from "./linkMedia";
-import { safeBackupName, validatePortableBundle, type PortableBoardBundle } from "./backupStore";
+import { portableContents, withStoredAttachments, type StoredAttachment, safeBackupName, validatePortableBundle, type PortableBoardBundle } from "./backupStore";
 import { saveExport } from "./nativeFileExport";
 import { usesEmbeddedPdf } from "./embeddedPdf";
 import type { AttachmentPreview } from "./AttachmentPreviewDialog";
@@ -552,14 +552,6 @@ const cloneItems = (source: Item[], offset = 24): Item[] => {
     };
   });
 };
-
-const blobToDataUrl = (blob: Blob): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("Не удалось прочитать вложение"));
-    reader.readAsDataURL(blob);
-  });
 
 const fitItemToRect = (base: Item, rect: Bounds, keepWorldInk=false, resizeHandle=""): Item => {
   const sx = rect.width / Math.max(1, base.width);
@@ -4171,28 +4163,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     });
     try {
       setNotice("Подготавливаем переносимую копию…");
-      const assets: { id: string; name: string; mime: string; data: string }[] = [];
-      const media = data.items.filter((i) => (i.kind === "image" || i.kind === "pdf") && i.assetId);
-      const seen = new Set<string>();
-      for (const item of media) {
-        if (!item.assetId || seen.has(item.assetId)) continue;
-        seen.add(item.assetId);
-        const blob = await readBoardAsset(item.assetId);
-        if (!blob) continue;
-        assets.push({
-          id: item.assetId,
-          name: item.name ?? "file",
-          mime: item.mime ?? blob.type ?? "application/octet-stream",
-          data: await blobToDataUrl(blob),
-        });
-      }
+      const {document,assets}=await portableContents(data,readBoardAsset);
       const bundle: PortableBoardBundle = {
         format: "onlinerepetitor-board",
         version: 2,
         app: "OnlineRepetitor",
         exportedAt: new Date().toISOString(),
-        document: data,
-        assets: assets.map(asset=>({ ...asset, size: Math.round((asset.data.length * 3) / 4) })),
+        document,
+        assets,
       };
       validatePortableBundle(bundle);
       const saved = await saveExport(new Blob([JSON.stringify(bundle)], { type: "application/octet-stream" }), safeBackupName(title));
@@ -4425,7 +4403,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         JSON.stringify(before),
       );
       setPrevious(before);
-      const importedIds = new Map<string, string>();
+      const importedIds = new Map<string, StoredAttachment>();
       for (const asset of bundledAssets) {
         if (importedIds.has(asset.id) || !data.items.some(item => item.assetId === asset.id)) continue;
         try {
@@ -4433,15 +4411,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const blob = await fetch(asset.data).then(r => r.blob());
           const item = data.items.find(item => item.assetId === asset.id);
           const id = createId();
-          await putAsset(id, item?.kind === "pdf" ? blob.slice(0, blob.size, "application/pdf") : blob, boardSummary.id);
-          importedIds.set(asset.id, id);
+          const mime=await putAsset(id, item?.kind === "pdf" ? blob.slice(0, blob.size, "application/pdf") : blob, boardSummary.id, false, true);
+          importedIds.set(asset.id, {assetId:id,mime});
         } catch (error) {
           // Preserve v19 local imports even when one attachment is damaged.
           if (documentSyncEnabled) throw error;
         }
       }
-      data.items = data.items.map(item => item.assetId && importedIds.has(item.assetId)
-        ? { ...item, assetId: importedIds.get(item.assetId)! } : item);
+      data=withStoredAttachments(data,importedIds);
       await ensureBoardAssets(boardSummary.id, data);
       applyDocument(data);
       setNotice(
@@ -5068,7 +5045,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
 
     const id = createId();
-    await putAsset(id, isPdf ? file.slice(0, file.size, "application/pdf") : file, boardSummary.id, !documentSyncEnabled);
+    const storedMime=await putAsset(id, isPdf ? file.slice(0, file.size, "application/pdf") : file, boardSummary.id, !documentSyncEnabled);
     const rect = board.current?.getBoundingClientRect();
     const center = position ?? world({ x: (rect?.width ?? 800) / 2, y: (rect?.height ?? 600) / 2 });
     const item: Item = {
@@ -5083,7 +5060,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       text: "",
       assetId: id,
       name: file.name,
-      mime: file.type || (isPdf ? "application/pdf" : "image/*"),
+      mime: storedMime || file.type || (isPdf ? "application/pdf" : "image/*"),
       notes: isStudent ? `student-media-request:${authUser.id}:${authUser.name}` : undefined,
       hidden: isStudent ? true : undefined,
     };

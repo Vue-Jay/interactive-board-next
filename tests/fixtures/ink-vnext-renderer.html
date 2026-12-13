@@ -2,6 +2,7 @@
 <html><head><meta charset="utf-8"><title>Ink vNext renderer and IndexedDB test</title></head>
 <body><svg width="800" height="600" viewBox="0 0 800 600"><g id="world"></g></svg>
 <script type="module">
+import {portableContents,withStoredAttachments} from "/src/backupStore.ts";
 import {createConfirmedInkStore} from "/src/inkVNextStore.ts";
 import {mountInkRenderer,createFrozenInkNode} from "/src/inkVNextRenderer.ts";
 import {mountMixedInkRenderer} from "/src/inkVNextMixedRenderer.ts";
@@ -261,6 +262,20 @@ try{
   for(const mime of ["image/png","image/jpeg","image/webp"]){
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,mime));
     check(blob?.type===mime,"raster fixture codec "+mime);
+    if(mime==="image/webp"){
+      const original={kind:"image",assetId:"a",mime:"image/jpeg",name:"asset.jpg"};
+      const source={items:[original,{...original,hidden:true}]};
+      let reads=0;
+      const copy=await portableContents(source,async()=>{reads++;return blob});
+      check(reads===1&&copy.assets.length===1&&copy.assets[0].size===blob.size&&copy.assets[0].mime===mime&&
+        copy.assets[0].data.startsWith("data:image/webp;base64,")&&original.mime==="image/jpeg"&&
+        copy.document.items.every(i=>i.mime===mime),"portable copy follows optimized bytes, no live edit");
+      const imported=withStoredAttachments(source,new Map([["a",{assetId:"fresh",mime}]]));
+      check(imported.items.every(i=>i.mime===mime&&i.assetId==="fresh")&&original.assetId==="a","restore shared WebP aliases");
+      let missing=false;
+      try{await portableContents(source,async()=>null)}catch{missing=true}
+      check(missing,"missing attachment must not silently disappear");
+    }
     const dims=pilotRasterDimensions(new Uint8Array(await blob.arrayBuffer()),mime);
     check(dims.width===3&&dims.height===2&&dims.pixels===6,"raster header dimensions "+mime);
     await verifyPilotRasterDecode(blob,dims.width,dims.height);

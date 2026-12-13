@@ -159,25 +159,27 @@ async function optimizeImage(blob: Blob): Promise<Blob> {
   }
 }
 
-export async function putAsset(id: string, blob: Blob, boardId: string, localOnly = false) {
+export async function putAsset(id: string, blob: Blob, boardId: string, localOnly = false, preserveBytes = false): Promise<string> {
   if(isDemoBoard(boardId)) {
     if(blob.size>50*1024*1024||!(blob.type.startsWith("image/")||blob.type==="application/pdf"))throw new Error("Нужно изображение или PDF размером до 50 МБ");
     demoAssets.set(assetPath(boardId,id),blob);
-    return;
+    return blob.type;
   }
-  blob = await optimizeImage(blob);
-  if (localOnly) return putLocalAsset(assetPath(boardId, id), blob);
+  // A restored backup already contains stored bytes. Avoid another lossy encode.
+  if (!preserveBytes) blob = await optimizeImage(blob);
+  if (localOnly) { await putLocalAsset(assetPath(boardId, id), blob); return blob.type; }
   if (blob.size > 50 * 1024 * 1024 || !(blob.type.startsWith("image/") || blob.type === "application/pdf")) {
     throw new Error("Нужно изображение или PDF размером до 50 МБ");
   }
   const path = assetPath(boardId, id);
   if (usesSelfhostAssets(boardId)) await selfhostUploadAsset(boardId,id,blob);
   else if (isRemoteBackendEnabled()) await remoteAssetRequest(path, blob);
-  else return putLocalAsset(id, blob);
+  else { await putLocalAsset(id, blob); return blob.type; }
   synchronized.add(assetSyncKey(boardId,id));
   rememberAsset(path, blob);
   // A full browser cache must not turn a successful upload into an error.
   await putLocalAsset(path, blob).catch(() => {});
+  return blob.type;
 }
 
 export async function getAsset(id: string, boardId: string): Promise<Blob | null> {
@@ -266,7 +268,7 @@ export async function ensureBoardAssets(boardId: string, document: DocumentData)
 // Pending jobs must not be evicted by the completed thumbnail LRU. A
 // second viewport entry should join the original load/decode, not duplicate it.
 const pendingDisplayPreviews = new Map<string, Promise<Blob | null>>();
-const displayPreviews = new Map<string, Blob>();
+const displayPreviews = new Map<string, Promise<Blob | null>>();
 const DISPLAY_PREVIEW_LIMIT = 12;
 const DISPLAY_DECODE_LIMIT=2;
 let activeDisplayDecodes=0;
@@ -287,7 +289,7 @@ export function getDisplayAsset(id: string, boardId: string): Promise<Blob | nul
   const existing = displayPreviews.get(key);
   if (existing) {
     displayPreviews.delete(key);displayPreviews.set(key,existing);
-    return Promise.resolve(existing);
+    return existing;
   }
   const inFlight=pendingDisplayPreviews.get(key);
   if(inFlight)return inFlight;
@@ -335,7 +337,7 @@ export function getDisplayAsset(id: string, boardId: string): Promise<Blob | nul
     pendingDisplayPreviews.delete(key);
     // Keep only small, successful thumbnails in the completed LRU.
     if(!blob||blob.size>DISPLAY_PREVIEW_ITEM_BYTES)return;
-    displayPreviews.set(key,blob);
+    displayPreviews.set(key,pending);
     while(displayPreviews.size>DISPLAY_PREVIEW_LIMIT){
       const oldest=displayPreviews.keys().next().value;
       if(oldest===undefined)break;
