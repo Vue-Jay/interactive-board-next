@@ -13,6 +13,8 @@ import AdminStoragePanel from "./AdminStoragePanel";
 import AdminGuestsPanel from "./AdminGuestsPanel";
 import {adminBoardContext,type AdminTab,type AdminBoardContext} from "./adminBoardNavigation";
 import AdminBoardMigrationPanel from "./AdminBoardMigrationPanel";
+import {isSelfhostBackendEnabled,selfhostExportBoardSync} from "./selfhostApi";
+import {saveExport} from "./nativeFileExport";
 import "./AdminScreen.css";
 
 type RolePreview="actual"|"teacher"|"student";
@@ -66,6 +68,15 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
  const toggleWorkspace=(userId:string)=>{if(previewUserId===userId)closeWorkspace();else void openWorkspace(userId)};
  useEffect(()=>{if(initialContext.userId)void openWorkspace(initialContext.userId)},[initialContext.userId]);
  const openFromAdmin=(board:BoardSummary)=>onOpenBoard(board,{tab,userId:tab==="users"?previewUserId:null,userQuery:query,boardQuery,migrationQuery,migrationFilter});
+ const [journalBusy,setJournalBusy]=useState<string|null>(null);
+ const downloadJournal=async(id:string)=>{
+  if(journalBusy||!isSelfhostBackendEnabled())return;
+  setJournalBusy(id);try{
+   const journal=await selfhostExportBoardSync(id);
+   const saved=await saveExport(new Blob([JSON.stringify(journal,null,2)],{type:"application/json"}),`lektrus-sync-${id}-${new Date().toISOString().slice(0,10)}.json`);
+   setNotice(saved?"Журнал синхронизации выгружен.":"Выгрузка отменена.");
+  }catch(e){setNotice(e instanceof Error?e.message:"Не удалось выгрузить журнал синхронизации.")}finally{setJournalBusy(null)}
+ };
  const copyBoardId=async(id:string)=>{try{await navigator.clipboard.writeText(id);setNotice("ID доски скопирован.")}catch{setNotice("Не удалось скопировать ID. Его можно выделить вручную.")}};
  const filteredBoards=useMemo(()=>{const q=boardQuery.trim().toLocaleLowerCase("ru");return !q?boards:boards.filter(x=>`${x.title} ${x.ownerName} ${x.ownerEmail} ${x.id}`.toLocaleLowerCase("ru").includes(q))},[boards,boardQuery]);
  const review=async(id:string,approve:boolean)=>{setBusy(id);try{await reviewTeacherRequest(id,approve);setNotice(approve?"Преподаватель одобрен":"Доступ преподавателя отозван");await load()}catch(e){setNotice(e instanceof Error?e.message:"Не удалось изменить доступ")}finally{setBusy("")}};
@@ -116,15 +127,15 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
       {expanded&&<section id={panelId} className="admin-user-workspace" aria-label={`Доски пользователя ${x.name}`} aria-busy={workspaceLoading}>
        <div className="admin-user-workspace-head"><h3>Доски пользователя</h3>{!workspaceLoading&&!workspaceError&&<span>{workspaceBoards.length}</span>}</div>
        {workspaceLoading?<div className="boards-empty" role="status">Загрузка досок…</div>:workspaceError?<div className="admin-user-workspace-error" role="alert"><span>{workspaceError}</span><button type="button" className="boards-secondary" onClick={()=>void openWorkspace(x.userId)}>Повторить</button></div>:workspaceBoards.length===0?<div className="boards-empty">Доступных досок нет.</div>:
-        <div className="admin-board-list">{workspaceBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><div className="admin-board-id"><code>{board.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void copyBoardId(board.id)}>Копировать ID</button></div><span>Владелец: {board.ownerName}</span><small>Обновлена {fmt(board.updatedAt,true)}</small></div></div><button type="button" className="students-primary" onClick={()=>openFromAdmin(board)}>{adminEdit?"Редактировать":"Просмотреть"}</button></article>)}</div>}
+        <div className="admin-board-list">{workspaceBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><div className="admin-board-id"><code>{board.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void copyBoardId(board.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void downloadJournal(board.id)}>{journalBusy===board.id?"Выгружаем…":"Журнал"}</button>}</div><span>Владелец: {board.ownerName}</span><small>Обновлена {fmt(board.updatedAt,true)}</small></div></div><button type="button" className="students-primary" onClick={()=>openFromAdmin(board)}>{adminEdit?"Редактировать":"Просмотреть"}</button></article>)}</div>}
       </section>}
     </article>})}</div>
         {loaded&&filtered.length===0&&<div className="boards-empty"><strong>Пользователи не найдены</strong><span>Измени строку поиска.</span></div>}
    </>}</>:tab==="boards"?<>
     <div className="admin-users-toolbar"><div><h2>Все доски</h2><span>{adminEdit?"Режим редактирования включён":"Режим просмотра чужих досок"} · {filteredBoards.length} из {boards.length}</span></div><input type="search" aria-label="Поиск досок" value={boardQuery} onChange={e=>setBoardQuery(e.target.value)} placeholder="Название, владелец, email или ID"/></div>
-    <div className="admin-board-list">{filteredBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><div className="admin-board-id"><code>{board.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void copyBoardId(board.id)}>Копировать ID</button></div><span>{board.ownerName}{board.ownerEmail?` · ${board.ownerEmail}`:""}</span><small>Обновлена {fmt(board.updatedAt,true)} · участников: {board.memberCount}</small></div></div><button type="button" className="students-primary" onClick={()=>openFromAdmin(board)}>Открыть</button></article>)}</div>
+    <div className="admin-board-list">{filteredBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><div className="admin-board-id"><code>{board.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void copyBoardId(board.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void downloadJournal(board.id)}>{journalBusy===board.id?"Выгружаем…":"Журнал"}</button>}</div><span>{board.ownerName}{board.ownerEmail?` · ${board.ownerEmail}`:""}</span><small>Обновлена {fmt(board.updatedAt,true)} · участников: {board.memberCount}</small></div></div><button type="button" className="students-primary" onClick={()=>openFromAdmin(board)}>Открыть</button></article>)}</div>
     {loaded&&filteredBoards.length===0&&<div className="boards-empty"><strong>Доски не найдены</strong><span>Измени строку поиска.</span></div>}
-   </>:tab==="migration"?<AdminBoardMigrationPanel boards={boards} loaded={loaded} onOpenBoard={openFromAdmin} onCopyId={copyBoardId} query={migrationQuery} onQuery={setMigrationQuery} filter={migrationFilter} onFilter={setMigrationFilter}/>:tab==="news"?<AdminNewsPanel/>:tab==="finance"?<AdminFinancePanel/>:tab==="storage"?<AdminStoragePanel/>:tab==="maintenance"?<AdminMaintenancePanel users={users}/>:<AdminMailPanel onUnread={setUnread}/>}
+   </>:tab==="migration"?<AdminBoardMigrationPanel boards={boards} loaded={loaded} onOpenBoard={openFromAdmin} onCopyId={copyBoardId} onJournal={downloadJournal} journalBusy={journalBusy} query={migrationQuery} onQuery={setMigrationQuery} filter={migrationFilter} onFilter={setMigrationFilter}/>:tab==="news"?<AdminNewsPanel/>:tab==="finance"?<AdminFinancePanel/>:tab==="storage"?<AdminStoragePanel/>:tab==="maintenance"?<AdminMaintenancePanel users={users}/>:<AdminMailPanel onUnread={setUnread}/>}
   </section>
  </main>
 }

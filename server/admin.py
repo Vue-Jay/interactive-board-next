@@ -517,7 +517,12 @@ def make_admin_router(current_user) -> APIRouter:
     async def admin_migration_preflight(board_id: UUID, request: Request, user=Depends(current_user)):
         require_admin(user)
         from admin_board_migration import preliminary_board_check
-        return await preliminary_board_check(request.app.state.pool, board_id)
+        from app import _subscribers
+        from board_sync_journal import server_sync_journal
+        result = await preliminary_board_check(request.app.state.pool, board_id,legacy_busy=lambda board:bool(_subscribers.get(board)))
+        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_preflight","engine":"legacy",
+            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
+        return result
 
     @router.get("/api/v1/admin/users/{user_id}/boards")
     async def admin_list_user_workspace(user_id: UUID, request: Request,

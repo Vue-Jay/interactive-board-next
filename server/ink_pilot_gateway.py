@@ -57,7 +57,7 @@ class InkPilotGateway:
     def motion_enabled(self,board_id: UUID):
         return self.new_boards or board_id in self.object_motion_boards
 
-    async def serve(self,ws: WebSocket,board_id: UUID):
+    async def serve(self,ws: WebSocket,board_id: UUID,*,journal=None):
         if (ws.headers.get("origin") not in self.origins or (not self.new_boards and board_id not in self.boards)):
             await ws.close(code=4403)
             return
@@ -116,7 +116,7 @@ class InkPilotGateway:
                 acquire_room=lambda:self.registry.lease(board_id),
                 allowed_origins=self.origins,
                 authenticate=authenticate,
-                on_admitted=admitted,participant_seats=self.registry.participant_seats)
+                on_admitted=admitted,participant_seats=self.registry.participant_seats,journal=journal)
         finally:
             admitted()
             self._tasks.discard(task)

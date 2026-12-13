@@ -3608,6 +3608,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         pages=[await c.new_page() for c in contexts]
                         a,b=pages
                         writes=[];sockets=[[],[]]
+                        rollback_responses=[]
                         object_batches=[set(),set()]
                         def track_socket(ws,index):
                             sockets[index].append(ws.url)
@@ -3628,6 +3629,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                 "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+");")
                             page.on("websocket",lambda ws,index=index:track_socket(ws,index))
                             page.on("request",lambda req:writes.append(req.url) if req.method=="PUT" and "/document" in req.url else None)
+                            page.on("response",lambda response,index=index:rollback_responses.append((index,response.status)) if response.request.method=="PUT" and "/document" in response.url else None)
                         async def ready(page,editing=True):
                             root=page.locator('[data-board-authority="vnext"]')
                             try:
@@ -3962,6 +3964,19 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert not writes,writes
                         assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
                         await audit_index(pool,board)
+                        from board_sync_journal import server_sync_journal, read_sync_events, read_vnext_export_state
+                        writer=server_sync_journal(app)
+                        writer.flush_vnext(board)
+                        await writer.drain()
+                        async with pool.acquire() as conn:
+                            technical=await read_sync_events(conn,board)
+                            vnext_state=await read_vnext_export_state(conn,board)
+                        commits=[e for e in technical if e["event"]=="vnext_commit_batch"]
+                        assert {str(TEACHER),str(STUDENT)} <= {e["actor_id"] for e in commits},technical
+                        assert all(e["engine"]=="vnext" and e["epoch"]==1 and e["count"]>=0 for e in commits)
+                        assert vnext_state["head"]==(await recover(pool,board)).sequence
+                        assert any(e["operation_counts"].get("object_set",0) for e in commits)
+                        print("Native technical journal: both authenticated authors, committed operation counts and current watermark PASS",flush=True)
                         print("Native student attachments: durable request, preview, atomic teacher approval, undo/redo, rejection, reload and one writer PASS",flush=True)
                         # Switch both real browser sessions to the imported
                         # document while the fresh board remains native.
@@ -4084,7 +4099,9 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                 row=(await client.get(document_url,headers=owner)).json()
                                 if row["version"]>previous["version"]:break
                                 await asyncio.sleep(.1)
-                            else:pytest.fail("fresh rollback legacy write not persisted")
+                            else:
+                                state=await actor.evaluate("""()=>({authority:document.querySelector(\'[data-board-authority="legacy-rollback"]\')?.dataset.boardAuthority,notices:Array.from(document.querySelectorAll(\'[role="status"],[role="alert"]\'),e=>e.textContent?.slice(0,160)).slice(0,8),pen:!!document.querySelector(\'[data-interface-control="pen"][aria-pressed="true"]\')})""")
+                                pytest.fail(f"fresh rollback legacy write not persisted: actor={author}, http={rollback_responses[-12:]}, state={state}")
                             await pixel(peer,[check(510,y)])
                             before_items,after_items=document_items(previous),document_items(row)
                             new_ids=set(after_items)-set(before_items)

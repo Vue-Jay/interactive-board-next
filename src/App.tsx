@@ -746,6 +746,8 @@ export default function App() {
   // board or spend the retry budget again. A genuine user/permission change
   // still reloads with the fresh server-authorized board role.
   const studioAdminAccess=route.kind==="board"&&route.boardId===INTERFACE_STUDIO_BOARD_ID&&isAppAdmin;
+  const adminInspectionAllowed=route.kind==="board"&&!!adminBoardReturnPath(window.location.search)&&isAppAdmin&&appRolePreview==="actual";
+  const adminInspectionEdit=adminInspectionAllowed&&adminEdit;
   useEffect(() => {
     if (!authReady || !authUser) return;
     let alive = true;
@@ -756,7 +758,7 @@ export default function App() {
     setPreparedBoard(null);
     setBoardLoadError(null);
     setSharePasswordRequired(false);
-    const inspect=route.kind==="board"&&!!adminBoardReturnPath(window.location.search)&&isAppAdmin;
+    const inspect=adminInspectionAllowed;
     setAdminInspecting(inspect);
     if (route.kind === "site") { setBoardLoading(false); return; }
     if (route.kind === "tool") { setBoardLoading(false); return; }
@@ -808,7 +810,7 @@ export default function App() {
               // No ordinary openBoard draft hydration or delta cache across
               // a rollback epoch. The mounted editor obtains its own grant.
               setPreparedBoard(null);setRemoteVersion(null);
-              if(inspect&&!adminEdit&&board.role!=="viewer")throw Error("Для открытия собственной восстановленной доски включите режим редактирования или откройте её из личного кабинета.");
+              if(inspect&&!adminInspectionEdit&&board.role!=="viewer")throw Error("Для открытия собственной восстановленной доски включите режим редактирования или откройте её из личного кабинета.");
               setRollbackEntry({route,actor:authUser.id});setActiveBoard(board);
               setBoardMountKey(key=>key+1);clearPendingBoardPath();setBoardLoading(false);return;
             }
@@ -817,17 +819,18 @@ export default function App() {
             const pilot=await readApplicationInkEntry(boardId.toLowerCase(),authUser.id,entryAbort.signal);
             if(!alive)return;
             // Never silently promote an administrator in inspection mode to a writer.
-            if(inspect&&!adminEdit&&pilot.canWrite)throw Error("Для открытия собственной доски vNext включите режим редактирования в админке или откройте её из личного кабинета.");
+            if(inspect&&!adminInspectionEdit&&pilot.canWrite)throw Error("Для открытия собственной доски vNext включите режим редактирования в админке или откройте её из личного кабинета.");
             // Do not hydrate or write any legacy draft, template or assets.
             setPreparedBoard(null);setRemoteVersion(null);setActiveBoard(null);
             setPilotBoard({route,entry:pilot});
             clearPendingBoardPath();setBoardLoading(false);return;
           }
         }
-        const board=selfhost?entry?.board??null:await readBoardWithRetry(async()=>inspect?(await listAdminBoards()).find(row=>row.id.toLowerCase()===boardId.toLowerCase())??null:getBoardForUser(authUser,boardId),()=>alive);
+        let board=selfhost?entry?.board??null:await readBoardWithRetry(async()=>inspect?(await listAdminBoards()).find(row=>row.id.toLowerCase()===boardId.toLowerCase())??null:getBoardForUser(authUser,boardId),()=>alive);
         if (!alive) return;
         if (!board) throw new Error("Доска недоступна. Попросите владельца прислать ссылку для доступа.");
-        await openBoard(inspect?{...board,role:"viewer",participantRole:"observer"}:board, () => alive,startedAt,entry?.document);
+        if(inspect)board={...board,role:"viewer",participantRole:"observer"};
+        await openBoard(board, () => alive,startedAt,entry?.document);
       } catch (error) {
         if (!alive) return;
         setBoardLoading(false);
@@ -843,7 +846,7 @@ export default function App() {
     })();
     return () => { alive = false; entryAbort.abort(); };
   }, [route, authReady, authUser?.id, authUser?.email, authUser?.guestBoardId, authUser?.accountRole,
-      authUser?.teacherStatus, authUser?.isAdmin, studioAdminAccess, navigate, openBoard, submittedSharePassword, mobileJoinUrl, isAppAdmin, adminEdit]);
+      authUser?.teacherStatus, authUser?.isAdmin, studioAdminAccess, navigate, openBoard, submittedSharePassword, mobileJoinUrl, adminInspectionAllowed, adminInspectionEdit]);
 
   useEffect(()=>{
     if(route.kind==="demo"||!authUser)return;

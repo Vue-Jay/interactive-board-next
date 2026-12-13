@@ -35,7 +35,7 @@ from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
 from fastapi.responses import JSONResponse, Response
 from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group, run_history_compactor
-from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS
+from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS, read_vnext_export_state
 import attachment_approvals as approvals
 from board_visits import make_visit_router
 from feedback_mail import run_feedback_mail
@@ -949,7 +949,7 @@ async def application_ink_events(websocket: WebSocket, board_id: UUID):
     if gateway is None:
         await websocket.close(code=4403)
         return
-    await gateway.serve(websocket, board_id)
+    await gateway.serve(websocket, board_id, journal=server_sync_journal(websocket.app))
 
 
 _subscribers: dict[UUID, dict[WebSocket, str]] = defaultdict(dict)
@@ -1721,7 +1721,7 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
     def log_event(event, **fields):
         writer.submit(board_id, user["id"], {"event":event, "expected_version":expected_version,
             "transport":transport, "occurred_at_ms":occurred_at, "elapsed_ms":round((time.monotonic()-started)*1000),
-            "timings_ms":timings, "ink":bool(ink_gesture), **diagnostics, **fields})
+            "timings_ms":timings, "ink":bool(ink_gesture), "engine":"legacy-rollback" if rollback_grant else "legacy", **diagnostics, **fields})
     try:
         result = await _persist_document(board_id, expected_version, request, user, version_only,
                                         document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics,
@@ -1779,12 +1779,14 @@ async def get_board_sync_journal(board_id: UUID, request: Request, user=Depends(
         error(403, "Журнал доступен только администратору.")
     writer = server_sync_journal(request.app)
     writer.flush_trace(board_id)
+    writer.flush_vnext(board_id)
     await writer.drain()
     async with request.app.state.pool.acquire() as conn:
         await board_access(conn, board_id, user["id"])
         rows=await read_sync_events(conn,board_id)
         version=await conn.fetchval("SELECT version FROM board_documents WHERE board_id=$1", board_id)
-    return {"board_id":str(board_id),**export_metadata(rows,version,writer),"events":rows}
+        vnext_state=await read_vnext_export_state(conn,board_id)
+    return {"board_id":str(board_id),**export_metadata(rows,version,writer),"vnext_state":vnext_state,"events":rows}
 
 
 @app.put("/api/v1/boards/{board_id}/document")

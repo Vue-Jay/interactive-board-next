@@ -298,7 +298,7 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
 
 
 async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
-                            authenticate,on_admitted=lambda:None,participant_seats=None):
+                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None):
     if ws.headers.get("origin") not in allowed_origins:
         await ws.close(code=4403)
         return
@@ -308,6 +308,11 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
     close_code=1000
     leases=AsyncExitStack()
     diagnostic=None
+    journal_actor=None
+    journal_epoch=None
+    def log(event, **fields):
+        if journal is not None and journal_actor is not None:
+            journal.submit(board_id,journal_actor,{"event":event,"engine":"vnext","epoch":journal_epoch,"transport":"socket",**fields})
     try:
         raw_hello=await asyncio.wait_for(receive_frame(ws,8192),timeout=5)
         bound_hello,board_bound=scoped_hello(raw_hello,board_id)
@@ -343,6 +348,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             raise PermissionError("object_motion_room_mismatch")
         diagnostic=leases.enter_context(room._diagnostics.context("initial" if after is None else "resume"))
         on_admitted()
+        journal_actor, journal_epoch = actor, identity.pilot_epoch
+        log("vnext_socket_online", resumed=after is not None)
 
         async def send_encoded(encoded):
             if len(encoded.encode("utf-8"))>MAX_WIRE_BYTES:
@@ -487,6 +494,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         or not valid_batch_shape(frame["operations"])):
                     raise BadFrame("invalid_submit")
                 request=frame["request_id"]
+                started=asyncio.get_running_loop().time() if journal is not None else 0
                 try:
                     receipts=await room.submit(actor,frame["operations"],authorize=identity.write,
                         **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}),
@@ -494,13 +502,18 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         **({"authorize_object_motion":identity.authorize_object_motion} if requested_motion else {}),
                         **({"request_id":request} if parse_queue_request(request) is not None else {}))
                 except (InvalidInkOperation,InkJournalError) as exc:
+                    log("vnext_submit_rejected", status=409)
                     await send({"type":"rejected","request_id":request,"reason":str(exc)})
                     # A dependent submit may already be buffered by WebSocket.
                     # Stop at the first rejection: never bypass a failed prefix.
                     return
                 except PermissionError:
+                    log("vnext_submit_rejected", status=403)
                     await send({"type":"rejected","request_id":request,"reason":"forbidden"})
                     return
+                if journal is not None:
+                    journal.record_vnext_batch(board_id,actor,identity.pilot_epoch,frame["operations"],receipts,
+                        round((asyncio.get_running_loop().time()-started)*1000))
                 with room._write_diagnostics.batch(frame["operations"],kind="ack"):
                     with write_phase("ack_send"):
                         await send({"type":"ack","request_id":request,"receipts":[
@@ -539,6 +552,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 task.cancel()
         if tasks:
             await asyncio.gather(*tasks,return_exceptions=True)
+        if journal is not None and journal_actor is not None:
+            journal.flush_vnext(board_id)
+            log("vnext_socket_offline", close_code=close_code)
         try:
             try:
                 await asyncio.wait_for(ws.close(code=close_code),timeout=1)
