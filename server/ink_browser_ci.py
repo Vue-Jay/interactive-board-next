@@ -20,7 +20,7 @@ def ink(case):
 SHARDS = {
     'legacy': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke', '18m'),
                (LEGACY + '::test_thirty_socket_sustained_classroom_load', '8m')],
-    'capacity': [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-1k-five-1min',
+    'capacity': [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-2700-two-1min', 'loaded-1k-five-1min',
                                               'loaded-5k-five-1min', 'loaded-10k-total-five-1min')]
                 + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-local', 'vnext-first-local')],
     'sustained': [(ink('loaded-five-5min'), '15m'),
@@ -30,7 +30,7 @@ SHARDS = {
     'erase': [(ink('loaded-2700-erase-five-5min'), '15m'),
               (INK + '::test_real_browser_recovers_after_gateway_process_death[gateway]', '5m'),
               (INK + '::test_real_browser_recovers_after_gateway_process_death[browser]', '5m')],
-    'network': [(ink(case), '10m') for case in ('loaded-2700-rtt80', 'loaded-2700-rtt150-jitter15',
+    'network': [(ink(case), '10m') for case in ('loaded-2700-rtt80', 'loaded-2700-two-rtt80-1min', 'loaded-2700-rtt150-jitter15',
                                                 'loaded-2700-kernel-rtt80-loss1')]
                + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-rtt150-jitter15', 'vnext-first-rtt150-jitter15')],
 }

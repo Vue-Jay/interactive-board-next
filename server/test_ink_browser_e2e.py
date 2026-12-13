@@ -84,11 +84,13 @@ async def assert_blocked_boardapp_download(page, config, rows, expected_head):
                           (5000,5,60,0,0,0,0,False),(9995,5,60,0,0,0,0,False),
                           (2700,5,60,80,0,0,0,False),(2700,5,60,150,15,0,0,False),(2700,5,60,80,0,1,0,False),
                           (2700,30,60,0,0,0,0,False),(2700,5,0,0,0,0,300,False),
-                          (2700,30,60,0,0,0,0,True)]]+[(1000,2,0,0,0,0,0,False,True)],
+                          (2700,30,60,0,0,0,0,True), (2700,2,60,0,0,0,0,False),
+                          (2700,2,60,80,0,0,0,False)]]+[(1000,2,0,0,0,0,0,False,True)],
                          ids=["empty-two","loaded-1k-five-1min","loaded-five-5min","loaded-5k-five-1min",
                               "loaded-10k-total-five-1min","loaded-2700-rtt80","loaded-2700-rtt150-jitter15",
                               "loaded-2700-kernel-rtt80-loss1","loaded-2700-thirty-1min",
-                              "loaded-2700-erase-five-5min","guarded-2700-thirty-1min","mixed-1k-two"])
+                              "loaded-2700-erase-five-5min","guarded-2700-thirty-1min",
+                              "loaded-2700-two-1min","loaded-2700-two-rtt80-1min","mixed-1k-two"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,background_count,participant_count,sustain_seconds,
                                              rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded,mixed):
     from fastapi import FastAPI, WebSocket
@@ -102,11 +104,11 @@ async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,backgro
              "configured_loss_percent":loss_percent,
              "echo_rtt_ms":await calibrate(rtt_ms,jitter_ms) if rtt_ms and not loss_percent else None,
              "kernel":{} if loss_percent else None}
-    # Reuse the same correlated point oracle on both existing 30-context
-    # profiles, with the original 80ms five-context trace unchanged.
+    # Use the same correlated point oracle for the individual-lesson and
+    # classroom profiles. The original 80ms five-context trace is unchanged.
     phase_trace=PhaseTrace(participant_count=participant_count) if (
         (rtt_ms==80 and jitter_ms==0 and not loss_percent)
-        or (participant_count==30 and sustain_seconds==60 and not rtt_ms)) else None
+        or (participant_count in (2,30) and sustain_seconds==60 and not rtt_ms)) else None
     if phase_trace:
         phase_trace.install(monkeypatch,ink_room)
     board=await fixture(client,writer_mode=None if mixed else "isolated_test")
