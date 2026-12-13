@@ -3506,6 +3506,8 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     personal history and reload on the PostgreSQL-backed normal App route.
     No old copy, seeded strokes, fixture UI or manual board allowlist."""
     from playwright.async_api import async_playwright
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
     from ink_application_gateway import create_application_gateway
     from ink_compare_browser import PROBE, SCREEN
     from uuid import UUID
@@ -3525,12 +3527,22 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     gateway=create_application_gateway(pool,[],[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),new_boards=True)
     assert app.state.ink_vnext_gateway is None
     app.state.ink_vnext_gateway=gateway
+    # The application CORS middleware captures its origins at import time.
+    # The random Vite port was allocated afterwards. Use the same isolated
+    # outer ASGI CORS boundary as the existing paired-browser stand, without
+    # modifying production middleware or the gateway authorization.
+    isolated=FastAPI()
+    isolated.add_middleware(CORSMiddleware,allow_origins=[origin],allow_credentials=False,
+        allow_methods=["GET","HEAD","POST","PUT","PATCH","DELETE"],
+        allow_headers=["Authorization","Content-Type","X-File-Name","X-Material-Title",
+                       "X-Material-Folder","X-Lektrus-Rollback-Grant"])
+    isolated.mount("/",app)
     vite=None
     async with AsyncExitStack() as resources:
         listener=resources.enter_context(socket.socket())
         listener.bind(("127.0.0.1",0));listener.listen(128)
         api_origin=f"http://127.0.0.1:{listener.getsockname()[1]}"
-        server=uvicorn.Server(uvicorn.Config(app,log_level="error",lifespan="off"))
+        server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
         server.install_signal_handlers=lambda:None
         task=asyncio.create_task(server.serve(sockets=[listener]))
         try:
@@ -3547,6 +3559,13 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         except httpx.HTTPError:pass
                         await asyncio.sleep(.1)
                     else:pytest.fail("native lesson server startup failed")
+                    # Fail at the actual transport boundary rather than a
+                    # 90-second missing editor timeout if the stand is broken.
+                    for method,headers in (("POST","authorization,content-type"),("GET","authorization")):
+                        cors=await http.options(api_origin+"/api/v1/boards",headers={
+                            "Origin":origin,"Access-Control-Request-Method":method,
+                            "Access-Control-Request-Headers":headers})
+                        assert cors.status_code==200 and cors.headers.get("access-control-allow-origin")==origin, (method,cors.status_code,cors.text)
                 async with async_playwright() as pw:
                     chromium=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
                         "--disable-background-timer-throttling","--disable-renderer-backgrounding",
@@ -3566,10 +3585,14 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             page.on("request",lambda req:writes.append(req.url) if req.method=="PUT" and "/document" in req.url else None)
                         async def ready(page,editing=True):
                             root=page.locator('[data-board-authority="vnext"]')
-                            await root.locator("section.board").wait_for(timeout=90000)
-                            await page.wait_for_function(
-                                "editing=>{const el=document.querySelector('[data-board-authority=vnext]');return el?.dataset.authorityReady==='true'&&(!editing||el.dataset.authorityEditReady==='true')}",
-                                arg=editing,timeout=30000)
+                            try:
+                                await root.locator("section.board").wait_for(timeout=90000)
+                                await page.wait_for_function(
+                                    "editing=>{const el=document.querySelector('[data-board-authority=vnext]');return el?.dataset.authorityReady==='true'&&(!editing||el.dataset.authorityEditReady==='true')}",
+                                    arg=editing,timeout=30000)
+                            except Exception as error:
+                                diagnostic=await page.evaluate("""()=>{const el=document.querySelector('[data-board-authority=vnext]');return {path:location.pathname,authority:el?{...el.dataset}:null,board:!!document.querySelector('section.board'),alerts:Array.from(document.querySelectorAll('[role=alert],[role=alertdialog],[role=status]'),e=>e.textContent?.slice(0,300)).slice(0,8)}}""")
+                                raise AssertionError(f"Native normal App readiness: {diagnostic}") from error
                             assert await page.locator('[data-board-ink-pilot],[data-board-ink-observer]').count()==0
                         async def choose(page,tool):
                             await ready(page)
@@ -3596,10 +3619,15 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.get_by_role("button",name="Создать доску",exact=True).click(timeout=60000)
                         dialog=a.get_by_role("dialog",name="Создание доски")
                         await dialog.get_by_placeholder("Например, Химия · 9 класс").fill("Fresh native lesson")
-                        await dialog.get_by_role("button",name="Создать и открыть →").click()
-                        await ready(a)
-                        board=UUID(a.url.split("/board/",1)[1].split("?",1)[0].split("#",1)[0])
+                        async with a.expect_response(lambda response:response.request.method=="POST" and
+                                response.url==api_origin+"/api/v1/boards",timeout=30000) as creation:
+                            await dialog.get_by_role("button",name="Создать и открыть →").click()
+                        created=await creation.value
+                        assert created.status==201,(created.status,await created.text())
+                        board=UUID((await created.json())["id"])
+                        await a.wait_for_url(origin+"/board/"+str(board),timeout=30000)
                         assert gateway.boards==frozenset() and await gateway.allows_board(board)
+                        await ready(a)
                         assert (await recover(pool,board)).sequence==1
                         # Standard editor invite dialog, real authenticated member endpoint.
                         await a.get_by_role("button",name="Добавить участника",exact=True).click()
