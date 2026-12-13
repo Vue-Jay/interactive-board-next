@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import ts from "typescript";
 const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
 const app=read("src/BoardApp.tsx"),model=read("src/boardModel.ts");
 const util=read("src/boardBackground.ts"),css=read("src/lektrusBoardBackground.css"),main=read("src/appEntry.tsx");
@@ -7,7 +8,43 @@ assert.match(model,/background:normalizeBoardBackground\(d\.background\)/);
 assert.match(model,/export function normalizeBoardBackground/);
 assert.doesNotMatch(model,/from "\.\/boardBackground"/);
 assert.match(model,/background:normalizeBoardBackground\(data\.background\)/);
-assert.match(app,/const canChangeBoardBackground=backgroundIsShared\?canManageBoard:true/);
+// Execute the actual BoardApp permission and mutation callbacks, not a string
+// match on their implementation. Authority mode cannot write legacy background.
+const start=app.indexOf("  const canChangeBoardBackground=");
+const end=app.indexOf("  useEffect(()=>{",start);
+assert.ok(start>=0&&end>start,"BoardApp background callbacks missing");
+const compile=source=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const roleExports={};
+new Function("exports",compile(read("src/lektrusBoardRolePreview.ts")))(roleExports);
+const exercise=new Function("authorityEditor","backgroundIsShared","canManageBoard","boardBackground","personalBackground","setBoardBackground","setPersonalBackground","setBackgroundIsShared","normalizeBoardBackground",compile(app.slice(start,end))+"\nreturn {canChangeBoardBackground,updateBoardBackground,changeBackgroundSharing};");
+const cases=[
+  ["owner","teacher",undefined,false,true],
+  ["editor","teacher","co_teacher",false,false],
+  ["editor","student","student",false,false],
+  ["editor","student","student",true,false],
+  ["viewer","teacher",undefined,false,false],
+];
+for(const [boardRole,accountRole,participantRole,isGuest,manager] of cases){
+  const {canManageBoard}=roleExports.boardRoleCapabilities({preview:"actual",boardRole,accountRole,participantRole,isGuest,isAppAdmin:false,adminMaintenance:false});
+  assert.equal(canManageBoard,manager);
+  for(const authority of [false,true])for(const shared of [false,true]){
+    const writes=[];
+    const base={mode:"dots",color:"#ffffff",opacity:100};
+    const personal={...base,mode:"plain"};
+    const setter=kind=>value=>writes.push([kind,typeof value==="function"?value(kind==="shared"?base:personal):value]);
+    const api=exercise(authority?{}:undefined,shared,canManageBoard,base,personal,setter("shared"),setter("personal"),setter("sharing"),x=>x);
+    const allowed=!authority&&(!shared||manager);
+    assert.equal(api.canChangeBoardBackground,allowed);
+    api.updateBoardBackground({opacity:35});
+    assert.deepEqual(writes,allowed?[[shared?"shared":"personal",{...(shared?base:personal),opacity:35}]]:[]);
+    writes.length=0;
+    api.changeBackgroundSharing(!shared);
+    assert.deepEqual(writes,!authority&&manager?[["sharing",!shared]]:[]);
+  }
+}
+assert.match(app,/aria-label="Сделать фон общим для всех" disabled=\{!!authorityEditor\}/);
+assert.match(app,/if\(demoMode\|\|backgroundIsShared\|\|!personalBackground\)return/);
+
 assert.match(app,/setBoardBackground\(normalizeBoardBackground\(data\.background\)\)/);
 assert.match(app,/const onlyBackgroundChanged=/);
 assert.match(app,/if\(onlyBackgroundChanged\)\{[\s\S]*?setBoardBackground\(normalizeBoardBackground\(data\.background\)\)/);

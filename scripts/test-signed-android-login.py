@@ -256,6 +256,10 @@ try:
                     return '401'
                 if 'Слишком много попыток' in value:
                     return '429'
+                # A server HTTP failure is distinct from a transport timeout.
+                # Never turn a 503 (or any non-401 response) into a pass or resubmit.
+                if re.search(r'HTTP\s+[45]\d{2}\b', value):
+                    raise AssertionError(f'Android login received unexpected server response: {value}')
                 if any(part in value for part in ('не ответил на запрос Android', 'TLS', '(DNS)', 'Время ожидания собственного сервера', 'Не удалось установить соединение')):
                     raise AssertionError(f'Android login transport failed: {value}')
             return None
