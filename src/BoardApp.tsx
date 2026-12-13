@@ -1,3 +1,4 @@
+import {connectorItemFromPoints,syncBoundConnectors} from "./boardConnectorProjection";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -575,37 +576,6 @@ const fitItemToRect = (base: Item, rect: Bounds, keepWorldInk=false, resizeHandl
   };
 };
 
-const connectorItemFromPoints = (
-  start: Point,
-  end: Point,
-  connectorStyle: ConnectorStyle,
-  color: string,
-  weight: number,
-  id: string = createId(),
-  connectorRouting: ConnectorRouting = "straight",
-  connectorStartBinding?: ConnectorBinding,
-  connectorEndBinding?: ConnectorBinding,
-  text = "",
-  arrowHeadStyle:ArrowHeadStyle="triangle",
-  arrowHeadSize=8,
-): Item => {
-  const pad = Math.max(12, weight * 3);
-  const x = Math.min(start.x, end.x) - pad;
-  const y = Math.min(start.y, end.y) - pad;
-  const width = Math.max(24, Math.abs(end.x - start.x) + pad * 2);
-  const height = Math.max(24, Math.abs(end.y - start.y) + pad * 2);
-  return {
-    id,
-    kind: "connector",
-    x, y, width, height, text,
-    color, weight, connectorStyle, connectorRouting,arrowHeadStyle,arrowHeadSize,
-    connectorStart: { x: start.x - x, y: start.y - y },
-    connectorEnd: { x: end.x - x, y: end.y - y },
-    ...(connectorStartBinding ? { connectorStartBinding: { ...connectorStartBinding } } : {}),
-    ...(connectorEndBinding ? { connectorEndBinding: { ...connectorEndBinding } } : {}),
-  };
-};
-
 const snappedConnectorEnd = (start: Point, end: Point, snap45: boolean): Point => {
   if (!snap45) return end;
   const dx = end.x - start.x, dy = end.y - start.y;
@@ -617,16 +587,6 @@ const snappedConnectorEnd = (start: Point, end: Point, snap45: boolean): Point =
 };
 
 type ConnectorAnchorHit = { point: Point; binding: ConnectorBinding };
-
-const bindingPoint = (binding: ConnectorBinding | undefined, byId: ReadonlyMap<string,Item>): Point | null => {
-  if (!binding) return null;
-  const target = byId.get(binding.itemId);
-  if (!target) return null;
-  return {
-    x: target.x + target.width * binding.nx,
-    y: target.y + target.height * binding.ny,
-  };
-};
 
 const connectorAnchor = (point: Point, items: Item[], threshold: number, excludeId?: string): ConnectorAnchorHit | null => {
   let best: ConnectorAnchorHit | null = null;
@@ -655,57 +615,6 @@ const connectorAnchor = (point: Point, items: Item[], threshold: number, exclude
   return best;
 };
 
-const syncBoundConnectors = (source: Item[]): Item[] => {
-  // Neither connector-free boards nor standalone arrows need any anchor
-  // rebuild. Preserve object identities so heavy subject widgets don't
-  // rerender just because somebody rotates or resizes an unrelated item.
-  if(!source.some(item=>item.kind==="connector"&&
-    (item.connectorStartBinding||item.connectorEndBinding)))return source;
-  // Anchors share one lookup index. Rebuild ONLY when the resolved geometry
-  // actually changes, not every connector on every pointermove.
-  const byId=new Map(source.map(item=>[item.id,item] as const));
-  let changed=false;
-  const next=source.map((item) => {
-    if(item.kind!=="connector"||
-      (!item.connectorStartBinding&&!item.connectorEndBinding))return item;
-    const startFallback = { x: item.x + (item.connectorStart?.x ?? 0), y: item.y + (item.connectorStart?.y ?? item.height / 2) };
-    const endFallback = { x: item.x + (item.connectorEnd?.x ?? item.width), y: item.y + (item.connectorEnd?.y ?? item.height / 2) };
-    const boundStart = bindingPoint(item.connectorStartBinding, byId);
-    const boundEnd = bindingPoint(item.connectorEndBinding, byId);
-    const start = boundStart ?? startFallback;
-    const end = boundEnd ?? endFallback;
-    const startBinding = boundStart ? item.connectorStartBinding : undefined;
-    const endBinding = boundEnd ? item.connectorEndBinding : undefined;
-    const rebuilt = connectorItemFromPoints(
-      start,
-      end,
-      item.connectorStyle ?? "arrow",
-      item.color ?? "#5355c9",
-      item.weight ?? 3,
-      item.id,
-      item.connectorRouting ?? "straight",
-      startBinding,
-      endBinding,
-      item.text,
-      item.arrowHeadStyle ?? "triangle",
-      item.arrowHeadSize ?? 8,
-    );
-    const samePoint=(a:Point|undefined,b:Point|undefined)=>
-      a?.x===b?.x&&a?.y===b?.y;
-    if(item.x===rebuilt.x&&item.y===rebuilt.y&&
-      item.width===rebuilt.width&&item.height===rebuilt.height&&
-      samePoint(item.connectorStart,rebuilt.connectorStart)&&
-      samePoint(item.connectorEnd,rebuilt.connectorEnd)&&
-      item.connectorStartBinding===startBinding&&
-      item.connectorEndBinding===endBinding)return item;
-    changed=true;
-    // Preserve authorship, arrow-head styling and future metadata. Only the
-    // computed geometry/bindings are replaced, and a missing anchor is cleared.
-    return {...item,...rebuilt,connectorStartBinding:startBinding,
-      connectorEndBinding:endBinding};
-  });
-  return changed?next:source;
-};
 function Connector({ item }: { item: Item }) {
   const start = item.connectorStart ?? { x: 12, y: item.height / 2 };
   const end = item.connectorEnd ?? { x: item.width - 12, y: item.height / 2 };
@@ -2954,7 +2863,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // baseline, including short-lived intermediate eraser fragments.
   const localInkDeletes=useRef(new Set<string>());
   const committedDisplayItems=useMemo(()=>committedProjection?
-    projectCommittedBoardItems(committedProjection,items,localInkDeletes.current):items,[committedProjection,items]);
+    syncBoundConnectors(projectCommittedBoardItems(committedProjection,items,localInkDeletes.current)):items,[committedProjection,items]);
   // This is a DOM commit, not a received packet or a write acknowledgement.
   // Distinguish the three in the journal when diagnosing a busy participant.
   useLayoutEffect(()=>{
