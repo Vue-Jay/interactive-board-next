@@ -28,7 +28,7 @@ import {applicationInkToken} from "./applicationInkEntry";
 import {selfhostOrigin,cachedSelfhostSession} from "./selfhostApi";
 import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
-const ControlledWriterEntry=lazy(()=>import("./ControlledWriterEntry"));
+const ControlledWriterEntry=lazy(()=>import("./ControlledWriterScreen"));
 import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
 import { resizedRect, resizedImageRect, initialImageSize, preserveRotatedAnchor } from "./lektrusRotateResize";
 import LektrusBoardGeometryPanel, { type BoardGeometryMode } from "./LektrusBoardGeometryPanel";
@@ -12461,7 +12461,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <button type="button" aria-label="Закрыть настройки фона" onClick={()=>setBackgroundMenuOpen(false)}><Icon name="close" size={16}/></button></div>
           {canManageBoard&&<label className="lektrus-background-sharing">
             <span><strong>Сделать общим</strong><small>{backgroundIsShared?"Виден всем участникам":"Только для вас"}</small></span>
-            <input type="checkbox" role="switch" aria-label="Сделать фон общим для всех" checked={backgroundIsShared} onChange={e=>changeBackgroundSharing(e.target.checked)}/>
+            <input type="checkbox" role="switch" aria-label="Сделать фон общим для всех" disabled={!!authorityEditor} checked={backgroundIsShared} onChange={e=>changeBackgroundSharing(e.target.checked)}/>
           </label>}
           <div className="lektrus-background-modes" aria-label="Тип фона">
             {(["dots","grid","plain"] as const).map(mode=><button type="button" key={mode}
