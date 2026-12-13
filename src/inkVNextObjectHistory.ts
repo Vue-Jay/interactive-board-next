@@ -2,7 +2,7 @@
  * unified chronological stack and durable FIFO. Only retired own gestures
  * and exact retired history commands may bind a logical revision. */
 import type {ConfirmedInkStore,ConfirmedObjectPose} from "./inkVNextStore";
-import type {QueuedInkBatch} from "./inkVNextOutbox";
+import {matchesQueuedInkIntent,type QueuedInkBatch} from "./inkVNextOutbox";
 import {validObjectMovePosition,type ObjectMoveBounds} from "./inkVNextObjectMove";
 type Direction="undo"|"redo";
 type Position=Pick<ConfirmedObjectPose,"x"|"y"|"body">;
@@ -89,8 +89,7 @@ export function createObjectMoveHistory(options:Options){
   }
   function appliedBatch(batch:QueuedInkBatch){
     const f=pending;if(!f||blocked)return;
-    const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
-    if(ops.length!==f.operations.length||!ops.every((op,i)=>op.op_id===f.operations[i].op_id))return;
+    if(!matchesQueuedInkIntent(batch,f.operations))return;
     // Validate the entire group before assigning any old logical revision.
     // If a later foreign operation is already visible, retain the evidence
     // and fail closed instead of rebinding that participant's generation.

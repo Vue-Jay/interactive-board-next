@@ -3,7 +3,7 @@
 import type {DocumentData,Item} from "./boardModel";
 import type {createInkSession} from "./inkVNextSession";
 type Session=Pick<ReturnType<typeof createInkSession>,
-  "setObject"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
+  "setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
   "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
   "beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
 type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
@@ -36,7 +36,7 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
       continue;
     }
     if(!item||!pose||item.hidden||item.locked||item.groupId||
-      !["text","shape","image","pdf"].includes(item.kind)||!canTransform(item)||
+      !["text","shape","image","pdf","formula","sticky"].includes(item.kind)||!canTransform(item)||
       item.x!==pose.x||item.y!==pose.y)throw Error("boardapp_authority_move_target");
   }
   if(ink)session.beginMove(ids);else session.beginObjectMove(ids);

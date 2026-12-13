@@ -44,6 +44,16 @@ async def apply_native_release_schema(conn):
             applied_at timestamptz NOT NULL DEFAULT now())""")
         installed = await conn.fetchval("SELECT digest FROM lektrus_native_schema_versions WHERE version=1")
         if installed is not None:
+            # Upgrade only the exact prior release. Never replay the full
+            # installation scripts on an existing board inventory.
+            if (installed == "fc32cc8590baf454b9034caf28de5e857dc19d52cd0d7d6a153c7693590b3e6f"
+                    and digest == "14cc8f37ad974e3b17716270c90c882e3f735d36b076d05e453d92124de3068f"):
+                await conn.execute("""ALTER TABLE ink_vnext_object_poses
+                    DROP CONSTRAINT ink_vnext_object_poses_kind_check,
+                    ADD CONSTRAINT ink_vnext_object_poses_kind_check
+                    CHECK(kind IN ('text','shape','image','pdf','formula','sticky'))""")
+                await conn.execute("UPDATE lektrus_native_schema_versions SET digest=$1,applied_at=now() WHERE version=1",digest)
+                return True
             if installed != digest:
                 raise RuntimeError("native_release_schema_requires_explicit_upgrade")
             return False

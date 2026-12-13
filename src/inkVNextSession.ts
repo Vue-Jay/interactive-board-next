@@ -9,7 +9,7 @@ import type {ConfirmedStroke,InkPoint,ConfirmedInkStore} from "./inkVNextStore";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {createInkTransport} from "./inkVNextTransport";
 import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease} from "./inkVNextTransport";
-import {openInkOutbox} from "./inkVNextOutbox";
+import {matchesQueuedInkIntent,openInkOutbox} from "./inkVNextOutbox";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createLocalInkProjection} from "./inkVNextLocal";
 import {createStreamingInkMove} from "./inkVNextStreamMove";
@@ -73,17 +73,23 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   }
   function enqueue(ops:readonly Record<string,unknown>[]){return transport.enqueue(ops)}
   type Pose=NonNullable<ReturnType<typeof store.getObjectPose>>;
-  let setting:{op:string;before:Pose;resolve:()=>void;reject:(error:unknown)=>void}|null=null;
-  async function setObject(id:string,generation:number,x:number,y:number,body:Readonly<Record<string,unknown>>){
+  type ObjectEdit=Required<Pose>;
+  let setting:{ops:readonly Record<string,unknown>[];before:Map<string,Pose>;resolve:()=>void;reject:(error:unknown)=>void}|null=null;
+  async function setObjects(changes:readonly ObjectEdit[]){
     if(!options.nativeObjects||!canStartGesture("objectMove"))throw Error("Дождитесь подтверждения предыдущего изменения.");
-    const old=store.getObjectPose(id);
-    if((old?.generation??0)!==generation)throw Error("Объект изменился. Повторите действие.");
-    const op=uid();
+    if(!changes.length||changes.length>32)throw Error("За одно действие можно изменить до 32 объектов.");
+    const before=new Map<string,Pose>();
+    const operations=changes.map(({id,generation,x,y,body})=>{
+      const old=store.getObjectPose(id);
+      if(before.has(id)||(old?.generation??0)!==generation)throw Error("Объект изменился. Повторите действие.");
+      before.set(id,old??{id,x,y,generation:0});
+      return {type:"object_set",op_id:uid(),object_id:id,generation,x,y,body};
+    });
     return new Promise<void>((resolve,reject)=>{
-      setting={op,before:old??{id,x,y,generation:0,body:Object.freeze({...body,hidden:true})},resolve,reject};
+      setting={ops:operations,before,resolve,reject};
       notify();
-      void enqueue([{type:"object_set",op_id:op,object_id:id,generation,x,y,body}]).catch(error=>{
-        if(setting?.op===op){setting=null;notify()}
+      void enqueue(operations).catch(error=>{
+        if(setting?.before===before){setting=null;notify()}
         reject(error);
       });
     });
@@ -121,15 +127,23 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   function onApplied(batch:QueuedInkBatch){
     if(closed||blocked)return;
     local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);objectMove.appliedBatch(batch);history.appliedBatch(batch);
-    if(setting&&JSON.parse(batch.wire).operations[0]?.op_id===setting.op){
-      const {before,resolve,reject}=setting,after=store.getObjectPose(before.id);
-      setting=null;
-      if(after?.generation===before.generation+1){
-        // Use server-normalized keys for history, including redo of a creation.
-        const initial=before.generation?before:{...before,body:Object.freeze({...after.body,hidden:true})};
-        history.recordObjectMove(new Map([[before.id,initial]]),new Map([[before.id,after]]));
-        resolve();
-      }else reject(Error("Объект изменился у другого участника."));
+    if(setting){
+      if(matchesQueuedInkIntent(batch,setting.ops)){
+        const {before,resolve,reject}=setting;
+        setting=null;
+        const after=new Map<string,Pose>();
+        for(const [id,old] of before){
+          const current=store.getObjectPose(id);
+          if(!current?.body||current.generation!==old.generation+1)break;
+          if(!old.generation)before.set(id,{...old,body:Object.freeze({...current.body,hidden:true})});
+          after.set(id,current);
+        }
+        if(after.size!==before.size)reject(Error("Объект изменился у другого участника."));
+        else{
+          history.recordObjectMove(before,after);
+          resolve();
+        }
+      }
     }
     void checkRecovered();notify();
   }
@@ -265,7 +279,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     getIds:():readonly string[]=>closed||blocked?[]:erase.getIds(),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     start:()=>{if(!closed&&!blocked)transport.start()},
-    setObject,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
+    setObjects,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history
     // conflict. Conservatively disable discard while any lock is observed.

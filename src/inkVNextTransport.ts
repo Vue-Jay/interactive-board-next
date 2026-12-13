@@ -80,7 +80,7 @@ export function createInkTransport(options:Options){
   type Flight={batch:QueuedInkBatch;ack?:number;timeout:number};
   const pending=new Map<string,Flight>();
   const rejectionBudget=createInkRejectionBudget();
-  let drawBound=false,editBound=false;
+  let drawBound=false,editBound=false,objectBound=false;
   const confirmation=createQueueConfirmation({
     read:outbox?.retiredPrefix?()=>outbox.retiredPrefix!():undefined,
     canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&pending.size===0&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
@@ -99,7 +99,7 @@ export function createInkTransport(options:Options){
     try{options.connectionAdmission?.revoke()}catch{/* continue closing the socket */}
     clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);clearTimer(rotation);
     watch=heartbeat=retry=rotation=undefined;credential=undefined;
-    ready=caught=drawBound=editBound=false;guardDeferred=false;
+    ready=caught=drawBound=editBound=objectBound=false;guardDeferred=false;
     clearTimer(bufferRetry);clearTimer(bufferDeadline);bufferRetry=bufferDeadline=undefined;
     for(const entry of pending.values())clearTimer(entry.timeout);
     pending.clear();store.abortSnapshot();
@@ -279,6 +279,7 @@ export function createInkTransport(options:Options){
       if(frame.queue_retirement_observation===true)confirmation.enable();
       drawBound=!!expectedBoard&&frame.draw_receipts===2&&!!outbox?.enqueueDraw;
       editBound=!!expectedBoard&&frame.edit_receipts===2&&!!outbox?.enqueueEdit;
+      objectBound=objectMotion&&frame.object_receipts===2;
       ready=true;setState("syncing");arm();return;
     }
     if(!ready)throw new Error("missing_ready");
@@ -409,7 +410,7 @@ export function createInkTransport(options:Options){
       try{
         if(bindDraw&&(!drawBound||!outbox.enqueueDraw))throw Error("draw_binding_not_negotiated");
         const batch=await (bindDraw?outbox.enqueueDraw!(operations):
-          editBound&&canBindInkEdit(operations)?outbox.enqueueEdit!(operations):outbox.enqueue(operations));
+          editBound&&canBindInkEdit(operations,objectBound)?outbox.enqueueEdit!(operations):outbox.enqueue(operations));
         void pump();return batch;
       }catch(error){block("outbox_storage_error");throw error}
     },

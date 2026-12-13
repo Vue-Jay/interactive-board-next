@@ -75,7 +75,7 @@ export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generat
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
-    requireInk(native&&["text","shape","image","pdf"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
+    requireInk(native&&["text","shape","image","pdf","formula","sticky"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
       typeof body.text==="string"&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
       (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
       (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||

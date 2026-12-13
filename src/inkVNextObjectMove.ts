@@ -2,7 +2,7 @@
  * pointer target is coalesced; committed operations are never rewritten.
  * Explicit isolated capability only; no separate socket or visual overlay. */
 import type {ConfirmedInkStore,ConfirmedObjectPose,InkPoint} from "./inkVNextStore";
-import type {QueuedInkBatch} from "./inkVNextOutbox";
+import {matchesQueuedInkIntent,type QueuedInkBatch} from "./inkVNextOutbox";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 export type ObjectMoveBounds=Readonly<{width:number;height:number;locked:boolean}>;
 type Bounds=ObjectMoveBounds;
@@ -113,8 +113,7 @@ export function createStreamingObjectMove(options:Options){
   }
   function appliedBatch(batch:QueuedInkBatch){
     const g=active,f=g?.flight;if(!g||!f)return;
-    const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
-    if(ops.length!==f.ops.length||!ops.every((op,i)=>op.op_id===f.ops[i].op_id))return;
+    if(!matchesQueuedInkIntent(batch,f.ops))return;
     const next=new Map<string,ConfirmedObjectPose>();
     for(const [id,p] of g.current){
       const actual=store.getObjectPose(id);

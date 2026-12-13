@@ -739,3 +739,37 @@ await import("./test-ink-pilot-camera.mjs");
   newer.close();queue.length=0;
   console.log("C3 edit transport: negotiated mapping, old server fallback, local-ID ACK rejected PASS");
 }
+
+// Existing object-motion servers may advertise D2 for ink only.
+{
+  const {canBindInkEdit,matchesQueuedInkIntent}=load("inkVNextOutbox");
+  const board="a0000000-0000-4000-8000-000000000001";
+  const move={type:"object_translate",object_id:"note",op_id:"local-move",generation:1,x:50,y:80};
+  const write={...move,type:"object_set",op_id:"local-set",body:{text:"test"}};
+  assert.equal(canBindInkEdit([move,write],true),false);
+  assert.equal(canBindInkEdit([move],false),false);
+  for(const negotiated of [false,true]){
+    queue.length=0;timers.clear();
+    const box={...outbox,async enqueueEdit(ops){
+      const mapped=await outbox.enqueue(ops.map(op=>({...op,op_id:"d2_"+"B".repeat(110)})));
+      return Object.assign(mapped,{intentIds:ops.map(op=>op.op_id)});
+    }};
+    const handle=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:box,
+      expectedBoard:board,pilotEpoch:1,objectMotion:true,socket:()=>new FakeSocket(),
+      schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+    handle.start();await tick();const socket=sockets.at(-1);socket.open();
+    socket.message({type:"ready",protocol:"lektrus-ink-v1",board_id:board,pilot_epoch:1,
+      object_motion:true,edit_receipts:2,...(negotiated?{object_receipts:2}:{})});
+    socket.message({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:0});
+    socket.message({type:"snapshot_end",sequence:1});caught(socket,1);await tick();
+    for(const entry of [move,write]){
+      const row=await handle.enqueue([entry]);await tick();
+      assert.equal(!!row.intentIds,negotiated);
+      assert.ok(matchesQueuedInkIntent(row,[entry]));
+      if(negotiated)assert.equal(matchesQueuedInkIntent(row,[{...entry,x:999}]),false);
+      assert.ok(socket.sent.includes(row.wire));
+    }
+    handle.close();queue.length=0;
+  }
+  console.log("Object receipts require explicit capability and exact intent correlation PASS");
+}

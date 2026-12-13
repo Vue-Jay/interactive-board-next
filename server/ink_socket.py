@@ -391,6 +391,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
 
         await send({"type":"ready","protocol":PROTOCOL,"queue_retirement_observation":True,
                     **({"draw_receipts":2,"edit_receipts":2} if draw_bound else {}),
+                    **({"object_receipts":2} if draw_bound and requested_motion else {}),
                     **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
                     **({"board_id":str(board_id)} if board_bound else {}),
                     **({"object_motion":True} if requested_motion else {})})

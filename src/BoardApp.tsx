@@ -2143,7 +2143,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
-  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape"].includes(id)||id==="media"&&canEdit)&&
+  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape","formula","sticky"].includes(id)||id==="media"&&canEdit)&&
     (authorityEditor?.nativeObjects!==false||["select","hand","lasso","pen","marker","eraser"].includes(id))&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
@@ -2605,7 +2605,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const setTool: typeof setToolState = useCallback(next=>{
     if(!canEdit)return;
     const chosen=typeof next==="function"?next(viewerToolRef.current):next;
-    if(authorityEditor&&!["select","hand","lasso","pen","marker","eraser","text","shape","media"].includes(chosen))return;
+    if(authorityEditor&&!["select","hand","lasso","pen","marker","eraser","text","shape","formula","sticky","media"].includes(chosen))return;
     viewerToolRef.current=chosen;
     if(!authorityEditor)writeBoardSessionTool(boardSummary.id,authUser.id,chosen);
     setToolState(chosen);
@@ -4405,25 +4405,32 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         return a!==b&&JSON.stringify(a)!==JSON.stringify(b);
       });
       if(!changes.length)return;
-      const id=changes[0],old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-      if(changes.length!==1||!["text","shape","image","pdf"].includes((item??old)!.kind)||
-        (old?(!pose?.body||old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text):!!pose)||
-        (isStudent&&["image","pdf"].includes((item??old)!.kind))){
-        setNotice("Эта команда недоступна на новой доске.");return;
+      const edits=[];
+      for(const id of changes){
+        const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
+        if(!["text","shape","image","pdf","formula","sticky"].includes((item??old)!.kind)||
+          (old?(!pose?.body||old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text):!!pose)||
+          (isStudent&&["image","pdf","formula"].includes((item??old)!.kind))){
+          setNotice("Эта команда недоступна на новой доске.");return;
+        }
+        const {id:key,x,y,...body}=item??{...old!,hidden:true};
+        // Ordinary duplicate and clipboard commands explicitly clear locks.
+        // Lock mutation on an existing object still requires its own policy.
+        if(!old&&body.locked===false)delete body.locked;
+        if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
+        const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
+          ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
+            ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
+        if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
+           (isStudent&&old&&old.createdBy!==authUser.id)||body.text.includes("\0")){
+          setNotice("Эта команда недоступна на новой доске.");return;
+        }
+        if(new TextEncoder().encode(JSON.stringify(body)).length>8192){
+          setNotice("Слишком большой объект. Разделите его на части.");return;
+        }
+        edits.push({id:key,generation:pose?.generation??0,x,y,body});
       }
-      const {id:key,x,y,...body}=item??{...old!,hidden:true};
-      const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
-        ...(body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
-          body.kind==="pdf"?["assetId","name","mime","pdfPage"]:
-          ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
-      if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
-         (isStudent&&old&&old.createdBy!==authUser.id)||body.text.includes("\0")){
-        setNotice("Эта команда недоступна на новой доске.");return;
-      }
-      if(new TextEncoder().encode(JSON.stringify(body)).length>8192){
-        setNotice("Слишком большой объект. Разделите его на части.");return;
-      }
-      const retired=session.setObject(key,pose?.generation??0,x,y,body);
+      const retired=session.setObjects(edits);
       void retired.catch(error=>setNotice(String(error)));
       return retired;
     }
@@ -5224,8 +5231,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!item||!pdfPageCount)return;
     const nextPage = nextPdfPage(page,pdfPageCount);
     if (nextPage === (item.pdfPage ?? 1)) return nextPage;
-    commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, pdfPage: nextPage } : candidate));
-    setNotice(`PDF · страница ${nextPage}`);
+    const saved=commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, pdfPage: nextPage } : candidate));
+    if(authorityEditor&&!saved)return;
+    const message=`PDF · страница ${nextPage}`;
+    if(saved)void saved.then(()=>setNotice(message),()=>{});
+    else setNotice(message);
     return nextPage;
   };
 
@@ -5245,9 +5255,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       groupId: undefined,
       locked: authorityEditor?undefined:false,
     };
-    commit([...itemsRef.current, copy]);
+    const saved=commit([...itemsRef.current, copy]);
+    if(authorityEditor&&!saved)return;
     setSelected([copy.id]);
-    setNotice(`Добавлена страница PDF ${copy.pdfPage} рядом`);
+    const message=`Добавлена страница PDF ${copy.pdfPage} рядом`;
+    if(saved)void saved.then(()=>setNotice(message),()=>{});
+    else setNotice(message);
   };
 
   const spreadPdfPages = (rendered: Item, count: 3 | 5) => {
@@ -5260,9 +5273,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       copies.push({ ...deepItem(item), id: createId(), x: item.x + col * (item.width + gap), y: item.y + row * (item.height + gap), pdfPage: Math.max(1, (item.pdfPage ?? 1) + n), groupId: undefined, locked: false });
     }
     if(!copies.length)return;
-    commit([...itemsRef.current, ...copies]);
+    const saved=commit([...itemsRef.current, ...copies]);
+    if(authorityEditor&&!saved)return;
     setSelected([item.id, ...copies.map((copy) => copy.id)]);
-    setNotice(`Разложено страниц PDF: ${copies.length+1}`);
+    const message=`Разложено страниц PDF: ${copies.length+1}`;
+    if(saved)void saved.then(()=>setNotice(message),()=>{});
+    else setNotice(message);
   };
 
   // Native non-passive listener prevents browser zoom on Ctrl + wheel.
@@ -5933,6 +5949,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     } else if (tool === "formula") {
       e.preventDefault();
       const item: Item = { id: createId(), kind: "formula", x: p.x - 190, y: p.y - 70, width: 380, height: 140, text: "x^2 + y^2 = r^2", fontSize: 28, color: "#20242c" };
+      if(authorityEditor){
+        setPendingMathItem(item);
+        openFormulaEditor(item);
+        setSelected([]);
+        return;
+      }
       commit([...itemsRef.current, item]);
       setSelected([item.id]);
       setTool("select");
@@ -6695,10 +6717,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const item: Item = {
         id: createId(), kind: "text", x: center.x - 170, y: center.y - 60, width: 340, height: 120, text, fontSize: 20,
       };
-      commit([...itemsRef.current, item]);
+      const inserted=commit([...itemsRef.current, item]);
+      if(authorityEditor&&!inserted)return;
       setSelected([item.id]);
       setTool("select");
-      setNotice("Текст вставлен на доску");
+      if(inserted)void inserted.then(()=>setNotice("Текст вставлен на доску"),()=>{});
+      else setNotice("Текст вставлен на доску");
     };
     globalHandlersRef.current = { keyDown, keyUp, blur, pointerUp, pointerCancel, closeContextMenu, pasteFromSystem };
   });
@@ -7836,13 +7860,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const textValue = formulaDraft.text.slice(0, 10000);
     const fontSize = Math.max(12, Math.min(96, Math.round(formulaDraft.fontSize)));
     if (textValue.trim()) { const history=[textValue,...formulaHistory.filter((value)=>value!==textValue)].slice(0,12); setFormulaHistory(history); if(!demoMode)localStorage.setItem("onlinerepetitor.formula-history.v54",JSON.stringify(history)); }
-    commit((pendingMathItem?.kind==="formula"&&pendingMathItem.id===formulaEditorId?[...itemsRef.current,pendingMathItem]:itemsRef.current).map((item) => item.id === formulaEditorId ? mergeModalPatch(item,{
+    const retired=commit((pendingMathItem?.kind==="formula"&&pendingMathItem.id===formulaEditorId?[...itemsRef.current,pendingMathItem]:itemsRef.current).map((item) => item.id === formulaEditorId ? mergeModalPatch(item,{
       text: textValue,
       fontSize,
       color: formulaDraft.color,
     }) : item));
+    if(authorityEditor&&!retired)return;
     closeFormulaEditor(false);
-    setNotice("Формула сохранена");
+    if(retired)void retired.then(()=>setNotice("Формула сохранена"),()=>{});
+    else setNotice("Формула сохранена");
   };
 
   const insertFormulaSnippet = (rawSnippet: string, replaceAll = false) => {

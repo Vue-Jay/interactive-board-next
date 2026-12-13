@@ -11,6 +11,7 @@ import re
 from uuid import UUID
 
 from ink_queue_prefix import parse_queue_request
+from ink_object_motion import ObjectTranslation
 
 _RESERVED = re.compile(r"d2_[A-Za-z0-9_-]{110}")
 _DRAW_KINDS = frozenset(("begin", "append", "finish"))
@@ -40,7 +41,8 @@ async def resolve_draw(conn, board, actor, epoch, request, prepared):
         return False, None
     parsed = parse_queue_request(request)
     if (not parsed or len(ids) > 32
-            or any(getattr(op, "kind", None) not in _DRAW_KINDS | _EDIT_KINDS for op, _, _ in prepared)
+            or any(not isinstance(op, ObjectTranslation) and getattr(op, "kind", None) not in _DRAW_KINDS | _EDIT_KINDS
+                   for op, _, _ in prepared)
             or ids != draw_ids(board, actor, epoch, request, len(ids))):
         # An arbitrary legacy ID could predate reservation. Only allow
         # exact, still-receipted old IDs; never create a new alias.

@@ -1645,7 +1645,7 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         await hello(ws,session)
         ready=await recv(ws)
         assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
-                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"draw_receipts":2,"edit_receipts":2}
+                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2}
         header=await recv(ws)
         assert header["type"]=="snapshot_begin" and header["object_count"]==2
         sequence=header["sequence"]
@@ -1961,6 +1961,56 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         with pytest.raises(InkJournalError,match="attachment_requires_approval"):
             await submit(dict(approved,object_id="approved-media-reject-request",op_id="late-approve",body=dict(image,assetId="reject-pic")),actor=TEACHER)
         assert (await recover(pool,board)).sequence==5
+        sticky=dict(shape,op_id="sticky-add",object_id="sticky",body=dict(
+            kind="sticky",text="lesson",createdBy=str(STUDENT),width=180,height=90,color="#fff3a6"))
+        formula=dict(sticky,op_id="formula-add",object_id="formula",body=dict(sticky["body"],kind="formula",text="x"))
+        async def group(second):
+            return await append_batch(pool,board,STUDENT,[sticky,second],authorize=authorize,
+                authorize_object_motion=edit,pilot_epoch=1)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await group(formula)
+        with pytest.raises(InkJournalError,match="stale_native_generation"):
+            await group(dict(shape,op_id="stale"))
+        untouched=await recover(pool,board)
+        assert untouched.sequence==5 and "sticky" not in untouched.object_poses
+        other=dict(sticky,op_id="another-add",object_id="another")
+        assert [r.sequence for r in await group(other)]==[6,7]
+        assert await compact(pool,board)
+        assert [r.sequence for r in await group(other)]==[6,7]
+        assert (await recover(pool,board)).sequence==7
+        from ink_draw_receipts import draw_ids
+        from ink_journal import confirm_queue_prefix
+        from uuid import uuid4
+        writer=uuid4()
+        one,two=[f"q1_{writer}_{i}_{uuid4()}" for i in (1,2)]
+        bodies=[dict(sticky,object_id="later1"),dict(sticky,object_id="later2")]
+        additions=[dict(f,op_id=k) for f,k in zip(bodies,draw_ids(board,STUDENT,1,one,2))]
+        motion=[dict(type="object_translate",object_id="later1",generation=1,x=210,y=90,
+                     op_id=draw_ids(board,STUDENT,1,two,1)[0])]
+        async def send_group(req,ops):
+            return await append_batch(pool,board,STUDENT,ops,authorize=authorize,
+                authorize_object_motion=edit,pilot_epoch=1,request_id=req)
+        async def observe(req,seq):
+            async with pool.acquire() as conn:
+                return await confirm_queue_prefix(conn,board,STUDENT,req,seq,authorize=edit,
+                    pilot_epoch=1,observe=True,authorize_writer=edit)
+        assert [r.sequence for r in await send_group(one,additions)]==[8,9]
+        assert await compact(pool,board)
+        assert await observe(two,10) is None
+        assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND queue_bound",board)==2
+        assert await observe(one,9)==9
+        assert await observe(one,9)==9
+        assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND queue_bound",board)==0
+        assert all(r.duplicate for r in await send_group(one,additions))
+        with pytest.raises(InkJournalError,match="operation_id_conflict"):
+            await send_group(one,[additions[0],dict(additions[1],x=320)])
+        assert (await send_group(two,motion))[0].sequence==10
+        assert await compact(pool,board)
+        assert await observe(two,10)==10
+        assert (await send_group(two,motion))[0].duplicate
+        assert all(r.duplicate for r in await send_group(one,additions))
+        restored=await recover(pool,board)
+        assert restored.sequence==10 and restored.object_poses["later1"].x==210
         await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
         assert denied.status_code==409,denied.text
@@ -1970,6 +2020,8 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert observed.status_code==200 and observed.json()["canWrite"] is False
         with pytest.raises(PermissionError,match="read_only"):
             await submit(shape)
+        with pytest.raises(PermissionError,match="read_only"):
+            await send_group(one,additions)
         assert (await client.get(f"/api/v1/boards/{prior}/document?entry_protocol=true",headers=owner)).status_code==200
         # Old socket must be refused even after a restart without the native
         # gateway, not merely when this process has an enabled gateway.
@@ -2105,3 +2157,32 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
         await audit_index(pool,board)
     finally:
         await gateway.aclose()
+
+
+@pytest.mark.asyncio
+async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client):
+    from schema import apply_native_release_schema
+    async with app.state.pool.acquire() as conn:
+        # Keep the prior schema simulation local to this test, even when
+        # running inside a suite which has already installed an unversioned fixture.
+        txn=conn.transaction()
+        await txn.start()
+        try:
+            await conn.execute("CREATE TEMP TABLE lektrus_native_schema_versions (version integer PRIMARY KEY,digest text,applied_at timestamptz)")
+            await conn.execute("""CREATE TEMP TABLE ink_vnext_object_poses (
+                kind text NOT NULL CONSTRAINT ink_vnext_object_poses_kind_check
+                CHECK(kind IN ('text','shape','image','pdf')))""")
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('pdf')")
+            await conn.execute("INSERT INTO lektrus_native_schema_versions VALUES(1,repeat('0',64),now())")
+            with pytest.raises(RuntimeError, match="requires_explicit_upgrade"):
+                await apply_native_release_schema(conn)
+            await conn.execute("""UPDATE lektrus_native_schema_versions
+                SET digest='fc32cc8590baf454b9034caf28de5e857dc19d52cd0d7d6a153c7693590b3e6f'""")
+            assert await apply_native_release_schema(conn)
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('formula'),('sticky')")
+            assert not await apply_native_release_schema(conn)
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==3
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
+        finally:
+            await txn.rollback()

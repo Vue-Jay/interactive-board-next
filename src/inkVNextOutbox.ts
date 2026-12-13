@@ -21,8 +21,11 @@ const MAX_BATCH_BYTES=512*1024;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const BOUND=/^d2_[A-Za-z0-9_-]{110}$/;
 const EDIT_KINDS=new Set(["translate","erase","restore","cut_sweep","cut_whole","undo_cut","undo_cut_tree"]);
-export function canBindInkEdit(ops:readonly Record<string,unknown>[]){
-  return ops.length>0&&ops.length<=INK_BATCH_MAX&&ops.every(op=>EDIT_KINDS.has(String(op?.type)));
+export function canBindInkEdit(ops:readonly Record<string,unknown>[],objects=false){
+  if(!ops.length||ops.length>INK_BATCH_MAX)return false;
+  const kind=ops[0]?.type;
+  if(kind==="object_set"||kind==="object_translate")return objects&&ops.every(op=>op?.type===kind);
+  return ops.every(op=>EDIT_KINDS.has(String(op?.type)));
 }
 /** Only call after exact wire ACK, projection coverage and durable FIFO retirement.
  * The local intent identity is never sent on wire. For remapped batches also
@@ -34,7 +37,7 @@ export function matchesQueuedInkIntent(batch:QueuedInkBatch,intent:readonly Reco
   const ids=batch.intentIds;
   if(ids===undefined)return ops.every((op,i)=>op.op_id===intent[i].op_id);
   if(!Array.isArray(ids)||ids.length!==ops.length||new Set(ids).size!==ids.length||
-    !ids.every(id=>typeof id==="string"&&IDENT.test(id))||!canBindInkEdit(ops))return false;
+    !ids.every(id=>typeof id==="string"&&IDENT.test(id))||!canBindInkEdit(ops,true))return false;
   return ops.every((op,i)=>typeof op.op_id==="string"&&BOUND.test(op.op_id)&&
     ids[i]===intent[i].op_id&&JSON.stringify({...op,op_id:ids[i]})===JSON.stringify(intent[i]));
 }
@@ -275,7 +278,7 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       return persist(serializeOperations(operations));
     },
     async enqueueEdit(operations:readonly Record<string,unknown>[]){
-      if(!canBindInkEdit(operations))throw Error("invalid_bound_edit");
+      if(!canBindInkEdit(operations,true))throw Error("invalid_bound_edit");
       return persist(serializeOperations(operations),true);
     },
     async enqueueDraw(drafts:readonly Record<string,unknown>[]){

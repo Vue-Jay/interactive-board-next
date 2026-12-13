@@ -52,7 +52,7 @@ def _position(x, y, width, height):
     return abs(cx) + radius <= MAX_COORDINATE and abs(cy) + radius <= MAX_COORDINATE
 
 
-def seed_object_pose(body, *, checkpoint=False, native_pdf=False):
+def seed_object_pose(body, *, checkpoint=False, native=False):
     """Call on a trusted source body, after source/manifest verification.
 
     Reject groups, hidden objects and embedded ink. Raster images require an
@@ -63,7 +63,7 @@ def seed_object_pose(body, *, checkpoint=False, native_pdf=False):
     if not isinstance(body, dict) or not _identifier(body.get("id")):
         raise ValueError("invalid_object_motion_identity")
     kind = body.get("kind")
-    if (not isinstance(kind, str) or (kind not in MOTION_KINDS and not (kind == "pdf" and native_pdf))
+    if (not isinstance(kind, str) or (kind not in MOTION_KINDS and not (kind in ("pdf","formula","sticky") and native))
             or body.get("hidden", False) is not False
             or body.get("groupId") not in (None, "")
             or body.get("stickerInk") is not None
@@ -128,7 +128,7 @@ def prepare_object_translations(poses: Mapping[str, ObjectPose], frames, *, role
             raise ValueError("duplicate_object_motion_target")
         seen.add(op.op_id)
         old = poses.get(op.object_id)
-        if old is None or old.object_id != op.object_id or (old.kind not in MOTION_KINDS and not (old.kind == "pdf" and old.body)):
+        if old is None or old.object_id != op.object_id or (old.kind not in MOTION_KINDS and not (old.kind in ("pdf","formula","sticky") and old.body)):
             raise ValueError("unsupported_object_motion_target")
         if old.body:
             import json

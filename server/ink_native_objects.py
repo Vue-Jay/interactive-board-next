@@ -43,7 +43,7 @@ def native_pose(key, x, y, body, generation):
             raise ValueError("invalid_native_pdf")
         from ink_pilot_pdf_preflight import plan_pdf_source
         plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
-    elif body.get("kind") in ("text", "shape"):
+    elif body.get("kind") in ("text", "shape", "formula", "sticky"):
         if (extra - {"color", "shapeType", "fontSize", "lineHeight"} - _ENUMS.keys()
                 or any(k in body and body[k] not in choices for k, choices in _ENUMS.items())
                 or not _number(body.get("fontSize", 20), 1, 512)
@@ -56,7 +56,7 @@ def native_pose(key, x, y, body, generation):
     encoded = json.dumps(body, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     if len(encoded.encode()) > 8192 or "\\u0000" in encoded:
         raise ValueError("invalid_native_size")
-    pose = seed_object_pose(dict(body, id=key, x=x, y=y, hidden=False), native_pdf=body["kind"] == "pdf")
+    pose = seed_object_pose(dict(body, id=key, x=x, y=y, hidden=False), native=True)
     return replace(pose, body=encoded, generation=generation)
 
 

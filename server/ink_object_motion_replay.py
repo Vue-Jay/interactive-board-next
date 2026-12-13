@@ -46,7 +46,7 @@ def decode_poses(raw, sequence):
             raise ValueError("invalid_object_pose_checkpoint")
         pose=seed_object_pose({"id":row["object_id"],"kind":row["kind"],
             "createdBy":row["author"],"locked":row["locked"],"x":row["x"],
-            "y":row["y"],"width":row["width"],"height":row["height"],"rotation":row["rotation"]}, checkpoint=True, native_pdf=body is not None and row["kind"] == "pdf")
+            "y":row["y"],"width":row["width"],"height":row["height"],"rotation":row["rotation"]}, checkpoint=True, native=body is not None)
         if (pose.object_id in result or not _integer(row["generation"],1,sequence)
                 or pose.locked and row["generation"]!=1):
             raise ValueError("invalid_object_pose_checkpoint")

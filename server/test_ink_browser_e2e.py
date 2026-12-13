@@ -3608,13 +3608,25 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         pages=[await c.new_page() for c in contexts]
                         a,b=pages
                         writes=[];sockets=[[],[]]
+                        object_batches=[set(),set()]
+                        def track_socket(ws,index):
+                            sockets[index].append(ws.url)
+                            if "/ink-vnext/events" not in ws.url:
+                                return
+                            def on_send(data):
+                                frame=json.loads(data)
+                                if frame.get("type")=="submit":
+                                    for op in frame["operations"]:
+                                        if op["type"] in ("object_set","object_translate"):
+                                            object_batches[index].add((op["type"],op["op_id"].startswith("d2_")))
+                            ws.on("framesent",on_send)
                         for index,(page,auth) in enumerate(zip(pages,(teacher,student))):
                             session=dict(access_token=auth["access_token"],refresh_token=auth["refresh_token"],
                                 expires_at=int(time.time())+int(auth.get("expires_in",900)),user=auth["user"])
                             await page.context.add_init_script(
                                 "if(!localStorage.getItem('lektrus.selfhost.session.v1'))"
                                 "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+");")
-                            page.on("websocket",lambda ws,index=index:sockets[index].append(ws.url))
+                            page.on("websocket",lambda ws,index=index:track_socket(ws,index))
                             page.on("request",lambda req:writes.append(req.url) if req.method=="PUT" and "/document" in req.url else None)
                         async def ready(page,editing=True):
                             root=page.locator('[data-board-authority="vnext"]')
@@ -3806,6 +3818,29 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.locator(".object-color-square").first.click(timeout=5000)
                         await wait_room(board,lambda v:any(p.kind=="shape" and json.loads(p.body)["color"]=="#202124" for p in v.object_poses.values()))
                         await ready(a)
+                        # BoardApp cloneItems emits locked=false for new copies.
+                        await a.keyboard.press("Control+c")
+                        await a.keyboard.press("Control+v")
+                        await b.wait_for_function("()=>document.querySelectorAll('.object-shape').length===2",timeout=8000)
+                        await history_click(a,"Отменить")
+                        await b.wait_for_function("()=>document.querySelectorAll('.object-shape').length===1",timeout=8000)
+                        await ready(a)
+                        await a.keyboard.press("x")
+                        await a.mouse.click(*(await screen(a,320,570)))
+                        formula=a.get_by_role("dialog",name="Редактор формулы")
+                        await formula.locator("#formula-source").fill("x^2+9")
+                        await formula.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-formula").wait_for(timeout=8000)
+                        await wait_room(board,lambda v:any(p.kind=="formula" and p.author==str(TEACHER)
+                            and json.loads(p.body)["text"]=="x^2+9" for p in v.object_poses.values()))
+                        await ready(a)
+                        await b.keyboard.press("s")
+                        await b.mouse.click(*(await screen(b,900,230)))
+                        await a.locator(".object-sticky").wait_for(timeout=8000)
+                        await ready(b)
+                        assert all(("object_set",True) in kinds for kinds in object_batches)
+                        assert ("object_translate",True) in object_batches[1]
+                        assert all(bound for kinds in object_batches for _,bound in kinds)
                         final=(await recover(pool,board)).snapshot()
                         final_poses=(await recover(pool,board)).object_poses
                         assert await compact(pool,board)
@@ -3815,6 +3850,8 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await pixel(page,[check(430,220,False),check(430,260,False),check(430,340,False),check(430,380),check(510,380)])
                             await loaded(page)
                             await width_on(page,cropped.width)
+                            await page.locator(".object-formula").wait_for(timeout=8000)
+                            await page.locator(".object-sticky").wait_for(timeout=8000)
                             await page.locator(".object-shape").wait_for(timeout=8000)
                             await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
                         assert (await recover(pool,board)).snapshot()==final
@@ -3846,6 +3883,8 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         writer=PdfWriter()
                         writer.add_blank_page(width=200,height=300)
                         writer.add_blank_page(width=300,height=200)
+                        writer.add_blank_page(width=200,height=300)
+                        writer.add_blank_page(width=300,height=200)
                         writer.write(pdf)
                         await ready(a)
                         await a.get_by_label("Добавить фото или PDF",exact=True).set_input_files(
@@ -3858,6 +3897,20 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await asyncio.gather(*(pdf_visible(page,2) for page in pages))
                         room=await wait_room(board,lambda v:any(p.kind=="pdf" and json.loads(p.body).get("pdfPage")==2 for p in v.object_poses.values()))
                         pdf_pose=next(p for p in room.object_poses.values() if p.kind=="pdf")
+                        await ready(a)
+                        await a.locator('summary[aria-label="Ещё действия"]:visible').first.click(timeout=5000)
+                        await a.get_by_role("button",name="Разложить до 3 страниц",exact=True).click(timeout=5000)
+                        async def pdf_count(page,count):
+                            await page.wait_for_function("n=>document.querySelectorAll('.object-pdf').length===n",arg=count,timeout=8000)
+                        await pdf_count(b,3)
+                        await history_click(a,"Отменить")
+                        await pdf_count(b,1)
+                        await history_click(a,"Повторить")
+                        await pdf_count(b,3)
+                        await ready(a)
+                        books=[json.loads(p.body) for p in (await recover(pool,board)).object_poses.values() if p.kind=="pdf"]
+                        assert sorted(item["pdfPage"] for item in books)==[2,3,4]
+                        assert len({item["assetId"] for item in books})==1
                         pdf_path=f"/api/v1/boards/{board}/assets/"+json.loads(pdf_pose.body)["assetId"]
                         assert (await client.get(pdf_path,headers=member)).content==pdf.getvalue()
                         assert (await client.get(pdf_path)).status_code in (401,403)
@@ -3865,11 +3918,12 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await asyncio.gather(*(page.reload() for page in pages))
                         await asyncio.gather(*(ready(page) for page in pages))
                         await asyncio.gather(*(pdf_visible(page,2) for page in pages))
+                        await asyncio.gather(*(pdf_count(page,3) for page in pages))
                         assert (await recover(pool,board)).object_poses[pdf_pose.object_id]==pdf_pose
                         assert not writes,writes
                         assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
                         await audit_index(pool,board)
-                        print("Native PDF: normal upload, two-role page rendering, page selection, asset ACL, compact + reload PASS",flush=True)
+                        print("Native objects D2: student sticky, teacher formula, copy/paste, PDF group undo/redo, asset ACL, compact + reload PASS",flush=True)
                         await ready(b)
                         await b.get_by_label("Добавить фото или PDF",exact=True).set_input_files(
                             {"name":"student.png","mimeType":"image/png","buffer":png.getvalue()})
