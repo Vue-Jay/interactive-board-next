@@ -28,6 +28,11 @@ def scope():
         raise SystemExit("Not the isolated acceptance database")
     if os.getenv("LEKTRUS_ALLOWED_ORIGINS") != "https://localhost":
         raise SystemExit("Not the local acceptance origin")
+    mode = os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS", "")
+    if mode not in ("", "false", "true") or mode == "true" and (
+            os.getenv("LEKTRUS_INK_VNEXT_BOARDS", "").strip()
+            or os.getenv("LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS", "").strip()):
+        raise SystemExit("Native creation and imported allowlists are mutually exclusive")
     password = os.environ.get("LEKTRUS_ACCEPTANCE_PASSWORD", "")
     if not 16 <= len(password.encode()) <= 72:
         raise SystemExit("Use a local password of 16–72 UTF-8 bytes")
@@ -68,6 +73,8 @@ async def activate(dsn, password, boards):
     # The API service must be stopped before this command. This fresh ASGI
     # instance obtains a real authenticated session without opening a socket.
     # No gateway enabled during prepare, no writes from a browser.
+    if os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS") == "true":
+        raise SystemExit("Historical import activation requires ACCEPTANCE_NEW_BOARDS=false")
     os.environ["LEKTRUS_INK_VNEXT_BOARDS"] = ""
     os.environ["LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS"] = ""
     from app import app
@@ -123,10 +130,54 @@ async def activate(dsn, password, boards):
     return 0 if len(ok)==len(boards) else 1
 
 
+async def smoke_native(dsn, password):
+    """Check the running packaged API, not an in-process substitute."""
+    if os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS") != "true":
+        raise SystemExit("Native board mode is not selected")
+    conn = await asyncpg.connect(dsn)
+    try:
+        await identity_fence(conn)
+        async with httpx.AsyncClient(base_url="http://127.0.0.1:8000",timeout=15) as client:
+            async def login(email):
+                result = await client.post("/api/v1/auth/login",json={"email":email,"password":password})
+                if result.status_code != 200:
+                    raise ValueError("acceptance_login_failed")
+                return {"Authorization":"Bearer "+result.json()["access_token"]}
+            teacher, student = await login(TEACHER), await login(STUDENT)
+            created = await client.post("/api/v1/boards",headers=teacher,json={"title":"Native acceptance smoke"})
+            if created.status_code != 201:
+                raise ValueError("acceptance_board_creation_failed")
+            board = UUID(created.json()["id"])
+            url = f"/api/v1/boards/{board}"
+            invited = await client.post(url+"/invitations",headers=teacher,json={
+                "email":STUDENT,"role":"editor","participant_role":"student"})
+            if invited.status_code not in (200,201):
+                raise ValueError("acceptance_invitation_failed")
+            for headers in (teacher,student):
+                response = await client.get(url+"/ink-vnext/entry",headers=headers)
+                if response.status_code != 200:
+                    raise ValueError("acceptance_native_entry_failed")
+                grant = response.json()
+                if not (grant.get("nativeBoard") is True and grant.get("canWrite") is True
+                        and grant.get("objectMotion") is True and grant.get("pilotEpoch")==1):
+                    raise ValueError("acceptance_native_admission_failed")
+            row = await conn.fetchrow("""SELECT b.ink_vnext_native,b.ink_vnext_legacy_frozen,
+                s.head,s.writer_mode FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
+                WHERE b.id=$1""",board)
+            if row is None or tuple(row.values()) != (True,True,1,"isolated_test"):
+                raise ValueError("acceptance_native_database_state")
+            if (await client.get(url+"/document?entry_protocol=true",headers=teacher)).status_code != 409:
+                raise ValueError("acceptance_legacy_fence_failed")
+        print(f"Packaged native board smoke PASS: {board}, owner/student, epoch 1, legacy fenced")
+    finally:
+        await conn.close()
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     commands=parser.add_subparsers(dest="command",required=True)
     commands.add_parser("init")
+    commands.add_parser("smoke-native",help="Create one disposable fresh board through the running local API")
     cutover=commands.add_parser("activate")
     cutover.add_argument("--api-stopped",action="store_true",required=True,
                          help="Confirm public API/web are stopped and browser sessions closed")
@@ -135,6 +186,9 @@ def main():
     dsn,password=scope()
     if args.command=="init":
         asyncio.run(init(dsn,password))
+        return 0
+    if args.command=="smoke-native":
+        asyncio.run(smoke_native(dsn,password))
         return 0
     if not 1<=len(args.boards)<=7 or len(set(args.boards))!=len(args.boards):
         parser.error("Provide one to seven distinct imported copy IDs")

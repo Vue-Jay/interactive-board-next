@@ -121,6 +121,33 @@ jobs:
           test -n "$expected_migrations"
           test "$applied_migrations" = "$expected_migrations"
 
+      - name: Boot the packaged native-board acceptance stand
+        env:
+          ACCEPTANCE_DB_PASSWORD: ci-only-acceptance-password
+          ACCEPTANCE_JWT_SECRET: ci-only-acceptance-secret-not-for-production-1234567890
+          ACCEPTANCE_USER_PASSWORD: ci-only-acceptance-login-password
+          ACCEPTANCE_NEW_BOARDS: 'true'
+          ACCEPTANCE_BOARDS: ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          compose=(docker compose -p "lektrus-native-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" -f deploy/selfhost/compose.ink-acceptance.yaml)
+          ca=$(mktemp)
+          trap '"${compose[@]}" logs; "${compose[@]}" down -v; rm -f "$ca"' EXIT
+          "${compose[@]}" config --format json | python -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert not s["db"].get("ports") and not s["api"].get("ports") and not s["init"].get("ports"); assert s["api"]["depends_on"]["init"]["condition"]=="service_completed_successfully"; assert s["api"]["environment"]["LEKTRUS_INK_VNEXT_NEW_BOARDS"]=="true"; assert len(s["web"]["ports"])==1 and s["web"]["ports"][0]["host_ip"]=="127.0.0.1"'
+          "${compose[@]}" up -d --build --wait --wait-timeout 180
+          "${compose[@]}" exec -T api python ink_acceptance_stand.py smoke-native
+          for i in $(seq 1 20); do
+            if "${compose[@]}" cp web:/data/caddy/pki/authorities/local/root.crt "$ca" &&
+                curl --cacert "$ca" -fsS https://localhost/api/v1/ready | grep '"ok":true' >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --cacert "$ca" -fsS https://localhost/api/v1/ready | grep '"ok":true' >/dev/null
+          curl --cacert "$ca" -fsS https://localhost/app | grep '/assets/' >/dev/null
+          echo "Packaged acceptance checkout: $(git rev-parse HEAD)"
+          curl --cacert "$ca" -fsS https://localhost/web-build.json | python -c 'import json,sys; b=json.load(sys.stdin)["build"]; assert isinstance(b,str) and b; print("Compiled web build:",b)'
       - name: Verify the Amvera image with PostgreSQL and a persisted disk
         if: github.ref_name == 'main' || github.base_ref == 'main' || github.ref_name == 'deploy/amvera-lektrus' || github.base_ref == 'deploy/amvera-lektrus'
         env:

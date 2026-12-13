@@ -1,6 +1,23 @@
 # Standalone LOCAL acceptance project. Never combine with production compose.
-# Start with both allowlists empty; enable only successfully activated copies.
+# The default is the agreed new-board mode, not the historical import allowlist.
 name: lektrus-ink-acceptance
+x-acceptance-api: &acceptance-api
+  build: ../../server
+  environment:
+    DATABASE_URL: postgresql://lektrus_acceptance:${ACCEPTANCE_DB_PASSWORD:?Set a unique URL-safe password}@db:5432/lektrus_ink_acceptance
+    LEKTRUS_JWT_SECRET: ${ACCEPTANCE_JWT_SECRET:?Set an independent random secret}
+    LEKTRUS_APPLY_SCHEMA: "true"
+    LEKTRUS_ALLOWED_ORIGINS: https://localhost
+    LEKTRUS_PUBLIC_ORIGIN: https://localhost
+    LEKTRUS_ASSETS_DIR: /srv/lektrus-assets
+    LEKTRUS_ENABLE_REGISTRATION: "false"
+    LEKTRUS_ACCEPTANCE_STAND: "1"
+    LEKTRUS_ACCEPTANCE_PASSWORD: ${ACCEPTANCE_USER_PASSWORD:?Set local test-account password}
+    LEKTRUS_INK_VNEXT_NEW_BOARDS: ${ACCEPTANCE_NEW_BOARDS:-true}
+    LEKTRUS_INK_VNEXT_BOARDS: ${ACCEPTANCE_BOARDS:-}
+    LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS: ${ACCEPTANCE_BOARDS:-}
+  volumes:
+    - acceptance_assets:/srv/lektrus-assets
 services:
   db:
     image: postgres:17.6-alpine
@@ -15,24 +32,18 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
-  api:
-    build: ../../server
-    environment:
-      DATABASE_URL: postgresql://lektrus_acceptance:${ACCEPTANCE_DB_PASSWORD:?Set password}@db:5432/lektrus_ink_acceptance
-      LEKTRUS_JWT_SECRET: ${ACCEPTANCE_JWT_SECRET:?Set an independent random secret}
-      LEKTRUS_APPLY_SCHEMA: "true"
-      LEKTRUS_ALLOWED_ORIGINS: https://localhost
-      LEKTRUS_PUBLIC_ORIGIN: https://localhost
-      LEKTRUS_ASSETS_DIR: /srv/lektrus-assets
-      LEKTRUS_ENABLE_REGISTRATION: "false"
-      LEKTRUS_ACCEPTANCE_STAND: "1"
-      LEKTRUS_ACCEPTANCE_PASSWORD: ${ACCEPTANCE_USER_PASSWORD:?Set local test-account password}
-      LEKTRUS_INK_VNEXT_BOARDS: ${ACCEPTANCE_BOARDS:-}
-      LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS: ${ACCEPTANCE_BOARDS:-}
-    volumes:
-      - acceptance_assets:/srv/lektrus-assets
+  # The API with new-board admission enabled must not boot before both
+  # experimental schemas and the two isolated accounts are installed.
+  init:
+    <<: *acceptance-api
+    command: ["python", "ink_acceptance_stand.py", "init"]
     depends_on:
       db: {condition: service_healthy}
+  api:
+    <<: *acceptance-api
+    depends_on:
+      db: {condition: service_healthy}
+      init: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,json; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready',timeout=3))['ok']"]
       interval: 5s
