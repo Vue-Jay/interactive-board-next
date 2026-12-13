@@ -13,7 +13,9 @@ def nodes():
 
 def test_exact_partition():
     actual = nodes()
-    assert len(actual) == 29
+    assert len(actual) == 30
+    native = 'server/test_ink_browser_e2e.py::test_native_fresh_board_normal_editor_lesson'
+    assert [shard for shard, entries in SHARDS.items() if any(node == native for node, _ in entries)] == ['capacity']
     comparison = 'server/test_ink_browser_e2e.py::test_full_boardapp_paired_draw_comparison'
     for case, _, rtt, _ in COMPARISON_PROFILES:
         target = f'{comparison}[{case}]'

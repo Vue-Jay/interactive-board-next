@@ -1869,6 +1869,23 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         observed=await client.get(url+"/ink-vnext/entry",headers=member)
         assert observed.status_code==200 and observed.json()["canWrite"] is False
         assert (await client.get(f"/api/v1/boards/{prior}/document?entry_protocol=true",headers=owner)).status_code==200
+        # Old socket must be refused even after a restart without the native
+        # gateway, not merely when this process has an enabled gateway.
+        app.state.ink_vnext_gateway=None
+        incoming,outgoing=asyncio.Queue(),asyncio.Queue()
+        scope={"type":"websocket","path":url+"/events","root_path":"","query_string":b"",
+            "headers":[(b"origin",b"https://localhost")],"scheme":"ws",
+            "client":("127.0.0.1",1),"server":("local",8000),"subprotocols":[]}
+        task=asyncio.create_task(app(scope,incoming.get,outgoing.put))
+        try:
+            incoming.put_nowait({"type":"websocket.connect"})
+            incoming.put_nowait({"type":"websocket.receive","text":json.dumps({"type":"auth","token":teacher["access_token"]})})
+            assert (await asyncio.wait_for(outgoing.get(),10))["type"]=="websocket.accept"
+            closed=await asyncio.wait_for(outgoing.get(),10)
+            assert closed["type"]=="websocket.close" and closed["code"]==4403,closed
+        finally:
+            incoming.put_nowait({"type":"websocket.disconnect","code":1000})
+            await asyncio.wait_for(task,10)
     finally:
         app.state.ink_vnext_gateway=None
         await gateway.aclose()

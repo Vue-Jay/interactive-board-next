@@ -3146,7 +3146,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // The pupil's own operations survive incoming collaborator snapshots.
   // Every participant on a shared board needs a local action history that
   // survives server revisions; snapshot history remains for offline/demo.
-  const usePersonalUndo=!!authorityEditor||documentSyncEnabled||(isStudent&&!isBoardOwner);
+  const usePersonalUndo=documentSyncEnabled||!!authorityEditor||(isStudent&&!isBoardOwner);
   const personalHistory=useRef<{entries:PersonalBoardEdit[];cursor:number}>({entries:[],cursor:0});
   const personalUndoAvailable=()=>authorityEditor?authorityEditor.session.canUndo():personalHistory.current.cursor>0;
   const personalRedoAvailable=()=>authorityEditor?authorityEditor.session.canRedo():personalHistory.current.cursor<personalHistory.current.entries.length;
@@ -5936,6 +5936,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     let gestureBefore = itemsRef.current;
     let restoreBefore: Item[] | undefined;
     if (mode === "drag" && e.altKey && ids.length) {
+      if(authorityEditor){setNotice("Копирование пока не подключено к новому движку.");return;}
       if(isStudent && ids.some(member=>structurallyLockedForStudent(itemsRef.current.find(item=>item.id===member)))) return;
       const original = itemsRef.current;
       const copies = cloneItems(original.filter((item) => ids.includes(item.id)), 0);

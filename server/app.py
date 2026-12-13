@@ -916,11 +916,12 @@ BOARD_SESSION_AUTH_SQL = """WITH board_context AS MATERIALIZED (
                     SELECT b.id,b.is_pilot,b.owner_id,
                            billing_unlimited(b.owner_id) AS unlimited,
                            billing_readonly(b.id) AS readonly,
-                           COALESCE((to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean,false) AS legacy_frozen
+                           COALESCE((to_jsonb(b)->>'ink_vnext_legacy_frozen')::boolean,false) AS legacy_frozen,
+                           COALESCE((to_jsonb(b)->>'ink_vnext_native')::boolean,false) AS native_ink
                     FROM boards b WHERE b.id=$1 AND b.deleted_at IS NULL
                  )
                  SELECT u.id, s.id AS session_id, u.display_name, u.is_admin, u.account_role, u.teacher_status,
-                      b.is_pilot, b.owner_id, b.unlimited, b.legacy_frozen, COALESCE(d.version, 0) AS version,
+                      b.is_pilot, b.owner_id, b.unlimited, b.legacy_frozen, b.native_ink, COALESCE(d.version, 0) AS version,
                       CASE WHEN b.id IS NULL THEN NULL
                            WHEN b.readonly AND NOT u.is_admin AND (b.owner_id=u.id OR m.user_id IS NOT NULL) THEN 'viewer'
                            WHEN b.owner_id = u.id THEN 'owner'
@@ -1857,15 +1858,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
         claims = jwt_claims(token)
         user = await lookup_board_session(websocket.app.state.pool, board_id, token, include_version=True)
         gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
-        native_frozen=False
-        if user["legacy_frozen"]:
-            # The persisted native marker also denies the old socket after a
-            # restart with the stand feature disabled. Older schemas/boards
-            # have no marker and keep their existing admission behavior.
-            async with websocket.app.state.pool.acquire() as conn:
-                native_frozen=await conn.fetchval(
-                    "SELECT COALESCE(to_jsonb(b)->>'ink_vnext_native','false')='true' FROM boards b WHERE id=$1",board_id)
-        if user["legacy_frozen"] and (native_frozen or gateway is not None and await gateway.allows_board(board_id)):
+        # Use the same fresh, schema-compatible authorization row: no second
+        # DB read and no assumption that a legacy-only identity has vNext
+        # fields. The persisted native marker survives disabling the gateway.
+        if user.get("legacy_frozen",False) and (user.get("native_ink",False) or gateway is not None and await gateway.allows_board(board_id)):
             # An enabled frozen board cannot consume another set of seats or
             # open an old editor socket alongside the new journal.
             await websocket.close(code=4403)
