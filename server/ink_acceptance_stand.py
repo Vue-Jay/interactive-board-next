@@ -1,0 +1,143 @@
+"""Local-only acceptance setup for the actual app, not an automated test.
+Run in the isolated compose API image with the public API stopped.
+No external database, production credential, deletion or export upload.
+"""
+import argparse
+import asyncio
+import os
+from pathlib import Path
+import re
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
+
+import asyncpg
+import bcrypt
+import httpx
+
+TEACHER = "teacher@ink-acceptance.invalid"
+STUDENT = "student@ink-acceptance.invalid"
+
+
+def scope():
+    dsn = os.environ.get("DATABASE_URL", "")
+    url = urlsplit(dsn)
+    if (os.getenv("LEKTRUS_ACCEPTANCE_STAND") != "1"
+            or url.scheme != "postgresql" or url.hostname != "db"
+            or url.username != "lektrus_acceptance" or url.port != 5432
+            or url.path != "/lektrus_ink_acceptance" or url.query or url.fragment):
+        raise SystemExit("Not the isolated acceptance database")
+    if os.getenv("LEKTRUS_ALLOWED_ORIGINS") != "https://localhost":
+        raise SystemExit("Not the local acceptance origin")
+    password = os.environ.get("LEKTRUS_ACCEPTANCE_PASSWORD", "")
+    if not 16 <= len(password.encode()) <= 72:
+        raise SystemExit("Use a local password of 16–72 UTF-8 bytes")
+    return dsn, password
+
+
+async def identity_fence(conn):
+    if await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM account_users WHERE email NOT IN ($1,$2) OR is_admin)",
+            TEACHER, STUDENT):
+        raise ValueError("unexpected_acceptance_accounts")
+
+
+async def init(dsn, password):
+    from schema import apply_schema
+    conn = await asyncpg.connect(dsn)
+    try:
+        await apply_schema(conn)
+        async with conn.transaction():
+            await identity_fence(conn)
+            for name in ("ink_journal.sql", "ink_protocol_fence.sql"):
+                await conn.execute((Path(__file__).with_name("experimental_sql") / name).read_text())
+            for email, role in ((TEACHER, "teacher"), (STUDENT, "student")):
+                hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+                await conn.execute("""INSERT INTO account_users
+                    (id,email,password_hash,display_name,account_role,teacher_status,email_confirmed_at)
+                    VALUES($1,$2,$3,$4,$4,$5,now()) ON CONFLICT(email) DO NOTHING""",
+                    uuid4(), email, hashed, role, "approved" if role == "teacher" else "none")
+            # Exercise real billing policy rather than increasing hard limits.
+            await conn.execute("""UPDATE account_users SET subscription_plan='pro',
+                subscription_until=now()+interval '1 day' WHERE email=$1 AND NOT is_admin""", TEACHER)
+        print("Local schema and two test accounts ready; existing passwords were not reset.")
+    finally:
+        await conn.close()
+
+
+async def activate(dsn, password, boards):
+    # The API service must be stopped before this command. This fresh ASGI
+    # instance obtains a real authenticated session without opening a socket.
+    # No gateway enabled during prepare, no writes from a browser.
+    os.environ["LEKTRUS_INK_VNEXT_BOARDS"] = ""
+    os.environ["LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS"] = ""
+    from app import app
+    from ink_protocol_fence import set_legacy_freeze
+    from ink_legacy_backfill import backfill_frozen_ink, read_frozen_mixed_projection
+    from ink_frozen_activation import activate_frozen_import
+    ok = []
+    async with app.router.lifespan_context(app):
+        pool = app.state.pool
+        async with pool.acquire() as conn:
+            await identity_fence(conn)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="https://localhost") as client:
+            response = await client.post("/api/v1/auth/login", json={"email":TEACHER,"password":password})
+            if response.status_code != 200:
+                raise ValueError("acceptance_login_failed")
+            auth = response.json()
+            token = auth["access_token"]
+            teacher = UUID(auth["user"]["id"])
+            async with pool.acquire() as conn:
+                student = await conn.fetchval("SELECT id FROM account_users WHERE email=$1",STUDENT)
+            if student is None:
+                raise ValueError("acceptance_student_missing")
+            for number, board in enumerate(boards, 1):
+                try:
+                    async with pool.acquire() as conn, conn.transaction():
+                        row = await conn.fetchrow("""SELECT b.owner_id,d.version
+                            FROM boards b JOIN board_documents d ON d.board_id=b.id
+                            WHERE b.id=$1 FOR UPDATE OF b""", board)
+                        if row is None or row["owner_id"] != teacher or row["version"] < 1:
+                            raise ValueError("acceptance_copy_not_owned_or_empty")
+                        version = row["version"]
+                        await conn.execute("""INSERT INTO board_members(board_id,user_id,role,participant_role)
+                            VALUES($1,$2,'editor','student') ON CONFLICT(board_id,user_id) DO NOTHING""",
+                            board, student)
+                        await conn.execute("INSERT INTO ink_vnext_streams(board_id) VALUES($1) ON CONFLICT DO NOTHING",board)
+                    await set_legacy_freeze(pool,board,token,expected_version=version,freeze=True)
+                    await backfill_frozen_ink(pool,board,token,expected_version=version)
+                    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=version)
+                    await activate_frozen_import(pool,board,token,expected_version=version,
+                                                 expected_digest=projection["source_digest"])
+                    ok.append(str(board))
+                    print(f"copy {number:02}: activated isolated_test")
+                except (ValueError, PermissionError) as error:
+                    reason=str(error)
+                    if not re.fullmatch(r"[a-z_]{1,100}",reason):
+                        reason=type(error).__name__
+                    print(f"copy {number:02}: blocked: {reason}")
+    print("Successful local board IDs (use only these in ACCEPTANCE_BOARDS):")
+    print(",".join(ok))
+    return 0 if len(ok)==len(boards) else 1
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    commands=parser.add_subparsers(dest="command",required=True)
+    commands.add_parser("init")
+    cutover=commands.add_parser("activate")
+    cutover.add_argument("--api-stopped",action="store_true",required=True,
+                         help="Confirm public API/web are stopped and browser sessions closed")
+    cutover.add_argument("boards",type=UUID,nargs="+")
+    args=parser.parse_args()
+    dsn,password=scope()
+    if args.command=="init":
+        asyncio.run(init(dsn,password))
+        return 0
+    if not 1<=len(args.boards)<=7 or len(set(args.boards))!=len(args.boards):
+        parser.error("Provide one to seven distinct imported copy IDs")
+    return asyncio.run(activate(dsn,password,args.boards))
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

@@ -14,7 +14,7 @@ import sys
 from ink_frozen_assets import attachment_requirements, IMAGE_MIMES, MAX_ASSET_BYTES
 from ink_legacy_backfill import legacy_checkpoint
 from ink_pilot_asset_fence import require_raster_source
-from ink_pilot_raster_policy import MAX_BOARD_PIXELS, decode_static_raster
+from ink_pilot_raster_policy import MAX_BOARD_PIXELS, MAX_RASTER_SOURCE_PIXELS, decode_static_raster
 from ink_object_pose_index import initial_object_poses
 from ink_pilot_static_policy import require_pdf_preview_static_legacy
 
@@ -79,7 +79,7 @@ def inventory(bundle):
             require_raster_source(document, entries)
         except ValueError:
             issues.append("pilot_raster_source_mismatch")
-        if pixels > MAX_BOARD_PIXELS:
+        if pixels > (MAX_BOARD_PIXELS if "pdf" in required.values() else MAX_RASTER_SOURCE_PIXELS):
             issues.append("pilot_raster_pixel_capacity")
         if "pdf" in required.values():
             issues.append("pdf_preflight_required")
