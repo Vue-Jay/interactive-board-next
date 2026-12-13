@@ -206,17 +206,24 @@ export function createInkTransport(options:Options){
     try{
       // Retire only a contiguous, durably acknowledged and applied prefix.
       // Never delete a later row around a rejected or uncertain predecessor.
-      for(const entry of pending.values()){
-        if(entry.ack===undefined||store.getSequence()<entry.ack)break;
-        const batch=entry.batch,applied=entry.ack;
-        await outbox.remove(batch,applied);
-        // Only actual durable prefix progress resets the explicit-rejection
-        // budget. A fresh socket/caught_up, ACK alone or peer echo cannot.
+      while(pending.size){
+        const ready=[];
+        for(const entry of pending.values()){
+          if(entry.ack===undefined||store.getSequence()<entry.ack)break;
+          ready.push({batch:entry.batch,receiptThrough:entry.ack,timeout:entry.timeout});
+          if(!outbox.removePrefix)break;
+        }
+        if(!ready.length)break;
+        if(ready.length>1)await outbox.removePrefix!(ready);
+        else await outbox.remove(ready[0].batch,ready[0].receiptThrough);
         rejectionBudget.progress();
-        // Durable retirement succeeded even if the socket reset during IDB.
-        try{options.onAppliedBatch?.(batch,applied)}catch{/* observer only */}
+        // All of these rows are now durable retirements, even if a callback
+        // or a socket reset changed the epoch during the IDB transaction.
+        for(const {batch,receiptThrough,timeout} of ready){
+          try{options.onAppliedBatch?.(batch,receiptThrough)}catch{/* observer only */}
+          if(generation===epoch){clearTimer(timeout);pending.delete(batch.requestId)}
+        }
         if(generation!==epoch)return;
-        clearTimer(entry.timeout);pending.delete(batch.requestId);
       }
       if(generation!==epoch||!caught||!ready||!ws||stopped||blocked)return;
       if(pending.size>=windowSize){clearBufferWait();return}

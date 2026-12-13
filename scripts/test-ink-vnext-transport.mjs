@@ -773,3 +773,32 @@ await import("./test-ink-pilot-camera.mjs");
   }
   console.log("Object receipts require explicit capability and exact intent correlation PASS");
 }
+
+// Let multiple ACKs arrive before the corresponding projection. An outbox
+// with atomic removal should need just one strict commit for this prefix.
+{
+  queue.length=0;timers.clear();
+  const commits=[],seen=[];
+  let release;
+  const storage={...outbox,async removePrefix(entries){
+    commits.push(entries.map(e=>e.receiptThrough));
+    await new Promise(resolve=>{release=resolve});
+    for(const entry of entries)await outbox.remove(entry.batch);
+  }};
+  const handle=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:storage,
+    socket:()=>new FakeSocket(),onAppliedBatch:(batch,n)=>seen.push(n),
+    schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+  const rows=[];
+  for(let i=1;i<=3;i++)rows.push(await handle.enqueue([{...op,op_id:"group"+i,stroke_id:"group"+i}]));
+  handle.start();await tick();
+  const socket=sockets.at(-1);socket.open();ready(socket);snapshot(socket,0);caught(socket,0);await tick();
+  ack(socket,rows[0],1);ack(socket,rows[1],2);await tick();
+  assert.equal(commits.length,0);
+  apply(socket,1,rows);await tick();
+  assert.equal(JSON.stringify(commits),"[[1,2]]");
+  assert.equal(seen.length,0);assert.equal(queue.length,3);
+  socket.disconnect();release();await tick();
+  assert.deepEqual(seen,[1,2]);assert.deepEqual(queue,[rows[2]]);
+  handle.close();queue.length=0;
+  console.log("Contiguous ACKs share one durable retirement, unacknowledged suffix survives reconnect PASS");
+}

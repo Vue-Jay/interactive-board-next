@@ -52,13 +52,24 @@ async def append_geometry(conn,board_id,stroke_id,offset,points):
         raise InkGeometryError("invalid_append_projection")
     a,b,c,d=decode(row["raw_bounds"])
     x,y,z,w=_bounds(points)
-    await conn.execute(
-        """INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
-           VALUES($1,$2,$3,$4::jsonb)""",board_id,stroke_id,offset,encode(points))
-    await conn.execute(
-        """UPDATE ink_vnext_geometry SET raw_bounds=$3::jsonb
-           WHERE board_id=$1 AND stroke_id=$2""",board_id,stroke_id,
-        encode((min(a,x),min(b,y),max(c,z),max(d,w))))
+    # The stream lock serializes geometry and the stroke index. Keep the
+    # compare-and-set on the offset so a partial projection cannot commit.
+    changed=await conn.fetchval(
+        """WITH chunk AS (
+               INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
+               VALUES($1,$2,$3,$4::jsonb) RETURNING board_id,stroke_id
+           ), bounds AS (
+               UPDATE ink_vnext_geometry g SET raw_bounds=$5::jsonb FROM chunk c
+               WHERE g.board_id=c.board_id AND g.stroke_id=c.stroke_id
+               RETURNING g.board_id,g.stroke_id
+           )
+           UPDATE ink_vnext_strokes s SET point_count=s.point_count+$6 FROM bounds b
+           WHERE s.board_id=b.board_id AND s.stroke_id=b.stroke_id AND s.point_count=$3
+             AND NOT s.finished AND NOT s.erased RETURNING s.point_count""",
+        board_id,stroke_id,offset,encode(points),
+        encode((min(a,x),min(b,y),max(c,z),max(d,w))),len(points))
+    if changed!=offset+len(points):
+        raise InkGeometryError("invalid_append_projection")
 
 
 async def load_raw_points(conn,board_id,stroke_id,count,row):

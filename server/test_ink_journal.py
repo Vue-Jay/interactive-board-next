@@ -4024,3 +4024,39 @@ async def test_c3_bound_ink_edits_mixed_batch_packing_exact_replay_and_history(c
         assert (await recover(fresh,board)).snapshot()==final.snapshot()
         await audit_index(fresh,board)
     print("C3 bound edits: mixed operation receipts physically packed, exact retries, undo/redo, fresh suffix PASS")
+
+
+@pytest.mark.asyncio
+async def test_single_append_combined_writes_rollback_at_queue_witness(client,monkeypatch):
+    """Late failure must roll back both projections, log, receipt and stream counters."""
+    import ink_journal as journal
+    from ink_draw_receipts import draw_ids
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin()],authorize=authorize)
+    request=f"q1_{uuid4()}_1_{uuid4()}"
+    operation=append(op=draw_ids(target,TEACHER,None,request,1)[0],points=[[-3,7],[9,-4]])
+    async def submit():
+        return (await append_batch(pool,target,TEACHER,[operation],authorize=authorize,request_id=request))[0]
+    real=journal.record_processed_batch
+    async def abort(conn,*args,**kwargs):
+        await real(conn,*args,**kwargs)
+        assert await conn.fetchval("SELECT head FROM ink_vnext_streams WHERE board_id=$1",target)==2
+        raise RuntimeError("abort_after_queue_witness")
+    with monkeypatch.context() as patch:
+        patch.setattr(journal,"record_processed_batch",abort)
+        with pytest.raises(RuntimeError,match="abort_after_queue_witness"):
+            await submit()
+    assert await pool.fetchval("SELECT point_count FROM ink_vnext_strokes WHERE board_id=$1",target)==1
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==1
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",target)==1
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1",target)==0
+    await journal.audit_index(pool,target)
+    receipt=await submit()
+    assert receipt.sequence==2 and not receipt.duplicate
+    assert await compact(pool,target)
+    assert (await submit()).duplicate
+    await append_batch(pool,target,TEACHER,[finish(offset=3)],authorize=authorize)
+    restored=await recover(pool,target)
+    assert restored.sequence==3 and restored.get("a").all_points()==[(0,0),(-3,7),(9,-4)]
+    await journal.audit_index(pool,target)

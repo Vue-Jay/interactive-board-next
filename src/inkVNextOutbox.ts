@@ -6,6 +6,7 @@ import {validInkBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCu
 export type QueuedInkBatch=Readonly<{key:number;scope:string;requestId:string;wire:string;bytes:number;
   intentIds?:readonly string[]}>;
 export type RetiredInkPrefix=Readonly<{requestId:string;receiptThrough:number}>;
+export type AppliedBatch=Readonly<{batch:QueuedInkBatch;receiptThrough:number}>;
 export interface InkOutbox {
   enqueueDraw?(drafts:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   enqueueEdit?(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
@@ -13,6 +14,7 @@ export interface InkOutbox {
   first():Promise<QueuedInkBatch|undefined>;
   peek(limit:number):Promise<readonly QueuedInkBatch[]>;
   remove(batch:QueuedInkBatch,receiptThrough:number):Promise<void>;
+  removePrefix?(entries:readonly AppliedBatch[]):Promise<void>;
   retiredPrefix?():Promise<RetiredInkPrefix|null>;
 }
 export const OUTBOX_MAX_BYTES=32*1024*1024;
@@ -272,6 +274,47 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       return Object.freeze({...batch,key});
     });
   }
+  // One strict commit for a prefix already covered by both ACK and projection.
+  // Never wait to form a group, and never advance past a missing identity.
+  async function removePrefix(entries:readonly AppliedBatch[]){
+    if(entries.length<1||entries.length>8)throw Error("invalid_outbox_window");
+    const ready=entries.map(({batch,receiptThrough})=>{
+      if(!Number.isSafeInteger(receiptThrough)||receiptThrough<1)throw Error("invalid_receipt_watermark");
+      if(batch.scope!==scope)throw Error("outbox_scope_mismatch");
+      return {batch,receiptThrough};
+    });
+    await write(async(q,m)=>{
+      const [rows,meta]=await Promise.all([
+        request<QueuedInkBatch[]>(q.index("scope").getAll(IDBKeyRange.only(scope),ready.length)),
+        request<Meta|undefined>(m.get(scope)),
+      ]);
+      if(rows[0]?.key!==ready[0].batch.key){
+        // A single uncertain local retry may have completed already.
+        if(ready.length===1&&!await request(q.get(ready[0].batch.key)))return;
+        throw Error("outbox_not_head");
+      }
+      if(!meta||meta.count<ready.length)throw Error("outbox_corrupt_meta");
+      const prefix=checkedPrefix(meta);
+      let bytes=meta.bytes;
+      for(const [i,{batch,receiptThrough}] of ready.entries()){
+        const row=rows[i];
+        if(row?.key!==batch.key)throw Error("outbox_not_head");
+        if(row.scope!==scope||row.wire!==batch.wire||row.requestId!==batch.requestId||
+          row.bytes!==batch.bytes||JSON.stringify(row.intentIds)!==JSON.stringify(batch.intentIds))
+          throw Error("outbox_identity_mismatch");
+        bytes-=row.bytes;
+        if(!Number.isSafeInteger(bytes)||bytes<0)throw Error("outbox_corrupt_meta");
+        if(prefix){
+          if(!matchesOrdinal(row.requestId,prefix.writer,prefix.retired+1))throw Error("outbox_prefix_gap");
+          prefix.retired++;
+          prefix.lastRequest=row.requestId;
+          prefix.receiptThrough=receiptThrough;
+        }
+      }
+      await Promise.all([...rows.map(row=>request(q.delete(row.key))),
+        request(m.put({scope,count:meta.count-ready.length,bytes,prefix}))]);
+    });
+  }
   return {
     listRetained,readRetained,readCurrent:()=>recovery.readScope(epoch??null),
     async enqueue(operations:readonly Record<string,unknown>[]){
@@ -297,36 +340,8 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       const prefix=checkedPrefix(meta);
       return prefix?.lastRequest?Object.freeze({requestId:prefix.lastRequest,receiptThrough:prefix.receiptThrough}):null;
     },
-    async remove(batch:QueuedInkBatch,receiptThrough:number){
-      if(!Number.isSafeInteger(receiptThrough)||receiptThrough<1)throw Error("invalid_receipt_watermark");
-      if(batch.scope!==scope)throw new Error("outbox_scope_mismatch");
-      await write(async(q,m)=>{
-        // Check the actual FIFO head in the same transaction as deletion.
-        // A missing row on an uncertain retry never advances the prefix.
-        const [row,meta]=await Promise.all([
-          request<QueuedInkBatch|undefined>(q.index("scope").get(scope)),
-          request<Meta|undefined>(m.get(scope)),
-        ]);
-        if(row?.key!==batch.key){
-          if(!await request(q.get(batch.key)))return;
-          throw Error("outbox_not_head");
-        }
-        if(row.scope!==scope||row.wire!==batch.wire||row.requestId!==batch.requestId||
-          row.bytes!==batch.bytes||JSON.stringify(row.intentIds)!==JSON.stringify(batch.intentIds))
-          throw new Error("outbox_identity_mismatch");
-        if(!meta||meta.count<1||meta.bytes<row.bytes)throw new Error("outbox_corrupt_meta");
-        const prefix=checkedPrefix(meta);
-        if(prefix){
-          if(!matchesOrdinal(row.requestId,prefix.writer,prefix.retired+1))throw Error("outbox_prefix_gap");
-          prefix.retired++;
-          prefix.lastRequest=row.requestId;
-          // This is the last batch's exact ACK watermark, not a board cursor.
-          prefix.receiptThrough=receiptThrough;
-        }
-        await Promise.all([request(q.delete(batch.key)),
-          request(m.put({scope,count:meta.count-1,bytes:meta.bytes-row.bytes,prefix}))]);
-      });
-    },
+    removePrefix,
+    remove:(batch:QueuedInkBatch,receiptThrough:number)=>removePrefix([{batch,receiptThrough}]),
     close:()=>db.close(),
   };
 }

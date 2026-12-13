@@ -10,7 +10,7 @@ import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {createInkTransport} from "./inkVNextTransport";
 import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease} from "./inkVNextTransport";
 import {matchesQueuedInkIntent,openInkOutbox} from "./inkVNextOutbox";
-import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
+import type {AppliedBatch,InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createLocalInkProjection} from "./inkVNextLocal";
 import {createStreamingInkMove} from "./inkVNextStreamMove";
 import {createStreamingInkErase,type StreamingEraserMode} from "./inkVNextStreamErase";
@@ -62,6 +62,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     first:()=>tracked(()=>outbox.first()),
     peek:n=>tracked(()=>outbox.peek(n)),
     remove:(b,through)=>tracked(()=>outbox.remove(b,through)),
+    ...(outbox.removePrefix?{removePrefix:(entries:readonly AppliedBatch[])=>tracked(()=>outbox.removePrefix!(entries))}:{}),
     ...(outbox.retiredPrefix?{retiredPrefix:()=>tracked(()=>outbox.retiredPrefix!())}:{}),
   }:undefined;
   async function checkRecovered(){

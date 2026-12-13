@@ -377,11 +377,6 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                             raise InvalidInkOperation("ink_capacity")
                         with write_phase("append_geometry"):
                             await geometry.append_geometry(conn,board_id,op.stroke_id,op.offset,op.points)
-                        with write_phase("append_index"):
-                            await conn.execute(
-                                """UPDATE ink_vnext_strokes SET point_count=point_count+$3
-                                   WHERE board_id=$1 AND stroke_id=$2""",
-                                board_id, op.stroke_id, len(op.points))
                         points += len(op.points)
                     else:
                         await geometry.geometry_row(conn,board_id,op.stroke_id)
@@ -493,13 +488,34 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     order_changes.append(("restore", op.stroke_id, [key for key, _ in children + consumed]))
             head += 1
             membership_head = membership_head_after(membership_head, head, "begin" if creating else "object_translate" if object_motion else op.kind)
-            committed.append((head,encoded,public_effect))
-            with write_phase("receipt_insert"):
-                await conn.execute(
-                    """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest,queue_bound)
-                       VALUES($1,$2,$3,$4,$5,true)""" if bound else
-                    """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
-                       VALUES($1,$2,$3,$4,$5)""", board_id, actor, op.op_id, head, digest)
+            # Unnegotiated clients may still use the pre-D2 schema.
+            insert_receipt=(
+                """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest,queue_bound)
+                   VALUES($1,$2,$3,$4,$5,true)""" if bound else
+                """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
+                   VALUES($1,$2,$3,$4,$5)""")
+            if len(prepared)==1 and not object_motion and op.kind=="append":
+                # Single append cannot change membership, ordering or archive
+                # counters. Record all three writes in one round trip. The
+                # queue witness and transaction commit still precede the ACK.
+                with write_phase("append_record"):
+                    saved=await conn.fetchval(
+                        "WITH receipt AS ("+insert_receipt+"""
+                               RETURNING board_id,actor,sequence
+                           ), logged AS (
+                               INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end)
+                               SELECT board_id,sequence,actor,$6::jsonb,sequence,sequence FROM receipt
+                               RETURNING board_id,sequence
+                           )
+                           UPDATE ink_vnext_streams s SET head=l.sequence,point_count=$7 FROM logged l
+                           WHERE s.board_id=l.board_id AND s.head=l.sequence-1 RETURNING s.head""",
+                        board_id,actor,op.op_id,head,digest,encoded,points)
+                    if saved!=head:
+                        raise InkJournalError("append_sequence_conflict")
+            else:
+                committed.append((head,encoded,public_effect))
+                with write_phase("receipt_insert"):
+                    await conn.execute(insert_receipt,board_id,actor,op.op_id,head,digest)
             receipts.append(InkReceipt(op.op_id, head, False))
         if committed:
             if order_changes:

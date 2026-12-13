@@ -42,6 +42,29 @@ try{
   check(mismatch&&(await edits.first()).wire===bound.wire,"cannot retire with changed correlation");
   await edits.remove(reloaded,2);
   check(!await edits.first(),"bound row retired");
+  const aa=await edits.enqueueEdit(editIntent),bb=await edits.enqueueEdit(editIntent),cc=await edits.enqueueEdit(editIntent);
+  const entry=(batch,receiptThrough)=>({batch,receiptThrough});
+  let gap=false;
+  try{await edits.removePrefix([entry(aa,4),entry(cc,8)])}catch(e){gap=e.message==="outbox_not_head"}
+  check(gap&&(await edits.peek(3)).length===3,"group refuses a missing middle row");
+  const originalPut=IDBObjectStore.prototype.put;
+  let abort=false;
+  try{
+    IDBObjectStore.prototype.put=function(...args){
+      const req=originalPut.apply(this,args);
+      if(this.name==="meta")this.transaction.abort();
+      return req;
+    };
+    await edits.removePrefix([entry(aa,4),entry(bb,6)]);
+  }catch{abort=true}finally{IDBObjectStore.prototype.put=originalPut}
+  check(abort&&(await edits.peek(3)).length===3,"group rollback includes all deletes");
+  await edits.removePrefix([entry(aa,4),entry(bb,6)]);
+  check((await edits.first()).wire===cc.wire&&await edits.retiredPrefix()===null,"unconfirmed tail survives");
+  const dd=await edits.enqueueEdit(editIntent);
+  await edits.removePrefix([entry(cc,8),entry(dd,10)]);
+  edits.close();edits=await openInkOutbox(editActor,editBoard,"edit-writer");
+  const proof=await edits.retiredPrefix();
+  check(proof.requestId===dd.requestId&&proof.receiptThrough===10,"group proof survives reopen");
   edits.close();
   // Exercise actual browser storage across close/reopen and independent scopes.
   const first=await openInkOutbox("teacher","board","writer");
