@@ -34,10 +34,13 @@ export function mountPilotRasterCanvas(root:SVGGElement,items:readonly Entry[],o
     canvas.style.cssText="display:block;width:100%;height:100%;pointer-events:none;";
     canvas.setAttribute("role","img");canvas.setAttribute("aria-label",node.getAttribute("alt")??"Изображение");
     canvas.setAttribute("data-pilot-raster-canvas",node.getAttribute("data-pilot-raster-id")!);
-    return {node,source,host,box,crop,canvas,oldDisplay:(node as HTMLElement).style.display,desired:null as Size|null,painted:false};
+    return {node,source,host,box,crop,canvas,oldDisplay:(node as HTMLElement).style.display,desired:null as Size|null,painted:false,visible:false};
   });
   let disposed=false,busy=false,frame:number|undefined;
-  const clear=(slot:typeof slots[number])=>{slot.canvas.width=0;slot.canvas.height=0;slot.painted=false};
+  type Slot=typeof slots[number];
+  const area=(slot:Slot)=>slot.canvas.width*slot.canvas.height;
+  const matches=(slot:Slot)=>slot.painted&&!!slot.desired&&slot.canvas.width===slot.desired.width&&slot.canvas.height===slot.desired.height;
+  const clear=(slot:Slot)=>{slot.canvas.width=0;slot.canvas.height=0;slot.painted=false};
   function dispose(){
     if(disposed)return;disposed=true;controller.abort();
     mutation.disconnect();resize?.disconnect();win!.removeEventListener("resize",schedule);
@@ -48,12 +51,24 @@ export function mountPilotRasterCanvas(root:SVGGElement,items:readonly Entry[],o
     if(busy||disposed)return;busy=true;
     try{
       while(!disposed){
-        const slot=slots.find(s=>s.desired&&!s.painted);if(!slot)break;
+        // Keep the previous image during async decoding. Shrink oversized
+        // retained backing stores first, then spend the freed quota. Among
+        // the remaining updates, paint the actual viewport before overscan.
+        const work=slots.filter(s=>s.desired&&!matches(s));
+        const shrink=work.find(s=>area(s)>s.desired!.width*s.desired!.height);
+        const slot=shrink??work.find(s=>s.visible)??work[0];if(!slot)break;
         const size=slot.desired!;
         await withPilotRasterBitmap(slot.source.blob,slot.source.width,slot.source.height,controller.signal,bitmap=>{
           if(disposed||slot.desired!==size)return;
-          // All obsolete backing stores were released before this allocation.
-          slot.canvas.width=size.width;slot.canvas.height=size.height;
+          // Recheck aggregate after the awaited decode. A newer camera
+          // update may have reallocated quotas even if this slot kept its size.
+          const resident=slots.reduce((sum,s)=>sum+(s===slot?0:area(s)),0);
+          if(resident+size.width*size.height>BUDGET)return;
+          // Shrink an axis before growing the other, so the intermediate
+          // allocation cannot exceed max(old area,new area).
+          if(slot.canvas.height>size.height)slot.canvas.height=size.height;
+          if(slot.canvas.width!==size.width)slot.canvas.width=size.width;
+          if(slot.canvas.height!==size.height)slot.canvas.height=size.height;
           const ctx=slot.canvas.getContext("2d");if(!ctx)throw Error("pilot_raster_canvas_context");
           const [x,y,w,h]=slot.crop;
           ctx.drawImage(bitmap,x*bitmap.width,y*bitmap.height,w*bitmap.width,h*bitmap.height,0,0,size.width,size.height);
@@ -65,13 +80,14 @@ export function mountPilotRasterCanvas(root:SVGGElement,items:readonly Entry[],o
   function refresh(){
     if(disposed)return;
     const view=svg!.getBoundingClientRect(),ratio=Math.min(2,Math.max(1,win!.devicePixelRatio||1));
+    const matrix=root.getScreenCTM();if(!matrix)throw Error("pilot_raster_canvas_matrix");
+    const scale=Math.hypot(matrix.a,matrix.b)*ratio;
     const visible=slots.flatMap(slot=>{
       const b=slot.box.getBoundingClientRect();
+      slot.visible=b.right>view.left&&b.left<view.right&&b.bottom>view.top&&b.top<view.bottom;
       if(!(view.width>0&&view.height>0&&b.width>0&&b.height>0&&b.right>view.left-OVERSCAN&&b.left<view.right+OVERSCAN&&b.bottom>view.top-OVERSCAN&&b.top<view.bottom+OVERSCAN))return [];
       // Use unrotated CSS box scale from the SVG camera, not rotated AABB
       // aspect ratio. The cropped source dimensions remain the upper bound.
-      const m=root.getScreenCTM();if(!m)throw Error("pilot_raster_canvas_matrix");
-      const scale=Math.hypot(m.a,m.b)*ratio;
       const quantize=(n:number)=>Math.max(1,Math.ceil(n/128)*128);
       const width=Math.max(1,Math.min(Math.ceil(slot.source.width*slot.crop[2]),quantize((slot.box as HTMLElement).offsetWidth*scale||b.width*ratio)));
       const height=Math.max(1,Math.min(Math.ceil(slot.source.height*slot.crop[3]),quantize((slot.box as HTMLElement).offsetHeight*scale||b.height*ratio)));
@@ -81,7 +97,10 @@ export function mountPilotRasterCanvas(root:SVGGElement,items:readonly Entry[],o
     for(const slot of slots){
       const size=wanted.get(slot)??null;
       if(slot.desired?.width===size?.width&&slot.desired?.height===size?.height)continue;
-      clear(slot);slot.desired=size;
+      // Outside overscan release immediately. For visible slots retain old
+      // pixels until the replacement is ready; paint and resize synchronously.
+      if(!size)clear(slot);
+      slot.desired=size;
     }
     void pump();
   }
