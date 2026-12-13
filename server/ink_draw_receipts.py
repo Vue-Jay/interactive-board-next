@@ -95,3 +95,12 @@ async def pack_draws(conn, board, actor, epoch, request, checkpoint, authorize_w
     if {r["ordinal"] for r in packed} != expected.keys():
         raise ValueError("draw_receipt_mismatch")  # roll back the entire window
     return more
+
+
+async def has_draws_awaiting_checkpoint(conn, board, actor, epoch, request, checkpoint):
+    """Only matching, unpacked D2 evidence beyond this transaction's checkpoint."""
+    writer, through = parse_queue_request(request)
+    return await conn.fetchval("""SELECT EXISTS(
+        SELECT 1 FROM ink_vnext_queue_batches WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4
+        AND ordinal<=$5 AND receipt_through>$6 AND draw_count IS NOT NULL AND NOT packed
+        AND NOT conflicted)""", board, actor, epoch or 0, writer, through, checkpoint)

@@ -2190,7 +2190,7 @@ async def _check_compacted_fifo(page,config,pool,board):
     # observation before its reply. Reopening with an empty FIFO replays it.
     expected={"type":"queue_retire","request_id":tail["requestId"],"receipt_through":after.sequence}
     response={"type":"queue_retirement_observed","request_id":tail["requestId"],
-              "confirmed":True,"receipt_through":after.sequence}
+              "confirmed":True,"receipt_through":after.sequence,"awaiting_checkpoint":True}
     async def wait_observation(count):
         for _ in range(300):
             if observed.count(response)>=count:

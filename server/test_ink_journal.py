@@ -3535,11 +3535,11 @@ async def test_c3_pack_window_is_atomic_across_batches_and_resumes_after_lost_re
         finally:
             await conn.execute("DROP TRIGGER skip_one_pack ON ink_vnext_queue_batches")
     assert await counts() == (83, 0, 0)
-    assert await confirm() == (end, True)  # 33rd eligible batch remains
+    assert await confirm() == (end, True, False)  # 33rd eligible batch remains
     assert await counts() == (3, 32, 1)
-    assert await confirm() == (end, False)  # same claim, no new edits needed
+    assert await confirm() == (end, False, False)  # same claim, no new edits needed
     assert await counts() == (0, 33, 1)
-    assert await confirm() == (end, False)  # response lost after final COMMIT
+    assert await confirm() == (end, False, False)  # response lost after final COMMIT
     assert await counts() == (0, 33, 1)
     for old_request, old_ops, expected in reversed(packets):
         replay = await submit(old_request, old_ops)
@@ -3548,3 +3548,52 @@ async def test_c3_pack_window_is_atomic_across_batches_and_resumes_after_lost_re
     assert state.sequence == end and state.get("pack-7") is None
     assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1", board) == 1
     await audit_index(pool, board)
+
+
+@pytest.mark.asyncio
+async def test_c3_observed_draws_wait_for_future_checkpoint_without_new_claim(client):
+    from ink_draw_receipts import draw_ids
+    from ink_journal import confirm_queue_prefix, audit_index
+
+    board = await fixture(client)
+    pool = app.state.pool
+    writer = uuid4()
+    request = f"q1_{writer}_1_{uuid4()}"
+    ids = draw_ids(board, STUDENT, None, request, 2)
+    ops = [begin("deferred-draw", ids[0]), finish("deferred-draw", ids[1], 1)]
+
+    async def access(conn, target, uid):
+        await authorize(conn, target, uid, None, None, False)
+
+    async def confirm(key=request, claimed=2, observe=True):
+        async with pool.acquire() as conn:
+            return await confirm_queue_prefix(conn, board, STUDENT, key, claimed,
+                authorize=access, observe=observe, authorize_writer=access, report_packing=True)
+
+    original = await append_batch(pool, board, STUDENT, ops, request_id=request, authorize=authorize)
+    assert [r.sequence for r in original] == [1, 2]
+    assert await pool.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1", board) == 0
+    assert await confirm(observe=False) == (2, False, False)
+    assert await confirm(claimed=1) == (None, False, False)
+    assert await confirm() == (2, False, True)
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND queue_bound", board) == 2
+    # Another writer creates a checkpoint, without any further local input
+    # or changing the exact retired-prefix claim from the browser.
+    await append_batch(pool, board, TEACHER, [erase("deferred-draw", "deferred-erase")], authorize=authorize)
+    assert await compact(pool, board)
+    before = await recover(pool, board)
+    assert before.get("deferred-draw") is None
+    assert await confirm() == (2, False, False)
+    assert await confirm() == (2, False, False)
+    assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND queue_bound", board) == 0
+    replayed = await append_batch(pool, board, STUDENT, ops, request_id=request, authorize=authorize)
+    assert [r.sequence for r in replayed] == [1, 2] and all(r.duplicate for r in replayed)
+    assert (await recover(pool, board)).snapshot() == before.snapshot()
+    # An unbound q1 receipt must never ask the client to keep polling for GC.
+    legacy = f"q1_{writer}_2_{uuid4()}"
+    tail = await append_batch(pool, board, STUDENT,
+        [begin("legacy-deferred", "ordinary-id"), finish("legacy-deferred", "ordinary-finish", 1)],
+        request_id=legacy, authorize=authorize)
+    assert await confirm(legacy, tail[-1].sequence) == (tail[-1].sequence, False, False)
+    await audit_index(pool, board)
+    print("C3 delayed checkpoint: unchanged observed prefix packs after later compact, exact replay, no resurrection PASS")

@@ -34,7 +34,7 @@ from ink_object_motion_replay import decode_poses, encode_poses, replay_translat
 from ink_object_pose_index import audit_initial_pose_index, read_object_poses, apply_indexed_translation
 from ink_object_motion import parse_object_translation, prepare_object_translations
 from ink_role_policy import ink_participant_capabilities
-from ink_draw_receipts import resolve_draw, pack_draws
+from ink_draw_receipts import resolve_draw, pack_draws, has_draws_awaiting_checkpoint
 from ink_queue_prefix import record_processed_batch, read_processed_prefix, observe_retirement
 
 MAX_TAIL = 8192
@@ -518,15 +518,20 @@ async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authoriz
         await require_stream_epoch(conn,board_id,stream["requires_pilot_epoch"],pilot_epoch)
         await authorize(conn,board_id,actor)
         watermark=await read_processed_prefix(conn,board_id,actor,pilot_epoch,request_id,claimed)
-        more = False
+        more = waiting = False
         if observe and watermark is not None:
             await observe_retirement(conn,board_id,actor,pilot_epoch,request_id)
-            if authorize_writer is not None and stream["checkpoint_sequence"]:
-                more = await pack_draws(conn,board_id,actor,pilot_epoch,request_id,
-                                        stream["checkpoint_sequence"],authorize_writer)
-        # Existing callers keep their exact watermark return. The socket
-        # can distinguish proof success from completion of this bounded window.
-        return (watermark, more) if report_packing else watermark
+            if authorize_writer is not None:
+                checkpoint = stream["checkpoint_sequence"]
+                if checkpoint:
+                    more = await pack_draws(conn,board_id,actor,pilot_epoch,request_id,
+                                            checkpoint,authorize_writer)
+                if report_packing and not more:
+                    waiting = await has_draws_awaiting_checkpoint(conn,board_id,actor,pilot_epoch,
+                                                                 request_id,checkpoint)
+        # A confirmed prefix can have further work now, or only after a
+        # future checkpoint. Older direct callers retain the watermark.
+        return (watermark, more, waiting) if report_packing else watermark
 
 
 def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_checkpoint=None):

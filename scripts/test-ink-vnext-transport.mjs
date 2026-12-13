@@ -666,3 +666,30 @@ await import("./test-ink-pilot-camera.mjs");
   assert.equal(sent.length,1);
   const ahead=p.poll();sequence=1;finish(proof);await ahead;assert.equal(sent.length,1);
 }
+
+
+// A confirmed D2 prefix can be ahead of the checkpoint. No repeated stream
+// lock every heartbeat, and a new durable prefix bypasses the old backoff.
+{
+  const {createQueueConfirmation}=load("inkVNextQueueConfirmation");
+  let claim={requestId:"q1",receiptThrough:2},ready=true,sequence=2;
+  const sent=[],h=createQueueConfirmation({read:async()=>claim,canSend:()=>ready,
+    sequence:()=>sequence,send:p=>sent.push(p)});
+  const reply=(fields={})=>h.receive({request_id:claim.requestId,confirmed:true,
+    receipt_through:claim.receiptThrough,...fields});
+  h.enable();await h.poll();reply({awaiting_checkpoint:true});
+  for(let i=0;i<5;i++)await h.poll();
+  assert.equal(sent.length,1);await h.poll();assert.equal(sent.length,2);
+  assert.deepEqual(sent[0],sent[1]);
+  reply({awaiting_checkpoint:true});
+  claim={requestId:"q2",receiptThrough:3};sequence=3;await h.poll();
+  assert.equal(sent.length,3,"fresh durable prefix ignores prior checkpoint delay");
+  reply({more_packable:true});await h.poll();assert.equal(sent.length,4);
+  reply();await h.poll();assert.equal(sent.length,4);
+  h.reset();h.enable();await h.poll();assert.equal(sent.length,5);
+  reply({awaiting_checkpoint:true});
+  ready=false;for(let i=0;i<10;i++)await h.poll();assert.equal(sent.length,5);
+  ready=true;for(let i=0;i<5;i++)await h.poll();assert.equal(sent.length,5);
+  await h.poll();assert.equal(sent.length,6);
+  console.log("C3 confirmation: deferred checkpoint, bounded idle retry, fresh claim, reconnect PASS");
+}
