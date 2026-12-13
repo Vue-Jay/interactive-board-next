@@ -79,7 +79,8 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
       // Reserve synchronously before either worker starts a native decode.
       remainingPixels-=dimensions.pixels;
       const blob=new Blob([bytes],{type:entry.mime});
-      await verifyPilotRasterDecode(blob,dimensions.width,dimensions.height);
+      try{await verifyPilotRasterDecode(blob,dimensions.width,dimensions.height,controller.signal)}
+      catch(error){active();if(controller.signal.aborted)throw Error("pilot_raster_timeout");throw error}
       active();if(controller.signal.aborted)throw Error("pilot_raster_timeout");
       urls.set(entry.id,URL.createObjectURL(blob));
     }finally{clearTimeout(timer);pending.delete(controller);controller.abort()}

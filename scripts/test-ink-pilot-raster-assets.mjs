@@ -133,6 +133,38 @@ assert.equal(decodes,2);releases[1]();
 for(let i=0;i<100&&closed<budgetClosed+2;i++)await new Promise(resolve=>setTimeout(resolve,1));
 assert.equal(closed,budgetClosed+2);assert.throws(()=>capped.url("large-a"),/pilot_raster_disposed/);
 assert.equal(revoked.at(-1),created.at(-1).url);
+// Reconnect can start a new mount before unabortable native bitmap work in
+// the previous mount finishes. The shared policy must keep both old slots
+// reserved until close, and cancel a queued waiter without starting it.
+{
+  const starts=[],releases=[];
+  let active=0,peak=0,finished=0;
+  decode=()=>{
+    starts.push(true);peak=Math.max(peak,++active);
+    return new Promise(resolve=>releases.push(()=>resolve({width:3,height:2,close(){active--;finished++}})));
+  };
+  const old=new AbortController(),cancelled=new AbortController(),blob=new Blob([data]);
+  const a=policy.verifyPilotRasterDecode(blob,3,2,old.signal);
+  const b=policy.verifyPilotRasterDecode(blob,3,2,old.signal);
+  await Promise.resolve();
+  assert.equal(starts.length,2);
+  old.abort();
+  const drop=policy.verifyPilotRasterDecode(blob,3,2,cancelled.signal);
+  const fresh=policy.verifyPilotRasterDecode(blob,3,2);
+  await Promise.resolve();
+  assert.equal(starts.length,2);
+  cancelled.abort();await assert.rejects(drop,/pilot_raster_decode_cancelled/);
+  releases.shift()();await a;await Promise.resolve();
+  assert.equal(starts.length,3);
+  releases.shift()();await b;releases.shift()();await fresh;
+  assert.equal(peak,2);assert.equal(active,0);assert.equal(finished,3);
+  let failed=false;
+  decode=async()=>{if(!failed){failed=true;throw Error("native decoder")}return {width:3,height:2,close(){finished++}}};
+  await assert.rejects(policy.verifyPilotRasterDecode(blob,3,2),/pilot_raster_decode$/);
+  await policy.verifyPilotRasterDecode(blob,3,2);
+  assert.equal(finished,4);
+  await assert.rejects(policy.verifyPilotRasterDecode(blob,8192,8192),/pilot_raster_pixel_capacity/);
+}
 console.log("Pilot raster scope: grant, exact bytes, fresh authorization, atomic preparation and disposal passed");
 
 const appOrigin="https://lektrus.test",appUrl=admission.applicationSocketUrl(appOrigin,scope.board);

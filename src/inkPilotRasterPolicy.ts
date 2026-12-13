@@ -93,11 +93,48 @@ export function pilotRasterDimensions(bytes:Uint8Array,mime:string,remaining=MAX
     throw Error("pilot_raster_pixel_capacity");
   return {width,height,pixels};
 }
+// The two workers in a mount are not a process-wide bound: native decoding
+// cannot be aborted, so a reconnect can overlap an obsolete mount's workers.
+// Share the temporary bitmap slots across all mounts in this JS realm. Do
+// not release an in-flight slot until the native promise settles and closes.
+const MAX_VERIFICATION_DECODES=2;
+let activeVerificationDecodes=0;
+const verificationWaiters:Array<()=>void>=[];
+function drainVerificationDecodes(){
+  while(activeVerificationDecodes<MAX_VERIFICATION_DECODES&&verificationWaiters.length)
+    verificationWaiters.shift()!();
+}
+function acquireVerificationDecode(signal?:AbortSignal):Promise<()=>void>{
+  if(signal?.aborted)return Promise.reject(Error("pilot_raster_decode_cancelled"));
+  return new Promise((resolve,reject)=>{
+    const cancel=()=>{
+      const index=verificationWaiters.indexOf(start);
+      if(index<0)return;
+      verificationWaiters.splice(index,1);
+      signal?.removeEventListener("abort",cancel);
+      reject(Error("pilot_raster_decode_cancelled"));
+    };
+    const start=()=>{
+      signal?.removeEventListener("abort",cancel);
+      activeVerificationDecodes++;
+      resolve(()=>{activeVerificationDecodes--;drainVerificationDecodes()});
+    };
+    verificationWaiters.push(start);
+    signal?.addEventListener("abort",cancel,{once:true});
+    drainVerificationDecodes();
+  });
+}
 /** Decode verified bytes once, close the temporary bitmap even on mismatch. */
-export async function verifyPilotRasterDecode(blob:Blob,width:number,height:number){
+export async function verifyPilotRasterDecode(blob:Blob,width:number,height:number,signal?:AbortSignal){
   if(typeof createImageBitmap!=="function")throw Error("pilot_raster_decoder_unavailable");
-  let bitmap:ImageBitmap;
-  try{bitmap=await createImageBitmap(blob)}catch{throw Error("pilot_raster_decode")}
-  try{if(bitmap.width!==width||bitmap.height!==height)throw Error("pilot_raster_decode_dimensions")}
-  finally{bitmap.close()}
+  if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||
+    width>MAX_DIMENSION||height>MAX_DIMENSION||width*height>MAX_IMAGE_PIXELS)throw Error("pilot_raster_pixel_capacity");
+  const release=await acquireVerificationDecode(signal);
+  try{
+    if(signal?.aborted)throw Error("pilot_raster_decode_cancelled");
+    let bitmap:ImageBitmap;
+    try{bitmap=await createImageBitmap(blob)}catch{throw Error("pilot_raster_decode")}
+    try{if(bitmap.width!==width||bitmap.height!==height)throw Error("pilot_raster_decode_dimensions")}
+    finally{bitmap.close()}
+  }finally{release()}
 }
