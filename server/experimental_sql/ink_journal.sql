@@ -252,3 +252,10 @@ ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS packed boolean NOT 
     CHECK (NOT packed OR draw_count IS NOT NULL);
 CREATE INDEX IF NOT EXISTS ink_vnext_draw_to_pack ON ink_vnext_queue_batches
     (board_id,actor,epoch,writer,ordinal) WHERE draw_count IS NOT NULL AND NOT packed AND NOT conflicted;
+
+
+-- Direct historic observation, even if a later restored profile forked.
+-- The conflict and exact batch witness remain; only covered details are packed.
+CREATE INDEX IF NOT EXISTS ink_vnext_observed_draw_to_pack ON ink_vnext_queue_batches
+    (board_id,actor,epoch,writer,ordinal)
+    WHERE draw_count IS NOT NULL AND NOT packed AND retirement_observed;

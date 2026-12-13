@@ -34,7 +34,8 @@ from ink_object_motion_replay import decode_poses, encode_poses, replay_translat
 from ink_object_pose_index import audit_initial_pose_index, read_object_poses, apply_indexed_translation
 from ink_object_motion import parse_object_translation, prepare_object_translations
 from ink_role_policy import ink_participant_capabilities
-from ink_draw_receipts import resolve_draw, pack_draws, has_draws_awaiting_checkpoint
+from ink_draw_receipts import (resolve_draw, pack_draws, has_draws_awaiting_checkpoint,
+                               pack_observed_fork_draws)
 from ink_queue_prefix import (record_processed_batch, read_processed_prefix, observe_retirement,
                               prune_observed_fork_suffix)
 
@@ -588,9 +589,10 @@ async def compact(pool, board_id: UUID) -> bool:
     """Build a checkpoint from a consistent committed prefix without writer lock.
 
     Install that prefix atomically with deletion of covered operations. New
-    writes may advance head meanwhile; keep every later operation and every
-    receipt. Only redundant, previously observed q1 evidence behind a retained
-    conflict may be removed. Concurrent compactors cannot regress the watermark.
+    writes may advance head meanwhile; keep every later operation. Only
+    redundant q1 evidence and exactly reconstructible, historically observed
+    D2 receipts in poisoned prefixes may be cleaned. Concurrent compactors
+    cannot regress the checkpoint watermark.
     """
     room = await recover(pool, board_id)
     if room.sequence == 0:
@@ -608,6 +610,7 @@ async def compact(pool, board_id: UUID) -> bool:
             "DELETE FROM ink_vnext_operations WHERE board_id=$1 AND sequence<=$2",
             board_id, room.sequence)
         await prune_observed_fork_suffix(conn, board_id, room.sequence)
+        await pack_observed_fork_draws(conn, board_id, room.sequence)
     return True
 
 

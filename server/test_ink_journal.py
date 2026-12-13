@@ -3798,3 +3798,113 @@ async def test_c3_prune_observed_fork_suffix_window_preserves_unobserved(client)
     assert await ordinals()==[1,35]
     assert await pool.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",board)==72
     await audit_index(pool,board)
+
+
+@pytest.mark.asyncio
+async def test_c3_pack_directly_observed_draws_after_fork_and_checkpoint(client):
+    """A later fork cannot invalidate an exact previously observed D2 witness."""
+    import os
+    from ink_draw_receipts import draw_ids
+    from ink_journal import confirm_queue_prefix, audit_index
+    from test_ink_operations import restore
+
+    board = await fixture(client)
+    pool = app.state.pool
+    writer = uuid4()
+    one,two,three,four = (f"q1_{writer}_{n}_{uuid4()}" for n in range(1,5))
+    fork_one,fork_three = (f"q1_{writer}_{n}_{uuid4()}" for n in (1,3))
+    other = f"q1_{uuid4()}_1_{uuid4()}"
+    def packet(request,key):
+        first,last = draw_ids(board,TEACHER,None,request,2)
+        return [begin(key,first),finish(key,last,1)]
+    async def send(request,frames,db=pool):
+        return await append_batch(db,board,TEACHER,frames,authorize=authorize,request_id=request)
+    async def access(conn,target,actor):
+        await authorize(conn,target,actor,None,None,False)
+    async def confirm(request,through,db=pool):
+        async with db.acquire() as conn:
+            return await confirm_queue_prefix(conn,board,TEACHER,request,through,
+                authorize=access,observe=True,authorize_writer=access,report_packing=True)
+    async def details(frames,db=pool):
+        return await db.fetchval("""SELECT count(*) FROM ink_vnext_receipts
+            WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[])""",
+            board,TEACHER,[f["op_id"] for f in frames])
+    async def witnesses(db=pool):
+        return [tuple(row) for row in await db.fetch("""SELECT ordinal,conflicted,retirement_observed,packed
+            FROM ink_vnext_queue_batches WHERE board_id=$1 AND actor=$2 AND epoch=0 AND writer=$3
+            ORDER BY ordinal""",board,TEACHER,writer)]
+
+    old,second,unconfirmed,divergent,divergent_three,unforked,pending = (
+        packet(req,key) for req,key in ((one,"historic-old"),(two,"historic-second"),
+            (three,"historic-unconfirmed"),(fork_one,"historic-fork"),
+            (fork_three,"historic-fork-three"),(other,"historic-other"),(four,"historic-offline")))
+    first_ack=await send(one,old)
+    assert await confirm(one,2)==(2,False,True)
+    second_ack=await send(two,second)
+    assert await confirm(two,4)==(4,False,True)
+    third_ack=await send(three,unconfirmed)
+    other_ack=await send(other,unforked)
+    assert await confirm(other,other_ack[-1].sequence)==(other_ack[-1].sequence,False,True)
+    fork_ack=await send(fork_one,divergent)
+    fork_three_ack=await send(fork_three,divergent_three)
+    await send(None,[erase("historic-old","historic-erase")])
+    before=await recover(pool,board)
+    assert before.get("historic-old") is None
+    assert await confirm(two,4)==(None,False,False)
+    assert await witnesses()==[(1,True,True,False),(2,False,True,False),(3,True,False,False)]
+    assert all([await details(batch)==2 for batch in (old,second,unconfirmed,divergent,divergent_three,unforked)])
+
+    # Failure in the witness UPDATE after the exact receipt DELETE must roll
+    # back both deletion and the enclosing checkpoint/log compaction.
+    async with pool.acquire() as conn:
+        await conn.execute("""CREATE FUNCTION c3_fail_historic_pack() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN IF NEW.packed AND NOT OLD.packed THEN
+                RAISE EXCEPTION 'injected historic packing failure';
+            END IF; RETURN NEW; END; $$;
+            CREATE TRIGGER c3_fail_historic_pack AFTER UPDATE ON ink_vnext_queue_batches
+            FOR EACH ROW EXECUTE FUNCTION c3_fail_historic_pack();""")
+    try:
+        with pytest.raises(asyncpg.PostgresError,match="injected historic packing failure"):
+            await compact(pool,board)
+        assert await witnesses()==[(1,True,True,False),(2,False,True,False),(3,True,False,False)]
+        assert await details(old)==await details(second)==2
+        assert await pool.fetchval("SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1",board)==0
+        assert await pool.fetchval("SELECT count(*) FROM ink_vnext_operations WHERE board_id=$1",board)==before.sequence
+        assert (await recover(pool,board)).snapshot()==before.snapshot()
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("""DROP TRIGGER c3_fail_historic_pack ON ink_vnext_queue_batches;
+                DROP FUNCTION c3_fail_historic_pack();""")
+
+    installed,new=await asyncio.gather(compact(pool,board),send(four,pending))
+    assert installed and not any(r.duplicate for r in new)
+    assert await witnesses()==[(1,True,True,True),(2,False,True,True),(3,True,False,False),(4,False,False,False)]
+    assert await details(old)==await details(second)==0
+    assert all([await details(batch)==2 for batch in (unconfirmed,divergent,divergent_three,unforked,pending)])
+    after=await recover(pool,board)
+    assert after.get("historic-old") is None and after.get("historic-offline").finished
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"],min_size=1,max_size=2) as fresh:
+        for req,frames,ack in ((one,old,first_ack),(two,second,second_ack),(three,unconfirmed,third_ack),
+                (fork_one,divergent,fork_ack),(fork_three,divergent_three,fork_three_ack),(other,unforked,other_ack),
+                (four,pending,new)):
+            retry=await send(req,frames,fresh)
+            assert [(r.op_id,r.sequence,r.duplicate) for r in retry]==[(r.op_id,r.sequence,True) for r in ack]
+        assert (await recover(fresh,board)).snapshot()==after.snapshot()
+        assert await confirm(two,4,fresh)==(None,False,False)
+        with pytest.raises(InkJournalError,match="draw_queue_scope_mismatch"):
+            await send(None,old,fresh)
+        with pytest.raises(InkJournalError,match="operation_id_conflict"):
+            await send(one,[{**old[0],"color":"#000000"},old[1]],fresh)
+        with pytest.raises(asyncpg.CheckViolationError):
+            # The existing rollback fence also covers this packing path.
+            await fresh.execute("""INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
+                VALUES($1,$2,$3,1,$4)""",board,TEACHER,old[0]["op_id"],"0"*64)
+        await send(None,[restore("historic-old","historic-undo",2)],fresh)
+        assert (await recover(fresh,board)).get("historic-old").all_points()==[(0,0)]
+        await send(None,[{**erase("historic-old","historic-redo"),"generation":2}],fresh)
+        assert await compact(fresh,board)
+        state=await recover(fresh,board)
+        assert state.get("historic-old") is None and state._tombstones["historic-old"]==2
+        assert state.get("historic-offline").finished
+        await audit_index(fresh,board)
+    print("C3 historical D2: forked prefix, exact physical packing, rollback, concurrent suffix and recovery PASS")

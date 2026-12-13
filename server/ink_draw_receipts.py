@@ -67,6 +67,13 @@ async def pack_draws(conn, board, actor, epoch, request, checkpoint, authorize_w
     more = len(rows) > 32
     rows = rows[:32]
     await authorize_writer(conn, board, actor)
+    await _pack_exact_rows(conn, scope, rows)
+    return more
+
+
+async def _pack_exact_rows(conn, scope, rows, *, historical=False):
+    """Same exact receipt verification for both maintenance paths."""
+    board, actor, epoch, writer = scope
     # At most 32 batches of 32 IDs. Hold the stream lock across two writes
     # regardless of window size. Journal order may differ from queue order.
     expected = {}
@@ -91,10 +98,46 @@ async def pack_draws(conn, board, actor, epoch, request, checkpoint, authorize_w
             raise ValueError("draw_receipt_mismatch")
     packed = await conn.fetch("""UPDATE ink_vnext_queue_batches SET packed=true
         WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal=ANY($5::bigint[])
-        AND NOT packed AND NOT conflicted RETURNING ordinal""", *scope, list(expected))
+        AND NOT packed
+        AND (CASE WHEN $6::boolean THEN retirement_observed ELSE NOT conflicted END)
+        RETURNING ordinal""", *scope, list(expected), historical)
     if {r["ordinal"] for r in packed} != expected.keys():
         raise ValueError("draw_receipt_mismatch")  # roll back the entire window
-    return more
+
+
+async def pack_observed_fork_draws(conn, board, checkpoint):
+    """Checkpoint maintenance for directly observed D2 in a poisoned prefix.
+
+    Unlike a new confirmation, the historic observation on this very row
+    was verified before the fork. Never infer it from a later ordinal.
+    Keep the conflict and batch witness; only the exact detailed receipts
+    can be replaced. No user/authorization state is changed by maintenance.
+    One scope and at most 32 packets per installed checkpoint.
+    """
+    rows = await conn.fetch("""WITH eligible_scope AS MATERIALIZED (
+        SELECT q.actor,q.epoch,q.writer
+        FROM ink_vnext_queue_batches q
+        WHERE q.board_id=$1 AND q.receipt_through<=$2
+          AND q.retirement_observed AND q.draw_count IS NOT NULL AND NOT q.packed
+          AND EXISTS (SELECT 1 FROM ink_vnext_queue_batches f
+            WHERE f.board_id=q.board_id AND f.actor=q.actor AND f.epoch=q.epoch
+              AND f.writer=q.writer AND f.ordinal<=q.ordinal AND f.conflicted)
+        ORDER BY q.actor,q.epoch,q.writer,q.ordinal LIMIT 1
+    )
+    SELECT q.actor,q.epoch,q.writer,q.ordinal,q.request_id,q.draw_count,
+           q.receipt_through,q.batch_digest
+    FROM eligible_scope e JOIN ink_vnext_queue_batches q
+      ON q.board_id=$1 AND q.actor=e.actor AND q.epoch=e.epoch AND q.writer=e.writer
+    WHERE q.receipt_through<=$2 AND q.retirement_observed
+      AND q.draw_count IS NOT NULL AND NOT q.packed
+      AND EXISTS (SELECT 1 FROM ink_vnext_queue_batches f
+        WHERE f.board_id=q.board_id AND f.actor=q.actor AND f.epoch=q.epoch
+          AND f.writer=q.writer AND f.ordinal<=q.ordinal AND f.conflicted)
+    ORDER BY q.ordinal LIMIT 32""", board, checkpoint)
+    if rows:
+        first = rows[0]
+        scope = board, first["actor"], first["epoch"], first["writer"]
+        await _pack_exact_rows(conn, scope, rows, historical=True)
 
 
 async def has_draws_awaiting_checkpoint(conn, board, actor, epoch, request, checkpoint):
