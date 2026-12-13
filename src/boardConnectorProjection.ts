@@ -93,3 +93,13 @@ export const syncBoundConnectors = (source: Item[]): Item[] => {
   });
   return changed?next:source;
 };
+
+/** Rebuild only connector geometry and endpoint bindings. Existing style,
+ * author, group, lock and other persisted metadata belong to the same item. */
+export function rebuildBoardConnector(base:Item,start:Point,end:Point,startBinding?:ConnectorBinding,endBinding?:ConnectorBinding):Item{
+  if(base.kind!=="connector")throw Error("board_connector_kind");
+  const geometry=connectorItemFromPoints(start,end,base.connectorStyle??"arrow",base.color??"#5355c9",
+    base.weight??3,base.id,base.connectorRouting??"straight",startBinding,endBinding,base.text,
+    base.arrowHeadStyle??"triangle",base.arrowHeadSize??8);
+  return {...base,...geometry,connectorStartBinding:startBinding,connectorEndBinding:endBinding};
+}

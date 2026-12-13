@@ -278,7 +278,27 @@ console.log("Ink vNext recovery export: blocked-only, original samples, immutabl
   socket.message({type:"snapshot_end",sequence:1});socket.message({type:"caught_up",sequence:1});
   await tick();assert.equal(s.canStartGesture("objectMove"),true);
   assert.throws(()=>s.beginObjectMove(["locked"]),/target_unavailable/);
-  s.beginObjectMove(["note"]);s.updateObjectMove(10,20);
+  const {beginBoardAppAuthorityMove}=load("boardAppAuthorityMove");
+  const {rebuildBoardConnector}=load("boardConnectorProjection");
+  const note={id:"note",kind:"text",x:10,y:20,width:100,height:40,text:"",createdBy:"teacher"};
+  const locked={...note,id:"locked",x:0,y:0,locked:true};
+  const image={...note,id:"image",kind:"image"};
+  for(const [items,ids,permit] of [
+    [[note],["note"],()=>false],[[{...note,x:11}],["note"],()=>true],
+    [[note],["note","note"],()=>true],[[note,locked],["note","locked"],()=>true],
+    [[{...note,groupId:"g"}],["note"],()=>true],[[note,image],["note","image"],()=>true],
+  ])assert.throws(()=>beginBoardAppAuthorityMove(s,items,ids,permit),/boardapp_authority_move/);
+  assert.equal(queue.length,0);assert.equal(s.status().pointer,null);
+  const oldConnector={id:"link",kind:"connector",x:0,y:0,width:40,height:30,text:"label",createdBy:"student",
+    connectorStyle:"double",connectorRouting:"elbow",arrowHeadStyle:"diamond",arrowHeadSize:17,
+    connectorStartBinding:{itemId:"note",nx:1,ny:.5},connectorEndBinding:{itemId:"image",nx:0,ny:.5},groupId:"g",notes:"keep"};
+  const rebuilt=rebuildBoardConnector(oldConnector,{x:10,y:15},{x:120,y:45},oldConnector.connectorStartBinding,undefined);
+  assert.equal(rebuilt.createdBy,"student");assert.equal(rebuilt.arrowHeadStyle,"diamond");assert.equal(rebuilt.arrowHeadSize,17);
+  assert.equal(rebuilt.groupId,"g");assert.equal(rebuilt.notes,"keep");assert.equal(rebuilt.connectorRouting,"elbow");
+  assert.equal(rebuilt.connectorEndBinding,undefined);assert.equal(oldConnector.connectorEndBinding.itemId,"image");
+  assert.deepEqual([rebuilt.x+rebuilt.connectorEnd.x,rebuilt.y+rebuilt.connectorEnd.y],[120,45]);
+  const ordinaryMove=beginBoardAppAuthorityMove(s,[note],["note"],()=>true);
+  ordinaryMove.update(10,20);
   assert.equal(s.mixedObjectMove().getProjected("note").x,20);
   assert.equal(s.status().pointer,"objectMove");assert.equal(s.canStartGesture("draw"),false);
   fireTimer(40);await tick();assert.equal(queue.length,1);
@@ -287,7 +307,8 @@ console.log("Ink vNext recovery export: blocked-only, original samples, immutabl
   socket.message({type:"operations",head:2,through:2,batches:[[{sequence:2,effect:{
     type:"object_pose",id:"note",generation:2,x:20,y:40,own_op_id:op.op_id}}]]});
   assert.equal(s.status().pointer,"objectMove");assert.equal(queue.length,1);
-  s.finishObjectMove();
+  ordinaryMove.finish();ordinaryMove.finish();
+  assert.throws(()=>ordinaryMove.update(5,5),/boardapp_authority_move_finished/);
   socket.message({type:"ack",request_id:batch.requestId,receipts:[{op_id:op.op_id,sequence:2,duplicate:false}]});
   await tick();assert.equal(queue.length,0);assert.equal(s.status().move,false);
   assert.equal(s.mixedObjectMove().getProjected("note"),undefined);

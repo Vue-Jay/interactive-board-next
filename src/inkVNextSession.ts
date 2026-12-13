@@ -219,6 +219,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   };
   return {
     mixedConfirmedView:()=>options.mixedOrder&&!closed&&!blocked?confirmedView:null,
+    getConfirmedObjectPose:(id:string)=>confirmedView.getObjectPose(id),
     mixedLocalGestures:()=>options.mixedOrder&&!closed&&!blocked?{
       getMove:(id:string)=>closed||blocked?undefined:move.getProjected(id),
       getCut:(id:string)=>closed||blocked?undefined:erase.getCutPreview(id),
