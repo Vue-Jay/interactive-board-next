@@ -17,7 +17,7 @@ from uuid import UUID
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from ink_journal import (Authorize, AuthorizeRead, InkJournalError,
-                         MAX_BATCH_BYTES, recover, confirm_queue_prefix)
+                         MAX_BATCH_BYTES, MAX_APPEND_GROUP, single_append, recover, confirm_queue_prefix)
 from ink_queue_prefix import parse_queue_request
 from ink_batch_limits import valid_batch_shape
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
@@ -33,6 +33,18 @@ from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, enc
 PROTOCOL="lektrus-ink-v1"
 MAX_INPUT_BYTES=MAX_BATCH_BYTES+4096
 MAX_SNAPSHOT_FRAME=64*1024
+# Bounded read-ahead, never an unbounded queue or concurrent writes.
+# One active group plus at most four buffered frames (and a single receive).
+MAX_RECEIVE_AHEAD=4
+
+
+def valid_submit(frame):
+    return (set(frame)=={"type","request_id","operations"} and frame["type"]=="submit"
+            and _identifier(frame["request_id"]) and valid_batch_shape(frame["operations"]))
+
+
+def groupable_append(frame):
+    return valid_submit(frame) and single_append(frame["operations"])
 
 
 @dataclass(frozen=True,slots=True)
@@ -419,9 +431,38 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                                            diagnostic) as state:
                 await deliver_loop(cursor,state)
 
-        async def read_loop():
+        incoming=asyncio.Queue(maxsize=MAX_RECEIVE_AHEAD)
+
+        async def receive_loop():
+            # Only this task calls receive_text. A malformed frame is ordered
+            # after earlier accepted frames; disconnect cancels outstanding
+            # work, whose unacknowledged IDs can safely be retried.
             while True:
-                frame=await receive_frame(ws)
+                try:
+                    frame=await receive_frame(ws)
+                except BadFrame as exc:
+                    await incoming.put(exc)
+                    await asyncio.Future()
+                    return
+                await incoming.put(frame)
+
+        async def reply_ack(frame,receipts):
+            with room._write_diagnostics.batch(frame["operations"],kind="ack"):
+                with write_phase("ack_send"):
+                    await send({"type":"ack","request_id":frame["request_id"],"receipts":[
+                        {"op_id":r.op_id,"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
+
+        async def reply_rejection(frame,exc):
+            await send({"type":"rejected","request_id":frame["request_id"],
+                        "reason":"forbidden" if isinstance(exc,PermissionError) else str(exc)})
+
+        async def read_loop():
+            deferred=None
+            while True:
+                frame=deferred if deferred is not None else await incoming.get()
+                deferred=None
+                if isinstance(frame,BadFrame):
+                    raise frame
                 if frame=={"type":"ping"}:
                     await send({"type":"pong"})
                     continue
@@ -481,35 +522,53 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     # Reauthorize via send() after the read lease is released.
                     await send({"type":"guard_page","request_id":frame["request_id"],**page})
                     continue
-                if (set(frame)!={"type","request_id","operations"} or frame["type"]!="submit"
-                        or not _identifier(frame["request_id"])
-                        or not valid_batch_shape(frame["operations"])):
+                if not valid_submit(frame):
                     raise BadFrame("invalid_submit")
-                request=frame["request_id"]
+                # No batching timer. Only join consecutive, already received
+                # single append requests from this exact authenticated socket.
+                # All other commands, controls and malformed frames are barriers.
+                group=[frame]
+                if groupable_append(frame):
+                    while len(group)<MAX_APPEND_GROUP:
+                        try:
+                            following=incoming.get_nowait()
+                        except asyncio.QueueEmpty:
+                            break
+                        if isinstance(following,BadFrame) or not groupable_append(following):
+                            deferred=following
+                            break
+                        group.append(following)
+                options=dict(authorize=identity.write,
+                    **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}),
+                    **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
+                    **({"authorize_object_motion":identity.authorize_object_motion} if requested_motion else {}))
+                def journal_request(row):
+                    request=row["request_id"]
+                    return request if parse_queue_request(request) is not None else None
                 try:
-                    receipts=await room.submit(actor,frame["operations"],authorize=identity.write,
-                        **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}),
-                        **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
-                        **({"authorize_object_motion":identity.authorize_object_motion} if requested_motion else {}),
-                        **({"request_id":request} if parse_queue_request(request) is not None else {}))
-                except (InvalidInkOperation,InkJournalError) as exc:
-                    await send({"type":"rejected","request_id":request,"reason":str(exc)})
-                    # A dependent submit may already be buffered by WebSocket.
-                    # Stop at the first rejection: never bypass a failed prefix.
+                    if len(group)==1:
+                        receipts=await room.submit(actor,frame["operations"],**options,
+                            **({"request_id":journal_request(frame)} if journal_request(frame) is not None else {}))
+                        groups,failure=[receipts],None
+                    else:
+                        groups,failure=await room.submit_append_group(actor,
+                            [(journal_request(row),row["operations"]) for row in group],**options)
+                except (InvalidInkOperation,InkJournalError,PermissionError) as exc:
+                    await reply_rejection(frame,exc)
                     return
-                except PermissionError:
-                    await send({"type":"rejected","request_id":request,"reason":"forbidden"})
+                # The group API returned only after the actual outer COMMIT.
+                # Every request retains its exact receipt and ACK order.
+                for row,receipts in zip(group,groups):
+                    await reply_ack(row,receipts)
+                if failure is not None:
+                    await reply_rejection(group[len(groups)],failure)
                     return
-                with room._write_diagnostics.batch(frame["operations"],kind="ack"):
-                    with write_phase("ack_send"):
-                        await send({"type":"ack","request_id":request,"receipts":[
-                            {"op_id":r.op_id,"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
 
         async def reader():
             with room._diagnostics.context("live",diagnostic):
                 await read_loop()
 
-        tasks=[asyncio.create_task(reader()),asyncio.create_task(deliver(after))]
+        tasks=[asyncio.create_task(receive_loop()),asyncio.create_task(reader()),asyncio.create_task(deliver(after))]
         done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()

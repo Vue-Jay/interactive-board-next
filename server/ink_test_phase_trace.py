@@ -36,7 +36,7 @@ class PhaseTrace:
                 stamp = now_ms()
                 for op in frames:
                     assert len(self.ops) < 4096
-                    self.ops[op["op_id"]] = {"submit": stamp}
+                    self.ops.setdefault(op["op_id"], {})["submit"] = stamp
             return await submit(room, actor, frames, **kwargs)
 
         async def traced_append(pool, board, actor, frames, **kwargs):
@@ -71,6 +71,53 @@ class PhaseTrace:
                                 self.delivery[key] = (stamp, end)
             return await deliver(room, actor, after, authorize=authorize, send=forward, caught_up=caught_up, **kwargs)
 
+        # Test-only correlated socket ingress and group boundaries. Record
+        # receipt-return only after the actual group COMMIT, never a savepoint.
+        if hasattr(module.InkRoom, "submit_append_group"):
+            import ink_socket
+            receive, group_submit, group_append = (ink_socket.receive_frame,
+                module.InkRoom.submit_append_group,module.append_group)
+
+            async def traced_receive(ws, *args, **kwargs):
+                frame=await receive(ws,*args,**kwargs)
+                if self.active and ink_socket.valid_submit(frame):
+                    stamp=now_ms()
+                    for op in frame["operations"]:
+                        if isinstance(op,dict) and isinstance(op.get("op_id"),str):
+                            assert len(self.ops)<4096
+                            self.ops.setdefault(op["op_id"],{})["receive"]=stamp
+                return frame
+
+            async def traced_group_submit(room,actor,batches,**kwargs):
+                if self.active:
+                    stamp=now_ms()
+                    for _,frames in batches:
+                        for op in frames:
+                            assert len(self.ops)<4096
+                            self.ops.setdefault(op["op_id"],{})["submit"]=stamp
+                return await group_submit(room,actor,batches,**kwargs)
+
+            async def traced_group_append(pool,board,actor,batches,**kwargs):
+                active=self.active
+                if active:
+                    stamp=now_ms()
+                    for _,frames in batches:
+                        for op in frames:
+                            self.ops[op["op_id"]]["append"]=stamp
+                            self.ops[op["op_id"]]["group_size"]=len(batches)
+                results,failure=await group_append(pool,board,actor,batches,**kwargs)
+                if active:
+                    stamp=now_ms()
+                    for receipts in results:
+                        for receipt in receipts:
+                            self.ops[receipt.op_id]["append_return"]=stamp
+                            self.sequences[receipt.sequence]=receipt.op_id
+                return results,failure
+
+            monkeypatch.setattr(ink_socket,"receive_frame",traced_receive)
+            monkeypatch.setattr(module.InkRoom,"submit_append_group",traced_group_submit)
+            monkeypatch.setattr(module,"append_group",traced_group_append)
+
         monkeypatch.setattr(module.InkRoom, "submit", traced_submit)
         monkeypatch.setattr(module, "append_batch", traced_append)
         monkeypatch.setattr(module.InkRoom, "deliver", traced_deliver)
@@ -78,6 +125,7 @@ class PhaseTrace:
     def summarize(self, ids, actors, checkpoints, captures, before, after):
         values = {}
         slowest = []
+        ingress_values={}
         by_peer = {i: [] for i in range(len(actors))}
         def add(name, value):
             values.setdefault(name, []).append(value)
@@ -97,6 +145,14 @@ class PhaseTrace:
                 }
                 for name, value in source_phases.items():
                     add(name, value)
+                ingress={}
+                if "receive" in op:
+                    assert op["receive"]<=op["submit"]
+                    ingress={"wire_to_server_receive":op["receive"]-wire,
+                             "server_receive_to_submit":op["submit"]-op["receive"]}
+                    for name,value in ingress.items():
+                        ingress_values.setdefault(name,[]).append(value)
+                group_size=op.get("group_size",1)
                 for peer, actor in enumerate(actors):
                     if peer == writer:
                         continue
@@ -122,7 +178,7 @@ class PhaseTrace:
                     # Preserve the exact correlated path of the worst samples,
                     # not a misleading sum of independent phase percentiles.
                     # At most three rows, with synthetic context indices only.
-                    slowest.append((dom - pointer, writer, peer, offset, {**source_phases, **peer_phases}))
+                    slowest.append((dom - pointer, writer, peer, offset, {**source_phases, **peer_phases},ingress,group_size))
                     slowest.sort(key=lambda row: row[0], reverse=True)
                     del slowest[3:]
         def stats(samples):
@@ -135,12 +191,17 @@ class PhaseTrace:
         assert all(len(samples) == len(checkpoints) * (1 if peer < len(ids) else len(ids))
                    for peer, samples in by_peer.items())
         return {"checkpoints": len(checkpoints), "phases_ms": {k: stats(v) for k, v in values.items()},
+                "ingress_phases_ms":{k:stats(v) for k,v in ingress_values.items()},
+                "sampled_group_sizes":{str(size):sum(self.ops[captures[w][f"{stroke}:{offset}"]["op"]].get("group_size",1)==size
+                    for offset in checkpoints for w,stroke in enumerate(ids)) for size in range(1,5)},
                 "peer_svg_frame_ms_by_context": [{"peer_index": peer,
                     "writer": peer < len(ids), **stats(samples)}
                     for peer, samples in by_peer.items()],
                 "slowest_peer_samples": [{"writer_index": w, "peer_index": p, "point_offset": offset,
-                    "phases_ms": {name: round(value, 2) for name, value in phases.items()}}
-                    for _, w, p, offset, phases in slowest],
+                    "phases_ms": {name: round(value, 2) for name, value in phases.items()},
+                    "ingress_ms":{name:round(value,2) for name,value in ingress.items()},
+                    "append_group_size":group_size}
+                    for _, w, p, offset, phases,ingress,group_size in slowest],
                 "clock_bracket_ms": [round(x["uncertainty"], 3) for x in before],
                 "clock_end_bracket_ms": [round(x["uncertainty"], 3) for x in after],
                 "clock_offset_drift_ms": [round(b["offset"] - a["offset"], 3) for a, b in zip(before, after)]}

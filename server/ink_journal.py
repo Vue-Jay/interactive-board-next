@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -105,10 +106,61 @@ def _calculate_cut(raw,translation,rotation,style,op):
     return circle_children(world_points(raw,translation,rotation),style,op)
 
 
+MAX_APPEND_GROUP = 4
+
+
+@asynccontextmanager
+async def _borrow_connection(conn):
+    yield conn
+
+
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize, authorize_batch=None, pilot_epoch=None,
                        authorize_object_motion=None, request_id=None) -> list[InkReceipt]:
-    """Commit a bounded batch atomically; return receipts only after COMMIT.
+    """Public single-batch API: never returns before the durable commit."""
+    return await _append_batch(pool,board_id,actor,frames,authorize=authorize,
+        authorize_batch=authorize_batch,pilot_epoch=pilot_epoch,
+        authorize_object_motion=authorize_object_motion,request_id=request_id)
+
+
+def single_append(frames):
+    return (isinstance(frames,list) and len(frames)==1 and
+            isinstance(frames[0],dict) and frames[0].get("type")=="append")
+
+
+async def append_group(pool,board_id,actor,batches,*,authorize,authorize_batch=None,
+                       pilot_epoch=None,authorize_object_motion=None):
+    """Commit a ready FIFO prefix of single append requests in one transaction.
+
+    Each original request still has its own savepoint, receipt IDs, operation
+    group and fresh authorization. On a domain rejection roll back that
+    request, never run its suffix; commit the successful prefix. Unexpected
+    failures/cancellation abort the outer transaction. No receipt or wakeup
+    escapes before the outer durable COMMIT.
+    """
+    if not 2<=len(batches)<=MAX_APPEND_GROUP or not all(single_append(frames) for _,frames in batches):
+        raise InkJournalError("invalid_append_group")
+    results=[]
+    failure=None
+    async with write_context(pool.acquire(),"pool_acquire","pool_release") as conn:
+        async with write_context(conn.transaction(),"group_transaction_start","group_commit"):
+            for request_id,frames in batches:
+                try:
+                    receipts=await _append_batch(pool,board_id,actor,frames,authorize=authorize,
+                        authorize_batch=authorize_batch,pilot_epoch=pilot_epoch,
+                        authorize_object_motion=authorize_object_motion,request_id=request_id,
+                        group_connection=conn)
+                except (InvalidInkOperation,InkJournalError,PermissionError) as exc:
+                    failure=exc
+                    break
+                results.append(receipts)
+    return results,failure
+
+
+async def _append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
+                        *, authorize: Authorize, authorize_batch=None, pilot_epoch=None,
+                        authorize_object_motion=None, request_id=None, group_connection=None) -> list[InkReceipt]:
+    """Apply one atomic batch; group callers keep its receipts private until outer COMMIT.
 
     No operation replays a board or scans its other strokes. Translation
     and restore touch only metadata; split reads only its source geometry.
@@ -147,7 +199,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         raise InkJournalError("duplicate_object_motion_target")
     receipts = []
     committed = []
-    async with (write_context(pool.acquire(),"pool_acquire","pool_release") as conn,
+    connection=pool.acquire() if group_connection is None else _borrow_connection(group_connection)
+    async with (write_context(connection,"pool_acquire","pool_release") as conn,
                 write_context(conn.transaction(),"transaction_start","transaction_end")):
         with write_phase("stream_lock"):
             stream = await conn.fetchrow(

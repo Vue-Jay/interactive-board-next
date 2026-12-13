@@ -16,7 +16,7 @@ import sys
 from uuid import UUID
 
 from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
-                         MAX_TAIL, append_batch, compact, read_page)
+                         MAX_TAIL, MAX_APPEND_GROUP, append_batch, append_group, single_append, compact, read_page)
 from ink_operations import MAX_SEQUENCE
 from ink_diagnostics import InkDiagnostics
 from ink_write_diagnostics import InkWriteDiagnostics,write_context,write_phase
@@ -332,6 +332,37 @@ class InkRoom:
                         self._invalidate(max(receipt.sequence for receipt in receipts if not receipt.duplicate))
                     self._request_maintenance(max(r.sequence for r in receipts))
                     return receipts
+        finally:
+            self._writers-=1
+
+    async def submit_append_group(self,actor: UUID,batches,*,authorize: Authorize,authorize_batch=None,
+                                  pilot_epoch=None,authorize_object_motion=None):
+        if not 2<=len(batches)<=MAX_APPEND_GROUP or not all(single_append(frames) for _,frames in batches):
+            raise InkJournalError("invalid_append_group")
+        if authorize_object_motion is not None and not self.object_motion:
+            raise InkJournalError("object_motion_not_enabled")
+        if self._closed:
+            raise InkJournalError("room_closed")
+        if self._writers>=self.max_writers:
+            raise InkJournalError("room_busy")
+        self._writers+=1
+        try:
+            with self._write_diagnostics.batch([op for _,frames in batches for op in frames]):
+                async with write_context(self._write_lock,"room_lock_wait","room_lock_release"):
+                    if self._closed:
+                        raise InkJournalError("room_closed")
+                    with write_phase("append_total"):
+                        groups,failure=await append_group(self.pool,self.board_id,actor,batches,
+                            authorize=authorize,authorize_batch=authorize_batch,pilot_epoch=pilot_epoch,
+                            authorize_object_motion=authorize_object_motion)
+                    receipts=[r for group in groups for r in group]
+                    if any(not r.duplicate for r in receipts):
+                        self._invalidate(max(r.sequence for r in receipts if not r.duplicate))
+                    if receipts:
+                        self._request_maintenance(max(r.sequence for r in receipts))
+                    if isinstance(failure,InkJournalError) and str(failure)=="checkpoint_required":
+                        self._request_maintenance(urgent=True)
+                    return groups,failure
         finally:
             self._writers-=1
 

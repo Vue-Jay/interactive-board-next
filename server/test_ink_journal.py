@@ -4024,3 +4024,151 @@ async def test_c3_bound_ink_edits_mixed_batch_packing_exact_replay_and_history(c
         assert (await recover(fresh,board)).snapshot()==final.snapshot()
         await audit_index(fresh,board)
     print("C3 bound edits: mixed operation receipts physically packed, exact retries, undo/redo, fresh suffix PASS")
+
+
+@pytest.mark.asyncio
+async def test_h5_socket_read_ahead_group_commit_rejected_prefix(client,monkeypatch):
+    """Real PostgreSQL, controlled transport: read while a durable writer waits."""
+    import ink_journal
+    import ink_room
+    from ink_socket import SocketIdentity,PROTOCOL,serve_ink_socket
+    from ink_room import InkRoom
+
+    target=await fixture(client)
+    pool=app.state.pool
+    room=InkRoom(pool,target,poll_seconds=.05,send_timeout=5)
+    read_count=0
+    received_four=asyncio.Event()
+    incoming=asyncio.Queue()
+    outgoing=asyncio.Queue()
+    closed=asyncio.Event()
+    single_enter=asyncio.Event()
+    single_release=asyncio.Event()
+    savepoint_enter=asyncio.Event()
+    commit_release=asyncio.Event()
+    calls=[]
+    class Transport:
+        headers={"origin":"https://lektrus.example"}
+        async def accept(self):pass
+        async def receive_text(self):
+            nonlocal read_count
+            raw=await incoming.get()
+            read_count+=1
+            if read_count==6:received_four.set()
+            return json.dumps(raw)
+        async def send_text(self,text):
+            await outgoing.put(json.loads(text))
+        async def close(self,code):
+            closed.set()
+
+    async def read(conn,board,actor):
+        await board_access(conn,board,actor)
+    async def authenticate(token):
+        assert token=="test-token"
+        return SocketIdentity(TEACHER,read,authorize)
+
+    original_single=ink_room.append_batch
+    original_apply=ink_journal._append_batch
+    async def delayed_single(*args,**kwargs):
+        frames=args[3]
+        if frames[0]["op_id"]=="h5-first":
+            single_enter.set()
+            await single_release.wait()
+        return await original_single(*args,**kwargs)
+    async def observed_apply(*args,**kwargs):
+        frames=args[3]
+        if kwargs.get("group_connection") is not None:
+            calls.append(frames[0]["op_id"])
+        result=await original_apply(*args,**kwargs)
+        if frames[0]["op_id"]=="h5-group-ok" and kwargs.get("group_connection") is not None:
+            savepoint_enter.set()
+            await commit_release.wait()
+        return result
+    monkeypatch.setattr(ink_room,"append_batch",delayed_single)
+    monkeypatch.setattr(ink_journal,"_append_batch",observed_apply)
+
+    writer=uuid4()
+    ids=[f"q1_{writer}_{i}_{uuid4()}" for i in range(1,6)]
+    def submit(request,op):
+        incoming.put_nowait({"type":"submit","request_id":request,"operations":[op]})
+    async def reply(kind):
+        while True:
+            frame=await asyncio.wait_for(outgoing.get(),5)
+            if frame["type"] in ("ack","rejected"):
+                assert frame["type"]==kind,frame
+                return frame
+
+    task=asyncio.create_task(serve_ink_socket(Transport(),room,
+        allowed_origins=frozenset({"https://lektrus.example"}),authenticate=authenticate))
+    try:
+        incoming.put_nowait({"type":"hello","protocol":PROTOCOL,"token":"test-token","after":0})
+        submit(ids[0],begin("h5-stroke","h5-begin"))
+        assert (await reply("ack"))["request_id"]==ids[0]
+        submit(ids[1],append("h5-stroke","h5-first",1,[[1,1]]))
+        await asyncio.wait_for(single_enter.wait(),5)
+        good=append("h5-stroke","h5-group-ok",2,[[2,2]])
+        submit(ids[2],good)
+        submit(ids[3],append("h5-stroke","h5-invalid",99,[[3,3]]))
+        submit(ids[4],append("h5-stroke","h5-suffix",3,[[4,4]]))
+        await asyncio.wait_for(received_four.wait(),5)
+        assert (await recover(pool,target)).sequence==1
+        single_release.set()
+        assert (await reply("ack"))["request_id"]==ids[1]
+        await asyncio.wait_for(savepoint_enter.wait(),5)
+        # The first member's savepoint returned, but its outer COMMIT has not.
+        assert (await recover(pool,target)).sequence==2
+        assert not any(row["type"]=="ack" for row in list(outgoing._queue))
+        commit_release.set()
+        ack=await reply("ack")
+        assert ack["request_id"]==ids[2] and ack["receipts"][0]["sequence"]==3
+        rejected=await reply("rejected")
+        assert rejected["request_id"]==ids[3]
+        await asyncio.wait_for(closed.wait(),5)
+        await task
+        assert calls==["h5-group-ok","h5-invalid"]
+        durable=await recover(pool,target)
+        assert durable.sequence==3 and durable.get("h5-stroke").all_points()==[(0,0),(1,1),(2,2)]
+        retry=await append_batch(pool,target,TEACHER,[good],authorize=authorize,request_id=ids[2])
+        assert retry[0].duplicate and retry[0].sequence==3
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1",target)==3
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1",target)==3
+    finally:
+        single_release.set();commit_release.set()
+        if not task.done():task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
+        await room.aclose()
+
+
+@pytest.mark.asyncio
+async def test_h5_append_group_atomic_unknown_failure_and_fresh_authorization(client):
+    from ink_journal import append_group
+    target=await fixture(client)
+    pool=app.state.pool
+    await append_batch(pool,target,TEACHER,[begin("h5-group","h5-start")],authorize=authorize)
+    one=append("h5-group","h5-one",1,[[1,1]])
+    two=append("h5-group","h5-two",2,[[2,2]])
+    three=append("h5-group","h5-three",3,[[3,3]])
+    seen=[]
+    async def unexpected(conn,board,actor,op,current,duplicate):
+        await authorize(conn,board,actor,op,current,duplicate)
+        seen.append(op.op_id)
+        if len(seen)==2:raise RuntimeError("uncertain transaction")
+    with pytest.raises(RuntimeError,match="uncertain transaction"):
+        await append_group(pool,target,TEACHER,[(None,[one]),(None,[two])],authorize=unexpected)
+    assert (await recover(pool,target)).sequence==1
+    seen.clear()
+    async def revoked(conn,board,actor,op,current,duplicate):
+        await authorize(conn,board,actor,op,current,duplicate)
+        seen.append(op.op_id)
+        if len(seen)==2:raise PermissionError("revoked")
+    receipts,error=await append_group(pool,target,TEACHER,[(None,[one]),(None,[two]),(None,[three])],
+                                      authorize=revoked)
+    assert isinstance(error,PermissionError) and len(receipts)==1 and receipts[0][0].sequence==2
+    assert seen==["h5-one","h5-two"]
+    assert (await recover(pool,target)).sequence==2
+    receipts,error=await append_group(pool,target,TEACHER,[(None,[one]),(None,[two]),(None,[three])],
+                                      authorize=authorize)
+    assert error is None and [group[0].sequence for group in receipts]==[2,3,4]
+    assert [group[0].duplicate for group in receipts]==[True,False,False]
+    assert (await recover(pool,target)).get("h5-group").all_points()==[(0,0),(1,1),(2,2),(3,3)]
