@@ -149,6 +149,12 @@ async def lifespan(app: FastAPI):
         if native_setting not in ("","false","true"):
             raise ValueError("invalid_native_gateway_scope")
         native_boards=native_setting=="true"
+        # Pause only admission of newly created boards. Existing native
+        # boards must retain their gateway and exclusive durable writer.
+        pause_creation=os.getenv("LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS","")
+        if pause_creation not in ("","false","true") or (pause_creation=="true" and not native_boards):
+            raise ValueError("native_creation_pause_requires_gateway")
+        app.state.ink_vnext_creation_paused=pause_creation=="true"
         install_native=os.getenv("LEKTRUS_INK_VNEXT_INSTALL_SCHEMA","")
         if install_native not in ("","false","true") or install_native=="true" and (
                 not native_boards or os.getenv("LEKTRUS_APPLY_SCHEMA")!="true"):
@@ -644,7 +650,8 @@ async def create_board(data: NewBoardInput, request: Request,
                RETURNING id,owner_id,title,created_at,updated_at,deleted_at""",
             uuid4(), user["id"], data.title.strip(), data.is_pilot,
         )
-        if gateway is not None and gateway.new_boards and not data.is_pilot:
+        if (gateway is not None and gateway.new_boards and not data.is_pilot
+                and not request.app.state.ink_vnext_creation_paused):
             from ink_native_creation import initialize_native_board
             await initialize_native_board(conn,row["id"],user["id"],row["title"])
     return board_view(row, "owner")

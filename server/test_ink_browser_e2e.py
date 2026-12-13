@@ -3822,6 +3822,22 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await audit_index(pool,board)
                         print("Native objects: student text edit and live move, teacher shape and image crop, student image move, ACL, history, compact + reload PASS",flush=True)
                         print("Fresh board normal App: UI create, UI student invite, two roles held draw/move/erase, personal undo/redo, reload and one writer protocol PASS",flush=True)
+                        # Pause the creation policy after actual native writes.
+                        # The existing gateway and the two live sessions stay
+                        # mounted. The subsequent PDF/attachment writes and
+                        # reload must still use the same native authority.
+                        monkeypatch.setattr(app.state,"ink_vnext_creation_paused",True)
+                        paused=await client.post("/api/v1/boards",headers=owner,json={"title":"Created during native pause"})
+                        assert paused.status_code==201,paused.text
+                        paused_id=UUID(paused.json()["id"])
+                        async with pool.acquire() as conn:
+                            assert not await conn.fetchval("SELECT ink_vnext_native OR ink_vnext_legacy_frozen FROM boards WHERE id=$1",paused_id)
+                            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_streams WHERE board_id=$1)",paused_id)
+                        paused_entry=await client.get(f"/api/v1/boards/{paused_id}/document?entry_protocol=true",headers=owner)
+                        assert paused_entry.status_code==200 and paused_entry.json()["writer_admission"]=={"state":"legacy","epoch":0,"version":0}
+                        assert (await client.get(f"/api/v1/boards/{board}/document?entry_protocol=true",headers=owner)).status_code==409
+                        assert (await recover(pool,board)).object_poses==final_poses
+                        print("Native creation paused: new legacy board, existing native records and writer fence retained PASS",flush=True)
                         from pypdf import PdfWriter
                         pdf=io.BytesIO()
                         writer=PdfWriter()
