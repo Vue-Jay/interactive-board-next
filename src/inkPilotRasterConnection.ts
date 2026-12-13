@@ -38,7 +38,7 @@ export function mountPilotRasterViewport(root:SVGGElement,slots:readonly RasterS
     if(disposed||frame!==undefined)return;
     frame=win!.requestAnimationFrame(()=>{frame=undefined;try{refresh()}catch(error){onError(error)}});
   }
-  // Camera changes only; do not observe the ink subtree or scan on each
+  // Camera and raster wrapper changes only; never observe the ink subtree or scan on each
   // accepted operation. Resize also changes the screen-space viewport.
   const mutation=new win.MutationObserver(schedule);
   const resize=typeof win.ResizeObserver==="function"?new win.ResizeObserver(schedule):undefined;
@@ -50,6 +50,8 @@ export function mountPilotRasterViewport(root:SVGGElement,slots:readonly RasterS
   }
   try{
     refresh();mutation.observe(root,{attributes:true,attributeFilter:["transform"]});
+    for(const entry of entries){const wrapper=entry.node.closest("[data-mixed-id]");
+      if(wrapper)mutation.observe(wrapper,{attributes:true,attributeFilter:["transform"]});}
     resize?.observe(svg);win!.addEventListener("resize",schedule);
     return dispose;
   }catch(error){dispose();throw error}

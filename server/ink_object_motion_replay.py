@@ -5,22 +5,36 @@ from ink_operations import MAX_LIVE_STROKES, _integer
 
 
 def encode_poses(poses):
-    return None if poses is None else [asdict(poses[key]) for key in sorted(poses)]
+    if poses is None:
+        return None
+    rows = [asdict(poses[key]) for key in sorted(poses)]
+    version = getattr(poses, "scope_version", 1)
+    if version == 2:
+        return {"version": 2, "poses": rows}
+    if version != 1 or any(row["kind"] == "image" for row in rows):
+        raise ValueError("invalid_object_pose_checkpoint")
+    return rows
 
 
 def decode_poses(raw, sequence):
     if raw is None:
         return None
+    from ink_object_pose_index import PoseInventory
+    version = 1
+    if isinstance(raw, dict):
+        if set(raw) != {"version", "poses"} or type(raw["version"]) is not int or raw["version"] != 2:
+            raise ValueError("invalid_object_pose_checkpoint")
+        version, raw = 2, raw["poses"]
     if not isinstance(raw, list) or len(raw)>MAX_LIVE_STROKES or sequence<1:
         raise ValueError("invalid_object_pose_checkpoint")
-    result={}
+    result=PoseInventory(scope_version=version)
     fields={"object_id","kind","author","locked","generation","x","y","width","height","rotation"}
     for row in raw:
-        if not isinstance(row,dict) or set(row)!=fields:
+        if not isinstance(row,dict) or set(row)!=fields or (version == 1 and row["kind"] == "image"):
             raise ValueError("invalid_object_pose_checkpoint")
         pose=seed_object_pose({"id":row["object_id"],"kind":row["kind"],
             "createdBy":row["author"],"locked":row["locked"],"x":row["x"],
-            "y":row["y"],"width":row["width"],"height":row["height"],"rotation":row["rotation"]})
+            "y":row["y"],"width":row["width"],"height":row["height"],"rotation":row["rotation"]}, checkpoint=True)
         if (pose.object_id in result or not _integer(row["generation"],1,sequence)
                 or pose.locked and row["generation"]!=1):
             raise ValueError("invalid_object_pose_checkpoint")
@@ -45,7 +59,10 @@ def project_pose_bodies(original, poses):
     """Match the complete audited initial inventory; change only x/y."""
     from ink_object_pose_index import initial_object_poses
     from ink_mixed_manifest import mixed_manifest
-    initial=initial_object_poses(original,mixed_manifest(original).reserved_ids)
+    version = getattr(poses, "scope_version", 1)
+    if version not in (1, 2):
+        raise ValueError("invalid_object_pose_checkpoint")
+    initial=initial_object_poses(original,mixed_manifest(original).reserved_ids,include_images=version==2)
     if set(initial)!=set(poses):
         raise ValueError("object_pose_source_mismatch")
     bodies={item["id"]:item for item in original["items"]}

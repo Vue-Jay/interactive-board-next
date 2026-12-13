@@ -124,17 +124,18 @@ console.log("Actual admission parser + raster loader: account, board, epoch, ver
 
 /* Actual viewport scheduler under deterministic geometry and camera callbacks. */
 {
-  let x=0,frames=new Map(),seq=0,watch,resize,removed=0,reads=0,changes=[];
+  let x=0,frames=new Map(),seq=0,watch,resize,removed=0,reads=0,changes=[],observed=[];
   const rect=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
   const view={getBoundingClientRect:()=>rect(0,0,800,600)};
-  class Observer{constructor(cb){this.cb=cb}observe(target,options){watch=this;assert.equal(options.attributes,true);assert.equal(Array.from(options.attributeFilter).join(","),"transform")}disconnect(){removed++}}
+  class Observer{constructor(cb){this.cb=cb}observe(target,options){watch=this;observed.push(target);assert.equal(options.attributes,true);assert.equal(Array.from(options.attributeFilter).join(","),"transform")}disconnect(){removed++}}
   class Resize{constructor(cb){this.cb=cb}observe(target){assert.equal(target,view);resize=this}disconnect(){removed++}}
   const win={MutationObserver:Observer,ResizeObserver:Resize,requestAnimationFrame:cb=>{frames.set(++seq,cb);return seq},cancelAnimationFrame:id=>frames.delete(id),addEventListener(){},removeEventListener(){removed++}};
   const root={ownerSVGElement:view,ownerDocument:{defaultView:win}};
-  function make(id,base){let src;return {closest(){return {getBoundingClientRect(){reads++;return rect(base+x,100,100,100)}}},hasAttribute(){return src!==undefined},getAttribute(){return src},setAttribute(k,v){assert.equal(k,"src");changes.push([id,"set"]);src=v},removeAttribute(){changes.push([id,"remove"]);src=undefined},get src(){return src}}}
+  function make(id,base){let src;const wrapper={id};return {wrapper,closest(selector){return selector==="[data-mixed-id]"?wrapper:{getBoundingClientRect(){reads++;return rect(base+x,100,100,100)}}},hasAttribute(){return src!==undefined},getAttribute(){return src},setAttribute(k,v){assert.equal(k,"src");changes.push([id,"set"]);src=v},removeAttribute(){changes.push([id,"remove"]);src=undefined},get src(){return src}}}
   const a=make("a",100),b=make("b",2000),c=make("c",900);let errors=[];
   const stop=exports.mountPilotRasterViewport(root,[{node:a,src:"blob:a"},{node:b,src:"blob:b"},{node:c,src:"blob:c"}],e=>errors.push(e));
   assert.equal(a.src,"blob:a");assert.equal(b.src,undefined);assert.equal(c.src,"blob:c");
+  assert.deepEqual(observed,[root,a.wrapper,b.wrapper,c.wrapper]);
   const run=()=>{const f=[...frames.values()];frames.clear();for(const cb of f)cb()};
   changes=[];x=-1700;watch.cb();watch.cb();resize.cb();assert.equal(frames.size,1);run();
   assert.deepEqual(changes,[["a","remove"],["c","remove"],["b","set"]]);assert.equal(b.src,"blob:b");

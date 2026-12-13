@@ -43,7 +43,7 @@ export function mountMixedInkRenderer(world:SVGGElement,store:Store,options:Opti
   function poseSource(id:string,legacy:LegacyProjection){
     const entry=legacy.items.get(id),body=entry?.body as (LegacyBody&{kind?:string;x?:number;y?:number;width?:number;height?:number;locked?:boolean})|undefined;
     check(entry&&!entry.hidden&&entry.groupId===null&&body&&
-      (body.kind==="text"||body.kind==="shape")&&typeof body.x==="number"&&Number.isFinite(body.x)&&
+      (body.kind==="text"||body.kind==="shape"||body.kind==="image")&&typeof body.x==="number"&&Number.isFinite(body.x)&&
       typeof body.y==="number"&&Number.isFinite(body.y)&&
       typeof body.width==="number"&&Number.isFinite(body.width)&&body.width>0&&
       typeof body.height==="number"&&Number.isFinite(body.height)&&body.height>0,"mixed_pose_source");

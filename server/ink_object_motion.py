@@ -12,7 +12,7 @@ from ink_operations import MAX_COORDINATE, MAX_SEQUENCE, _identifier, _integer, 
 from ink_batch_limits import MAX_BATCH
 from ink_role_policy import ink_participant_capabilities
 
-MOTION_KINDS = frozenset(("text", "shape"))
+MOTION_KINDS = frozenset(("text", "shape", "image"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,11 +51,12 @@ def _position(x, y, width, height):
     return abs(cx) + radius <= MAX_COORDINATE and abs(cy) + radius <= MAX_COORDINATE
 
 
-def seed_object_pose(body):
+def seed_object_pose(body, *, checkpoint=False):
     """Call on a trusted source body, after source/manifest verification.
 
-    Reject groups, hidden objects, attachments and embedded ink; their parent
-    transforms/dependencies need their own contract. Keep locked poses so an
+    Reject groups, hidden objects and embedded ink. Raster images require an
+    independently audited attachment reference; checkpoint rows carry only
+    pose fields, not source metadata. Keep locked poses so an
     admission attempt against an existing protected target fails explicitly.
     """
     if not isinstance(body, dict) or not _identifier(body.get("id")):
@@ -64,9 +65,19 @@ def seed_object_pose(body):
     if (not isinstance(kind, str) or kind not in MOTION_KINDS
             or body.get("hidden", False) is not False
             or body.get("groupId") not in (None, "")
-            or body.get("assetId") is not None
-            or body.get("stickerInk") is not None):
+            or body.get("stickerInk") is not None
+            or (kind != "image" and body.get("assetId") is not None)):
         raise ValueError("unsupported_object_motion_target")
+    if kind == "image" and not checkpoint:
+        import re
+        key = body.get("assetId")
+        if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", key)
+                or body.get("mime") not in ("image/png", "image/jpeg", "image/webp")
+                or not isinstance(body.get("name"), str) or not isinstance(body.get("text"), str)
+                or body.get("points") is not None):
+            raise ValueError("unsupported_object_motion_target")
+        from ink_pilot_raster_policy import validate_raster_geometry
+        validate_raster_geometry({"items": [body]})
     author, locked = body.get("createdBy"), body.get("locked", False)
     if (author is not None and (not isinstance(author, str) or not 1 <= len(author) <= 128)
             or type(locked) is not bool):

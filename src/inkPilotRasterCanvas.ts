@@ -112,7 +112,12 @@ export function mountPilotRasterCanvas(root:SVGGElement,items:readonly Entry[],o
   const resize=typeof win.ResizeObserver==="function"?new win.ResizeObserver(schedule):undefined;
   try{
     for(const slot of slots){slot.node.removeAttribute("src");(slot.node as HTMLElement).style.display="none";slot.host.appendChild(slot.canvas)}
-    refresh();mutation.observe(root,{attributes:true,attributeFilter:["transform"]});resize?.observe(svg);win.addEventListener("resize",schedule);
+    refresh();mutation.observe(root,{attributes:true,attributeFilter:["transform"]});
+    // Observe only raster wrappers, never the hot ink subtree. A remote
+    // translation can move an offscreen asset into view without camera motion.
+    for(const slot of slots){const wrapper=slot.node.closest("[data-mixed-id]");
+      if(wrapper)mutation.observe(wrapper,{attributes:true,attributeFilter:["transform"]});}
+    resize?.observe(svg);win.addEventListener("resize",schedule);
     return dispose;
   }catch(error){dispose();throw error}
 }

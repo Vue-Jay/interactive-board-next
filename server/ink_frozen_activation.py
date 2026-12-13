@@ -99,7 +99,13 @@ async def _audit_frozen_candidate(conn, board, token, *, expected_version, expec
         raise ValueError("pilot_resource_capacity")
     from ink_object_pose_index import initial_object_poses
     from ink_object_motion_replay import motion_coordinate_reserve
-    poses = await asyncio.to_thread(initial_object_poses, document, manifest.reserved_ids)
+    # Only raster-only boards opt in here; the PDF mixed path retains its
+    # existing scope. Keep original v1 checkpoints for boards without a
+    # promotable image, including their exact reserve and reverse audit.
+    poses = await asyncio.to_thread(initial_object_poses, document, manifest.reserved_ids,
+                                   include_images=not any(o.kind=="pdf" for o in manifest.objects))
+    if not any(pose.kind=="image" for pose in poses.values()):
+        poses.scope_version = 1
     reserved_bytes += motion_coordinate_reserve(poses)
     if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
         raise ValueError("pilot_encoded_capacity")

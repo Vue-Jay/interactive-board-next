@@ -200,7 +200,7 @@ ALTER TABLE ink_vnext_imports ADD COLUMN IF NOT EXISTS object_pose_index_ready b
 CREATE TABLE IF NOT EXISTS ink_vnext_object_poses (
     board_id uuid NOT NULL REFERENCES ink_vnext_imports(board_id) ON DELETE CASCADE,
     object_id text NOT NULL CHECK(object_id ~ '^[A-Za-z0-9_-]{1,128}$'),
-    kind text NOT NULL CHECK(kind IN ('text','shape')),
+    kind text NOT NULL CHECK(kind IN ('text','shape','image')),
     author text CHECK(char_length(author) BETWEEN 1 AND 128),
     locked boolean NOT NULL,
     generation bigint NOT NULL CHECK(generation BETWEEN 1 AND 9007199254740991),
@@ -217,8 +217,22 @@ CREATE TABLE IF NOT EXISTS ink_vnext_object_poses (
 -- Private pose checkpoint shares checkpoint_sequence and commits atomically
 -- with the ink checkpoint and tail deletion. NULL denotes an older ink-only
 -- stream and cannot admit ordinary-object motion.
-ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS object_pose_checkpoint jsonb
-    CHECK(jsonb_typeof(object_pose_checkpoint)='array' AND jsonb_array_length(object_pose_checkpoint)<=10000);
+ALTER TABLE ink_vnext_object_poses DROP CONSTRAINT IF EXISTS ink_vnext_object_poses_kind_check;
+ALTER TABLE ink_vnext_object_poses ADD CONSTRAINT ink_vnext_object_poses_kind_check
+    CHECK(kind IN ('text','shape','image'));
+ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS object_pose_checkpoint jsonb;
+-- Preserve v1 arrays; v2 carries the explicit audited scope so missing
+-- image poses cannot silently be treated as the older text/shape subset.
+ALTER TABLE ink_vnext_streams DROP CONSTRAINT IF EXISTS ink_vnext_streams_object_pose_checkpoint_check;
+ALTER TABLE ink_vnext_streams ADD CONSTRAINT ink_vnext_streams_object_pose_checkpoint_check
+    CHECK(CASE
+        WHEN object_pose_checkpoint IS NULL THEN TRUE
+        WHEN jsonb_typeof(object_pose_checkpoint)='array' THEN jsonb_array_length(object_pose_checkpoint)<=10000
+        WHEN jsonb_typeof(object_pose_checkpoint)='object' AND
+             object_pose_checkpoint->'version'='2'::jsonb AND
+             jsonb_typeof(object_pose_checkpoint->'poses')='array'
+        THEN jsonb_array_length(object_pose_checkpoint->'poses')<=10000
+        ELSE FALSE END);
 
 -- D2 draw IDs fit the original wire alphabet and length. A downgraded
 -- writer cannot reinsert one after the exact batch receipt was packed.

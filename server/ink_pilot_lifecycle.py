@@ -131,10 +131,13 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
             expected=frozen_pilot_reserves(document,manifest)
             if "objectPoses" in bundle:
                 from ink_object_pose_index import initial_object_poses
-                from ink_object_motion_replay import motion_coordinate_reserve
+                from ink_object_motion_replay import motion_coordinate_reserve, decode_poses
+                poses=decode_poses(bundle["objectPoses"],bundle["head"])
+                if poses is None:
+                    raise ValueError("object_pose_checkpoint_required")
                 expected=(*expected[:2],expected[2]+motion_coordinate_reserve(
-                    initial_object_poses(document,manifest.reserved_ids)))
-                if not object_motion and any(p["generation"]>1 for p in bundle["objectPoses"]):
+                    initial_object_poses(document,manifest.reserved_ids,include_images=poses.scope_version==2)))
+                if not object_motion and any(p.generation>1 for p in poses.values()):
                     raise ValueError("object_motion_delivery_not_enabled")
             elif object_motion:
                 raise ValueError("object_pose_checkpoint_required")

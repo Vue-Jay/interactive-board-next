@@ -11,15 +11,25 @@ from ink_operations import _identifier
 _FIELDS = "object_id,kind,author,locked,generation,x,y,width,height,rotation"
 
 
-def initial_object_poses(document, reserved_ids):
+class PoseInventory(dict):
+    """Private checkpoint scope; v1 is the original text/shape inventory."""
+    def __init__(self, *args, scope_version=1):
+        super().__init__(*args)
+        self.scope_version = scope_version
+
+
+def initial_object_poses(document, reserved_ids, *, include_images=False):
     """Select the narrow supported subset from an already audited source.
 
     Unsupported legacy bodies remain read-only, not silently normalized.
-    No ink, attachments, grouped or hidden objects are promoted.
+    Raster images opt in only after the frozen asset audit. Grouped and
+    hidden objects remain outside this motion contract.
     """
     reserved = set(reserved_ids)
-    poses = {}
+    poses = PoseInventory(scope_version=2 if include_images else 1)
     for body in document["items"]:
+        if body.get("kind") == "image" and not include_images:
+            continue
         try:
             pose = seed_object_pose(body)
         except ValueError:

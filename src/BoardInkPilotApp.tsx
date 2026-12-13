@@ -87,7 +87,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
           objectMotion:config.objectMotion,
           objectBounds:id=>{
             const entry=legacy.items.get(id),body=entry?.body as {kind?:string;width?:number;height?:number;locked?:boolean}|undefined;
-            if(!entry||entry.hidden||entry.groupId!==null||!body||!(body.kind==="text"||body.kind==="shape")||
+            if(!entry||entry.hidden||entry.groupId!==null||!body||!(body.kind==="text"||body.kind==="shape"||body.kind==="image")||
               typeof body.width!=="number"||typeof body.height!=="number")return undefined;
             return {width:body.width,height:body.height,locked:body.locked===true};
           },

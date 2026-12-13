@@ -1413,7 +1413,8 @@ async def test_frozen_activation_seeds_only_audited_object_poses_atomically(clie
 
 
 @pytest.mark.asyncio
-async def test_internal_object_motion_uses_one_journal_and_recovers_after_compaction(client):
+@pytest.mark.parametrize("raster",[False,True])
+async def test_internal_object_motion_uses_one_journal_and_recovers_after_compaction(client,raster,tmp_path,monkeypatch):
     from ink_legacy_backfill import read_frozen_mixed_projection
     from ink_frozen_activation import activate_frozen_import
     from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
@@ -1430,6 +1431,15 @@ async def test_internal_object_motion_uses_one_journal_and_recovers_after_compac
     note={"id":"motion-note","kind":"text","text":"Lesson","x":10,"y":20,
           "width":100,"height":40,"rotation":30,"createdBy":str(TEACHER)}
     shape={**note,"id":"motion-shape","kind":"shape","createdBy":str(STUDENT)}
+    if raster:
+        import base64
+        monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"motion-assets"))
+        data=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
+        asset_url=f"/api/v1/boards/{board}/assets/motion-photo"
+        uploaded=await client.post(asset_url,headers={**owner,"Content-Type":"image/png"},content=data)
+        assert uploaded.status_code==201,uploaded.text
+        shape={**shape,"kind":"image","assetId":"motion-photo","name":"pic.png","mime":"image/png","text":"",
+               "imageCrop":{"x":0.1,"y":0.1,"width":0.8,"height":0.8}}
     locked={**shape,"id":"motion-locked","locked":True}
     response=await client.put(url,headers=owner,json={"expected_version":0,"document":{
         "version":1,"title":"Motion journal","items":[note,shape,locked]}})
@@ -1526,6 +1536,9 @@ async def test_internal_object_motion_uses_one_journal_and_recovers_after_compac
         {**original_by_id["motion-shape"],"x":-50,"y":140},
         original_by_id["motion-locked"]]
     assert (await client.get(url,headers=owner)).json()["document"]==original
+    if raster:
+        assert (await client.get(asset_url,headers=owner)).content==data
+        assert recovered.object_poses.scope_version==2
 
 
 @pytest.mark.asyncio

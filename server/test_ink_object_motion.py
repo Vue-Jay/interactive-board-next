@@ -177,3 +177,37 @@ def test_private_pose_checkpoint_rejects_bad_rows(patch):
     row=encode_poses({"a":seed_object_pose(body())})[0]
     with pytest.raises(ValueError):
         decode_poses([{**row,**patch}],1)
+
+
+def test_raster_pose_scope_preserves_old_checkpoint_and_full_source():
+    from ink_object_pose_index import initial_object_poses
+    from ink_object_motion_replay import encode_poses, decode_poses, replay_translation, project_pose_bodies
+    a=body()
+    photo=body("photo","image",assetId="asset",mime="image/png",name="image.png",text="",
+               imageCrop={"x":0.1,"y":0.2,"width":0.7,"height":0.6})
+    locked=body("locked","image",assetId="asset",mime="image/png",name="image.png",locked=True)
+    hidden={**photo,"id":"hidden","hidden":True}
+    original={"version":1,"items":[a,photo,locked,hidden]}
+    reserved=["a","photo","locked","hidden"]
+    old=initial_object_poses(original,reserved)
+    old_checkpoint=encode_poses(old)
+    assert isinstance(old_checkpoint,list)
+    assert project_pose_bodies(original,decode_poses(old_checkpoint,1))=={"a":a}
+    poses=initial_object_poses(original,reserved,include_images=True)
+    assert set(poses)=={"a","photo","locked"}
+    with pytest.raises(PermissionError,match="protected_object"):
+        prepare(poses,[move("photo"),move("locked","b")])
+    replay_translation(poses,move("photo",x=-120,y=44))
+    checkpoint=encode_poses(poses)
+    assert checkpoint["version"]==2
+    restored=decode_poses(checkpoint,2)
+    assert restored.scope_version==2 and restored==poses
+    assert project_pose_bodies(original,restored)=={
+        "a":a,"photo":{**photo,"x":-120,"y":44},"locked":locked}
+    with pytest.raises(ValueError,match="invalid_object_pose_checkpoint"):
+        decode_poses(checkpoint["poses"],2)
+    missing={**checkpoint,"poses":[p for p in checkpoint["poses"] if p["kind"]!="image"]}
+    with pytest.raises(ValueError,match="object_pose_source_mismatch"):
+        project_pose_bodies(original,decode_poses(missing,2))
+    with pytest.raises(ValueError):
+        seed_object_pose({**photo,"assetId":None})
