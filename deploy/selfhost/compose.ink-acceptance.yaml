@@ -1,5 +1,5 @@
 # Standalone LOCAL acceptance project. Never combine with production compose.
-# The default is the agreed new-board mode, not the historical import allowlist.
+# Default new-board admission; explicitly activated imported copies can coexist.
 name: lektrus-ink-acceptance
 x-acceptance-api: &acceptance-api
   build: ../../server
@@ -33,8 +33,8 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
-  # The API with new-board admission enabled must not boot before both
-  # experimental schemas and the two isolated accounts are installed.
+  # Both modes share the versioned schema and two isolated accounts.
+  # The API must not boot before init succeeds.
   init:
     <<: *acceptance-api
     command: ["python", "ink_acceptance_stand.py", "init"]

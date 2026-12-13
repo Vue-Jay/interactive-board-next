@@ -5,7 +5,6 @@ No external database, production credential, deletion or export upload.
 import argparse
 import asyncio
 import os
-from pathlib import Path
 import re
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -29,10 +28,13 @@ def scope():
     if os.getenv("LEKTRUS_ALLOWED_ORIGINS") != "https://localhost":
         raise SystemExit("Not the local acceptance origin")
     mode = os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS", "")
-    if mode not in ("", "false", "true") or mode == "true" and (
-            os.getenv("LEKTRUS_INK_VNEXT_BOARDS", "").strip()
-            or os.getenv("LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS", "").strip()):
-        raise SystemExit("Native creation and imported allowlists are mutually exclusive")
+    from ink_application_gateway import parse_application_boards
+    if mode not in ("", "false", "true"):
+        raise SystemExit("Invalid native creation mode")
+    imported=parse_application_boards(os.getenv("LEKTRUS_INK_VNEXT_BOARDS", ""))
+    motion=parse_application_boards(os.getenv("LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS", ""))
+    if not motion<=imported or mode=="true" and motion!=imported:
+        raise SystemExit("Mixed mode requires explicit motion admission for every imported copy")
     password = os.environ.get("LEKTRUS_ACCEPTANCE_PASSWORD", "")
     if not 16 <= len(password.encode()) <= 72:
         raise SystemExit("Use a local password of 16–72 UTF-8 bytes")
@@ -47,18 +49,16 @@ async def identity_fence(conn):
 
 
 async def init(dsn, password):
-    from schema import apply_schema
+    from schema import apply_schema, apply_native_release_schema
     conn = await asyncpg.connect(dsn)
     try:
         await apply_schema(conn)
         async with conn.transaction():
             await identity_fence(conn)
-            # New-board startup uses the same explicit versioned installer as
-            # the release image. Historical import experiments keep their
-            # existing isolated schema and never adopt active unversioned data.
-            if os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS") != "true":
-                for name in ("ink_journal.sql", "ink_protocol_fence.sql"):
-                    await conn.execute((Path(__file__).with_name("experimental_sql") / name).read_text())
+            # Install the same versioned schema before importing legacy
+            # copies, so later mixed admission does not adopt unversioned
+            # active streams. Refuse rather than mutate old test volumes.
+            await apply_native_release_schema(conn)
             for email, role in ((TEACHER, "teacher"), (STUDENT, "student")):
                 hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
                 await conn.execute("""INSERT INTO account_users
@@ -77,8 +77,9 @@ async def activate(dsn, password, boards):
     # The API service must be stopped before this command. This fresh ASGI
     # instance obtains a real authenticated session without opening a socket.
     # No gateway enabled during prepare, no writes from a browser.
-    if os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS") == "true":
-        raise SystemExit("Historical import activation requires ACCEPTANCE_NEW_BOARDS=false")
+    # Activation runs with the public API stopped and neither gateway enabled.
+    os.environ["LEKTRUS_INK_VNEXT_NEW_BOARDS"] = "false"
+    os.environ["LEKTRUS_INK_VNEXT_INSTALL_SCHEMA"] = "false"
     os.environ["LEKTRUS_INK_VNEXT_BOARDS"] = ""
     os.environ["LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS"] = ""
     from app import app
@@ -103,10 +104,10 @@ async def activate(dsn, password, boards):
             for number, board in enumerate(boards, 1):
                 try:
                     async with pool.acquire() as conn, conn.transaction():
-                        row = await conn.fetchrow("""SELECT b.owner_id,d.version
+                        row = await conn.fetchrow("""SELECT b.owner_id,d.version,b.ink_vnext_native
                             FROM boards b JOIN board_documents d ON d.board_id=b.id
                             WHERE b.id=$1 FOR UPDATE OF b""", board)
-                        if row is None or row["owner_id"] != teacher or row["version"] < 1:
+                        if row is None or row["owner_id"] != teacher or row["version"] < 1 or row["ink_vnext_native"]:
                             raise ValueError("acceptance_copy_not_owned_or_empty")
                         version = row["version"]
                         created = await conn.fetchval("""INSERT INTO ink_vnext_streams(board_id)

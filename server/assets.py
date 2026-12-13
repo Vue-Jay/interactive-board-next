@@ -121,6 +121,8 @@ def make_asset_router(current_user, board_access, board_participant) -> APIRoute
             native = bool(getattr(gateway, "new_boards", False) and await conn.fetchval(
                 "SELECT ink_vnext_native FROM boards WHERE id=$1", board_id))
             if native:
+                if board_id in getattr(gateway,"boards",()):
+                    raise HTTPException(409, "Запись на доску приостановлена.")
                 participant, writable, _ = await native_participant(conn, board_id, user, role)
                 if not writable or await conn.fetchval("SELECT billing_readonly($1)",board_id):
                     raise HTTPException(403, "Недостаточно прав для загрузки файла.")

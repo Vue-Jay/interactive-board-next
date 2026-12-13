@@ -146,8 +146,8 @@ async def lifespan(app: FastAPI):
         ink_setting = os.getenv("LEKTRUS_INK_VNEXT_BOARDS", "")
         motion_setting = os.getenv("LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS", "")
         native_setting=os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS","")
-        if native_setting not in ("","false","true") or native_setting=="true" and (ink_setting.strip() or motion_setting.strip()):
-            raise ValueError("native_gateway_requires_separate_scope")
+        if native_setting not in ("","false","true"):
+            raise ValueError("invalid_native_gateway_scope")
         native_boards=native_setting=="true"
         install_native=os.getenv("LEKTRUS_INK_VNEXT_INSTALL_SCHEMA","")
         if install_native not in ("","false","true") or install_native=="true" and (
@@ -165,6 +165,8 @@ async def lifespan(app: FastAPI):
             motion_boards = parse_application_boards(motion_setting)
             if not motion_boards<=ink_boards:
                 raise ValueError("object_motion_board_not_allowlisted")
+            if native_boards and motion_boards!=ink_boards:
+                raise ValueError("mixed_gateway_requires_imported_motion")
             # Without the explicit versioned installer opt-in, an enabled
             # service must have its schema preinstalled. Fail closed otherwise.
             async with app.state.pool.acquire() as conn:
@@ -871,7 +873,7 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
         error(409, "Новый режим синхронизации недоступен.")
     if result["admission"]["state"] != "pilot" or result["source"] is None or _subscribers.get(board_id):
         error(409, "Новый режим синхронизации недоступен.")
-    if gateway.new_boards:
+    if gateway.new_boards and board_id not in gateway.boards:
         result["nativeBoard"]=True
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
 
@@ -1751,9 +1753,9 @@ async def native_attachment_mode(conn, board_id, request):
     if not native:
         return False
     gateway = getattr(request.app.state, "ink_vnext_gateway", None)
-    if not getattr(gateway, "new_boards", False) or not await conn.fetchval(
+    if (not getattr(gateway, "new_boards", False) or board_id in getattr(gateway,"boards",()) or not await conn.fetchval(
         """SELECT writer_mode='isolated_test' AND requires_pilot_epoch
-            FROM ink_vnext_streams WHERE board_id=$1""", board_id):
+            FROM ink_vnext_streams WHERE board_id=$1""", board_id)):
         error(409, "Запись на доску приостановлена.")
     return True
 

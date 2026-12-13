@@ -1598,6 +1598,9 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         assert ordinary_room.object_motion is False
     async with gateway.registry.lease(board) as motion_room:
         assert motion_room.object_motion is True
+    await gateway.aclose()
+    gateway=create_application_gateway(pool,{board},["https://lektrus.example"],
+                                        legacy_busy=lambda _:False,object_motion_boards={board},new_boards=True)
     monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
     entry_url=f"/api/v1/boards/{board}/ink-vnext/entry"
     for session in (teacher,student):
@@ -1783,13 +1786,44 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
     with pytest.raises(PermissionError):
         await resume_imported_pilot(pool,board,student["access_token"],expected_epoch=2,expected_head=3,object_motion=True)
     assert await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=3,object_motion=True)=={"epoch":3,"head":3}
+    with pytest.raises(ValueError,match="mixed_gateway_requires_imported_motion"):
+        create_application_gateway(pool,{board},["https://lektrus.example"],
+                                   legacy_busy=lambda _:False,new_boards=True)
     resumed=create_application_gateway(pool,{board},["https://lektrus.example"],
-                                       legacy_busy=lambda _:False,object_motion_boards={board})
+                                       legacy_busy=lambda _:False,object_motion_boards={board},new_boards=True)
     try:
         monkeypatch.setattr(app.state,"ink_vnext_gateway",resumed)
         response=await client.get(entry_url,headers=owner)
         assert response.status_code==200,response.text
         assert response.json()["objectMotion"] is True and response.json()["admission"]["epoch"]==3
+        assert response.json().get("nativeBoard") is not True
+        assert response.json()["source"]["document"]==original
+        fresh=await client.post("/api/v1/boards",headers=owner,json={"title":"New beside imported"})
+        assert fresh.status_code==201,fresh.text
+        new_board=UUID(fresh.json()["id"])
+        new_grant=await client.get(f"/api/v1/boards/{new_board}/ink-vnext/entry",headers=owner)
+        assert new_grant.status_code==200,new_grant.text
+        assert new_grant.json()["nativeBoard"] is True
+        assert new_grant.json()["admission"]=={"state":"pilot","epoch":1,"version":1}
+        assert new_grant.json()["source"]["document"]["items"]==[]
+        assert await resumed.allows_board(board) and await resumed.allows_board(new_board)
+        for target in (board,new_board):
+            assert (await resumed.authenticate(target,token)).actor==TEACHER
+            assert (await client.get(f"/api/v1/boards/{target}/document?entry_protocol=true",headers=owner)).status_code==409
+        async with resumed.registry.lease(board) as imported_room, resumed.registry.lease(new_board) as native_room:
+            assert imported_room is not native_room
+            assert imported_room.object_motion and native_room.object_motion
+            assert resumed.stats()["connections"]==2
+        # A mistaken native ID in the imported scope must not receive the
+        # old renderer grant or be authenticated through that route.
+        overlap=create_application_gateway(pool,{new_board},["https://lektrus.example"],
+            legacy_busy=lambda _:False,object_motion_boards={new_board},new_boards=True)
+        try:
+            assert not await overlap.allows_board(new_board)
+            with pytest.raises(PermissionError,match="native_board_in_imported_scope"):
+                await overlap.authenticate(new_board,token)
+        finally:
+            await overlap.aclose()
         assert (await recover(pool,board)).object_poses["motion-note"].generation==3
         await audit_index(pool,board)
         assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"epoch":4,"head":3}
@@ -1812,6 +1846,9 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         assert (await recover(pool,board)).object_poses["motion-note"].generation==3
         await audit_index(pool,board)
         assert (await client.get(entry_url,headers=owner)).status_code==409
+        assert (await client.get(f"/api/v1/boards/{new_board}/ink-vnext/entry",headers=owner)).status_code==200
+        assert (await recover(pool,new_board)).sequence==1
+        print("Mixed gateway: imported and native admission coexist, imported rollback leaves native active PASS")
     finally:
         await resumed.aclose()
 

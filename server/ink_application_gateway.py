@@ -75,8 +75,13 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
     motion=frozenset(boards if object_motion else ()) if object_motion_boards is None else frozenset(object_motion_boards)
     if (object_motion and object_motion_boards is not None) or not motion<=boards:
         raise ValueError("object_motion_board_not_allowlisted")
-    if type(new_boards) is not bool or new_boards and (boards or motion or object_motion):
-        raise ValueError("native_gateway_requires_separate_scope")
+    if type(new_boards) is not bool:
+        raise ValueError("invalid_native_gateway_scope")
+    # Mixed admission uses one motion-capable registry for both modes.
+    # An imported board must explicitly opt in to motion; never silently
+    # expand a previously ink-only allowlist.
+    if new_boards and motion!=boards:
+        raise ValueError("mixed_gateway_requires_imported_motion")
     if not boards and not new_boards:
         return None
     # Active resources are bounded, not the number of registered boards.
@@ -95,7 +100,10 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
 
     async def bound_authenticate(board, token):
         exclusive(board)
-        if board not in boards and not (new_boards and await native_admission(board)):
+        native=await native_admission(board) if new_boards else False
+        if board in boards and native:
+            raise PermissionError("native_board_in_imported_scope")
+        if board not in boards and not native:
             raise PermissionError("application_ink_board_not_allowlisted")
         enabled=new_boards or board in motion
         identity = await authenticators[enabled](board, token)

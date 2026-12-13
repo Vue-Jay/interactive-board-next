@@ -30,7 +30,8 @@ class InkPilotGateway:
         motion=frozenset(object_motion_boards)
         if not motion<=frozenset(boards) or (motion and not require_frozen_legacy):
             raise ValueError("invalid_gateway_motion_scope")
-        if native_board_admission is not None and (not callable(native_board_admission) or boards or not require_frozen_legacy):
+        if native_board_admission is not None and (not callable(native_board_admission)
+                or not require_frozen_legacy or motion!=frozenset(boards)):
             raise ValueError("invalid_native_gateway_scope")
         self.native_board_admission=native_board_admission
         self.new_boards=native_board_admission is not None
@@ -46,7 +47,12 @@ class InkPilotGateway:
         self._tasks:set[asyncio.Task]=set()
 
     async def allows_board(self,board_id: UUID):
-        return board_id in self.boards or (self.native_board_admission is not None and await self.native_board_admission(board_id))
+        if self.native_board_admission is None:
+            return board_id in self.boards
+        native=await self.native_board_admission(board_id)
+        # Disjoint imported and native paths. A mistaken allowlist entry
+        # must not route a native board into the imported pilot renderer.
+        return (not native) if board_id in self.boards else native
 
     def motion_enabled(self,board_id: UUID):
         return self.new_boards or board_id in self.object_motion_boards
