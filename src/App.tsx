@@ -29,7 +29,9 @@ import { cacheBoardPreview, cachedBoardPreview, previewFromRemoteDocument, sched
 import {ServiceUnavailableScreen} from "./ServiceUnavailableScreen";
 import {useServiceAvailability} from "./useServiceAvailability";
 import {ensureCurrentWebBuild} from "./webBuildGate";
+import {readApplicationInkEntry,type ApplicationInkEntry} from "./applicationInkEntry";
 import {BoardLoadingScreen,BrowserBoardLandscape,wantsBrowserBoardLandscape,requestBrowserBoardLandscape,releaseBrowserBoardLandscape} from "./BrowserBoardLandscape";
+const ApplicationInkBoard=lazy(()=>import("./ApplicationInkBoard"));
 
 const INTERFACE_STUDIO_BOARD_ID="00000000-0000-4000-8000-00000000a11a";
 const LektrusSystemUi = registerPlugin<{setBoardMode(options:{enabled:boolean}):Promise<void> }>("LektrusSystemUi");
@@ -219,11 +221,16 @@ export default function App() {
   const [adminInvisible,setAdminInvisible]=useState(()=>{try{return localStorage.getItem("onlinerepetitor.adminInvisible")==="1"}catch{return false}});
   const changeAdminInvisible=useCallback((value:boolean)=>{setAdminInvisible(value);try{localStorage.setItem("onlinerepetitor.adminInvisible",value?"1":"0")}catch{}},[]);
   const [activeBoard, setActiveBoard] = useState<BoardSummary | null>(null);
+  const [pilotBoard,setPilotBoard]=useState<{route:AppRoute;entry:ApplicationInkEntry}|null>(null);
+  const [rollbackEntry,setRollbackEntry]=useState<{route:AppRoute;actor:string}|null>(null);
+  const applicationRollback=!!rollbackEntry&&rollbackEntry.route===route&&rollbackEntry.actor===authUser?.id;
+  const activePilot=pilotBoard?.route===route&&route.kind==="board"&&pilotBoard.entry.board===route.boardId.toLowerCase()&&
+    pilotBoard.entry.author===authUser?.id?pilotBoard.entry:null;
   const [preparedBoard,setPreparedBoard]=useState<PreparedBoard|null>(null);
   // Native authentication is local UI: a failed background health probe must
   // not replace the form or discard credentials while a user is typing.
   const preserveNativeAuth=Capacitor.getPlatform()==="android"&&!authUser;
-  const serviceAvailability=useServiceAvailability(isSelfhostBackendEnabled()&&!LEKTRUS_LOCAL_TEST_MODE&&!activeBoard&&
+  const serviceAvailability=useServiceAvailability(isSelfhostBackendEnabled()&&!LEKTRUS_LOCAL_TEST_MODE&&!activeBoard&&!activePilot&&
     (route.kind==="home"||route.kind==="join"||route.kind==="board"),preserveNativeAuth);
   const boardChanged = useCallback((updated: BoardSummary) => {
     setActiveBoard(current => current?.id === updated.id ? updated : current);
@@ -493,7 +500,7 @@ export default function App() {
     try {
       if (isRemoteBackendEnabled() || isSelfhostBackendEnabled()) {
         const selfhost=isSelfhostBackendEnabled();
-        const remote = selfhost ? prefetched??await readBoardWithRetry(()=>selfhostReadDocument(board.id),isCurrent) : await readBoardWithRetry(()=>getRemoteBoardDocument(board.id),isCurrent);
+        const remote = selfhost ? prefetched??await readBoardWithRetry(()=>selfhostReadDocument(board.id,undefined,true,false,true),isCurrent) : await readBoardWithRetry(()=>getRemoteBoardDocument(board.id),isCurrent);
         const saveBoardDocument=async(document:DocumentData,expectedVersion:number|null)=>{
           if(!selfhost)return saveRemoteBoardDocument(board.id,document,expectedVersion);
           try{
@@ -740,6 +747,8 @@ export default function App() {
     let alive = true;
     const entryAbort=new AbortController();
     setActiveBoard(null);
+    setPilotBoard(null);
+    setRollbackEntry(null);
     setPreparedBoard(null);
     setBoardLoadError(null);
     setSharePasswordRequired(false);
@@ -783,7 +792,30 @@ export default function App() {
         const boardId=route.boardId;
         void loadBoardApp().catch(()=>{});
         const selfhost=isSelfhostBackendEnabled();
-        const entry=selfhost?await readBoardWithRetry(()=>getSelfhostBoardEntry(authUser,boardId,entryAbort.signal),()=>alive):null;
+        let entry:Awaited<ReturnType<typeof getSelfhostBoardEntry>>=null;
+        if(selfhost){
+          try{entry=await readBoardWithRetry(()=>getSelfhostBoardEntry(authUser,boardId,entryAbort.signal),()=>alive)}
+          catch(error){
+            if(error instanceof SelfhostHttpError&&error.code==="ink_native_rollback_entry_required"){
+              const board=await getBoardForUser(authUser,boardId);
+              if(!alive)return;
+              if(!board)throw Error("Доска недоступна.");
+              // No ordinary openBoard draft hydration or delta cache across
+              // a rollback epoch. The mounted editor obtains its own grant.
+              setPreparedBoard(null);setRemoteVersion(null);
+              setRollbackEntry({route,actor:authUser.id});setActiveBoard(board);
+              setBoardMountKey(key=>key+1);clearPendingBoardPath();setBoardLoading(false);return;
+            }
+            if(!(error instanceof SelfhostHttpError&&error.code==="ink_writer_admission_required"))throw error;
+            if(!alive)return;
+            const pilot=await readApplicationInkEntry(boardId.toLowerCase(),authUser.id,entryAbort.signal);
+            if(!alive)return;
+            // Do not hydrate or write any legacy draft, template or assets.
+            setPreparedBoard(null);setRemoteVersion(null);setActiveBoard(null);
+            setPilotBoard({route,entry:pilot});
+            clearPendingBoardPath();setBoardLoading(false);return;
+          }
+        }
         const board=selfhost?entry?.board??null:await readBoardWithRetry(()=>getBoardForUser(authUser,boardId),()=>alive);
         if (!alive) return;
         if (!board) throw new Error("Доска недоступна. Попросите владельца прислать ссылку для доступа.");
@@ -841,7 +873,7 @@ export default function App() {
     return <Suspense fallback={<BoardLoadingScreen/>}><PublicDemoBoard/></Suspense>;
   }
 
-  if(serviceAvailability.reason&&!activeBoard&&!preserveNativeAuth)return <ServiceUnavailableScreen reason={serviceAvailability.reason} checking={serviceAvailability.checking} automatic onRetry={serviceAvailability.check}/>;
+  if(serviceAvailability.reason&&!activeBoard&&!activePilot&&!preserveNativeAuth)return <ServiceUnavailableScreen reason={serviceAvailability.reason} checking={serviceAvailability.checking} automatic onRetry={serviceAvailability.check}/>;
 
   if (!authReady) {
     if (nativeBoardOpening) return <BoardLoadingScreen/>;
@@ -859,20 +891,24 @@ export default function App() {
 
   if (nativeBoardOpening && !nativeLandscapeReady) return <BoardLoadingScreen/>;
 
-  const returnFromBoard=()=>{if(authUser.guestBoardId){logout();return;}setActiveBoard(null);if(adminInspecting||new URLSearchParams(window.location.search).get("layout-editor")==="1"){setAdminInspecting(false);navigate("/?section=admin");}else navigate("/")};
+  // Never mount ordinary legacy persistence for a stale rollback selection during navigation.
+  if(rollbackEntry&&!applicationRollback)return <BoardLoadingScreen/>;
+  const returnFromBoard=()=>{setPilotBoard(null);if(authUser.guestBoardId){logout();return;}setActiveBoard(null);if(adminInspecting||new URLSearchParams(window.location.search).get("layout-editor")==="1"){setAdminInspecting(false);navigate("/?section=admin");}else navigate("/")};
+  if(activePilot&&appRolePreview!=="actual")return <main role="alert">Новый движок доступен только в фактической роли. <button onClick={returnFromBoard}>К доскам</button></main>;
   if(wantsBrowserBoardLandscape()&&!boardLoadError&&(route.kind==="board"||(adminInspecting&&activeBoard))){
     const id=route.kind==="board"?route.boardId:activeBoard!.id;
     // Keep this iframe mounted throughout the loading -> interactive transition
     // and subsequent real screen rotations. The parent alone loads the board.
     const payload=activeBoard?.id.toLowerCase()===id.toLowerCase()?{authUser,boardSummary:activeBoard.planReadOnly?{...activeBoard,role:"viewer" as const,participantRole:"observer" as const}:activeBoard,accountRole,isAppAdmin,
       globalRolePreview:appRolePreview,adminMaintenance:adminInspecting&&isAppAdmin&&adminEdit,
-      adminInvisible,initialRemoteVersion:remoteVersion,selfhostMode:isSelfhostBackendEnabled(),mountKey:boardMountKey,
+      adminInvisible,initialRemoteVersion:remoteVersion,selfhostMode:isSelfhostBackendEnabled(),applicationRollback,mountKey:boardMountKey,
       initialPrepared:preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?
         {...preparedBoard,startedAt:performance.timeOrigin+preparedBoard.startedAt,documentReadyAt:performance.timeOrigin+preparedBoard.documentReadyAt}:undefined}:undefined;
     const path=route.kind==="board"?window.location.pathname+window.location.search+window.location.hash:`/board/${id}`;
-    return <BrowserBoardLandscape key={path} path={path} payload={payload} onBack={returnFromBoard} onLogout={logout} onChanged={boardChanged} onRoleChange={changeAppRolePreview}/>;
+    return <BrowserBoardLandscape key={path} path={path} payload={activePilot?undefined:payload} pilot={activePilot??undefined} onBack={returnFromBoard} onLogout={logout} onChanged={boardChanged} onRoleChange={changeAppRolePreview}/>;
   }
 
+  if(activePilot)return <Suspense fallback={<BoardLoadingScreen/>}><ApplicationInkBoard entry={activePilot} onExit={returnFromBoard}/></Suspense>;
   if (!activeBoard) {
     return (
       <>
@@ -938,6 +974,7 @@ export default function App() {
       adminMaintenance={adminInspecting && isAppAdmin && adminEdit}
       adminInvisible={adminInvisible}
       initialRemoteVersion={remoteVersion}
+      applicationRollback={applicationRollback}
       initialPrepared={preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?preparedBoard:undefined}
       selfhostMode={isSelfhostBackendEnabled()}
       onBoardChanged={boardChanged}

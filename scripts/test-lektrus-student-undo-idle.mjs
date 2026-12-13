@@ -157,7 +157,9 @@ console.log("10-minute wall-clock idle, foreground wake, unique participant colo
  const redo=applyPersonalBoardEdit([{...undo.items[0],x:0}],actual,"redo");
  assert.deepEqual(redo.items,[{...latest,x:0}]);
 }
-assert.match(board,/const usePersonalUndo=documentSyncEnabled/);
+assert.match(board,/const usePersonalUndo=documentSyncEnabled\|\|!!authorityEditor\|\|\(isStudent&&!isBoardOwner\)/);
+assert.match(board,/if\(authorityEditor\)\{\s*const s=authorityEditor\.session;\s*if\(direction<0\?s\.canUndo\(\):s\.canRedo\(\)\)void \(direction<0\?s\.undo\(\):s\.redo\(\)\)/,
+ "Native editor uses the authoritative personal history, not the legacy snapshot stack");
 assert.match(board,/if\(usePersonalUndo&&!isLabSimulation\)/);
 assert.match(board,/if\(usePersonalUndo\)\{\s*const stack=personalHistory.current/);
 assert.match(board,/stack.entries.splice\(step,1\)/);

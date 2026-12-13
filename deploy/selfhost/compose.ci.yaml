@@ -1,0 +1,11 @@
+# CI only: let Docker allocate private ephemeral host ports.
+# !override replaces, rather than appends to, the production port mapping.
+services:
+  web:
+    ports: !override
+      - target: 80
+        host_ip: 127.0.0.1
+        protocol: tcp
+      - target: 443
+        host_ip: 127.0.0.1
+        protocol: tcp

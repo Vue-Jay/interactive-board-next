@@ -1,16 +1,15 @@
 import type { AuthUser } from "./authStore";
-import { getAsset, putAsset } from "./assetStore";
-import { createBoard, getUserBoards, boardStorageKey, type BoardSummary } from "./boardStore";
-import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
+import { importAsNewBoard } from "./dashboardImport";
+import { getAsset } from "./assetStore";
+import { getUserBoards, boardStorageKey, type BoardSummary } from "./boardStore";
+import { getRemoteBoardDocument, isRemoteBackendEnabled } from "./backend";
 import { parseDocument, type DocumentData } from "./boardModel";
 import {accountBoardStorageKey} from "./boardDraftStorage";
-import {isSelfhostBackendEnabled,selfhostReadDocument,selfhostSaveDocument} from "./selfhostApi";
-import { validatePortableBundle, type PortableAsset } from "./backupStore";
+import {isSelfhostBackendEnabled,selfhostReadDocument,selfhostDownloadAsset} from "./selfhostApi";
+import { validatePortableBundle, type PortableAsset, portableContents } from "./backupStore";
 
 export type WorkspaceBoard={title:string;document:DocumentData;assets:PortableAsset[]};
 export type WorkspaceBackup={format:"onlinerepetitor-workspace";version:1;app:"OnlineRepetitor";exportedAt:string;boards:WorkspaceBoard[]};
-const blobToDataUrl=(blob:Blob)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result));r.onerror=()=>reject(r.error);r.readAsDataURL(blob)});
-
 async function loadDocument(board:BoardSummary,actorId:string):Promise<DocumentData>{
  if(isSelfhostBackendEnabled()){
   const row=await selfhostReadDocument(board.id);
@@ -30,13 +29,8 @@ export async function exportWorkspace(user:AuthUser,onProgress?:(s:string)=>void
  const result:WorkspaceBoard[]=[];
  for(let bi=0;bi<owned.length;bi++){
   const board=owned[bi];onProgress?.(`Доска ${bi+1}/${owned.length}: ${board.title}`);
-  const document=await loadDocument(board,user.id);const assets:PortableAsset[]=[];const seen=new Set<string>();
-  for(const item of document.items){
-   if((item.kind!=="image"&&item.kind!=="pdf")||!item.assetId||seen.has(item.assetId))continue;
-   seen.add(item.assetId);const blob=await getAsset(item.assetId,board.id);
-   if(!blob)throw new Error(`В «${board.title}» не найдено вложение «${item.name??item.assetId}»`);
-   assets.push({id:item.assetId,name:item.name??"file",mime:item.mime??blob.type??"application/octet-stream",size:blob.size,data:await blobToDataUrl(blob)});
-  }
+  const source=await loadDocument(board,user.id);
+  const {document,assets}=await portableContents(source,id=>isSelfhostBackendEnabled()?selfhostDownloadAsset(board.id,id):getAsset(id,board.id));
   result.push({title:document.title||board.title,document,assets});
  }
  return{format:"onlinerepetitor-workspace",version:1,app:"OnlineRepetitor",exportedAt:new Date().toISOString(),boards:result};
@@ -55,19 +49,12 @@ export async function importWorkspace(user:AuthUser,workspace:WorkspaceBackup,on
  const created:BoardSummary[]=[],failed:string[]=[];
  for(let bi=0;bi<workspace.boards.length;bi++){
   const source=workspace.boards[bi];onProgress?.(`Восстановление ${bi+1}/${workspace.boards.length}: ${source.title}`);
-  let board:BoardSummary|undefined;
   try{
-   board=await createBoard(user,source.title);const idMap=new Map<string,string>();
-   for(const asset of source.assets){
-    if(!source.document.items.some(i=>i.assetId===asset.id))continue;
-    const blob=await fetch(asset.data).then(r=>r.blob());const item=source.document.items.find(i=>i.assetId===asset.id);const id=crypto.randomUUID();
-    await putAsset(id,item?.kind==="pdf"?blob.slice(0,blob.size,"application/pdf"):blob,board.id);idMap.set(asset.id,id);
-   }
-   const data:DocumentData={...source.document,title:source.title,items:source.document.items.map(i=>i.assetId&&idMap.has(i.assetId)?{...i,assetId:idMap.get(i.assetId)!}:i)};
-   if(isSelfhostBackendEnabled()){const current=await selfhostReadDocument(board.id);await selfhostSaveDocument(board.id,current.version,data as unknown as Record<string,unknown>)}
-   else if(isRemoteBackendEnabled()){const current=await getRemoteBoardDocument(board.id);const saved=await saveRemoteBoardDocument(board.id,data,current?.version??null);if(!saved.ok)throw new Error("сервер не сохранил документ")}
-   else localStorage.setItem(boardStorageKey(board.id),JSON.stringify(data));
-   created.push(board);
+   const data=parseDocument(JSON.stringify(source.document));
+   created.push(await importAsNewBoard(user,{
+    title:source.title,data,format:"orboard",objects:data.items.length,
+    assets:source.assets.length,bundledAssets:source.assets,
+   }));
   }catch(e){failed.push(`${source.title}: ${e instanceof Error?e.message:"ошибка"}`)}
  }
  return{created,failed};

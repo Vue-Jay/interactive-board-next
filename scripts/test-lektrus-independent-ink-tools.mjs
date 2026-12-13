@@ -53,6 +53,18 @@ assert.equal(ink.normalizeInkPreferences({pen:{color:"#000000",size:100}}).pen.s
 assert.equal(ink.normalizeInkPreferences({marker:{color:"#000000",size:100}}).marker.size,48);
 const editor=fs.readFileSync("src/LectrisObjectEditor.tsx","utf8");
 assert.match(editor,/pen:\[1,3,6,12,22\]/);
+const legacyEraser=editor.match(/eraser:\[([\d,]+)\]/);
+assert.ok(legacyEraser);
+assert.deepEqual(Array.from(ink.PILOT_ERASER_DIAMETERS),legacyEraser[1].split(",").map(Number));
+assert.equal(ink.DEFAULT_ERASER_DIAMETER,22);
+for(const diameter of [...ink.PILOT_ERASER_DIAMETERS,22]){
+ for(const zoom of [.1,.25,.5,1,1.2,2,4,8]){
+  assert.ok(Math.abs(ink.eraserWorldRadius(diameter,zoom)*2*zoom-diameter)<1e-10);
+ }
+}
+for(const [diameter,zoom] of [[0,1],[93,1],[NaN,1],[16,0],[16,9],[16,Infinity],[16,NaN]]){
+ assert.throws(()=>ink.eraserWorldRadius(diameter,zoom),/invalid_pilot_eraser_size/);
+}
 assert.match(editor,/onClick=\{\(\)=>updateWidth\(size\)\}/);
 assert.match(editor,/data-eraser-mode="partial" aria-pressed=\{value==="partial"\}/,
  "Partial eraser must be a directly selectable, clearly marked mode");
@@ -73,7 +85,7 @@ assert.match(inkCss,/\.lektrus-ink-five-widths>\.lektrus-ink-width-button\{/);
 assert.match(inkCss,/pointer-events:auto!important/,
  "All five ink thickness buttons must receive pointer and touch events");
 const app=fs.readFileSync("src/BoardApp.tsx","utf8");
-assert.match(app,/useState<Tool>\(\(\)=>readBoardSessionTool\(boardSummary\.id,authUser\.id\)\)/);
+assert.match(app,/useState<Tool>\(\(\)=>authorityEditor\?"select":readBoardSessionTool\(boardSummary\.id,authUser\.id\)\)/);
 assert.match(app,/writeBoardSessionTool\(boardSummary\.id,authUser\.id,tool\)/);
 assert.match(app,/const \[editingTool, setToolState\] = useState<Tool>/);
 assert.match(app,/const tool:Tool=canEdit\?editingTool:"hand"/,
@@ -82,9 +94,9 @@ assert.match(app,/const setTool: typeof setToolState = useCallback\(next=>\{\s*i
  "A viewer cannot switch to an editing tool");
 assert.match(app,/const setTool: typeof setToolState = useCallback/);
 assert.match(app,/const viewerToolRef = useRef\(tool\)/);
-assert.match(app,/viewerToolRef\.current=chosen;\s*writeBoardSessionTool\(boardSummary\.id,authUser\.id,chosen\);\s*setToolState\(chosen\)/,
+assert.match(app,/viewerToolRef\.current=chosen;\s*if\(!authorityEditor\)writeBoardSessionTool\(boardSummary\.id,authUser\.id,chosen\);\s*setToolState\(chosen\)/,
  "The viewer's tool must be stored BEFORE React schedules a UI update");
-assert.match(app,/useLayoutEffect\(\(\)=>\{\s*viewerToolRef\.current=tool;\s*if\(canEdit\)writeBoardSessionTool\(boardSummary\.id,authUser\.id,tool\)/,
+assert.match(app,/useLayoutEffect\(\(\)=>\{\s*viewerToolRef\.current=tool;\s*if\(canEdit&&!authorityEditor\)writeBoardSessionTool\(boardSummary\.id,authUser\.id,tool\)/,
  "Keep individual tool selection intact on document re-render");
 const dockCss=fs.readFileSync("src/lektrusMobileWorkspacePolish.css","utf8");
 const style=fs.readFileSync("src/lektrusResponsive.css","utf8");

@@ -432,3 +432,40 @@ async def test_student_guard_reports_exact_denial_without_changing_permissions(c
             args=(json.dumps(original),json.dumps(candidate),STUDENT)
             assert await conn.fetchval("SELECT lektrus_private.student_document_delta_denial($1::jsonb,$2::jsonb,$3)",*args)==reason
             assert await conn.fetchval("SELECT lektrus_private.student_document_delta_allowed($1::jsonb,$2::jsonb,$3)",*args)==(reason is None)
+
+
+@pytest.mark.asyncio
+async def test_object_motion_contract_matches_canonical_student_geometry_policy(client):
+    """Compare sparse new-engine preparation to the installed legacy SQL guard."""
+    import json
+    from ink_object_motion import seed_object_pose, prepare_object_translations, project_object_motion
+
+    async with app.state.pool.acquire() as conn:
+        for kind in ("text","shape"):
+            for author in (str(TEACHER),str(STUDENT),None):
+                for locked in (False,True):
+                    item={"id":"motion","kind":kind,"createdBy":author,"locked":locked,
+                          "x":10,"y":20,"width":100,"height":40,"rotation":30,"text":"Lesson","color":"#123456"}
+                    other={"id":"unchanged","kind":"quiz","createdBy":str(TEACHER),"locked":True}
+                    before={"version":1,"title":"Lesson","items":[item,other]}
+                    pose=seed_object_pose(item)
+                    candidate={**item,"x":120,"y":140}
+                    after={**before,"items":[candidate,other]}
+                    args=(json.dumps(before),json.dumps(after),STUDENT)
+                    allowed=await conn.fetchval(
+                        "SELECT lektrus_private.student_document_delta_allowed($1::jsonb,$2::jsonb,$3)",*args)
+                    assert allowed is (not locked)
+                    frames=[{"type":"object_translate","op_id":"move","object_id":"motion",
+                             "generation":1,"x":120,"y":140}]
+                    if locked:
+                        with pytest.raises(PermissionError,match="protected_object"):
+                            prepare_object_translations({"motion":pose},frames,role="editor",participant="student")
+                    else:
+                        updated=prepare_object_translations({"motion":pose},frames,role="editor",participant="student")
+                        assert project_object_motion(item,updated["motion"])==candidate
+                    # Foreign content, ownership or lock edits are not a motion.
+                    for extra in ({"text":"spoof"},{"createdBy":str(STUDENT)},{"locked":not locked}):
+                        with pytest.raises(ValueError,match="invalid_object_motion_fields"):
+                            prepare_object_translations({"motion":pose},[{**frames[0],**extra}],
+                                                        role="editor",participant="student")
+                    assert before["items"][0]==item and item["x"]==10

@@ -19,7 +19,7 @@ def can_decide(role, participant):
     return role in ("owner", "editor") and participant not in ("student", "observer")
 
 
-async def register_request(conn, board_id, actor_id, event):
+async def register_request(conn, board_id, actor_id, event, *, native=False):
     previous = await conn.fetchrow(
         "SELECT * FROM board_attachment_approvals WHERE board_id=$1 AND request_id=$2",
         board_id, event["request_id"],
@@ -29,16 +29,21 @@ async def register_request(conn, board_id, actor_id, event):
             raise HTTPException(409, "attachment_request_identity_conflict")
         return unpack(previous["result_event"] or previous["request_event"])
     asset = await conn.fetchrow(
-        "SELECT created_by,content_type FROM board_assets WHERE board_id=$1 AND asset_id=$2",
+        """SELECT created_by,content_type,
+            coalesce((to_jsonb(board_assets)->>'native_requires_approval')::boolean,false) AS native_requires_approval
+            FROM board_assets WHERE board_id=$1 AND asset_id=$2""",
         board_id, event["asset_id"],
     )
-    if not asset or asset["created_by"] != actor_id:
+    if not asset or asset["created_by"] != actor_id or (native and not asset["native_requires_approval"]):
         raise HTTPException(403, "attachment_asset_not_owned")
     mime = asset["content_type"]
     if not ((event["kind"] == "image" and mime.startswith("image/")) or
             (event["kind"] == "pdf" and mime == "application/pdf")):
         raise HTTPException(422, "attachment_kind_mismatch")
     durable = {**event, "mime": mime, "durable": True}
+    if native:
+        # The board lock and current native admission are checked by the HTTP route.
+        await conn.execute("SELECT set_config('lektrus.native_approval',$1,true)", f"{board_id}/{event['request_id']}")
     inserted = await conn.fetchval(
         """INSERT INTO board_attachment_approvals(board_id,request_id,student_id,asset_id,request_event)
            VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT DO NOTHING RETURNING request_id""",
@@ -59,7 +64,7 @@ async def get_request(conn, board_id, request_id):
     return row
 
 
-async def resolve(conn, row, actor, role, approved):
+async def resolve(conn, row, actor, role, approved, *, native=False):
     if row["approved"] is not None:
         return unpack(row["result_event"])
     request = unpack(row["request_event"])
@@ -70,6 +75,8 @@ async def resolve(conn, row, actor, role, approved):
         "role": role, "attachment_name": request["attachment_name"], "approved": approved,
         "sent_at": int(time.time() * 1000),
     }
+    if native:
+        await conn.execute("SELECT set_config('lektrus.native_approval',$1,true)", f"{row['board_id']}/{row['request_id']}")
     await conn.execute(
         """UPDATE board_attachment_approvals SET approved=$3,result_event=$4::jsonb,resolved_at=now()
            WHERE board_id=$1 AND request_id=$2""",

@@ -14,6 +14,9 @@ server/test_*.py
 !server/requirements.txt
 !server/sql/
 !server/sql/**
+!server/experimental_sql/
+!server/experimental_sql/ink_journal.sql
+!server/experimental_sql/ink_protocol_fence.sql
 !deploy/
 !deploy/amvera/
 !deploy/amvera/Caddyfile

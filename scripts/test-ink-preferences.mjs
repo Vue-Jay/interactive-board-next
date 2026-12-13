@@ -9,7 +9,7 @@ const compiled = ts.transpileModule(readFileSync(filename, "utf8"), {
 }).outputText;
 const {
   readInkPreferences, writeInkPreferences, withInkSetting,
-  inkPreferencesKey, normalizeInkPreferences,
+  inkPreferencesKey, normalizeInkPreferences, inkStrokeStyle,
 } = await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64"));
 const map = new Map();
 globalThis.localStorage = {
@@ -55,6 +55,14 @@ assert.deepEqual(normalizeInkPreferences(null), defaults);
 map.set(inkPreferencesKey(userA), "{bad JSON");
 assert.deepEqual(readInkPreferences(userA), defaults);
 
+// Snapshot the style of an admitted stroke before changing its tool settings.
+const originalStroke=inkStrokeStyle(bothEdited,"pen");
+const changed=withInkSetting(bothEdited,"pen",{color:"#010203",size:.5});
+assert.deepEqual(originalStroke,{kind:"pen",color:"#ff4400",weight:9});
+assert.deepEqual(inkStrokeStyle(changed,"pen"),{kind:"pen",color:"#010203",weight:.5});
+assert.deepEqual(inkStrokeStyle(changed,"marker"),{kind:"marker",color:"#00aa77",weight:39});
+assert.deepEqual(inkStrokeStyle({pen:{color:"invalid",size:1000},marker:defaults.marker},"pen"),
+  {kind:"pen",color:"#5355c9",weight:22});
 // Storage restrictions must not crash drawing.
 globalThis.localStorage.setItem = () => { throw new Error("QuotaExceeded"); };
 assert.doesNotThrow(() => writeInkPreferences(userA, bothEdited));

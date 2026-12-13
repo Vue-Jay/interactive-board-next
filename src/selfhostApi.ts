@@ -34,6 +34,7 @@ export type SelfhostDocument = {
   ink_cursors?:SelfhostCommittedCursor[];
   initial_subject?:string;
   board?:SelfhostBoard;
+  writer_admission?:unknown;
 };
 export type SelfhostAccess = {
   members:Array<{user_id:string;name:string;email:string;role:"editor"|"viewer";participant_role?:InvitedParticipantRole;added_at:string}>;
@@ -210,7 +211,10 @@ async function responseError(response:Response):Promise<SelfhostHttpError>{
     const data=await response.json() as {detail?:string|Array<{msg:string}>|{code?:string;resource?:string;message?:string};message?:string};
     detail=typeof data.detail==="string"?data.detail:
       Array.isArray(data.detail)?data.detail.map(x=>x.msg).join("; "):data.detail?.message||data.message||"";
-    if(typeof data.detail==="object"&&!Array.isArray(data.detail)&&data.detail?.code==="plan_limit"){code=data.detail.code;notifyPlanLimit(data.detail);}
+    if(typeof data.detail==="object"&&!Array.isArray(data.detail)){
+      if(data.detail?.code==="plan_limit"){code=data.detail.code;notifyPlanLimit(data.detail);}
+      else if(data.detail?.code==="ink_writer_admission_required"||data.detail?.code==="ink_native_rollback_entry_required")code=data.detail.code;
+    }
   }catch{/* Do not display unsafe arbitrary response bodies. */}
   return new SelfhostHttpError(response.status,detail||("Ошибка сервера: HTTP "+response.status),code);
 }
@@ -500,11 +504,11 @@ export async function selfhostAssetExists(boardId:string,assetId:string):Promise
   if(!response.ok)throw await responseError(response);
   return true;
 }
-export async function selfhostUploadAsset(boardId:string,assetId:string,blob:Blob):Promise<void>{
+export async function selfhostUploadAsset(boardId:string,assetId:string,blob:Blob,allowExisting=true):Promise<void>{
   const response=await selfhostAssetRequest(assetEndpoint(boardId,assetId),{
     method:"POST",headers:{"Content-Type":blob.type||"application/octet-stream"},body:blob,
   },120000);
-  if(response.status===409&&await selfhostAssetExists(boardId,assetId))return;
+  if(allowExisting&&response.status===409&&await selfhostAssetExists(boardId,assetId))return;
   if(!response.ok)throw await responseError(response);
 }
 export async function selfhostDownloadAsset(boardId:string,assetId:string):Promise<Blob|null>{
@@ -807,13 +811,22 @@ function validBoardEntrySummary(board:unknown,boardId:string):board is SelfhostB
       board.participant_role==="student"||board.participant_role==="observer")&&
     (board.plan_read_only===undefined||typeof board.plan_read_only==="boolean");
 }
-export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,incremental=true,includeBoard=false):Promise<SelfhostDocument>{
+function requireLegacyEntry(row:DeltaResponse){
+  // Old API deployments ignore entry_protocol. A recognized response from a
+  // new server must explicitly match the legacy revision before cache/rebase.
+  if(!Object.hasOwn(row,"writer_admission"))return;
+  const a=row.writer_admission;
+  if(!jsonObject(a)||a.state!=="legacy"||a.epoch!==0||a.version!==row.version)
+    throw new SelfhostHttpError(409,"Режим синхронизации доски изменился. Обычный редактор недоступен.","ink_writer_admission_required");
+}
+export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,incremental=true,includeBoard=false,entryAdmission=includeBoard):Promise<SelfhostDocument>{
   const userId=loadSession()?.user.id;
   const base=incremental&&documentBase?.boardId===boardId&&documentBase.userId===userId?documentBase:null;
   const path=documentPath(boardId);
-  const query="?ink_point_deltas=true"+(includeBoard?"&include_board=true":"");
+  const query="?ink_point_deltas=true"+(includeBoard?"&include_board=true":"")+(entryAdmission?"&entry_protocol=true":"");
   let row=await selfhostRequest<DeltaResponse>(path+query+(base?"&since_version="+base.version:""),{signal});
   if(!jsonObject(row))throw new Error("Invalid board response");
+  requireLegacyEntry(row);
   if(row.patches!==undefined){
     try{
       if(!base||row.board_id!==boardId||row.base_version!==base.version||!Number.isSafeInteger(row.version)||!Array.isArray(row.patches)||row.patches.length!==row.version-base.version||row.patches.length>8)throw new Error("Invalid delta chain");
@@ -829,6 +842,7 @@ export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,in
      !(jsonObject(row.document)||row.version===0&&row.document===null)||
      (userId!==undefined&&loadSession()?.user.id!==userId)||signal?.aborted)
     throw new Error("Invalid board snapshot");
+  requireLegacyEntry(row);
   if(includeBoard&&row.board!==undefined&&!validBoardEntrySummary(row.board,boardId))
     throw new Error("Invalid board entry");
   pointDeltasSupported=row.ink_point_deltas===true;
@@ -1034,6 +1048,10 @@ export type SelfhostAttachmentResultEvent=Extract<SelfhostLiveEvent,{type:"attac
 export const selfhostListAttachmentApprovals=(boardId:string,signal?:AbortSignal)=>
   selfhostRequest<{requests:SelfhostAttachmentRequestEvent[];results:SelfhostAttachmentResultEvent[]}>(
     "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests",{signal});
+export const selfhostRegisterNativeAttachment=(boardId:string,payload:Record<string,unknown>,signal?:AbortSignal)=>
+  selfhostRequest<SelfhostAttachmentRequestEvent|SelfhostAttachmentResultEvent>(
+    "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests",
+    {method:"POST",body:JSON.stringify(payload),signal});
 export const selfhostDecideAttachment=(boardId:string,requestId:string,approved:boolean,position?:{x:number;y:number})=>
   selfhostRequest<{result:SelfhostAttachmentResultEvent;inserted_item?:Record<string,unknown>;version?:number}>(
     "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests/"+encodeURIComponent(requestId)+"/decision",

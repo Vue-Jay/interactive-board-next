@@ -79,3 +79,64 @@ assert.match(board,/selfhostDecideAttachment\(boardSummary.id,request.requestId,
 assert.match(board,/if\(response.inserted_item\)/);
 assert.match(board,/localStorage\.setItem\(attachmentPendingKey/);
 console.log("Attachment delivery: coalesced offline retries, failed transport recovery, target isolation and durable approval wiring.");
+
+await import("./test-legacy-retained-recovery.mjs");
+
+// A dashboard restore happens before a BoardApp has registered its asset
+// mode. Exercise both entry points with the real store and fake API/IDB.
+{
+ const modules={},events=[];
+ let denied=false,conflict=false,saved;
+ function load(name,source=read("src/"+name+".ts")){
+  const result={};
+  const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+  new Function("exports","require","localStorage",code)(result,path=>modules[path],{
+   setItem(){throw Error("selfhost import saved only a browser draft")}
+  });
+  return modules["./"+name]=result;
+ }
+ modules["./backend"]={isRemoteBackendEnabled:()=>false};
+ modules["./boardStore"]={createBoard:async()=>{events.push("create");return {id:"copy"}}};
+ modules["./boardModel"]={parseDocument:JSON.parse};
+ modules["./selfhostApi"]={
+  isSelfhostBackendEnabled:()=>true,
+  selfhostUploadAsset:async(board,id,blob)=>{
+   assert.equal(board,"copy");assert.notEqual(id,"old");
+   events.push("upload");
+   if(denied)throw Error("upload denied");
+   assert.equal(blob.type,"image/webp");
+   assert.equal(await blob.text(),"original bytes");
+   saved=id;
+  },
+  selfhostSaveDocument:async(board,version,data)=>{
+   assert.equal(board,"copy");assert.equal(version,0);
+   events.push("document");
+   if(conflict)throw Error("concurrent write");
+   assert.deepEqual(data.items.map(i=>[i.assetId,i.mime]),Array(2).fill([saved,"image/webp"]));
+  }
+ };
+ load("assetStore",read("src/assetStore.ts").replace(/let databasePromise[\s\S]*?const synchronized/,
+  "const putLocalAsset=async()=>{};const synchronized"));
+ load("backupStore");
+ const {importAsNewBoard}=load("dashboardImport"),{importWorkspace}=load("workspaceBackup");
+ const asset={id:"old",data:"data:image/webp;base64,"+Buffer.from("original bytes").toString("base64")};
+ const data={title:"Copy",items:["one","two"].map(id=>({kind:"image",id,assetId:"old",mime:"image/jpeg"}))};
+ const preview={title:data.title,data,bundledAssets:[asset]};
+ await assert.rejects(importAsNewBoard({},{...preview,bundledAssets:[]}),/отсутствует вложение/);
+ assert.deepEqual(events,[]);
+ await importAsNewBoard({},preview);
+ assert.deepEqual(events.splice(0),["create","upload","document"]);
+ assert.equal(data.items[0].assetId,"old");
+ const workspace={boards:[{title:data.title,document:data,assets:[asset]}]};
+ const result=await importWorkspace({},workspace);
+ assert.deepEqual(result.failed,[]);assert.equal(result.created.length,1);
+ assert.deepEqual(events.splice(0),["create","upload","document"]);
+ denied=true;
+ await assert.rejects(importAsNewBoard({},preview),/upload denied/);
+ assert.deepEqual(events.splice(0),["create","upload"]);
+ denied=false;conflict=true;
+ const failed=await importWorkspace({},workspace);
+ assert.equal(failed.created.length,0);assert.match(failed.failed[0],/concurrent write/);
+ assert.deepEqual(events,["create","upload","document"]);
+ console.log("Dashboard and workspace restore: selfhost upload before CAS, shared IDs, missing files and write failures checked.");
+}

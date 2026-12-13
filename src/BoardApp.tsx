@@ -1,3 +1,5 @@
+import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector} from "./boardConnectorProjection";
+import {beginBoardAppAuthorityMove,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -19,6 +21,14 @@ import { boardObjectAtInertPointerTarget } from "./boardObjectDragSurface";
 import { buildBoardDragSnapIndex, snapBoardDrag, type BoardDragSnapIndex } from "./boardDragSnapIndex";
 import { applyBoardSelectionCursor, clearBoardSelectionCursor, selectionCursorForGesture, selectionCursorForTarget } from "./lektrusSelectionCursor";
 import "./App.css";
+import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} from "./BoardObjectVisuals";
+import type {BoardInkPilotProps} from "./BoardInkPilotApp";
+import {prepareLegacyRollback,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
+import {applicationInkToken} from "./applicationInkEntry";
+import {selfhostOrigin,cachedSelfhostSession} from "./selfhostApi";
+import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
+const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
+const ControlledWriterEntry=lazy(()=>import("./ControlledWriterEntry"));
 import GeometryInstruments, { type InstrumentType } from "./GeometryInstruments";
 import { resizedRect, resizedImageRect, initialImageSize, preserveRotatedAnchor } from "./lektrusRotateResize";
 import LektrusBoardGeometryPanel, { type BoardGeometryMode } from "./LektrusBoardGeometryPanel";
@@ -107,8 +117,9 @@ import { Capacitor } from "@capacitor/core";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeScopedBoardCache} from "./boardDraftStorage";
+import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -126,8 +137,8 @@ import { DURABLE_INK_SYNC_MS, hasDurableInk, peerRemovedDurableInk, removeDurabl
 import { connectBoardViewControl, type BoardViewControlChannel } from "./boardViewSync";
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
-import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
-import { documentFingerprint as fingerprintDocument, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
+import { connectAttachmentApprovalChannel, connectNativeAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
+import { createDocumentFingerprintReader, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
 import { labLiveEditorDiff, applyLabLivePreview } from "./lektrusLabLiveSync";
@@ -151,7 +162,7 @@ import { changesSinceLastVisit, recentBoardHistory } from "./boardHistoryUtils";
 import { createBoardComment, listBoardComments, listBoardCommentParticipants, setBoardCommentResolved, type BoardCommentParticipant, type BoardCommentThread } from "./commentThreadsStore";
 import { subscribeBoardComments } from "./commentRealtime";
 import { LinkMediaPlayer, resolveLinkMedia } from "./linkMedia";
-import { safeBackupName, validatePortableBundle, type PortableBoardBundle } from "./backupStore";
+import { portableContents, withStoredAttachments, type StoredAttachment, safeBackupName, validatePortableBundle, type PortableBoardBundle } from "./backupStore";
 import { saveExport } from "./nativeFileExport";
 import { usesEmbeddedPdf } from "./embeddedPdf";
 import type { AttachmentPreview } from "./AttachmentPreviewDialog";
@@ -547,14 +558,6 @@ const cloneItems = (source: Item[], offset = 24): Item[] => {
   });
 };
 
-const blobToDataUrl = (blob: Blob): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error("Не удалось прочитать вложение"));
-    reader.readAsDataURL(blob);
-  });
-
 const fitItemToRect = (base: Item, rect: Bounds, keepWorldInk=false, resizeHandle=""): Item => {
   const sx = rect.width / Math.max(1, base.width);
   const sy = rect.height / Math.max(1, base.height);
@@ -577,37 +580,6 @@ const fitItemToRect = (base: Item, rect: Bounds, keepWorldInk=false, resizeHandl
   };
 };
 
-const connectorItemFromPoints = (
-  start: Point,
-  end: Point,
-  connectorStyle: ConnectorStyle,
-  color: string,
-  weight: number,
-  id: string = createId(),
-  connectorRouting: ConnectorRouting = "straight",
-  connectorStartBinding?: ConnectorBinding,
-  connectorEndBinding?: ConnectorBinding,
-  text = "",
-  arrowHeadStyle:ArrowHeadStyle="triangle",
-  arrowHeadSize=8,
-): Item => {
-  const pad = Math.max(12, weight * 3);
-  const x = Math.min(start.x, end.x) - pad;
-  const y = Math.min(start.y, end.y) - pad;
-  const width = Math.max(24, Math.abs(end.x - start.x) + pad * 2);
-  const height = Math.max(24, Math.abs(end.y - start.y) + pad * 2);
-  return {
-    id,
-    kind: "connector",
-    x, y, width, height, text,
-    color, weight, connectorStyle, connectorRouting,arrowHeadStyle,arrowHeadSize,
-    connectorStart: { x: start.x - x, y: start.y - y },
-    connectorEnd: { x: end.x - x, y: end.y - y },
-    ...(connectorStartBinding ? { connectorStartBinding: { ...connectorStartBinding } } : {}),
-    ...(connectorEndBinding ? { connectorEndBinding: { ...connectorEndBinding } } : {}),
-  };
-};
-
 const snappedConnectorEnd = (start: Point, end: Point, snap45: boolean): Point => {
   if (!snap45) return end;
   const dx = end.x - start.x, dy = end.y - start.y;
@@ -619,16 +591,6 @@ const snappedConnectorEnd = (start: Point, end: Point, snap45: boolean): Point =
 };
 
 type ConnectorAnchorHit = { point: Point; binding: ConnectorBinding };
-
-const bindingPoint = (binding: ConnectorBinding | undefined, byId: ReadonlyMap<string,Item>): Point | null => {
-  if (!binding) return null;
-  const target = byId.get(binding.itemId);
-  if (!target) return null;
-  return {
-    x: target.x + target.width * binding.nx,
-    y: target.y + target.height * binding.ny,
-  };
-};
 
 const connectorAnchor = (point: Point, items: Item[], threshold: number, excludeId?: string): ConnectorAnchorHit | null => {
   let best: ConnectorAnchorHit | null = null;
@@ -657,57 +619,6 @@ const connectorAnchor = (point: Point, items: Item[], threshold: number, exclude
   return best;
 };
 
-const syncBoundConnectors = (source: Item[]): Item[] => {
-  // Neither connector-free boards nor standalone arrows need any anchor
-  // rebuild. Preserve object identities so heavy subject widgets don't
-  // rerender just because somebody rotates or resizes an unrelated item.
-  if(!source.some(item=>item.kind==="connector"&&
-    (item.connectorStartBinding||item.connectorEndBinding)))return source;
-  // Anchors share one lookup index. Rebuild ONLY when the resolved geometry
-  // actually changes, not every connector on every pointermove.
-  const byId=new Map(source.map(item=>[item.id,item] as const));
-  let changed=false;
-  const next=source.map((item) => {
-    if(item.kind!=="connector"||
-      (!item.connectorStartBinding&&!item.connectorEndBinding))return item;
-    const startFallback = { x: item.x + (item.connectorStart?.x ?? 0), y: item.y + (item.connectorStart?.y ?? item.height / 2) };
-    const endFallback = { x: item.x + (item.connectorEnd?.x ?? item.width), y: item.y + (item.connectorEnd?.y ?? item.height / 2) };
-    const boundStart = bindingPoint(item.connectorStartBinding, byId);
-    const boundEnd = bindingPoint(item.connectorEndBinding, byId);
-    const start = boundStart ?? startFallback;
-    const end = boundEnd ?? endFallback;
-    const startBinding = boundStart ? item.connectorStartBinding : undefined;
-    const endBinding = boundEnd ? item.connectorEndBinding : undefined;
-    const rebuilt = connectorItemFromPoints(
-      start,
-      end,
-      item.connectorStyle ?? "arrow",
-      item.color ?? "#5355c9",
-      item.weight ?? 3,
-      item.id,
-      item.connectorRouting ?? "straight",
-      startBinding,
-      endBinding,
-      item.text,
-      item.arrowHeadStyle ?? "triangle",
-      item.arrowHeadSize ?? 8,
-    );
-    const samePoint=(a:Point|undefined,b:Point|undefined)=>
-      a?.x===b?.x&&a?.y===b?.y;
-    if(item.x===rebuilt.x&&item.y===rebuilt.y&&
-      item.width===rebuilt.width&&item.height===rebuilt.height&&
-      samePoint(item.connectorStart,rebuilt.connectorStart)&&
-      samePoint(item.connectorEnd,rebuilt.connectorEnd)&&
-      item.connectorStartBinding===startBinding&&
-      item.connectorEndBinding===endBinding)return item;
-    changed=true;
-    // Preserve authorship, arrow-head styling and future metadata. Only the
-    // computed geometry/bindings are replaced, and a missing anchor is cleared.
-    return {...item,...rebuilt,connectorStartBinding:startBinding,
-      connectorEndBinding:endBinding};
-  });
-  return changed?next:source;
-};
 function Connector({ item }: { item: Item }) {
   const start = item.connectorStart ?? { x: 12, y: item.height / 2 };
   const end = item.connectorEnd ?? { x: item.width - 12, y: item.height / 2 };
@@ -761,16 +672,17 @@ function Connector({ item }: { item: Item }) {
   );
 }
 
-function AttachmentRequestPreview({request,boardId}:{request:AttachmentApprovalRequest;boardId:string}){
+function AttachmentRequestPreview({request,boardId,native=false}:{request:AttachmentApprovalRequest;boardId:string;native?:boolean}){
  const [url,setUrl]=useState<string|null>(null);
- useEffect(()=>{let active=true;let objectUrl="";void getAsset(request.assetId,boardId).then(blob=>{if(!active||!blob)return;objectUrl=URL.createObjectURL(blob);setUrl(objectUrl)});return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}},[request.assetId,boardId]);
+ useEffect(()=>{let active=true;let objectUrl="";void (native?selfhostDownloadAsset(boardId,request.assetId):getAsset(request.assetId,boardId)).then(blob=>{if(!active||!blob)return;objectUrl=URL.createObjectURL(blob);setUrl(objectUrl)}).catch(()=>{});return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}},[request.assetId,boardId,native]);
  if(!url)return <div className="teacher-media-request-preview teacher-media-request-loading">Загрузка предпросмотра…</div>;
- return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:usesEmbeddedPdf()?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
+ return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:(native||usesEmbeddedPdf())?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
 }
 
-const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit }: {
+const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit, rollbackAsset }: {
   item: Item; boardId: string; selected: boolean; autoFitEnabled: boolean;
   onAutoFit: (id:string,crop:Item["imageCrop"],sourceAspect:number)=>void;
+  rollbackAsset?:LegacyRollbackEditor["readAsset"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const measuredSource = useRef("");
@@ -798,19 +710,20 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
 
   useEffect(() => {
     let lease:ReturnType<typeof retainAssetObjectUrl>|undefined;
+    const controller=new AbortController();
     let alive = true;
     setLoadedSource(null);
     if (!nearViewport || !item.assetId) return;
-    void (item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
+    void (rollbackAsset?rollbackAsset(item.assetId,controller.signal):item.kind === "image" ? getDisplayAsset(item.assetId, boardId) : getAsset(item.assetId, boardId)).then((blob) => {
       if (!blob || !alive) return;
       lease=retainAssetObjectUrl(blob);
       setLoadedSource({key:sourceKey,url:lease.url});
     }).catch(() => {});
     return () => {
-      alive = false;
+      alive = false;controller.abort();
       lease?.release();
     };
-  }, [nearViewport, item.assetId, item.kind, boardId, sourceKey]);
+  }, [nearViewport, item.assetId, item.kind, boardId, sourceKey, rollbackAsset]);
 
   // Existing boards can contain images that predate proportional insertion.
   // Correct their source aspect or substantial intrinsic white margins the
@@ -845,7 +758,7 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
         ? <div className="media-missing">Загрузка…</div>
         : item.kind === "image"
           ? <img className="media-image" style={imageStyle} src={src} alt={item.name??"Изображение"} loading="lazy" decoding="async"/>
-          : usesEmbeddedPdf()
+          : (rollbackAsset||usesEmbeddedPdf())
             ? <Suspense fallback={<div className="media-missing">Загрузка PDF…</div>}><PdfPageCanvas src={src} page={item.pdfPage??1} title={item.name}/></Suspense>
             : <iframe
               key={`${item.assetId}-${item.pdfPage ?? 1}`}
@@ -857,6 +770,7 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
   </div>;
 }, (previous, next) =>
   previous.boardId === next.boardId &&
+  previous.rollbackAsset===next.rollbackAsset &&
   previous.selected===next.selected &&
   previous.autoFitEnabled===next.autoFitEnabled &&
   previous.item.assetId === next.item.assetId &&
@@ -871,8 +785,8 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
 type CropRect = { x: number; y: number; width: number; height: number };
 type CropHandle = "move" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 
-function InlineImageCrop({ item, boardId, onApply, registerApply }: {
-  item: Item; boardId: string;
+function InlineImageCrop({ item, boardId, onApply, registerApply, rollbackAsset }: {
+  item: Item; boardId: string; rollbackAsset?:LegacyRollbackEditor["readAsset"];
   onApply: (crop: CropRect) => Promise<void> | void;
   registerApply: (apply: (() => Promise<void>) | null) => void;
 }) {
@@ -884,14 +798,15 @@ function InlineImageCrop({ item, boardId, onApply, registerApply }: {
   const dragRef=useRef<{mode:CropHandle;startX:number;startY:number;crop:CropRect;box:DOMRect}|null>(null);
   useEffect(()=>{
     let url="",alive=true;
+    const controller=new AbortController();
     if(!item.assetId)return;
-    void getAsset(item.assetId,boardId).then(blob=>{
+    void (rollbackAsset?rollbackAsset(item.assetId,controller.signal):getAsset(item.assetId,boardId)).then(blob=>{
       if(!blob||!alive)return;
       url=URL.createObjectURL(blob);
       setSrc(url);
     }).catch(()=>{});
-    return ()=>{alive=false;if(url)URL.revokeObjectURL(url)};
-  },[item.assetId,boardId]);
+    return ()=>{alive=false;controller.abort();if(url)URL.revokeObjectURL(url)};
+  },[item.assetId,boardId,rollbackAsset]);
   const begin=(mode:CropHandle)=>(event:React.PointerEvent<HTMLElement>)=>{
     const box=event.currentTarget.closest<HTMLElement>(".inline-image-crop")?.getBoundingClientRect();
     if(!box)return;
@@ -955,19 +870,6 @@ function InlineImageCrop({ item, boardId, onApply, registerApply }: {
   </div>;
 }
 
-function Shape({ type = "rectangle", color = "#6064d4" }: { type?: ShapeType; color?: string }) {
-  const paths: Partial<Record<ShapeType,string>> = {
-    triangle:"M50 5 L96 95 L4 95 Z", rightTriangle:"M6 5 L6 95 L96 95 Z",
-    diamond:"M50 4 L96 50 L50 96 L4 50 Z", parallelogram:"M24 5 L96 5 L76 95 L4 95 Z",
-    trapezoid:"M24 5 L76 5 L96 95 L4 95 Z", pentagon:"M50 4 L96 38 L78 95 L22 95 L4 38 Z",
-    hexagon:"M25 5 L75 5 L97 50 L75 95 L25 95 L3 50 Z",
-    star:"M50 5 L61 36 L94 37 L68 57 L77 91 L50 72 L23 91 L32 57 L6 37 L39 36 Z",
-    arrow:"M5 36 L65 36 L65 16 L96 50 L65 84 L65 64 L5 64 Z"
-  };
-  if(type==="ellipse" || type==="circle") return <svg className="shape-vector school-shape" viewBox="0 0 100 100" preserveAspectRatio={type==="circle"?"xMidYMid meet":"none"}><ellipse cx="50" cy="50" rx="46" ry="46" fill="none" stroke={color} strokeWidth="3"/></svg>;
-  if(type==="rectangle" || type==="square" || type==="rounded") return <svg className="shape-vector school-shape" viewBox="0 0 100 100" preserveAspectRatio={type==="square"?"xMidYMid meet":"none"}><rect x="4" y="4" width="92" height="92" rx={type==="rounded"?8:0} fill="none" stroke={color} strokeWidth="3"/></svg>;
-  return <svg className="shape-vector school-shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d={paths[type] ?? paths.triangle} fill="none" stroke={color} strokeWidth="3" strokeLinejoin="round"/></svg>;
-}
 
 const FORMULA_SYMBOLS: Record<string, string> = {
   alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", theta: "θ", lambda: "λ", mu: "μ", pi: "π", rho: "ρ", sigma: "σ", phi: "φ", omega: "ω",
@@ -2193,7 +2095,7 @@ const itemIconName = (item: Item): IconName => {
   return "marker";
 };
 
-export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false }: {
+function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false, rollbackEditor, authorityEditor }: {
   authUser: AuthUser;
   boardSummary: BoardSummary;
   accountRole: AccountRole;
@@ -2210,29 +2112,39 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   demoMode?: boolean;
   demoInitialDocument?:DocumentData;
   selfhostMode?: boolean;
+  rollbackEditor?:LegacyRollbackEditor;
+  authorityEditor?:BoardAppAuthorityEditor;
 }) {
-  const remoteEnabled=!demoMode&&isRemoteBackendEnabled();
-  const discussionEnabled=!demoMode&&(remoteEnabled||selfhostMode);
+  if(authorityEditor&&(!demoMode||selfhostMode||rollbackEditor))throw Error("boardapp_authority_writer_fence");
+  const readBoardAsset=(id:string)=>authorityEditor?authorityEditor.readAsset(id):rollbackEditor?rollbackEditor.readAsset(id):getAsset(id,boardSummary.id);
+  const remoteEnabled=!rollbackEditor&&!demoMode&&isRemoteBackendEnabled();
+  const discussionEnabled=!rollbackEditor&&!demoMode&&(remoteEnabled||selfhostMode);
   const documentSyncEnabled=!demoMode&&(remoteEnabled||selfhostMode);
-  const historyEnabled=documentSyncEnabled&&!authUser.isGuest;
+  const historyEnabled=documentSyncEnabled&&!authUser.isGuest&&!rollbackEditor;
   useEffect(()=>{
     setSelfhostBoardMode(boardSummary.id,selfhostMode);
     return()=>setSelfhostBoardMode(boardSummary.id,false);
   },[boardSummary.id,selfhostMode]);
-  const layoutEditing=!demoMode&&new URLSearchParams(window.location.search).get("layout-editor")==="1";
+  const layoutEditing=!rollbackEditor&&!demoMode&&new URLSearchParams(window.location.search).get("layout-editor")==="1";
   const [rolePreview,setRolePreview]=useState<BoardRolePreview>(globalRolePreview);
   useEffect(()=>setRolePreview(globalRolePreview),[boardSummary.id,globalRolePreview]);
   const roleCapabilities=boardRoleCapabilities({
     preview:rolePreview,boardRole:boardSummary.role,accountRole,participantRole:boardSummary.participantRole,
     isAppAdmin,adminMaintenance:rolePreview==="actual"&&adminMaintenance,isGuest:authUser.isGuest===true
   });
-  const {canEdit,isStudent,canManageBoard,canCreateAssignments}=roleCapabilities;
+  const [rollbackDenied,setRollbackDenied]=useState(false);
+  const rollbackWriteBlocked=useRef(false);
+  const {isStudent}=roleCapabilities;
+  const canManageBoard=roleCapabilities.canManageBoard;
+  const canCreateAssignments=!authorityEditor&&roleCapabilities.canCreateAssignments;
+  const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const showAdminControls=isAppAdmin&&rolePreview==="actual";
-  const canChangeBoardMetadata=canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance);
+  const canChangeBoardMetadata=canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance)&&!authorityEditor;
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
-  const toolAllowedForRole = (id:Tool) => id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
+  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape","formula","sticky"].includes(id)||id==="media"&&canEdit)&&
+    (authorityEditor?.nativeObjects!==false||["select","hand","lasso","pen","marker","eraser"].includes(id))&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
@@ -2247,8 +2159,10 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const attachmentApprovalRef=useRef<AttachmentApprovalChannel|null>(null);
   const [attachmentRequests,setAttachmentRequests]=useState<AttachmentApprovalRequest[]>([]);
-  const attachmentPendingKey="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
-  const attachmentDecisionKey="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
+  const attachmentPendingBase="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
+  const attachmentDecisionBase="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
+  const attachmentPendingKey=rollbackEditor?.scope(attachmentPendingBase)??attachmentPendingBase;
+  const attachmentDecisionKey=rollbackEditor?.scope(attachmentDecisionBase)??attachmentDecisionBase;
   const [pendingAttachmentRequests,setPendingAttachmentRequests]=useState<AttachmentApprovalRequest[]>(()=>{
     try{
       const rows=JSON.parse(localStorage.getItem(attachmentPendingKey)??"[]");
@@ -2456,7 +2370,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     keyDown:(event:KeyboardEvent)=>void; keyUp:(event:KeyboardEvent)=>void; blur:()=>void;
     pointerUp:()=>void; pointerCancel:()=>void; closeContextMenu:(event:PointerEvent)=>void; pasteFromSystem:(event:ClipboardEvent)=>void;
   } | null>(null);
-  const storageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
+  const baseStorageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
+  const storageKey=authorityEditor?baseStorageKey+".authority."+authorityEditor.epoch:rollbackEditor?.scope(baseStorageKey)??baseStorageKey;
   const viewStorageKey = `${storageKey}.view`;
   const [initial] = useState(() => layoutEditing?
     {data:{version:1 as const,title:"Новая доска",view:{x:0,y:0,zoom:1},items:[] as Item[]},error:""}:
@@ -2611,14 +2526,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const [backgroundIsShared,setBackgroundIsShared]=useState(initial.data.backgroundShared!==false);
   const visibleBoardBackground=backgroundIsShared?boardBackground:(personalBackground??boardBackground);
   const backgroundAppearance=useMemo(()=>boardBackgroundAppearance(visibleBoardBackground),[visibleBoardBackground]);
-  const canChangeBoardBackground=backgroundIsShared?canManageBoard:true;
+  const canChangeBoardBackground=!authorityEditor&&(backgroundIsShared?canManageBoard:true);
   const updateBoardBackground=(patch:Partial<BoardBackground>)=>{
     if(!canChangeBoardBackground)return;
     if(backgroundIsShared)setBoardBackground(current=>normalizeBoardBackground({...current,...patch}));
     else setPersonalBackground(current=>normalizeBoardBackground({...(current??boardBackground),...patch}));
   };
   const changeBackgroundSharing=(shared:boolean)=>{
-    if(!canManageBoard)return;
+    if(!canManageBoard||authorityEditor)return;
     setBackgroundIsShared(shared);
     if(!shared && !personalBackground)setPersonalBackground(normalizeBoardBackground(boardBackground));
   };
@@ -2681,7 +2596,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const [attachmentPreview,setAttachmentPreview]=useState<AttachmentPreview|null>(null);
   // The active tool belongs to THIS viewer/tab, not to the shared document
   // or a collaborator's presence/editor state. Restore it after remounts.
-  const [editingTool, setToolState] = useState<Tool>(()=>readBoardSessionTool(boardSummary.id,authUser.id));
+  const [editingTool, setToolState] = useState<Tool>(()=>authorityEditor?"select":readBoardSessionTool(boardSummary.id,authUser.id));
   const tool:Tool=canEdit?editingTool:"hand";
   const viewerToolRef = useRef(tool);
   // Persist before enqueueing React state: an incoming collaborator update
@@ -2690,14 +2605,15 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const setTool: typeof setToolState = useCallback(next=>{
     if(!canEdit)return;
     const chosen=typeof next==="function"?next(viewerToolRef.current):next;
+    if(authorityEditor&&!["select","hand","lasso","pen","marker","eraser","text","shape","formula","sticky","media"].includes(chosen))return;
     viewerToolRef.current=chosen;
-    writeBoardSessionTool(boardSummary.id,authUser.id,chosen);
+    if(!authorityEditor)writeBoardSessionTool(boardSummary.id,authUser.id,chosen);
     setToolState(chosen);
-  },[boardSummary.id,authUser.id,canEdit]);
+  },[boardSummary.id,authUser.id,canEdit,authorityEditor]);
   useLayoutEffect(()=>{
     viewerToolRef.current=tool;
-    if(canEdit)writeBoardSessionTool(boardSummary.id,authUser.id,tool);
-  },[boardSummary.id,authUser.id,tool,canEdit]);
+    if(canEdit&&!authorityEditor)writeBoardSessionTool(boardSummary.id,authUser.id,tool);
+  },[boardSummary.id,authUser.id,tool,canEdit,authorityEditor]);
   // Opening the shape palette does not arm a previously chosen figure.
   useEffect(() => { if (tool !== "shape") setShapeType(null); }, [tool]);
   const inkCursorElement=useRef<HTMLDivElement|null>(null);
@@ -2957,7 +2873,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // baseline, including short-lived intermediate eraser fragments.
   const localInkDeletes=useRef(new Set<string>());
   const committedDisplayItems=useMemo(()=>committedProjection?
-    projectCommittedBoardItems(committedProjection,items,localInkDeletes.current):items,[committedProjection,items]);
+    syncBoundConnectors(projectCommittedBoardItems(committedProjection,items,localInkDeletes.current)):items,[committedProjection,items]);
   // This is a DOM commit, not a received packet or a write acknowledgement.
   // Distinguish the three in the journal when diagnosing a busy participant.
   useLayoutEffect(()=>{
@@ -2988,6 +2904,18 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const remoteLiveCleanup=useRef(new Map<string,ReturnType<typeof setTimeout>>());
   const itemsRef = useRef(items);
+  const authorityGesture=useRef<{gesture:Gesture;move:ReturnType<typeof beginBoardAppAuthorityMove>|null}|null>(null);
+  const authorityInkPointer=useRef<{id:number;kind:"draw"|"cut";last:Point}|null>(null);
+  const [,refreshAuthority]=useState(0);
+  useLayoutEffect(()=>{
+    if(!authorityEditor)return;
+    const apply=()=>{
+      const next=authorityEditor.getItems()??[];
+      itemsRef.current=next;setItems(next);refreshAuthority(n=>n+1);
+    };
+    const unsubscribe=authorityEditor.subscribe(apply);apply();
+    return ()=>{unsubscribe();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
+  },[authorityEditor]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
     const stored=itemsRef.current.find(candidate=>candidate.id===item.id);
@@ -3222,12 +3150,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // The pupil's own operations survive incoming collaborator snapshots.
   // Every participant on a shared board needs a local action history that
   // survives server revisions; snapshot history remains for offline/demo.
-  const usePersonalUndo=documentSyncEnabled||(isStudent&&!isBoardOwner);
+  const usePersonalUndo=documentSyncEnabled||!!authorityEditor||(isStudent&&!isBoardOwner);
   const personalHistory=useRef<{entries:PersonalBoardEdit[];cursor:number}>({entries:[],cursor:0});
-  const personalUndoAvailable=()=>personalHistory.current.cursor>0;
-  const personalRedoAvailable=()=>personalHistory.current.cursor<personalHistory.current.entries.length;
+  const personalUndoAvailable=()=>authorityEditor?authorityEditor.session.canUndo():personalHistory.current.cursor>0;
+  const personalRedoAvailable=()=>authorityEditor?authorityEditor.session.canRedo():personalHistory.current.cursor<personalHistory.current.entries.length;
 
-  const [fingerprintCache]=useState(()=>new WeakMap<object,string>());
+  const [fingerprintReader]=useState(createDocumentFingerprintReader);
   type WorkPhase="fingerprint"|"draft_serialize"|"revision_receive"|"long_task";
   const workSamples=useRef(new Map<WorkPhase,{count:number;max:number;total:number}>());
   const recordBoardWork=(phase:WorkPhase,elapsed:number)=>{
@@ -3241,7 +3169,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const started=performance.now();
     try{return run();}finally{recordBoardWork(phase,performance.now()-started);}
   };
-  const documentFingerprint=(data:DocumentData)=>measureBoardWork("fingerprint",()=>fingerprintDocument(data,fingerprintCache));
+  const documentFingerprint=(data:DocumentData)=>measureBoardWork("fingerprint",()=>fingerprintReader(data));
   const sharedBoardFingerprint=documentFingerprint;
   const snapshot = useRef<DocumentData | null>(null);
   const cleanRemoteSnapshot=useRef<DocumentData|null>(null);
@@ -3340,7 +3268,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const journalLastInkSample=useRef(0);
   const pendingRemote = useRef<RemoteBoardDocument | null>(null);
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing||!isBoardOwner||!initialAcknowledged)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing||!isBoardOwner||!initialAcknowledged)return;
     const assets=[...new Map(initialAcknowledged.items.filter(item=>(item.kind==="image"||item.kind==="pdf")&&item.assetId)
       .map(item=>[item.assetId!,item])).values()];
     if(!assets.length)return;
@@ -3360,7 +3288,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     schedule(15000);
     return()=>{cancelled=true;clearTimeout(timer);document.removeEventListener("pointerdown",activity,true);
       document.removeEventListener("pointermove",activity,true);document.removeEventListener("keydown",activity,true);};
-  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,isBoardOwner,initialAcknowledged]);
+  },[boardSummary.id,selfhostMode,demoMode,layoutEditing,isBoardOwner,initialAcknowledged,rollbackEditor]);
   const lastAttempt = useRef<{ version: number; fingerprint: string } | null>(null);
   const [, setRemoteConflict] = useState<RemoteBoardDocument | null>(null);
   const [, setConflictLocalBackup] = useState<DocumentData | null>(null);
@@ -3491,7 +3419,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   }, [presentation, presentationTimerRunning, presentationTimerMode]);
 
   const pushRemoteSnapshot = useCallback(async (data: DocumentData, knownFingerprint?: string) => {
-    if (layoutEditing || !documentSyncEnabled || !canEdit || !boardMounted.current || pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current) return;
+    if (rollbackWriteBlocked.current || layoutEditing || !documentSyncEnabled || !canEdit || !boardMounted.current || pendingRemote.current || boardIdleSleeping.current || boardResumePendingRef.current) return;
     // Every save entry point (pointer, autosave, rebase, visibility) shares
     // the same retry gate. Local snapshots and live motion keep advancing.
     // The timer retries snapshot.current, not a stale captured document.
@@ -3548,6 +3476,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         (item.kind === "image" || item.kind === "pdf") &&
         item.assetId && !trustedAssetIds.current.has(item.assetId));
       if (unsyncedAssets.length) {
+        if(rollbackEditor)throw Error("rollback_assets_not_supported");
         saveStep.current = "проверка новых вложений";
         await ensureBoardAssets(boardSummary.id,{...data,items:unsyncedAssets});
         for(const item of unsyncedAssets)if(item.assetId)trustedAssetIds.current.add(item.assetId);
@@ -3579,7 +3508,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             if(waiting&&inkPipeline.current?.offer(waiting))queuedRemoteSnapshot.current=null;
           };
           const initial=data;
-          const stream=inkGesture?selfhostStartInkPipeline(
+          const stream=inkGesture&&!rollbackEditor?selfhostStartInkPipeline(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture,inkCursor,
             version=>acknowledge(initial,version),
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,
@@ -3595,12 +3524,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                 version=>acknowledge(next,version));
             }};
           }
-          const saved=stream?await stream.done:await selfhostSaveDocument(
+          const saved=rollbackEditor?await rollbackEditor.save(expectedVersion,payload):stream?await stream.done:await selfhostSaveDocument(
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture??undefined,inkCursor,
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined
           );
           result={conflict:false,version:saved.version};
         }catch(error){
+          if(rollbackEditor)throw error;
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
             if(error.code==="ink_rebased"){
               // Non-pipelined socket writes have one accepted candidate.
@@ -3720,6 +3650,17 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if(!selfhostMode)scheduleBackgroundBoardPreview(boardSummary.id,data,result.version);
     } catch (error) {
       retryAfterFailure=true;
+      if(rollbackEditor){
+        // No automatic rebase/retry of a rejected or ambiguous recovery write.
+        // Preserve the scoped draft; a new explicit admission is required.
+        rollbackWriteBlocked.current=true;
+        const latest=snapshot.current;
+        if(latest)try{writeLocalWorkingCopy(localDraftSerializer.draft(latest,acknowledgedBoardData.current,remoteVersion.current));}catch{}
+        setRollbackDenied(true);
+        setSaveStatus("Запись остановлена · требуется новый допуск");
+        setNotice("Изменения оставлены в отдельной локальной копии. Автоматический повтор отключён.");
+        return;
+      }
       if(selfhostMode)selfhostLogBoardSync(boardSummary.id,{event:"save_error",version:remoteVersion.current??0,status:error instanceof SelfhostHttpError?error.status:0,elapsed_ms:Date.now()-startedAt});
       const message=error instanceof Error?error.message:String(error);
       // A stale local draft can contain a foreign/deleted ID that the server
@@ -3798,7 +3739,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }
       }
     }
-  }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner]);
+  }, [boardSummary.id, authUser.id, canEdit, layoutEditing, documentSyncEnabled, selfhostMode, adminMaintenance,isStudent,isBoardOwner,rollbackEditor]);
 
   const flushSave = useCallback(() => {
     if (!canEdit || layoutEditing || demoMode) return;
@@ -3879,7 +3820,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // Ink and erasing have their own durable checkpoints during the gesture.
   // This effect handles completed object edits and in-progress text.
   useEffect(() => {
-    if (saveBlocked || gesture.current || eraserSession.current) return;
+    if (authorityEditor || saveBlocked || gesture.current || eraserSession.current) return;
     const data: DocumentData = packDocumentInk({
       version: 1,
       title,
@@ -4055,6 +3996,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
 
   const saveBeforeLeaving=async (logout=false)=>{
     if(leavingBoard)return;
+    if(authorityEditor){
+      const s=authorityEditor.session.status();
+      if(s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
+        setNotice("Дождитесь подтверждения операций нового движка.");return;
+      }
+      if(logout)onLogout();else onBackToBoards();return;
+    }
     if(demoMode){onBackToBoards();return;}
     setLeavingBoard(true);
     try{
@@ -4153,28 +4101,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     });
     try {
       setNotice("Подготавливаем переносимую копию…");
-      const assets: { id: string; name: string; mime: string; data: string }[] = [];
-      const media = data.items.filter((i) => (i.kind === "image" || i.kind === "pdf") && i.assetId);
-      const seen = new Set<string>();
-      for (const item of media) {
-        if (!item.assetId || seen.has(item.assetId)) continue;
-        seen.add(item.assetId);
-        const blob = await getAsset(item.assetId, boardSummary.id);
-        if (!blob) continue;
-        assets.push({
-          id: item.assetId,
-          name: item.name ?? "file",
-          mime: item.mime ?? blob.type ?? "application/octet-stream",
-          data: await blobToDataUrl(blob),
-        });
-      }
+      const {document,assets}=await portableContents(data,readBoardAsset);
       const bundle: PortableBoardBundle = {
         format: "onlinerepetitor-board",
         version: 2,
         app: "OnlineRepetitor",
         exportedAt: new Date().toISOString(),
-        document: data,
-        assets: assets.map(asset=>({ ...asset, size: Math.round((asset.data.length * 3) / 4) })),
+        document,
+        assets,
       };
       validatePortableBundle(bundle);
       const saved = await saveExport(new Blob([JSON.stringify(bundle)], { type: "application/octet-stream" }), safeBackupName(title));
@@ -4186,6 +4120,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
 
   const display = (next: Item[],immediate=false) => {
+    if(authorityEditor){setNotice("Команда пока не подключена к новому движку.");return;}
     journalActivity.current();
     const synced = syncBoundConnectors(next);
     const active=gesture.current;
@@ -4337,6 +4272,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       : itemsRef.current,
   });
   const applyDocument = (data: DocumentData, fromRemote = false) => {
+    if(authorityEditor){setNotice("Замена документа недоступна в авторитетном режиме.");return;}
     if(!fromRemote&&isStudent&&!isBoardOwner){
       setNotice("Замена всей доски доступна только преподавателю");
       return;
@@ -4407,7 +4343,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         JSON.stringify(before),
       );
       setPrevious(before);
-      const importedIds = new Map<string, string>();
+      const importedIds = new Map<string, StoredAttachment>();
       for (const asset of bundledAssets) {
         if (importedIds.has(asset.id) || !data.items.some(item => item.assetId === asset.id)) continue;
         try {
@@ -4415,15 +4351,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const blob = await fetch(asset.data).then(r => r.blob());
           const item = data.items.find(item => item.assetId === asset.id);
           const id = createId();
-          await putAsset(id, item?.kind === "pdf" ? blob.slice(0, blob.size, "application/pdf") : blob, boardSummary.id);
-          importedIds.set(asset.id, id);
+          const mime=await putAsset(id, item?.kind === "pdf" ? blob.slice(0, blob.size, "application/pdf") : blob, boardSummary.id, false, true);
+          importedIds.set(asset.id, {assetId:id,mime});
         } catch (error) {
           // Preserve v19 local imports even when one attachment is damaged.
           if (documentSyncEnabled) throw error;
         }
       }
-      data.items = data.items.map(item => item.assetId && importedIds.has(item.assetId)
-        ? { ...item, assetId: importedIds.get(item.assetId)! } : item);
+      data=withStoredAttachments(data,importedIds);
       await ensureBoardAssets(boardSummary.id, data);
       applyDocument(data);
       setNotice(
@@ -4459,6 +4394,45 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     if(isStudent&&!isBoardOwner&&blockedStudentObjectEdits(current,normalized,authUser.id).length){
       if(options?.objectBaseline)display(current,true);
       setNotice("Это изменение защищено преподавателем");return;
+    }
+    if(authorityEditor){
+      if(authorityEditor.nativeObjects===false){setNotice("Изменение содержимого перенесённых объектов пока недоступно.");return;}
+      const session=authorityEditor.session;
+      const before=new Map(current.map(item=>[item.id,item]));
+      const after=new Map(normalized.map(item=>[item.id,item]));
+      const changes=[...new Set([...before.keys(),...after.keys()])].filter(key=>{
+        const a=before.get(key),b=after.get(key);
+        return a!==b&&JSON.stringify(a)!==JSON.stringify(b);
+      });
+      if(!changes.length)return;
+      const edits=[];
+      for(const id of changes){
+        const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
+        if(!["text","shape","image","pdf","formula","sticky"].includes((item??old)!.kind)||
+          (old?(!pose?.body||old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text):!!pose)||
+          (isStudent&&["image","pdf","formula"].includes((item??old)!.kind))){
+          setNotice("Эта команда недоступна на новой доске.");return;
+        }
+        const {id:key,x,y,...body}=item??{...old!,hidden:true};
+        // Ordinary duplicate and clipboard commands explicitly clear locks.
+        // Lock mutation on an existing object still requires its own policy.
+        if(!old&&body.locked===false)delete body.locked;
+        if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
+        const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
+          ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
+            ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
+        if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
+           (isStudent&&old&&old.createdBy!==authUser.id)||body.text.includes("\0")){
+          setNotice("Эта команда недоступна на новой доске.");return;
+        }
+        if(new TextEncoder().encode(JSON.stringify(body)).length>8192){
+          setNotice("Слишком большой объект. Разделите его на части.");return;
+        }
+        edits.push({id:key,generation:pose?.generation??0,x,y,body});
+      }
+      const retired=session.setObjects(edits);
+      void retired.catch(error=>setNotice(String(error)));
+      return retired;
     }
     // Most drawing gestures only add/remove strokes. Compare identities first,
     // and serialize only genuinely changed items instead of megabytes of ink.
@@ -4609,6 +4583,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     textEditSession.current=null;
     if(!editedItem||editedItem.locked||!canEdit){setEditing(null);return;}
     const value=cancel?session.before:draftRef.current;
+    if(authorityEditor&&(cancel||editedItem.text!==session.before)){
+      if(!cancel)setNotice("Текст изменился у другого участника. Скопируйте свой вариант перед выходом.");
+      if(!cancel){textEditSession.current=session;return;}
+      setEditing(null);return;
+    }
     const nextText = editedItem.kind === "frame"
       ? value.replace(/\s*\n+\s*/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 120)
       : value;
@@ -4625,6 +4604,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     setEditing(null);
   };
   const startEdit = (item: Item) => {
+    if(authorityEditor?.nativeObjects===false){setNotice("Изменение текста перенесённых объектов пока недоступно.");return;}
     if (!canEdit) { setNotice("У вас доступ только для просмотра"); return; }
     if (item.kind !== "text" && item.kind !== "frame" && item.kind !== "comment") return;
     const stored=itemsRef.current.find(candidate=>candidate.id===item.id)??item;
@@ -4642,6 +4622,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const undo = (direction: number) => {
     if (gesture.current || !canEdit || boardResumePendingRef.current) return;
+    if(authorityEditor){
+      const s=authorityEditor.session;
+      if(direction<0?s.canUndo():s.canRedo())void (direction<0?s.undo():s.redo()).catch(error=>setNotice(String(error)));
+      return;
+    }
     if(usePersonalUndo){
       const stack=personalHistory.current;
       const step=direction<0?stack.cursor-1:stack.cursor;
@@ -4962,11 +4947,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       : [item.id];
 
   useEffect(()=>{
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
-    const channel=connectAttachmentApprovalChannel(
-      boardSummary.id,
-      {userId:authUser.id,name:authUser.name},
-      request=>{
+    if(rollbackEditor||demoMode&&!authorityEditor||authorityEditor?.nativeObjects===false||layoutEditing||!boardRealtimeAwake)return;
+    const onRequest=(request:AttachmentApprovalRequest)=>{
         if(isStudent){
           // A server snapshot restores pending uploads on a different device.
           if(request.durable&&request.studentId===authUser.id&&!attachmentExists(acknowledgedBoardData.current,request)&&!pendingAttachmentRef.current.has(request.requestId)){
@@ -4977,12 +4959,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         }
         const decided=attachmentDecisions.get(request.requestId);
         if(!request.durable&&decided&&decided.studentId===request.studentId){attachmentApprovalRef.current?.result(decided);return;}
-        if(attachmentExists(acknowledgedBoardData.current,request)){rememberAttachmentDecision(request,true);return;}
+        if(!authorityEditor&&attachmentExists(acknowledgedBoardData.current,request)){rememberAttachmentDecision(request,true);return;}
         if(pendingApprovals.current.has(request.requestId))return;
         setAttachmentRequests(current=>current.some(x=>x.requestId===request.requestId)?current:[...current,request]);
         setNotice(`Новое вложение от ${request.studentName}`);
-      },
-      result=>{
+    };
+    const onResult=(result:AttachmentApprovalResult)=>{
         if(!isStudent&&result.durable){
           cacheAttachmentDecision(result);
           pendingApprovals.current.delete(result.requestId);
@@ -4993,8 +4975,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         const wasPending=pendingAttachmentRef.current.has(result.requestId);
         cancelPendingAttachmentRequest(result.requestId);
         if(wasPending)setNotice(result.approved?`Преподаватель одобрил «${result.name}»`:`Преподаватель отклонил «${result.name}»`);
-      },
-    );
+    };
+    const channel=authorityEditor
+      ?connectNativeAttachmentApprovalChannel(boardSummary.id,onRequest,onResult,
+         error=>setNotice(error instanceof Error?error.message:"Не удалось синхронизировать согласование"))
+      :connectAttachmentApprovalChannel(boardSummary.id,{userId:authUser.id,name:authUser.name},onRequest,onResult);
     attachmentApprovalRef.current=channel;
     if(acknowledgedBoardData.current)confirmAttachmentDecisions(acknowledgedBoardData.current);
     // Channel teardown after a long background interval must not discard
@@ -5013,9 +4998,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       channel.close();
       if(attachmentApprovalRef.current===channel)attachmentApprovalRef.current=null;
     };
-  },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake]);
+  },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake,authorityEditor]);
 
   const addMediaFile = async (file: File, position?: Point, offset = 0) => {
+    if(authorityEditor?.nativeObjects===false)throw Error("Загрузка вложений на перенесённую доску пока недоступна.");
+    if(authorityEditor&&!["image/png","image/jpeg","image/webp","application/pdf"].includes(file.type))
+      throw new Error("На новой доске можно добавить PNG, JPEG, WebP или PDF.");
     if (!canEdit) throw new Error("У вас доступ только для просмотра");
     if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name}: файл больше 50 МБ`);
     const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
@@ -5050,7 +5038,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     }
 
     const id = createId();
-    await putAsset(id, isPdf ? file.slice(0, file.size, "application/pdf") : file, boardSummary.id, !documentSyncEnabled);
+    const storedMime=authorityEditor?await authorityEditor.uploadAsset(id,file):await putAsset(id, isPdf ? file.slice(0, file.size, "application/pdf") : file, boardSummary.id, !documentSyncEnabled);
     const rect = board.current?.getBoundingClientRect();
     const center = position ?? world({ x: (rect?.width ?? 800) / 2, y: (rect?.height ?? 600) / 2 });
     const item: Item = {
@@ -5065,7 +5053,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       text: "",
       assetId: id,
       name: file.name,
-      mime: file.type || (isPdf ? "application/pdf" : "image/*"),
+      mime: storedMime || file.type || (isPdf ? "application/pdf" : "image/*"),
       notes: isStudent ? `student-media-request:${authUser.id}:${authUser.name}` : undefined,
       hidden: isStudent ? true : undefined,
     };
@@ -5081,7 +5069,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       setNotice("Вложение отправлено преподавателю на согласование");
       return item;
     }
-    commit([...itemsRef.current,{...item,notes:undefined,hidden:undefined}]);
+    const inserted=commit([...itemsRef.current,{...item,notes:undefined,hidden:undefined}]);
+    if(authorityEditor){
+      if(!inserted)throw Error("Не удалось добавить вложение на доску.");
+      await inserted;
+    }
     setSelected([item.id]);
     setTool("select");
     return item;
@@ -5142,6 +5134,27 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const approveAttachmentRequest=(request:AttachmentApprovalRequest)=>{
     if(isStudent||!canEdit||boardResumePendingRef.current)return;
+    if(authorityEditor){
+      if(!request.durable||pendingApprovals.current.has(request.requestId))return;
+      const rect=board.current?.getBoundingClientRect();
+      const center=world({x:(rect?.width??800)/2,y:(rect?.height??600)/2});
+      const item:Item={id:"approved-media-"+request.requestId,kind:request.kind,
+        x:center.x-request.width/2,y:center.y-request.height/2,width:request.width,height:request.height,
+        text:"",assetId:request.assetId,name:request.name,mime:request.mime,
+        ...(request.kind==="image"?{imageSourceAspect:request.width/request.height}:{})};
+      pendingApprovals.current.set(request.requestId,request);
+      const retired=commit([...itemsRef.current,item]);
+      if(!retired){pendingApprovals.current.delete(request.requestId);return;}
+      setNotice("Сохраняем решение преподавателя…");
+      void Promise.resolve(retired).then(()=>{
+        if(!boardMounted.current)return;
+        setAttachmentRequests(current=>current.filter(x=>x.requestId!==request.requestId));
+        setSelected([item.id]);setTool("select");
+        setNotice(`Вложение «${request.name}» одобрено`);
+      }).catch(error=>{if(boardMounted.current)setNotice(String(error))})
+        .finally(()=>pendingApprovals.current.delete(request.requestId));
+      return;
+    }
     if(selfhostMode&&request.durable){
       const rect=board.current?.getBoundingClientRect();
       const center=world({x:(rect?.width??800)/2,y:(rect?.height??600)/2});
@@ -5175,7 +5188,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const rejectAttachmentRequest=(request:AttachmentApprovalRequest)=>{
     if(isStudent||!canEdit)return;
-    if(selfhostMode&&request.durable){decideServerAttachment(request,false);return;}
+    if((selfhostMode||authorityEditor)&&request.durable){decideServerAttachment(request,false);return;}
     if(pendingApprovals.current.has(request.requestId)){setNotice("Вложение уже сохраняется на сервере");return;}
     setAttachmentRequests(current=>current.filter(x=>x.requestId!==request.requestId));
     rememberAttachmentDecision(request,false);
@@ -5183,9 +5196,9 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   };
   const openAttachmentRequest=async(request:AttachmentApprovalRequest)=>{
     try {
-      const blob=await getAsset(request.assetId,boardSummary.id);
+      const blob=await (authorityEditor?selfhostDownloadAsset(boardSummary.id,request.assetId):readBoardAsset(request.assetId));
       if(!blob){setNotice("Не удалось загрузить вложение для предпросмотра");return}
-      if(usesEmbeddedPdf()){setAttachmentPreview({blob,name:request.name,kind:request.kind});return;}
+      if(authorityEditor||usesEmbeddedPdf()){setAttachmentPreview({blob,name:request.name,kind:request.kind});return;}
       const url=URL.createObjectURL(blob);window.open(request.kind==="pdf"?`${url}#page=1`:url,"_blank","noopener,noreferrer");window.setTimeout(()=>URL.revokeObjectURL(url),60000);
     }catch{setNotice("Не удалось загрузить вложение для предпросмотра");}
   };
@@ -5193,7 +5206,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const openMediaAsset = async (item: Item) => {
     if ((item.kind !== "image" && item.kind !== "pdf") || !item.assetId) return;
     try {
-      const blob = await getAsset(item.assetId, boardSummary.id);
+      const blob = await readBoardAsset(item.assetId);
       if (!blob) { setNotice("Исходный файл не найден в хранилище"); return; }
       if(usesEmbeddedPdf()){setAttachmentPreview({blob,name:item.name||(item.kind==="pdf"?"document.pdf":"Изображение"),kind:item.kind,page:item.pdfPage});return;}
       const url = URL.createObjectURL(blob);
@@ -5206,7 +5219,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   const downloadMediaAsset = async (item: Item) => {
     if ((item.kind !== "image" && item.kind !== "pdf") || !item.assetId) return;
     try {
-      const blob = await getAsset(item.assetId, boardSummary.id);
+      const blob = await readBoardAsset(item.assetId);
       if (!blob) { setNotice("Исходный файл не найден в хранилище"); return; }
       const saved = await saveExport(blob, item.name || (item.kind === "pdf" ? "document.pdf" : "image"));
       setNotice(saved ? "Файл сохранён" : "Сохранение отменено");
@@ -5218,8 +5231,11 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     if(!item||!pdfPageCount)return;
     const nextPage = nextPdfPage(page,pdfPageCount);
     if (nextPage === (item.pdfPage ?? 1)) return nextPage;
-    commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, pdfPage: nextPage } : candidate));
-    setNotice(`PDF · страница ${nextPage}`);
+    const saved=commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, pdfPage: nextPage } : candidate));
+    if(authorityEditor&&!saved)return;
+    const message=`PDF · страница ${nextPage}`;
+    if(saved)void saved.then(()=>setNotice(message),()=>{});
+    else setNotice(message);
     return nextPage;
   };
 
@@ -5237,11 +5253,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       y: item.y,
       pdfPage: Math.max(1, (item.pdfPage ?? 1) + 1),
       groupId: undefined,
-      locked: false,
+      locked: authorityEditor?undefined:false,
     };
-    commit([...itemsRef.current, copy]);
+    const saved=commit([...itemsRef.current, copy]);
+    if(authorityEditor&&!saved)return;
     setSelected([copy.id]);
-    setNotice(`Добавлена страница PDF ${copy.pdfPage} рядом`);
+    const message=`Добавлена страница PDF ${copy.pdfPage} рядом`;
+    if(saved)void saved.then(()=>setNotice(message),()=>{});
+    else setNotice(message);
   };
 
   const spreadPdfPages = (rendered: Item, count: 3 | 5) => {
@@ -5254,9 +5273,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       copies.push({ ...deepItem(item), id: createId(), x: item.x + col * (item.width + gap), y: item.y + row * (item.height + gap), pdfPage: Math.max(1, (item.pdfPage ?? 1) + n), groupId: undefined, locked: false });
     }
     if(!copies.length)return;
-    commit([...itemsRef.current, ...copies]);
+    const saved=commit([...itemsRef.current, ...copies]);
+    if(authorityEditor&&!saved)return;
     setSelected([item.id, ...copies.map((copy) => copy.id)]);
-    setNotice(`Разложено страниц PDF: ${copies.length+1}`);
+    const message=`Разложено страниц PDF: ${copies.length+1}`;
+    if(saved)void saved.then(()=>setNotice(message),()=>{});
+    else setNotice(message);
   };
 
   // Native non-passive listener prevents browser zoom on Ctrl + wheel.
@@ -5380,7 +5402,27 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     return consumed;
   };
 
+  const finishAuthorityInk=()=>{
+    const active=authorityInkPointer.current;if(!active||!authorityEditor)return;
+    authorityInkPointer.current=null;
+    try{if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));else authorityEditor.session.finishErase()}
+    catch(e){setNotice(String(e))}
+    finally{if(board.current?.hasPointerCapture(active.id))board.current.releasePointerCapture(active.id)}
+  };
+  const sampleAuthorityInk=(e:PE<HTMLElement>)=>{
+    const active=authorityInkPointer.current;if(!active||active.id!==e.pointerId||!authorityEditor)return false;
+    const points: [number,number][]=[];
+    for(const sample of [...(e.nativeEvent.getCoalescedEvents?.()??[]),e]){
+      const p=world(local(sample.clientX,sample.clientY));
+      if(p.x===active.last.x&&p.y===active.last.y)continue;
+      active.last=p;points.push([p.x,p.y]);
+    }
+    try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
+      else for(const p of points)authorityEditor.session.updateErase(p)}catch(error){setNotice(String(error));finishAuthorityInk()}
+    return true;
+  };
   const end = (cancel = false) => {
+    finishAuthorityInk();
     // Never let an old animation frame redraw a transform AFTER release,
     // pinch cancellation, tool switch or collaborator reconciliation.
     if(objectTransformFrame.current!==null){
@@ -5391,6 +5433,14 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const g = gesture.current;
     finishViewerPan(cancel,g?.view);
     if (!g) return;
+    if(authorityEditor&&(g.mode==="drag"||g.mode==="hand-smart"&&g.handMoveSelection&&g.dragging||
+      !["pan","hand-smart","marquee","lasso"].includes(g.mode))){
+      const active=authorityGesture.current;authorityGesture.current=null;gesture.current=null;
+      try{if(active?.gesture===g)active.move?.finish()}catch(error){setNotice(String(error))}
+      setPath([]);setMarqueeRect(null);setPreview(null);setPanning(false);clearGuides();
+      if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
+      return;
+    }
     const dragPreview=compositorDrag.current?.gesture===g?compositorDrag.current:null;
     const rotatePreview=compositorRotation.current?.gesture===g?compositorRotation.current:null;
     const groupRotatePreview=compositorGroupRotation.current?.gesture===g
@@ -5577,6 +5627,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   // removed mid-drag. A window-level fallback retires orphaned pointers.
   useEffect(()=>{
     const release=(event:PointerEvent)=>{
+      if(authorityInkPointer.current?.id===event.pointerId)finishAuthorityInk();
       if(touchPoints.current.has(event.pointerId)||consumedTouchIds.current.has(event.pointerId))touchEnd(event);
       if(eraserSession.current?.pointer===event.pointerId){
         cancelEraser();
@@ -5898,6 +5949,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     } else if (tool === "formula") {
       e.preventDefault();
       const item: Item = { id: createId(), kind: "formula", x: p.x - 190, y: p.y - 70, width: 380, height: 140, text: "x^2 + y^2 = r^2", fontSize: 28, color: "#20242c" };
+      if(authorityEditor){
+        setPendingMathItem(item);
+        openFormulaEditor(item);
+        setSelected([]);
+        return;
+      }
       commit([...itemsRef.current, item]);
       setSelected([item.id]);
       setTool("select");
@@ -5934,7 +5991,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       commit([...itemsRef.current, item]);
       setSelected([item.id]);
       setTool("select");
-      if (item.kind === "text") startEdit(item);
+      if (item.kind === "text") startEdit(authorityEditor?{...item,createdBy:authUser.id}:item);
       return;
     } else if (id && hit) {
       const family = familyIdsFor(hit);
@@ -5969,6 +6026,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     let gestureBefore = itemsRef.current;
     let restoreBefore: Item[] | undefined;
     if (mode === "drag" && e.altKey && ids.length) {
+      if(authorityEditor){setNotice("Копирование пока не подключено к новому движку.");return;}
       if(isStudent && ids.some(member=>structurallyLockedForStudent(itemsRef.current.find(item=>item.id===member)))) return;
       const original = itemsRef.current;
       const copies = cloneItems(original.filter((item) => ids.includes(item.id)), 0);
@@ -6212,9 +6270,23 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       toBoardObjectPose(item,origins.get(item.id)!)));
     return true;
   };
+  const dispatchAuthorityDrag=(g:Gesture,dx:number,dy:number):boolean=>{
+    if(!authorityEditor)return false;
+    let active=authorityGesture.current;
+    if(active?.gesture!==g){
+      active={gesture:g,move:null};authorityGesture.current=active;
+      try{if(canEdit)active.move=beginBoardAppAuthorityMove(authorityEditor.session,g.before,g.ids,canTransformBoardObject)}
+      catch(error){setNotice(String(error))}
+    }
+    try{active.move?.update(dx,dy)}catch(error){
+      setNotice(String(error));try{active.move?.finish()}catch{/* retain session recovery */}active.move=null;
+    }
+    return true;
+  };
   const move = (e: PE<HTMLElement>) => {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
+    if(authorityEditor&&!["drag","hand-smart","pan","marquee","lasso"].includes(g.mode))return;
     const p = local(e.clientX, e.clientY);
     const dx = p.x - g.start.x,
       dy = p.y - g.start.y;
@@ -6234,6 +6306,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       if (!g.dragging) return;
       if (g.handMoveSelection && g.ids.length) {
         const worldDx=dx/g.view.zoom, worldDy=dy/g.view.zoom;
+        if(dispatchAuthorityDrag(g,worldDx,worldDy))return;
         if(!paintCompositorDrag(g,worldDx,worldDy))
           display(g.before.map(item=>g.ids.includes(item.id)?{...item,x:item.x+worldDx,y:item.y+worldDy}:item));
       } else {
@@ -6277,6 +6350,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       } else {
         clearGuides();
       }
+      if(dispatchAuthorityDrag(g,worldDx,worldDy))return;
       if(!paintCompositorDrag(g,worldDx,worldDy))
         display(
           g.before.map((item) =>
@@ -6297,19 +6371,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const endPoint = g.handle === "end" ? moving : baseEnd;
       const startBinding = g.handle === "start" ? magnetic?.binding : base.connectorStartBinding;
       const endBinding = g.handle === "end" ? magnetic?.binding : base.connectorEndBinding;
-      const rebuilt = connectorItemFromPoints(
-        startPoint,
-        endPoint,
-        base.connectorStyle ?? "arrow",
-        base.color ?? "#5355c9",
-        base.weight ?? 3,
-        base.id,
-        base.connectorRouting ?? "straight",
-        startBinding,
-        endBinding,
-        base.text,
-      );
-      const nextConnector: Item = { ...rebuilt, groupId: base.groupId, locked: base.locked, hidden: base.hidden };
+      const nextConnector=rebuildBoardConnector(base,startPoint,endPoint,startBinding,endBinding);
       display(g.before.map((item) => item.id === base.id ? nextConnector : item));
     } else if (g.mode === "resize" && g.handle) {
       clearGuides();
@@ -6655,10 +6717,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       const item: Item = {
         id: createId(), kind: "text", x: center.x - 170, y: center.y - 60, width: 340, height: 120, text, fontSize: 20,
       };
-      commit([...itemsRef.current, item]);
+      const inserted=commit([...itemsRef.current, item]);
+      if(authorityEditor&&!inserted)return;
       setSelected([item.id]);
       setTool("select");
-      setNotice("Текст вставлен на доску");
+      if(inserted)void inserted.then(()=>setNotice("Текст вставлен на доску"),()=>{});
+      else setNotice("Текст вставлен на доску");
     };
     globalHandlersRef.current = { keyDown, keyUp, blur, pointerUp, pointerCancel, closeContextMenu, pasteFromSystem };
   });
@@ -6707,7 +6771,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     let active=true;
     void (async()=>{
       try{
-        const blob=await getAsset(selectedPdfAssetId,boardSummary.id);
+        const blob=await readBoardAsset(selectedPdfAssetId);
         if(!blob)throw new Error("PDF недоступен");
         const {getPdfPageCount}=await import("./pdfPagination");
         const count=await getPdfPageCount(blob);
@@ -6715,7 +6779,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       }catch{if(active)setPdfPageInfo({assetId:selectedPdfAssetId,count:null});}
     })();
     return()=>{active=false};
-  },[selectedPdfAssetId,boardSummary.id]);
+  },[selectedPdfAssetId,boardSummary.id,rollbackEditor]);
   const selectionBounds = useMemo(() => boundsOf(selectedItems), [selectedItems]);
   const selectionLocked = useMemo(() => selectedItems.some((item) => isLockableBoardItem(item)&&item.locked), [selectedItems]);
   const selectionHasGroup = useMemo(() => selectedItems.some((item) => item.groupId), [selectedItems]);
@@ -6892,7 +6956,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       };
       const loadImage = async (item: Item) => {
         if (!item.assetId) return null;
-        const blob = await getAsset(item.assetId, boardSummary.id);
+        const blob = await readBoardAsset(item.assetId);
         if (!blob) return null;
         const url = URL.createObjectURL(blob);
         try {
@@ -7055,7 +7119,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           else { ctx.fillStyle = "#eef0f4"; roundedRect(item.x, item.y, item.width, item.height, 8); ctx.fill(); }
         } else if (item.kind === "pdf") {
           ctx.fillStyle = "#fff"; ctx.strokeStyle = "#d8dce5"; ctx.lineWidth = 1.5; roundedRect(item.x, item.y, item.width, item.height, 8); ctx.fill(); ctx.stroke();
-          const pdfBlob=item.assetId?await getAsset(item.assetId,boardSummary.id):null;
+          const pdfBlob=item.assetId?await readBoardAsset(item.assetId):null;
           if(!pdfBlob)throw new Error(`Не найден исходный PDF: ${item.name??"Документ"}`);
           const {renderPdfPageCanvas}=await import("./pdfPagination");
           const page=await renderPdfPageCanvas(pdfBlob,item.pdfPage??1);
@@ -7796,13 +7860,15 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     const textValue = formulaDraft.text.slice(0, 10000);
     const fontSize = Math.max(12, Math.min(96, Math.round(formulaDraft.fontSize)));
     if (textValue.trim()) { const history=[textValue,...formulaHistory.filter((value)=>value!==textValue)].slice(0,12); setFormulaHistory(history); if(!demoMode)localStorage.setItem("onlinerepetitor.formula-history.v54",JSON.stringify(history)); }
-    commit((pendingMathItem?.kind==="formula"&&pendingMathItem.id===formulaEditorId?[...itemsRef.current,pendingMathItem]:itemsRef.current).map((item) => item.id === formulaEditorId ? mergeModalPatch(item,{
+    const retired=commit((pendingMathItem?.kind==="formula"&&pendingMathItem.id===formulaEditorId?[...itemsRef.current,pendingMathItem]:itemsRef.current).map((item) => item.id === formulaEditorId ? mergeModalPatch(item,{
       text: textValue,
       fontSize,
       color: formulaDraft.color,
     }) : item));
+    if(authorityEditor&&!retired)return;
     closeFormulaEditor(false);
-    setNotice("Формула сохранена");
+    if(retired)void retired.then(()=>setNotice("Формула сохранена"),()=>{});
+    else setNotice("Формула сохранена");
   };
 
   const insertFormulaSnippet = (rawSnippet: string, replaceAll = false) => {
@@ -9024,7 +9090,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         // A short authenticated version probe avoids re-downloading unchanged
         // boards after ten minutes; a changed board still needs full rebase.
         let unchanged=false;
-        if(selfhostMode&&acknowledgedBoardData.current&&remoteVersion.current!==null){
+        if(selfhostMode&&!rollbackEditor&&acknowledgedBoardData.current&&remoteVersion.current!==null){
           try{
             const head=await selfhostReadDocumentVersion(boardSummary.id,controller.signal);
             if(Number.isSafeInteger(head.version)&&head.version===remoteVersion.current)
@@ -9035,7 +9101,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           }
         }
         if(!unchanged){
-          const row=selfhostMode
+          const row=rollbackEditor?await rollbackEditor.read(controller.signal):selfhostMode
             ? await selfhostReadDocument(boardSummary.id,controller.signal)
             : await getRemoteBoardDocument(boardSummary.id);
           if(cancelled)return;
@@ -9067,7 +9133,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     };
     void refresh();
     return()=>{cancelled=true;controller.abort();clearTimeout(retry);boardResumeRequestRunning.current=false};
-  },[boardRealtimeAwake,boardResumePending,boardResumeAttempt,selfhostMode,boardSummary.id,demoMode,layoutEditing,flushSave]);
+  },[boardRealtimeAwake,boardResumePending,boardResumeAttempt,selfhostMode,boardSummary.id,demoMode,layoutEditing,flushSave,rollbackEditor]);
   // Sample the local model and acknowledged content only off active gestures.
   // No polling, additional document reads, or raw lesson content.
   const journalSnapshot=useRef<()=>void>(()=>{});
@@ -9116,7 +9182,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       deferred_version:deferredRemote.current?.version,visibility:document.hidden?"hidden":"visible"});
   };
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing)return;
     const finish=selfhostStartBoardJournal(boardSummary.id,isBoardOwner?"owner":isStudent?"student":canEdit?"co_teacher":"observer");
     let firstFrame=0,paintFrame=0,startupFrame=0;
     let startupTimer:ReturnType<typeof setTimeout>|undefined;
@@ -9191,6 +9257,23 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   },[boardSummary.id,selfhostMode,demoMode,layoutEditing,authUser.id,isBoardOwner,isStudent,canEdit]);
   useEffect(()=>{
     if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor){
+      const controller=new AbortController();
+      let timer:ReturnType<typeof setTimeout>;
+      const poll=async()=>{
+        try{
+          const row=await rollbackEditor.read(controller.signal);
+          if(controller.signal.aborted)return;
+          if(row.version>(remoteVersion.current??-1)&&!rollbackWriteBlocked.current)
+            receiveRemote.current({board_id:row.board_id,version:row.version,document:row.document,
+              updated_at:row.updated_at??"",updated_by:row.updated_by});
+          setRealtimeStatus("online");
+        }catch{if(!controller.signal.aborted)setRealtimeStatus("reconnecting")}
+        finally{if(!controller.signal.aborted)timer=setTimeout(poll,700)}
+      };
+      void poll();
+      return()=>{controller.abort();clearTimeout(timer)};
+    }
     if(selfhostMode){
       return selfhostWatchDocument(boardSummary.id,()=>remoteVersion.current??-1,latest=>{
         if(!latest.document)return;
@@ -9207,12 +9290,12 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     return subscribeBoardDocument(
       boardSummary.id,row=>receiveRemote.current(row),setRealtimeStatus
     );
-  },[boardSummary.id,layoutEditing,selfhostMode,demoMode,boardRealtimeAwake]);
+  },[boardSummary.id,layoutEditing,selfhostMode,demoMode,boardRealtimeAwake,rollbackEditor]);
 
-  useEffect(() => layoutEditing||!documentSyncEnabled||adminInvisible||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,adminInvisible,boardRealtimeAwake]);
+  useEffect(() => rollbackEditor||layoutEditing||!documentSyncEnabled||adminInvisible||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,adminInvisible,boardRealtimeAwake]);
 
   useEffect(()=>{
-    if(!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
     let active=true,seq=0,pendingVersion=0;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const clientId=createId();
@@ -9242,7 +9325,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);
 
-  useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
+  useEffect(() => rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
     boardSummary.id,
     { userId: authUser.id, name: authUser.name, role: boardSummary.role },
     setPresenceUsers,
@@ -9250,7 +9333,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   ), [boardSummary.id, boardSummary.role, authUser.id, authUser.name, adminHidden,demoMode,boardRealtimeAwake]);
 
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     let active=true;
     const channel = connectBoardCursorChannel(
       boardSummary.id,
@@ -9271,7 +9354,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
   }, [boardSummary.id, boardSummary.role, authUser.id, authUser.name, layoutEditing, remoteCursorStore, setInkDiagnostics,demoMode,boardRealtimeAwake]);
 
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel = connectBoardViewControl(
       boardSummary.id,
       { userId: authUser.id, name: authUser.name },
@@ -9328,7 +9411,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
     });
   },[itemById]);
   useEffect(() => {
-    if(demoMode||layoutEditing||!boardRealtimeAwake)return;
+    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel = connectBoardWorkChannel(
       boardSummary.id,
       { userId: authUser.id, name: authUser.name, role: boardSummary.role },
@@ -9555,7 +9638,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
         </div>}
       {linkMediaOpen&&<div className="access-backdrop link-media-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setLinkMediaOpen(false)}}><section className="access-modal link-media-dialog"><div className="access-head"><div><h2>{linkMediaEditId?"Изменить мультимедиа":"Мультимедиа по ссылке"}</h2><p>Файл не загружается в Lektrus и не занимает Storage.</p></div><button onClick={()=>setLinkMediaOpen(false)}>×</button></div><label className="link-media-field"><span>Ссылка</span><input value={linkMediaUrl} onChange={e=>setLinkMediaUrl(e.target.value)} placeholder="YouTube, Vimeo, MP3, MP4 или другая http/https ссылка"/></label><label className="link-media-field"><span>Название</span><input value={linkMediaTitle} onChange={e=>setLinkMediaTitle(e.target.value)} placeholder="Необязательно"/></label><div className="link-media-support"><strong>Внутренний плеер</strong><span>YouTube и Vimeo открываются внутри доски. Прямые ссылки на MP3/MP4/WebM и другие поддерживаемые браузером файлы используют встроенный HTML5-плеер. Для остальных ссылок показывается безопасная карточка перехода.</span></div><div className="access-actions"><button onClick={()=>setLinkMediaOpen(false)}>Отмена</button><button className="boards-create" onClick={saveLinkMedia}>{linkMediaEditId?"Сохранить":"Добавить на доску"}</button></div></section></div>}
 
-      {!demoMode&&sharing && <ShareDialog board={boardSummary} user={authUser} onClose={() => setSharing(false)}/>}
+      {(!demoMode||authorityEditor)&&sharing && <ShareDialog board={boardSummary} user={authUser} onClose={() => setSharing(false)}/>}
       {showAdminControls && developerSettingsOpen && <div className="access-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setDeveloperSettingsOpen(false)}}>
         <section className="access-modal" style={{width:"min(480px,calc(100vw - 24px))",maxHeight:"85vh",overflowY:"auto"}}>
           <div className="access-head"><div><h2>Настройки разработчика</h2><p>Диагностика только для администратора этой доски</p></div><button type="button" aria-label="Закрыть" onClick={()=>setDeveloperSettingsOpen(false)}>×</button></div>
@@ -9655,6 +9738,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
 
         </div>
         <div className="topbar-right">
+          {rollbackEditor&&<><LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>
+            <InkRetainedRecoveryMenu board={boardSummary.id} account={authUser.id} writer="application-ink-v1"/></>}
           {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label="Только просмотр" title={boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>Только просмотр</span></span>}
           {!layoutEditing&&canEdit&&adminMaintenance&&rolePreview==="actual"&&<span className="board-access-status is-admin" role="status" title="Изменения сохраняются от вашего имени"><Icon name="settings" size={16}/><span>Администратор</span></span>}
           <details className="lectris-layout-picker" data-dismiss-outside>
@@ -9750,7 +9835,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           {remoteEditingCount > 0 && <span className="collab-editing-status" title="Сейчас другие участники редактируют объекты">
             ✎ {remoteEditingCount}
           </span>}
-          {!demoMode&&canManageBoard && <button className="lesson-button board-invite-button compact-top-action" aria-label="Добавить участника" title="Добавить участника" onClick={() => setSharing(true)}><svg className="top-action-svg add-person-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 18c.5-3.2 2.5-5 5.5-5s5 1.8 5.5 5"/><path d="M18 7v6M15 10h6"/></svg></button>}
+          {(!demoMode||authorityEditor)&&canManageBoard && <button className="lesson-button board-invite-button compact-top-action" aria-label="Добавить участника" title="Добавить участника" onClick={() => setSharing(true)}><svg className="top-action-svg add-person-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 18c.5-3.2 2.5-5 5.5-5s5 1.8 5.5 5"/><path d="M18 7v6M15 10h6"/></svg></button>}
           {discussionEnabled && <button type="button" className={`lesson-button board-chat-button ${chatOpen ? "active" : ""}`} onClick={()=>void openDiscussions()} title="Чат этой доски" aria-label={`Чат этой доски${chatUnread?` · новых сообщений ${chatUnread}`:""}`}><Icon name="comments" size={16}/><span>Чат</span>{chatUnread>0&&<b className="top-badge">{chatUnread>99?"99+":chatUnread}</b>}</button>}
           <details className="topbar-more-menu" data-dismiss-outside>
             <summary className="top-button topbar-more-trigger" title="Дополнительные действия" aria-label="Дополнительные действия"><Icon name="more" /></summary>
@@ -9796,7 +9881,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           <input
             ref={mediaInput}
             type="file"
-            accept="image/*,.pdf,application/pdf"
+            accept={authorityEditor?"image/png,image/jpeg,image/webp,.pdf,application/pdf":"image/*,.pdf,application/pdf"}
             multiple
             hidden
             aria-label="Добавить фото или PDF"
@@ -10863,7 +10948,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           const request=attachmentRequests[Math.min(attachmentRequestIndex,attachmentRequests.length-1)];
           return <aside className="teacher-media-request" onPointerDown={e=>e.stopPropagation()}>
             <div className="teacher-media-request-head"><div><b>Ученик хочет добавить вложение</b><span>{request.studentName} · {request.name}</span></div><strong>{attachmentRequestIndex+1}/{attachmentRequests.length}</strong></div>
-            <AttachmentRequestPreview request={request} boardId={boardSummary.id}/>
+            <AttachmentRequestPreview request={request} boardId={boardSummary.id} native={!!authorityEditor}/>
             {attachmentRequests.length>1&&<div className="teacher-media-request-nav"><button disabled={attachmentRequestIndex<=0} onClick={()=>setAttachmentRequestIndex(i=>Math.max(0,i-1))}>‹</button><span>Запросы на согласование</span><button disabled={attachmentRequestIndex>=attachmentRequests.length-1} onClick={()=>setAttachmentRequestIndex(i=>Math.min(attachmentRequests.length-1,i+1))}>›</button></div>}
             <div className="teacher-media-request-actions"><button onClick={()=>void openAttachmentRequest(request)}>Открыть</button><button className="reject" onClick={()=>rejectAttachmentRequest(request)}>Отклонить</button><button className="approve" onClick={()=>approveAttachmentRequest(request)}>Одобрить</button></div>
           </aside>
@@ -10920,6 +11005,21 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           } as CSSProperties}
           onPointerDownCapture={(e) => {
             const target=e.target as HTMLElement;
+            if(authorityEditor&&["pen","marker","eraser"].includes(tool)&&!space&&!presentation&&e.button===0&&
+                !target.closest("button,input,textarea,select,[data-board-interactive]")){
+              e.preventDefault();e.stopPropagation();
+              if(!canEdit||!e.isPrimary||authorityInkPointer.current||gesture.current)return;
+              const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
+              if(!s.canStartGesture(kind)){setNotice("Новый движок ещё не готов к записи.");return;}
+              const p=world(local(e.clientX,e.clientY));
+              try{
+                e.currentTarget.setPointerCapture(e.pointerId);
+                if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
+                else s.startDraw({kind:tool==="marker"?"marker":"pen",color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight},[p.x,p.y]);
+                authorityInkPointer.current={id:e.pointerId,kind,last:p};setSelected([]);
+              }catch(error){if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setNotice(String(error))}
+              return;
+            }
             // A vertex belongs to its own deletion gesture; an empty portion
             // of a figure can instead open the full editor with two taps.
             if(e.pointerType==="touch"){
@@ -11128,6 +11228,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             board.current?.setPointerCapture(e.pointerId);
           }}
           onPointerMoveCapture={(e) => {
+            if(sampleAuthorityInk(e)){e.preventDefault();e.stopPropagation();return;}
             if(!touchPoints.current.has(e.pointerId)&&e.pointerType==="touch")return;
             if(e.pointerType==="touch"&&touchMove(e)){e.preventDefault();e.stopPropagation();return;}
             if(inertSurfaceDragPointer.current===e.pointerId){
@@ -11172,6 +11273,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             setLiveEraserCursor(screen.x,screen.y,e.pointerType,true);
           }}
           onPointerUpCapture={(e) => {
+            if(authorityInkPointer.current?.id===e.pointerId){sampleAuthorityInk(e);finishAuthorityInk();e.preventDefault();e.stopPropagation();return;}
             if(tool==="select"&&e.pointerType!=="touch")applyBoardSelectionCursor(board.current,"idle");
             if(inertSurfaceDragPointer.current===e.pointerId){
               inertSurfaceDragPointer.current=null;
@@ -11249,6 +11351,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
             if(board.current?.hasPointerCapture(e.pointerId))board.current.releasePointerCapture(e.pointerId);
           }}
           onPointerCancelCapture={(e) => {
+            if(authorityInkPointer.current?.id===e.pointerId){finishAuthorityInk();e.preventDefault();e.stopPropagation();return;}
             if(tool==="select")applyBoardSelectionCursor(board.current,"idle");
             if(inertSurfaceDragPointer.current===e.pointerId){
               inertSurfaceDragPointer.current=null;
@@ -11353,6 +11456,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
           }}
           onPointerCancel={(e) => { if(inertSurfaceDragPointer.current===e.pointerId)inertSurfaceDragPointer.current=null; if(tool==="select")applyBoardSelectionCursor(board.current,"idle"); if(e.pointerType==="touch"&&touchEnd(e))return; if(rightPress.current?.pointer===e.pointerId){rightPress.current=null;setRightPointerActive(false)} if(gesture.current?.pointer===e.pointerId)end(true); }}
           onLostPointerCapture={(e) => {
+            if(authorityInkPointer.current?.id===e.pointerId)finishAuthorityInk();
             if(inertSurfaceDragPointer.current===e.pointerId)inertSurfaceDragPointer.current=null;
             if(tool==="select")applyBoardSelectionCursor(board.current,"idle");
             // Releasing a previous object's capture must not cancel a NEW
@@ -11526,13 +11630,13 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                 {item.kind === "shape" && <Shape type={item.shapeType} color={item.color}/>}
                 {item.kind === "connector" && <Connector item={item}/>}
                 {(item.kind === "image" || item.kind === "pdf") && <Media
-                  item={item} boardId={boardSummary.id}
+                  item={item} boardId={boardSummary.id} rollbackAsset={authorityEditor?.readAsset??rollbackEditor?.readAsset}
                   selected={selectedIds.has(item.id)}
-                  autoFitEnabled={canCropImage(item)&&imageCropEditorId!==item.id}
+                  autoFitEnabled={!authorityEditor&&canCropImage(item)&&imageCropEditorId!==item.id}
                   onAutoFit={autoFitExistingImage}
                 />}
                 {item.kind === "image" && imageCropEditorId === item.id && canCropImage(item) && <InlineImageCrop
-                  item={item} boardId={boardSummary.id}
+                  item={item} boardId={boardSummary.id} rollbackAsset={authorityEditor?.readAsset??rollbackEditor?.readAsset}
                   registerApply={apply=>{imageCropApplyRef.current=apply}}
                   onApply={async crop=>{
                     const current=itemsRef.current.find(candidate=>candidate.id===item.id&&candidate.kind==="image");
@@ -11551,7 +11655,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                     setNotice("Обрезка изменена · оригинал сохранён");
                   }}/>}
                 {item.kind === "linkmedia" && <LinkMediaPlayer item={item}/>}
-                {item.kind === "frame" && editing !== item.id && <div className="frame-title">{item.text || "Без названия"}</div>}
+                {item.kind === "frame" && editing !== item.id && <BoardFrameTitle item={item}/>}
                 {item.kind === "comment" && editing !== item.id && <CommentCard item={item} />}
                 {item.kind === "table" && <TableView item={item} />}
                 {item.kind === "formula" && <FormulaView text={item.text} fontSize={item.fontSize ?? 28} color={item.color ?? "#20242c"} />}
@@ -11739,16 +11843,8 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                 {item.kind === "cover" && editing !== item.id && <CoverView item={item} onToggle={!isStudent && !item.locked ? () => toggleCover(item) : undefined} />}
                 {item.locked && <div className="object-lock-badge" aria-label="Объект заблокирован"><Icon name="lock" size={13} /></div>}
                 {item.kind === "sticky" && <>
-                  {item.text && <div className="text-display" style={{fontSize:item.fontSize??20,lineHeight:item.lineHeight??1.45,textAlign:item.textAlign??"left",fontWeight:item.fontWeight??"normal",fontStyle:item.fontStyle??"normal",textDecoration:item.textDecoration??"none"}}>{item.text}</div>}
-                  <svg className="sticker-ink-layer" viewBox={`0 0 ${item.width} ${item.height}`} aria-hidden="true">
-                    {(item.stickerInk??[]).map(ink=>{
-                      const {points,weight}=stickerInkPixels(item,ink);
-                      return <g key={ink.id} data-sticker-ink={ink.id} opacity={ink.kind==="marker"?.32:1}>
-                        {points.length===1?<circle cx={points[0].x} cy={points[0].y} r={weight/2} fill={ink.color}/>:
-                          <polyline points={points.map(p=>`${p.x},${p.y}`).join(" ")} fill="none" stroke={ink.color} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round"/>}
-                      </g>;
-                    })}
-                  </svg>
+                  <BoardStickyText item={item}/>
+                  <BoardStickerInk item={item}/>
                 </>}
                 {(item.kind === "text" || item.kind === "frame" || item.kind === "comment") &&
                   (editing === item.id ? (
@@ -11788,9 +11884,7 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
                       }}
                     />
                   ) : item.kind === "frame" || item.kind === "comment" ? null : (
-                    <div className={`text-display text-list-${item.textList??"none"}`} style={{ fontSize: item.fontSize ?? 20, color:item.kind==="text"?(item.color??"#202124"):undefined, lineHeight:item.lineHeight??1.45, textAlign: item.textAlign ?? "left", fontWeight: item.fontWeight ?? "normal", fontStyle: item.fontStyle ?? "normal", textDecoration: item.textDecoration ?? "none" }}>
-                      {item.text ? ((item.textList??"none")==="none"?item.text:item.text.split("\n").map((line,lineIndex)=><div className="text-list-line" key={lineIndex}><span className="text-list-marker">{item.textList==="bullet"?"•":`${lineIndex+1}.`}</span><span>{line||" "}</span></div>)) : <span className="text-placeholder">Двойной щелчок — ввод текста</span>}
-                    </div>
+                    <BoardTextDisplay item={item}/>
                   ))}
               </div>
               );
@@ -12455,4 +12549,84 @@ export default function BoardApp({ authUser, boardSummary, accountRole, isAppAdm
       {layoutEditing&&isAppAdmin&&new URLSearchParams(window.location.search).get("layout-preview")!=="1"&&<LektrusInterfaceStudio onClose={onBackToBoards}/>}
     </div>
   );
+}
+
+
+export type LegacyBoardProps=Omit<Parameters<typeof LegacyBoardApp>[0],"rollbackEditor"|"authorityEditor">&{applicationRollback?:boolean};
+export type AuthorityEditorProps={authorityEditor:BoardAppAuthorityEditor;editor:LegacyBoardProps};
+
+// Mounted only by the authenticated native authority host or controlled fixture.
+// Legacy document persistence remains disabled for this editor.
+function ControlledAuthorityBoard({authorityEditor,editor}:AuthorityEditorProps){
+  if(authorityEditor.board!==editor.boardSummary.id||authorityEditor.author!==editor.authUser.id||
+    !Number.isSafeInteger(authorityEditor.epoch)||authorityEditor.epoch<1||editor.globalRolePreview&&editor.globalRolePreview!=="actual")
+    throw Error("boardapp_authority_scope");
+  const [document]=useState(()=>({...authorityEditor.initialDocument,items:authorityEditor.getItems()??[],ink:undefined}));
+  return <LegacyBoardApp {...editor} initialPrepared={undefined} initialRemoteVersion={null} selfhostMode={false}
+    demoMode={true} demoInitialDocument={document} isAppAdmin={false} adminMaintenance={false}
+    globalRolePreview="actual" onGlobalRolePreviewChange={undefined} authorityEditor={authorityEditor}/>;
+}
+type RollbackProps={rollbackGrant:LegacyRollbackGrant;editor:LegacyBoardProps;application?:true};
+
+function FreshRollbackBoard({rollbackGrant,editor,application}:RollbackProps){
+  const [prepared]=useState(()=>{
+    const startedAt=performance.now();
+    const transport=prepareLegacyRollback(rollbackGrant,editor.boardSummary.id,editor.authUser.id,
+      window.location.hostname,crypto.randomUUID(),application?{origin:selfhostOrigin(),token:()=>applicationInkToken(editor.authUser.id)}:undefined);
+    const document=parseDocument(JSON.stringify(rollbackGrant.document));
+    return {transport,initial:{document,acknowledged:document,startedAt,documentReadyAt:performance.now()}};
+  });
+  return <LegacyBoardApp {...editor} demoMode={false} demoInitialDocument={undefined} selfhostMode={true}
+    initialRemoteVersion={prepared.transport.version} initialPrepared={prepared.initial} rollbackEditor={prepared.transport}/>;
+}
+
+/** Normal authenticated route, never a fallback after a socket error.
+ * The server has already released this native board. No grant travels in
+ * the parent iframe payload, URL, shared socket or persisted draft. */
+function ApplicationRollbackBoard(editor:LegacyBoardProps){
+  const [grant,setGrant]=useState<LegacyRollbackGrant|null>(null);
+  const [failed,setFailed]=useState(false);
+  const [attempt,setAttempt]=useState(0);
+  const {id:board}=editor.boardSummary,{id:actor}=editor.authUser;
+  useEffect(()=>{
+    const controller=new AbortController();
+    setGrant(null);setFailed(false);
+    void (async()=>{
+      try{
+        const origin=selfhostOrigin(),token=await applicationInkToken(actor);
+        if(controller.signal.aborted)return;
+        const response=await fetch(origin+"/api/v1/boards/"+encodeURIComponent(board)+"/legacy-rollback/entry",{
+          method:"POST",headers:{Authorization:"Bearer "+token},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+        if(!response.ok)throw Error("rollback_entry_denied");
+        const raw=await response.json();
+        if(controller.signal.aborted)return;
+        if(raw.board!==board||raw.actor!==actor||cachedSelfhostSession()?.user.id!==actor||
+          !Number.isSafeInteger(raw.epoch)||raw.epoch<1||!Number.isSafeInteger(raw.version)||raw.version<1||
+          typeof raw.grant!=="string"||!(/^[a-f0-9]{64}$/).test(raw.grant)||!Array.isArray(raw.document?.items))
+          throw Error("rollback_entry_invalid");
+        setGrant({board,actor,epoch:raw.epoch,version:raw.version,document:raw.document,grant:raw.grant,token,apiOrigin:origin});
+      }catch{if(!controller.signal.aborted)setFailed(true)}
+    })();
+    return()=>controller.abort();
+  },[board,actor,attempt]);
+  if(editor.globalRolePreview&&editor.globalRolePreview!=="actual")return <main role="alert">Откройте доску в фактической роли. <button onClick={editor.onBackToBoards}>К доскам</button></main>;
+  if(failed)return <main role="alert">Не удалось получить разрешение на восстановленную доску. <button onClick={()=>setAttempt(n=>n+1)}>Повторить</button><button onClick={editor.onBackToBoards}>К доскам</button></main>;
+  if(!grant||grant.board!==board||grant.actor!==actor)return <div role="status">Открываем восстановленную доску…</div>;
+  return <div data-board-authority="legacy-rollback" style={{display:"contents"}}>
+    <div role="status" style={{position:"fixed",bottom:4,left:8,zIndex:20,pointerEvents:"none"}}>Старый редактор · прежние очереди не отправляются. Проверьте несохранённые операции в меню.</div>
+    <FreshRollbackBoard key={grant.grant} rollbackGrant={grant} editor={editor} application/>
+  </div>;
+}
+
+/** Separate component trees: a pilot never mounts legacy persistence effects.
+ * A rollback editor mounts fresh state and a unique storage namespace, never
+ * restores a previous draft or adopts a shared socket/pipeline capability.
+ */
+export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotProps}|{controlledInkPilot:BoardInkPilotProps}|RollbackProps|AuthorityEditorProps){
+  if("authorityEditor" in props)return <ControlledAuthorityBoard key={`${props.authorityEditor.board}:${props.authorityEditor.author}:${props.authorityEditor.epoch}`} {...props}/>;
+  if("controlledInkPilot" in props)return <Suspense fallback={<div role="status">Проверка допуска…</div>}><ControlledWriterEntry config={props.controlledInkPilot}/></Suspense>;
+  if("inkPilot" in props)return <Suspense fallback={<div role="status">Загружаем тестовую доску…</div>}><BoardInkPilotApp config={props.inkPilot}/></Suspense>;
+  if("rollbackGrant" in props)return <FreshRollbackBoard key={props.rollbackGrant.grant} {...props}/>;
+  if(props.applicationRollback)return <ApplicationRollbackBoard key={props.boardSummary.id+":"+props.authUser.id} {...props}/>;
+  return <LegacyBoardApp {...props}/>;
 }

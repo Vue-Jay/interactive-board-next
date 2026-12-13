@@ -1,0 +1,72 @@
+# Standalone LOCAL acceptance project. Never combine with production compose.
+# Default new-board admission; explicitly activated imported copies can coexist.
+name: lektrus-ink-acceptance
+x-acceptance-api: &acceptance-api
+  build: ../../server
+  environment:
+    DATABASE_URL: postgresql://lektrus_acceptance:${ACCEPTANCE_DB_PASSWORD:?Set a unique URL-safe password}@db:5432/lektrus_ink_acceptance
+    LEKTRUS_JWT_SECRET: ${ACCEPTANCE_JWT_SECRET:?Set an independent random secret}
+    LEKTRUS_APPLY_SCHEMA: "true"
+    LEKTRUS_ALLOWED_ORIGINS: https://localhost
+    LEKTRUS_PUBLIC_ORIGIN: https://localhost
+    LEKTRUS_ASSETS_DIR: /srv/lektrus-assets
+    LEKTRUS_ENABLE_REGISTRATION: "false"
+    LEKTRUS_ACCEPTANCE_STAND: "1"
+    LEKTRUS_ACCEPTANCE_PASSWORD: ${ACCEPTANCE_USER_PASSWORD:?Set local test-account password}
+    LEKTRUS_INK_VNEXT_NEW_BOARDS: ${ACCEPTANCE_NEW_BOARDS:-true}
+    LEKTRUS_INK_VNEXT_INSTALL_SCHEMA: ${ACCEPTANCE_NEW_BOARDS:-true}
+    LEKTRUS_INK_VNEXT_BOARDS: ${ACCEPTANCE_BOARDS:-}
+    LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS: ${ACCEPTANCE_BOARDS:-}
+  volumes:
+    - acceptance_assets:/srv/lektrus-assets
+services:
+  db:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_USER: lektrus_acceptance
+      POSTGRES_DB: lektrus_ink_acceptance
+      POSTGRES_PASSWORD: ${ACCEPTANCE_DB_PASSWORD:?Set a unique URL-safe password}
+    volumes:
+      - acceptance_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lektrus_acceptance -d lektrus_ink_acceptance"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  # Both modes share the versioned schema and two isolated accounts.
+  # The API must not boot before init succeeds.
+  init:
+    <<: *acceptance-api
+    command: ["python", "ink_acceptance_stand.py", "init"]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *acceptance-api
+    depends_on:
+      db: {condition: service_healthy}
+      init: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,json; assert json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready',timeout=3))['ok']"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/selfhost/web.Dockerfile
+      args:
+        LEKTRUS_SITE_ORIGIN: https://localhost
+    environment:
+      LEKTRUS_DOMAIN: localhost
+    ports:
+      - "127.0.0.1:443:443"
+    volumes:
+      - acceptance_caddy:/data
+      - acceptance_caddy_config:/config
+    depends_on:
+      api: {condition: service_healthy}
+volumes:
+  acceptance_db:
+  acceptance_assets:
+  acceptance_caddy:
+  acceptance_caddy_config:

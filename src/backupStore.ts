@@ -12,3 +12,36 @@ export function validatePortableBundle(value:unknown):PortableBoardBundle{
  return b as PortableBoardBundle;
 }
 export const safeBackupName=(title:string)=>`${(title||"board").replace(/[\\/:*?"<>|]+/g,"_").trim().slice(0,80)||"board"}.orboard`;
+
+export type StoredAttachment={assetId:string;mime:string};
+
+export function withStoredAttachments(document:DocumentData, refs:ReadonlyMap<string,StoredAttachment>):DocumentData {
+  return {...document,items:document.items.map(item=>{
+    const ref=item.assetId && refs.get(item.assetId);
+    return ref && (item.kind==="image"||item.kind==="pdf") ? {...item,...ref} : item;
+  })};
+}
+
+// Use the stored representation, including any WebP optimization at upload.
+// Never mutate live document objects, or claim a complete copy after a lost read.
+export async function portableContents(document:DocumentData,read:(id:string)=>Promise<Blob|null|undefined>){
+  const assets:PortableAsset[]=[],refs=new Map<string,StoredAttachment>();
+  for(const item of document.items){
+    if(item.kind!=="image"&&item.kind!=="pdf")continue;
+    const id=item.assetId;
+    if(!id)throw Error("У вложения отсутствует идентификатор");
+    if(refs.has(id))continue;
+    const blob=await read(id);
+    if(!blob?.size)throw Error("Вложение недоступно. Копия не создана");
+    const mime=blob.type||item.mime||"application/octet-stream";
+    const data=await new Promise<string>((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(String(reader.result));
+      reader.onabort=reader.onerror=()=>reject(Error("Не удалось прочитать вложение"));
+      reader.readAsDataURL(blob.type?blob:blob.slice(0,blob.size,mime));
+    });
+    refs.set(id,{assetId:id,mime});
+    assets.push({id,name:item.name??"file",mime,size:blob.size,data});
+  }
+  return {document:withStoredAttachments(document,refs),assets};
+}

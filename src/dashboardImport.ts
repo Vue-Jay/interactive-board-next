@@ -1,8 +1,9 @@
 import { createBoard, type BoardSummary } from "./boardStore";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
+import { isSelfhostBackendEnabled, selfhostSaveDocument } from "./selfhostApi";
 import { putAsset } from "./assetStore";
 import { parseDocument, type DocumentData } from "./boardModel";
-import { validatePortableBundle } from "./backupStore";
+import { withStoredAttachments, type StoredAttachment, validatePortableBundle } from "./backupStore";
 import type { AuthUser } from "./authStore";
 
 type LegacyAsset={id:string;name?:string;mime?:string;data:string};
@@ -26,21 +27,37 @@ export async function inspectBoardImport(file:File):Promise<BoardImportPreview>{
 }
 
 export async function importAsNewBoard(user:AuthUser,preview:BoardImportPreview,onProgress?:(s:string)=>void):Promise<BoardSummary>{
+ // Imports run before BoardApp registers the board for self-hosted assets.
+ // Route this copy explicitly without changing the mode of any open editor.
+ const selfhost=isSelfhostBackendEnabled();
+ const media=new Map<string,"image"|"pdf">();
+ const files=new Set(preview.bundledAssets.map(asset=>asset.id));
+ for(const item of preview.data.items){
+  if(item.kind!=="image"&&item.kind!=="pdf")continue;
+  const id=item.assetId;
+  if(!id||!files.has(id))throw new Error("В копии отсутствует вложение.");
+  if(media.has(id)&&media.get(id)!==item.kind)throw new Error("У вложения разные типы.");
+  media.set(id,item.kind);
+ }
  const board=await createBoard(user,preview.title);
  try{
-  const idMap=new Map<string,string>();let n=0;
+  const idMap=new Map<string,StoredAttachment>();let n=0;
   for(const asset of preview.bundledAssets){
-   if(idMap.has(asset.id)||!preview.data.items.some(i=>i.assetId===asset.id))continue;
+   if(idMap.has(asset.id)||!media.has(asset.id))continue;
    onProgress?.(`Вложения: ${++n}/${preview.bundledAssets.length}`);
    if(!asset.data.startsWith("data:"))throw new Error("Некорректное вложение");
    const blob=await fetch(asset.data).then(r=>r.blob());
-   const item=preview.data.items.find(i=>i.assetId===asset.id);
+   if(!blob.size)throw new Error("Пустое вложение");
    const id=crypto.randomUUID();
-   await putAsset(id,item?.kind==="pdf"?blob.slice(0,blob.size,"application/pdf"):blob,board.id);
-   idMap.set(asset.id,id);
+   const mime=await putAsset(id,media.get(asset.id)==="pdf"?blob.slice(0,blob.size,"application/pdf"):blob,board.id,false,true,selfhost);
+   idMap.set(asset.id,{assetId:id,mime});
   }
-  const data:DocumentData={...preview.data,title:preview.title,items:preview.data.items.map(i=>i.assetId&&idMap.has(i.assetId)?{...i,assetId:idMap.get(i.assetId)!}:i)};
-  if(isRemoteBackendEnabled()){
+  const data:DocumentData={...withStoredAttachments(preview.data,idMap),title:preview.title};
+  if(selfhost){
+   // A newly created board has no document. A concurrent first write must
+   // conflict, never become a new base to overwrite with the import.
+   await selfhostSaveDocument(board.id,0,data);
+  }else if(isRemoteBackendEnabled()){
    const current=await getRemoteBoardDocument(board.id);
    const result=await saveRemoteBoardDocument(board.id,data,current?.version??null);
    if(!result.ok)throw new Error("Не удалось сохранить импортированную доску");

@@ -451,6 +451,7 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                             except httpx.HTTPError:pass
                             await asyncio.sleep(.5)
                         else:raise AssertionError("Vite did not start")
+                        print("legacy Chromium sync acceptance starting",flush=True)
                         browser=await asyncio.create_subprocess_exec(
                             sys.executable,"tests/participant-roles-browser.py","--sync-only",cwd=root,env=env,
                             stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT,start_new_session=True)
@@ -461,7 +462,8 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                             await browser.wait()
                             raise
                         assert browser.returncode==0,output.decode("utf-8",errors="replace")
-                        print(output.decode("utf-8",errors="replace"))
+                        print(output.decode("utf-8",errors="replace"),flush=True)
+                        print("legacy Chromium sync acceptance completed",flush=True)
                     finally:
                         if vite.returncode is None:
                             os.killpg(vite.pid,signal.SIGTERM)
@@ -909,6 +911,8 @@ async def test_thirty_socket_sustained_classroom_load(monkeypatch):
                         current_rss = rss_bytes()
                         if rss_peak is not None and current_rss is not None:
                             rss_peak = max(rss_peak, current_rss)
+                    if (i+1)%20==0:
+                        print(f"legacy classroom load: {i+1}/{rounds} rounds, {perf_counter()-started:.1f}s",flush=True)
                     await asyncio.sleep(max(0, .5-(perf_counter()-tick)))
                 duration = perf_counter()-started
                 gc.collect()

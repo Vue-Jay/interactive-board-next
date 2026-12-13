@@ -1,0 +1,50 @@
+/** Ordinary BoardApp selection commands bound to the existing authoritative
+ * session. No document commit, CAS, alternate socket or speculative write. */
+import type {DocumentData,Item} from "./boardModel";
+import type {createInkSession} from "./inkVNextSession";
+type Session=Pick<ReturnType<typeof createInkSession>,
+  "setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
+  "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
+  "beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
+type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
+export type BoardAppAuthorityEditor={
+  board:string;author:string;epoch:number;canWrite:boolean;nativeObjects?:boolean;
+  initialDocument:DocumentData;
+  session:Session;
+  /** Null means the authenticated projection is not available. The host
+   * must not supply a stale legacy document as a fallback. */
+  getItems:()=>Item[]|null;
+  subscribe:(listener:()=>void)=>()=>void;
+  uploadAsset:(id:string,file:File)=>Promise<string>;
+  readAsset:(id:string,signal?:AbortSignal)=>Promise<Blob>;
+};
+/** Only the existing negotiated ordinary-object translation contract is
+ * admitted here. Mixed ink/ordinary groups and other commands must fail
+ * closed until they have an equivalent journal operation. */
+export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[],ids:readonly string[],
+  canTransform:(item:Item)=>boolean):Move{
+  if(!session.status().writable||
+    !ids.length||ids.length>32||new Set(ids).size!==ids.length)throw Error("boardapp_authority_move_unavailable");
+  const byId=new Map(items.map(item=>[item.id,item] as const));
+  const ink=ids.every(id=>{const item=byId.get(id);return item?.kind==="pen"||item?.kind==="marker"});
+  if(!session.canStartGesture(ink?"move":"objectMove"))throw Error("boardapp_authority_move_unavailable");
+  for(const id of ids){
+    const item=byId.get(id),pose=session.getConfirmedObjectPose(id);
+    if(ink){
+      if(!item||item.hidden||item.locked||item.groupId||!canTransform(item)||session.isLockedInk(id)||!session.getConfirmedInk(id)?.finished)
+        throw Error("boardapp_authority_move_target");
+      continue;
+    }
+    if(!item||!pose||item.hidden||item.locked||item.groupId||
+      !["text","shape","image","pdf","formula","sticky"].includes(item.kind)||!canTransform(item)||
+      item.x!==pose.x||item.y!==pose.y)throw Error("boardapp_authority_move_target");
+  }
+  if(ink)session.beginMove(ids);else session.beginObjectMove(ids);
+  let finished=false;
+  return {
+    update(dx,dy){if(finished)throw Error("boardapp_authority_move_finished");if(ink)session.updateMove(dx,dy);else session.updateObjectMove(dx,dy)},
+    // Cancellation has the same semantics as the existing SVG pointer
+    // adapter: finish the sampled intent, never synthesize an inverse write.
+    finish(){if(!finished){finished=true;if(ink)session.finishMove();else session.finishObjectMove()}}
+  };
+}

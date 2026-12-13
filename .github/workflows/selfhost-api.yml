@@ -74,7 +74,7 @@ jobs:
       - name: Test public asset retention
         run: python -m pytest -q server/test_retain_web_assets.py server/test_android_updates.py
       - name: Integration tests against disposable PostgreSQL
-        run: python -m pytest -q -rP server/test_document_delta.py server/test_api.py server/test_assets.py server/test_invitations.py server/test_registration.py server/test_admin.py server/test_comments.py server/test_education.py server/test_pilot_objects.py server/test_pilot_operations.py server/test_live_frames.py server/test_realtime_permissions.py server/test_guest_history_visits.py server/test_participant_roles.py server/test_board_presence_policy.py server/test_native_realtime_events.py server/test_native_mobile_api.py
+        run: python -m pytest -q -rP server/test_ink_operations.py server/test_ink_object_motion.py server/test_ink_public_wire.py server/test_ink_wakeup_watermark.py server/test_ink_write_diagnostics.py server/test_ink_pool_admission.py server/test_ink_snapshot_cache.py server/test_ink_board_identity.py server/test_ink_participant_seats.py server/test_ink_object_guards.py server/test_ink_mixed_manifest.py server/test_ink_mixed_order.py server/test_ink_membership_fence.py server/test_ink_order_slots.py server/test_ink_order_recovery.py server/test_ink_mixed_order_pg.py server/test_ink_protocol_fence.py server/test_ink_writer_admission.py server/test_ink_pilot_gateway.py server/test_ink_legacy_geometry.py server/test_ink_legacy_author.py server/test_ink_legacy_partition.py server/test_ink_legacy_backfill.py server/test_ink_frozen_assets.py server/test_ink_pilot_pdf_preflight.py server/test_ink_pilot_raster_policy.py server/test_ink_backfill_pg.py server/test_ink_guard_page.py server/test_ink_journal.py server/test_document_delta.py server/test_api.py server/test_assets.py server/test_invitations.py server/test_registration.py server/test_admin.py server/test_comments.py server/test_education.py server/test_pilot_objects.py server/test_pilot_operations.py server/test_live_frames.py server/test_realtime_permissions.py server/test_guest_history_visits.py server/test_participant_roles.py server/test_board_presence_policy.py server/test_native_realtime_events.py server/test_native_mobile_api.py
       - name: Build minimal production image
         run: docker build -f server/Dockerfile -t lektrus-selfhost-api:ci server
       - name: Boot actual API container and test private disk permissions
@@ -104,18 +104,50 @@ jobs:
           LEKTRUS_JWT_SECRET: ci-only-secret-not-for-production-1234567890
         run: |
           set -euo pipefail
-          compose=(docker compose -f deploy/selfhost/compose.yaml)
+          docker compose -f deploy/selfhost/compose.yaml config -q
+          compose=(docker compose -p "lektrus-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" -f deploy/selfhost/compose.yaml -f deploy/selfhost/compose.ci.yaml)
           trap '"${compose[@]}" logs; "${compose[@]}" down -v' EXIT
-          "${compose[@]}" config -q
+          # Validate that the override really replaced public fixed ports.
+          "${compose[@]}" config --format json | python -c 'import json,sys; p=json.load(sys.stdin)["services"]["web"]["ports"]; assert len(p)==2 and {v["target"] for v in p}=={80,443} and all(v.get("host_ip")=="127.0.0.1" and v.get("published") in (None,"0",0) and v.get("protocol","tcp")=="tcp" for v in p),p'
           "${compose[@]}" up --build --wait --wait-timeout 120
-          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -H 'Host: lektrus.example' http://127.0.0.1/app | grep '/assets/' >/dev/null
-          curl -fsS -H 'Host: lektrus.example' http://127.0.0.1/api/v1/health | grep '"ok":true' >/dev/null
+          endpoint=$("${compose[@]}" port web 80)
+          [[ "$endpoint" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          echo "VPS smoke HTTP endpoint: $endpoint"
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -H 'Host: lektrus.example' "http://$endpoint/app" | grep '/assets/' >/dev/null
+          curl -fsS -H 'Host: lektrus.example' "http://$endpoint/api/v1/health" | grep '"ok":true' >/dev/null
           expected_migrations=$(find server/sql -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -printf '%f\n' | LC_ALL=C sort)
           applied_migrations=$("${compose[@]}" exec -T db psql -U lektrus -d lektrus -Atc \
             "SELECT filename FROM lektrus_schema_versions ORDER BY filename;" | LC_ALL=C sort)
           test -n "$expected_migrations"
           test "$applied_migrations" = "$expected_migrations"
 
+      - name: Boot the packaged native-board acceptance stand
+        env:
+          ACCEPTANCE_DB_PASSWORD: ci-only-acceptance-password
+          ACCEPTANCE_JWT_SECRET: ci-only-acceptance-secret-not-for-production-1234567890
+          ACCEPTANCE_USER_PASSWORD: ci-only-acceptance-login-password
+          ACCEPTANCE_NEW_BOARDS: 'true'
+          ACCEPTANCE_BOARDS: ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          compose=(docker compose -p "lektrus-native-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" -f deploy/selfhost/compose.ink-acceptance.yaml)
+          ca=$(mktemp)
+          trap '"${compose[@]}" logs; "${compose[@]}" down -v; rm -f "$ca"' EXIT
+          "${compose[@]}" config --format json | python -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert not s["db"].get("ports") and not s["api"].get("ports") and not s["init"].get("ports"); assert s["api"]["depends_on"]["init"]["condition"]=="service_completed_successfully"; assert s["api"]["environment"]["LEKTRUS_INK_VNEXT_NEW_BOARDS"]=="true"; assert len(s["web"]["ports"])==1 and s["web"]["ports"][0]["host_ip"]=="127.0.0.1"'
+          "${compose[@]}" up -d --build --wait --wait-timeout 180
+          "${compose[@]}" exec -T api python ink_acceptance_stand.py smoke-native
+          for i in $(seq 1 20); do
+            if "${compose[@]}" cp web:/data/caddy/pki/authorities/local/root.crt "$ca" &&
+                curl --cacert "$ca" -fsS https://localhost/api/v1/ready | grep '"ok":true' >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --cacert "$ca" -fsS https://localhost/api/v1/ready | grep '"ok":true' >/dev/null
+          curl --cacert "$ca" -fsS https://localhost/app | grep '/assets/' >/dev/null
+          echo "Packaged acceptance checkout: $(git rev-parse HEAD)"
+          curl --cacert "$ca" -fsS https://localhost/web-build.json | python -c 'import json,sys; b=json.load(sys.stdin)["build"]; assert isinstance(b,str) and b; print("Compiled web build:",b)'
       - name: Verify the Amvera image with PostgreSQL and a persisted disk
         if: github.ref_name == 'main' || github.base_ref == 'main' || github.ref_name == 'deploy/amvera-lektrus' || github.base_ref == 'deploy/amvera-lektrus'
         env:
@@ -129,7 +161,8 @@ jobs:
           start_app() {
             docker run -d --name lektrus-amvera-ci --network host -v lektrus-amvera-ci:/data \
               -e DATABASE_URL -e LEKTRUS_ALLOWED_ORIGINS -e LEKTRUS_JWT_SECRET \
-              -e LEKTRUS_APPLY_SCHEMA lektrus-amvera:ci
+              -e LEKTRUS_APPLY_SCHEMA -e LEKTRUS_INK_VNEXT_NEW_BOARDS \
+              -e LEKTRUS_INK_VNEXT_INSTALL_SCHEMA -e LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS lektrus-amvera:ci
             curl --retry 12 --retry-all-errors --retry-delay 1 -fsS \
               http://127.0.0.1:8080/api/v1/health | grep '"ok":true' >/dev/null
             curl --max-time 5 -fsS http://127.0.0.1:8080/api/v1/ready | grep '"ok":true' >/dev/null
@@ -178,12 +211,139 @@ jobs:
           start_app
           docker exec -u 10001 lektrus-amvera-ci cat /data/assets/probe | grep -x persisted >/dev/null
           test "$(curl -so /dev/null -w '%{http_code}' http://127.0.0.1:8080/assets/probe)" = 404
+          # Actual release image on a separate disposable database with an
+          # existing legacy document. Exercise opt-in installation and restart.
+          docker stop lektrus-amvera-ci
+          docker rm lektrus-amvera-ci
+          python - <<'PY'
+          import asyncio, os
+          import asyncpg
+
+          async def create_database():
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              try:
+                  await conn.execute("CREATE DATABASE lektrus_native_release_ci")
+              finally:
+                  await conn.close()
+
+          asyncio.run(create_database())
+          PY
+          export DATABASE_URL="postgresql://lektrus:test-password-only@127.0.0.1:5432/lektrus_native_release_ci"
+          PYTHONPATH=server python - <<'PY'
+          import asyncio, os, json
+          from uuid import UUID
+          import asyncpg, bcrypt
+          from schema import apply_schema
+
+          async def seed_legacy():
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              owner = UUID("10000000-0000-4000-8000-000000000001")
+              board = UUID("10000000-0000-4000-8000-000000000002")
+              try:
+                  await apply_schema(conn)
+                  await conn.execute("""INSERT INTO account_users
+                      (id,email,password_hash,display_name,account_role,teacher_status,email_confirmed_at)
+                      VALUES($1,'release-ci@example.test',$2,'CI','teacher','approved',now())""",
+                      owner,bcrypt.hashpw(b"ci-native-release-password",bcrypt.gensalt(rounds=4)).decode())
+                  await conn.execute("INSERT INTO boards(id,owner_id,title) VALUES($1,$2,'Legacy before release')",board,owner)
+                  await conn.execute("""INSERT INTO board_documents(board_id,document,version,updated_by)
+                      VALUES($1,$2::jsonb,1,$3)""",board,json.dumps({"version":1,"title":"Legacy before release",
+                      "view":{"x":0,"y":0,"zoom":1},"items":[]}),owner)
+                  assert await conn.fetchval("SELECT to_regclass('ink_vnext_streams') IS NULL")
+              finally:
+                  await conn.close()
+
+          asyncio.run(seed_legacy())
+          PY
+          export LEKTRUS_INK_VNEXT_NEW_BOARDS=true LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=true
+          start_app
+          python - <<'PY'
+          import asyncio, os
+          from uuid import UUID
+          import asyncpg, httpx
+
+          async def native_release_smoke():
+              legacy = UUID("10000000-0000-4000-8000-000000000002")
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              try:
+                  async with httpx.AsyncClient(base_url="http://127.0.0.1:8080") as client:
+                      login = await client.post("/api/v1/auth/login",json={"email":"release-ci@example.test","password":"ci-native-release-password"})
+                      assert login.status_code==200,login.status_code
+                      headers={"Authorization":"Bearer "+login.json()["access_token"]}
+                      old=await client.get(f"/api/v1/boards/{legacy}/document?entry_protocol=true",headers=headers)
+                      assert old.status_code==200 and old.json()["document"]["title"]=="Legacy before release",old.status_code
+                      assert old.json()["writer_admission"]=={"state":"legacy","epoch":0,"version":1}
+                      assert not await conn.fetchval("SELECT ink_vnext_native OR ink_vnext_legacy_frozen FROM boards WHERE id=$1",legacy)
+                      assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_streams WHERE board_id=$1)",legacy)
+                      created=await client.post("/api/v1/boards",headers=headers,json={"title":"Release native smoke"})
+                      assert created.status_code==201,created.status_code
+                      new=UUID(created.json()["id"])
+                      grant=await client.get(f"/api/v1/boards/{new}/ink-vnext/entry",headers=headers)
+                      assert grant.status_code==200,grant.status_code
+                      assert grant.json()["nativeBoard"] is True and grant.json()["canWrite"] is True
+                      assert grant.json()["admission"]=={"state":"pilot","epoch":1,"version":1}
+                  assert await conn.fetchval("SELECT count(*) FROM lektrus_native_schema_versions")==1
+                  print("Amvera explicit native release: legacy unchanged, native creation PASS")
+              finally:
+                  await conn.close()
+
+          asyncio.run(native_release_smoke())
+          PY
+          docker stop lektrus-amvera-ci
+          docker rm lektrus-amvera-ci
+          # Stop expanding native creation without disabling the gateway.
+          export LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=true
+          start_app
+          python - <<'PY'
+          import asyncio, os
+          import asyncpg, httpx
+
+          async def check_restart():
+              conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+              try:
+                  assert await conn.fetchval("SELECT count(*) FROM lektrus_native_schema_versions")==1
+                  assert await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE head=1 AND writer_mode='isolated_test'")==1
+                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE ink_vnext_native AND ink_vnext_legacy_frozen")==1
+                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE NOT ink_vnext_native AND NOT ink_vnext_legacy_frozen")==1
+                  native=await conn.fetchval("SELECT id FROM boards WHERE ink_vnext_native")
+                  async with httpx.AsyncClient(base_url="http://127.0.0.1:8080") as client:
+                      login=await client.post("/api/v1/auth/login",json={"email":"release-ci@example.test","password":"ci-native-release-password"})
+                      assert login.status_code==200,login.status_code
+                      headers={"Authorization":"Bearer "+login.json()["access_token"]}
+                      grant=await client.get(f"/api/v1/boards/{native}/ink-vnext/entry",headers=headers)
+                      assert grant.status_code==200 and grant.json()["nativeBoard"] is True and grant.json()["canWrite"] is True
+                      assert (await client.get(f"/api/v1/boards/{native}/document?entry_protocol=true",headers=headers)).status_code==409
+                      created=await client.post("/api/v1/boards",headers=headers,json={"title":"Created during release pause"})
+                      assert created.status_code==201,created.status_code
+                      legacy=created.json()["id"]
+                      entry=await client.get(f"/api/v1/boards/{legacy}/document?entry_protocol=true",headers=headers)
+                      assert entry.status_code==200 and entry.json()["writer_admission"]=={"state":"legacy","epoch":0,"version":0}
+                      saved=await client.put(f"/api/v1/boards/{legacy}/document",headers=headers,json={"expected_version":0,"document":{
+                          "version":1,"title":"Created during release pause","view":{"x":0,"y":0,"zoom":1},"items":[]}})
+                      assert saved.status_code==200,saved.status_code
+                      assert (await client.get(f"/api/v1/boards/{legacy}/document?entry_protocol=true",headers=headers)).json()["writer_admission"]=={"state":"legacy","epoch":0,"version":1}
+                  assert await conn.fetchval("SELECT count(*) FROM ink_vnext_streams")==1
+                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE NOT ink_vnext_native AND NOT ink_vnext_legacy_frozen")==2
+                  print("Amvera release restart: schema and both boards retained PASS")
+                  print("Amvera native creation pause: native grant retained and new writable legacy board PASS")
+              finally:
+                  await conn.close()
+
+          asyncio.run(check_restart())
+          PY
 
 
 
-  realtime-browser:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+  realtime-browser-shard:
+    name: realtime-browser / ${{ matrix.shard }}
+    # Pin the tested browser OS family: ubuntu-latest moved to 26.04,
+    # whose dependency bootstrap intermittently loses required font packages.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [legacy, capacity, sustained, network, erase]
     services:
       postgres:
         image: postgres:17.6-alpine
@@ -219,16 +379,38 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check playwright==1.64.1
           python -m playwright install --with-deps chromium
+      - name: Validate shard coverage and runner
+        if: matrix.shard == 'capacity'
+        run: |
+          node tests/fixtures/test-ink-phase-trace.mjs
+          python -m pytest -q server/test_ink_browser_ci.py server/test_ink_test_guard_browser.py server/test_ink_test_durable_rows.py server/test_ink_test_connection_wait.py server/test_ink_test_chromium_process.py tests/test_legacy_ink_tail_trace.py
       - name: Integration tests against disposable PostgreSQL
         env:
           LEKTRUS_RUN_BROWSER_SYNC: '1'
-        run: python -m pytest -q -rP server/test_ws_e2e.py
+          PYTHONUNBUFFERED: '1'
+          # Only the disposable network runner may install the port-scoped qdisc.
+          LEKTRUS_ALLOW_TEST_NETEM: ${{ matrix.shard == 'network' && '1' || '0' }}
+        run: python -u server/ink_browser_ci.py "${{ matrix.shard }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: isolated-board-sync-browser-evidence
-          path: artifacts/participant-roles
+          name: ${{ matrix.shard == 'legacy' && 'isolated-board-sync-browser-evidence' || format('isolated-board-sync-browser-evidence-{0}', matrix.shard) }}
+          path: |
+            artifacts/participant-roles
+            artifacts/realtime-browser
           if-no-files-found: ignore
+
+  # Preserve the existing check name; fail closed on any non-successful shard.
+  realtime-browser:
+    runs-on: ubuntu-latest
+    needs: realtime-browser-shard
+    if: always()
+    timeout-minutes: 2
+    steps:
+      - name: Require every browser shard
+        env:
+          BROWSER_RESULT: ${{ needs.realtime-browser-shard.result }}
+        run: test "$BROWSER_RESULT" = success
 
   # Keep the existing required check name and manual deployment dependency.
   # Each worker has its own disposable database; never run destructive

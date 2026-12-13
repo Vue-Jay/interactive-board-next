@@ -23,6 +23,8 @@ RUN apt-get update \
     && mkdir -p /data
 COPY server/*.py ./
 COPY server/sql ./sql
+# Explicit native release installer; ordinary schema application stays unchanged.
+COPY server/experimental_sql ./experimental_sql
 COPY --from=web /build/dist /srv/web
 COPY --from=proxy /usr/bin/caddy /usr/bin/caddy
 COPY deploy/amvera/Caddyfile deploy/amvera/start.sh ./

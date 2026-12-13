@@ -162,20 +162,25 @@ export function writeScopedBoardCache(key:string,raw:string):Promise<boolean>{
   })();
  });
 }
-export async function readScopedBoardCache(key:string):Promise<string|null>{
- if(typeof indexedDB==="undefined")return localStorage.getItem(key);
+// Explicit read of the IndexedDB copy, separate from the legacy fallback.
+export async function readIndexedBoardCache(key:string):Promise<string|null>{
+ if(typeof indexedDB==="undefined")throw new Error("IndexedDB unavailable");
  // Opening another board instance in this realm must not read an older
  // draft while its predecessor is still committing the newest value.
  const pending=workingCopyWrites.get(key);
  if(pending)await pending.drained;
  const database=await openWorkingCopyDatabase();
- const cached=await new Promise<string|null>((resolve,reject)=>{
+ return new Promise<string|null>((resolve,reject)=>{
   const tx=database.transaction("copies","readonly");
   const request=tx.objectStore("copies").get(key);
   request.onsuccess=()=>resolve(typeof request.result==="string"?request.result:null);
   request.onerror=()=>reject(request.error);
   tx.onabort=()=>reject(tx.error??new Error("Чтение отменено"));
  });
+}
+export async function readScopedBoardCache(key:string):Promise<string|null>{
+ if(typeof indexedDB==="undefined")return localStorage.getItem(key);
+ const cached=await readIndexedBoardCache(key);
  // Older builds' copies remain readable until their first committed migration.
  return cached??localStorage.getItem(key);
 }

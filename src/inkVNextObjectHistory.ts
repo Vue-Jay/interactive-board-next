@@ -1,0 +1,116 @@
+/** Personal history for ordinary-object translation, sharing the existing
+ * unified chronological stack and durable FIFO. Only retired own gestures
+ * and exact retired history commands may bind a logical revision. */
+import type {ConfirmedInkStore,ConfirmedObjectPose} from "./inkVNextStore";
+import {matchesQueuedInkIntent,type QueuedInkBatch} from "./inkVNextOutbox";
+import {validObjectMovePosition,type ObjectMoveBounds} from "./inkVNextObjectMove";
+type Direction="undo"|"redo";
+type Position=Pick<ConfirmedObjectPose,"x"|"y"|"body">;
+type Item=Readonly<{id:string;before:Position;after:Position;beforeToken:object;afterToken:object}>;
+type Entry=readonly Item[];
+type Expected={pose:ConfirmedObjectPose;token:object};
+type Flight={direction:Direction;entry:Entry;expected:Map<string,Expected>;operations:readonly Record<string,unknown>[];queued:boolean};
+type Options={store:ConfirmedInkStore;enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
+  bounds:(id:string)=>ObjectMoveBounds|undefined;canEdit:()=>boolean;canRun:()=>boolean;newId:()=>string;limit:number;
+  onRecorded:()=>void;onChange:()=>void;onError:(error:unknown)=>void};
+const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
+function sameBody(a:Position,b:Position){
+  if(a.body===b.body)return true;
+  const left=a.body,right=b.body;
+  if(!left||!right||Object.keys(left).length!==Object.keys(right).length)return false;
+  // The server sorts body keys. Locally synthesized undo adds hidden last.
+  return Object.keys(left).every(key=>Object.hasOwn(right,key)&&JSON.stringify(left[key])===JSON.stringify(right[key]));
+}
+function equal(a:Position,b:Position){return a.x===b.x&&a.y===b.y&&sameBody(a,b)}
+function exact(a:ConfirmedObjectPose|undefined,b:ConfirmedObjectPose){return !!a&&a.id===b.id&&a.generation===b.generation&&equal(a,b)}
+function copy(p:Position):Position{return Object.freeze({x:p.x,y:p.y,...(p.body?{body:p.body}:{})})}
+export function createObjectMoveHistory(options:Options){
+  const {store}=options;
+  const undo:Entry[]=[],redo:Entry[]=[];
+  const revisions=new Map<string,{pose:ConfirmedObjectPose;token:object}>();
+  let pending:Flight|null=null,disposed=false,blocked=false;
+  function token(p:ConfirmedObjectPose){
+    const previous=revisions.get(p.id);
+    return previous&&exact(previous.pose,p)?previous.token:undefined;
+  }
+  function bind(p:ConfirmedObjectPose,t:object){revisions.set(p.id,{pose:p,token:t})}
+  function recordMove(before:ReadonlyMap<string,ConfirmedObjectPose>,after:ReadonlyMap<string,ConfirmedObjectPose>){
+    if(disposed||blocked||pending||!store.objectMotion()||!before.size||before.size>32||before.size!==after.size)
+      throw Error("object_history_record_unavailable");
+    const pairs:{a:ConfirmedObjectPose;b:ConfirmedObjectPose}[]=[];
+    for(const [id,a] of before){
+      const b=after.get(id);
+      if(!b||a.id!==id||b.id!==id||!exact(store.getObjectPose(id),b)||
+        b.generation<a.generation||(!equal(a,b)&&b.generation===a.generation))throw Error("object_history_record_conflict");
+      pairs.push({a,b});
+    }
+    const items:Item[]=[];
+    for(const {a,b} of pairs){
+      const beforeToken=token(a)??{};
+      if(equal(a,b)){bind(b,beforeToken);continue}
+      const afterToken={};bind(b,afterToken);
+      items.push(Object.freeze({id:a.id,before:copy(a),after:copy(b),beforeToken,afterToken}));
+    }
+    if(items.length){
+      undo.push(Object.freeze(items));if(undo.length>options.limit)undo.shift();
+      redo.length=0;options.onRecorded();
+    }
+    options.onChange();
+  }
+  function available(direction:Direction){
+    if(disposed||blocked||pending||!store.objectMotion()||!store.hasSnapshot()||!options.canRun()||!options.canEdit())return false;
+    const entry=(direction==="undo"?undo:redo).at(-1);
+    return !!entry&&entry.every(item=>{
+      const p=store.getObjectPose(item.id),bounds=options.bounds(item.id);
+      const target=direction==="undo"?item.before:item.after;
+      return !!p&&!!bounds&&p.generation<Number.MAX_SAFE_INTEGER&&
+        token(p)===(direction==="undo"?item.afterToken:item.beforeToken)&&
+        validObjectMovePosition({...p,...target},bounds);
+    });
+  }
+  async function run(direction:Direction){
+    if(!available(direction))throw Error("object_history_"+direction+"_conflict");
+    const entry=(direction==="undo"?undo:redo).at(-1)!;
+    const operations:Record<string,unknown>[]=[],expected=new Map<string,Expected>(),seen=new Set<string>();
+    for(const item of entry){
+      const p=store.getObjectPose(item.id)!;
+      const target=direction==="undo"?item.before:item.after;
+      const t=direction==="undo"?item.beforeToken:item.afterToken;
+      if(equal(p,target))throw Error("object_history_empty_translation");
+      const op_id=options.newId();if(!IDENT.test(op_id)||seen.has(op_id))throw Error("object_history_id");
+      seen.add(op_id);
+      operations.push(Object.freeze({...(sameBody(p,target)?{type:"object_translate"}:{type:"object_set",body:target.body}),object_id:item.id,generation:p.generation,op_id,x:target.x,y:target.y}));
+      expected.set(item.id,{pose:Object.freeze({...p,...target,generation:p.generation+1}),token:t});
+    }
+    const f:Flight={direction,entry,expected,operations:Object.freeze(operations),queued:false};
+    pending=f;options.onChange();
+    try{await options.enqueue(f.operations);f.queued=true}
+    catch(error){blocked=true;options.onError(error);options.onChange();throw error}
+  }
+  function appliedBatch(batch:QueuedInkBatch){
+    const f=pending;if(!f||blocked)return;
+    if(!matchesQueuedInkIntent(batch,f.operations))return;
+    // Validate the entire group before assigning any old logical revision.
+    // If a later foreign operation is already visible, retain the evidence
+    // and fail closed instead of rebinding that participant's generation.
+    for(const [id,e] of f.expected)if(!exact(store.getObjectPose(id),e.pose)){
+      blocked=true;options.onError(Error("object_history_applied_conflict"));options.onChange();return;
+    }
+    for(const [id,e] of f.expected)bind(store.getObjectPose(id)!,e.token);
+    (f.direction==="undo"?undo:redo).pop();(f.direction==="undo"?redo:undo).push(f.entry);
+    pending=null;options.onChange();
+  }
+  function discardConflict(direction:Direction){
+    if(disposed||blocked||pending||!options.canRun()||!options.canEdit()||available(direction))return false;
+    const stack=direction==="undo"?undo:redo,entry=stack.at(-1);
+    if(!entry||entry.some(item=>options.bounds(item.id)?.locked))return false;
+    stack.pop();options.onChange();return true;
+  }
+  const unsubscribe=store.subscribeObjectPoses(()=>options.onChange());
+  return {recordMove,undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
+    canUndo:()=>available("undo"),canRedo:()=>available("redo"),
+    stats:()=>({pending:!!pending,blocked}),
+    recovery:()=>pending?{operations:pending.operations,queued:pending.queued,direction:pending.direction}:null,
+    clearRedo(){redo.length=0;options.onChange()},
+    dispose(){disposed=true;unsubscribe();undo.length=redo.length=0;revisions.clear();pending=null}};
+}

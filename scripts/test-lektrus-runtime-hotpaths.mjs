@@ -53,7 +53,7 @@ for(let trial=0;trial<4;trial++){
 }
 
 const receivedStart=app.indexOf("  receiveRemote.current = row => {");
-const receivedEnd=app.indexOf("  useEffect(() => demoMode||layoutEditing||!boardRealtimeAwake?",receivedStart);
+const receivedEnd=app.indexOf("  useEffect(() => rollbackEditor||layoutEditing||!documentSyncEnabled",receivedStart);
 assert.ok(receivedStart>=0 && receivedEnd>receivedStart);
 const receiver=app.slice(receivedStart,receivedEnd);
 assert.ok(receiver.indexOf('if (preliminary === "ignore")')>=0);
@@ -98,15 +98,51 @@ const compiledSync=ts.transpileModule(sync,{
 }).outputText;
 const syncAPI={};
 vm.runInNewContext(compiledSync,{exports:syncAPI,require:()=>({})});
+// A viewport-only change, repeated ACK/backup or equivalent shared metadata
+// must not traverse an unchanged 10k-item immutable array again. Verify exact
+// wire equality with the old hash, not merely equality between cached calls.
+{
+ const backing=Array.from({length:10000},(_,i)=>({id:"ink-"+i,kind:"pen",points:[{x:i,y:i+1}]}));
+ let reads=0;
+ const items=new Proxy(backing,{get(target,key,receiver){
+   if(typeof key==="string"&&/^\d+$/.test(key))reads++;
+   return Reflect.get(target,key,receiver);
+ }});
+ const doc={version:1,title:"lesson",subject:"math",view:{x:0,y:0,zoom:1},items,
+  background:{mode:"dots",color:"#f7f7f8",opacity:100},backgroundShared:true};
+ const reader=syncAPI.createDocumentFingerprintReader();
+ const original=syncAPI.documentFingerprint(doc);
+ assert.equal(reader(doc),original);
+ const afterFirst=reads;
+ for(let i=0;i<200;i++)assert.equal(reader({...doc,view:{x:i,y:i,zoom:1},
+  background:{opacity:100,color:"#f7f7f8",mode:"dots"}}),original);
+ assert.equal(reads,afterFirst,"Unchanged shared snapshot must not traverse the item array");
+ const variants=[
+  {...doc,title:"new title"},{...doc,subject:"physics"},
+  {...doc,backgroundShared:false},{...doc,background:{...doc.background,opacity:50}},
+  {...doc,background:undefined},{...doc,background:{...doc.background,extra:1}},
+  {...doc,items:[...backing.slice(0,-1),{...backing.at(-1),points:[{x:1,y:2}]}]},
+  {...doc,items:backing.slice().reverse()},
+  {...doc,ink:[{after:1,stroke:{id:"legacy",kind:"pen",points:[{x:2,y:3}]}}]},
+ ];
+ for(const variant of variants)assert.equal(reader(variant),syncAPI.documentFingerprint(variant));
+ assert.equal(reader(doc),original,"Cache must not keep the previous metadata or legacy ink");
+ assert.match(app,/useState\(createDocumentFingerprintReader\)/);
+}
 // Exercise the actual save admission path with a pending retry. Repeated
 // pointer/autosave calls must return before even inspecting the document.
 const saveEntry=app.slice(app.indexOf("  const pushRemoteSnapshot = useCallback(async"),app.indexOf("    // An inverse edit can equal"));
-const saveAdmission=saveEntry.slice(saveEntry.indexOf("    if (layoutEditing"));
-const guard=new Function("remoteRetryTimer","layoutEditing","documentSyncEnabled","canEdit","boardMounted","pendingRemote","boardIdleSleeping","boardResumePendingRef",saveAdmission+"return true;");
-const retry={current:1};
-const canSave=()=>guard(retry,false,true,true,{current:true},{current:null},{current:false},{current:false});
+const admissionStart=saveEntry.indexOf("    if (rollbackWriteBlocked.current || layoutEditing");
+assert.ok(admissionStart>=0,"Exercise the actual recovery stop and ordinary save guard");
+const saveAdmission=saveEntry.slice(admissionStart);
+const guard=new Function("rollbackWriteBlocked","remoteRetryTimer","layoutEditing","documentSyncEnabled","canEdit","boardMounted","pendingRemote","boardIdleSleeping","boardResumePendingRef",saveAdmission+"return true;");
+const retry={current:1},blocked={current:false};
+const canSave=()=>guard(blocked,retry,false,true,true,{current:true},{current:null},{current:false},{current:false});
 for(let i=0;i<200;i++)assert.equal(canSave(),undefined,"Fresh edits must not bypass an active retry timer");
 retry.current=null;assert.equal(canSave(),true,"Retry timer may send the newest snapshot");
+blocked.current=true;
+for(let i=0;i<200;i++)assert.equal(canSave(),undefined,"A stopped rollback editor must never retry");
+blocked.current=false;assert.equal(canSave(),true);
 assert.deepEqual([1,2,3,4,5,50].map(n=>syncAPI.remoteSaveRetryDelay(n,false)),[1000,2000,4000,8000,8000,8000]);
 assert.equal(syncAPI.remoteSaveRetryDelay(1,true),30000);
 assert.equal(syncAPI.canReleaseDeniedSaveRetry(null,140,"a","b"),false,"Network backoff is not a permission denial");
@@ -372,7 +408,7 @@ console.log("Ink motion: one item identity, early rendering, ordered ACK, erase 
 // Cold-open work must not run again on every React render or first stroke.
 const coldBoard=readFileSync("src/BoardApp.tsx","utf8");
 const coldApp=readFileSync("src/App.tsx","utf8");
-assert.match(coldApp,/void loadBoardApp\(\)\.catch\(\(\)=>\{\}\);\s*const selfhost=isSelfhostBackendEnabled\(\);\s*const entry=selfhost\?await readBoardWithRetry\(\(\)=>getSelfhostBoardEntry\(authUser,boardId,entryAbort\.signal\)/,
+assert.match(coldApp,/void loadBoardApp\(\)\.catch\(\(\)=>\{\}\);\s*const selfhost=isSelfhostBackendEnabled\(\);\s*let entry:Awaited<ReturnType<typeof getSelfhostBoardEntry>>=null;\s*if\(selfhost\)\{\s*try\{entry=await readBoardWithRetry\(\(\)=>getSelfhostBoardEntry\(authUser,boardId,entryAbort\.signal\),\(\)=>alive\)\}/,
  "Start loading the lazy board module before the authorized entry request");
 assert.match(coldApp,/await openBoard\(board, \(\) => alive,startedAt,entry\?\.document\)/);
 assert.match(coldApp,/const remote = selfhost \? prefetched\?\?await readBoardWithRetry/,"An authorized prefetched document must not be fetched twice");
@@ -588,7 +624,9 @@ assert.match(coldBoard,/event:"board_first_frame"/);
 
 // Check cleanup on graph virtualization/unmount and every gesture exit.
 {
- const graph=app.slice(app.indexOf("function GraphView("),app.indexOf("export default function BoardApp("));
+ const graphStart=app.indexOf("function GraphView("),graphEnd=app.indexOf("function LegacyBoardApp(");
+ assert.ok(graphStart>=0&&graphEnd>graphStart,"GraphView must be isolated from the board component");
+ const graph=app.slice(graphStart,graphEnd);
  assert.match(graph,/useEffect\(\(\)=>\(\)=>\{graphPointerCleanup\.current\?\.\(\);\},\[\]\)/);
  assert.equal((graph.match(/graphPointerCleanup\.current=cleanup;/g)||[]).length,3);
  assert.equal((graph.match(/window\.addEventListener\("blur",blur\);/g)||[]).length,3);

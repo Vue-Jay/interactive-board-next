@@ -403,6 +403,22 @@ assert.equal((await api.selfhostReadDocument("board-1")).version,3);
  assert.equal(entry.document.version,3);
  assert.deepEqual(records.slice(from).map(r=>r.path),["/api/v1/boards/board-1/document"]);
  assert.ok(records[from].query.includes("include_board=true"));
+ assert.ok(records[from].query.includes("entry_protocol=true"));
+ // Do not fall back, rebase or read metadata when the normal entry receives
+ // an incompatible writer state, even with an otherwise valid document.
+ for(const writer_admission of [
+   {state:"pilot",epoch:1,version:3},{state:"preparing",epoch:0,version:3},
+   {state:"legacy",epoch:1,version:3},{state:"legacy",epoch:0,version:4},null
+ ]){
+   env.setBoardResponse({board_id:"board-1",version:3,document:{items:[]},writer_admission});
+   const start=records.length;
+   await assert.rejects(api.selfhostReadBoardEntry("board-1"),e=>e.status===409&&e.code==="ink_writer_admission_required");
+   assert.equal(records.length,start+1);
+ }
+ env.setBoardResponse({board_id:"board-1",version:3,document:{items:[]},writer_admission:{state:"legacy",epoch:0,version:3}});
+ assert.equal((await api.selfhostReadDocument("board-1",undefined,true,false,true)).version,3);
+ assert.ok(records.at(-1).query.includes("entry_protocol=true"));
+ env.setBoardResponse(null);
  env.setCombinedEntry(false);
  const legacyStart=records.length;
  assert.equal((await api.selfhostReadBoardEntry("board-1")).board.id,"board-1");
@@ -1148,7 +1164,8 @@ assert.equal(hidden.timers.size,0,"Do not poll hidden views");
 hidden.doc.visibilityState="visible";hidden.doc.dispatchEvent(new Event("visibilitychange"));await flush();
 assert.equal(hidden.state().reason,"server","Resume pending confirmation when the tab becomes visible");
 hidden.cleanup();assert.equal(hidden.timers.size,0);
-assert.match(appSource,/serviceAvailability\.reason&&!activeBoard&&!preserveNativeAuth/);
+assert.match(appSource,/serviceAvailability\.reason&&!activeBoard&&!activePilot&&!preserveNativeAuth/);
+assert.match(appSource,/useServiceAvailability\(isSelfhostBackendEnabled\(\)&&!LEKTRUS_LOCAL_TEST_MODE&&!activeBoard&&!activePilot&&/);
 assert.match(appSource,/connectionIssue=\{preserveNativeAuth&&serviceAvailability\.reason\?/);
 assert.match(registrationForm,/auth-connection-notice/);
 assert.match(registrationForm,/onClick=\{connectionIssue\.onRetry\}/);

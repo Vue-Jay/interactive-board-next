@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+import vm from "node:vm";
+const modules=new Map();
+function load(name){
+  if(modules.has(name))return modules.get(name);
+  const exports={};modules.set(name,exports);
+  vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
+    {exports,require:path=>load(path.slice(2)),TextEncoder});
+  return exports;
+}
+const {createConfirmedInkStore,rawInkPoints,worldInkPoint}=load("inkVNextStore");
+const clone=x=>JSON.parse(JSON.stringify(x));
+const store=createConfirmedInkStore();
+const begin=(id,points=[[0,0]])=>({type:"begin",stroke_id:id,generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,points});
+const page=(start,...effects)=>({type:"operations",head:start+effects.length-1,through:start+effects.length-1,
+  batches:[effects.map((effect,i)=>({sequence:start+i,effect}))]});
+store.apply({type:"snapshot_begin",sequence:0,stroke_count:0});
+store.apply({type:"snapshot_end",sequence:0});
+store.apply(page(1,begin("a"),begin("b")));
+const original=store.get("a"),unrelated=store.get("b"),ids=store.getIds();
+let a=0,b=0,membership=0;
+store.subscribe("a",()=>a++);
+store.subscribe("b",()=>b++);
+store.subscribeMembership(()=>membership++);
+let seq=3;
+for(let i=0;i<100;i++){
+  const prior=store.get("a");
+  store.apply(page(seq++,{type:"append",stroke_id:"a",generation:1,offset:i+1,points:[[i+1,1]]}));
+  assert.equal(store.get("a").tail.previous,prior.tail);
+  assert.equal(store.get("b"),unrelated);
+  assert.equal(store.getIds(),ids);
+}
+assert.equal(original.count,1);
+assert.equal(a,100);assert.equal(b,0);assert.equal(membership,0);
+assert.equal(rawInkPoints(store.get("a")).length,101);
+store.apply(page(seq++,{type:"finish",stroke_id:"a",generation:1,offset:101}));
+store.apply(page(seq++,{type:"finish",stroke_id:"b",generation:1,offset:1}));
+const before=store.get("a");
+const move={type:"translate",stroke_id:"a",generation:1,dx:10,dy:20};
+assert.throws(()=>store.apply(page(seq,move,{type:"translate",stroke_id:"b",generation:2,dx:1,dy:1})),/stale_generation/);
+assert.equal(store.get("a"),before);assert.equal(store.getSequence(),seq-1);
+let sawGroup=false;
+store.subscribe("a",()=>{sawGroup=store.get("b").generation===2});
+store.apply(page(seq,move,{type:"rotate",stroke_id:"b",generation:1,x:0,y:0,millidegrees:90000}));
+seq+=2;
+assert.ok(sawGroup);assert.equal(store.get("a").tail,before.tail);
+assert.deepEqual(clone(worldInkPoint(store.get("a"),[0,0])),[10,20]);
+const cut={type:"replace_fragments",stroke_id:"a",children:[
+  {id:"left",generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,points:[[0,0],[1,1]],finished:true}
+]};
+store.apply(page(seq++,cut));
+assert.equal(store.get("a"),undefined);assert.ok(store.get("left"));assert.equal(membership,1);
+const oldIds=store.getIds();
+store.apply({type:"snapshot_begin",sequence:seq,stroke_count:1});
+store.apply({type:"snapshot_part",sequence:seq,records:[{id:"recovered",offset:0,points:[[1,2]],
+  stroke:{generation:2,author:"student",kind:"marker",color:"#000000",weight:2,count:2,finished:true,translation:[0,0],rotation:0}}]});
+assert.equal(store.getIds(),oldIds);assert.equal(store.get("recovered"),undefined);
+assert.throws(()=>store.apply({type:"snapshot_end",sequence:seq}),/snapshot_point_gap/);
+assert.equal(store.getIds(),oldIds);
+store.apply({type:"snapshot_begin",sequence:seq,stroke_count:1});
+store.apply({type:"snapshot_part",sequence:seq,records:[{id:"recovered",offset:0,points:[[1,2],[3,4]],
+  stroke:{generation:2,author:"student",kind:"marker",color:"#000000",weight:2,count:2,finished:true,translation:[0,0],rotation:0}}]});
+assert.ok(store.apply({type:"snapshot_end",sequence:seq}).snapshotInstalled);
+assert.deepEqual(clone(store.getIds()),["recovered"]);
+assert.equal(store.getPointCount(),2);
+assert.throws(()=>store.apply(page(seq+2,{type:"noop"})),/sequence_gap/);
+assert.deepEqual(clone(store.apply(page(seq+1,{type:"noop",own_op_id:"own"})).ownOperations),["own"]);
+assert.throws(()=>store.apply({type:"snapshot_begin",sequence:0,stroke_count:0}),/snapshot_regressed/);
+// Large board: unchanged object/map membership references are preserved.
+const big=createConfirmedInkStore();
+big.apply({type:"snapshot_begin",sequence:0,stroke_count:10000});
+for(let i=0;i<10000;i+=100){
+  big.apply({type:"snapshot_part",sequence:0,records:Array.from({length:100},(_,j)=>({id:"s"+(i+j),offset:0,points:[[0,0]],
+    stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:1,finished:false,translation:[0,0],rotation:0}}))});
+}
+big.apply({type:"snapshot_end",sequence:0});
+const bigIds=big.getIds(),last=big.get("s9999");
+let updates=0;big.subscribe("s9999",()=>updates++);
+for(let i=0;i<200;i++)big.apply(page(i+1,{type:"append",stroke_id:"s0",generation:1,offset:i+1,points:[[i,1]]}));
+assert.equal(big.getIds(),bigIds);assert.equal(big.get("s9999"),last);assert.equal(updates,0);
+console.log("Ink vNext keyed store: atomic pages, snapshot staging, immutable append and 10k unrelated strokes verified");
+
+ // Absolute transforms and incremental undo are atomic and leave other
+ // strokes (and their immutable geometry) untouched.
+const restoredStore=createConfirmedInkStore();
+restoredStore.apply({type:"snapshot_begin",sequence:0,stroke_count:0});
+restoredStore.apply({type:"snapshot_end",sequence:0});
+restoredStore.apply(page(1,begin("source",[[0,0],[10,0]]),begin("unrelated")));
+restoredStore.apply(page(3,{type:"finish",stroke_id:"source",generation:1,offset:2}));
+const prefix=restoredStore.get("source").tail;
+const other=restoredStore.get("unrelated");
+restoredStore.apply(page(4,{type:"transform_stroke",stroke_id:"source",generation:1,translation:[1.234567890123,3],rotation:12345}));
+assert.equal(restoredStore.get("source").tail,prefix);
+assert.deepEqual(clone(restoredStore.get("source").translation),[1.234567890123,3]);
+restoredStore.apply(page(5,{type:"replace_fragments",stroke_id:"source",children:[
+  {id:"child",generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,finished:true,points:[[1,3],[2,4]]}]}));
+const restoreEffect={type:"restore_stroke",stroke_id:"source",removed:["child"],
+  stroke:{id:"source",generation:3,author:"teacher",kind:"pen",color:"#123456",weight:3,finished:true,
+    points:[[0,0],[10,0]],translation:[1.234567890123,3],rotation:12345}};
+const child=restoredStore.get("child");
+assert.throws(()=>restoredStore.apply(page(6,{...restoreEffect,removed:["child","missing"]})),/invalid_restore_child/);
+assert.equal(restoredStore.get("child"),child);
+assert.equal(restoredStore.getSequence(),5);
+let atomic=false;
+restoredStore.subscribe("child",()=>{atomic=!!restoredStore.get("source")&&!restoredStore.get("child")});
+restoredStore.apply(page(6,restoreEffect));
+assert.ok(atomic);
+assert.equal(restoredStore.get("source").generation,3);
+assert.equal(restoredStore.get("source").rotation,12345);
+assert.deepEqual(clone(rawInkPoints(restoredStore.get("source"))),[[0,0],[10,0]]);
+assert.equal(restoredStore.get("unrelated"),other);
+assert.equal(restoredStore.getPointCount(),3);
+assert.throws(()=>restoredStore.apply(page(7,{type:"erase",stroke_id:"source",generation:2})),/stale_generation/);
+console.log("Ink vNext incremental restore and absolute transform: atomic replacement, exact metadata, stale generation rejected");
+
+
+// A finished imported stroke may be unowned, but a new draw may not.
+const unowned=createConfirmedInkStore();
+unowned.apply({type:"snapshot_begin",sequence:1,stroke_count:1});
+const imported={generation:1,author:null,kind:"pen",color:"#123456",weight:3,
+  count:2,finished:true,translation:[0,0],rotation:0};
+unowned.apply({type:"snapshot_part",sequence:1,records:[{id:"old",offset:0,
+  points:[[-10,0],[10,0]],stroke:imported}]});
+unowned.apply({type:"snapshot_end",sequence:1});
+assert.equal(unowned.get("old").author,null);
+assert.throws(()=>unowned.apply(page(2,{...begin("bad"),author:null})),/invalid_id/);
+const fragment={id:"fragment",generation:1,author:null,kind:"pen",color:"#123456",weight:3,
+  finished:true,points:[[-10,0],[-4,0]]};
+assert.throws(()=>unowned.apply(page(2,{type:"replace_fragments",stroke_id:"old",
+  children:[{...fragment,author:"teacher"}]})),/fragment_conflict/);
+assert.equal(unowned.get("old").author,null);
+unowned.apply(page(2,{type:"replace_fragments",stroke_id:"old",children:[fragment]}));
+assert.equal(unowned.get("fragment").author,null);
+unowned.apply(page(3,{type:"restore_stroke",stroke_id:"old",removed:["fragment"],
+  stroke:{...imported,id:"old",generation:2,points:[[-10,0],[10,0]]}}));
+assert.equal(unowned.get("old").author,null);
+assert.deepEqual(clone(rawInkPoints(unowned.get("old"))),[[-10,0],[10,0]]);
+unowned.apply(page(4,{type:"erase",stroke_id:"old",generation:2}));
+unowned.apply(page(5,begin("new")));
+assert.equal(unowned.get("new").author,"teacher");
+unowned.apply({type:"snapshot_begin",sequence:5,stroke_count:1});
+assert.throws(()=>unowned.apply({type:"snapshot_part",sequence:5,records:[{id:"bad",offset:0,
+  points:[[0,0]],stroke:{...imported,count:1,finished:false}}]}),/invalid_id/);
+assert.equal(unowned.get("new").author,"teacher");
+console.log("Ink vNext unowned legacy stroke: null provenance, atomic cut/restore and strict new author passed");
+
+
+// Ordinary poses share the same sequence and transactional page as ink, but
+// never change ink membership or enter ink hit-test/undo subscriptions.
+{
+  const motion=createConfirmedInkStore(undefined,true);
+  const a={id:"note",generation:1,x:10,y:20},b={id:"shape",generation:1,x:40,y:50};
+  const effect=(p,generation,x,y)=>({type:"object_pose",id:p.id,generation,x,y});
+  motion.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:2});
+  motion.apply({type:"object_pose_part",sequence:1,records:[a,b]});
+  assert.equal(motion.getObjectPose("note"),undefined);
+  motion.apply({type:"snapshot_end",sequence:1});
+  assert.deepEqual(clone(motion.getObjectPose("note")),a);
+  const stable=motion.getObjectPose("shape"),inkIds=motion.getIds(),poseIds=motion.getObjectPoseIds();
+  let called=0,members=0,observedAtomic=false;
+  const off=motion.subscribeObjectPoses((keys,snapshot)=>{
+    called++;
+    if(!snapshot)observedAtomic=keys.has("note")&&motion.getSequence()===3&&!!motion.get("p");
+  });
+  motion.subscribeMembership(()=>members++);
+  const first=effect(a,2,100,200);
+  assert.throws(()=>motion.apply(page(2,first,effect(b,3,200,100))),/stale_object_pose/);
+  assert.equal(motion.getObjectPose("note").generation,1);
+  assert.equal(motion.getSequence(),1);assert.equal(called,0);
+  assert.throws(()=>motion.apply(page(2,first,begin("shape"))),/ink_capacity/);
+  assert.equal(motion.getObjectPose("note").generation,1);
+  motion.apply(page(2,first,begin("p")));
+  assert.equal(motion.getObjectPose("note").x,100);
+  assert.equal(motion.getObjectPose("shape"),stable);assert.equal(motion.getObjectPoseIds(),poseIds);
+  assert.notEqual(motion.getIds(),inkIds);assert.equal(called,1);assert.equal(members,1);assert.equal(observedAtomic,true);
+  off();
+  const afterInk=motion.getIds(),p=motion.get("p");
+  const applied=motion.apply(page(4,{...effect(a,3,110,220),own_op_id:"move"}));
+  assert.deepEqual(clone(applied.ownOperations),["move"]);
+  assert.equal(motion.get("p"),p);assert.equal(motion.getIds(),afterInk);assert.equal(members,1);
+  assert.throws(()=>motion.apply(page(5,effect(a,3,99,99))),/stale_object_pose/);
+  assert.throws(()=>motion.apply(page(5,effect({id:"missing"},2,99,99))),/stale_object_pose/);
+  assert.throws(()=>motion.apply(page(5,{...effect(a,4,99,99),author:"fake"})),/invalid_object_pose_fields/);
+  assert.equal(motion.getSequence(),4);
+  // A truncated or contradictory replacement snapshot is never installed.
+  motion.apply({type:"snapshot_begin",sequence:5,stroke_count:0,object_count:2});
+  motion.apply({type:"object_pose_part",sequence:5,records:[{...a,generation:4,x:200}]});
+  assert.throws(()=>motion.apply({type:"snapshot_end",sequence:5}),/incomplete_object_snapshot/);
+  assert.equal(motion.getSequence(),4);assert.equal(motion.getObjectPose("note").x,110);
+  motion.apply({type:"snapshot_begin",sequence:5,stroke_count:0,object_count:2});
+  assert.throws(()=>motion.apply({type:"object_pose_part",sequence:5,records:[a,b]}),/object_pose_regressed/);
+  motion.apply({type:"snapshot_begin",sequence:6,stroke_count:0,object_count:2});
+  motion.apply({type:"object_pose_part",sequence:6,records:[{...a,generation:4,x:200,y:300},b]});
+  assert.equal(motion.getObjectPose("note").x,110);
+  motion.apply({type:"snapshot_end",sequence:6});
+  assert.equal(motion.getObjectPose("note").x,200);assert.equal(motion.getSequence(),6);
+  const old=createConfirmedInkStore();
+  assert.throws(()=>old.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:2}),/capability_mismatch/);
+  old.apply({type:"snapshot_begin",sequence:1,stroke_count:0});old.apply({type:"snapshot_end",sequence:1});
+  assert.throws(()=>old.apply(page(2,first)),/invalid_object_pose_fields/);
+  console.log("Object poses: atomic common sequence, sparse identity, snapshot recovery and legacy negotiation PASS");
+}
+
+
+ // The ordinary editor and the vNext read projection resolve the same
+ // bound connector. These are synthetic store frames, not a live copy.
+const {createBoardAppAuthorityProjection}=load("boardAppAuthorityProjection");
+const {connectorItemFromPoints,syncBoundConnectors}=load("boardConnectorProjection");
+const authorityStore=createConfirmedInkStore(()=>{},true);
+const note={id:"note",kind:"text",x:10,y:20,width:100,height:40,text:"note",createdBy:"teacher"};
+const picture={id:"picture",kind:"image",x:200,y:30,width:80,height:60,text:"",assetId:"photo",createdBy:"teacher",imageCrop:{x:.1,y:0,width:.8,height:1}};
+const ruler={id:"ruler",kind:"instrument",x:5,y:7,width:120,height:60,text:"",instrumentType:"triangle",instrumentScale:1.2};
+const link={...connectorItemFromPoints({x:110,y:40},{x:200,y:60},"arrow","#123456",3,"link","straight",{itemId:"note",nx:1,ny:.5},{itemId:"picture",nx:0,ny:.5}),createdBy:"teacher",locked:true};
+const originalInk={id:"old",kind:"pen",x:0,y:0,width:20,height:10,text:"",points:[{x:0,y:0},{x:10,y:0}]};
+const source=[note,ruler,originalInk,link,picture];
+const authorityProjection=createBoardAppAuthorityProjection(1,source,["old"],authorityStore);
+const authorityFrame=(seq,revision,inkId="old")=>({revision,inkSequence:seq,legacyVersion:1,entries:[
+  {id:"note",layer:"legacy"},{id:"ruler",layer:"legacy"},{id:inkId,layer:"ink"},{id:"link",layer:"legacy"},{id:"picture",layer:"legacy"}]});
+assert.throws(()=>authorityProjection.install(authorityFrame(1,1)),/boardapp_authority_fence/);
+authorityStore.apply({type:"snapshot_begin",sequence:1,stroke_count:1,object_count:2});
+authorityStore.apply({type:"snapshot_part",sequence:1,records:[{id:"old",offset:0,points:[[3,5],[13,5]],stroke:{generation:1,author:null,kind:"pen",color:"#123456",weight:2,count:2,finished:true,translation:[0,0],rotation:0}}]});
+authorityStore.apply({type:"object_pose_part",sequence:1,records:[{id:"note",generation:1,x:10,y:20},{id:"picture",generation:1,x:200,y:30}]});
+authorityStore.apply({type:"snapshot_end",sequence:1});
+let authorityItems=authorityProjection.install(authorityFrame(1,1));
+assert.deepEqual(clone(authorityItems.map(item=>item.id)),["note","ruler","old","link","picture"]);
+assert.equal(authorityItems[1],ruler);
+assert.equal(authorityItems[2].createdBy,undefined);
+assert.equal(authorityItems[2].x+authorityItems[2].points[0].x,3);
+assert.equal(authorityItems[3],link);
+assert.equal(authorityItems[4],picture);
+authorityStore.apply({type:"snapshot_begin",sequence:2,stroke_count:1,object_count:2});
+authorityStore.apply({type:"snapshot_part",sequence:2,records:[{id:"old",offset:0,points:[[3,5],[13,5]],stroke:{generation:1,author:null,kind:"pen",color:"#123456",weight:2,count:2,finished:true,translation:[0,0],rotation:0}}]});
+authorityStore.apply({type:"object_pose_part",sequence:2,records:[{id:"note",generation:1,x:10,y:20},{id:"picture",generation:2,x:250,y:45}]});
+authorityStore.apply({type:"snapshot_end",sequence:2});
+assert.throws(()=>authorityProjection.install(authorityFrame(1,1)),/boardapp_authority_fence/);
+assert.throws(()=>authorityProjection.install(authorityFrame(2,2,"absent")),/mixed_order_identity/);
+authorityItems=authorityProjection.install(authorityFrame(2,2));
+const projectedLink=authorityItems[3];
+assert.equal(projectedLink.x+projectedLink.connectorStart.x,110);
+assert.equal(projectedLink.y+projectedLink.connectorStart.y,40);
+assert.equal(projectedLink.x+projectedLink.connectorEnd.x,250);
+assert.equal(projectedLink.y+projectedLink.connectorEnd.y,75);
+assert.equal(projectedLink.createdBy,"teacher");
+assert.equal(projectedLink.locked,true);
+assert.equal(projectedLink.connectorEndBinding.itemId,"picture");
+assert.equal(authorityItems[4].imageCrop,picture.imageCrop);
+assert.equal(picture.x,200);
+assert.equal(link.x+link.connectorEnd.x,200);
+assert.equal(authorityProjection.install(authorityFrame(2,2)),authorityItems);
+assert.deepEqual(clone(syncBoundConnectors([note,ruler,originalInk,link,{...picture,x:250,y:45}])[3]),clone(projectedLink));
+assert.throws(()=>createBoardAppAuthorityProjection(1,source,["ruler","old"],authorityStore),/boardapp_import_identity/);
+assert.throws(()=>createBoardAppAuthorityProjection(1,source,[],authorityStore),/boardapp_unowned_ink/);
+console.log("BoardApp authority projection: exact frame, ordinary instrument/connector geometry, bound image motion, immutable source");
+
+{
+  const fresh=createConfirmedInkStore(undefined,true,true);
+  const frozen=createConfirmedInkStore(undefined,true);
+  for(const s of [fresh,frozen]){
+    s.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:0});
+    s.apply({type:"snapshot_end",sequence:1});
+  }
+  const body={kind:"text",text:"note",createdBy:"student",width:240,height:100,color:"#202124"};
+  const insert={type:"object_pose",id:"lesson",x:1,y:2,generation:1,body};
+  assert.throws(()=>frozen.apply(page(2,insert)),/invalid_native_body/);
+  assert.throws(()=>fresh.apply(page(2,insert,begin("lesson"))),/ink_capacity/);
+  assert.equal(fresh.getObjectPoseIds().length,0);
+  assert.equal(fresh.getSequence(),1);
+  fresh.apply(page(2,insert));
+  const keys=fresh.getObjectPoseIds();
+  assert.deepEqual(clone(keys),["lesson"]);
+  fresh.apply(page(3,{type:"object_pose",id:"lesson",x:7,y:8,generation:2}));
+  assert.equal(fresh.getObjectPose("lesson").body.text,"note");
+  assert.equal(fresh.getObjectPoseIds(),keys);
+  assert.throws(()=>fresh.apply(page(4,{...insert,generation:3,body:{...body,createdBy:"other"}})),/stale_object_pose/);
+  fresh.apply({type:"snapshot_begin",sequence:4,stroke_count:0,object_count:0});
+  assert.throws(()=>fresh.apply({type:"snapshot_end",sequence:4}),/incomplete_object_snapshot/);
+  assert.equal(fresh.getObjectPose("lesson").x,7);
+  console.log("Native object insertion, frozen scope, atomic ink collision, ownership and snapshot continuity PASS");
+}

@@ -1,0 +1,174 @@
+"""Small, typed BoardApp bodies on the same generation clock as movement."""
+import json
+import re
+from dataclasses import replace
+from uuid import UUID
+
+from ink_object_motion import parse_object_translation, seed_object_pose
+from ink_operations import _integer, _number, MAX_SEQUENCE
+
+_COMMON = {"kind", "createdBy", "width", "height", "rotation", "text", "hidden"}
+_ENUMS = {
+    "fontWeight": ("normal", "bold"), "fontStyle": ("normal", "italic"),
+    "textAlign": ("left", "center", "right"), "textDecoration": ("none", "underline", "line-through"),
+    "textList": ("none", "bullet", "number"),
+}
+_SHAPES = "rectangle square rounded ellipse circle diamond triangle rightTriangle parallelogram trapezoid pentagon hexagon star arrow".split()
+
+
+def parse_set(frame):
+    if (frame.get("type") != "object_set" or not isinstance(frame.get("body"), dict)
+            or not _integer(frame.get("generation"), 0, MAX_SEQUENCE-1)):
+        raise ValueError("invalid_native_set")
+    fields = dict(frame)
+    fields.pop("body")
+    fields.update(type="object_translate", generation=max(1, frame["generation"]))
+    return replace(parse_object_translation(fields), generation=frame["generation"])
+
+
+def native_pose(key, x, y, body, generation):
+    if (not isinstance(body, dict) or not isinstance(body.get("text"), str)
+            or not isinstance(body.get("createdBy"), str) or str(UUID(body["createdBy"])) != body["createdBy"]
+            or type(body.get("hidden", False)) is not bool):
+        raise ValueError("invalid_native_body")
+    extra = body.keys() - _COMMON
+    if body.get("kind") == "image":
+        crop = body.get("imageCrop", {})
+        if (extra - {"assetId", "name", "mime", "imageSourceAspect", "imageCrop"}
+                or not isinstance(crop, dict) or crop.keys()-{"x","y","width","height"}
+                or not _number(body.get("imageSourceAspect", 1), 1/8192, 8192)):
+            raise ValueError("invalid_native_raster")
+    elif body.get("kind") == "pdf":
+        if extra - {"assetId", "name", "mime", "pdfPage"}:
+            raise ValueError("invalid_native_pdf")
+        from ink_pilot_pdf_preflight import plan_pdf_source
+        plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
+    elif body.get("kind") in ("text", "shape", "formula", "sticky"):
+        if (extra - {"color", "shapeType", "fontSize", "lineHeight"} - _ENUMS.keys()
+                or any(k in body and body[k] not in choices for k, choices in _ENUMS.items())
+                or not _number(body.get("fontSize", 20), 1, 512)
+                or not _number(body.get("lineHeight", 1), 0.1, 10)
+                or not isinstance(body.get("color"), str) or not re.fullmatch("#[0-9a-fA-F]{6}", body["color"])
+                or (body.get("shapeType") not in _SHAPES if body["kind"] == "shape" else "shapeType" in body)):
+            raise ValueError("invalid_native_style")
+    else:
+        raise ValueError("invalid_native_kind")
+    encoded = json.dumps(body, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if len(encoded.encode()) > 8192 or "\\u0000" in encoded:
+        raise ValueError("invalid_native_size")
+    pose = seed_object_pose(dict(body, id=key, x=x, y=y, hidden=False), native=True)
+    return replace(pose, body=encoded, generation=generation)
+
+
+def prepare_set(old, frame, actor):
+    op = parse_set(frame)
+    body = frame["body"]
+    new = native_pose(op.object_id, op.x, op.y, body, op.generation+1)
+    if old is None:
+        if op.generation or body.get("hidden") or new.author != str(actor):
+            raise ValueError("invalid_native_creation")
+    else:
+        if old.generation != op.generation or not old.body or old.locked:
+            raise ValueError("stale_native_generation")
+        previous = json.loads(old.body)
+        if any(previous.get(k) != body.get(k) for k in ("kind","createdBy","assetId","mime")):
+            raise ValueError("immutable_native_identity")
+        if previous.get("hidden") or body.get("hidden"):
+            if (previous.get("hidden", False) == body.get("hidden", False)
+                    or dict(previous, hidden=False) != dict(body, hidden=False) or (old.x,old.y) != (new.x,new.y)):
+                raise ValueError("invalid_visibility_change")
+    return new
+
+
+def projected_bodies(poses):
+    if any(not p.body for p in poses.values()):
+        raise ValueError("native_body_required")
+    return {key:dict(json.loads(p.body), id=key, x=p.x, y=p.y) for key,p in poses.items()}
+
+
+def reserve_bytes(pose):
+    return len(pose.body.encode()) + 256
+
+
+async def write_set(conn, board, actor, old, frame, *, role, participant):
+    new = prepare_set(old, frame, actor)
+    pending = None
+    if new.kind in ("image","pdf"):
+        import attachment_approvals as approvals
+        from ink_role_policy import ink_participant_capabilities
+        participant, writable, _ = ink_participant_capabilities(role,participant)
+        if not writable or not approvals.can_decide(role,participant):
+            raise PermissionError("protected_object")
+        body = frame["body"]
+        asset_row = await conn.fetchrow("""SELECT created_by,native_pixels,native_pdf_page_pixels,native_requires_approval
+            FROM board_assets WHERE board_id=$1 AND asset_id=$2 AND content_type=$3""",
+            board, body["assetId"],body["mime"])
+        if not asset_row or asset_row["native_pixels"] is None:
+            raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
+        if asset_row["native_requires_approval"]:
+            approval = await conn.fetchrow("""SELECT * FROM board_attachment_approvals
+                WHERE board_id=$1 AND asset_id=$2""",board,body["assetId"])
+            if not approval or approval["approved"] is False:
+                raise ValueError("attachment_requires_approval")
+            identity = "approved-media-" + approval["request_id"]
+            if new.object_id.startswith("approved-media-") and new.object_id != identity:
+                raise ValueError("attachment_request_identity_conflict")
+            if approval["approved"] is None:
+                request = approvals.unpack(approval["request_event"])
+                if (old is not None or new.object_id != identity
+                        or any(body[k] != request[k] for k in ("kind","width","height","mime"))
+                        or body["name"] != request["attachment_name"] or body["text"] != ""
+                        or body.get("pdfPage",1) not in (None,1)):
+                    raise ValueError("attachment_request_identity_conflict")
+                pending = approval
+        elif asset_row["created_by"] != UUID(new.author) or new.object_id.startswith("approved-media-"):
+            raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
+    if new.kind == "pdf":
+        # The file was checked before its native upload committed. Enforce the
+        # exact referenced-page budget, including hidden redo/rollback slots,
+        # under the journal stream lock. No parser or file I/O in this path.
+        from ink_pilot_pdf_preflight import MAX_PREVIEWS, MAX_PIXELS
+        body = frame["body"]
+        asset = body["assetId"]
+        page = body.get("pdfPage") or 1
+        costs = asset_row["native_pdf_page_pixels"]
+        if not costs or not 1 <= page <= len(costs):
+            raise ValueError("missing_native_pdf_page")
+        refs = await conn.fetch("""SELECT DISTINCT p.body::jsonb->>'assetId' AS asset,
+                coalesce((p.body::jsonb->>'pdfPage')::integer,1) AS page,
+                a.native_pdf_page_pixels[coalesce((p.body::jsonb->>'pdfPage')::integer,1)] AS pixels
+            FROM ink_vnext_object_poses p LEFT JOIN board_assets a
+                ON a.board_id=p.board_id AND a.asset_id=p.body::jsonb->>'assetId'
+            WHERE p.board_id=$1 AND p.kind='pdf' AND p.object_id<>$2""",
+            board, new.object_id)
+        pages = {(r["asset"], r["page"]): r["pixels"] for r in refs}
+        pages[(asset,page)] = costs[page-1]
+        if (len(pages)>MAX_PREVIEWS or any(p is None or p<=0 for p in pages.values())
+                or sum(pages.values())>MAX_PIXELS):
+            raise ValueError("native_pdf_capacity")
+    if old is None:
+        if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2)", board, new.object_id):
+            raise ValueError("native_identity_conflict")
+        await conn.execute("""INSERT INTO ink_vnext_object_guards(board_id,object_id,guard_type)
+            VALUES($1,$2,'nonink')""", board, new.object_id)
+        await conn.execute("""INSERT INTO ink_vnext_object_poses
+            (board_id,object_id,kind,author,locked,generation,x,y,width,height,rotation,body)
+            VALUES($1,$2,$3,$4,false,1,$5,$6,$7,$8,$9,$10)""",
+            board,new.object_id,new.kind,new.author,new.x,new.y,new.width,new.height,new.rotation,new.body)
+    else:
+        if not await conn.fetchval("""UPDATE ink_vnext_object_poses SET generation=generation+1,
+                x=$4,y=$5,width=$6,height=$7,rotation=$8,body=$9
+                WHERE board_id=$1 AND object_id=$2 AND generation=$3 AND NOT locked RETURNING generation""",
+                board,new.object_id,old.generation,new.x,new.y,new.width,new.height,new.rotation,new.body):
+            raise ValueError("native_pose_conflict")
+    if pending is not None:
+        # Approval and placement either both commit or both roll back,
+        # including a later journal budget or receipt failure.
+        teacher = await conn.fetchrow("SELECT id,display_name FROM account_users WHERE id=$1",actor)
+        await approvals.resolve(conn,pending,teacher,role,True,native=True)
+    # Keep hidden identities in the same slot for late retries and redo.
+    delta = reserve_bytes(new) - (reserve_bytes(old) if old else 0)
+    return await conn.fetchval("""UPDATE ink_vnext_streams SET guard_revision=guard_revision+$2::integer,
+        guard_count=guard_count+$2,pilot_reserved_objects=pilot_reserved_objects+$2,
+        pilot_reserved_bytes=pilot_reserved_bytes+$3 WHERE board_id=$1 RETURNING pilot_reserved_bytes""",
+        board, int(old is None), delta)

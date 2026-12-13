@@ -70,6 +70,38 @@ export function documentFingerprint(document: DocumentData,cache?:WeakMap<object
   });
 }
 
+/** BoardApp snapshots are immutable at the item/array level. Repeated ACK,
+ * dirty-check, backup and viewport reads of the SAME item array need not
+ * walk thousands of item hashes again. Keep the existing wire fingerprint
+ * exactly; only memoize its result for a fully described shared metadata key.
+ * Noncanonical metadata uses the normal hash, never a lossy cache key. */
+export function createDocumentFingerprintReader(){
+  const itemHashes=new WeakMap<object,string>();
+  const snapshots=new WeakMap<DocumentData["items"],{
+    metadata:string; ink:DocumentData["ink"]; hash:string;
+  }>();
+  return (document:DocumentData):string=>{
+    const bg=document.background;
+    const canonicalBackground=bg===undefined||(bg!==null&&typeof bg==="object"&&
+      Object.keys(bg).length===3&&
+      Object.prototype.hasOwnProperty.call(bg,"mode")&&
+      Object.prototype.hasOwnProperty.call(bg,"color")&&
+      Object.prototype.hasOwnProperty.call(bg,"opacity")&&
+      typeof bg.mode==="string"&&typeof bg.color==="string"&&
+      typeof bg.opacity==="number"&&Number.isFinite(bg.opacity));
+    if(!canonicalBackground||document.version!==1||typeof document.title!=="string"||
+       (document.subject!==undefined&&document.subject!==null&&typeof document.subject!=="string"))
+      return documentFingerprint(document,itemHashes);
+    const metadata=JSON.stringify([document.version,document.title,document.subject??"",
+      bg===undefined?null:[bg.mode,bg.color,bg.opacity],document.backgroundShared!==false]);
+    const prior=snapshots.get(document.items);
+    if(prior?.metadata===metadata&&prior.ink===document.ink)return prior.hash;
+    const hash=documentFingerprint(document,itemHashes);
+    snapshots.set(document.items,{metadata,ink:document.ink,hash});
+    return hash;
+  };
+}
+
 // A foreign exact successor proves that our outstanding compare-and-swap
 // for that version cannot succeed. A jump is NOT proof: an unseen local
 // checkpoint may have committed in the gap and must be ACKed before rebase.
