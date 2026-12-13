@@ -5,6 +5,8 @@ import vm from "node:vm";
 const exports={};
 let decision,readPending,loadPending,reads=[],loads=[],disposed=0,queries=0;
 const deps={
+  "./inkPilotRasterPolicy":{MAX_RASTER_BOARD_PIXELS:32_000_000},
+  "./inkPilotRasterCanvas":{mountPilotRasterCanvas(){throw Error("unexpected large canvas in small fixture")}},
   "./inkPilotBoardScope":{checkedInkBoard:value=>{assert.match(value,/^[0-9a-f-]{36}$/);return value}},
   "./controlledWriterEntry":{controlledAdmissionUrl:(url,host)=>{assert.equal(host,"localhost");assert.equal(url,"ws://localhost/ink")},readControlledEntry:async(scope,url,host,token,signal)=>{
     reads.push({scope,url,host,secret:await token(),signal});
@@ -14,6 +16,7 @@ const deps={
     let dead=false;const gen=loads.length+1;
     loads.push({scope,host,grant});
     return {async prepare(ids){assert.equal(ids.join(","),"photo");if(loadPending)await loadPending;if(dead)throw Error("disposed")},
+      pixelCount(){return 6},
       url(id){assert.equal(dead,false);assert.equal(id,"photo");return "blob:"+gen},
       dispose(){if(!dead){dead=true;disposed++}}};
   }}
@@ -139,4 +142,17 @@ console.log("Actual admission parser + raster loader: account, board, epoch, ver
   const before=reads;watch.cb();stop();assert.equal(frames.size,0);watch.cb();assert.equal(frames.size,0);
   assert.equal(reads,before);assert.equal(removed,3);assert.deepEqual(errors,[]);
   console.log("Pilot raster viewport: camera-only scan, overscan, release before attach, original URL and disposal PASS");
+}
+
+// Allocation works on the actual module. All visible assets receive a
+// positive backing and the aggregate stays within the explicit budget.
+{
+  const allocate=actual("inkPilotRasterCanvas").allocatePilotRasterCanvases;
+  for(const n of [1,2,7,30,2000]){
+    const inputs=Array.from({length:n},(_,i)=>({width:i%3===0?8192:1+(i*79)%4000,height:i%3===1?8192:1+(i*137)%4000}));
+    const sizes=allocate(inputs);
+    assert.equal(sizes.length,n);
+    assert.ok(sizes.every((s,i)=>s.width>=1&&s.height>=1&&s.width<=Math.min(8192,inputs[i].width)&&s.height<=Math.min(8192,inputs[i].height)));
+    assert.ok(sizes.reduce((sum,s)=>sum+s.width*s.height,0)<=16_000_000);
+  }
 }
