@@ -55,15 +55,17 @@ async def resolve_draw(conn, board, actor, epoch, request, prepared):
 
 
 async def pack_draws(conn, board, actor, epoch, request, checkpoint, authorize_writer):
-    """Bound work under the stream lock. Never pack a gap, fork or partial batch."""
+    """Pack up to 32 batches; return whether another eligible batch remains."""
     writer, through = parse_queue_request(request)
     scope = board, actor, epoch or 0, writer
     rows = await conn.fetch("""SELECT ordinal,request_id,draw_count,receipt_through,batch_digest
         FROM ink_vnext_queue_batches WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4
         AND ordinal<=$5 AND receipt_through<=$6 AND draw_count IS NOT NULL AND NOT packed
-        AND NOT conflicted ORDER BY ordinal LIMIT 32""", *scope, through, checkpoint)
+        AND NOT conflicted ORDER BY ordinal LIMIT 33""", *scope, through, checkpoint)
     if not rows:
-        return
+        return False
+    more = len(rows) > 32
+    rows = rows[:32]
     await authorize_writer(conn, board, actor)
     # At most 32 batches of 32 IDs. Hold the stream lock across two writes
     # regardless of window size. Journal order may differ from queue order.
@@ -92,3 +94,4 @@ async def pack_draws(conn, board, actor, epoch, request, checkpoint, authorize_w
         AND NOT packed AND NOT conflicted RETURNING ordinal""", *scope, list(expected))
     if {r["ordinal"] for r in packed} != expected.keys():
         raise ValueError("draw_receipt_mismatch")  # roll back the entire window
+    return more

@@ -628,8 +628,17 @@ await import("./test-ink-pilot-camera.mjs");
   await beat(s);assert.equal(reports(s).length,2);assert.equal(h.getState(),"online");
   s.disconnect();await tick();const retry=[...timers].find(([,v])=>v.ms===250);assert.ok(retry);
   timers.delete(retry[0]);retry[1].fn();await tick();s=sockets.at(-1);s.open();cap(s);caught(s,1);await tick();
-  assert.equal(reports(s).length,1);s.message({type:"queue_retirement_observed",request_id:b.requestId,confirmed:true,receipt_through:1});
-  await beat(s);assert.equal(reports(s).length,1);
+  assert.equal(reports(s).length,1);
+  // A positive proof with more eligible work must not settle the report.
+  s.message({type:"queue_retirement_observed",request_id:b.requestId,confirmed:true,receipt_through:1,more_packable:true});
+  await tick();assert.equal(reports(s).length,1,"no immediate continuation loop");
+  await beat(s);assert.equal(reports(s).length,2);
+  assert.deepEqual(reports(s)[1],reports(s)[0],"continue with exact durable claim");
+  // A wrong watermark cannot settle the pending continuation.
+  s.message({type:"queue_retirement_observed",request_id:b.requestId,confirmed:true,receipt_through:2});
+  await beat(s);assert.equal(reports(s).length,3);
+  s.message({type:"queue_retirement_observed",request_id:b.requestId,confirmed:true,receipt_through:1});
+  await beat(s);assert.equal(reports(s).length,3,"last completed window settles the report");
   h.close();assert.equal(timers.size,0);
   const old=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:reporting,
     socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});

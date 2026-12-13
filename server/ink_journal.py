@@ -504,7 +504,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     return receipts
 
 
-async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authorize,pilot_epoch=None,observe=False,authorize_writer=None):
+async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authorize,pilot_epoch=None,observe=False,authorize_writer=None,report_packing=False):
     """Observe a verified claim. Only exact D2 batch witnesses may replace receipts."""
     async with conn.transaction():
         stream=await conn.fetchrow("""SELECT writer_mode,requires_pilot_epoch,checkpoint_sequence
@@ -518,12 +518,15 @@ async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authoriz
         await require_stream_epoch(conn,board_id,stream["requires_pilot_epoch"],pilot_epoch)
         await authorize(conn,board_id,actor)
         watermark=await read_processed_prefix(conn,board_id,actor,pilot_epoch,request_id,claimed)
+        more = False
         if observe and watermark is not None:
             await observe_retirement(conn,board_id,actor,pilot_epoch,request_id)
             if authorize_writer is not None and stream["checkpoint_sequence"]:
-                await pack_draws(conn,board_id,actor,pilot_epoch,request_id,
-                                 stream["checkpoint_sequence"],authorize_writer)
-        return watermark
+                more = await pack_draws(conn,board_id,actor,pilot_epoch,request_id,
+                                        stream["checkpoint_sequence"],authorize_writer)
+        # Existing callers keep their exact watermark return. The socket
+        # can distinguish proof success from completion of this bounded window.
+        return (watermark, more) if report_packing else watermark
 
 
 def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_checkpoint=None):

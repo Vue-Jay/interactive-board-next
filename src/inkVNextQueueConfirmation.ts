@@ -28,8 +28,12 @@ export function createQueueConfirmation(options:{
   }
   function receive(frame:Record<string,unknown>){
     if(!enabled||!last||frame.request_id!==last.requestId)return;
-    if((frame.confirmed===true&&frame.receipt_through===last.receiptThrough)||
-        (frame.confirmed===false&&frame.receipt_through===null))settled=true;
+    if(frame.confirmed===true&&frame.receipt_through===last.receiptThrough){
+      // A verified claim need not finish all packing work. Keep the same
+      // exact IDB claim eligible on the next idle heartbeat, not immediately.
+      // An omitted field is the original server response.
+      settled=frame.more_packable===undefined||frame.more_packable===false;
+    }else if(frame.confirmed===false&&frame.receipt_through===null)settled=true;
     // Negative proof never drops data or denies normal operation admission.
     // Retry an unchanged negative proof on a later connection, not each tick.
   }

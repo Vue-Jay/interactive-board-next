@@ -3503,7 +3503,7 @@ async def test_c3_pack_window_is_atomic_across_batches_and_resumes_after_lost_re
     async def confirm():
         async with pool.acquire() as conn:
             return await confirm_queue_prefix(conn, board, STUDENT, request, end,
-                authorize=access, observe=True, authorize_writer=access)
+                authorize=access, observe=True, authorize_writer=access, report_packing=True)
 
     async def counts():
         return tuple(await pool.fetchrow("""SELECT
@@ -3535,9 +3535,11 @@ async def test_c3_pack_window_is_atomic_across_batches_and_resumes_after_lost_re
         finally:
             await conn.execute("DROP TRIGGER skip_one_pack ON ink_vnext_queue_batches")
     assert await counts() == (83, 0, 0)
-    assert await confirm() == end
+    assert await confirm() == (end, True)  # 33rd eligible batch remains
     assert await counts() == (3, 32, 1)
-    assert await confirm() == end  # client did not receive the first response
+    assert await confirm() == (end, False)  # same claim, no new edits needed
+    assert await counts() == (0, 33, 1)
+    assert await confirm() == (end, False)  # response lost after final COMMIT
     assert await counts() == (0, 33, 1)
     for old_request, old_ops, expected in reversed(packets):
         replay = await submit(old_request, old_ops)

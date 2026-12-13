@@ -453,15 +453,16 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         raise BadFrame("invalid_queue_confirmation")
                     async with room._diagnostics.budget("read",room.send_timeout):
                         async with room._connection("read") as conn:
-                            watermark=await confirm_queue_prefix(conn,board_id,actor,
+                            watermark,more=await confirm_queue_prefix(conn,board_id,actor,
                                 frame["request_id"],frame["receipt_through"],
                                 authorize=identity.read,pilot_epoch=identity.pilot_epoch,observe=observe,
-                                authorize_writer=authorize_writer if draw_bound else None)
+                                authorize_writer=authorize_writer if draw_bound else None,report_packing=True)
                     # Observation is committed before the response; a lost
                     # response can be replayed. Never reinterpret an old ACK.
                     await send({"type":"queue_retirement_observed" if observe else "queue_confirmed",
                                 "request_id":frame["request_id"],
-                                "confirmed":watermark is not None,"receipt_through":watermark})
+                                "confirmed":watermark is not None,"receipt_through":watermark,
+                                **({"more_packable":True} if more else {})})
                     continue
                 if frame.get("type")=="guard_page":
                     if (set(frame)!={"type","request_id","revision","after"}
