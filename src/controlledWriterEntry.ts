@@ -127,7 +127,8 @@ export function classifyApplicationEntry(raw:unknown,board:string,author:string,
     !Array.isArray(source.importedInkIds)||!source.importedInkIds.every(id=>typeof id==="string"&&id.length>0)||
     new Set(source.importedInkIds).size!==source.importedInkIds.length)
     throw Error("application_ink_source");
-  const config={...scope,writer:"application-ink-v1",url:applicationSocketUrl(origin,board),
+  if(raw.nativeBoard!==undefined&&raw.nativeBoard!==true)throw Error("application_ink_native_scope");
+  const config={...scope,...(raw.nativeBoard===true?{nativeBoard:true as const}:{}),writer:"application-ink-v1",url:applicationSocketUrl(origin,board),
     applicationOrigin:origin,canWrite:raw.canWrite===true,legacyDocument:source.document,
     importedInkIds:[...source.importedInkIds] as string[],sourceDigest:source.sourceDigest};
   if(raw.attachmentGrant!==undefined){

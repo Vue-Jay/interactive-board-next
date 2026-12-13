@@ -35,7 +35,7 @@ type OwnedOptions=Options&{board:string;writer:string;factory?:IDBFactory;locks?
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 /** Injected outbox is for tests or an embedding owner that already holds an
  * exclusive scope lease. Use openOwnedInkSession for the browser default. */
-export function createInkSession(options:Options,outbox:InkOutbox){
+export function createInkSession(options:Options,outbox?:InkOutbox){
   if(!IDENT.test(options.author))throw new Error("invalid_session_author");
   const uid=options.newId??(()=>crypto.randomUUID());
   const clock={set:options.schedule??((fn,ms)=>window.setTimeout(fn,ms)),
@@ -55,7 +55,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     storage.add(p);void p.then(()=>storage.delete(p),()=>storage.delete(p));
     return p;
   }
-  const trackedOutbox:InkOutbox={
+  const trackedOutbox:InkOutbox|undefined=outbox?{
     enqueue:ops=>tracked(()=>outbox.enqueue(ops)),
     ...(outbox.enqueueDraw?{enqueueDraw:(ops:readonly Record<string,unknown>[])=>tracked(()=>outbox.enqueueDraw!(ops))}:{}),
     ...(outbox.enqueueEdit?{enqueueEdit:(ops:readonly Record<string,unknown>[])=>tracked(()=>outbox.enqueueEdit!(ops))}:{}),
@@ -63,18 +63,18 @@ export function createInkSession(options:Options,outbox:InkOutbox){
     peek:n=>tracked(()=>outbox.peek(n)),
     remove:(b,through)=>tracked(()=>outbox.remove(b,through)),
     ...(outbox.retiredPrefix?{retiredPrefix:()=>tracked(()=>outbox.retiredPrefix!())}:{}),
-  };
+  }:undefined;
   async function checkRecovered(){
     if(recovered||closed||blocked)return;
     try{
-      const first=await trackedOutbox.first();
+      const first=await trackedOutbox?.first();
       if(!closed&&!blocked&&!first){recovered=true;notify()}
     }catch(error){fail("outbox_recovery_failed");report(error)}
   }
   function enqueue(ops:readonly Record<string,unknown>[]){return transport.enqueue(ops)}
   function idle(){return !pointer&&!local.pendingCount()&&!move.isBusy()&&!erase.isBusy()&&!objectMove.isBusy()}
   function guardReady(){return !options.guardMetadata||transport.getGuardState()?.ready===true}
-  function writable(){return !closed&&!blocked&&state==="online"&&recovered&&guardReady()&&transport.isMixedAdmitted()}
+  function writable(){return !!trackedOutbox&&!closed&&!blocked&&state==="online"&&recovered&&guardReady()&&transport.isMixedAdmitted()}
   function canEdit(s:ConfirmedStroke,kind:Kind){
     return !transport.isLockedInk(s.id)&&options.canEdit(s,kind);
   }
@@ -220,6 +220,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   return {
     mixedConfirmedView:()=>options.mixedOrder&&!closed&&!blocked?confirmedView:null,
     getConfirmedObjectPose:(id:string)=>confirmedView.getObjectPose(id),
+    getConfirmedInk:(id:string)=>confirmedView.get(id),
     mixedLocalGestures:()=>options.mixedOrder&&!closed&&!blocked?{
       getMove:(id:string)=>closed||blocked?undefined:move.getProjected(id),
       getCut:(id:string)=>closed||blocked?undefined:erase.getCutPreview(id),

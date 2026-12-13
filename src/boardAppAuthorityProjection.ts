@@ -11,7 +11,7 @@ type Store=Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"ob
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const ink=(item:Item)=>item.kind==="pen"||item.kind==="marker";
 function requireState(ok:unknown,reason:string):asserts ok {if(!ok)throw Error(reason)}
-function projectStroke(s:ConfirmedStroke):Item{
+export function projectAuthorityStroke(s:ConfirmedStroke):Item{
   const world=rawInkPoints(s).map(point=>worldInkPoint(s,point));
   requireState(world.length===s.count&&world.length>0,"boardapp_ink_points");
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
@@ -69,7 +69,7 @@ export function createBoardAppAuthorityProjection(legacyVersion:number,source:re
         const stroke=store.get(entry.id);
         requireState(stroke,"boardapp_missing_stroke");
         let projected=strokeCache.get(stroke);
-        if(!projected){projected=projectStroke(stroke);strokeCache.set(stroke,projected)}
+        if(!projected){projected=projectAuthorityStroke(stroke);strokeCache.set(stroke,projected)}
         return projected;
       });
       // Resolve bindings only against a complete admitted inventory, never

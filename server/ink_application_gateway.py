@@ -68,17 +68,24 @@ async def require_application_motion_state(conn, board, enabled):
         raise PermissionError("object_motion_delivery_not_enabled")
 
 
-def create_application_gateway(pool, boards, origins, *, legacy_busy, object_motion=False, object_motion_boards=None):
+def create_application_gateway(pool, boards, origins, *, legacy_busy, object_motion=False, object_motion_boards=None,new_boards=False):
     if not callable(legacy_busy) or type(object_motion) is not bool:
         raise ValueError("legacy_socket_policy_required")
     boards=frozenset(boards)
     motion=frozenset(boards if object_motion else ()) if object_motion_boards is None else frozenset(object_motion_boards)
     if (object_motion and object_motion_boards is not None) or not motion<=boards:
         raise ValueError("object_motion_board_not_allowlisted")
-    if not boards:
+    if type(new_boards) is not bool or new_boards and (boards or motion or object_motion):
+        raise ValueError("native_gateway_requires_separate_scope")
+    if not boards and not new_boards:
         return None
-    registry = InkRoomRegistry(pool, max_rooms=len(boards), max_connections=256,
-                               max_room_connections=64,object_motion_boards=motion)
+    # Active resources are bounded, not the number of registered boards.
+    registry = InkRoomRegistry(pool, max_rooms=64 if new_boards else len(boards), max_connections=256,
+                               max_room_connections=64,object_motion_boards=None if new_boards else motion,
+                               room_options={"object_motion":True} if new_boards else None)
+    async def native_admission(board):
+        async with pool.acquire() as conn:
+            return await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1 AND deleted_at IS NULL",board) is True
     authenticators={enabled:create_ink_authenticator(pool,authorize_object=authorize_application_ink,
                         require_eligible_read=True,object_motion=enabled) for enabled in (False,True)}
 
@@ -88,9 +95,9 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
 
     async def bound_authenticate(board, token):
         exclusive(board)
-        if board not in boards:
+        if board not in boards and not (new_boards and await native_admission(board)):
             raise PermissionError("application_ink_board_not_allowlisted")
-        enabled=board in motion
+        enabled=new_boards or board in motion
         identity = await authenticators[enabled](board, token)
         exclusive(board)
         # An old client must never resume at the current cursor and silently
@@ -119,4 +126,5 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
             authorize_retirement=authorize_retirement if identity.authorize_retirement is not None else None)
 
     return InkPilotGateway(registry, boards=boards, allowed_origins=frozenset(origins),
-                           authenticate=bound_authenticate, require_frozen_legacy=True,object_motion_boards=motion)
+                           authenticate=bound_authenticate, require_frozen_legacy=True,object_motion_boards=motion,
+                           native_board_admission=native_admission if new_boards else None)

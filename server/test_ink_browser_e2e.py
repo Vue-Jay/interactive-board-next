@@ -3498,3 +3498,186 @@ async def check_normal_app_whole_eraser(pool,board,teacher,observer):
     for key in ids:await gone(key)
     assert await mount.locator('[role="alert"]').count()==0
     print("Normal App whole eraser: two held whole-stroke removals, no fragments, grouped undo/redo PASS",flush=True)
+
+
+@pytest.mark.asyncio
+async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypatch):
+    """Actual create dialog, invite, ordinary toolbar, held rendered geometry,
+    personal history and reload on the PostgreSQL-backed normal App route.
+    No old copy, seeded strokes, fixture UI or manual board allowlist."""
+    from playwright.async_api import async_playwright
+    from ink_application_gateway import create_application_gateway
+    from ink_compare_browser import PROBE, SCREEN
+    from uuid import UUID
+    import time
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,member=await sign_in(client,"student@example.test")
+    async with pool.acquire() as conn:
+        for name in ("ink_journal.sql","ink_protocol_fence.sql"):
+            await conn.execute((Path(__file__).with_name("experimental_sql")/name).read_text())
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1",0))
+        web_port=reservation.getsockname()[1]
+    origin=f"http://127.0.0.1:{web_port}"
+    monkeypatch.setenv("LEKTRUS_DEPLOYMENT_ORIGINS",origin)
+    from app import _subscribers
+    gateway=create_application_gateway(pool,[],[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),new_boards=True)
+    assert app.state.ink_vnext_gateway is None
+    app.state.ink_vnext_gateway=gateway
+    vite=None
+    async with AsyncExitStack() as resources:
+        listener=resources.enter_context(socket.socket())
+        listener.bind(("127.0.0.1",0));listener.listen(128)
+        api_origin=f"http://127.0.0.1:{listener.getsockname()[1]}"
+        server=uvicorn.Server(uvicorn.Config(app,log_level="error",lifespan="off"))
+        server.install_signal_handlers=lambda:None
+        task=asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            with (tmp_path/"native-vite.log").open("wb") as log:
+                vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
+                    "--host","127.0.0.1","--port",str(web_port),"--strictPort",cwd=ROOT,
+                    env={**os.environ,"VITE_LEKTRUS_BACKEND":"selfhost","VITE_LEKTRUS_API_ORIGIN":api_origin},
+                    stdout=log,stderr=asyncio.subprocess.STDOUT)
+                async with httpx.AsyncClient(timeout=2) as http:
+                    for _ in range(150):
+                        assert not task.done() and vite.returncode is None
+                        try:
+                            if server.started and (await http.get(origin)).status_code==200:break
+                        except httpx.HTTPError:pass
+                        await asyncio.sleep(.1)
+                    else:pytest.fail("native lesson server startup failed")
+                async with async_playwright() as pw:
+                    chromium=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
+                        "--disable-background-timer-throttling","--disable-renderer-backgrounding",
+                        "--disable-backgrounding-occluded-windows"])
+                    try:
+                        contexts=[await chromium.new_context(viewport={"width":1280,"height":900},service_workers="block") for _ in range(2)]
+                        pages=[await c.new_page() for c in contexts]
+                        a,b=pages
+                        writes=[];sockets=[[],[]]
+                        for index,(page,auth) in enumerate(zip(pages,(teacher,student))):
+                            session=dict(access_token=auth["access_token"],refresh_token=auth["refresh_token"],
+                                expires_at=int(time.time())+int(auth.get("expires_in",900)),user=auth["user"])
+                            await page.context.add_init_script(
+                                "if(!localStorage.getItem('lektrus.selfhost.session.v1'))"
+                                "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+");")
+                            page.on("websocket",lambda ws,index=index:sockets[index].append(ws.url))
+                            page.on("request",lambda req:writes.append(req.url) if req.method=="PUT" and "/document" in req.url else None)
+                        async def ready(page,editing=True):
+                            root=page.locator('[data-board-authority="vnext"]')
+                            await root.locator("section.board").wait_for(timeout=90000)
+                            await page.wait_for_function(
+                                "editing=>{const el=document.querySelector('[data-board-authority=vnext]');return el?.dataset.authorityReady==='true'&&(!editing||el.dataset.authorityEditReady==='true')}",
+                                arg=editing,timeout=30000)
+                            assert await page.locator('[data-board-ink-pilot],[data-board-ink-observer]').count()==0
+                        async def choose(page,tool):
+                            await ready(page)
+                            await page.locator(f'[data-interface-control="{tool}"]:visible').first.click()
+                        async def pixel(page,checks):
+                            for _ in range(150):
+                                result=await page.evaluate(PROBE,{"mode":"legacy","start":False,"checks":checks})
+                                if result["initial"]:return
+                                await asyncio.sleep(.06)
+                            raise AssertionError(("ordinary BoardApp pixel mismatch",checks,await page.evaluate(PROBE,{"mode":"legacy","start":False,"checks":checks})))
+                        def check(x,y,visible=True):return {"x":x,"y":y,"visible":visible}
+                        async def screen(page,x,y):
+                            return await page.evaluate(SCREEN,{"mode":"legacy","x":x,"y":y})
+                        async def drag(page,start,end):
+                            await page.mouse.move(*(await screen(page,*start)));await page.mouse.down()
+                            await page.mouse.move(*(await screen(page,*end)),steps=12)
+                        async def wait_room(board,predicate):
+                            for _ in range(150):
+                                room=await recover(pool,board)
+                                if predicate(room):return room
+                                await asyncio.sleep(.06)
+                            pytest.fail("native lesson durable projection did not converge")
+                        await a.goto(origin+"/app?section=boards")
+                        await a.get_by_role("button",name="Создать доску",exact=True).click(timeout=60000)
+                        dialog=a.get_by_role("dialog",name="Создание доски")
+                        await dialog.get_by_placeholder("Например, Химия · 9 класс").fill("Fresh native lesson")
+                        await dialog.get_by_role("button",name="Создать и открыть →").click()
+                        await ready(a)
+                        board=UUID(a.url.split("/board/",1)[1].split("?",1)[0].split("#",1)[0])
+                        assert gateway.boards==frozenset() and await gateway.allows_board(board)
+                        assert (await recover(pool,board)).sequence==1
+                        # Standard editor invite dialog, real authenticated member endpoint.
+                        await a.get_by_role("button",name="Добавить участника",exact=True).click()
+                        sharing=a.get_by_role("dialog",name="Доступ к доске")
+                        await sharing.get_by_text("Пригласить по электронной почте",exact=True).click()
+                        await sharing.get_by_label("Email пользователя").fill("student@example.test")
+                        await sharing.get_by_label("Роль приглашения").select_option("student")
+                        await sharing.get_by_role("button",name="Пригласить",exact=True).click()
+                        await sharing.get_by_text("Приглашение отправлено",exact=True).wait_for(timeout=15000)
+                        await sharing.get_by_role("button",name="Закрыть",exact=True).click()
+                        await b.goto(origin+"/board/"+str(board));await ready(b)
+                        assert await b.get_by_role("button",name="Добавить участника",exact=True).count()==0
+                        stroke_ids=[]
+                        for actor,peer,y,author in ((a,b,220,TEACHER),(b,a,340,STUDENT)):
+                            await choose(actor,"pen")
+                            before=set((await recover(pool,board))._strokes)
+                            await drag(actor,(350,y),(530,y))
+                            try:
+                                await pixel(peer,[check(510,y)])
+                                room=await wait_room(board,lambda v:len(set(v._strokes)-before)==1 and
+                                    not v.get(next(iter(set(v._strokes)-before))).finished)
+                                key=next(iter(set(room._strokes)-before));stroke_ids.append(key)
+                                assert room.get(key).author==str(author)
+                            finally:await actor.mouse.up()
+                            await wait_room(board,lambda v:v.get(key) is not None and v.get(key).finished)
+                            await ready(actor)
+                        # Move each participant's existing ink during a held gesture.
+                        for actor,peer,key,y in ((a,b,stroke_ids[0],220),(b,a,stroke_ids[1],340)):
+                            await choose(actor,"select")
+                            await drag(actor,(430,y),(430,y+40))
+                            try:
+                                await pixel(peer,[check(430,y,False),check(430,y+40)])
+                                await wait_room(board,lambda v:abs(v.get(key).translation[1]-40)<.01)
+                            finally:await actor.mouse.up()
+                            await ready(actor)
+                            await actor.locator('button[aria-label="Отменить"]:visible').first.click()
+                            await pixel(peer,[check(430,y),check(430,y+40,False)]);await ready(actor)
+                            await actor.locator('button[aria-label="Повторить"]:visible').first.click()
+                            await pixel(peer,[check(430,y,False),check(430,y+40)]);await ready(actor)
+                        # Both roles erase the other's unlocked ink, before mouseup.
+                        for actor,peer,key,y in ((b,a,stroke_ids[0],260),(a,b,stroke_ids[1],380)):
+                            await choose(actor,"eraser")
+                            await actor.locator('[data-eraser-mode="stroke"]:visible').first.click()
+                            await drag(actor,(430,y-16),(430,y+16))
+                            try:
+                                await pixel(peer,[check(430,y,False),check(510,y,False)])
+                                await wait_room(board,lambda v:v.get(key) is None)
+                            finally:await actor.mouse.up()
+                            await ready(actor)
+                            await actor.locator('button[aria-label="Отменить"]:visible').first.click()
+                            await pixel(peer,[check(430,y),check(510,y)]);await ready(actor)
+                            await actor.locator('button[aria-label="Повторить"]:visible').first.click()
+                            await pixel(peer,[check(430,y,False),check(510,y,False)]);await ready(actor)
+                        # Keep a surviving stroke as well as deleted identities: an empty
+                        # renderer after reload must not satisfy the reconnect assertion.
+                        await a.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await pixel(b,[check(430,380),check(510,380)]);await ready(a)
+                        await wait_room(board,lambda v:v.get(stroke_ids[1]) is not None and v.get(stroke_ids[0]) is None)
+                        final=(await recover(pool,board)).snapshot()
+                        await asyncio.gather(*(page.reload() for page in pages))
+                        await asyncio.gather(*(ready(page) for page in pages))
+                        for page in pages:
+                            await pixel(page,[check(430,220,False),check(430,260,False),check(430,340,False),check(430,380),check(510,380)])
+                        assert (await recover(pool,board)).snapshot()==final
+                        assert not writes,writes
+                        assert all(len([url for url in row if "/ink-vnext/events" in url])==2 and
+                            not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
+                        await audit_index(pool,board)
+                        print("Fresh board normal App: UI create, UI student invite, two roles held draw/move/erase, personal undo/redo, reload and one writer protocol PASS",flush=True)
+                        await asyncio.gather(*(c.close() for c in contexts))
+                    finally:await chromium.close()
+        finally:
+            app.state.ink_vnext_gateway=None
+            await gateway.aclose()
+            server.should_exit=True
+            await asyncio.wait_for(task,10)
+            if vite is not None and vite.returncode is None:
+                vite.terminate()
+                try:await asyncio.wait_for(vite.wait(),5)
+                except asyncio.TimeoutError:
+                    vite.kill();await vite.wait()

@@ -3,6 +3,7 @@ import {applicationInkToken,applicationInkCredentialLease,type ApplicationInkEnt
 import {applicationSocketUrl} from "./controlledWriterEntry";
 import {cachedSelfhostSession,selfhostOrigin} from "./selfhostApi";
 const Pilot=lazy(()=>import("./BoardInkPilotApp"));
+const Native=lazy(()=>import("./NativeAuthorityBoard"));
 export default function ApplicationInkBoard({entry,onExit}:{entry:ApplicationInkEntry;onExit:()=>void}){
   const exit=useRef(onExit);exit.current=onExit;
   const config=useMemo(()=>({...entry,token:()=>applicationInkToken(entry.author),credentialLease:applicationInkCredentialLease(entry.author),onExit:()=>exit.current()}),[entry]);
@@ -12,5 +13,5 @@ export default function ApplicationInkBoard({entry,onExit}:{entry:ApplicationInk
   try{valid=entry.applicationOrigin===selfhostOrigin()&&entry.url===applicationSocketUrl(entry.applicationOrigin,entry.board)&&
     cachedSelfhostSession()?.user.id===entry.author}catch{}
   if(!valid)return <main role="alert">Доступ к доске закрыт. <button onClick={onExit}>К доскам</button></main>;
-  return <Suspense fallback={<div role="status">Подключаем новый движок…</div>}><Pilot config={config}/></Suspense>;
+  return <Suspense fallback={<div role="status">Подключаем новый движок…</div>}>{entry.nativeBoard?<Native config={config}/>:<Pilot config={config}/>}</Suspense>;
 }

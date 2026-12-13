@@ -1814,3 +1814,61 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         assert (await client.get(entry_url,headers=owner)).status_code==409
     finally:
         await resumed.aclose()
+
+@pytest.mark.asyncio
+async def test_native_new_board_atomic_admission_without_allowlist(client, monkeypatch):
+    from ink_application_gateway import create_application_gateway
+    from ink_writer_admission import read_board_writer_admission
+    import ink_native_creation
+    pool=app.state.pool
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,member=await sign_in(client,"student@example.test")
+    prior=await fixture(client,writer_mode=None)
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    gateway=create_application_gateway(pool,[],["http://127.0.0.1:5173"],legacy_busy=lambda board:False,new_boards=True)
+    assert app.state.ink_vnext_gateway is None
+    app.state.ink_vnext_gateway=gateway
+    try:
+        # Even a failed initializer must not expose a catalogue-only board.
+        real=ink_native_creation.initialize_native_board
+        async def fail(conn,board,actor,title):
+            await real(conn,board,actor,title)
+            raise RuntimeError("native_creation_test_abort")
+        with monkeypatch.context() as patch:
+            patch.setattr(ink_native_creation,"initialize_native_board",fail)
+            with pytest.raises(RuntimeError,match="native_creation_test_abort"):
+                await client.post("/api/v1/boards",headers=owner,json={"title":"native abort"})
+        async with pool.acquire() as conn:
+            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM boards WHERE title='native abort')")
+        result=await client.post("/api/v1/boards",headers=owner,json={"title":"Native fresh lesson"})
+        assert result.status_code==201,result.text
+        board=UUID(result.json()["id"])
+        assert gateway.boards==frozenset() and await gateway.allows_board(board)
+        assert not await gateway.allows_board(prior)
+        assert await read_board_writer_admission(pool,board,teacher["access_token"])=={"state":"pilot","epoch":1,"version":1}
+        assert (await recover(pool,board)).sequence==1
+        await audit_index(pool,board)
+        url=f"/api/v1/boards/{board}"
+        assert (await client.get(url+"/document?entry_protocol=true&include_board=true",headers=owner)).status_code==409
+        grant=await client.get(url+"/ink-vnext/entry",headers=owner)
+        assert grant.status_code==200,grant.text
+        assert grant.json()["nativeBoard"] is True and grant.json()["source"]["document"]["items"]==[]
+        assert grant.json()["canWrite"] is True and grant.json()["objectMotion"] is True
+        assert (await client.get(url+"/ink-vnext/entry",headers=member)).status_code in (401,404)
+        # Server-side membership, no manual addition to gateway board IDs.
+        async with pool.acquire() as conn:
+            await conn.execute("INSERT INTO board_members(board_id,user_id,role,participant_role) VALUES($1,$2,'editor','student')",board,STUDENT)
+        joined=await client.get(url+"/ink-vnext/entry",headers=member)
+        assert joined.status_code==200,joined.text
+        assert joined.json()["canWrite"] is True and joined.json()["account"]==str(STUDENT)
+        denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
+        assert denied.status_code==409,denied.text
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+        observed=await client.get(url+"/ink-vnext/entry",headers=member)
+        assert observed.status_code==200 and observed.json()["canWrite"] is False
+        assert (await client.get(f"/api/v1/boards/{prior}/document?entry_protocol=true",headers=owner)).status_code==200
+    finally:
+        app.state.ink_vnext_gateway=None
+        await gateway.aclose()

@@ -20,7 +20,7 @@ def ink(case):
 SHARDS = {
     'legacy': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke', '18m'),
                (LEGACY + '::test_thirty_socket_sustained_classroom_load', '8m')],
-    'capacity': [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-2700-two-1min', 'loaded-1k-five-1min',
+    'capacity': [(INK+'::test_native_fresh_board_normal_editor_lesson','5m')] + [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-2700-two-1min', 'loaded-1k-five-1min',
                                               'loaded-5k-five-1min', 'loaded-10k-total-five-1min')]
                 + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-local', 'vnext-first-local')],
     'sustained': [(ink('loaded-five-5min'), '15m'),

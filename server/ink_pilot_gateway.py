@@ -21,8 +21,8 @@ class InkPilotGateway:
     def __init__(self,registry: InkRoomRegistry,*,boards: frozenset[UUID],
                  allowed_origins: frozenset[str],
                  authenticate: Callable[[UUID,str],Awaitable[SocketIdentity]],
-                 max_handshakes: int=32, require_frozen_legacy: bool=False,object_motion_boards=frozenset()):
-        if (not boards or any(not isinstance(board,UUID) for board in boards)
+                 max_handshakes: int=32, require_frozen_legacy: bool=False,object_motion_boards=frozenset(), native_board_admission=None):
+        if ((not boards and native_board_admission is None) or any(not isinstance(board,UUID) for board in boards)
                 or not allowed_origins or any(not isinstance(origin,str) or not origin for origin in allowed_origins)
                 or not callable(authenticate) or type(require_frozen_legacy) is not bool
                 or type(max_handshakes) is not int or not 1<=max_handshakes<=256):
@@ -30,6 +30,10 @@ class InkPilotGateway:
         motion=frozenset(object_motion_boards)
         if not motion<=frozenset(boards) or (motion and not require_frozen_legacy):
             raise ValueError("invalid_gateway_motion_scope")
+        if native_board_admission is not None and (not callable(native_board_admission) or boards or not require_frozen_legacy):
+            raise ValueError("invalid_native_gateway_scope")
+        self.native_board_admission=native_board_admission
+        self.new_boards=native_board_admission is not None
         self.object_motion_boards=motion
         self.registry=registry
         self.boards=frozenset(boards)
@@ -41,8 +45,14 @@ class InkPilotGateway:
         self._closed=False
         self._tasks:set[asyncio.Task]=set()
 
+    async def allows_board(self,board_id: UUID):
+        return board_id in self.boards or (self.native_board_admission is not None and await self.native_board_admission(board_id))
+
+    def motion_enabled(self,board_id: UUID):
+        return self.new_boards or board_id in self.object_motion_boards
+
     async def serve(self,ws: WebSocket,board_id: UUID):
-        if (board_id not in self.boards or ws.headers.get("origin") not in self.origins):
+        if (ws.headers.get("origin") not in self.origins or (not self.new_boards and board_id not in self.boards)):
             await ws.close(code=4403)
             return
         if self._closed or self._handshakes>=self.max_handshakes:

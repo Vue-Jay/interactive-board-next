@@ -145,9 +145,13 @@ async def lifespan(app: FastAPI):
                 await conn.fetchval("SELECT 1")
         ink_setting = os.getenv("LEKTRUS_INK_VNEXT_BOARDS", "")
         motion_setting = os.getenv("LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS", "")
+        native_setting=os.getenv("LEKTRUS_INK_VNEXT_NEW_BOARDS","")
+        if native_setting not in ("","false","true") or native_setting=="true" and (ink_setting.strip() or motion_setting.strip()):
+            raise ValueError("native_gateway_requires_separate_scope")
+        native_boards=native_setting=="true"
         if motion_setting.strip() and not ink_setting.strip():
             raise ValueError("object_motion_board_not_allowlisted")
-        if ink_setting.strip():
+        if ink_setting.strip() or native_boards:
             from ink_application_gateway import parse_application_boards, create_application_gateway
             ink_boards = parse_application_boards(ink_setting)
             motion_boards = parse_application_boards(motion_setting)
@@ -159,9 +163,11 @@ async def lifespan(app: FastAPI):
                 await conn.fetchval("SELECT ink_vnext_pilot_epoch FROM boards LIMIT 1")
                 await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE FALSE")
                 await conn.fetchval("SELECT count(*) FROM ink_vnext_rollback_stages WHERE FALSE")
+                if native_boards:
+                    await conn.fetchval("SELECT ink_vnext_native FROM boards LIMIT 1")
             app.state.ink_vnext_gateway = create_application_gateway(
                 app.state.pool, ink_boards, allowed_origins(),
-                legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards)
+                legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards,new_boards=native_boards)
             async def reap_ink_rooms():
                 while True:
                     await asyncio.sleep(30)
@@ -621,12 +627,16 @@ async def list_boards(request: Request, user=Depends(current_user)):
 @app.post("/api/v1/boards", status_code=201)
 async def create_board(data: NewBoardInput, request: Request,
                        user=Depends(current_user)):
-    async with request.app.state.pool.acquire() as conn:
+    gateway=getattr(request.app.state,"ink_vnext_gateway",None)
+    async with request.app.state.pool.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
             """INSERT INTO boards(id,owner_id,title,is_pilot) VALUES($1,$2,$3,$4)
                RETURNING id,owner_id,title,created_at,updated_at,deleted_at""",
             uuid4(), user["id"], data.title.strip(), data.is_pilot,
         )
+        if gateway is not None and gateway.new_boards and not data.is_pilot:
+            from ink_native_creation import initialize_native_board
+            await initialize_native_board(conn,row["id"],user["id"],row["title"])
     return board_view(row, "owner")
 
 @app.get("/api/v1/boards/trash")
@@ -838,7 +848,7 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
 @app.get("/api/v1/boards/{board_id}/ink-vnext/entry")
 async def application_ink_entry(board_id: UUID, request: Request, authorization: str | None = Header(None)):
     gateway = getattr(request.app.state, "ink_vnext_gateway", None)
-    if gateway is None or board_id not in gateway.boards:
+    if gateway is None or not await gateway.allows_board(board_id):
         error(404, "Доска недоступна.")
     if not authorization or not authorization.startswith("Bearer "):
         error(401, "Требуется авторизация.")
@@ -846,20 +856,22 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
     try:
         result = await read_controlled_writer_entry(request.app.state.pool, board_id,
                                                     authorization[7:], allow_pdf=True,
-                                                    object_motion=board_id in gateway.object_motion_boards)
+                                                    object_motion=gateway.motion_enabled(board_id))
     except PermissionError:
         error(403, "Доступ к доске закрыт.")
     except ValueError:
         error(409, "Новый режим синхронизации недоступен.")
     if result["admission"]["state"] != "pilot" or result["source"] is None or _subscribers.get(board_id):
         error(409, "Новый режим синхронизации недоступен.")
+    if gateway.new_boards:
+        result["nativeBoard"]=True
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
 
 
 @app.websocket("/api/v1/boards/{board_id}/ink-vnext/events")
 async def application_ink_events(websocket: WebSocket, board_id: UUID):
     gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
-    if gateway is None or board_id not in gateway.boards:
+    if gateway is None:
         await websocket.close(code=4403)
         return
     await gateway.serve(websocket, board_id)
@@ -1845,7 +1857,15 @@ async def board_events(websocket: WebSocket, board_id: UUID):
         claims = jwt_claims(token)
         user = await lookup_board_session(websocket.app.state.pool, board_id, token, include_version=True)
         gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)
-        if gateway is not None and board_id in gateway.boards and user["legacy_frozen"]:
+        native_frozen=False
+        if user["legacy_frozen"]:
+            # The persisted native marker also denies the old socket after a
+            # restart with the stand feature disabled. Older schemas/boards
+            # have no marker and keep their existing admission behavior.
+            async with websocket.app.state.pool.acquire() as conn:
+                native_frozen=await conn.fetchval(
+                    "SELECT COALESCE(to_jsonb(b)->>'ink_vnext_native','false')='true' FROM boards b WHERE id=$1",board_id)
+        if user["legacy_frozen"] and (native_frozen or gateway is not None and await gateway.allows_board(board_id)):
             # An enabled frozen board cannot consume another set of seats or
             # open an old editor socket alongside the new journal.
             await websocket.close(code=4403)

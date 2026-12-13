@@ -2132,15 +2132,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [rollbackDenied,setRollbackDenied]=useState(false);
   const rollbackWriteBlocked=useRef(false);
   const {isStudent}=roleCapabilities;
-  const canManageBoard=!authorityEditor&&roleCapabilities.canManageBoard;
+  const canManageBoard=roleCapabilities.canManageBoard;
   const canCreateAssignments=!authorityEditor&&roleCapabilities.canCreateAssignments;
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const showAdminControls=isAppAdmin&&rolePreview==="actual";
-  const canChangeBoardMetadata=!authorityEditor&&canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance);
+  const canChangeBoardMetadata=canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance)&&!authorityEditor;
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
-  const toolAllowedForRole = (id:Tool) => (!authorityEditor||id==="select"||id==="hand"||id==="lasso")&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
+  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser"].includes(id))&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
@@ -2522,14 +2522,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [backgroundIsShared,setBackgroundIsShared]=useState(initial.data.backgroundShared!==false);
   const visibleBoardBackground=backgroundIsShared?boardBackground:(personalBackground??boardBackground);
   const backgroundAppearance=useMemo(()=>boardBackgroundAppearance(visibleBoardBackground),[visibleBoardBackground]);
-  const canChangeBoardBackground=backgroundIsShared?canManageBoard:true;
+  const canChangeBoardBackground=!authorityEditor&&(backgroundIsShared?canManageBoard:true);
   const updateBoardBackground=(patch:Partial<BoardBackground>)=>{
     if(!canChangeBoardBackground)return;
     if(backgroundIsShared)setBoardBackground(current=>normalizeBoardBackground({...current,...patch}));
     else setPersonalBackground(current=>normalizeBoardBackground({...(current??boardBackground),...patch}));
   };
   const changeBackgroundSharing=(shared:boolean)=>{
-    if(!canManageBoard)return;
+    if(!canManageBoard||authorityEditor)return;
     setBackgroundIsShared(shared);
     if(!shared && !personalBackground)setPersonalBackground(normalizeBoardBackground(boardBackground));
   };
@@ -2601,7 +2601,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const setTool: typeof setToolState = useCallback(next=>{
     if(!canEdit)return;
     const chosen=typeof next==="function"?next(viewerToolRef.current):next;
-    if(authorityEditor&&chosen!=="select"&&chosen!=="hand"&&chosen!=="lasso")return;
+    if(authorityEditor&&!["select","hand","lasso","pen","marker","eraser"].includes(chosen))return;
     viewerToolRef.current=chosen;
     if(!authorityEditor)writeBoardSessionTool(boardSummary.id,authUser.id,chosen);
     setToolState(chosen);
@@ -2901,6 +2901,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const remoteLiveCleanup=useRef(new Map<string,ReturnType<typeof setTimeout>>());
   const itemsRef = useRef(items);
   const authorityGesture=useRef<{gesture:Gesture;move:ReturnType<typeof beginBoardAppAuthorityMove>|null}|null>(null);
+  const authorityInkPointer=useRef<{id:number;kind:"draw"|"cut";last:Point}|null>(null);
   const [,refreshAuthority]=useState(0);
   useLayoutEffect(()=>{
     if(!authorityEditor)return;
@@ -3815,7 +3816,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // Ink and erasing have their own durable checkpoints during the gesture.
   // This effect handles completed object edits and in-progress text.
   useEffect(() => {
-    if (saveBlocked || gesture.current || eraserSession.current) return;
+    if (authorityEditor || saveBlocked || gesture.current || eraserSession.current) return;
     const data: DocumentData = packDocumentInk({
       version: 1,
       title,
@@ -5317,7 +5318,27 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return consumed;
   };
 
+  const finishAuthorityInk=()=>{
+    const active=authorityInkPointer.current;if(!active||!authorityEditor)return;
+    authorityInkPointer.current=null;
+    try{if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));else authorityEditor.session.finishErase()}
+    catch(e){setNotice(String(e))}
+    finally{if(board.current?.hasPointerCapture(active.id))board.current.releasePointerCapture(active.id)}
+  };
+  const sampleAuthorityInk=(e:PE<HTMLElement>)=>{
+    const active=authorityInkPointer.current;if(!active||active.id!==e.pointerId||!authorityEditor)return false;
+    const points: [number,number][]=[];
+    for(const sample of [...(e.nativeEvent.getCoalescedEvents?.()??[]),e]){
+      const p=world(local(sample.clientX,sample.clientY));
+      if(p.x===active.last.x&&p.y===active.last.y)continue;
+      active.last=p;points.push([p.x,p.y]);
+    }
+    try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
+      else for(const p of points)authorityEditor.session.updateErase(p)}catch(error){setNotice(String(error));finishAuthorityInk()}
+    return true;
+  };
   const end = (cancel = false) => {
+    finishAuthorityInk();
     // Never let an old animation frame redraw a transform AFTER release,
     // pinch cancellation, tool switch or collaborator reconciliation.
     if(objectTransformFrame.current!==null){
@@ -5522,6 +5543,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // removed mid-drag. A window-level fallback retires orphaned pointers.
   useEffect(()=>{
     const release=(event:PointerEvent)=>{
+      if(authorityInkPointer.current?.id===event.pointerId)finishAuthorityInk();
       if(touchPoints.current.has(event.pointerId)||consumedTouchIds.current.has(event.pointerId))touchEnd(event);
       if(eraserSession.current?.pointer===event.pointerId){
         cancelEraser();
@@ -9521,7 +9543,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         </div>}
       {linkMediaOpen&&<div className="access-backdrop link-media-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setLinkMediaOpen(false)}}><section className="access-modal link-media-dialog"><div className="access-head"><div><h2>{linkMediaEditId?"Изменить мультимедиа":"Мультимедиа по ссылке"}</h2><p>Файл не загружается в Lektrus и не занимает Storage.</p></div><button onClick={()=>setLinkMediaOpen(false)}>×</button></div><label className="link-media-field"><span>Ссылка</span><input value={linkMediaUrl} onChange={e=>setLinkMediaUrl(e.target.value)} placeholder="YouTube, Vimeo, MP3, MP4 или другая http/https ссылка"/></label><label className="link-media-field"><span>Название</span><input value={linkMediaTitle} onChange={e=>setLinkMediaTitle(e.target.value)} placeholder="Необязательно"/></label><div className="link-media-support"><strong>Внутренний плеер</strong><span>YouTube и Vimeo открываются внутри доски. Прямые ссылки на MP3/MP4/WebM и другие поддерживаемые браузером файлы используют встроенный HTML5-плеер. Для остальных ссылок показывается безопасная карточка перехода.</span></div><div className="access-actions"><button onClick={()=>setLinkMediaOpen(false)}>Отмена</button><button className="boards-create" onClick={saveLinkMedia}>{linkMediaEditId?"Сохранить":"Добавить на доску"}</button></div></section></div>}
 
-      {!demoMode&&sharing && <ShareDialog board={boardSummary} user={authUser} onClose={() => setSharing(false)}/>}
+      {(!demoMode||authorityEditor)&&sharing && <ShareDialog board={boardSummary} user={authUser} onClose={() => setSharing(false)}/>}
       {showAdminControls && developerSettingsOpen && <div className="access-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setDeveloperSettingsOpen(false)}}>
         <section className="access-modal" style={{width:"min(480px,calc(100vw - 24px))",maxHeight:"85vh",overflowY:"auto"}}>
           <div className="access-head"><div><h2>Настройки разработчика</h2><p>Диагностика только для администратора этой доски</p></div><button type="button" aria-label="Закрыть" onClick={()=>setDeveloperSettingsOpen(false)}>×</button></div>
@@ -9717,7 +9739,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           {remoteEditingCount > 0 && <span className="collab-editing-status" title="Сейчас другие участники редактируют объекты">
             ✎ {remoteEditingCount}
           </span>}
-          {!demoMode&&canManageBoard && <button className="lesson-button board-invite-button compact-top-action" aria-label="Добавить участника" title="Добавить участника" onClick={() => setSharing(true)}><svg className="top-action-svg add-person-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 18c.5-3.2 2.5-5 5.5-5s5 1.8 5.5 5"/><path d="M18 7v6M15 10h6"/></svg></button>}
+          {(!demoMode||authorityEditor)&&canManageBoard && <button className="lesson-button board-invite-button compact-top-action" aria-label="Добавить участника" title="Добавить участника" onClick={() => setSharing(true)}><svg className="top-action-svg add-person-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 18c.5-3.2 2.5-5 5.5-5s5 1.8 5.5 5"/><path d="M18 7v6M15 10h6"/></svg></button>}
           {discussionEnabled && <button type="button" className={`lesson-button board-chat-button ${chatOpen ? "active" : ""}`} onClick={()=>void openDiscussions()} title="Чат этой доски" aria-label={`Чат этой доски${chatUnread?` · новых сообщений ${chatUnread}`:""}`}><Icon name="comments" size={16}/><span>Чат</span>{chatUnread>0&&<b className="top-badge">{chatUnread>99?"99+":chatUnread}</b>}</button>}
           <details className="topbar-more-menu" data-dismiss-outside>
             <summary className="top-button topbar-more-trigger" title="Дополнительные действия" aria-label="Дополнительные действия"><Icon name="more" /></summary>
@@ -10887,6 +10909,21 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           } as CSSProperties}
           onPointerDownCapture={(e) => {
             const target=e.target as HTMLElement;
+            if(authorityEditor&&["pen","marker","eraser"].includes(tool)&&!space&&!presentation&&e.button===0&&
+                !target.closest("button,input,textarea,select,[data-board-interactive]")){
+              e.preventDefault();e.stopPropagation();
+              if(!canEdit||!e.isPrimary||authorityInkPointer.current||gesture.current)return;
+              const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
+              if(!s.canStartGesture(kind)){setNotice("Новый движок ещё не готов к записи.");return;}
+              const p=world(local(e.clientX,e.clientY));
+              try{
+                e.currentTarget.setPointerCapture(e.pointerId);
+                if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
+                else s.startDraw({kind:tool==="marker"?"marker":"pen",color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight},[p.x,p.y]);
+                authorityInkPointer.current={id:e.pointerId,kind,last:p};setSelected([]);
+              }catch(error){if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setNotice(String(error))}
+              return;
+            }
             // A vertex belongs to its own deletion gesture; an empty portion
             // of a figure can instead open the full editor with two taps.
             if(e.pointerType==="touch"){
@@ -11095,6 +11132,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             board.current?.setPointerCapture(e.pointerId);
           }}
           onPointerMoveCapture={(e) => {
+            if(sampleAuthorityInk(e)){e.preventDefault();e.stopPropagation();return;}
             if(!touchPoints.current.has(e.pointerId)&&e.pointerType==="touch")return;
             if(e.pointerType==="touch"&&touchMove(e)){e.preventDefault();e.stopPropagation();return;}
             if(inertSurfaceDragPointer.current===e.pointerId){
@@ -11139,6 +11177,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setLiveEraserCursor(screen.x,screen.y,e.pointerType,true);
           }}
           onPointerUpCapture={(e) => {
+            if(authorityInkPointer.current?.id===e.pointerId){sampleAuthorityInk(e);finishAuthorityInk();e.preventDefault();e.stopPropagation();return;}
             if(tool==="select"&&e.pointerType!=="touch")applyBoardSelectionCursor(board.current,"idle");
             if(inertSurfaceDragPointer.current===e.pointerId){
               inertSurfaceDragPointer.current=null;
@@ -11216,6 +11255,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             if(board.current?.hasPointerCapture(e.pointerId))board.current.releasePointerCapture(e.pointerId);
           }}
           onPointerCancelCapture={(e) => {
+            if(authorityInkPointer.current?.id===e.pointerId){finishAuthorityInk();e.preventDefault();e.stopPropagation();return;}
             if(tool==="select")applyBoardSelectionCursor(board.current,"idle");
             if(inertSurfaceDragPointer.current===e.pointerId){
               inertSurfaceDragPointer.current=null;
@@ -11320,6 +11360,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }}
           onPointerCancel={(e) => { if(inertSurfaceDragPointer.current===e.pointerId)inertSurfaceDragPointer.current=null; if(tool==="select")applyBoardSelectionCursor(board.current,"idle"); if(e.pointerType==="touch"&&touchEnd(e))return; if(rightPress.current?.pointer===e.pointerId){rightPress.current=null;setRightPointerActive(false)} if(gesture.current?.pointer===e.pointerId)end(true); }}
           onLostPointerCapture={(e) => {
+            if(authorityInkPointer.current?.id===e.pointerId)finishAuthorityInk();
             if(inertSurfaceDragPointer.current===e.pointerId)inertSurfaceDragPointer.current=null;
             if(tool==="select")applyBoardSelectionCursor(board.current,"idle");
             // Releasing a previous object's capture must not cancel a NEW
@@ -12418,11 +12459,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 export type LegacyBoardProps=Omit<Parameters<typeof LegacyBoardApp>[0],"rollbackEditor"|"authorityEditor">;
 export type AuthorityEditorProps={authorityEditor:BoardAppAuthorityEditor;editor:LegacyBoardProps};
 
-// Only an explicitly composed loopback stand host may mount this incomplete
-// binding. The ordinary App route is deliberately NOT switched to it yet.
+// Mounted only by the authenticated native authority host or controlled fixture.
+// Legacy document persistence remains disabled for this editor.
 function ControlledAuthorityBoard({authorityEditor,editor}:AuthorityEditorProps){
-  if(!["localhost","127.0.0.1","[::1]"].includes(location.hostname)||
-    authorityEditor.board!==editor.boardSummary.id||authorityEditor.author!==editor.authUser.id||
+  if(authorityEditor.board!==editor.boardSummary.id||authorityEditor.author!==editor.authUser.id||
     !Number.isSafeInteger(authorityEditor.epoch)||authorityEditor.epoch<1||editor.globalRolePreview&&editor.globalRolePreview!=="actual")
     throw Error("boardapp_authority_scope");
   const [document]=useState(()=>({...authorityEditor.initialDocument,items:authorityEditor.getItems()??[],ink:undefined}));
