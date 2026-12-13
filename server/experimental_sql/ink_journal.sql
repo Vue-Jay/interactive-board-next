@@ -123,6 +123,12 @@ CREATE TABLE IF NOT EXISTS ink_vnext_queue_batches (
 -- forget receipts or identities (restored profiles may still retry).
 ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS retirement_observed boolean NOT NULL DEFAULT false;
 
+-- Fast rejection of a fork anywhere in the claimed scope. This is a sparse
+-- index, not an alternative to the exact contiguous-prefix proof.
+CREATE INDEX IF NOT EXISTS ink_vnext_queue_conflicted_prefix
+    ON ink_vnext_queue_batches(board_id,actor,epoch,writer,ordinal)
+    WHERE conflicted;
+
 -- Imported baseline provenance and original interleaving. The legacy document
 -- stays intact; this is not a full mixed-object projection or activation.
 CREATE TABLE IF NOT EXISTS ink_vnext_imports (

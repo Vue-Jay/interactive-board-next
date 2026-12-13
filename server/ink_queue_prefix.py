@@ -54,13 +54,24 @@ async def read_processed_prefix(conn, board, actor, epoch, request_id, claimed):
     if parsed is None or type(claimed) is not int or not 1 <= claimed <= MAX_SEQUENCE:
         raise ValueError("invalid_queue_confirmation")
     writer, ordinal = parsed
-    row = await conn.fetchrow("""SELECT count(*) AS total,
-        count(*) FILTER(WHERE conflicted) AS conflicts,
-        max(receipt_through) FILTER(WHERE ordinal=$5 AND request_id=$6) AS last_watermark
-        FROM ink_vnext_queue_batches
-        WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal<=$5""",
-        board, actor, epoch or 0, writer, ordinal, request_id)
-    return confirmed_watermark(row, ordinal, claimed)
+    # First reject an incorrect terminal ID/watermark or any fork in the
+    # claimed range using indexed existence probes. Never trust a historical
+    # retirement observation as proof that the underlying prefix still exists.
+    # CASE short-circuit means a bad or conflicted claim does not count an
+    # arbitrarily long prefix while holding the shared stream lock.
+    return await conn.fetchval("""SELECT CASE
+        WHEN NOT EXISTS (SELECT 1 FROM ink_vnext_queue_batches
+            WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4
+            AND ordinal=$5 AND request_id=$6 AND receipt_through=$7)
+        THEN NULL
+        WHEN EXISTS (SELECT 1 FROM ink_vnext_queue_batches
+            WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4
+            AND ordinal<=$5 AND conflicted)
+        THEN NULL
+        WHEN (SELECT count(*) FROM ink_vnext_queue_batches
+            WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal<=$5)=$5
+        THEN $7::bigint ELSE NULL END""",
+        board, actor, epoch or 0, writer, ordinal, request_id, claimed)
 
 
 async def observe_retirement(conn, board, actor, epoch, request_id):

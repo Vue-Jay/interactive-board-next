@@ -3597,3 +3597,52 @@ async def test_c3_observed_draws_wait_for_future_checkpoint_without_new_claim(cl
     assert await confirm(legacy, tail[-1].sequence) == (tail[-1].sequence, False, False)
     await audit_index(pool, board)
     print("C3 delayed checkpoint: unchanged observed prefix packs after later compact, exact replay, no resurrection PASS")
+
+
+@pytest.mark.asyncio
+async def test_c3_prefix_observation_never_replaces_exact_rows_after_damage(client):
+    """Fast rejection must not turn a historical observation into GC proof."""
+    from ink_journal import confirm_queue_prefix
+    from ink_queue_prefix import read_processed_prefix
+
+    board=await fixture(client)
+    pool=app.state.pool
+    writer=uuid4()
+    one,two,three=(f"q1_{writer}_{n}_{uuid4()}" for n in range(1,4))
+    async def read(conn,target,actor):
+        await board_access(conn,target,actor)
+    async def submit(request,key):
+        return await append_batch(pool,board,TEACHER,
+            [begin(key,key+"-b"),finish(key,key+"-f",1)],authorize=authorize,request_id=request)
+    async def confirm(request,watermark):
+        async with pool.acquire() as conn:
+            return await confirm_queue_prefix(conn,board,TEACHER,request,watermark,authorize=read,observe=True)
+    for key,request in (("fast-prefix-a",one),("fast-prefix-b",two),("fast-prefix-c",three)):
+        await submit(request,key)
+    assert await confirm(three,6)==6
+    assert await confirm(three,5) is None
+    assert await confirm(f"q1_{writer}_3_{uuid4()}",6) is None
+    assert await confirm(f"q1_{writer}_9007199254740991_{uuid4()}",6) is None
+    # A conflict at an earlier ordinal invalidates the previously observed
+    # prefix without denying a genuinely new edit from a restored profile.
+    await submit(f"q1_{writer}_2_{uuid4()}","fast-prefix-fork")
+    assert await confirm(three,6) is None
+    assert await confirm(one,2)==2
+    assert (await recover(pool,board)).get("fast-prefix-fork").finished
+    # Disposable corruption witness: roll back the mutation. Do not rely on
+    # an old positive observation to skip checking all actual prefix rows.
+    class UndoWitness(Exception):
+        pass
+    with pytest.raises(UndoWitness):
+        async with pool.acquire() as conn, conn.transaction():
+            await conn.execute("SELECT head FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE",board)
+            await conn.execute("""UPDATE ink_vnext_queue_batches SET conflicted=false
+                WHERE board_id=$1 AND actor=$2 AND writer=$3 AND ordinal=2""",board,TEACHER,writer)
+            assert await read_processed_prefix(conn,board,TEACHER,None,three,6)==6
+            await conn.execute("""DELETE FROM ink_vnext_queue_batches
+                WHERE board_id=$1 AND actor=$2 AND writer=$3 AND ordinal=1""",board,TEACHER,writer)
+            assert await read_processed_prefix(conn,board,TEACHER,None,three,6) is None
+            raise UndoWitness()
+    assert await confirm(three,6) is None
+    assert await confirm(one,2)==2
+    print("C3 prefix: exact terminal, indexed fork rejection, gap after historical observation PASS")
