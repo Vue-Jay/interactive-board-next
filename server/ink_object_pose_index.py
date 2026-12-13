@@ -28,7 +28,7 @@ def initial_object_poses(document, reserved_ids, *, include_images=False):
     reserved = set(reserved_ids)
     poses = PoseInventory(scope_version=2 if include_images else 1)
     for body in document["items"]:
-        if body.get("kind") == "image" and not include_images:
+        if isinstance(body, dict) and body.get("kind") == "image" and not include_images:
             continue
         try:
             pose = seed_object_pose(body)
