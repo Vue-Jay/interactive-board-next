@@ -3504,7 +3504,7 @@ async def check_normal_app_whole_eraser(pool,board,teacher,observer):
 async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypatch):
     """Actual create dialog, invite, ordinary toolbar, held rendered geometry,
     personal history and reload on the PostgreSQL-backed normal App route.
-    No old copy, seeded strokes, fixture UI or manual board allowlist."""
+    Fresh and separately activated disposable legacy source; no production data."""
     from playwright.async_api import async_playwright
     from fastapi import FastAPI
     from fastapi.middleware.cors import CORSMiddleware
@@ -3531,9 +3531,18 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     from ink_legacy_backfill import backfill_frozen_ink,read_frozen_mixed_projection
     from ink_frozen_activation import activate_frozen_import
     imported=await fixture(client,writer_mode=None)
+    import io
+    from PIL import Image
+    imported_png=io.BytesIO()
+    Image.new("RGB",(96,48),(42,92,180)).save(imported_png,format="PNG")
+    imported_bytes=imported_png.getvalue()
+    imported_asset=f"/api/v1/boards/{imported}/assets/old-photo"
+    upload=await client.post(imported_asset,headers={**owner,"Content-Type":"image/png"},content=imported_bytes)
+    assert upload.status_code==201,upload.text
     original={"version":1,"title":"Imported ordinary lesson","view":{"x":0,"y":0,"zoom":1},"items":[
         {"id":"old-note","kind":"text","text":"Старый текст","x":400,"y":180,"width":200,"height":80,"createdBy":str(TEACHER)},
         {"id":"old-shape","kind":"shape","shapeType":"rectangle","text":"","x":750,"y":200,"width":120,"height":100,"color":"#202124","createdBy":str(TEACHER)},
+        {"id":"old-image","kind":"image","assetId":"old-photo","name":"old-photo.png","mime":"image/png","text":"","x":160,"y":180,"width":160,"height":80,"imageSourceAspect":2,"createdBy":str(TEACHER)},
         {"id":"old-ink","kind":"pen","text":"","x":350,"y":400,"width":180,"height":4,"points":[{"x":0,"y":2},{"x":180,"y":2}],"weight":4,"color":"#123456","createdBy":str(TEACHER)}]}
     old_url=f"/api/v1/boards/{imported}/document"
     saved=await client.put(old_url,headers=owner,json={"expected_version":0,"document":original})
@@ -3889,6 +3898,9 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.get_by_text("Старый текст",exact=True).first.wait_for(timeout=10000)
                             await page.locator(".object-shape").wait_for(timeout=10000)
                             await pixel(page,[check(430,402)])
+                            await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=15000)
+                        assert (await client.get(imported_asset,headers=member)).content==imported_bytes
+                        assert (await client.get(imported_asset)).status_code in (401,403)
                         before=(await recover(pool,imported)).object_poses["old-note"]
                         await choose(b,"select")
                         await drag(b,(470,210),(510,250))
@@ -3898,6 +3910,15 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await ready(b)
                         moved=(await recover(pool,imported)).object_poses["old-note"]
                         assert moved.generation>before.generation
+                        old_image=(await recover(pool,imported)).object_poses["old-image"]
+                        await choose(b,"select")
+                        await drag(b,(220,215),(260,255))
+                        try:
+                            await wait_room(imported,lambda room:room.object_poses["old-image"].x!=old_image.x)
+                        finally:await b.mouse.up()
+                        await ready(b)
+                        moved_image=(await recover(pool,imported)).object_poses["old-image"]
+                        assert moved_image.generation>old_image.generation
                         await choose(a,"pen")
                         await drag(a,(350,500),(530,500))
                         try:
@@ -3910,12 +3931,16 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await asyncio.gather(*(ready(page) for page in pages))
                         await pixel(b,[check(510,500),check(430,402)])
                         assert (await recover(pool,imported)).object_poses["old-note"]==moved
+                        assert (await recover(pool,imported)).object_poses["old-image"]==moved_image
+                        for page in pages:
+                            await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=15000)
+                        assert (await client.get(imported_asset,headers=member)).content==imported_bytes
                         assert (await client.get(old_url,headers=owner)).json()["document"]==original
                         assert not writes,writes
                         assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
                         assert (await recover(pool,board)).object_poses==final_poses
                         await audit_index(pool,imported)
-                        print("Imported ordinary App: preserved source, teacher/student, held drawing and object translation, compact/reload, one writer PASS",flush=True)
+                        print("Imported ordinary App: preserved source and verified image, teacher/student, held drawing and text/image translation, compact/reload, one writer PASS",flush=True)
                         await asyncio.gather(*(c.close() for c in contexts))
                     finally:await chromium.close()
         finally:

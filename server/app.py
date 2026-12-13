@@ -876,18 +876,21 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
     if gateway.new_boards and board_id not in gateway.boards:
         result["nativeBoard"]=True
     elif gateway.new_boards and gateway.motion_enabled(board_id):
-        # Only the already-supported, attachment-free imported inventory
-        # may enter the ordinary editor. Keep other imported grants unchanged.
+        # Ordinary editor reuses the bounded verified raster decoder. At most
+        # two distinct sources (each <=16M pixels under the existing audit)
+        # fit its 32M budget. Larger inventories retain the existing pilot
+        # viewport/canvas resource policy; no expansion of activation scope.
         from ink_mixed_manifest import mixed_manifest
         from ink_object_pose_index import initial_object_poses
         source=result["source"]
         document=source["document"]
         manifest=mixed_manifest(document)
-        if (not manifest.asset_ids and all(
-                obj.kind in ("pen","marker","text","shape") and not obj.hidden
-                and not obj.group_id and not obj.nested_points
+        if (len(manifest.asset_ids)<=2 and
+                sum(obj.kind=="image" for obj in manifest.objects)<=8 and all(
+                obj.kind in ("pen","marker","text","shape","image") and not obj.hidden
+                and not obj.group_id and not obj.has_nested_ink
                 for obj in manifest.objects)
-                and set(initial_object_poses(document,manifest.reserved_ids))==set(manifest.reserved_ids)):
+                and set(initial_object_poses(document,manifest.reserved_ids,include_images=True))==set(manifest.reserved_ids)):
             result["importedEditor"]=True
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
 

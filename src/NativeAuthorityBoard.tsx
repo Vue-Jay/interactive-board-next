@@ -10,6 +10,7 @@ import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {projectAuthorityStroke} from "./boardAppAuthorityProjection";
+import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import type {ConfirmedStroke} from "./inkVNextStore";
 import type {AuthorityEditorProps} from "./BoardApp";
 const Board=lazy(()=>import("./BoardApp"));
@@ -31,6 +32,8 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     const native=config.nativeBoard===true;
     const order=createMixedLiveOrder(native);
     const frozenItems=new Map<string,Item>();
+    let verifiedAssets:ReturnType<typeof createPilotRasterAssets>|undefined;
+    function disposeAssets(){verifiedAssets?.dispose();verifiedAssets=undefined}
     const cache=new WeakMap<ConfirmedStroke,Item>();
     const localPreviewIds=new Set<string>();
     let accepted:MixedOrderFrame|null=null,current:Item[]|null=null;
@@ -80,24 +83,32 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     }
     const report=(e:unknown)=>{if(!cancelled)setError(String(e))};
     void (async()=>{try{
-      if(native===Boolean(config.importedEditor)||!config.objectMotion||!config.rasterGrant||
-        config.rasterGrant.assets.length||config.pdfAttachmentGrant)throw Error("authority_source_scope");
+      const grant=config.rasterGrant;
+      if(native===Boolean(config.importedEditor)||!config.objectMotion||!grant||
+        (native?grant.assets.length!==0:grant.assets.length>2)||config.pdfAttachmentGrant)throw Error("authority_source_scope");
       const source=parseDocument(JSON.stringify(config.legacyDocument));
       if(native){
         if(source.items.length||source.ink?.length||config.importedInkIds?.length)throw Error("native_source_not_empty");
       }else{
         const imported=new Set(config.importedInkIds??[]);
+        const assetIds=new Set<string>();
+        let imageCount=0;
         for(const item of source.items){
           if(item.hidden||item.groupId)throw Error("imported_source_scope");
           if(item.kind==="pen"||item.kind==="marker"){
             if(!imported.delete(item.id))throw Error("imported_source_identity");
           }else{
-            if(!["text","shape"].includes(item.kind)||imported.has(item.id)||frozenItems.has(item.id))
+            if(!["text","shape","image"].includes(item.kind)||imported.has(item.id)||frozenItems.has(item.id))
               throw Error("imported_source_scope");
+            if(item.kind==="image"){
+              if(++imageCount>8||!item.assetId||!grant.assets.some(e=>e.id===item.assetId&&e.mime===item.mime))
+                throw Error("imported_asset_scope");
+              assetIds.add(item.assetId);
+            }
             frozenItems.set(item.id,item);
           }
         }
-        if(imported.size)throw Error("imported_source_identity");
+        if(imported.size||assetIds.size!==grant.assets.length)throw Error("imported_source_identity");
       }
       const user=await getCurrentUser();
       if(!user||user.id!==config.author)throw Error("native_account_scope");
@@ -108,19 +119,33 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       if(config.canWrite!==canWrite)throw Error("native_role_scope");
       const connectionAdmission={
         async prepare(secret:string,signal:AbortSignal){
-          admitted=false;accepted=null;current=null;localPreviewIds.clear();setReady(false);setEditReady(false);publish();
+          disposeAssets();admitted=false;accepted=null;current=null;localPreviewIds.clear();setReady(false);setEditReady(false);publish();
           const response=await fetch(controlledAdmissionUrl(config.url,location.hostname,config.board,config.applicationOrigin),
             {headers:{Authorization:"Bearer "+secret},credentials:"omit",redirect:"error",cache:"no-store",signal});
           if(!response.ok||signal.aborted)throw Error("native_reauthorization");
           const fresh=classifyApplicationEntry(await response.json(),config.board,config.author,config.applicationOrigin);
           if(signal.aborted||fresh.nativeBoard!==config.nativeBoard||fresh.importedEditor!==config.importedEditor||
-            fresh.objectMotion!==true||fresh.rasterGrant?.assets.length!==0||fresh.pdfAttachmentGrant||
+            fresh.objectMotion!==true||!("rasterGrant" in fresh)||canonical(fresh.rasterGrant)!==canonical(grant)||
             fresh.canWrite!==config.canWrite||fresh.pilotEpoch!==config.pilotEpoch||
             fresh.legacyVersion!==config.legacyVersion||fresh.sourceDigest!==config.sourceDigest||
             canonical(fresh.legacyDocument)!==canonical(config.legacyDocument)||
             canonical(fresh.importedInkIds)!==canonical(config.importedInkIds))throw Error("native_reauthorization");
+          if(!native&&grant.assets.length){
+            // Exact credential and frozen inventory used for this socket's
+            // verified bytes. Normal BoardApp gets a Blob, never a source URL.
+            const loader=createPilotRasterAssets({...config,token:async()=>secret},
+              location.hostname,grant,false,true);
+            verifiedAssets=loader;
+            const abort=()=>loader.dispose();
+            signal.addEventListener("abort",abort,{once:true});
+            try{
+              await loader.prepare(grant.assets.map(e=>e.id));
+              if(cancelled||signal.aborted||verifiedAssets!==loader)throw Error("imported_asset_cancelled");
+            }catch(e){loader.dispose();if(verifiedAssets===loader)verifiedAssets=undefined;throw e}
+            finally{signal.removeEventListener("abort",abort)}
+          }
         },
-        revoke(){admitted=false;accepted=null;current=null;localPreviewIds.clear();if(!cancelled){setReady(false);setEditReady(false);publish()}}
+        revoke(){disposeAssets();admitted=false;accepted=null;current=null;localPreviewIds.clear();if(!cancelled){setReady(false);setEditReady(false);publish()}}
       };
       const options={
         author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,
@@ -179,7 +204,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
           const allowed=()=>!cancelled&&!signal?.aborted&&admitted&&opened.status().state==="online"&&
             current?.some(item=>(item.kind==="image"||item.kind==="pdf")&&item.assetId===id);
           if(!allowed())throw Error("native_attachment_not_admitted");
-          const data=await selfhostDownloadAsset(config.board,id);
+          const data=native?await selfhostDownloadAsset(config.board,id):verifiedAssets?.source(id).blob;
           if(!data||!allowed())throw Error("native_attachment_not_admitted");
           return data;
         }
@@ -188,7 +213,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         onBackToBoards:config.onExit,onLogout:config.onExit,onBoardChanged:()=>{}}});
       opened.start();schedule();
     }catch(e){report(e);setStatus("blocked")}})();
-    return()=>{cancelled=true;if(frameId)cancelAnimationFrame(frameId);stop();listeners.clear();void session?.close(true).catch(()=>{})};
+    return()=>{cancelled=true;disposeAssets();if(frameId)cancelAnimationFrame(frameId);stop();listeners.clear();void session?.close(true).catch(()=>{})};
   },[config]);
   // The same BoardApp remains mounted while reconnecting. Never reveal a
   // frozen fallback or open another writer. Explicit recovery is available.

@@ -15,7 +15,7 @@ export type PilotRasterGrant=Readonly<{board:string;author:string;pilotEpoch:num
   assets:readonly PilotRasterEntry[]}>;
 type Scope={board:string;author:string;pilotEpoch:number;legacyVersion:number;url:string;token:()=>Promise<string>;applicationOrigin?:string};
 
-export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:PilotRasterGrant,expanded=false){
+export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:PilotRasterGrant,expanded=false,retainSources=false){
   const {board,author,pilotEpoch,legacyVersion,token}=scope;
   let endpoint:URL;
   try{endpoint=new URL(controlledAdmissionUrl(scope.url,pageHost,board,scope.applicationOrigin))}
@@ -84,7 +84,7 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
       try{await verifyPilotRasterDecode(blob,dimensions.width,dimensions.height,controller.signal)}
       catch(error){active();if(controller.signal.aborted)throw Error("pilot_raster_timeout");throw error}
       active();if(controller.signal.aborted)throw Error("pilot_raster_timeout");
-      if(expanded)sources.set(entry.id,{blob,width:dimensions.width,height:dimensions.height});
+      if(expanded||retainSources)sources.set(entry.id,{blob,width:dimensions.width,height:dimensions.height});
       urls.set(entry.id,URL.createObjectURL(blob));
     }finally{clearTimeout(timer);pending.delete(controller);controller.abort()}
   }
