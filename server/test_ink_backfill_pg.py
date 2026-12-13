@@ -1415,8 +1415,6 @@ async def test_frozen_activation_seeds_only_audited_object_poses_atomically(clie
 @pytest.mark.asyncio
 @pytest.mark.parametrize("raster",[False,True])
 async def test_internal_object_motion_uses_one_journal_and_recovers_after_compaction(client,raster,tmp_path,monkeypatch):
-    from ink_legacy_backfill import read_frozen_mixed_projection
-    from ink_frozen_activation import activate_frozen_import
     from ink_pilot_lifecycle import suspend_imported_pilot,resume_imported_pilot
     from ink_legacy_rollback import read_legacy_rollback_candidate
     from app import lookup_board_session_on_connection
@@ -1449,8 +1447,14 @@ async def test_internal_object_motion_uses_one_journal_and_recovers_after_compac
         await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
     assert await set_legacy_freeze(pool,board,token,expected_version=1,freeze=True)
     assert await backfill_frozen_ink(pool,board,token,expected_version=1)
-    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=1)
-    await activate_frozen_import(pool,board,token,expected_version=1,expected_digest=projection["source_digest"])
+    # Restart after the durable backfill, before the activation reply.
+    from ink_frozen_activation import ensure_frozen_import
+    assert await ensure_frozen_import(pool,board,token,expected_version=1)
+    assert not await ensure_frozen_import(pool,board,token,expected_version=1)
+    with pytest.raises(PermissionError,match="protocol_owner_required"):
+        await ensure_frozen_import(pool,board,student["access_token"],expected_version=1)
+    with pytest.raises(ValueError,match="mixed_document_changed"):
+        await ensure_frozen_import(pool,board,token,expected_version=2)
     async def authorize_motion(conn,target,actor):
         assert target==board and actor==STUDENT
         _,role=await board_access(conn,target,actor,lock=True)
@@ -1525,8 +1529,16 @@ async def test_internal_object_motion_uses_one_journal_and_recovers_after_compac
         await conn.execute("UPDATE ink_vnext_object_poses SET x=x+1 WHERE board_id=$1 AND object_id='motion-note'",board)
         with pytest.raises(ValueError,match="object_pose_index_mismatch"):
             await audit_index(pool,board)
+        with pytest.raises(ValueError,match="object_pose_index_mismatch"):
+            await ensure_frozen_import(pool,board,token,expected_version=1)
         await conn.execute("UPDATE ink_vnext_object_poses SET x=x-1 WHERE board_id=$1 AND object_id='motion-note'",board)
+    # Lost reply after real writes and compact must preserve both receipts
+    # and the current pose, including when a different writer moved it.
+    assert not await ensure_frozen_import(pool,board,token,expected_version=1)
+    assert all(r.duplicate for r in await send(a,b))
     assert await suspend_imported_pilot(pool,board,token,expected_epoch=1)=={"epoch":2,"head":6}
+    with pytest.raises(ValueError,match="pilot_lifecycle_state"):
+        await ensure_frozen_import(pool,board,token,expected_version=1)
     with pytest.raises(ValueError,match="object_motion_delivery_not_enabled"):
         await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=6)
     exported=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=2,expected_head=6)

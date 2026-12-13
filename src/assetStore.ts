@@ -68,8 +68,8 @@ export const setSelfhostBoardMode = (boardId:string,enabled:boolean) => {
   else selfhostBoards.delete(boardId);
 };
 const usesSelfhostAssets = (boardId:string) => selfhostBoards.has(boardId);
-const assetSyncKey=(boardId:string,id:string)=>
-  (usesSelfhostAssets(boardId)?"selfhost:":"supabase:")+assetPath(boardId,id);
+const assetSyncKey=(boardId:string,id:string,selfhost=usesSelfhostAssets(boardId))=>
+  (selfhost?"selfhost:":"supabase:")+assetPath(boardId,id);
 
 // Share an immutable Blob URL between mounted consumers only.
 const assetObjectUrls=new WeakMap<Blob,{url:string;users:number}>();
@@ -159,7 +159,7 @@ async function optimizeImage(blob: Blob): Promise<Blob> {
   }
 }
 
-export async function putAsset(id: string, blob: Blob, boardId: string, localOnly = false, preserveBytes = false): Promise<string> {
+export async function putAsset(id: string, blob: Blob, boardId: string, localOnly = false, preserveBytes = false, selfhost = usesSelfhostAssets(boardId)): Promise<string> {
   if(isDemoBoard(boardId)) {
     if(blob.size>50*1024*1024||!(blob.type.startsWith("image/")||blob.type==="application/pdf"))throw new Error("Нужно изображение или PDF размером до 50 МБ");
     demoAssets.set(assetPath(boardId,id),blob);
@@ -172,10 +172,10 @@ export async function putAsset(id: string, blob: Blob, boardId: string, localOnl
     throw new Error("Нужно изображение или PDF размером до 50 МБ");
   }
   const path = assetPath(boardId, id);
-  if (usesSelfhostAssets(boardId)) await selfhostUploadAsset(boardId,id,blob);
+  if (selfhost) await selfhostUploadAsset(boardId,id,blob);
   else if (isRemoteBackendEnabled()) await remoteAssetRequest(path, blob);
   else { await putLocalAsset(id, blob); return blob.type; }
-  synchronized.add(assetSyncKey(boardId,id));
+  synchronized.add(assetSyncKey(boardId,id,selfhost));
   rememberAsset(path, blob);
   // A full browser cache must not turn a successful upload into an error.
   await putLocalAsset(path, blob).catch(() => {});
@@ -247,7 +247,7 @@ export async function ensureBoardAssets(boardId: string, document: DocumentData)
       ? await selfhostAssetExists(boardId,id)
       : await remoteAssetExists(path);
     if (exists) {
-      synchronized.add(assetSyncKey(boardId,id));
+      synchronized.add(assetSyncKey(boardId,id,selfhost));
       return;
     }
     // Only an explicit Storage "not found" response permits migration.

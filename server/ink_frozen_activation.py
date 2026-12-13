@@ -166,3 +166,41 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
             board,reserved_objects,reserved_points,reserved_bytes)
         await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=1 WHERE id=$1", board)
         return {"epoch":1,"order":frame}
+
+
+async def ensure_frozen_import(pool, board, token, *, expected_version):
+    """Retry the offline import after interruption, including a lost last reply.
+
+    Only the original epoch is an idempotent success. Suspension, rollback or
+    an explicit later resume must never be undone by rerunning the import.
+    """
+    from ink_protocol_fence import set_legacy_freeze
+    from ink_legacy_backfill import backfill_frozen_ink, read_frozen_mixed_projection
+    from ink_pilot_lifecycle import _locked_state, require_lifecycle_state, _audited_recovery
+    from ink_application_gateway import require_application_motion_state
+
+    if (not isinstance(board, UUID) or type(expected_version) is not int
+            or not 1 <= expected_version <= MAX_SEQUENCE):
+        raise ValueError("invalid_frozen_activation_fence")
+    async with pool.acquire() as conn, conn.transaction():
+        stream, flags = await _locked_state(conn, board, token)
+        if stream is None or flags is None or stream["rollback_staged"]:
+            raise ValueError("pilot_lifecycle_state")
+        if stream["writer_mode"] == "isolated_test":
+            require_lifecycle_state(stream, flags, 1, suspended=False)
+            await require_application_motion_state(conn, board, True)
+            # Verify the original bytes, order, guards and replay including
+            # any committed edits. Never reseed a live pose or reset a head.
+            bundle = await _audited_recovery(conn, board, stream, 1)
+            if bundle["source"]["version"] != expected_version:
+                raise ValueError("mixed_document_changed")
+            return False
+        if flags["epoch"] != 0:
+            raise ValueError("pilot_lifecycle_state")
+    # Each step owns its original transaction and revalidates the fences.
+    await set_legacy_freeze(pool, board, token, expected_version=expected_version, freeze=True)
+    await backfill_frozen_ink(pool, board, token, expected_version=expected_version)
+    projection = await read_frozen_mixed_projection(pool, board, token, expected_version=expected_version)
+    await activate_frozen_import(pool, board, token, expected_version=expected_version,
+                                 expected_digest=projection["source_digest"])
+    return True

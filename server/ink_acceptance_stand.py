@@ -71,9 +71,7 @@ async def activate(dsn, password, boards):
     os.environ["LEKTRUS_INK_VNEXT_BOARDS"] = ""
     os.environ["LEKTRUS_INK_VNEXT_OBJECT_MOTION_BOARDS"] = ""
     from app import app
-    from ink_protocol_fence import set_legacy_freeze
-    from ink_legacy_backfill import backfill_frozen_ink, read_frozen_mixed_projection
-    from ink_frozen_activation import activate_frozen_import
+    from ink_frozen_activation import ensure_frozen_import
     ok = []
     async with app.router.lifespan_context(app):
         pool = app.state.pool
@@ -100,17 +98,21 @@ async def activate(dsn, password, boards):
                         if row is None or row["owner_id"] != teacher or row["version"] < 1:
                             raise ValueError("acceptance_copy_not_owned_or_empty")
                         version = row["version"]
-                        await conn.execute("""INSERT INTO board_members(board_id,user_id,role,participant_role)
-                            VALUES($1,$2,'editor','student') ON CONFLICT(board_id,user_id) DO NOTHING""",
-                            board, student)
-                        await conn.execute("INSERT INTO ink_vnext_streams(board_id) VALUES($1) ON CONFLICT DO NOTHING",board)
-                    await set_legacy_freeze(pool,board,token,expected_version=version,freeze=True)
-                    await backfill_frozen_ink(pool,board,token,expected_version=version)
-                    projection=await read_frozen_mixed_projection(pool,board,token,expected_version=version)
-                    await activate_frozen_import(pool,board,token,expected_version=version,
-                                                 expected_digest=projection["source_digest"])
+                        created = await conn.fetchval("""INSERT INTO ink_vnext_streams(board_id)
+                            VALUES($1) ON CONFLICT DO NOTHING RETURNING TRUE""", board)
+                        if created:
+                            await conn.execute("""INSERT INTO board_members(board_id,user_id,role,participant_role)
+                                VALUES($1,$2,'editor','student') ON CONFLICT(board_id,user_id) DO NOTHING""",
+                                board, student)
+                        # A retry cannot re-grant a revoked seat or promote a viewer.
+                        if not await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM board_members
+                                WHERE board_id=$1 AND user_id=$2 AND role='editor' AND participant_role='student')""",
+                                board, student):
+                            raise PermissionError("acceptance_student_seat_changed")
+                    changed = await ensure_frozen_import(pool, board, token, expected_version=version)
                     ok.append(str(board))
-                    print(f"copy {number:02}: activated isolated_test")
+                    action = "activated" if changed else "verified existing"
+                    print(f"copy {number:02}: {action} isolated_test")
                 except (ValueError, PermissionError) as error:
                     reason=str(error)
                     if not re.fullmatch(r"[a-z_]{1,100}",reason):
