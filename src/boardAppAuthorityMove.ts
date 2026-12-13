@@ -3,7 +3,7 @@
 import type {DocumentData,Item} from "./boardModel";
 import type {createInkSession} from "./inkVNextSession";
 type Session=Pick<ReturnType<typeof createInkSession>,
-  "getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
+  "setObject"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
   "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
   "beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
 type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
@@ -15,6 +15,7 @@ export type BoardAppAuthorityEditor={
    * must not supply a stale legacy document as a fallback. */
   getItems:()=>Item[]|null;
   subscribe:(listener:()=>void)=>()=>void;
+  uploadAsset:(id:string,file:File)=>Promise<string>;
   readAsset:(id:string,signal?:AbortSignal)=>Promise<Blob>;
 };
 /** Only the existing negotiated ordinary-object translation contract is

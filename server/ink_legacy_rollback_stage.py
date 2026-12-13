@@ -53,10 +53,11 @@ async def stage_legacy_rollback(pool, board, token, *, expected_epoch, expected_
         # This marker is durable only if every subsequent write commits.
         # Save the original source independently of normal history retention.
         await conn.execute("""INSERT INTO ink_vnext_rollback_stages(board_id,source_version,installed_version,
-            source_digest,document_digest,epoch,ink_head,source_document,staged_by)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)""",
+            source_digest,document_digest,epoch,ink_head,source_document,staged_by,native_assets)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10::jsonb)""",
             board,expected_source_version,expected_source_version+1,candidate["sourceDigest"],
-            expected_document_digest,expected_epoch+1,expected_head,encode(original),owner["id"])
+            expected_document_digest,expected_epoch+1,expected_head,encode(original),owner["id"],
+            encode(bundle["nativeAssets"]) if "nativeAssets" in bundle else None)
         # The existing row fence is temporarily relaxed ONLY inside this
         # transaction holding the stream, board and document locks. Other
         # transactions cannot observe a committed unfrozen state. A trigger

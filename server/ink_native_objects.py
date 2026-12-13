@@ -1,0 +1,114 @@
+"""Small, typed BoardApp bodies on the same generation clock as movement."""
+import json
+import re
+from dataclasses import replace
+from uuid import UUID
+
+from ink_object_motion import parse_object_translation, seed_object_pose
+from ink_operations import _integer, _number, MAX_SEQUENCE
+
+_COMMON = {"kind", "createdBy", "width", "height", "rotation", "text", "hidden"}
+_ENUMS = {
+    "fontWeight": ("normal", "bold"), "fontStyle": ("normal", "italic"),
+    "textAlign": ("left", "center", "right"), "textDecoration": ("none", "underline", "line-through"),
+    "textList": ("none", "bullet", "number"),
+}
+_SHAPES = "rectangle square rounded ellipse circle diamond triangle rightTriangle parallelogram trapezoid pentagon hexagon star arrow".split()
+
+
+def parse_set(frame):
+    if (frame.get("type") != "object_set" or not isinstance(frame.get("body"), dict)
+            or not _integer(frame.get("generation"), 0, MAX_SEQUENCE-1)):
+        raise ValueError("invalid_native_set")
+    fields = dict(frame)
+    fields.pop("body")
+    fields.update(type="object_translate", generation=max(1, frame["generation"]))
+    return replace(parse_object_translation(fields), generation=frame["generation"])
+
+
+def native_pose(key, x, y, body, generation):
+    if (not isinstance(body, dict) or not isinstance(body.get("text"), str)
+            or not isinstance(body.get("createdBy"), str) or str(UUID(body["createdBy"])) != body["createdBy"]
+            or type(body.get("hidden", False)) is not bool):
+        raise ValueError("invalid_native_body")
+    extra = body.keys() - _COMMON
+    if body.get("kind") == "image":
+        crop = body.get("imageCrop", {})
+        if (extra - {"assetId", "name", "mime", "imageSourceAspect", "imageCrop"}
+                or not isinstance(crop, dict) or crop.keys()-{"x","y","width","height"}
+                or not _number(body.get("imageSourceAspect", 1), 1/8192, 8192)):
+            raise ValueError("invalid_native_raster")
+    elif body.get("kind") in ("text", "shape"):
+        if (extra - {"color", "shapeType", "fontSize", "lineHeight"} - _ENUMS.keys()
+                or any(k in body and body[k] not in choices for k, choices in _ENUMS.items())
+                or not _number(body.get("fontSize", 20), 1, 512)
+                or not _number(body.get("lineHeight", 1), 0.1, 10)
+                or not isinstance(body.get("color"), str) or not re.fullmatch("#[0-9a-fA-F]{6}", body["color"])
+                or (body.get("shapeType") not in _SHAPES if body["kind"] == "shape" else "shapeType" in body)):
+            raise ValueError("invalid_native_style")
+    else:
+        raise ValueError("invalid_native_kind")
+    encoded = json.dumps(body, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    if len(encoded.encode()) > 8192 or "\\u0000" in encoded:
+        raise ValueError("invalid_native_size")
+    pose = seed_object_pose(dict(body, id=key, x=x, y=y, hidden=False))
+    return replace(pose, body=encoded, generation=generation)
+
+
+def prepare_set(old, frame, actor):
+    op = parse_set(frame)
+    body = frame["body"]
+    new = native_pose(op.object_id, op.x, op.y, body, op.generation+1)
+    if old is None:
+        if op.generation or body.get("hidden") or new.author != str(actor):
+            raise ValueError("invalid_native_creation")
+    else:
+        if old.generation != op.generation or not old.body or old.locked:
+            raise ValueError("stale_native_generation")
+        previous = json.loads(old.body)
+        if any(previous.get(k) != body.get(k) for k in ("kind","createdBy","assetId","mime")):
+            raise ValueError("immutable_native_identity")
+        if previous.get("hidden") or body.get("hidden"):
+            if (previous.get("hidden", False) == body.get("hidden", False)
+                    or dict(previous, hidden=False) != dict(body, hidden=False) or (old.x,old.y) != (new.x,new.y)):
+                raise ValueError("invalid_visibility_change")
+    return new
+
+
+def projected_bodies(poses):
+    if any(not p.body for p in poses.values()):
+        raise ValueError("native_body_required")
+    return {key:dict(json.loads(p.body), id=key, x=p.x, y=p.y) for key,p in poses.items()}
+
+
+def reserve_bytes(pose):
+    return len(pose.body.encode()) + 256
+
+
+async def write_set(conn, board, actor, old, frame):
+    new = prepare_set(old, frame, actor)
+    if old is None:
+        if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2)", board, new.object_id):
+            raise ValueError("native_identity_conflict")
+        if new.kind == "image" and not await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM board_assets
+                WHERE board_id=$1 AND asset_id=$2 AND content_type=$3 AND created_by=$4 AND native_pixels IS NOT NULL)""",
+                board, frame["body"]["assetId"], frame["body"]["mime"], actor):
+            raise ValueError("missing_native_asset")
+        await conn.execute("""INSERT INTO ink_vnext_object_guards(board_id,object_id,guard_type)
+            VALUES($1,$2,'nonink')""", board, new.object_id)
+        await conn.execute("""INSERT INTO ink_vnext_object_poses
+            (board_id,object_id,kind,author,locked,generation,x,y,width,height,rotation,body)
+            VALUES($1,$2,$3,$4,false,1,$5,$6,$7,$8,$9,$10)""",
+            board,new.object_id,new.kind,new.author,new.x,new.y,new.width,new.height,new.rotation,new.body)
+    else:
+        if not await conn.fetchval("""UPDATE ink_vnext_object_poses SET generation=generation+1,
+                x=$4,y=$5,width=$6,height=$7,rotation=$8,body=$9
+                WHERE board_id=$1 AND object_id=$2 AND generation=$3 AND NOT locked RETURNING generation""",
+                board,new.object_id,old.generation,new.x,new.y,new.width,new.height,new.rotation,new.body):
+            raise ValueError("native_pose_conflict")
+    # Keep hidden identities in the same slot for late retries and redo.
+    delta = reserve_bytes(new) - (reserve_bytes(old) if old else 0)
+    return await conn.fetchval("""UPDATE ink_vnext_streams SET guard_revision=guard_revision+$2::integer,
+        guard_count=guard_count+$2,pilot_reserved_objects=pilot_reserved_objects+$2,
+        pilot_reserved_bytes=pilot_reserved_bytes+$3 WHERE board_id=$1 RETURNING pilot_reserved_bytes""",
+        board, int(old is None), delta)

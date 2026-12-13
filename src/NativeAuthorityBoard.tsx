@@ -1,6 +1,7 @@
 import {lazy,Suspense,useEffect,useState} from "react";
 import type {ApplicationInkEntry} from "./applicationInkEntry";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
+import {selfhostDownloadAsset,selfhostUploadAsset} from "./selfhostApi";
 import {getCurrentUser} from "./authStore";
 import {getAccountAccess} from "./accountRoleStore";
 import {getBoardForUser} from "./boardStore";
@@ -27,7 +28,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     let cancelled=false,session:Session|Owned|undefined,admitted=false,frameId=0;
     let stop=()=>{};
     const listeners=new Set<()=>void>();
-    const order=createMixedLiveOrder();
+    const order=createMixedLiveOrder(true);
     const cache=new WeakMap<ConfirmedStroke,Item>();
     const localPreviewIds=new Set<string>();
     let accepted:MixedOrderFrame|null=null,current:Item[]|null=null;
@@ -53,6 +54,11 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       for(const id of ids)if(!orderedSet.has(id)&&(!confirmed.has(id)||session.mixedLocalDraw()?.getPending(id)))localPreviewIds.add(id);
       const keys=[...ordered,...localPreviewIds];
       for(const id of new Set(keys)){
+        const pose=session.mixedObjectMove()?.getProjected(id)??view.getObjectPose(id);
+        if(pose?.body){
+          if(!pose.body.hidden)items.push({...pose.body,id,x:pose.x,y:pose.y} as Item);
+          continue;
+        }
         const stroke=session.get(id);if(!stroke)continue;
         let item=cache.get(stroke);
         if(!item){item=projectAuthorityStroke(stroke);cache.set(stroke,item)}
@@ -94,19 +100,24 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       const options={
         author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,
         credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
-        objectMotion:true,canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
+        objectMotion:true,nativeObjects:true,
+        objectBounds:(id:string)=>{
+          const body=session?.getConfirmedObjectPose(id)?.body;
+          return body?{width:Number(body.width),height:Number(body.height),locked:false}:undefined;
+        },canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
         connectionAdmission,mixedOrder:{requireAcceptedFrame:true,onFrame:(frame:MixedOrderFrame|null)=>{
           if(cancelled||!session)return false;
           if(!frame){admitted=false;accepted=null;current=null;localPreviewIds.clear();setReady(false);setEditReady(false);publish();return false}
           const view=session.mixedConfirmedView();
           if(!view||!view.hasSnapshot()||view.getSequence()<frame.inkSequence||
-            frame.legacyVersion!==config.legacyVersion||frame.entries.some(e=>e.layer!=="ink")||
-            view.getObjectPoseIds().length)return false;
-          const ids=view.getIds(),set=new Set(ids);
-          if(ids.length!==frame.entries.length||frame.entries.some(e=>!set.has(e.id)))return false;
+            frame.legacyVersion!==config.legacyVersion)return false;
+          const legacyIds=view.getObjectPoseIds();
+          if(legacyIds.some(id=>!view.getObjectPose(id)?.body))return false;
+          const ids=view.getIds(),set=new Set([...ids,...legacyIds]);
+          if(set.size!==frame.entries.length||frame.entries.some(e=>!set.has(e.id)))return false;
           try{
             accepted=order.install({...frame,inkSequence:view.getSequence()},
-              {inkSequence:view.getSequence(),legacyVersion:config.legacyVersion,inkIds:ids,legacyIds:[]});
+              {inkSequence:view.getSequence(),legacyVersion:config.legacyVersion,inkIds:ids,legacyIds});
             admitted=true;schedule();return true;
           }catch(e){report(e);return false}
         }},
@@ -128,7 +139,20 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,
         initialDocument:source,session:opened,getItems:()=>current,
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
-        async readAsset(){throw Error("native_attachment_not_admitted")}
+        async uploadAsset(id,file){
+          if(cancelled||!admitted||!opened.status().writable||board.role!=="owner")throw Error("Нет прав на загрузку");
+          await selfhostUploadAsset(config.board,id,file,false);
+          if(cancelled||!admitted||!opened.status().writable)throw Error("Соединение прервано");
+          return file.type;
+        },
+        async readAsset(id,signal){
+          const allowed=()=>!cancelled&&!signal?.aborted&&admitted&&opened.status().state==="online"&&
+            current?.some(item=>item.kind==="image"&&item.assetId===id);
+          if(!allowed())throw Error("native_attachment_not_admitted");
+          const data=await selfhostDownloadAsset(config.board,id);
+          if(!data||!allowed())throw Error("native_attachment_not_admitted");
+          return data;
+        }
       };
       setProps({authorityEditor,editor:{authUser:user,boardSummary:board,accountRole:access.role,
         onBackToBoards:config.onExit,onLogout:config.onExit,onBoardChanged:()=>{}}});

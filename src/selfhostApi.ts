@@ -504,11 +504,11 @@ export async function selfhostAssetExists(boardId:string,assetId:string):Promise
   if(!response.ok)throw await responseError(response);
   return true;
 }
-export async function selfhostUploadAsset(boardId:string,assetId:string,blob:Blob):Promise<void>{
+export async function selfhostUploadAsset(boardId:string,assetId:string,blob:Blob,allowExisting=true):Promise<void>{
   const response=await selfhostAssetRequest(assetEndpoint(boardId,assetId),{
     method:"POST",headers:{"Content-Type":blob.type||"application/octet-stream"},body:blob,
   },120000);
-  if(response.status===409&&await selfhostAssetExists(boardId,assetId))return;
+  if(allowExisting&&response.status===409&&await selfhostAssetExists(boardId,assetId))return;
   if(!response.ok)throw await responseError(response);
 }
 export async function selfhostDownloadAsset(boardId:string,assetId:string):Promise<Blob|null>{

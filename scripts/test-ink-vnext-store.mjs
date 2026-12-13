@@ -254,3 +254,29 @@ assert.deepEqual(clone(syncBoundConnectors([note,ruler,originalInk,link,{...pict
 assert.throws(()=>createBoardAppAuthorityProjection(1,source,["ruler","old"],authorityStore),/boardapp_import_identity/);
 assert.throws(()=>createBoardAppAuthorityProjection(1,source,[],authorityStore),/boardapp_unowned_ink/);
 console.log("BoardApp authority projection: exact frame, ordinary instrument/connector geometry, bound image motion, immutable source");
+
+{
+  const fresh=createConfirmedInkStore(undefined,true,true);
+  const frozen=createConfirmedInkStore(undefined,true);
+  for(const s of [fresh,frozen]){
+    s.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:0});
+    s.apply({type:"snapshot_end",sequence:1});
+  }
+  const body={kind:"text",text:"note",createdBy:"student",width:240,height:100,color:"#202124"};
+  const insert={type:"object_pose",id:"lesson",x:1,y:2,generation:1,body};
+  assert.throws(()=>frozen.apply(page(2,insert)),/invalid_native_body/);
+  assert.throws(()=>fresh.apply(page(2,insert,begin("lesson"))),/ink_capacity/);
+  assert.equal(fresh.getObjectPoseIds().length,0);
+  assert.equal(fresh.getSequence(),1);
+  fresh.apply(page(2,insert));
+  const keys=fresh.getObjectPoseIds();
+  assert.deepEqual(clone(keys),["lesson"]);
+  fresh.apply(page(3,{type:"object_pose",id:"lesson",x:7,y:8,generation:2}));
+  assert.equal(fresh.getObjectPose("lesson").body.text,"note");
+  assert.equal(fresh.getObjectPoseIds(),keys);
+  assert.throws(()=>fresh.apply(page(4,{...insert,generation:3,body:{...body,createdBy:"other"}})),/stale_object_pose/);
+  fresh.apply({type:"snapshot_begin",sequence:4,stroke_count:0,object_count:0});
+  assert.throws(()=>fresh.apply({type:"snapshot_end",sequence:4}),/incomplete_object_snapshot/);
+  assert.equal(fresh.getObjectPose("lesson").x,7);
+  console.log("Native object insertion, frozen scope, atomic ink collision, ownership and snapshot continuity PASS");
+}

@@ -45,14 +45,14 @@ async def read_object_poses(conn, board, ids):
     if (not isinstance(ids, (list, tuple)) or not 1 <= len(ids) <= MAX_BATCH
             or not all(_identifier(key) for key in ids) or len(set(ids)) != len(ids)):
         raise ValueError("invalid_object_pose_lookup")
-    rows = await conn.fetch(f"SELECT {_FIELDS} FROM ink_vnext_object_poses "
+    rows = await conn.fetch(f"SELECT {_FIELDS},body FROM ink_vnext_object_poses "
                             "WHERE board_id=$1 AND object_id=ANY($2::text[])", board, list(ids))
     return {row["object_id"]: ObjectPose(**dict(row)) for row in rows}
 
 
 async def audit_initial_pose_index(conn, board, expected):
     """Offline pose audit; caller holds source and stream locks."""
-    rows = await conn.fetch(f"SELECT {_FIELDS} FROM ink_vnext_object_poses WHERE board_id=$1", board)
+    rows = await conn.fetch(f"SELECT {_FIELDS},body FROM ink_vnext_object_poses WHERE board_id=$1", board)
     actual = {row["object_id"]: ObjectPose(**dict(row)) for row in rows}
     if actual != expected:
         raise ValueError("object_pose_index_mismatch")

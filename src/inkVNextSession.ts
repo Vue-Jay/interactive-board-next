@@ -20,7 +20,7 @@ type Kind="draw"|"move"|"cut";
 type GestureKind=Kind|"objectMove";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={
-  author:string;url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;
+  author:string;url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;nativeObjects?:boolean;
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   objectBounds?:(id:string)=>Readonly<{width:number;height:number;locked:boolean}>|undefined;
@@ -40,7 +40,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   const uid=options.newId??(()=>crypto.randomUUID());
   const clock={set:options.schedule??((fn,ms)=>window.setTimeout(fn,ms)),
     clear:options.cancel??(id=>window.clearTimeout(id))};
-  const store=createConfirmedInkStore(report,options.objectMotion===true);
+  const store=createConfirmedInkStore(report,options.objectMotion===true,options.nativeObjects===true);
   const listeners=new Set<Changes>(),storage=new Set<Promise<unknown>>();
   let state:InkConnectionState="offline",recovered=false,closed=false,blocked=false;
   let blockedReason:string|null=null;
@@ -72,7 +72,23 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     }catch(error){fail("outbox_recovery_failed");report(error)}
   }
   function enqueue(ops:readonly Record<string,unknown>[]){return transport.enqueue(ops)}
-  function idle(){return !pointer&&!local.pendingCount()&&!move.isBusy()&&!erase.isBusy()&&!objectMove.isBusy()}
+  type Pose=NonNullable<ReturnType<typeof store.getObjectPose>>;
+  let setting:{op:string;before:Pose;resolve:()=>void;reject:(error:unknown)=>void}|null=null;
+  async function setObject(id:string,generation:number,x:number,y:number,body:Readonly<Record<string,unknown>>){
+    if(!options.nativeObjects||!canStartGesture("objectMove"))throw Error("Дождитесь подтверждения предыдущего изменения.");
+    const old=store.getObjectPose(id);
+    if((old?.generation??0)!==generation)throw Error("Объект изменился. Повторите действие.");
+    const op=uid();
+    return new Promise<void>((resolve,reject)=>{
+      setting={op,before:old??{id,x,y,generation:0,body:Object.freeze({...body,hidden:true})},resolve,reject};
+      notify();
+      void enqueue([{type:"object_set",op_id:op,object_id:id,generation,x,y,body}]).catch(error=>{
+        if(setting?.op===op){setting=null;notify()}
+        reject(error);
+      });
+    });
+  }
+  function idle(){return !setting&&!pointer&&!local.pendingCount()&&!move.isBusy()&&!erase.isBusy()&&!objectMove.isBusy()}
   function guardReady(){return !options.guardMetadata||transport.getGuardState()?.ready===true}
   function writable(){return !!trackedOutbox&&!closed&&!blocked&&state==="online"&&recovered&&guardReady()&&transport.isMixedAdmitted()}
   function canEdit(s:ConfirmedStroke,kind:Kind){
@@ -95,6 +111,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     // that disappear from erase.getIds() when onBlocked invalidates the cut.
     const visible=new Set(erase.getIds());
     blocked=true;blockedReason=reason;pointer=null;
+    setting?.reject(Error(reason));setting=null;
     local.onBlocked();move.onBlocked(reason);erase.onBlocked(reason);objectMove.onBlocked(reason);history.onBlocked(reason);
     // Session boundary hides all private geometry, including optimistic
     // drawing. Keep pending samples/IDB for explicit recovery, not display.
@@ -104,6 +121,16 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   function onApplied(batch:QueuedInkBatch){
     if(closed||blocked)return;
     local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);objectMove.appliedBatch(batch);history.appliedBatch(batch);
+    if(setting&&JSON.parse(batch.wire).operations[0]?.op_id===setting.op){
+      const {before,resolve,reject}=setting,after=store.getObjectPose(before.id);
+      setting=null;
+      if(after?.generation===before.generation+1){
+        // Use server-normalized keys for history, including redo of a creation.
+        const initial=before.generation?before:{...before,body:Object.freeze({...after.body,hidden:true})};
+        history.recordObjectMove(new Map([[before.id,initial]]),new Map([[before.id,after]]));
+        resolve();
+      }else reject(Error("Объект изменился у другого участника."));
+    }
     void checkRecovered();notify();
   }
   const transport=createInkTransport({url:options.url,token:options.token,credentialLease:options.credentialLease,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,store,outbox:trackedOutbox,
@@ -139,7 +166,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   // A finished local draw can pipeline another draw, but move/cut must wait
   // for its durable retirement. Never infer admission from the online state.
   function admissionError(kind:GestureKind){
-    if(!writable()||pointer||history.stats().pending||move.isBusy()||erase.isBusy()||objectMove.isBusy()||
+    if(!writable()||setting||pointer||history.stats().pending||move.isBusy()||erase.isBusy()||objectMove.isBusy()||
        (kind!=="draw"&&local.pendingCount()))return "ink_session_busy";
     if((kind==="draw"||kind==="objectMove")&&!options.canDraw())return "ink_session_read_only";
     if(kind==="objectMove"&&(!options.objectMotion||!options.objectBounds))return "object_motion_not_enabled";
@@ -192,7 +219,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     if(!force&&!blocked&&!idle())throw new Error("ink_session_unfinished_gesture");
     if(!force&&!blocked&&history.stats().pending)throw new Error("ink_session_history_pending");
     const visible=new Set(erase.getIds());
-    closed=true;pointer=null;transport.close();
+    closed=true;pointer=null;setting?.reject(Error("Сессия закрыта"));setting=null;transport.close();
     publish(visible,true);unbind();listeners.clear();
     // Stop timers first, then settle any already-started storage transactions
     // before an owner releases the exclusive browser lock.
@@ -238,7 +265,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     getIds:():readonly string[]=>closed||blocked?[]:erase.getIds(),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     start:()=>{if(!closed&&!blocked)transport.start()},
-    canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
+    setObject,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history
     // conflict. Conservatively disable discard while any lock is observed.

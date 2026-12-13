@@ -27,6 +27,7 @@ class ObjectPose:
     width: float
     height: float
     rotation: float
+    body: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +127,10 @@ def prepare_object_translations(poses: Mapping[str, ObjectPose], frames, *, role
         old = poses.get(op.object_id)
         if old is None or old.object_id != op.object_id or old.kind not in MOTION_KINDS:
             raise ValueError("unsupported_object_motion_target")
+        if old.body:
+            import json
+            if json.loads(old.body).get("hidden"):
+                raise ValueError("hidden_object")
         if old.locked:
             raise PermissionError("protected_object")
         if old.generation != op.generation:

@@ -309,11 +309,11 @@ export function createInkTransport(options:Options){
       caught=false;guard?.suspend();mixed?.suspend();setState("syncing");arm();
     }
     if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="object_pose_part"||frame.type==="snapshot_end"||frame.type==="operations"){
-      const oldIds=mixed?store.getIds():null;
+      const oldIds=mixed?store.getIds():null,oldObjects=mixed?store.getObjectPoseIds():null;
       const applied=store.apply(frame);
       if(caught){
         guard?.geometryAdvanced();
-        mixed?.geometryAdvanced(applied.snapshotInstalled||oldIds!==store.getIds());
+        mixed?.geometryAdvanced(applied.snapshotInstalled||oldIds!==store.getIds()||oldObjects!==store.getObjectPoseIds());
       }
       if(!caught)arm();
       retireIfReady();return;

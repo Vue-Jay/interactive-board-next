@@ -220,6 +220,7 @@ CREATE TABLE IF NOT EXISTS ink_vnext_object_poses (
 ALTER TABLE ink_vnext_object_poses DROP CONSTRAINT IF EXISTS ink_vnext_object_poses_kind_check;
 ALTER TABLE ink_vnext_object_poses ADD CONSTRAINT ink_vnext_object_poses_kind_check
     CHECK(kind IN ('text','shape','image'));
+ALTER TABLE ink_vnext_object_poses ADD COLUMN IF NOT EXISTS body text;
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS object_pose_checkpoint jsonb;
 -- Preserve v1 arrays; v2 carries the explicit audited scope so missing
 -- image poses cannot silently be treated as the older text/shape subset.

@@ -5,7 +5,7 @@ import type {ConfirmedInkStore,ConfirmedObjectPose} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {validObjectMovePosition,type ObjectMoveBounds} from "./inkVNextObjectMove";
 type Direction="undo"|"redo";
-type Position=Readonly<{x:number;y:number}>;
+type Position=Pick<ConfirmedObjectPose,"x"|"y"|"body">;
 type Item=Readonly<{id:string;before:Position;after:Position;beforeToken:object;afterToken:object}>;
 type Entry=readonly Item[];
 type Expected={pose:ConfirmedObjectPose;token:object};
@@ -14,9 +14,16 @@ type Options={store:ConfirmedInkStore;enqueue:(ops:readonly Record<string,unknow
   bounds:(id:string)=>ObjectMoveBounds|undefined;canEdit:()=>boolean;canRun:()=>boolean;newId:()=>string;limit:number;
   onRecorded:()=>void;onChange:()=>void;onError:(error:unknown)=>void};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
-function equal(a:Position,b:Position){return a.x===b.x&&a.y===b.y}
+function sameBody(a:Position,b:Position){
+  if(a.body===b.body)return true;
+  const left=a.body,right=b.body;
+  if(!left||!right||Object.keys(left).length!==Object.keys(right).length)return false;
+  // The server sorts body keys. Locally synthesized undo adds hidden last.
+  return Object.keys(left).every(key=>Object.hasOwn(right,key)&&JSON.stringify(left[key])===JSON.stringify(right[key]));
+}
+function equal(a:Position,b:Position){return a.x===b.x&&a.y===b.y&&sameBody(a,b)}
 function exact(a:ConfirmedObjectPose|undefined,b:ConfirmedObjectPose){return !!a&&a.id===b.id&&a.generation===b.generation&&equal(a,b)}
-function copy(p:Position):Position{return Object.freeze({x:p.x,y:p.y})}
+function copy(p:Position):Position{return Object.freeze({x:p.x,y:p.y,...(p.body?{body:p.body}:{})})}
 export function createObjectMoveHistory(options:Options){
   const {store}=options;
   const undo:Entry[]=[],redo:Entry[]=[];
@@ -72,7 +79,7 @@ export function createObjectMoveHistory(options:Options){
       if(equal(p,target))throw Error("object_history_empty_translation");
       const op_id=options.newId();if(!IDENT.test(op_id)||seen.has(op_id))throw Error("object_history_id");
       seen.add(op_id);
-      operations.push(Object.freeze({type:"object_translate",object_id:item.id,generation:p.generation,op_id,x:target.x,y:target.y}));
+      operations.push(Object.freeze({...(sameBody(p,target)?{type:"object_translate"}:{type:"object_set",body:target.body}),object_id:item.id,generation:p.generation,op_id,x:target.x,y:target.y}));
       expected.set(item.id,{pose:Object.freeze({...p,...target,generation:p.generation+1}),token:t});
     }
     const f:Flight={direction,entry,expected,operations:Object.freeze(operations),queued:false};

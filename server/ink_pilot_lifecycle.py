@@ -84,6 +84,20 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
     legacy = [g["object_id"] for g in guards if g["guard_type"]=="nonink"]
     original = {item["id"] for item in config["document"]["items"]}
     original.update(e["stroke"]["id"] for e in config["document"].get("ink",[]))
+    native = bool(room.object_poses and any(p.body for p in room.object_poses.values()))
+    if native:
+        from ink_native_objects import projected_bodies
+        from ink_mixed_manifest import mixed_manifest
+        from ink_frozen_assets import audit_frozen_assets
+        from ink_pilot_asset_fence import public_raster_inventory, require_raster_source
+        if original or not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1", board):
+            raise ValueError("native_source_required")
+        bodies=await asyncio.to_thread(projected_bodies,room.object_poses)
+        original.update(bodies)
+        document=dict(config["document"],items=list(bodies.values()))
+        manifest=await asyncio.to_thread(mixed_manifest,document)
+        assets=public_raster_inventory(await audit_frozen_assets(conn,board,manifest,validate_rasters=True))
+        await asyncio.to_thread(require_raster_source,document,assets)
     if set(legacy) != original-set(config["importedInkIds"]):
         raise ValueError("mixed_order_guard_mismatch")
     frame = make_order_frame(order,room._strokes,legacy,head=room.sequence,
@@ -92,7 +106,10 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
             "guards":[dict(g) for g in guards],"snapshot":await asyncio.to_thread(room.snapshot)}
     if room.object_poses is not None:
         from ink_object_motion_replay import encode_poses,project_pose_bodies
-        await asyncio.to_thread(project_pose_bodies,config["document"],room.object_poses)
+        if native:
+            bundle["nativeAssets"]=assets
+        else:
+            await asyncio.to_thread(project_pose_bodies,config["document"],room.object_poses)
         bundle["objectPoses"]=await asyncio.to_thread(encode_poses,room.object_poses)
     return bundle
 
@@ -137,7 +154,10 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
                     raise ValueError("object_pose_checkpoint_required")
                 expected=(*expected[:2],expected[2]+motion_coordinate_reserve(
                     initial_object_poses(document,manifest.reserved_ids,include_images=poses.scope_version==2)))
-                if not object_motion and any(p.generation>1 for p in poses.values()):
+                if "nativeAssets" in bundle:
+                    from ink_native_objects import reserve_bytes
+                    expected=(len(poses),expected[1],expected[2]+sum(map(reserve_bytes,poses.values())))
+                if not object_motion and any(p.body or p.generation>1 for p in poses.values()):
                     raise ValueError("object_motion_delivery_not_enabled")
             elif object_motion:
                 raise ValueError("object_pose_checkpoint_required")

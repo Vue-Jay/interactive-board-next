@@ -2140,13 +2140,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
-  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser"].includes(id))&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
+  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape"].includes(id)||id==="media"&&isBoardOwner)&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
     !!item&&(!isLockableBoardItem(item)||!item.locked)&&canTransformStudentBoardObject(item.kind,roleCapabilities);
   const canCropImage=(item:Item|null|undefined)=>
-    !authorityEditor&&canEdit&&canCropBoardImage(item,authUser.id,isStudent,isBoardOwner);
+    canEdit&&canCropBoardImage(item,authUser.id,isStudent,isBoardOwner);
   const studentSelectionHasProtected = () => isStudent && selected.some(id=>structurallyLockedForStudent(itemsRef.current.find(item=>item.id===id)));
   const rejectStudentStructuralEdit = () => {
     if(!studentSelectionHasProtected()) return false;
@@ -2601,7 +2601,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const setTool: typeof setToolState = useCallback(next=>{
     if(!canEdit)return;
     const chosen=typeof next==="function"?next(viewerToolRef.current):next;
-    if(authorityEditor&&!["select","hand","lasso","pen","marker","eraser"].includes(chosen))return;
+    if(authorityEditor&&!["select","hand","lasso","pen","marker","eraser","text","shape","media"].includes(chosen))return;
     viewerToolRef.current=chosen;
     if(!authorityEditor)writeBoardSessionTool(boardSummary.id,authUser.id,chosen);
     setToolState(chosen);
@@ -4372,7 +4372,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
   };
   const commit = (next: Item[], options?:{labSimulation?:boolean;immediatePaint?:boolean;previousItems?:Item[];objectBaseline?:Item[];historyBaseline?:Item[];publishLiveEdits?:boolean}) => {
-    if(authorityEditor){setNotice("Команда пока не подключена к новому движку.");return;}
     if (!canEdit) { setNotice("У вас доступ только для просмотра"); return; }
     if(boardResumePendingRef.current){setNotice("Сверяем изменения с сервером. Повторите действие после подключения.");return;}
     if(!options?.previousItems){lastInkGesture.current=null;lastInkCursor.current=null;}
@@ -4391,6 +4390,36 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(isStudent&&!isBoardOwner&&blockedStudentObjectEdits(current,normalized,authUser.id).length){
       if(options?.objectBaseline)display(current,true);
       setNotice("Это изменение защищено преподавателем");return;
+    }
+    if(authorityEditor){
+      const session=authorityEditor.session;
+      const before=new Map(current.map(item=>[item.id,item]));
+      const after=new Map(normalized.map(item=>[item.id,item]));
+      const changes=[...new Set([...before.keys(),...after.keys()])].filter(key=>{
+        const a=before.get(key),b=after.get(key);
+        return a!==b&&JSON.stringify(a)!==JSON.stringify(b);
+      });
+      if(!changes.length)return;
+      const id=changes[0],old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
+      if(changes.length!==1||!["text","shape","image"].includes((item??old)!.kind)||
+        (old?(!pose?.body||old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text):!!pose)||
+        (isStudent&&(item??old)?.kind==="image")){
+        setNotice("Эта команда недоступна на новой доске.");return;
+      }
+      const {id:key,x,y,...body}=item??{...old!,hidden:true};
+      const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
+        ...(body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
+          ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
+      if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
+         (isStudent&&old&&old.createdBy!==authUser.id)||body.text.includes("\0")){
+        setNotice("Эта команда недоступна на новой доске.");return;
+      }
+      if(new TextEncoder().encode(JSON.stringify(body)).length>8192){
+        setNotice("Слишком большой объект. Разделите его на части.");return;
+      }
+      const retired=session.setObject(key,pose?.generation??0,x,y,body);
+      void retired.catch(error=>setNotice(String(error)));
+      return retired;
     }
     // Most drawing gestures only add/remove strokes. Compare identities first,
     // and serialize only genuinely changed items instead of megabytes of ink.
@@ -4541,6 +4570,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     textEditSession.current=null;
     if(!editedItem||editedItem.locked||!canEdit){setEditing(null);return;}
     const value=cancel?session.before:draftRef.current;
+    if(authorityEditor&&(cancel||editedItem.text!==session.before)){
+      if(!cancel)setNotice("Текст изменился у другого участника. Скопируйте свой вариант перед выходом.");
+      if(!cancel){textEditSession.current=session;return;}
+      setEditing(null);return;
+    }
     const nextText = editedItem.kind === "frame"
       ? value.replace(/\s*\n+\s*/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, 120)
       : value;
@@ -4953,7 +4987,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake]);
 
   const addMediaFile = async (file: File, position?: Point, offset = 0) => {
-    if(authorityEditor){setNotice("Добавление вложений пока не подключено к новому движку.");return;}
+    if(authorityEditor&&(!isBoardOwner||!["image/png","image/jpeg","image/webp"].includes(file.type)))
+      throw new Error("На новой доске владелец может добавить PNG, JPEG или WebP.");
     if (!canEdit) throw new Error("У вас доступ только для просмотра");
     if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name}: файл больше 50 МБ`);
     const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
@@ -4988,7 +5023,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
 
     const id = createId();
-    const storedMime=await putAsset(id, isPdf ? file.slice(0, file.size, "application/pdf") : file, boardSummary.id, !documentSyncEnabled);
+    const storedMime=authorityEditor?await authorityEditor.uploadAsset(id,file):await putAsset(id, isPdf ? file.slice(0, file.size, "application/pdf") : file, boardSummary.id, !documentSyncEnabled);
     const rect = board.current?.getBoundingClientRect();
     const center = position ?? world({ x: (rect?.width ?? 800) / 2, y: (rect?.height ?? 600) / 2 });
     const item: Item = {
@@ -5019,7 +5054,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice("Вложение отправлено преподавателю на согласование");
       return item;
     }
-    commit([...itemsRef.current,{...item,notes:undefined,hidden:undefined}]);
+    const inserted=commit([...itemsRef.current,{...item,notes:undefined,hidden:undefined}]);
+    if(authorityEditor){
+      if(!inserted)throw Error("Не удалось добавить изображение на доску.");
+      await inserted;
+    }
     setSelected([item.id]);
     setTool("select");
     return item;
@@ -5901,7 +5940,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       commit([...itemsRef.current, item]);
       setSelected([item.id]);
       setTool("select");
-      if (item.kind === "text") startEdit(item);
+      if (item.kind === "text") startEdit(authorityEditor?{...item,createdBy:authUser.id}:item);
       return;
     } else if (id && hit) {
       const family = familyIdsFor(hit);
@@ -9786,7 +9825,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <input
             ref={mediaInput}
             type="file"
-            accept="image/*,.pdf,application/pdf"
+            accept={authorityEditor?"image/png,image/jpeg,image/webp":"image/*,.pdf,application/pdf"}
             multiple
             hidden
             aria-label="Добавить фото или PDF"
@@ -11537,11 +11576,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {(item.kind === "image" || item.kind === "pdf") && <Media
                   item={item} boardId={boardSummary.id} rollbackAsset={authorityEditor?.readAsset??rollbackEditor?.readAsset}
                   selected={selectedIds.has(item.id)}
-                  autoFitEnabled={canCropImage(item)&&imageCropEditorId!==item.id}
+                  autoFitEnabled={!authorityEditor&&canCropImage(item)&&imageCropEditorId!==item.id}
                   onAutoFit={autoFitExistingImage}
                 />}
                 {item.kind === "image" && imageCropEditorId === item.id && canCropImage(item) && <InlineImageCrop
-                  item={item} boardId={boardSummary.id} rollbackAsset={rollbackEditor?.readAsset}
+                  item={item} boardId={boardSummary.id} rollbackAsset={authorityEditor?.readAsset??rollbackEditor?.readAsset}
                   registerApply={apply=>{imageCropApplyRef.current=apply}}
                   onApply={async crop=>{
                     const current=itemsRef.current.find(candidate=>candidate.id===item.id&&candidate.kind==="image");

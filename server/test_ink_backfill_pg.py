@@ -1862,12 +1862,39 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         joined=await client.get(url+"/ink-vnext/entry",headers=member)
         assert joined.status_code==200,joined.text
         assert joined.json()["canWrite"] is True and joined.json()["account"]==str(STUDENT)
+        async def edit(conn,target,actor):
+            _,role=await board_access(conn,target,actor,lock=True)
+            participant=await conn.fetchval("SELECT participant_role FROM board_members WHERE board_id=$1 AND user_id=$2",target,actor)
+            return role,participant
+        async def submit(frame,actor=STUDENT):
+            return (await append_batch(pool,board,actor,[frame],authorize=authorize,
+                authorize_object_motion=edit,pilot_epoch=1))[0]
+        body=dict(kind="shape",shapeType="rectangle",createdBy=str(STUDENT),width=130,height=75,text="",color="#6064d4")
+        shape=dict(type="object_set",object_id="square",op_id="create",generation=0,x=130,y=200,body=body)
+        for invalid in (dict(body,createdBy=str(TEACHER)),dict(body,locked=True),dict(body,assetId="foreign"),
+                        dict(body,width=-1),dict(body,color="url(bad)")):
+            with pytest.raises(InkJournalError):
+                await submit(dict(shape,body=invalid))
+        assert (await submit(shape)).sequence==2
+        with pytest.raises(InkJournalError,match="stale_native_generation"):
+            await submit(dict(shape,op_id="reuse"))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await append_batch(pool,board,STUDENT,[begin("square","alias")],authorize=authorize,pilot_epoch=1)
+        hide=dict(shape,op_id="hide",generation=1,body=dict(body,hidden=True))
+        assert (await submit(hide)).sequence==3
+        assert await compact(pool,board)
+        assert (await submit(shape)).sequence==2
+        assert json.loads((await recover(pool,board)).object_poses["square"].body)["hidden"]
+        assert (await submit(dict(shape,op_id="redo",generation=2))).sequence==4
+        await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
         assert denied.status_code==409,denied.text
         async with pool.acquire() as conn:
             await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
         observed=await client.get(url+"/ink-vnext/entry",headers=member)
         assert observed.status_code==200 and observed.json()["canWrite"] is False
+        with pytest.raises(PermissionError,match="read_only"):
+            await submit(shape)
         assert (await client.get(f"/api/v1/boards/{prior}/document?entry_protocol=true",headers=owner)).status_code==200
         # Old socket must be refused even after a restart without the native
         # gateway, not merely when this process has an enabled gateway.
@@ -1888,4 +1915,84 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
             await asyncio.wait_for(task,10)
     finally:
         app.state.ink_vnext_gateway=None
+        await gateway.aclose()
+
+
+@pytest.mark.asyncio
+async def test_native_authority_reversible_after_object_and_attachment(client, monkeypatch, tmp_path):
+    import io
+    from PIL import Image
+    from ink_application_gateway import create_application_gateway
+    from ink_pilot_lifecycle import suspend_imported_pilot, resume_imported_pilot
+    from ink_legacy_rollback import read_legacy_rollback_candidate
+    from ink_legacy_rollback_stage import stage_legacy_rollback
+    from ink_legacy_writer_release import release_staged_legacy,issue_legacy_editor_grant,HISTORY_POLICY,PENDING_POLICY
+    pool=app.state.pool
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    token=teacher["access_token"]
+    async with pool.acquire() as conn:
+        for name in ("ink_journal.sql","ink_protocol_fence.sql"):
+            await conn.execute((Path(__file__).with_name("experimental_sql")/name).read_text())
+    gateway=create_application_gateway(pool,[],["http://127.0.0.1:5173"],legacy_busy=lambda board:False,new_boards=True)
+    monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
+    try:
+        async def create():
+            result=await client.post("/api/v1/boards",headers=owner,json={"title":"Native rollback"})
+            assert result.status_code==201,result.text
+            return UUID(result.json()["id"])
+        board,other=await create(),await create()
+        url=f"/api/v1/boards/{board}"
+        png=io.BytesIO()
+        Image.new("RGB",(20,10),"#4c42dc").save(png,format="PNG")
+        upload={**owner,"content-type":"image/png"}
+        assert (await client.post(url+"/assets/pic",headers=upload,content=b"broken")).status_code==422
+        assert (await client.post(url+"/assets/pic",headers=upload,content=png.getvalue())).status_code==201
+        assert (await client.get(f"/api/v1/boards/{other}/assets/pic",headers=owner)).status_code==404
+        async def edit(conn,target,actor):
+            _,role=await board_access(conn,target,actor,lock=True)
+            return role,"owner"
+        async def submit(target,frame):
+            return await append_batch(pool,target,TEACHER,[frame],authorize=authorize,
+                authorize_object_motion=edit,pilot_epoch=1)
+        body=dict(kind="image",assetId="pic",mime="image/png",name="pic.png",createdBy=str(TEACHER),width=100,height=50,text="")
+        photo=dict(type="object_set",object_id="photo",op_id="insert",generation=0,x=50,y=70,body=body)
+        with pytest.raises(InkJournalError,match="missing_native_asset"):
+            await submit(other,photo)
+        await submit(board,photo)
+        await submit(board,dict(type="object_translate",object_id="photo",op_id="move",generation=1,x=180,y=160))
+        note=dict(kind="text",createdBy=str(TEACHER),width=130,height=75,text="Проверка",color="#6064d4")
+        await submit(board,dict(photo,object_id="note",op_id="write",body=note))
+        assert await compact(pool,board)
+        fence=await suspend_imported_pilot(pool,board,token,expected_epoch=1)
+        assert fence=={"head":4,"epoch":2}
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=4,object_motion=True)
+        assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"head":4,"epoch":4}
+        candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=4)
+        assert candidate["document"]["items"]==[dict(body,id="photo",x=180,y=160),dict(note,id="note",x=50,y=70)]
+        stage=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=4,
+            expected_source_version=1,expected_document_digest=candidate["documentDigest"])
+        policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
+        async def release():
+            return await release_staged_legacy(pool,board,token,expected_epoch=stage["epoch"],expected_head=4,
+                expected_version=2,expected_digest=candidate["documentDigest"],**policy)
+        file=next((tmp_path/str(board)).iterdir())
+        file.write_bytes(bytes(len(png.getvalue())))
+        with pytest.raises(ValueError,match="mixed_asset_digest"):
+            await release()
+        file.write_bytes(png.getvalue())
+        released=await release()
+        grant=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],expected_version=2,
+            expected_digest=candidate["documentDigest"],**policy)
+        assert grant["document"]==candidate["document"]
+        updated=dict(grant["document"],items=[grant["document"]["items"][0],dict(grant["document"]["items"][1],text="После отката")])
+        payload={"expected_version":2,"document":updated}
+        assert (await client.put(url+"/document",headers=owner,json=payload)).status_code==409
+        saved=await client.put(url+"/document",headers={**owner,"X-Lektrus-Rollback-Grant":grant["grant"]},json=payload)
+        assert saved.status_code==200,saved.text
+        assert (await client.get(url+"/document",headers=owner)).json()["document"]==updated
+        assert (await client.get(url+"/assets/pic",headers=owner)).content==png.getvalue()
+        assert (await recover(pool,board)).sequence==4
+        await audit_index(pool,board)
+    finally:
         await gateway.aclose()

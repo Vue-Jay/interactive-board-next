@@ -15,7 +15,7 @@ function sameSet(a:ReadonlySet<string>,b:ReadonlySet<string>){return a.size===b.
 /** Full ordered membership at a committed fence; never infer stacking from arrival order.
  * Reconcile on membership/order changes, not on every point or transform.
  */
-export function createMixedLiveOrder(){
+export function createMixedLiveOrder(nativeObjects=false){
   let current:MixedOrderFrame|null=null;
   let owners=new Map<string,MixedOwner>();
   let ink=new Set<string>(),legacy=new Set<string>();
@@ -44,7 +44,7 @@ export function createMixedLiveOrder(){
     }
     if(current){
       if(frame.inkSequence===current.inkSequence)check(sameSet(ink,nextInk),"mixed_ink_membership_conflict");
-      if(frame.legacyVersion===current.legacyVersion)check(sameSet(legacy,nextLegacy),"mixed_legacy_membership_conflict");
+      if(frame.legacyVersion===current.legacyVersion)check(nativeObjects&&frame.inkSequence>current.inkSequence?[...legacy].every(id=>nextLegacy.has(id)):sameSet(legacy,nextLegacy),"mixed_legacy_membership_conflict");
       if(frame.revision===current.revision)check(sameEntries(current.entries,entries),"mixed_order_revision_conflict");
       if(frame.revision===current.revision&&frame.inkSequence===current.inkSequence&&frame.legacyVersion===current.legacyVersion)return current;
     }

@@ -8,7 +8,10 @@ def encode_poses(poses):
     if poses is None:
         return None
     rows = [asdict(poses[key]) for key in sorted(poses)]
-    version = getattr(poses, "scope_version", 1)
+    for row in rows:
+        if row["body"] is None:
+            del row["body"]
+    version = 2 if any("body" in row for row in rows) else getattr(poses, "scope_version", 1)
     if version == 2:
         return {"version": 2, "poses": rows}
     if version != 1 or any(row["kind"] == "image" for row in rows):
@@ -30,6 +33,15 @@ def decode_poses(raw, sequence):
     result=PoseInventory(scope_version=version)
     fields={"object_id","kind","author","locked","generation","x","y","width","height","rotation"}
     for row in raw:
+        body = None
+        if version == 2 and isinstance(row,dict) and "body" in row:
+            import json
+            if not isinstance(row["body"], str):
+                raise ValueError("invalid_native_checkpoint")
+            body = json.loads(row["body"])
+            row = {k:v for k,v in row.items() if k != "body"}
+            if not isinstance(body,dict):
+                raise ValueError("invalid_native_checkpoint")
         if not isinstance(row,dict) or set(row)!=fields or (version == 1 and row["kind"] == "image"):
             raise ValueError("invalid_object_pose_checkpoint")
         pose=seed_object_pose({"id":row["object_id"],"kind":row["kind"],
@@ -38,7 +50,14 @@ def decode_poses(raw, sequence):
         if (pose.object_id in result or not _integer(row["generation"],1,sequence)
                 or pose.locked and row["generation"]!=1):
             raise ValueError("invalid_object_pose_checkpoint")
-        result[pose.object_id]=replace(pose,generation=row["generation"])
+        pose=replace(pose,generation=row["generation"])
+        if body is not None:
+            from ink_native_objects import native_pose
+            native=native_pose(pose.object_id,pose.x,pose.y,body,pose.generation)
+            if replace(native,body=None)!=pose:
+                raise ValueError("invalid_native_checkpoint")
+            pose=native
+        result[pose.object_id]=pose
     return result
 
 

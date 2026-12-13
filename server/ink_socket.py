@@ -134,7 +134,7 @@ def snapshot_packets(room, *, object_motion=False):
     poses=getattr(room,"object_poses",None)
     if object_motion and poses is None:
         raise InkJournalError("object_pose_checkpoint_required")
-    if not object_motion and poses is not None and any(p.generation>1 for p in poses.values()):
+    if not object_motion and poses is not None and any(p.generation>1 or p.body for p in poses.values()):
         raise InkJournalError("object_motion_delivery_not_enabled")
     yield encode({"type":"snapshot_begin","sequence":seq,"stroke_count":len(room._strokes),
                   **({"object_count":len(poses)} if object_motion else {})})
@@ -171,7 +171,7 @@ def snapshot_packets(room, *, object_motion=False):
         records=[]
         for pose in poses.values():
             records.append(public_object_pose(pose))
-            if len(records)==128:
+            if len(records)==128 or pose.body:
                 packet=encode({"type":"object_pose_part","sequence":seq,"records":records})
                 if len(packet.encode("utf-8"))>MAX_SNAPSHOT_FRAME:
                     raise InkJournalError("oversized_snapshot_part")

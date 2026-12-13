@@ -51,6 +51,14 @@ def _public_page(page: JournalPage, actor: UUID, *, object_motion=False):
                 effect=json.loads(record.public_effect_json)
                 if effect["type"]!="transform_stroke":
                     raise Resnapshot("effect_mismatch")
+            elif kind=="object_set" and object_motion:
+                from ink_native_objects import parse_set, native_pose
+                try:
+                    op=parse_set(payload)
+                    effect=public_object_pose(native_pose(op.object_id,op.x,op.y,payload["body"],op.generation+1))
+                    effect["type"]="object_pose"
+                except ValueError as exc:
+                    raise Resnapshot("effect_mismatch") from exc
             elif kind=="object_translate" and object_motion:
                 from ink_object_motion import parse_object_translation
                 try:
@@ -95,4 +103,5 @@ def encoded_public_page(page: JournalPage, actor: UUID, *, object_motion=False):
 
 def public_object_pose(pose):
     # Source metadata/content/author/lock stays in the audited source.
-    return {"id":pose.object_id,"generation":pose.generation,"x":pose.x,"y":pose.y}
+    return {"id":pose.object_id,"generation":pose.generation,"x":pose.x,"y":pose.y,
+            **({"body":json.loads(pose.body)} if pose.body else {})}

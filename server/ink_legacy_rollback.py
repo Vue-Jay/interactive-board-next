@@ -95,6 +95,16 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
     frame = bundle["order"]
     if room.sequence != bundle["head"] or frame["inkSequence"] != room.sequence or frame["legacyVersion"] != source["version"]:
         raise ValueError("rollback_head_mismatch")
+    native = "nativeAssets" in bundle
+    if native:
+        from ink_native_objects import projected_bodies
+        from ink_object_motion_replay import decode_poses
+        poses=decode_poses(bundle.get("objectPoses"),room.sequence)
+        if not poses or manifest.objects or source["importedInkIds"]:
+            raise ValueError("native_source_required")
+        original=dict(original,items=list(projected_bodies(poses).values()))
+        manifest=mixed_manifest(original)
+        require_raster_source(original,bundle["nativeAssets"],reason="rollback_native_assets")
     if any(g["guard_type"] != "nonink" for g in bundle["guards"]):
         raise ValueError("rollback_unsupported_guard")
     if (len(bundle["guards"]) != len(manifest.reserved_ids)
@@ -107,7 +117,7 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
     bodies = {item["id"]:item for item in original["items"]}
     bodies.update((e["stroke"]["id"],e["stroke"]) for e in original.get("ink",[]))
     imported = set(source["importedInkIds"])
-    if "objectPoses" in bundle:
+    if "objectPoses" in bundle and not native:
         from ink_object_motion_replay import decode_poses,project_pose_bodies
         poses=decode_poses(bundle["objectPoses"],room.sequence)
         if poses is None:

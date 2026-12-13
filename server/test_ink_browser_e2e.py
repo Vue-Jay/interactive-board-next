@@ -3512,6 +3512,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     from ink_compare_browser import PROBE, SCREEN
     from uuid import UUID
     import time
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"native-assets"))
     pool=app.state.pool
     teacher,owner=await sign_in(client,"teacher@example.test")
     student,member=await sign_in(client,"student@example.test")
@@ -3686,16 +3687,111 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.locator('button[aria-label="Отменить"]:visible').first.click()
                         await pixel(b,[check(430,380),check(510,380)]);await ready(a)
                         await wait_room(board,lambda v:v.get(stroke_ids[1]) is not None and v.get(stroke_ids[0]) is None)
+                        # Exercise the normal editor, including insertion while ink survives.
+                        await b.keyboard.press("t")
+                        await b.mouse.click(*(await screen(b,720,200)))
+                        text=b.get_by_label("Текст объекта",exact=True)
+                        await text.wait_for(timeout=10000)
+                        await ready(b)
+                        await text.fill("Урок 42")
+                        await text.press("Control+Enter")
+                        await a.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
+                        await ready(b)
+                        room=await wait_room(board,lambda v:len(v.object_poses)==1)
+                        note=next(iter(room.object_poses.values()))
+                        assert note.author==str(STUDENT) and json.loads(note.body)["text"]=="Урок 42"
+                        async def history_click(page,label):
+                            await ready(page)
+                            await page.locator(f'button[aria-label="{label}"]:visible').first.click()
+                        await history_click(b,"Отменить")
+                        await a.get_by_text("Урок 42",exact=True).first.wait_for(state="hidden",timeout=10000)
+                        await history_click(b,"Повторить")
+                        await a.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
+                        await choose(b,"select")
+                        await drag(b,(615,166),(655,206))
+                        try:
+                            await wait_room(board,lambda v:abs(v.object_poses[note.object_id].x-note.x-40)<.01)
+                            await a.wait_for_function("""([id,x])=>Math.abs(parseFloat(document.querySelector('[data-object="'+id+'"]')?.style.left)-x)<.1""",
+                                arg=[note.object_id,note.x+40],timeout=8000)
+                        finally:await b.mouse.up()
+                        await ready(b)
+                        import io
+                        from PIL import Image
+                        png=io.BytesIO()
+                        Image.new("RGB",(96,64),"#d33a2a").save(png,format="PNG")
+                        await a.get_by_label("Добавить фото или PDF",exact=True).set_input_files(
+                            {"name":"lesson.png","mimeType":"image/png","buffer":png.getvalue()})
+                        async def loaded(page):
+                            await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="lesson.png"]')?.naturalWidth===96""",timeout=10000)
+                        await loaded(b)
+                        room=await wait_room(board,lambda v:len(v.object_poses)==2)
+                        photo=next(p for p in room.object_poses.values() if p.kind=="image")
+                        assert photo.author==str(TEACHER)
+                        asset=json.loads(photo.body)["assetId"]
+                        path=f"/api/v1/boards/{board}/assets/{asset}"
+                        assert (await client.get(path,headers=member)).content==png.getvalue()
+                        assert (await client.get(path)).status_code in (401,403)
+                        assert (await client.post(path+"denied",headers={**member,"content-type":"image/png"},content=png.getvalue())).status_code==403
+                        await history_click(a,"Отменить")
+                        await b.locator("img.media-image").wait_for(state="detached",timeout=10000)
+                        await history_click(a,"Повторить")
+                        await loaded(b)
+                        await ready(a)
+                        await a.mouse.click(*(await screen(a,photo.x+photo.width/2,photo.y+photo.height/2)))
+                        await a.get_by_role("button",name="Обрезать изображение",exact=True).click(timeout=5000)
+                        handle=a.locator(".inline-crop-handle.e")
+                        await handle.wait_for(timeout=5000)
+                        rect=await handle.bounding_box()
+                        await a.mouse.move(rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2)
+                        await a.mouse.down()
+                        await a.mouse.move(rect["x"]-18,rect["y"]+rect["height"]/2,steps=6)
+                        await a.mouse.up()
+                        await a.mouse.click(*(await screen(a,245,600)))
+                        cropped=(await wait_room(board,lambda v:v.object_poses[photo.object_id].width<photo.width)).object_poses[photo.object_id]
+                        async def width_on(page,width):
+                            await page.wait_for_function("""w=>Math.abs(parseFloat(document.querySelector('.object-image')?.style.width)-w)<.1""",
+                                arg=width,timeout=8000)
+                        await width_on(b,cropped.width)
+                        await history_click(a,"Отменить")
+                        await width_on(b,photo.width)
+                        await history_click(a,"Повторить")
+                        await width_on(b,cropped.width)
+                        await choose(b,"select")
+                        center=(cropped.x+cropped.width/2,cropped.y+cropped.height/2)
+                        await drag(b,center,(center[0]+35,center[1]))
+                        try:
+                            await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-cropped.x-35)<.1)
+                            await a.wait_for_function("""x=>Math.abs(parseFloat(document.querySelector('.object-image')?.style.left)-x)<.1""",
+                                arg=cropped.x+35,timeout=8000)
+                        finally:await b.mouse.up()
+                        await ready(b)
+                        await a.keyboard.press("r")
+                        await a.locator('button[title="Прямоугольник"]:visible').first.click(timeout=5000)
+                        await a.mouse.click(*(await screen(a,950,525)))
+                        await b.locator(".object-shape").wait_for(timeout=8000)
+                        await ready(a)
+                        await a.locator(".object-color-trigger:visible").first.click(timeout=5000)
+                        await a.locator(".object-color-square").first.click(timeout=5000)
+                        await wait_room(board,lambda v:any(p.kind=="shape" and json.loads(p.body)["color"]=="#202124" for p in v.object_poses.values()))
+                        await ready(a)
                         final=(await recover(pool,board)).snapshot()
+                        final_poses=(await recover(pool,board)).object_poses
+                        assert await compact(pool,board)
                         await asyncio.gather(*(page.reload() for page in pages))
                         await asyncio.gather(*(ready(page) for page in pages))
                         for page in pages:
                             await pixel(page,[check(430,220,False),check(430,260,False),check(430,340,False),check(430,380),check(510,380)])
+                            await loaded(page)
+                            await width_on(page,cropped.width)
+                            await page.locator(".object-shape").wait_for(timeout=8000)
+                            await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
                         assert (await recover(pool,board)).snapshot()==final
+                        assert (await recover(pool,board)).object_poses==final_poses
                         assert not writes,writes
                         assert all(len([url for url in row if "/ink-vnext/events" in url])==2 and
                             not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
                         await audit_index(pool,board)
+                        print("Native objects: student text edit and live move, teacher shape and image crop, student image move, ACL, history, compact + reload PASS",flush=True)
                         print("Fresh board normal App: UI create, UI student invite, two roles held draw/move/erase, personal undo/redo, reload and one writer protocol PASS",flush=True)
                         await asyncio.gather(*(c.close() for c in contexts))
                     finally:await chromium.close()

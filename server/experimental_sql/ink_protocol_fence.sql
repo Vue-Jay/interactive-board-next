@@ -4,6 +4,7 @@
 -- triggers lock/read that same row (including direct SQL, old API paths and
 -- normalized objects). No legacy trigger acquires the ink stream lock.
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_legacy_frozen boolean NOT NULL DEFAULT false;
+ALTER TABLE board_assets ADD COLUMN IF NOT EXISTS native_pixels integer CHECK(native_pixels>0);
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_native boolean NOT NULL DEFAULT false;
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_pilot_epoch bigint NOT NULL DEFAULT 0 CHECK (ink_vnext_pilot_epoch BETWEEN 0 AND 9007199254740991);
 
@@ -73,6 +74,8 @@ CREATE TABLE IF NOT EXISTS ink_vnext_rollback_stages (
 
 -- Explicit release remains closed to every old writer. Only a transaction
 -- carrying a freshly validated, board-specific capability may write items.
+ALTER TABLE ink_vnext_rollback_stages ADD COLUMN IF NOT EXISTS native_assets jsonb
+    CHECK(jsonb_typeof(native_assets)='array' AND jsonb_array_length(native_assets)<=2000);
 ALTER TABLE ink_vnext_rollback_stages ADD COLUMN IF NOT EXISTS released_epoch bigint
     CHECK(released_epoch>epoch AND released_epoch<=9007199254740991);
 CREATE TABLE IF NOT EXISTS ink_vnext_legacy_grants (
@@ -119,6 +122,16 @@ BEGIN
             PERFORM ink_vnext_assert_legacy_document_writable(NEW.board_id);
         END IF;
         RETURN NEW;
+    END IF;
+    -- Permit only a freshly authenticated native upload in its own transaction.
+    IF TG_TABLE_NAME='board_assets' AND TG_OP='INSERT' THEN
+        IF NEW.native_pixels IS NOT NULL AND current_setting('lektrus.native_asset',true)=NEW.board_id::text || '/' || NEW.asset_id
+           AND EXISTS (SELECT 1 FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
+               WHERE b.id=NEW.board_id AND b.ink_vnext_native AND b.ink_vnext_legacy_frozen
+               AND b.ink_vnext_pilot_epoch>0 AND s.requires_pilot_epoch AND s.writer_mode='isolated_test'
+               AND b.deleted_at IS NULL AND b.owner_id=NEW.created_by) THEN
+            RETURN NEW;
+        END IF;
     END IF;
     -- Asset/approval writes do not inherit a document-only capability.
     IF TG_OP='INSERT' THEN

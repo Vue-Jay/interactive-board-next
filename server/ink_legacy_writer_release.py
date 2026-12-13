@@ -52,6 +52,20 @@ async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False,
     if (prior is None or prior["source_version"]!=stage["source_version"]
             or prior["source_digest"]!=stage["source_digest"]):
         raise ValueError("legacy_rollback_stage_changed")
+    if stage["native_assets"] is not None:
+        from ink_pilot_asset_fence import public_raster_inventory,require_raster_source,require_exact_inventory
+        from ink_frozen_assets import audit_frozen_assets
+        if mixed_manifest(source).objects or not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1",board):
+            raise ValueError("native_source_required")
+        current=await asyncio.to_thread(mixed_manifest,document)
+        actual=public_raster_inventory(await audit_frozen_assets(conn,board,current,validate_rasters=True))
+        expected=decode(stage["native_assets"])
+        if allow_removed:
+            present=set(current.asset_ids)
+            expected=[asset for asset in expected if asset["id"] in present]
+        require_exact_inventory(expected,actual)
+        await asyncio.to_thread(require_raster_source,document,actual)
+        return
     def manifests():
         original,current = mixed_manifest(source),mixed_manifest(document)
         before,after = attachment_requirements(original),attachment_requirements(current)
@@ -135,7 +149,7 @@ async def issue_legacy_editor_grant(pool,board,token,*,expected_epoch,expected_v
                 or role not in ("owner","editor") or fresh["role"]!=role):
             raise PermissionError("legacy_rollback_editor_required")
         row=await conn.fetchrow("""SELECT b.ink_vnext_legacy_frozen AS frozen,b.ink_vnext_pilot_epoch AS epoch,
-            s.released_epoch,s.source_version,s.source_digest,s.source_document,
+            s.released_epoch,s.source_version,s.source_digest,s.source_document,s.native_assets,
             d.version,lektrus_board_document(d) AS document
             FROM ink_vnext_rollback_stages s JOIN boards b ON b.id=s.board_id
             JOIN board_documents d ON d.board_id=b.id WHERE b.id=$1""",board)

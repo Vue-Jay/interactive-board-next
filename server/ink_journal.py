@@ -32,6 +32,7 @@ from ink_write_diagnostics import write_context,write_phase
 from ink_cut_compute import compute_cut
 from ink_object_motion_replay import decode_poses, encode_poses, replay_translation
 from ink_object_pose_index import audit_initial_pose_index, read_object_poses, apply_indexed_translation
+from ink_native_objects import parse_set, prepare_set, write_set
 from ink_object_motion import parse_object_translation, prepare_object_translations
 from ink_role_policy import ink_participant_capabilities
 from ink_draw_receipts import (resolve_draw, pack_draws, has_draws_awaiting_checkpoint,
@@ -119,9 +120,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         raise InkJournalError("missing_trusted_context")
     if not valid_batch_shape(frames):
         raise InkJournalError("invalid_batch")
-    # Only explicit internal callers can opt in. Current socket/room
-    # admission has no such callback; never grant motion by wire type alone.
-    object_motion=all(isinstance(frame,dict) and frame.get("type")=="object_translate" for frame in frames)
+    # Only the authenticated motion route may opt in. A body change must
+    # be the sole command, on a board created under native authority.
+    native_set=len(frames)==1 and isinstance(frames[0],dict) and frames[0].get("type")=="object_set"
+    object_motion=native_set or all(isinstance(frame,dict) and frame.get("type")=="object_translate" for frame in frames)
     if object_motion and (not callable(authorize_object_motion) or len(frames)>MAX_BATCH):
         raise InkJournalError("object_motion_not_enabled")
     prepared = []
@@ -129,7 +131,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     for frame in frames:
         if object_motion:
             try:
-                op=parse_object_translation(frame)
+                op=parse_set(frame) if native_set else parse_object_translation(frame)
             except ValueError as exc:
                 raise InkJournalError(str(exc)) from exc
         else:
@@ -218,9 +220,16 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if not ink_participant_capabilities(role,participant)[1]:
                     raise PermissionError("read_only")
                 current=poses.get(op.object_id)
-                if current is None or op.object_id not in reserved_ids:
+                if native_set:
+                    if not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1", board_id):
+                        raise PermissionError("native_board_required")
+                    if ink_participant_capabilities(role,participant)[0] == "student" and (
+                            frames[0]["body"].get("kind")=="image" or current and current.author!=str(actor)):
+                        raise PermissionError("protected_object")
+                if (current is None and (not native_set or op.object_id in reserved_ids)
+                        or current is not None and op.object_id not in reserved_ids):
                     raise InkJournalError("unsupported_object_motion_target")
-                if current.locked:
+                if current and current.locked:
                     raise PermissionError("protected_object")
             else:
                 with write_phase("stroke_lookup"):
@@ -245,7 +254,17 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             if head >= MAX_SEQUENCE or head - stream["checkpoint_sequence"] >= MAX_TAIL:
                 raise InkJournalError("checkpoint_required")
             public_effect=None
-            if object_motion:
+            creating=native_set and current is None
+            if native_set:
+                if creating and strokes>=stroke_limit:
+                    raise InkJournalError("pilot_resource_capacity")
+                try:
+                    reserved_bytes=await write_set(conn,board_id,actor,current,_decode(encoded))
+                except ValueError as exc:
+                    raise InkJournalError(str(exc)) from exc
+                if creating:
+                    order_changes.append(("begin",op.object_id,[]))
+            elif object_motion:
                 try:
                     updated=prepare_object_translations(poses,[_decode(encoded)],
                         role=role,participant=participant)[op.object_id]
@@ -473,7 +492,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 elif op.kind in ("restore", "undo_cut", "undo_cut_tree"):
                     order_changes.append(("restore", op.stroke_id, [key for key, _ in children + consumed]))
             head += 1
-            membership_head = membership_head_after(membership_head, head, "object_translate" if object_motion else op.kind)
+            membership_head = membership_head_after(membership_head, head, "begin" if creating else "object_translate" if object_motion else op.kind)
             committed.append((head,encoded,public_effect))
             with write_phase("receipt_insert"):
                 await conn.execute(
@@ -544,10 +563,16 @@ def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_ch
     room.object_poses=decode_poses(_decode(pose_checkpoint),checkpoint_sequence)
     for row in rows:
         payload=_decode(row["payload"])
-        if isinstance(payload,dict) and payload.get("type")=="object_translate":
+        if isinstance(payload,dict) and payload.get("type") in ("object_translate","object_set"):
             if row["sequence"]!=room.sequence+1 or row["sequence"]>MAX_SEQUENCE:
                 raise InkJournalError("inconsistent_journal")
-            replay_translation(room.object_poses,payload)
+            if payload["type"]=="object_set":
+                key=parse_set(payload).object_id
+                if room.object_poses is None or key in room._strokes:
+                    raise InkJournalError("native_identity_conflict")
+                room.object_poses[key]=prepare_set(room.object_poses.get(key),payload,row["actor"])
+            else:
+                replay_translation(room.object_poses,payload)
             room.sequence=row["sequence"]
         else:
             room.apply_confirmed(row["sequence"],str(row["actor"]),parse_ink_operation(payload))

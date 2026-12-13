@@ -105,6 +105,10 @@ def make_asset_router(current_user, board_access) -> APIRouter:
             if role not in ("owner", "editor"):
                 raise HTTPException(403, "Недостаточно прав для загрузки файла.")
 
+        gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+        native = bool(getattr(gateway, "new_boards", False) and await gateway.native_board_admission(board_id))
+        if native and role != "owner":
+            raise HTTPException(403, "Загрузка на новую доску доступна владельцу.")
         root = assets_root()
         fd, temporary_name = tempfile.mkstemp(prefix=".incoming-", dir=root)
         temp = Path(temporary_name)
@@ -128,6 +132,12 @@ def make_asset_router(current_user, board_access) -> APIRouter:
             if content_length and size != int(content_length):
                 raise HTTPException(400, "Передано не всё содержимое файла.")
 
+            if native:
+                from ink_pilot_raster_policy import decode_static_raster
+                try:
+                    pixels = await asyncio.to_thread(lambda: decode_static_raster(temp.read_bytes(), mime))
+                except ValueError as exc:
+                    raise HTTPException(422, "Не удалось проверить изображение.") from exc
             storage_name = uuid4()
             final = file_path(root, board_id, storage_name)
             async with request.app.state.pool.acquire() as conn:
@@ -139,15 +149,33 @@ def make_asset_router(current_user, board_access) -> APIRouter:
                     )
                     if role not in ("owner", "editor"):
                         raise HTTPException(403, "Права на запись в доску изменились.")
+                    if native:
+                        if role != "owner" or request.app.state.ink_vnext_gateway is not gateway:
+                            raise HTTPException(403, "Права на запись в доску изменились.")
+                        from ink_frozen_assets import MAX_ASSETS, MAX_AUDIT_BYTES
+                        from ink_pilot_raster_policy import MAX_RASTER_SOURCE_PIXELS
+                        # The board lock serializes concurrent uploads with each other
+                        # and suspension. Reserve enough capacity for recovery audits.
+                        if not await conn.fetchval("""SELECT writer_mode='isolated_test' AND requires_pilot_epoch
+                                FROM ink_vnext_streams WHERE board_id=$1""", board_id):
+                            raise HTTPException(409, "Запись на доску приостановлена.")
+                        used = await conn.fetchrow("""SELECT count(*) AS files,coalesce(sum(size_bytes),0) AS bytes,
+                            coalesce(sum(native_pixels),0) AS pixels FROM board_assets WHERE board_id=$1""", board_id)
+                        if (used["files"] >= MAX_ASSETS or used["bytes"] + size > MAX_AUDIT_BYTES
+                                or used["pixels"] + pixels > MAX_RASTER_SOURCE_PIXELS):
+                            raise HTTPException(413, "Недостаточно места для изображения на доске.")
+                        await conn.execute("SELECT set_config('lektrus.native_asset',$1,true)", f"{board_id}/{asset_id}")
+                    columns = ",native_pixels" if native else ""
+                    values = ",$8" if native else ""
                     inserted = await conn.fetchval(
-                        """INSERT INTO board_assets
+                        f"""INSERT INTO board_assets
                            (board_id,asset_id,storage_name,content_type,
-                            size_bytes,sha256,created_by)
-                           VALUES($1,$2,$3,$4,$5,$6,$7)
+                            size_bytes,sha256,created_by{columns})
+                           VALUES($1,$2,$3,$4,$5,$6,$7{values})
                            ON CONFLICT(board_id,asset_id) DO NOTHING
                            RETURNING asset_id""",
                         board_id, asset_id, storage_name, mime,
-                        size, sha.hexdigest(), user["id"],
+                        size, sha.hexdigest(), user["id"], *([pixels] if native else []),
                     )
                     if inserted is None:
                         raise HTTPException(409, "Вложение с таким ID уже существует.")
