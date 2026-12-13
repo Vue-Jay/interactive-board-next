@@ -89,6 +89,7 @@ export function renderBoardInkLegacy(body:Readonly<{id:string}>,doc:Document,ras
     image.style.width=String(100/(crop?.width??1))+"%";image.style.height=String(100/(crop?.height??1))+"%";
     image.style.left=String(-100*(crop?.x??0)/(crop?.width??1))+"%";image.style.top=String(-100*(crop?.y??0)/(crop?.height??1))+"%";
     image.setAttribute("data-pilot-raster-id",item.assetId!);
+    image.setAttribute("data-pilot-raster-crop",JSON.stringify([crop?.x??0,crop?.y??0,crop?.width??1,crop?.height??1]));
     if(!deferRaster)image.setAttribute("src",url);media.appendChild(image);content.prepend(media);
   }
   if(item.kind==="pdf"){

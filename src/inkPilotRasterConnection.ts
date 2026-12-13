@@ -2,6 +2,8 @@
 import {readControlledEntry,controlledAdmissionUrl,type EntryScope} from "./controlledWriterEntry";
 import {createPilotRasterAssets,type PilotRasterGrant} from "./inkPilotRasterAssets";
 import {checkedInkBoard} from "./inkPilotBoardScope";
+import {MAX_RASTER_BOARD_PIXELS} from "./inkPilotRasterPolicy";
+import {mountPilotRasterCanvas} from "./inkPilotRasterCanvas";
 type Config=EntryScope&{url:string;sourceDigest?:string;rasterGrant?:PilotRasterGrant;canWrite:boolean;applicationOrigin?:string;legacyDocument?:unknown;importedInkIds?:readonly string[]};
 // A frozen raster slot keeps its original bytes/URL but does not keep an
 // active DOM image source while it is well outside the viewport. This is
@@ -105,7 +107,7 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
           const prior=expected.get(e.id);
           return !prior||prior.mime!==e.mime||prior.size!==e.size||prior.sha256!==e.sha256;
         }))throw Error("pilot_raster_connection_denied");
-      const fresh=createPilotRasterAssets({...config,token},pageHost,{board:config.board,author:config.author,pilotEpoch:config.pilotEpoch,legacyVersion:config.legacyVersion,assets:decision.source.rasterAssets});
+      const fresh=createPilotRasterAssets({...config,token},pageHost,{board:config.board,author:config.author,pilotEpoch:config.pilotEpoch,legacyVersion:config.legacyVersion,assets:decision.source.rasterAssets},true);
       assets=fresh;
       await fresh.prepare(ids);
       if(!valid())throw Error("pilot_raster_connection_cancelled");
@@ -120,7 +122,11 @@ export function createPilotRasterConnection(config:Config,root:SVGGElement,ids:r
         // Reused immutable mixed slots still point to the previous URL. Restore
         // their sources only after an accepted frame from the new socket.
         const nodes=Array.from(images()).map(node=>({node,src:url(node.getAttribute("data-pilot-raster-id")!)}));
-        stopViewport=mountPilotRasterViewport(root,nodes,error=>{revoke();onError?.(error)});
+        const fail=(error:unknown)=>{revoke();onError?.(error)};
+        if(assets!.pixelCount?.()>MAX_RASTER_BOARD_PIXELS){
+          const current=assets!;
+          stopViewport=mountPilotRasterCanvas(root,nodes.map(({node})=>({node,source:current.source(node.getAttribute("data-pilot-raster-id")!)})),fail);
+        }else stopViewport=mountPilotRasterViewport(root,nodes,fail);
         revealed=true;
       }catch(error){revoke();throw error}
     }

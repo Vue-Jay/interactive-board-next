@@ -67,13 +67,16 @@ def checked_asset_inventory(required, rows, *, max_total=None):
     return result
 
 
-def verify_asset_files(root, board, inventory, *, validate_rasters=False, pdf_plan=None):
+def verify_asset_files(root, board, inventory, *, validate_rasters=False, pdf_plan=None, expanded_raster_source=False):
     """Audit actual private file bytes, bounded even if a file grows."""
     if not isinstance(board,UUID):
         raise ValueError("invalid_mixed_fence")
     root=root.resolve(strict=True)
     from ink_pilot_raster_policy import RASTER_FORMATS, MAX_BOARD_PIXELS, decode_static_raster
-    remaining_pixels=MAX_BOARD_PIXELS
+    from ink_pilot_raster_policy import MAX_RASTER_SOURCE_PIXELS
+    if expanded_raster_source and (not validate_rasters or pdf_plan is not None):
+        raise ValueError("pilot_raster_decoder_policy")
+    remaining_pixels=MAX_RASTER_SOURCE_PIXELS if expanded_raster_source else MAX_BOARD_PIXELS
     pdf_evidence={}
     if pdf_plan is not None:
         from ink_pilot_pdf_preflight import require_pdf_inventory, inspect_pdf_bytes, MAX_PIXELS
@@ -150,6 +153,7 @@ async def audit_frozen_assets(conn, board, manifest, *, verify_files=True, valid
     if verify_files:
         from assets import assets_root
         def verify():
-            verify_asset_files(assets_root(),board,inventory,validate_rasters=validate_rasters)
+            verify_asset_files(assets_root(),board,inventory,validate_rasters=validate_rasters,
+                               expanded_raster_source=validate_rasters)
         await asyncio.to_thread(verify)
     return inventory

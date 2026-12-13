@@ -3,7 +3,7 @@
  * The source grant supplies the public inventory; no grant means no assets.
  */
 import {controlledAdmissionUrl} from "./controlledWriterEntry";
-import {MAX_RASTER_BOARD_PIXELS,pilotRasterDimensions,verifyPilotRasterDecode} from "./inkPilotRasterPolicy";
+import {MAX_RASTER_BOARD_PIXELS,MAX_RASTER_SOURCE_PIXELS,pilotRasterDimensions,verifyPilotRasterDecode} from "./inkPilotRasterPolicy";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ASSET=/^[A-Za-z0-9_-]{1,160}$/;
 const SHA=/^[a-f0-9]{64}$/;
@@ -15,7 +15,7 @@ export type PilotRasterGrant=Readonly<{board:string;author:string;pilotEpoch:num
   assets:readonly PilotRasterEntry[]}>;
 type Scope={board:string;author:string;pilotEpoch:number;legacyVersion:number;url:string;token:()=>Promise<string>;applicationOrigin?:string};
 
-export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:PilotRasterGrant){
+export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:PilotRasterGrant,expanded=false){
   const {board,author,pilotEpoch,legacyVersion,token}=scope;
   let endpoint:URL;
   try{endpoint=new URL(controlledAdmissionUrl(scope.url,pageHost,board,scope.applicationOrigin))}
@@ -35,13 +35,15 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
       entries.set(entry.id,Object.freeze({id:entry.id,mime:entry.mime,size:entry.size,sha256:entry.sha256}));
     }
   }
-  let disposed=false,started=false,ready=false,remainingPixels=MAX_RASTER_BOARD_PIXELS;
+  const budget=expanded?MAX_RASTER_SOURCE_PIXELS:MAX_RASTER_BOARD_PIXELS;
+  let disposed=false,started=false,ready=false,remainingPixels=budget;
+  const sources=new Map<string,{blob:Blob;width:number;height:number}>();
   const pending=new Set<AbortController>(),urls=new Map<string,string>();
   function active(){if(disposed)throw Error("pilot_raster_disposed")}
   function dispose(){
     if(disposed)return;disposed=true;ready=false;
     for(const controller of pending)controller.abort();pending.clear();
-    for(const url of urls.values())URL.revokeObjectURL(url);urls.clear();entries.clear();
+    for(const url of urls.values())URL.revokeObjectURL(url);urls.clear();entries.clear();sources.clear();
   }
   async function download(entry:PilotRasterEntry){
     active();const controller=new AbortController();pending.add(controller);
@@ -82,6 +84,7 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
       try{await verifyPilotRasterDecode(blob,dimensions.width,dimensions.height,controller.signal)}
       catch(error){active();if(controller.signal.aborted)throw Error("pilot_raster_timeout");throw error}
       active();if(controller.signal.aborted)throw Error("pilot_raster_timeout");
+      if(expanded)sources.set(entry.id,{blob,width:dimensions.width,height:dimensions.height});
       urls.set(entry.id,URL.createObjectURL(blob));
     }finally{clearTimeout(timer);pending.delete(controller);controller.abort()}
   }
@@ -99,7 +102,8 @@ export function createPilotRasterAssets(scope:Scope,pageHost:string,grant?:Pilot
         active();ready=true;
       }catch(error){dispose();throw error}
     },
-    pixelCount(){active();if(!ready)throw Error("pilot_raster_unavailable");return MAX_RASTER_BOARD_PIXELS-remainingPixels},
+    pixelCount(){active();if(!ready)throw Error("pilot_raster_unavailable");return budget-remainingPixels},
+    source(id:string){active();const source=ready?sources.get(id):undefined;if(!source)throw Error("pilot_raster_unavailable");return source},
     url(id:string){active();const url=ready?urls.get(id):undefined;if(!url)throw Error("pilot_raster_unavailable");return url},
     dispose
   };

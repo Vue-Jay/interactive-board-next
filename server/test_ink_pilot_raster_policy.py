@@ -96,6 +96,11 @@ def test_aggregate_budget_and_integrity_precede_decoder(tmp_path, monkeypatch):
     monkeypatch.setattr(policy, "MAX_BOARD_PIXELS", 11)
     with pytest.raises(ValueError, match="pilot_raster_pixel_capacity"):
         verify_asset_files(tmp_path, board, inventory, validate_rasters=True)
+    monkeypatch.setattr(policy, "MAX_RASTER_SOURCE_PIXELS", 12)
+    verify_asset_files(tmp_path, board, inventory, validate_rasters=True, expanded_raster_source=True)
+    monkeypatch.setattr(policy, "MAX_RASTER_SOURCE_PIXELS", 11)
+    with pytest.raises(ValueError, match="pilot_raster_pixel_capacity"):
+        verify_asset_files(tmp_path, board, inventory, validate_rasters=True, expanded_raster_source=True)
     verify_asset_files(tmp_path, board, inventory)  # integrity-only path unchanged
     (directory / rows[0]["storage_name"].hex).write_bytes(b"x" * rows[0]["size_bytes"])
     with pytest.raises(ValueError, match="mixed_asset_digest"):

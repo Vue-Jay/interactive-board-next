@@ -9,6 +9,8 @@ import warnings
 MAX_DIMENSION = 8192
 MAX_IMAGE_PIXELS = 16_000_000
 MAX_BOARD_PIXELS = 32_000_000
+# Cumulative source audit work, not simultaneously resident pixels.
+MAX_RASTER_SOURCE_PIXELS = 256_000_000
 MAX_WORLD = 10_000_000
 MIN_CROP = 1e-6
 RASTER_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}
