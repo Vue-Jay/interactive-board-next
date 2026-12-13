@@ -7,6 +7,7 @@
  */
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
+import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {cutHistoryFits,INK_CUT_TREE_MAX} from "./inkVNextCutLimits";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 export type InkCutCommand=Readonly<{
@@ -177,8 +178,7 @@ export function createInkCutHistory(options:Options){
   function appliedBatch(batch:QueuedInkBatch){
     const flight=pending;
     if(!flight)return;
-    const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
-    if(ops.length!==flight.operations.length||!ops.every((op,i)=>op.op_id===flight.operations[i].op_id))return;
+    if(!matchesQueuedInkIntent(batch,flight.operations))return;
     const next=flight.next,bindings=new Map<string,Token>();
     let valid=true;
     for(const tree of next.trees){

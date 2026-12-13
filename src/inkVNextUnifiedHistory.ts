@@ -4,6 +4,7 @@
  */
 import type {ConfirmedInkStore,ConfirmedStroke,ConfirmedObjectPose} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
+import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {createInkMoveHistory} from "./inkVNextHistory";
 import {createInkCutHistory} from "./inkVNextCutHistory";
 import {createObjectMoveHistory} from "./inkVNextObjectHistory";
@@ -116,8 +117,7 @@ export function createInkUnifiedHistory(options:Options){
       return;
     }
     const flight=drawFlight;if(!flight)return;
-    const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
-    if(ops.length!==1||ops[0].op_id!==flight.operation.op_id)return;
+    if(!matchesQueuedInkIntent(batch,[flight.operation]))return;
     const {entry,direction}=flight,s=store.get(entry.id);
     if(direction==="undo"?!!s:!s||!drawMatches(s,entry)||s.generation!==flight.operation.generation){
       drawFlight=null;blocked=true;report(new Error("draw_history_applied_conflict"));notify();return;

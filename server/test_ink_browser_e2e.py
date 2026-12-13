@@ -2269,6 +2269,69 @@ async def _check_compacted_fifo(page,config,pool,board):
     await page.evaluate("window.networkInk.close()")
     print("C3 Chromium IDB + PostgreSQL: compacted and packed old draw duplicate, restored profile suffix once, no resurrection, durable retirement observation replay PASS")
 
+    # The same real gateway, Chromium profile and PostgreSQL now exercise
+    # a mixed bound edit batch saved offline before either operation is sent.
+    edit_config={**config,"writer":"retention-edit-writer"}
+    edit_ops=[{"type":"translate","op_id":"local-move","stroke_id":"offline",
+               "generation":1,"dx":8,"dy":2},
+              {"type":"erase","op_id":"local-erase","stroke_id":"extra","generation":1}]
+    row=await page.evaluate("""async ([c,ops])=>{
+        const {openInkOutbox,matchesQueuedInkIntent}=await import("/src/inkVNextOutbox.ts");
+        const box=await openInkOutbox(c.author,c.board,c.writer);
+        try{
+            const row=await box.enqueueEdit(ops);
+            if(!matchesQueuedInkIntent(row,ops))throw Error("edit_correlation");
+            return row;
+        }finally{box.close()}
+    }""",[edit_config,edit_ops])
+    edit_saved=await page.evaluate(backup,[row,None])
+    assert edit_saved["count"]==1 and edit_saved["prefix"]["retired"]==0
+    assert row["intentIds"]==["local-move","local-erase"]
+    wire_ops=json.loads(row["wire"])["operations"]
+    assert all(op["op_id"].startswith("d2_") for op in wire_ops)
+    assert [{**op,"op_id":original["op_id"]} for op,original in zip(wire_ops,edit_ops)]==edit_ops
+
+    async def open_edits():
+        await page.reload()
+        await page.wait_for_function("window.networkInk")
+        await page.evaluate("c=>window.networkInk.open(c)",edit_config)
+        await page.wait_for_function("""()=>{
+            const s=window.networkInk.status();
+            return s.writable&&s.inFlight===0&&window.networkInk.absent("extra")&&
+                window.networkInk.view().some(x=>x.id==="offline"&&x.generation===2&&
+                    x.translation[0]===8&&x.translation[1]===2);
+        }""",timeout=15000)
+        assert await page.evaluate("window.networkInk.durableRows()")==[]
+
+    await open_edits()
+    assert sent[-1]==row["wire"]
+    edit_ack=acks[-1]
+    assert edit_ack["request_id"]==row["requestId"]
+    assert edit_ack["receipts"]==[dict(op_id=op["op_id"],sequence=restored.sequence+i+1,duplicate=False)
+                                   for i,op in enumerate(wire_ops)]
+    edited=await recover(pool,board)
+    assert edited.sequence==restored.sequence+2 and edited.get("extra") is None
+    await compact(pool,board)
+    for _ in range(400):
+        if await pool.fetchval("""SELECT packed FROM ink_vnext_queue_batches
+            WHERE board_id=$1 AND actor=$2 AND request_id=$3""",board,STUDENT,row["requestId"]):
+            break
+        await asyncio.sleep(.05)
+    else:
+        pytest.fail("missing packed edit witness after browser retirement")
+    assert not await pool.fetchval("""SELECT count(*) FROM ink_vnext_receipts
+        WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[])""",
+        board,STUDENT,[op["op_id"] for op in wire_ops])
+    await page.evaluate("window.networkInk.close()")
+    await page.evaluate(backup.replace("prefix.retired!==2","prefix.retired!==1"),[row,edit_saved])
+    await open_edits()
+    assert sent[-1]==sent[-2]==row["wire"]
+    assert acks[-1]["receipts"]==[{**receipt,"duplicate":True} for receipt in edit_ack["receipts"]]
+    assert (await recover(pool,board)).snapshot()==edited.snapshot()
+    await audit_index(pool,board)
+    await page.evaluate("window.networkInk.close()")
+    print("C3 Chromium edit IDB + PostgreSQL: exact mixed edit wire, physical packing, old profile duplicate and no resurrection PASS")
+
 async def _check_browser_process_recovery(pw,tmp_path,board,pool,teacher,student,url,ws_url,first,first_log,markers,http,health_url):
     """Kill a real browser process only after its local queue is durable."""
     import signal

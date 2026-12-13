@@ -58,6 +58,7 @@ export function createInkSession(options:Options,outbox:InkOutbox){
   const trackedOutbox:InkOutbox={
     enqueue:ops=>tracked(()=>outbox.enqueue(ops)),
     ...(outbox.enqueueDraw?{enqueueDraw:(ops:readonly Record<string,unknown>[])=>tracked(()=>outbox.enqueueDraw!(ops))}:{}),
+    ...(outbox.enqueueEdit?{enqueueEdit:(ops:readonly Record<string,unknown>[])=>tracked(()=>outbox.enqueueEdit!(ops))}:{}),
     first:()=>tracked(()=>outbox.first()),
     peek:n=>tracked(()=>outbox.peek(n)),
     remove:(b,through)=>tracked(()=>outbox.remove(b,through)),

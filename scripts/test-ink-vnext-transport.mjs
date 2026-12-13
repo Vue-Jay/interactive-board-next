@@ -693,3 +693,49 @@ await import("./test-ink-pilot-camera.mjs");
   await h.poll();assert.equal(sent.length,6);
   console.log("C3 confirmation: deferred checkpoint, bounded idle retry, fresh claim, reconnect PASS");
 }
+
+
+// Bound edit negotiation and ACK identity: local intent IDs never authorize
+// retirement. A compatible old server receives original IDs for new edits.
+{
+  queue.length=0;timers.clear();
+  const board="a0000000-0000-4000-8000-000000000001";
+  const intent={type:"erase",op_id:"local-erase",stroke_id:"a",generation:1};
+  const wireId="d2_"+"A".repeat(110);
+  let bound=0,applied=0;
+  const editBox={...outbox,async enqueueEdit(ops){
+    bound++;
+    const b={...makeInkBatch("test","req"+(++key),ops.map(op=>({...op,op_id:wireId}))),
+      key,intentIds:ops.map(op=>op.op_id)};
+    queue.push(b);return b;
+  }};
+  function transport(){
+    return createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:editBox,
+      expectedBoard:board,socket:()=>new FakeSocket(),onAppliedBatch:()=>applied++,
+      schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+  }
+  async function connect(h,capability){
+    h.start();await tick();const s=sockets.at(-1);s.open();
+    s.message({type:"ready",protocol:"lektrus-ink-v1",board_id:board,...capability});
+    snapshot(s,0);caught(s,0);await tick();return s;
+  }
+  const old=transport();
+  await connect(old,{draw_receipts:2});
+  const plain=await old.enqueue([intent]);await tick();
+  assert.equal(bound,0);
+  assert.equal(JSON.parse(plain.wire).operations[0].op_id,intent.op_id);
+  old.close();queue.length=0;
+  const newer=transport();
+  const s=await connect(newer,{draw_receipts:2,edit_receipts:2});
+  const b=await newer.enqueue([intent]);await tick();
+  assert.equal(bound,1);assert.equal(JSON.parse(b.wire).operations[0].op_id,wireId);
+  assert.ok(s.sent.includes(b.wire));
+  s.message({type:"ack",request_id:b.requestId,
+    receipts:[{op_id:intent.op_id,sequence:1,duplicate:false}]});
+  await tick();
+  assert.equal(queue.length,1,"local ID is not a wire ACK");
+  assert.equal(applied,0);
+  assert.equal(newer.getState(),"offline");
+  newer.close();queue.length=0;
+  console.log("C3 edit transport: negotiated mapping, old server fallback, local-ID ACK rejected PASS");
+}

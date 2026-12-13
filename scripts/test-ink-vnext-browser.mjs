@@ -167,6 +167,10 @@ try{
   assert.equal((await evaluate('window.fixture.view()')).length,2);
   assert.deepEqual((await evaluate('window.fixture.view()'))[1].points,[[90,60],[100,70]]);
   assert.deepEqual(await evaluate('window.fixture.errors()'),[]);
+  const edits=(await evaluate('window.fixture.committed()')).filter(op=>["translate","erase","restore"].includes(op.type));
+  assert.ok(edits.some(op=>op.type==="translate")&&edits.some(op=>op.type==="erase")&&edits.some(op=>op.type==="restore"));
+  assert.ok(edits.every(op=>/^d2_[A-Za-z0-9_-]{110}$/.test(op.op_id)),"negotiated gestures/history use exact bound IDs");
+  assert.equal(new Set(edits.map(op=>op.op_id)).size,edits.length);
   const finished=await evaluate('window.fixture.finish()');
   assert.deepEqual(finished,{ok:true,lock:true,errors:[]});
   console.log('Ink vNext real Chromium surface:',JSON.stringify(finished));

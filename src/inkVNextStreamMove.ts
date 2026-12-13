@@ -6,6 +6,7 @@
  */
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
+import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Clock={set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void;now?:()=>number};
@@ -185,8 +186,7 @@ export function createStreamingInkMove(options:Options){
   function appliedBatch(batch:QueuedInkBatch){
     const g=active,flight=g?.flight;
     if(!g||!flight)return;
-    const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
-    if(ops.length!==flight.operations.length||!ops.every((op,i)=>op.op_id===flight.operations[i].op_id))return;
+    if(!matchesQueuedInkIntent(batch,flight.operations))return;
     // The transport must invoke this only after exact ACK and sequence
     // coverage. A matching visual effect alone is never permission to send.
     g.flight=null;

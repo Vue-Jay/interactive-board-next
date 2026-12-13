@@ -7,6 +7,7 @@
  */
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
+import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 type Revision=object;
 type Item=Readonly<{id:string;before:InkPoint;after:InkPoint;beforeToken:Revision;afterToken:Revision}>;
 type Entry=readonly Item[];
@@ -129,8 +130,7 @@ export function createInkMoveHistory(options:Options){
   function appliedBatch(batch:QueuedInkBatch){
     const flight=pending;
     if(!flight)return;
-    const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
-    if(ops.length!==flight.operations.length||!ops.every((op,i)=>op.op_id===flight.operations[i].op_id))return;
+    if(!matchesQueuedInkIntent(batch,flight.operations))return;
     const actual=new Map<string,ConfirmedStroke>();
     for(const [id,e] of flight.expected){
       const s=store.get(id);

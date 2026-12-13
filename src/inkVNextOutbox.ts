@@ -3,10 +3,12 @@
  * A batch is immutable serialized JSON; retries send exactly the same payload.
  */
 import {validInkBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
-export type QueuedInkBatch=Readonly<{key:number;scope:string;requestId:string;wire:string;bytes:number}>;
+export type QueuedInkBatch=Readonly<{key:number;scope:string;requestId:string;wire:string;bytes:number;
+  intentIds?:readonly string[]}>;
 export type RetiredInkPrefix=Readonly<{requestId:string;receiptThrough:number}>;
 export interface InkOutbox {
   enqueueDraw?(drafts:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
+  enqueueEdit?(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   enqueue(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   first():Promise<QueuedInkBatch|undefined>;
   peek(limit:number):Promise<readonly QueuedInkBatch[]>;
@@ -17,6 +19,25 @@ export const OUTBOX_MAX_BYTES=32*1024*1024;
 export const OUTBOX_MAX_BATCHES=2048;
 const MAX_BATCH_BYTES=512*1024;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
+const BOUND=/^d2_[A-Za-z0-9_-]{110}$/;
+const EDIT_KINDS=new Set(["translate","erase","restore","cut_sweep","cut_whole","undo_cut","undo_cut_tree"]);
+export function canBindInkEdit(ops:readonly Record<string,unknown>[]){
+  return ops.length>0&&ops.length<=INK_BATCH_MAX&&ops.every(op=>EDIT_KINDS.has(String(op?.type)));
+}
+/** Only call after exact wire ACK, projection coverage and durable FIFO retirement.
+ * The local intent identity is never sent on wire. For remapped batches also
+ * check the full original intent body, with only the operation ID substituted.
+ */
+export function matchesQueuedInkIntent(batch:QueuedInkBatch,intent:readonly Record<string,unknown>[]){
+  const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
+  if(ops.length!==intent.length)return false;
+  const ids=batch.intentIds;
+  if(ids===undefined)return ops.every((op,i)=>op.op_id===intent[i].op_id);
+  if(!Array.isArray(ids)||ids.length!==ops.length||new Set(ids).size!==ids.length||
+    !ids.every(id=>typeof id==="string"&&IDENT.test(id))||!canBindInkEdit(ops))return false;
+  return ops.every((op,i)=>typeof op.op_id==="string"&&BOUND.test(op.op_id)&&
+    ids[i]===intent[i].op_id&&JSON.stringify({...op,op_id:ids[i]})===JSON.stringify(intent[i]));
+}
 export function makeInkBatch(scope:string,requestId:string,operations:readonly Record<string,unknown>[]){
   return serializeBatch(scope,requestId,serializeOperations(operations));
 }
@@ -210,7 +231,7 @@ export async function openInkOutbox(account:string,board:string,writer:string,
     if(epoch===undefined||old===epoch)throw Error("outbox_recovery_scope_mismatch");
     return recovery.readScope(old);
   }
-  async function persist(payload:string|readonly Record<string,unknown>[]){
+  async function persist(payload:string|readonly Record<string,unknown>[],bindEdit=false){
     return write(async(q,m)=>{
       const meta:Meta=(await request(m.get(scope)))??{scope,count:0,bytes:0};
       // Never number an existing untracked suffix or infer its history.
@@ -220,10 +241,27 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       if(prefix&&prefix.issued===Number.MAX_SAFE_INTEGER)throw Error("outbox_sequence_exhausted");
       const nonce=crypto.randomUUID();
       const requestId=prefix?"q1_"+prefix.writer+"_"+(++prefix.issued)+"_"+nonce:nonce;
-      const body=typeof payload==="string"?payload:serializeOperations(payload.map((draft,i)=>({
-        ...draft,op_id:prefix?drawId(board,account,prefix.writer,nonce,epoch??0,prefix.issued,payload.length,i):crypto.randomUUID(),
-      })));
-      const batch=serializeBatch(scope,requestId,body);
+      let intentIds:readonly string[]|undefined;
+      let body:string;
+      if(typeof payload==="string"){
+        body=payload;
+        if(bindEdit&&prefix){
+          const original=JSON.parse(payload) as Record<string,unknown>[];
+          intentIds=Object.freeze(original.map(op=>op.op_id as string));
+          body=serializeOperations(original.map((op,i)=>({...op,
+            op_id:drawId(board,account,prefix.writer,nonce,epoch??0,prefix.issued,original.length,i)})));
+        }
+        // Unnumbered legacy suffix: keep the original intent IDs verbatim.
+      }else{
+        body=serializeOperations(payload.map((draft,i)=>({
+          ...draft,op_id:prefix?drawId(board,account,prefix.writer,nonce,epoch??0,prefix.issued,payload.length,i):crypto.randomUUID(),
+        })));
+      }
+      const serialized=serializeBatch(scope,requestId,body);
+      // Include bounded private correlation metadata in the existing capacity
+      // accounting. Older clients still read/send the exact same wire bytes.
+      const batch=intentIds?{...serialized,intentIds,
+        bytes:serialized.bytes+new TextEncoder().encode(JSON.stringify(intentIds)).length}:serialized;
       if(meta.count>=OUTBOX_MAX_BATCHES||meta.bytes+batch.bytes>OUTBOX_MAX_BYTES)
         throw new Error("outbox_capacity");
       const key=Number(await request(q.add(batch)));
@@ -235,6 +273,10 @@ export async function openInkOutbox(account:string,board:string,writer:string,
     listRetained,readRetained,readCurrent:()=>recovery.readScope(epoch??null),
     async enqueue(operations:readonly Record<string,unknown>[]){
       return persist(serializeOperations(operations));
+    },
+    async enqueueEdit(operations:readonly Record<string,unknown>[]){
+      if(!canBindInkEdit(operations))throw Error("invalid_bound_edit");
+      return persist(serializeOperations(operations),true);
     },
     async enqueueDraw(drafts:readonly Record<string,unknown>[]){
       if(!drafts.length||drafts.length>INK_BATCH_MAX||drafts.some(op=>
@@ -266,7 +308,8 @@ export async function openInkOutbox(account:string,board:string,writer:string,
           if(!await request(q.get(batch.key)))return;
           throw Error("outbox_not_head");
         }
-        if(row.scope!==scope||row.wire!==batch.wire||row.requestId!==batch.requestId)
+        if(row.scope!==scope||row.wire!==batch.wire||row.requestId!==batch.requestId||
+          row.bytes!==batch.bytes||JSON.stringify(row.intentIds)!==JSON.stringify(batch.intentIds))
           throw new Error("outbox_identity_mismatch");
         if(!meta||meta.count<1||meta.bytes<row.bytes)throw new Error("outbox_corrupt_meta");
         const prefix=checkedPrefix(meta);

@@ -7,6 +7,7 @@
 import {rawInkPoints,worldInkPoint} from "./inkVNextStore";
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
+import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {clipInkSweep,hitsInkSweep} from "./inkVNextClipping";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
 import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
@@ -223,8 +224,7 @@ export function createStreamingInkErase(options:Options){
   function appliedBatch(batch:QueuedInkBatch){
     const g=active,f=g?.flight;
     if(!g||!f)return;
-    const ops=JSON.parse(batch.wire).operations as Record<string,unknown>[];
-    if(ops.length!==f.operations.length||!ops.every((op,i)=>op.op_id===f.operations[i].op_id))return;
+    if(!matchesQueuedInkIntent(batch,f.operations))return;
     const valid=!g.invalid&&compatible(f)&&f.echoed;
     if(valid&&options.onCompleted){
       for(const operation of f.operations){

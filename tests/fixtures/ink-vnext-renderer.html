@@ -12,7 +12,7 @@ import {runMixedStreamingRegression} from "./ink-vnext-mixed-stream.js";
 import {runMixedLocalRegression} from "./ink-vnext-mixed-local.js";
 import {runMixedGestureSlotsRegression,runMixedGestureRendererRegression} from "./ink-vnext-mixed-gesture.js";
 import {mountFrozenMixedBaseline} from "/src/inkVNextMixedBaseline.ts";
-import {openInkOutbox,openInkRecovery} from "/src/inkVNextOutbox.ts";
+import {openInkOutbox,openInkRecovery,matchesQueuedInkIntent} from "/src/inkVNextOutbox.ts";
 import {pilotRasterDimensions,verifyPilotRasterDecode} from "/src/inkPilotRasterPolicy.ts";
 const check=(condition,message)=>{if(!condition)throw Error(message)};
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -22,6 +22,27 @@ const renderer=mountInkRenderer(world,store);
 const page=(start,...effects)=>({type:"operations",head:start+effects.length-1,through:start+effects.length-1,batches:[effects.map((effect,i)=>({sequence:start+i,effect}))]});
 const meta=(kind="pen",count=1,finished=false)=>({generation:1,author:"teacher",kind,color:"#123456",weight:3,count,finished,translation:[0,0],rotation:0});
 try{
+  // A numbered edit row durably correlates a local intent with its exact wire.
+  const editActor="a0000000-0000-4000-8000-000000000002",editBoard="b0000000-0000-4000-8000-000000000002";
+  const editIntent=[{type:"translate",stroke_id:"stroke",generation:1,op_id:"local-move",dx:4,dy:2},
+    {type:"cut_sweep",stroke_id:"other",generation:1,op_id:"local-cut",offset:2,x:0,y:-1,end_x:0,end_y:1,radius:2,children:["left","right"]}];
+  let edits=await openInkOutbox(editActor,editBoard,"edit-writer");
+  const bound=await edits.enqueueEdit(editIntent);
+  const wireOps=JSON.parse(bound.wire).operations;
+  check(wireOps.every(op=>op.op_id.startsWith("d2_"))&&wireOps[1].children.join(",")==="left,right","exact wire IDs and unchanged fragment identities");
+  check(matchesQueuedInkIntent(bound,editIntent),"bound intent correlation");
+  check(!matchesQueuedInkIntent(bound,[{...editIntent[0],dx:5},editIntent[1]]),"wrong intent body rejected");
+  check(!matchesQueuedInkIntent(bound,[editIntent[1],editIntent[0]]),"wrong order rejected");
+  check(!matchesQueuedInkIntent({...bound,intentIds:undefined},editIntent),"wire IDs are not local intent IDs");
+  edits.close();edits=await openInkOutbox(editActor,editBoard,"edit-writer");
+  const reloaded=await edits.first();
+  check(reloaded.wire===bound.wire&&matchesQueuedInkIntent(reloaded,editIntent),"exact wire and intent survive reopen");
+  let mismatch=false;
+  try{await edits.remove({...reloaded,intentIds:["wrong","local-cut"]},2)}catch(e){mismatch=e.message==="outbox_identity_mismatch"}
+  check(mismatch&&(await edits.first()).wire===bound.wire,"cannot retire with changed correlation");
+  await edits.remove(reloaded,2);
+  check(!await edits.first(),"bound row retired");
+  edits.close();
   // Exercise actual browser storage across close/reopen and independent scopes.
   const first=await openInkOutbox("teacher","board","writer");
   const queued=await first.enqueue([{type:"begin",op_id:"one",stroke_id:"a",generation:1,kind:"pen",color:"#123456",weight:3,points:[[0,0]]}]);

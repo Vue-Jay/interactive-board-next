@@ -8,6 +8,8 @@ import {mountInkSurface} from "/src/inkVNextSurface.ts";
 import {rawInkPoints} from "/src/inkVNextStore.ts";
 const errors=[],pending=[],archive=new Map(),live=new Map();
 let seq=0,ws,mode="draw",selected=[];
+const author="a0000000-0000-4000-8000-000000000001",board="b0000000-0000-4000-8000-000000000001";
+const committed=[];
 const check=(condition,message)=>{if(!condition)throw Error(message)};
 class AuthoritySocket{
   readyState=0;bufferedAmount=0;
@@ -17,7 +19,7 @@ class AuthoritySocket{
     const frame=JSON.parse(raw);
     if(frame.type==="hello"){
       queueMicrotask(()=>{
-        this.message({type:"ready",protocol:"lektrus-ink-v1"});
+        this.message({type:"ready",protocol:"lektrus-ink-v1",board_id:board,draw_receipts:2,edit_receipts:2});
         this.message({type:"snapshot_begin",sequence:0,stroke_count:0});
         this.message({type:"snapshot_end",sequence:0});
         this.message({type:"caught_up",sequence:0});
@@ -29,13 +31,14 @@ class AuthoritySocket{
 }
 function commit(){
   const frame=pending.shift();check(frame,"no pending submit");
+  committed.push(...frame.operations.map(op=>({type:op.type,op_id:op.op_id})));
   const records=[],receipts=[];
   for(const op of frame.operations){
     let effect=op;
     const s=live.get(op.stroke_id);
     if(op.type==="begin"){
-      effect={...op,author:"teacher"};
-      live.set(op.stroke_id,{id:op.stroke_id,generation:1,author:"teacher",kind:op.kind,color:op.color,
+      effect={...op,author};
+      live.set(op.stroke_id,{id:op.stroke_id,generation:1,author,kind:op.kind,color:op.color,
         weight:op.weight,points:[...op.points],finished:false,translation:[0,0],rotation:0});
     }else if(op.type==="append")s.points.push(...op.points);
     else if(op.type==="finish")s.finished=true;
@@ -54,7 +57,7 @@ function commit(){
   ws.message({type:"ack",request_id:frame.request_id,receipts});
 }
 try{
-  const options={author:"teacher",board:"surface-fixture",writer:"fixture-writer",
+  const options={author,board,expectedBoard:board,writer:"fixture-writer",
     url:"wss://example.test/ink",token:async()=>"fixture-token",socket:()=>new AuthoritySocket(),
     canDraw:()=>true,canEdit:()=>true,onError:e=>errors.push(String(e))};
   const session=await openOwnedInkSession(options);
@@ -75,7 +78,7 @@ try{
     view:()=>session.getIds().map(id=>{const s=session.get(id);return {id,points:rawInkPoints(s),translation:s.translation,finished:s.finished}}),
     dom:()=>Array.from(world.children,g=>({id:g.getAttribute("data-ink-id"),transform:g.getAttribute("transform"),d:g.firstElementChild.getAttribute("d")})),
     move:()=>{mode="move";selected=session.getIds()},draw:()=>{mode="draw"},
-    errors:()=>errors,events:()=>events,
+    errors:()=>errors,events:()=>events,committed:()=>committed,
     async finish(){
       adapter.dispose();await session.close();
       check(!world.children.length,"surface dispose");
