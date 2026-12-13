@@ -37,13 +37,14 @@ function AdminIcon({name}:{name:AdminIconName}){return <svg width="20" height="2
 const adminTabs:readonly [AdminTab,string][]=[["users","Пользователи"],["boards","Доски"],["feedback","Почта"],["news","Новости"],["finance","Финансы"],["storage","Хранилище"],["maintenance","Техработы"],["migration","Миграция"]];
 
 export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisible,onInvisibleChange,adminEdit,onAdminEditChange,rolePreview,onRolePreviewChange,onCheckRegistration}:Props){
- const [initialContext]=useState(()=>adminBoardContext(window.location.search,window.history.state?.lektrusAdminContext));
+ const [initialContext]=useState(()=>adminBoardContext(window.location.search,window.history.state?.lektrusAdminActor===user.id?window.history.state.lektrusAdminContext:undefined));
  const [tab,setTab]=useState<AdminTab>(initialContext.tab);
  const [users,setUsers]=useState<AdminUser[]>([]),[requests,setRequests]=useState<Array<TeacherRequest&{isPreview?:boolean}>>([]),[boards,setBoards]=useState<AdminBoardSummary[]>([]);
  const [usersTab,setUsersTab]=useState<"registered"|"guests">("registered"),[guestRefresh,setGuestRefresh]=useState(0);
  const [refreshing,setRefreshing]=useState(false),[loaded,setLoaded]=useState(false);
  const [busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[query,setQuery]=useState(initialContext.userQuery),[boardQuery,setBoardQuery]=useState(initialContext.boardQuery);
  const [sort,setSort]=useState("newest"),[roleFilter,setRoleFilter]=useState("all");
+ const [migrationQuery,setMigrationQuery]=useState(initialContext.migrationQuery),[migrationFilter,setMigrationFilter]=useState(initialContext.migrationFilter);
  const [previewUserId,setPreviewUserId]=useState<string|null>(null);
  const [workspaceBoards,setWorkspaceBoards]=useState<AdminBoardSummary[]>([]);
  const [workspaceLoading,setWorkspaceLoading]=useState(false);
@@ -64,7 +65,7 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
  };
  const toggleWorkspace=(userId:string)=>{if(previewUserId===userId)closeWorkspace();else void openWorkspace(userId)};
  useEffect(()=>{if(initialContext.userId)void openWorkspace(initialContext.userId)},[initialContext.userId]);
- const openFromAdmin=(board:BoardSummary)=>onOpenBoard(board,{tab,userId:tab==="users"?previewUserId:null,userQuery:query,boardQuery});
+ const openFromAdmin=(board:BoardSummary)=>onOpenBoard(board,{tab,userId:tab==="users"?previewUserId:null,userQuery:query,boardQuery,migrationQuery,migrationFilter});
  const copyBoardId=async(id:string)=>{try{await navigator.clipboard.writeText(id);setNotice("ID доски скопирован.")}catch{setNotice("Не удалось скопировать ID. Его можно выделить вручную.")}};
  const filteredBoards=useMemo(()=>{const q=boardQuery.trim().toLocaleLowerCase("ru");return !q?boards:boards.filter(x=>`${x.title} ${x.ownerName} ${x.ownerEmail} ${x.id}`.toLocaleLowerCase("ru").includes(q))},[boards,boardQuery]);
  const review=async(id:string,approve:boolean)=>{setBusy(id);try{await reviewTeacherRequest(id,approve);setNotice(approve?"Преподаватель одобрен":"Доступ преподавателя отозван");await load()}catch(e){setNotice(e instanceof Error?e.message:"Не удалось изменить доступ")}finally{setBusy("")}};
@@ -123,7 +124,7 @@ export default function AdminScreen({user,onBack,onOpenBoard,onOpenLayout,invisi
     <div className="admin-users-toolbar"><div><h2>Все доски</h2><span>{adminEdit?"Режим редактирования включён":"Режим просмотра чужих досок"} · {filteredBoards.length} из {boards.length}</span></div><input type="search" aria-label="Поиск досок" value={boardQuery} onChange={e=>setBoardQuery(e.target.value)} placeholder="Название, владелец, email или ID"/></div>
     <div className="admin-board-list">{filteredBoards.map(board=><article className="admin-board-card" key={board.id}><div className="admin-board-main"><div className="admin-board-icon"><AdminIcon name="boards"/></div><div><strong>{board.title}</strong><div className="admin-board-id"><code>{board.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void copyBoardId(board.id)}>Копировать ID</button></div><span>{board.ownerName}{board.ownerEmail?` · ${board.ownerEmail}`:""}</span><small>Обновлена {fmt(board.updatedAt,true)} · участников: {board.memberCount}</small></div></div><button type="button" className="students-primary" onClick={()=>openFromAdmin(board)}>Открыть</button></article>)}</div>
     {loaded&&filteredBoards.length===0&&<div className="boards-empty"><strong>Доски не найдены</strong><span>Измени строку поиска.</span></div>}
-   </>:tab==="migration"?<AdminBoardMigrationPanel boards={boards} loaded={loaded} onOpenBoard={openFromAdmin}/>:tab==="news"?<AdminNewsPanel/>:tab==="finance"?<AdminFinancePanel/>:tab==="storage"?<AdminStoragePanel/>:tab==="maintenance"?<AdminMaintenancePanel users={users}/>:<AdminMailPanel onUnread={setUnread}/>}
+   </>:tab==="migration"?<AdminBoardMigrationPanel boards={boards} loaded={loaded} onOpenBoard={openFromAdmin} onCopyId={copyBoardId} query={migrationQuery} onQuery={setMigrationQuery} filter={migrationFilter} onFilter={setMigrationFilter}/>:tab==="news"?<AdminNewsPanel/>:tab==="finance"?<AdminFinancePanel/>:tab==="storage"?<AdminStoragePanel/>:tab==="maintenance"?<AdminMaintenancePanel users={users}/>:<AdminMailPanel onUnread={setUnread}/>}
   </section>
  </main>
 }

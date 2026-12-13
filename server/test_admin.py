@@ -249,14 +249,14 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
     assert document.status_code == 200
     saved = await client.put(
         f"/api/v1/boards/{board_id}/document", headers=admin,
-        json={"expected_version": 0, "document": {"items": [], "ink": []}},
+        json={"expected_version": 0, "document": {"version":1,"title":"Доска преподавателя","view":{"x":0,"y":0,"zoom":1},"items": [], "ink": []}},
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["version"] == 1
     before = (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json()
     preliminary = await client.get(preflight_path, headers=admin)
     assert preliminary.status_code == 200, preliminary.text
-    assert preliminary.json()["version"] == 1
+    assert preliminary.json() == {"board_id":str(board_id),"version":1,"status":"candidate","reason":"preliminary_only","object_count":0,"asset_count":0}
     assert (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json() == before
 
     until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
@@ -663,3 +663,14 @@ async def test_guest_directory_duplicate_names_and_lifetime(client):
     assert datetime.fromisoformat(next(g for g in expired["guests"] if g["id"]==ids[0])["expires_at"])<datetime.fromisoformat(expired["server_time"])
     assert (await client.post("/api/v1/admin/storage/cleanup-guests",headers=admin)).json()["deleted"]==1
     assert [g["id"] for g in (await client.get(path,headers=admin)).json()["guests"]]==[ids[1]]
+
+
+def test_admin_migration_preflight_snapshot_reuses_static_policy():
+    from admin_board_migration import check_snapshot
+    empty = {"version":1, "title":"Test", "items":[]}
+    _, manifest = check_snapshot(empty, [])
+    assert manifest.objects == ()
+    with pytest.raises(ValueError, match="pilot_unsupported_legacy_object"):
+        check_snapshot({**empty,"items":[{"id":"table-1","kind":"table"}]}, ["table-1"])
+    with pytest.raises(ValueError, match="inconsistent_normalized_order"):
+        check_snapshot(empty, ["unexpected"])

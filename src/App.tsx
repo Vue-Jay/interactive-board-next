@@ -146,7 +146,8 @@ export default function App() {
       if (current.pathname !== "/" && current.pathname !== "/app") {
         const adminReturn=adminBoardReturnPath(current.search);
         if(adminReturn&&window.history.state?.lektrusAdminBack===adminReturn){window.history.back();return;}
-        window.history.replaceState({}, "", adminReturn??"/app");
+        if(adminReturn)window.history.replaceState({}, "", adminReturn);
+        else window.history.pushState({}, "", "/app");
         window.dispatchEvent(new PopStateEvent("popstate"));
       } else if (current.searchParams.has("section")) {
         window.history.pushState({}, "", "/app");
@@ -913,7 +914,7 @@ export default function App() {
   const openAdminBoard=(board:BoardSummary,context:AdminBoardContext)=>{
     if(!isAppAdmin||appRolePreview!=="actual")return;
     const target=adminBoardPath(board.id,context),back=adminHomePath(context);
-    window.history.replaceState({lektrusAdminContext:context},"",back);
+    window.history.replaceState({lektrusAdminContext:context,lektrusAdminActor:authUser.id},"",back);
     navigate(target);
     window.history.replaceState({lektrusAdminBack:back},"");
   };

@@ -359,7 +359,7 @@ const navApi={};
 new Function("exports",ts.transpileModule(read("src/adminBoardNavigation.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(navApi);
 const boardId="00000000-0000-4000-8000-000000000001",userId="00000000-0000-4000-8000-000000000002";
 for(const tab of navApi.ADMIN_TABS){
- const context={tab,userId:tab==="users"?userId:null,userQuery:"teacher",boardQuery:"geometry"};
+ const context={tab,userId:tab==="users"?userId:null,userQuery:"teacher",boardQuery:"geometry",migrationQuery:"legacy",migrationFilter:"legacy"};
  const target=navApi.adminBoardPath(boardId,context);
  assert.equal(navApi.adminBoardReturnPath(target.split("?")[1]),navApi.adminHomePath(context));
  assert.deepEqual(navApi.adminBoardContext(navApi.adminHomePath(context).split("?")[1],context),context);
