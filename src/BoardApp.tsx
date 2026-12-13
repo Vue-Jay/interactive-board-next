@@ -116,7 +116,7 @@ import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeScopedBoardCache} from "./boardDraftStorage";
 import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -134,7 +134,7 @@ import { DURABLE_INK_SYNC_MS, hasDurableInk, peerRemovedDurableInk, removeDurabl
 import { connectBoardViewControl, type BoardViewControlChannel } from "./boardViewSync";
 import { connectBoardWorkChannel, type BoardWorkChannel, type RemoteWorkState, type BoardObjectPose } from "./boardWorkSync";
 import { objectPoseOrigin, objectPoseMatches, createCurrentItemIndex } from "./boardObjectMotion";
-import { connectAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
+import { connectAttachmentApprovalChannel, connectNativeAttachmentApprovalChannel, type AttachmentApprovalChannel, type AttachmentApprovalRequest, type AttachmentApprovalResult } from "./boardAttachmentApprovalSync";
 import { createDocumentFingerprintReader, isForeignSuccessor, isOwnRemoteRevision, remoteUpdateDecision, remoteSaveRetryDelay, canReleaseDeniedSaveRetry, createVisibleFrameSampler, canonicalCheckpointFingerprints } from "./boardSync";
 import { mergeEditedValue, editorDiff, applyEditorOps, withMotionPointIds } from "./lektrusLiveEditorMerge";
 import {boardObjectLiveOps,boardDraftLiveOps,boardModalDraftOps,isLiveBoardObjectField,boardLiveContent} from "./boardLiveObjectEdits";
@@ -669,11 +669,11 @@ function Connector({ item }: { item: Item }) {
   );
 }
 
-function AttachmentRequestPreview({request,boardId}:{request:AttachmentApprovalRequest;boardId:string}){
+function AttachmentRequestPreview({request,boardId,native=false}:{request:AttachmentApprovalRequest;boardId:string;native?:boolean}){
  const [url,setUrl]=useState<string|null>(null);
- useEffect(()=>{let active=true;let objectUrl="";void getAsset(request.assetId,boardId).then(blob=>{if(!active||!blob)return;objectUrl=URL.createObjectURL(blob);setUrl(objectUrl)});return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}},[request.assetId,boardId]);
+ useEffect(()=>{let active=true;let objectUrl="";void (native?selfhostDownloadAsset(boardId,request.assetId):getAsset(request.assetId,boardId)).then(blob=>{if(!active||!blob)return;objectUrl=URL.createObjectURL(blob);setUrl(objectUrl)}).catch(()=>{});return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl)}},[request.assetId,boardId,native]);
  if(!url)return <div className="teacher-media-request-preview teacher-media-request-loading">Загрузка предпросмотра…</div>;
- return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:usesEmbeddedPdf()?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
+ return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:(native||usesEmbeddedPdf())?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
 }
 
 const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit, rollbackAsset }: {
@@ -2140,7 +2140,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
-  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape"].includes(id)||id==="media"&&isBoardOwner)&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
+  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape"].includes(id)||id==="media"&&canEdit)&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
@@ -4934,11 +4934,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       : [item.id];
 
   useEffect(()=>{
-    if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
-    const channel=connectAttachmentApprovalChannel(
-      boardSummary.id,
-      {userId:authUser.id,name:authUser.name},
-      request=>{
+    if(rollbackEditor||demoMode&&!authorityEditor||layoutEditing||!boardRealtimeAwake)return;
+    const onRequest=(request:AttachmentApprovalRequest)=>{
         if(isStudent){
           // A server snapshot restores pending uploads on a different device.
           if(request.durable&&request.studentId===authUser.id&&!attachmentExists(acknowledgedBoardData.current,request)&&!pendingAttachmentRef.current.has(request.requestId)){
@@ -4949,12 +4946,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
         const decided=attachmentDecisions.get(request.requestId);
         if(!request.durable&&decided&&decided.studentId===request.studentId){attachmentApprovalRef.current?.result(decided);return;}
-        if(attachmentExists(acknowledgedBoardData.current,request)){rememberAttachmentDecision(request,true);return;}
+        if(!authorityEditor&&attachmentExists(acknowledgedBoardData.current,request)){rememberAttachmentDecision(request,true);return;}
         if(pendingApprovals.current.has(request.requestId))return;
         setAttachmentRequests(current=>current.some(x=>x.requestId===request.requestId)?current:[...current,request]);
         setNotice(`Новое вложение от ${request.studentName}`);
-      },
-      result=>{
+    };
+    const onResult=(result:AttachmentApprovalResult)=>{
         if(!isStudent&&result.durable){
           cacheAttachmentDecision(result);
           pendingApprovals.current.delete(result.requestId);
@@ -4965,8 +4962,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const wasPending=pendingAttachmentRef.current.has(result.requestId);
         cancelPendingAttachmentRequest(result.requestId);
         if(wasPending)setNotice(result.approved?`Преподаватель одобрил «${result.name}»`:`Преподаватель отклонил «${result.name}»`);
-      },
-    );
+    };
+    const channel=authorityEditor
+      ?connectNativeAttachmentApprovalChannel(boardSummary.id,onRequest,onResult,
+         error=>setNotice(error instanceof Error?error.message:"Не удалось синхронизировать согласование"))
+      :connectAttachmentApprovalChannel(boardSummary.id,{userId:authUser.id,name:authUser.name},onRequest,onResult);
     attachmentApprovalRef.current=channel;
     if(acknowledgedBoardData.current)confirmAttachmentDecisions(acknowledgedBoardData.current);
     // Channel teardown after a long background interval must not discard
@@ -4985,11 +4985,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       channel.close();
       if(attachmentApprovalRef.current===channel)attachmentApprovalRef.current=null;
     };
-  },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake]);
+  },[boardSummary.id,authUser.id,authUser.name,isStudent,demoMode,boardRealtimeAwake,authorityEditor]);
 
   const addMediaFile = async (file: File, position?: Point, offset = 0) => {
-    if(authorityEditor&&(!isBoardOwner||!["image/png","image/jpeg","image/webp","application/pdf"].includes(file.type)))
-      throw new Error("На новой доске владелец может добавить PNG, JPEG, WebP или PDF.");
+    if(authorityEditor&&!["image/png","image/jpeg","image/webp","application/pdf"].includes(file.type))
+      throw new Error("На новой доске можно добавить PNG, JPEG, WebP или PDF.");
     if (!canEdit) throw new Error("У вас доступ только для просмотра");
     if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name}: файл больше 50 МБ`);
     const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
@@ -5120,6 +5120,27 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const approveAttachmentRequest=(request:AttachmentApprovalRequest)=>{
     if(isStudent||!canEdit||boardResumePendingRef.current)return;
+    if(authorityEditor){
+      if(!request.durable||pendingApprovals.current.has(request.requestId))return;
+      const rect=board.current?.getBoundingClientRect();
+      const center=world({x:(rect?.width??800)/2,y:(rect?.height??600)/2});
+      const item:Item={id:"approved-media-"+request.requestId,kind:request.kind,
+        x:center.x-request.width/2,y:center.y-request.height/2,width:request.width,height:request.height,
+        text:"",assetId:request.assetId,name:request.name,mime:request.mime,
+        ...(request.kind==="image"?{imageSourceAspect:request.width/request.height}:{})};
+      pendingApprovals.current.set(request.requestId,request);
+      const retired=commit([...itemsRef.current,item]);
+      if(!retired){pendingApprovals.current.delete(request.requestId);return;}
+      setNotice("Сохраняем решение преподавателя…");
+      void Promise.resolve(retired).then(()=>{
+        if(!boardMounted.current)return;
+        setAttachmentRequests(current=>current.filter(x=>x.requestId!==request.requestId));
+        setSelected([item.id]);setTool("select");
+        setNotice(`Вложение «${request.name}» одобрено`);
+      }).catch(error=>{if(boardMounted.current)setNotice(String(error))})
+        .finally(()=>pendingApprovals.current.delete(request.requestId));
+      return;
+    }
     if(selfhostMode&&request.durable){
       const rect=board.current?.getBoundingClientRect();
       const center=world({x:(rect?.width??800)/2,y:(rect?.height??600)/2});
@@ -5153,7 +5174,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const rejectAttachmentRequest=(request:AttachmentApprovalRequest)=>{
     if(isStudent||!canEdit)return;
-    if(selfhostMode&&request.durable){decideServerAttachment(request,false);return;}
+    if((selfhostMode||authorityEditor)&&request.durable){decideServerAttachment(request,false);return;}
     if(pendingApprovals.current.has(request.requestId)){setNotice("Вложение уже сохраняется на сервере");return;}
     setAttachmentRequests(current=>current.filter(x=>x.requestId!==request.requestId));
     rememberAttachmentDecision(request,false);
@@ -5161,9 +5182,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const openAttachmentRequest=async(request:AttachmentApprovalRequest)=>{
     try {
-      const blob=await readBoardAsset(request.assetId);
+      const blob=await (authorityEditor?selfhostDownloadAsset(boardSummary.id,request.assetId):readBoardAsset(request.assetId));
       if(!blob){setNotice("Не удалось загрузить вложение для предпросмотра");return}
-      if(usesEmbeddedPdf()){setAttachmentPreview({blob,name:request.name,kind:request.kind});return;}
+      if(authorityEditor||usesEmbeddedPdf()){setAttachmentPreview({blob,name:request.name,kind:request.kind});return;}
       const url=URL.createObjectURL(blob);window.open(request.kind==="pdf"?`${url}#page=1`:url,"_blank","noopener,noreferrer");window.setTimeout(()=>URL.revokeObjectURL(url),60000);
     }catch{setNotice("Не удалось загрузить вложение для предпросмотра");}
   };
@@ -10893,7 +10914,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const request=attachmentRequests[Math.min(attachmentRequestIndex,attachmentRequests.length-1)];
           return <aside className="teacher-media-request" onPointerDown={e=>e.stopPropagation()}>
             <div className="teacher-media-request-head"><div><b>Ученик хочет добавить вложение</b><span>{request.studentName} · {request.name}</span></div><strong>{attachmentRequestIndex+1}/{attachmentRequests.length}</strong></div>
-            <AttachmentRequestPreview request={request} boardId={boardSummary.id}/>
+            <AttachmentRequestPreview request={request} boardId={boardSummary.id} native={!!authorityEditor}/>
             {attachmentRequests.length>1&&<div className="teacher-media-request-nav"><button disabled={attachmentRequestIndex<=0} onClick={()=>setAttachmentRequestIndex(i=>Math.max(0,i-1))}>‹</button><span>Запросы на согласование</span><button disabled={attachmentRequestIndex>=attachmentRequests.length-1} onClick={()=>setAttachmentRequestIndex(i=>Math.min(attachmentRequests.length-1,i+1))}>›</button></div>}
             <div className="teacher-media-request-actions"><button onClick={()=>void openAttachmentRequest(request)}>Открыть</button><button className="reject" onClick={()=>rejectAttachmentRequest(request)}>Отклонить</button><button className="approve" onClick={()=>approveAttachmentRequest(request)}>Одобрить</button></div>
           </aside>

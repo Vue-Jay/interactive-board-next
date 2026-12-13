@@ -1,5 +1,5 @@
 import { getRealtimeSocketUrl, getRemoteSession, isRemoteBackendEnabled } from "./backend";
-import { isSelfhostBackendEnabled, selfhostSubscribeBoard, selfhostListAttachmentApprovals, type SelfhostLiveEvent } from "./selfhostApi";
+import { isSelfhostBackendEnabled, selfhostSubscribeBoard, selfhostListAttachmentApprovals, selfhostRegisterNativeAttachment, type SelfhostLiveEvent } from "./selfhostApi";
 
 export type AttachmentApprovalRequest={
   requestId:string; studentId:string; studentName:string; assetId:string; name:string; mime:string;
@@ -146,5 +146,59 @@ export function connectAttachmentApprovalChannel(
   request:p=>sendBroadcast("attachment_request",p),
   result:p=>sendBroadcast("attachment_result",p),
   close:()=>{stopped=true;generation++;clearTimeout(retry);closeSocket();window.removeEventListener("online",networkChanged);window.removeEventListener("offline",networkChanged)}
+ };
+}
+
+
+// The native editor keeps its one operation socket. Low-frequency approval
+// metadata uses the existing durable ledger; approval itself is an object_set.
+export function connectNativeAttachmentApprovalChannel(
+ boardId:string,
+ onRequest:(payload:AttachmentApprovalRequest)=>void,
+ onResult:(payload:AttachmentApprovalResult)=>void,
+ onError:(error:unknown)=>void,
+):AttachmentApprovalChannel {
+ let stopped=false, polling=false;
+ const abort=new AbortController();
+ const registered=new Set<string>(), resolved=new Set<string>(), pending=new Set<string>();
+ const handle=(event:SelfhostLiveEvent)=>{
+  if(stopped)return;
+  if(event.type==="attachment_request"){
+   if(resolved.has(event.request_id))return;
+   onRequest({requestId:event.request_id,studentId:event.user_id,studentName:event.name,
+    assetId:event.asset_id,name:event.attachment_name,mime:event.mime,kind:event.kind,
+    width:event.width,height:event.height,sentAt:event.sent_at,durable:true});
+  }else if(event.type==="attachment_result"&&!resolved.has(event.request_id)){
+   resolved.add(event.request_id);
+   onResult({requestId:event.request_id,studentId:event.target_user_id,approved:event.approved,
+    name:event.attachment_name,durable:true});
+  }
+ };
+ const refresh=async()=>{
+  if(stopped||polling||document.visibilityState==="hidden")return;
+  polling=true;
+  try{
+   const snapshot=await selfhostListAttachmentApprovals(boardId,abort.signal);
+   if(stopped)return;
+   for(const event of snapshot.results)handle(event);
+   for(const event of snapshot.requests)handle(event);
+  }catch(error){if(!stopped)onError(error)}
+  finally{polling=false}
+ };
+ const timer=setInterval(()=>void refresh(),4000);
+ document.addEventListener("visibilitychange",refresh);
+ void refresh();
+ return {
+  request:p=>{
+   if(stopped||registered.has(p.requestId)||resolved.has(p.requestId)||pending.has(p.requestId))return;
+   pending.add(p.requestId);
+   void selfhostRegisterNativeAttachment(boardId,{type:"attachment_request",request_id:p.requestId,
+    asset_id:p.assetId,name:p.name,mime:p.mime,kind:p.kind,width:p.width,height:p.height},abort.signal)
+    .then(event=>{if(!stopped){registered.add(p.requestId);handle(event)}})
+    .catch(error=>{if(!stopped)onError(error)}).finally(()=>pending.delete(p.requestId));
+  },
+  // Decisions are confirmed by the server ledger, never by a client broadcast.
+  result:()=>{void refresh()},
+  close:()=>{stopped=true;clearInterval(timer);document.removeEventListener("visibilitychange",refresh);abort.abort();registered.clear();resolved.clear();pending.clear()},
  };
 }

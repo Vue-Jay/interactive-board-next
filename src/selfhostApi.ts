@@ -1048,6 +1048,10 @@ export type SelfhostAttachmentResultEvent=Extract<SelfhostLiveEvent,{type:"attac
 export const selfhostListAttachmentApprovals=(boardId:string,signal?:AbortSignal)=>
   selfhostRequest<{requests:SelfhostAttachmentRequestEvent[];results:SelfhostAttachmentResultEvent[]}>(
     "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests",{signal});
+export const selfhostRegisterNativeAttachment=(boardId:string,payload:Record<string,unknown>,signal?:AbortSignal)=>
+  selfhostRequest<SelfhostAttachmentRequestEvent|SelfhostAttachmentResultEvent>(
+    "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests",
+    {method:"POST",body:JSON.stringify(payload),signal});
 export const selfhostDecideAttachment=(boardId:string,requestId:string,approved:boolean,position?:{x:number;y:number})=>
   selfhostRequest<{result:SelfhostAttachmentResultEvent;inserted_item?:Record<string,unknown>;version?:number}>(
     "/api/v1/boards/"+encodeURIComponent(boardId)+"/attachment-requests/"+encodeURIComponent(requestId)+"/decision",

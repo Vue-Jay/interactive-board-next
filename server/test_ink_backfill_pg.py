@@ -1816,7 +1816,8 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         await resumed.aclose()
 
 @pytest.mark.asyncio
-async def test_native_new_board_atomic_admission_without_allowlist(client, monkeypatch):
+async def test_native_new_board_atomic_admission_without_allowlist(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
     from ink_application_gateway import create_application_gateway
     from ink_writer_admission import read_board_writer_admission
     import ink_native_creation
@@ -1886,6 +1887,42 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert (await submit(shape)).sequence==2
         assert json.loads((await recover(pool,board)).object_poses["square"].body)["hidden"]
         assert (await submit(dict(shape,op_id="redo",generation=2))).sequence==4
+        import io
+        from PIL import Image
+        png=io.BytesIO()
+        Image.new("RGB",(20,10),"#4c42dc").save(png,format="PNG")
+        async def upload(asset):
+            response=await client.post(url+"/assets/"+asset,headers={**member,"content-type":"image/png"},content=png.getvalue())
+            assert response.status_code==201,response.text
+        await upload("student-pic")
+        request=dict(type="attachment_request",request_id="student-request",asset_id="student-pic",
+            name="student.png",mime="image/png",kind="image",width=100,height=50)
+        registered=await client.post(url+"/attachment-requests",headers=member,json=request)
+        assert registered.status_code==201 and registered.json()["durable"],registered.text
+        assert (await client.post(url+"/attachment-requests",headers=member,json=request)).json()==registered.json()
+        assert (await client.get(url+"/attachment-requests",headers=owner)).json()["requests"]==[registered.json()]
+        image=dict(kind="image",createdBy=str(TEACHER),width=100,height=50,text="",assetId="student-pic",
+            name="student.png",mime="image/png",imageSourceAspect=2)
+        approved=dict(shape,object_id="approved-media-student-request",op_id="approve",body=image)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(approved,body=dict(image,createdBy=str(STUDENT))))
+        with pytest.raises(InkJournalError,match="attachment_request_identity_conflict"):
+            await submit(dict(approved,object_id="bypass"),actor=TEACHER)
+        denied=await client.post(url+"/attachment-requests/student-request/decision",headers=owner,json={"approved":True,"x":130,"y":200})
+        assert denied.status_code==409,denied.text
+        assert (await submit(approved,actor=TEACHER)).sequence==5
+        assert (await submit(approved,actor=TEACHER)).sequence==5
+        decisions=(await client.get(url+"/attachment-requests",headers=member)).json()
+        assert not decisions["requests"] and decisions["results"][0]["approved"] is True
+        assert (await recover(pool,board)).object_poses[approved["object_id"]].author==str(TEACHER)
+        await upload("reject-pic")
+        rejected_request=dict(request,request_id="reject-request",asset_id="reject-pic")
+        assert (await client.post(url+"/attachment-requests",headers=member,json=rejected_request)).status_code==201
+        rejected=await client.post(url+"/attachment-requests/reject-request/decision",headers=owner,json={"approved":False})
+        assert rejected.status_code==200 and rejected.json()["result"]["approved"] is False
+        with pytest.raises(InkJournalError,match="attachment_requires_approval"):
+            await submit(dict(approved,object_id="approved-media-reject-request",op_id="late-approve",body=dict(image,assetId="reject-pic")),actor=TEACHER)
+        assert (await recover(pool,board)).sequence==5
         await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
         assert denied.status_code==409,denied.text
@@ -1930,6 +1967,7 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
     pool=app.state.pool
     monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
     teacher,owner=await sign_in(client,"teacher@example.test")
+    _,member=await sign_in(client,"student@example.test")
     token=teacher["access_token"]
     async with pool.acquire() as conn:
         for name in ("ink_journal.sql","ink_protocol_fence.sql"):
@@ -1943,6 +1981,8 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
             return UUID(result.json()["id"])
         board,other=await create(),await create()
         url=f"/api/v1/boards/{board}"
+        async with pool.acquire() as conn:
+            await conn.execute("INSERT INTO board_members(board_id,user_id,role,participant_role) VALUES($1,$2,'editor','student')",board,STUDENT)
         png=io.BytesIO()
         Image.new("RGB",(20,10),"#4c42dc").save(png,format="PNG")
         upload={**owner,"content-type":"image/png"}
@@ -1982,18 +2022,27 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
         with pytest.raises(InkJournalError,match="missing_native_pdf_page"):
             await submit(board,dict(pdf_frame,generation=1,op_id="invalid-page",body=dict(pdf_body,pdfPage=3)))
         await submit(board,dict(pdf_frame,generation=1,op_id="page-two",body=dict(pdf_body,pdfPage=2)))
+        student_png=io.BytesIO()
+        Image.new("RGB",(24,12),"#d33a2a").save(student_png,format="PNG")
+        student_url=url+"/assets/student-rollback"
+        assert (await client.post(student_url,headers={**member,"content-type":"image/png"},content=student_png.getvalue())).status_code==201
+        request=dict(type="attachment_request",request_id="rollback-request",asset_id="student-rollback",
+            name="student.png",mime="image/png",kind="image",width=100,height=50)
+        assert (await client.post(url+"/attachment-requests",headers=member,json=request)).status_code==201
+        student_body=dict(body,assetId="student-rollback",name="student.png",imageSourceAspect=2)
+        await submit(board,dict(photo,object_id="approved-media-rollback-request",op_id="student-approved",body=student_body))
         assert await compact(pool,board)
         fence=await suspend_imported_pilot(pool,board,token,expected_epoch=1)
-        assert fence=={"head":6,"epoch":2}
-        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=6,object_motion=True)
-        assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"head":6,"epoch":4}
-        candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=6)
-        assert candidate["document"]["items"]==[dict(body,id="photo",x=180,y=160),dict(note,id="note",x=50,y=70),dict(pdf_body,id="pdf",x=50,y=70,pdfPage=2)]
-        stage=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=6,
+        assert fence=={"head":7,"epoch":2}
+        await resume_imported_pilot(pool,board,token,expected_epoch=2,expected_head=7,object_motion=True)
+        assert await suspend_imported_pilot(pool,board,token,expected_epoch=3)=={"head":7,"epoch":4}
+        candidate=await read_legacy_rollback_candidate(pool,board,token,expected_epoch=4,expected_head=7)
+        assert candidate["document"]["items"]==[dict(body,id="photo",x=180,y=160),dict(note,id="note",x=50,y=70),dict(pdf_body,id="pdf",x=50,y=70,pdfPage=2),dict(student_body,id="approved-media-rollback-request",x=50,y=70)]
+        stage=await stage_legacy_rollback(pool,board,token,expected_epoch=4,expected_head=7,
             expected_source_version=1,expected_document_digest=candidate["documentDigest"])
         policy=dict(history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
         async def release():
-            return await release_staged_legacy(pool,board,token,expected_epoch=stage["epoch"],expected_head=6,
+            return await release_staged_legacy(pool,board,token,expected_epoch=stage["epoch"],expected_head=7,
                 expected_version=2,expected_digest=candidate["documentDigest"],**policy)
         file=next(p for p in (tmp_path/str(board)).iterdir() if p.read_bytes()==png.getvalue())
         file.write_bytes(bytes(len(png.getvalue())))
@@ -2004,7 +2053,7 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
         grant=await issue_legacy_editor_grant(pool,board,token,expected_epoch=released["epoch"],expected_version=2,
             expected_digest=candidate["documentDigest"],**policy)
         assert grant["document"]==candidate["document"]
-        updated=dict(grant["document"],items=[grant["document"]["items"][0],dict(grant["document"]["items"][1],text="После отката"),grant["document"]["items"][2]])
+        updated=dict(grant["document"],items=[grant["document"]["items"][0],dict(grant["document"]["items"][1],text="После отката"),grant["document"]["items"][2],grant["document"]["items"][3]])
         payload={"expected_version":2,"document":updated}
         assert (await client.put(url+"/document",headers=owner,json=payload)).status_code==409
         saved=await client.put(url+"/document",headers={**owner,"X-Lektrus-Rollback-Grant":grant["grant"]},json=payload)
@@ -2012,7 +2061,9 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
         assert (await client.get(url+"/document",headers=owner)).json()["document"]==updated
         assert (await client.get(url+"/assets/pic",headers=owner)).content==png.getvalue()
         assert (await client.get(pdf_url,headers=owner)).content==pdf.getvalue()
-        assert (await recover(pool,board)).sequence==6
+        assert (await client.get(student_url,headers=member)).content==student_png.getvalue()
+        assert (await client.get(url+"/attachment-requests",headers=member)).json()["results"][0]["approved"] is True
+        assert (await recover(pool,board)).sequence==7
         await audit_index(pool,board)
     finally:
         await gateway.aclose()

@@ -11,6 +11,7 @@ ALTER TABLE board_assets ADD COLUMN IF NOT EXISTS native_pdf_page_pixels integer
         AND cardinality(native_pdf_page_pixels) BETWEEN 1 AND 256
         AND array_position(native_pdf_page_pixels,NULL) IS NULL
         AND 0 < ALL(native_pdf_page_pixels) AND 1500000 >= ALL(native_pdf_page_pixels)));
+ALTER TABLE board_assets ADD COLUMN IF NOT EXISTS native_requires_approval boolean NOT NULL DEFAULT false;
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_native boolean NOT NULL DEFAULT false;
 ALTER TABLE boards ADD COLUMN IF NOT EXISTS ink_vnext_pilot_epoch bigint NOT NULL DEFAULT 0 CHECK (ink_vnext_pilot_epoch BETWEEN 0 AND 9007199254740991);
 
@@ -135,8 +136,37 @@ BEGIN
            AND EXISTS (SELECT 1 FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
                WHERE b.id=NEW.board_id AND b.ink_vnext_native AND b.ink_vnext_legacy_frozen
                AND b.ink_vnext_pilot_epoch>0 AND s.requires_pilot_epoch AND s.writer_mode='isolated_test'
-               AND b.deleted_at IS NULL AND b.owner_id=NEW.created_by) THEN
+               AND b.deleted_at IS NULL AND (
+                   (b.owner_id=NEW.created_by AND NOT NEW.native_requires_approval)
+                   OR EXISTS (SELECT 1 FROM board_members m WHERE m.board_id=b.id
+                       AND m.user_id=NEW.created_by AND m.role='editor'
+                       AND (NEW.native_requires_approval OR m.participant_role='co_teacher')))) THEN
             RETURN NEW;
+        END IF;
+    END IF;
+    -- Only the explicit native request registration/rejection or the
+    -- journal's atomic media creation may mutate this same durable ledger.
+    IF TG_TABLE_NAME='board_attachment_approvals' AND TG_OP IN ('INSERT','UPDATE') THEN
+        IF current_setting('lektrus.native_approval',true)=NEW.board_id::text || '/' || NEW.request_id
+           AND EXISTS (SELECT 1 FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
+               JOIN board_assets a ON a.board_id=b.id AND a.asset_id=NEW.asset_id
+               WHERE b.id=NEW.board_id AND b.ink_vnext_native AND b.ink_vnext_legacy_frozen
+               AND b.ink_vnext_pilot_epoch>0 AND s.requires_pilot_epoch AND s.writer_mode='isolated_test'
+               AND b.deleted_at IS NULL AND a.native_requires_approval AND a.created_by=NEW.student_id) THEN
+            IF TG_OP='INSERT' AND NEW.approved IS NULL THEN
+                RETURN NEW;
+            END IF;
+            IF TG_OP='UPDATE' AND OLD.approved IS NULL AND NEW.approved IS NOT NULL
+               AND NEW.board_id=OLD.board_id AND NEW.request_id=OLD.request_id
+               AND NEW.student_id=OLD.student_id AND NEW.asset_id=OLD.asset_id
+               AND NEW.request_event=OLD.request_event
+               AND (NOT NEW.approved OR EXISTS (
+                    SELECT 1 FROM ink_vnext_object_poses p WHERE p.board_id=NEW.board_id
+                    AND p.object_id='approved-media-' || NEW.request_id
+                    AND p.author=NEW.result_event->>'user_id'
+                    AND p.body::jsonb->>'assetId'=NEW.asset_id)) THEN
+                RETURN NEW;
+            END IF;
         END IF;
     END IF;
     -- Asset/approval writes do not inherit a document-only capability.

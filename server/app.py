@@ -1736,11 +1736,50 @@ class AttachmentDecisionInput(BaseModel):
     y: float | None = None
 
 
+async def native_attachment_mode(conn, board_id, request):
+    """The board row is already locked; no legacy writer or second socket."""
+    native = await conn.fetchval("""SELECT coalesce((to_jsonb(b)->>'ink_vnext_native')::boolean,false)
+        FROM boards b WHERE id=$1""", board_id)
+    if not native:
+        return False
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    if not getattr(gateway, "new_boards", False) or not await conn.fetchval(
+        """SELECT writer_mode='isolated_test' AND requires_pilot_epoch
+            FROM ink_vnext_streams WHERE board_id=$1""", board_id):
+        error(409, "Запись на доску приостановлена.")
+    return True
+
+
+@app.post("/api/v1/boards/{board_id}/attachment-requests", status_code=201)
+async def register_native_attachment_request(board_id: UUID, data: dict, request: Request,
+                                             user=Depends(current_user)):
+    from ink_role_policy import ink_participant_capabilities
+    async with request.app.state.pool.acquire() as conn, conn.transaction():
+        board, role = await board_access(conn, board_id, user["id"], lock=True)
+        participant, writable, _ = ink_participant_capabilities(role,await board_participant(conn,board_id,user,role))
+        if not await native_attachment_mode(conn, board_id, request):
+            error(409, "Этот маршрут доступен только на новой доске.")
+        if not writable or participant != "student" or board["is_pilot"] or await conn.fetchval("SELECT billing_readonly($1)",board_id):
+            error(403, "Запрос доступен ученику.")
+        try:
+            event=validate_live_event(data,role=role,user_id=str(user["id"]),name=str(user["display_name"] or "Участник"))
+            if event["type"]!="attachment_request":
+                raise InvalidLiveEvent("invalid_attachment_request")
+        except InvalidLiveEvent as exc:
+            error(422,str(exc))
+        return await approvals.register_request(conn,board_id,user["id"],event,native=True)
+
+
 @app.get("/api/v1/boards/{board_id}/attachment-requests")
 async def get_attachment_requests(board_id: UUID, request: Request, user=Depends(current_user)):
     async with request.app.state.pool.acquire() as conn:
         board, role = await board_access(conn, board_id, user["id"])
         participant = await board_participant(conn, board_id, user, role)
+        native = await conn.fetchval("""SELECT coalesce((to_jsonb(b)->>'ink_vnext_native')::boolean,false)
+            FROM boards b WHERE id=$1""",board_id)
+        if native:
+            from ink_role_policy import ink_participant_capabilities
+            participant, _, _ = ink_participant_capabilities(role,participant)
         return await approvals.list_requests(conn, board_id, user["id"], approvals.can_decide(role, participant))
 
 
@@ -1759,9 +1798,19 @@ async def decide_attachment_request(board_id: UUID, request_id: str, data: Attac
                     error(403, "Решение доступно преподавателю.")
                 if await conn.fetchval("SELECT billing_readonly($1)", board_id):
                     error(403, "Доска доступна только для просмотра.")
+                native = await native_attachment_mode(conn, board_id, request)
+                if native:
+                    from ink_role_policy import ink_participant_capabilities
+                    native_role, writable, _ = ink_participant_capabilities(role,participant)
+                    if not writable or native_role not in ("owner","co_teacher"):
+                        error(403,"Решение доступно преподавателю.")
                 row = await approvals.get_request(conn, board_id, request_id)
                 if row["approved"] is not None:
                     return {"result": approvals.unpack(row["result_event"])}
+                if native:
+                    if data.approved:
+                        error(409,"Одобрение выполняется через журнал новой доски.")
+                    return {"result": await approvals.resolve(conn,row,user,role,False,native=True)}
                 if not data.approved:
                     rejected = await approvals.resolve(conn, row, user, role, False)
                 else:
@@ -2393,7 +2442,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
 # Asset endpoints reuse the same server-authoritative session and board access
 # checks; nothing under the private upload directory is served by Caddy.
 from assets import make_asset_router
-app.include_router(make_asset_router(current_user, board_access))
+app.include_router(make_asset_router(current_user, board_access, board_participant))
 from invitations import make_invitation_router
 app.include_router(make_invitation_router(current_user, board_access))
 from registration import make_registration_router

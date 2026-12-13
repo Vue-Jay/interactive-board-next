@@ -53,20 +53,33 @@ def response_headers(asset: asyncpg.Record) -> dict[str, str]:
         "Accept-Ranges": "bytes",
     }
 
-def make_asset_router(current_user, board_access) -> APIRouter:
+def make_asset_router(current_user, board_access, board_participant) -> APIRouter:
     router = APIRouter()
+
+    async def native_participant(conn, board_id, user, role):
+        from ink_role_policy import ink_participant_capabilities
+        return ink_participant_capabilities(role, await board_participant(conn, board_id, user, role))
+
+    async def can_read_pending(conn, board_id, user, role):
+        participant, _, _ = await native_participant(conn, board_id, user, role)
+        return participant in ("owner","co_teacher")
 
     @router.get("/api/v1/boards/{board_id}/assets")
     async def list_board_assets(
         board_id: UUID, request: Request, user=Depends(current_user)
     ):
         async with request.app.state.pool.acquire() as conn:
-            await board_access(conn, board_id, user["id"])
+            _, role = await board_access(conn, board_id, user["id"])
+            teacher = await can_read_pending(conn, board_id, user, role)
             records = await conn.fetch(
                 """SELECT asset_id,content_type,size_bytes,sha256,created_at
-                     FROM board_assets WHERE board_id=$1
+                     FROM board_assets a WHERE board_id=$1
+                     AND (NOT coalesce((to_jsonb(a)->>'native_requires_approval')::boolean,false)
+                          OR $2::boolean OR created_by=$3 OR EXISTS (
+                            SELECT 1 FROM board_attachment_approvals p
+                            WHERE p.board_id=a.board_id AND p.asset_id=a.asset_id AND p.approved))
                     ORDER BY asset_id LIMIT 2000""",
-                board_id,
+                board_id, teacher, user["id"],
             )
         return [
             {
@@ -100,15 +113,17 @@ def make_asset_router(current_user, board_access) -> APIRouter:
                 raise HTTPException(413, "Допускаются файлы размером до 50 МБ.")
 
         # Reject unauthorized large uploads BEFORE receiving their body.
+        gateway = getattr(request.app.state, "ink_vnext_gateway", None)
         async with request.app.state.pool.acquire() as conn:
             _, role = await board_access(conn, board_id, user["id"])
             if role not in ("owner", "editor"):
                 raise HTTPException(403, "Недостаточно прав для загрузки файла.")
-
-        gateway = getattr(request.app.state, "ink_vnext_gateway", None)
-        native = bool(getattr(gateway, "new_boards", False) and await gateway.native_board_admission(board_id))
-        if native and role != "owner":
-            raise HTTPException(403, "Загрузка на новую доску доступна владельцу.")
+            native = bool(getattr(gateway, "new_boards", False) and await conn.fetchval(
+                "SELECT ink_vnext_native FROM boards WHERE id=$1", board_id))
+            if native:
+                participant, writable, _ = await native_participant(conn, board_id, user, role)
+                if not writable or await conn.fetchval("SELECT billing_readonly($1)",board_id):
+                    raise HTTPException(403, "Недостаточно прав для загрузки файла.")
         root = assets_root()
         fd, temporary_name = tempfile.mkstemp(prefix=".incoming-", dir=root)
         temp = Path(temporary_name)
@@ -158,9 +173,13 @@ def make_asset_router(current_user, board_access) -> APIRouter:
                     )
                     if role not in ("owner", "editor"):
                         raise HTTPException(403, "Права на запись в доску изменились.")
+                    requires_approval = False
                     if native:
-                        if role != "owner" or request.app.state.ink_vnext_gateway is not gateway:
+                        participant, writable, _ = await native_participant(conn, board_id, user, role)
+                        if (not writable or request.app.state.ink_vnext_gateway is not gateway
+                                or await conn.fetchval("SELECT billing_readonly($1)",board_id)):
                             raise HTTPException(403, "Права на запись в доску изменились.")
+                        requires_approval = participant == "student"
                         from ink_frozen_assets import MAX_ASSETS, MAX_AUDIT_BYTES
                         from ink_pilot_raster_policy import MAX_RASTER_SOURCE_PIXELS
                         # The board lock serializes concurrent uploads with each other
@@ -181,8 +200,8 @@ def make_asset_router(current_user, board_access) -> APIRouter:
                             if used["pdf_files"] >= MAX_FILES or used["pdf_bytes"] + size > MAX_TOTAL_BYTES:
                                 raise HTTPException(413, "Превышен допустимый объём PDF на доске.")
                         await conn.execute("SELECT set_config('lektrus.native_asset',$1,true)", f"{board_id}/{asset_id}")
-                    columns = ",native_pixels,native_pdf_page_pixels" if native else ""
-                    values = ",$8,$9" if native else ""
+                    columns = ",native_pixels,native_pdf_page_pixels,native_requires_approval" if native else ""
+                    values = ",$8,$9,$10" if native else ""
                     inserted = await conn.fetchval(
                         f"""INSERT INTO board_assets
                            (board_id,asset_id,storage_name,content_type,
@@ -191,7 +210,7 @@ def make_asset_router(current_user, board_access) -> APIRouter:
                            ON CONFLICT(board_id,asset_id) DO NOTHING
                            RETURNING asset_id""",
                         board_id, asset_id, storage_name, mime,
-                        size, sha.hexdigest(), user["id"], *([pixels,pdf_costs] if native else []),
+                        size, sha.hexdigest(), user["id"], *([pixels,pdf_costs,requires_approval] if native else []),
                     )
                     if inserted is None:
                         raise HTTPException(409, "Вложение с таким ID уже существует.")
@@ -216,12 +235,18 @@ def make_asset_router(current_user, board_access) -> APIRouter:
     ):
         asset_id_or_404(asset_id)
         async with request.app.state.pool.acquire() as conn:
-            await board_access(conn, board_id, user["id"])
+            _, role = await board_access(conn, board_id, user["id"])
             row = await conn.fetchrow(
-                """SELECT asset_id,storage_name,content_type,size_bytes,sha256
-                     FROM board_assets WHERE board_id=$1 AND asset_id=$2""",
+                """SELECT asset_id,storage_name,content_type,size_bytes,sha256,created_by,
+                    coalesce((to_jsonb(a)->>'native_requires_approval')::boolean,false) AS requires_approval
+                    FROM board_assets a WHERE board_id=$1 AND asset_id=$2""",
                 board_id, asset_id,
             )
+            if row and row["requires_approval"] and row["created_by"] != user["id"]:
+                approved = await conn.fetchval("""SELECT approved FROM board_attachment_approvals
+                    WHERE board_id=$1 AND asset_id=$2""", board_id, asset_id)
+                if approved is not True and not await can_read_pending(conn, board_id, user, role):
+                    raise HTTPException(404, "Вложение не найдено.")
         if row is None:
             raise HTTPException(404, "Вложение не найдено.")
         return row

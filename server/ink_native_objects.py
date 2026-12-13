@@ -90,8 +90,39 @@ def reserve_bytes(pose):
     return len(pose.body.encode()) + 256
 
 
-async def write_set(conn, board, actor, old, frame):
+async def write_set(conn, board, actor, old, frame, *, role, participant):
     new = prepare_set(old, frame, actor)
+    pending = None
+    if new.kind in ("image","pdf"):
+        import attachment_approvals as approvals
+        from ink_role_policy import ink_participant_capabilities
+        participant, writable, _ = ink_participant_capabilities(role,participant)
+        if not writable or not approvals.can_decide(role,participant):
+            raise PermissionError("protected_object")
+        body = frame["body"]
+        asset_row = await conn.fetchrow("""SELECT created_by,native_pixels,native_pdf_page_pixels,native_requires_approval
+            FROM board_assets WHERE board_id=$1 AND asset_id=$2 AND content_type=$3""",
+            board, body["assetId"],body["mime"])
+        if not asset_row or asset_row["native_pixels"] is None:
+            raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
+        if asset_row["native_requires_approval"]:
+            approval = await conn.fetchrow("""SELECT * FROM board_attachment_approvals
+                WHERE board_id=$1 AND asset_id=$2""",board,body["assetId"])
+            if not approval or approval["approved"] is False:
+                raise ValueError("attachment_requires_approval")
+            identity = "approved-media-" + approval["request_id"]
+            if new.object_id.startswith("approved-media-") and new.object_id != identity:
+                raise ValueError("attachment_request_identity_conflict")
+            if approval["approved"] is None:
+                request = approvals.unpack(approval["request_event"])
+                if (old is not None or new.object_id != identity
+                        or any(body[k] != request[k] for k in ("kind","width","height","mime"))
+                        or body["name"] != request["attachment_name"] or body["text"] != ""
+                        or body.get("pdfPage",1) not in (None,1)):
+                    raise ValueError("attachment_request_identity_conflict")
+                pending = approval
+        elif asset_row["created_by"] != UUID(new.author) or new.object_id.startswith("approved-media-"):
+            raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
     if new.kind == "pdf":
         # The file was checked before its native upload committed. Enforce the
         # exact referenced-page budget, including hidden redo/rollback slots,
@@ -100,9 +131,7 @@ async def write_set(conn, board, actor, old, frame):
         body = frame["body"]
         asset = body["assetId"]
         page = body.get("pdfPage") or 1
-        costs = await conn.fetchval("""SELECT native_pdf_page_pixels FROM board_assets
-            WHERE board_id=$1 AND asset_id=$2 AND content_type='application/pdf' AND created_by=$3""",
-            board, asset, UUID(new.author))
+        costs = asset_row["native_pdf_page_pixels"]
         if not costs or not 1 <= page <= len(costs):
             raise ValueError("missing_native_pdf_page")
         refs = await conn.fetch("""SELECT DISTINCT p.body::jsonb->>'assetId' AS asset,
@@ -120,10 +149,6 @@ async def write_set(conn, board, actor, old, frame):
     if old is None:
         if await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2)", board, new.object_id):
             raise ValueError("native_identity_conflict")
-        if new.kind == "image" and not await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM board_assets
-                WHERE board_id=$1 AND asset_id=$2 AND content_type=$3 AND created_by=$4 AND native_pixels IS NOT NULL)""",
-                board, frame["body"]["assetId"], frame["body"]["mime"], actor):
-            raise ValueError("missing_native_asset")
         await conn.execute("""INSERT INTO ink_vnext_object_guards(board_id,object_id,guard_type)
             VALUES($1,$2,'nonink')""", board, new.object_id)
         await conn.execute("""INSERT INTO ink_vnext_object_poses
@@ -136,6 +161,11 @@ async def write_set(conn, board, actor, old, frame):
                 WHERE board_id=$1 AND object_id=$2 AND generation=$3 AND NOT locked RETURNING generation""",
                 board,new.object_id,old.generation,new.x,new.y,new.width,new.height,new.rotation,new.body):
             raise ValueError("native_pose_conflict")
+    if pending is not None:
+        # Approval and placement either both commit or both roll back,
+        # including a later journal budget or receipt failure.
+        teacher = await conn.fetchrow("SELECT id,display_name FROM account_users WHERE id=$1",actor)
+        await approvals.resolve(conn,pending,teacher,role,True,native=True)
     # Keep hidden identities in the same slot for late retries and redo.
     delta = reserve_bytes(new) - (reserve_bytes(old) if old else 0)
     return await conn.fetchval("""UPDATE ink_vnext_streams SET guard_revision=guard_revision+$2::integer,

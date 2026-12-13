@@ -140,7 +140,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         initialDocument:source,session:opened,getItems:()=>current,
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
         async uploadAsset(id,file){
-          if(cancelled||!admitted||!opened.status().writable||board.role!=="owner")throw Error("Нет прав на загрузку");
+          if(cancelled||!admitted||!opened.status().writable||!config.canWrite)throw Error("Нет прав на загрузку");
           await selfhostUploadAsset(config.board,id,file,false);
           if(cancelled||!admitted||!opened.status().writable)throw Error("Соединение прервано");
           return file.type;

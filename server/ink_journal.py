@@ -259,7 +259,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if creating and strokes>=stroke_limit:
                     raise InkJournalError("pilot_resource_capacity")
                 try:
-                    reserved_bytes=await write_set(conn,board_id,actor,current,_decode(encoded))
+                    reserved_bytes=await write_set(conn,board_id,actor,current,_decode(encoded),role=role,participant=participant)
                 except ValueError as exc:
                     raise InkJournalError(str(exc)) from exc
                 if creating:

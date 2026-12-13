@@ -3731,7 +3731,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         path=f"/api/v1/boards/{board}/assets/{asset}"
                         assert (await client.get(path,headers=member)).content==png.getvalue()
                         assert (await client.get(path)).status_code in (401,403)
-                        assert (await client.post(path+"denied",headers={**member,"content-type":"image/png"},content=png.getvalue())).status_code==403
+                        assert (await client.post(path+"denied",headers={"content-type":"image/png"},content=png.getvalue())).status_code in (401,403)
                         await history_click(a,"Отменить")
                         await b.locator("img.media-image").wait_for(state="detached",timeout=10000)
                         await history_click(a,"Повторить")
@@ -3822,6 +3822,45 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
                         await audit_index(pool,board)
                         print("Native PDF: normal upload, two-role page rendering, page selection, asset ACL, compact + reload PASS",flush=True)
+                        await ready(b)
+                        await b.get_by_label("Добавить фото или PDF",exact=True).set_input_files(
+                            {"name":"student.png","mimeType":"image/png","buffer":png.getvalue()})
+                        await b.locator(".student-media-pending").wait_for(timeout=15000)
+                        await a.locator(".teacher-media-request").get_by_text("student.png",exact=False).first.wait_for(timeout=15000)
+                        await a.locator('.teacher-media-request-preview img[alt="student.png"]').wait_for(timeout=10000)
+                        assert not await a.locator('img.media-image[alt="student.png"]').count()
+                        assert not await b.locator('img.media-image[alt="student.png"]').count()
+                        await ready(a)
+                        await a.get_by_role("button",name="Одобрить",exact=True).click(timeout=10000)
+                        async def approved_visible(page):
+                            await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="student.png"]')?.naturalWidth===96""",timeout=15000)
+                        await asyncio.gather(*(approved_visible(page) for page in pages))
+                        await b.locator(".student-media-pending").wait_for(state="detached",timeout=15000)
+                        await history_click(a,"Отменить")
+                        await b.locator('img.media-image[alt="student.png"]').wait_for(state="detached",timeout=10000)
+                        await history_click(a,"Повторить")
+                        await asyncio.gather(*(approved_visible(page) for page in pages))
+                        await ready(b)
+                        await b.get_by_label("Добавить фото или PDF",exact=True).set_input_files(
+                            {"name":"student-rejected.pdf","mimeType":"application/pdf","buffer":pdf.getvalue()})
+                        await b.locator(".student-media-pending").wait_for(timeout=15000)
+                        await a.locator(".teacher-media-request").get_by_text("student-rejected.pdf",exact=False).first.wait_for(timeout=15000)
+                        await a.get_by_role("button",name="Отклонить",exact=True).click(timeout=10000)
+                        await b.locator(".student-media-pending").wait_for(state="detached",timeout=15000)
+                        ledger=(await client.get(f"/api/v1/boards/{board}/attachment-requests",headers=member)).json()
+                        assert not ledger["requests"]
+                        assert {e["attachment_name"]:e["approved"] for e in ledger["results"]}=={"student.png":True,"student-rejected.pdf":False}
+                        assert not await b.locator('canvas[aria-label^="student-rejected.pdf"]').count()
+                        final_poses=(await recover(pool,board)).object_poses
+                        assert await compact(pool,board)
+                        await asyncio.gather(*(page.reload() for page in pages))
+                        await asyncio.gather(*(ready(page) for page in pages))
+                        await asyncio.gather(*(approved_visible(page) for page in pages))
+                        assert (await recover(pool,board)).object_poses==final_poses
+                        assert not writes,writes
+                        assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
+                        await audit_index(pool,board)
+                        print("Native student attachments: durable request, preview, atomic teacher approval, undo/redo, rejection, reload and one writer PASS",flush=True)
                         await asyncio.gather(*(c.close() for c in contexts))
                     finally:await chromium.close()
         finally:
