@@ -33,9 +33,6 @@ def require_frozen_baseline(stream, frozen, epoch):
 async def _audit_frozen_candidate(conn, board, token, *, expected_version, expected_digest, pdf_preview=False):
     """Common locked baseline audit; no state writes in either branch."""
     from app import board_access, lookup_board_session_on_connection
-    from ink_legacy_backfill import legacy_checkpoint, encode
-    from ink_journal import audit_index_on_connection
-    from ink_order_slots import decode
 
     stream = await conn.fetchrow("""SELECT writer_mode,head,membership_head,checkpoint_sequence,
         checkpoint,archived_points,point_count,stroke_count,guard_count,mixed_order_auto,requires_pilot_epoch
@@ -45,6 +42,17 @@ async def _audit_frozen_candidate(conn, board, token, *, expected_version, expec
     fresh = await lookup_board_session_on_connection(conn, board, token)
     if fresh["id"] != initial["id"] or not (role == fresh["role"] == fresh["participant_role"] == "owner"):
         raise PermissionError("mixed_owner_required")
+    return await _audit_locked_frozen_candidate(conn,board,stream,fresh["id"],
+        expected_version=expected_version,expected_digest=expected_digest,pdf_preview=pdf_preview)
+
+
+async def _audit_locked_frozen_candidate(conn,board,stream,author,*,expected_version,expected_digest,pdf_preview=False):
+    """Internal audit under stream/board locks, after authorization."""
+    from ink_legacy_backfill import legacy_checkpoint, encode
+    from ink_journal import audit_index_on_connection
+    from ink_order_slots import decode
+    if not conn.is_in_transaction():
+        raise ValueError("migration_transaction_required")
     flags = await conn.fetchrow("""SELECT ink_vnext_legacy_frozen AS frozen,
         ink_vnext_pilot_epoch AS epoch FROM boards WHERE id=$1 FOR UPDATE""", board)
     require_frozen_baseline(stream, flags["frozen"], flags["epoch"])
@@ -84,7 +92,7 @@ async def _audit_frozen_candidate(conn, board, token, *, expected_version, expec
         public,evidence=await audit_imported_pdf_preflight(conn,board,manifest,document,
             prior["asset_inventory"],with_inventory=True)
         preview={"state":"preparing","epoch":0,"canWrite":False,"document":document,
-            "candidate":{"board":str(board),"author":str(fresh["id"]),"pilotEpoch":1,
+            "candidate":{"board":str(board),"author":str(author),"pilotEpoch":1,
                          "legacyVersion":expected_version,"sourceDigest":digest,
                          "assets":public,"pdfEvidence":evidence}}
     else:
@@ -144,28 +152,35 @@ async def activate_frozen_import(pool, board, token, *, expected_version, expect
     validate_frozen_request(board, expected_version, expected_digest)
     if type(allow_pdf) is not bool:
         raise ValueError("invalid_pdf_pilot_opt_in")
-    from ink_legacy_backfill import encode
-    from ink_mixed_order import make_order_frame
 
     async with pool.acquire() as conn, conn.transaction():
         order,manifest,reserves,_,poses=await _audit_frozen_candidate(conn,board,token,
             expected_version=expected_version,expected_digest=expected_digest,pdf_preview=allow_pdf)
-        reserved_objects,reserved_points,reserved_bytes=reserves
-        from ink_object_pose_index import seed_initial_pose_index
-        await seed_initial_pose_index(conn, board, poses)
-        from ink_object_motion_replay import encode_poses
-        await conn.execute("UPDATE ink_vnext_streams SET object_pose_checkpoint=$2::jsonb WHERE board_id=$1",
-                           board, encode(encode_poses(poses)))
-        frame = make_order_frame(order, manifest.stream_ink_ids, manifest.reserved_ids,
-                                 head=1, version=expected_version, revision=1)
-        await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,
-            object_order,membership_head,order_slots) VALUES($1,1,1,$2,$3::jsonb,1,$4::jsonb)""",
-            board, expected_version, encode(order), encode([[key,True] for key in order]))
-        await conn.execute("""UPDATE ink_vnext_streams SET writer_mode='isolated_test',mixed_order_auto=TRUE,
-            pilot_reserved_objects=$2,pilot_reserved_points=$3,pilot_reserved_bytes=$4 WHERE board_id=$1""",
-            board,reserved_objects,reserved_points,reserved_bytes)
-        await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=1 WHERE id=$1", board)
-        return {"epoch":1,"order":frame}
+        return await _activate_locked_frozen_candidate(conn,board,expected_version,order,manifest,reserves,poses)
+
+
+async def _activate_locked_frozen_candidate(conn,board,expected_version,order,manifest,reserves,poses):
+    """Internal activation step after the common locked audit."""
+    from ink_legacy_backfill import encode
+    from ink_mixed_order import make_order_frame
+    if not conn.is_in_transaction():
+        raise ValueError("migration_transaction_required")
+    reserved_objects,reserved_points,reserved_bytes=reserves
+    from ink_object_pose_index import seed_initial_pose_index
+    await seed_initial_pose_index(conn, board, poses)
+    from ink_object_motion_replay import encode_poses
+    await conn.execute("UPDATE ink_vnext_streams SET object_pose_checkpoint=$2::jsonb WHERE board_id=$1",
+                       board, encode(encode_poses(poses)))
+    frame = make_order_frame(order, manifest.stream_ink_ids, manifest.reserved_ids,
+                             head=1, version=expected_version, revision=1)
+    await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,
+        object_order,membership_head,order_slots) VALUES($1,1,1,$2,$3::jsonb,1,$4::jsonb)""",
+        board, expected_version, encode(order), encode([[key,True] for key in order]))
+    await conn.execute("""UPDATE ink_vnext_streams SET writer_mode='isolated_test',mixed_order_auto=TRUE,
+        pilot_reserved_objects=$2,pilot_reserved_points=$3,pilot_reserved_bytes=$4 WHERE board_id=$1""",
+        board,reserved_objects,reserved_points,reserved_bytes)
+    await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=1 WHERE id=$1", board)
+    return {"epoch":1,"order":frame}
 
 
 async def ensure_frozen_import(pool, board, token, *, expected_version):
