@@ -4196,7 +4196,9 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                 await asyncio.sleep(.1)
                             else:
                                 pytest.fail(f"imported rollback full stroke not persisted: {author}, {rollback_responses[-12:]}")
-                            assert all(latest.get(item["id"])==item for item in baseline["document"]["items"])
+                            changed=[(item,latest.get(item["id"])) for item in baseline["document"]["items"]
+                                     if latest.get(item["id"])!=item]
+                            assert not changed,("untouched rollback objects changed",changed)
                             baseline=row
                             await pixel(peer,[check(525,y)])
                         await asyncio.gather(*(page.reload() for page in pages))

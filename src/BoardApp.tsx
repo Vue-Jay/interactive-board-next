@@ -12597,7 +12597,8 @@ function FreshRollbackBoard({rollbackGrant,editor,application}:RollbackProps){
   const [prepared]=useState(()=>{
     const startedAt=performance.now();
     const transport=prepareLegacyRollback(rollbackGrant,editor.boardSummary.id,editor.authUser.id,
-      window.location.hostname,crypto.randomUUID(),application?{origin:selfhostOrigin(),token:()=>applicationInkToken(editor.authUser.id)}:undefined);
+      window.location.hostname,crypto.randomUUID(),application?{origin:selfhostOrigin(),token:()=>applicationInkToken(editor.authUser.id)}:undefined,
+      raw=>parseDocument(JSON.stringify(raw)));
     const document=parseDocument(JSON.stringify(rollbackGrant.document));
     return {transport,initial:{document,acknowledged:document,startedAt,documentReadyAt:performance.now()}};
   });
