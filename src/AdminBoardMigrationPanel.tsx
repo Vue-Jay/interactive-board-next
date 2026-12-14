@@ -1,6 +1,6 @@
 import {useState} from "react";
 import type {AdminBoardSummary} from "./boardStore";
-import {isSelfhostBackendEnabled,selfhostAdminMigrationPreflight,selfhostAdminMigrationPrepare,type AdminMigrationPreflight} from "./selfhostApi";
+import {isSelfhostBackendEnabled,selfhostAdminMigrationPreflight,selfhostAdminMigrationPrepare,selfhostAdminMigrationConfirm,type AdminMigrationPreflight} from "./selfhostApi";
 const labels={legacy:"Legacy",native:"Маркер native vNext",imported:"Импорт vNext / переход",frozen:"Запись заморожена",unknown:"Не определён"} as const;
 const reasons:Record<string,string>={
  not_legacy:"Доска не является обычной Legacy-доской.",
@@ -13,16 +13,22 @@ const reasons:Record<string,string>={
  attachment_backup_required:"Для переноса вложений требуется отдельная резервная копия файлов.",
  attachment_backup_capacity:"Суммарный размер вложений превышает 32 МиБ. Копия не создана.",
  document_and_assets_prepared:"Копия документа и проверенных вложений записана на сервере. Доска остаётся на Legacy.",
- document_prepared_only:"Копия сохранённого документа записана на сервере. Доска остаётся на Legacy."
+ document_prepared_only:"Копия сохранённого документа записана на сервере. Доска остаётся на Legacy.",
+ migration_policy_confirmed:"Политика сохранения черновиков подтверждена на 10 минут. Это не переключение движка.",
+ migration_preparation_required:"Сначала сохраните резервную копию.",
+ pending_attachment_approvals:"Есть ожидающие согласования вложения. Завершите согласование.",
+ migration_clearance_required:"Подтверждение устарело. Повторите проверку.",
+ migration_backup_invalid:"Резервная копия не прошла проверку целостности."
 };
 export default function AdminBoardMigrationPanel({boards,loaded,onOpenBoard,onCopyId,onJournal,journalBusy,query,onQuery,filter,onFilter}:{boards:AdminBoardSummary[];loaded:boolean;onOpenBoard:(board:AdminBoardSummary)=>void;onCopyId:(id:string)=>Promise<void>;onJournal:(id:string)=>Promise<void>;journalBusy:string|null;query:string;onQuery:(value:string)=>void;filter:string;onFilter:(value:string)=>void}){
  const [busy,setBusy]=useState<string|null>(null);
+ const [ack,setAck]=useState<Record<string,boolean>>({});
  const [results,setResults]=useState<Record<string,AdminMigrationPreflight>>({}),[error,setError]=useState("");
  const search=query.trim().toLocaleLowerCase("ru");
  const rows=boards.filter(b=>(filter==="all"||(b.engineMarker??"unknown")===filter)&&(!search||[b.id,b.title,b.ownerName,b.ownerEmail].join(" ").toLocaleLowerCase("ru").includes(search)));
  const check=async(b:AdminBoardSummary)=>{
   if(busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy")return;
-  setBusy(b.id);setError("");setResults(old=>{const next={...old};delete next[b.id];return next});
+  setBusy(b.id);setError("");setAck(old=>({...old,[b.id]:false}));setResults(old=>{const next={...old};delete next[b.id];return next});
   try{const result=await selfhostAdminMigrationPreflight(b.id);if(result.board_id!==b.id)throw Error("Несовпадение ID результата");setResults(old=>({...old,[b.id]:result}))}
   catch(e){setError(e instanceof Error?e.message:"Не удалось выполнить проверку")}
   finally{setBusy(null)}
@@ -35,6 +41,14 @@ export default function AdminBoardMigrationPanel({boards,loaded,onOpenBoard,onCo
   catch(e){setResults(old=>{const next={...old};delete next[b.id];return next});setError(e instanceof Error?e.message:"Не удалось сохранить копию")}
   finally{setBusy(null)}
  };
+ const confirm=async(b:AdminBoardSummary)=>{
+  const prior=results[b.id];
+  if(busy||!ack[b.id]||b.engineMarker!=="legacy"||prior?.status!=="prepared"||prior.version===null||!prior.source_digest)return;
+  setBusy(b.id);setError("");setAck(old=>({...old,[b.id]:false}));
+  try{const result=await selfhostAdminMigrationConfirm(b.id,prior.version,prior.source_digest,prior.attachment_digest);if(result.board_id!==b.id)throw Error("Несовпадение ID результата");setResults(old=>({...old,[b.id]:result}))}
+  catch(e){setResults(old=>{const next={...old};delete next[b.id];return next});setError(e instanceof Error?e.message:"Не удалось подтвердить подготовку")}
+  finally{setBusy(null)}
+ };
  return <section className="admin-migration-panel" aria-label="Миграция досок">
   <header><h2>Миграция досок</h2><p>Предварительная проверка без записи в доски. Маркеры показывают состояние хранения, а не доступность активного движка.</p></header>
   <div className="admin-migration-summary">{Object.entries(labels).map(([key,label])=><span key={key}>{label}: {boards.filter(b=>(b.engineMarker??"unknown")===key).length}</span>)}</div>
@@ -44,7 +58,7 @@ export default function AdminBoardMigrationPanel({boards,loaded,onOpenBoard,onCo
   {error&&<p role="alert">{error}</p>}
   <div className="admin-board-list">{rows.map(b=>{
    const result=results[b.id];
-   return <article className="admin-board-card" key={b.id}><div className="admin-board-main"><div><strong>{b.title}</strong><span>{b.ownerName}</span><div className="admin-board-id"><code>{b.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void onCopyId(b.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void onJournal(b.id)}>{journalBusy===b.id?"Выгружаем…":"Журнал"}</button>}</div><small>{labels[b.engineMarker??"unknown"]}</small>{result&&<p className="admin-migration-status" role="status">{result.status==="prepared"?(result.attachment_digest?"Копия документа и вложений сохранена":"Копия документа сохранена"):result.status==="candidate"?"Кандидат для проверки на копии":"Не допущена к предварительному переносу"} · версия {result.version??"—"} · {reasons[result.reason]??result.reason}{result.object_count!==undefined?` · объектов: ${result.object_count}, вложений: ${result.asset_count}`:""}{result.attachment_bytes!==undefined?` · ${(result.attachment_bytes/1048576).toFixed(2)} МиБ`:""}</p>}</div></div><div className="admin-migration-actions"><button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void check(b)}>{busy===b.id?"Проверяем…":"Проверить совместимость"}</button>{result?.status==="candidate"&&(result.asset_count===0||!!result.attachment_digest)&&<button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void prepare(b)}>{result.attachment_digest?"Сохранить документ и вложения":"Сохранить копию документа"}</button>}<button type="button" className="students-primary" onClick={()=>onOpenBoard(b)}>Открыть</button></div></article>
+   return <article className="admin-board-card" key={b.id}><div className="admin-board-main"><div><strong>{b.title}</strong><span>{b.ownerName}</span><div className="admin-board-id"><code>{b.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void onCopyId(b.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void onJournal(b.id)}>{journalBusy===b.id?"Выгружаем…":"Журнал"}</button>}</div><small>{labels[b.engineMarker??"unknown"]}</small>{result&&<p className="admin-migration-status" role="status">{result.status==="confirmed"?"Подготовка подтверждена":result.status==="prepared"?(result.attachment_digest?"Копия документа и вложений сохранена":"Копия документа сохранена"):result.status==="candidate"?"Кандидат для проверки на копии":"Не допущена к предварительному переносу"} · версия {result.version??"—"} · {reasons[result.reason]??result.reason}{result.object_count!==undefined?` · объектов: ${result.object_count}, вложений: ${result.asset_count}`:""}{result.attachment_bytes!==undefined?` · ${(result.attachment_bytes/1048576).toFixed(2)} МиБ`:""}</p>}{result?.status==="prepared"&&<label><input type="checkbox" checked={!!ack[b.id]} disabled={!!busy} onChange={e=>setAck(old=>({...old,[b.id]:e.target.checked}))}/> Проверенные устройства сохранили работу. Понимаю, что офлайн-черновики других устройств не проверены и не будут автоматически перенесены.</label>}{result?.status==="confirmed"&&result.expires_at&&<small>Подтверждение до {new Date(result.expires_at).toLocaleTimeString("ru-RU")}. Движок не переключён.</small>}</div></div><div className="admin-migration-actions"><button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void check(b)}>{busy===b.id?"Проверяем…":"Проверить совместимость"}</button>{result?.status==="candidate"&&(result.asset_count===0||!!result.attachment_digest)&&<button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void prepare(b)}>{result.attachment_digest?"Сохранить документ и вложения":"Сохранить копию документа"}</button>}{result?.status==="prepared"&&<button type="button" className="boards-secondary" disabled={!!busy||!ack[b.id]||b.engineMarker!=="legacy"} onClick={()=>void confirm(b)}>Подтвердить подготовку</button>}<button type="button" className="students-primary" onClick={()=>onOpenBoard(b)}>Открыть</button></div></article>
   })}</div>
   {loaded&&!rows.length&&<p>Доски не найдены.</p>}
  </section>

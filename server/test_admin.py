@@ -728,6 +728,7 @@ async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(c
     import io
     from PIL import Image
     from admin_board_migration import preliminary_board_check
+    from admin_migration_clearance import PENDING_POLICY,require_migration_clearance
     monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
     async with app.state.pool.acquire() as conn:
         await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",STUDENT)
@@ -780,7 +781,57 @@ async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(c
     assert receipt["status"]=="prepared" and receipt["reason"]=="document_and_assets_prepared",receipt
     assert receipt["attachment_digest"]==digest
     assert (await client.post(prepare,json=payload,headers=admin)).json()==receipt
+    confirm=f"/api/v1/admin/boards/{board}/migration-confirm"
+    acknowledgement={**payload,"pending_policy":PENDING_POLICY}
+    assert (await client.post(confirm,json=acknowledgement)).status_code==401
+    assert (await client.post(confirm,json=acknowledgement,headers=student)).status_code==403
+    assert (await client.post(confirm,json=payload,headers=admin)).status_code==422
+    assert (await client.post(confirm,json={**acknowledgement,"pending_policy":True},headers=admin)).status_code==422
     async with app.state.pool.acquire() as conn:
+        await conn.execute("""INSERT INTO board_attachment_approvals(board_id,request_id,student_id,asset_id,request_event)
+            VALUES($1,'pending-test',$2,'unreferenced','{}'::jsonb)""",board,OUTSIDER)
+    blocked=await client.post(confirm,json=acknowledgement,headers=admin)
+    assert blocked.status_code==200 and blocked.json()["reason"]=="pending_attachment_approvals",blocked.text
+    async with app.state.pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_clearances WHERE board_id=$1)",board)
+        await conn.execute("DELETE FROM board_attachment_approvals WHERE board_id=$1",board)
+    from app import _subscribers
+    monkeypatch.setitem(_subscribers,board,{object():"fake-active-session"})
+    busy=await client.post(confirm,json=acknowledgement,headers=admin)
+    assert busy.status_code==200 and busy.json()["reason"]=="active_legacy_sockets",busy.text
+    monkeypatch.delitem(_subscribers,board)
+    confirmed=await client.post(confirm,json=acknowledgement,headers=admin)
+    assert confirmed.status_code==200,confirmed.text
+    clearance=confirmed.json()
+    assert clearance["status"]=="confirmed" and clearance["offline_verified"] is False,clearance
+    clearance_id=UUID(clearance["clearance_id"])
+    async def guard(conn,actor=STUDENT,key=clearance_id):
+        return await require_migration_clearance(conn,board,actor,key,1,payload["expected_digest"],digest,
+            legacy_busy=lambda _:False)
+    async with app.state.pool.acquire() as conn:
+        with pytest.raises(RuntimeError,match="migration_transaction_required"):
+            await guard(conn)
+        async with conn.transaction():
+            assert await guard(conn)
+        async with conn.transaction():
+            with pytest.raises(ValueError,match="migration_clearance_required"):
+                await guard(conn,key=uuid4())
+        await conn.execute("INSERT INTO board_members(board_id,user_id,role) VALUES($1,$2,'viewer')",board,OUTSIDER)
+        async with conn.transaction():
+            with pytest.raises(ValueError,match="migration_clearance_required"):
+                await guard(conn)
+        await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",board,OUTSIDER)
+        await conn.execute("""UPDATE board_migration_clearances SET confirmed_at=now()-interval '11 minutes',
+            expires_at=now()-interval '1 minute' WHERE board_id=$1""",board)
+        async with conn.transaction():
+            with pytest.raises(ValueError,match="migration_clearance_required"):
+                await guard(conn)
+    renewed=await client.post(confirm,json=acknowledgement,headers=admin)
+    assert renewed.status_code==200 and renewed.json()["status"]=="confirmed",renewed.text
+    clearance_id=UUID(renewed.json()["clearance_id"])
+    async with app.state.pool.acquire() as conn:
+        async with conn.transaction():
+            assert await guard(conn,key=clearance_id)
         copied=await conn.fetch("""SELECT asset_id,content_type,size_bytes,sha256,storage_name,payload
             FROM board_migration_preparation_assets WHERE board_id=$1""",board)
         assert [tuple(row) for row in copied]==[("photo","image/png",len(body),hashlib.sha256(body).hexdigest(),storage,body)]
@@ -792,11 +843,17 @@ async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(c
                (await client.get("/api/v1/admin/boards",headers=admin)).json())
     journal=(await client.get(base+"/sync-journal",headers=admin)).json()
     assert any(e["event"]=="migration_prepare" and e["reason"]=="document_and_assets_prepared" for e in journal["events"])
+    assert any(e["event"]=="migration_confirm" and e["outcome"]=="confirmed" for e in journal["events"])
     # The source file fails integrity after a new document save; old backup
     # remains immutable and no partial replacement can be committed.
     changed=await client.put(base+"/document",headers=owner,json={"expected_version":1,
         "document":{**before["document"],"title":"Second version"}})
     assert changed.status_code==200,changed.text
+    stale_confirmation=await client.post(confirm,json=acknowledgement,headers=admin)
+    assert stale_confirmation.status_code==200 and stale_confirmation.json()["reason"]=="source_changed",stale_confirmation.text
+    async with app.state.pool.acquire() as conn,conn.transaction():
+        with pytest.raises(ValueError,match="source_changed"):
+            await guard(conn,key=clearance_id)
     next_source=(await client.get(preflight,headers=admin)).json()
     next_payload={"expected_version":2,"expected_digest":next_source["source_digest"],
                   "expected_attachment_digest":next_source["attachment_digest"]}

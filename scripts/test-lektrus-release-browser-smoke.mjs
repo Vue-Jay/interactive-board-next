@@ -33,7 +33,7 @@ const studioBoard="/board/00000000-0000-4000-8000-00000000a11a?layout-editor=1";
 const studioUser={id:"00000000-0000-4000-8000-000000000001",email:"admin@example.test",user_metadata:{display_name:"Admin"},account_role:"teacher",teacher_status:"approved",is_admin:true};
 let publishedLayout=null;
 let fixtureAvatar=null,avatarWrites=0;
-let adminBoardWrites=0,adminInkEntryRequests=0,adminPrepareRequests=0;
+let adminBoardWrites=0,adminInkEntryRequests=0,adminPrepareRequests=0,adminConfirmRequests=0;
 const adminSourceDigest="a".repeat(64),adminAttachmentDigest="b".repeat(64);
 const adminA="00000000-0000-4000-8000-000000000011",adminB="00000000-0000-4000-8000-000000000012",adminC="00000000-0000-4000-8000-000000000013";
 const adminBoardA="00000000-0000-4000-8000-000000000021",adminBoardB="00000000-0000-4000-8000-000000000022";
@@ -71,6 +71,14 @@ const server=await createServer({configFile:"./vite.config.ts",
     if(input.expected_version!==1||input.expected_digest!==adminSourceDigest||input.expected_attachment_digest!==adminAttachmentDigest)return send({detail:"Wrong source"},409);
     adminPrepareRequests++;
     return send({board_id:adminBoardA,version:1,status:"prepared",reason:"document_and_assets_prepared",object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024,prepared_at:"2026-12-14T09:00:00Z"});
+   }
+   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-confirm"){
+    if(req.method!=="POST")return send({detail:"Wrong method"},405);
+    let raw="";for await(const chunk of req)raw+=chunk;
+    const input=JSON.parse(raw);
+    if(input.expected_version!==1||input.expected_digest!==adminSourceDigest||input.expected_attachment_digest!==adminAttachmentDigest||input.pending_policy!=="checked_devices_retain_offline_never_replay_v1")return send({detail:"Wrong confirmation"},409);
+    adminConfirmRequests++;
+    return send({board_id:adminBoardA,version:1,status:"confirmed",reason:"migration_policy_confirmed",source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,clearance_id:"00000000-0000-4000-8000-000000000033",expires_at:new Date(Date.now()+600000).toISOString(),offline_verified:false});
    }
    if(path==="/api/v1/boards/"+adminBoardA+"/document"){
     if(req.method==="PUT"){adminBoardWrites++;return send({detail:"Unexpected write"},403)}
@@ -289,7 +297,14 @@ try{
   await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:nth-child(2)");
   await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Копия документа и вложений сохранена")',"Explicit version-bound preparation result missing");
   assert.equal(adminPrepareRequests,1);
-  assert.equal(adminBoardWrites,0,"Preparation must not write the original document");
+  assert.equal(adminConfirmRequests,0);
+  const confirmSelector=".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:nth-child(2)";
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(confirmSelector)}).disabled`),true,"Confirmation must require acknowledgement");
+  await click(".admin-migration-panel .admin-board-card:first-child input[type=checkbox]");
+  await clickReady(confirmSelector);
+  await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Подготовка подтверждена")',"Explicit confirmation result missing");
+  assert.equal(adminConfirmRequests,1);
+  assert.equal(adminBoardWrites,0,"Preparation and confirmation must not write the original document");
   await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:last-child");
   await wait('!!document.querySelector("section.board")',"Migration catalogue board did not open",30000);
   await evaluate("history.back()");

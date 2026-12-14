@@ -33,6 +33,10 @@ class MigrationPreparationInput(BaseModel):
     expected_attachment_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
 
 
+class MigrationConfirmationInput(MigrationPreparationInput):
+    pending_policy: Literal["checked_devices_retain_offline_never_replay_v1"]
+
+
 class TeacherApplicationInput(BaseModel):
     phone: str = Field(default="", max_length=40)
     city: str = Field(default="", max_length=100)
@@ -544,6 +548,29 @@ def make_admin_router(current_user) -> APIRouter:
         except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError):
             raise HTTPException(409,"Доска изменилась или занята. Повторите проверку совместимости.")
         server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_prepare","engine":"legacy",
+            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
+        return result
+
+    @router.post("/api/v1/admin/boards/{board_id}/migration-confirm")
+    async def admin_migration_confirm(board_id: UUID, payload: MigrationConfirmationInput,
+                                      request: Request, user=Depends(current_user)):
+        require_admin(user)
+        from admin_migration_clearance import confirm_migration_clearance
+        from app import _subscribers
+        from board_sync_journal import server_sync_journal
+        try:
+            result = await confirm_migration_clearance(request.app.state.pool,board_id,user["id"],
+                payload.expected_version,payload.expected_digest,payload.expected_attachment_digest,
+                payload.pending_policy,legacy_busy=lambda board:bool(_subscribers.get(board)))
+        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError):
+            raise HTTPException(409,"Доска изменилась или занята. Повторите проверку совместимости.")
+        except (ValueError,TypeError,KeyError,OverflowError) as exc:
+            import re
+            reason=str(exc)
+            if not re.fullmatch(r"[a-z_]{1,100}",reason):
+                reason="invalid_legacy_document"
+            result={"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":reason}
+        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_confirm","engine":"legacy",
             "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
         return result
 
