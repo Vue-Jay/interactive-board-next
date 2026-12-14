@@ -17,6 +17,8 @@ from uuid import UUID
 MAX_ASSETS = 2000
 MAX_ASSET_BYTES = 50 * 1024 * 1024
 MAX_AUDIT_BYTES = 256 * 1024 * 1024
+# A bounded explicit DB copy, not a bulk backup of every uploaded file.
+MAX_PREPARATION_ASSET_BYTES = 32 * 1024 * 1024
 CHUNK_BYTES = 256 * 1024
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 IMAGE_MIMES = frozenset({
@@ -67,7 +69,7 @@ def checked_asset_inventory(required, rows, *, max_total=None):
     return result
 
 
-def verify_asset_files(root, board, inventory, *, validate_rasters=False, pdf_plan=None, expanded_raster_source=False):
+def verify_asset_files(root, board, inventory, *, validate_rasters=False, pdf_plan=None, expanded_raster_source=False, capture_bytes=False):
     """Audit actual private file bytes, bounded even if a file grows."""
     if not isinstance(board,UUID):
         raise ValueError("invalid_mixed_fence")
@@ -78,6 +80,12 @@ def verify_asset_files(root, board, inventory, *, validate_rasters=False, pdf_pl
         raise ValueError("pilot_raster_decoder_policy")
     remaining_pixels=MAX_RASTER_SOURCE_PIXELS if expanded_raster_source else MAX_BOARD_PIXELS
     pdf_evidence={}
+    captured={}
+    if capture_bytes:
+        if not validate_rasters or pdf_plan is not None or any(e['mime'] not in RASTER_FORMATS for e in inventory):
+            raise ValueError('pilot_raster_decoder_policy')
+        if sum(e['size'] for e in inventory)>MAX_PREPARATION_ASSET_BYTES:
+            raise ValueError('attachment_backup_capacity')
     if pdf_plan is not None:
         from ink_pilot_pdf_preflight import require_pdf_inventory, inspect_pdf_bytes, MAX_PIXELS
         if not validate_rasters:
@@ -129,6 +137,9 @@ def verify_asset_files(root, board, inventory, *, validate_rasters=False, pdf_pl
                     pdf_evidence[entry["id"]]=evidence
                 elif raster is not None:
                     remaining_pixels-=decode_static_raster(raster,entry["mime"],remaining=remaining_pixels)
+                    if capture_bytes:
+                        # The exact bytes whose size, hash and decoded format passed.
+                        captured[entry["id"]]=bytes(raster)
             finally:
                 os.close(fd)
         except FileNotFoundError as exc:
@@ -136,6 +147,8 @@ def verify_asset_files(root, board, inventory, *, validate_rasters=False, pdf_pl
         except OSError as exc:
             raise ValueError("mixed_asset_file_unavailable") from exc
 
+    if capture_bytes:
+        return captured
     if pdf_plan is not None:
         return pdf_evidence
 

@@ -34,7 +34,7 @@ const studioUser={id:"00000000-0000-4000-8000-000000000001",email:"admin@example
 let publishedLayout=null;
 let fixtureAvatar=null,avatarWrites=0;
 let adminBoardWrites=0,adminInkEntryRequests=0,adminPrepareRequests=0;
-const adminSourceDigest="a".repeat(64);
+const adminSourceDigest="a".repeat(64),adminAttachmentDigest="b".repeat(64);
 const adminA="00000000-0000-4000-8000-000000000011",adminB="00000000-0000-4000-8000-000000000012",adminC="00000000-0000-4000-8000-000000000013";
 const adminBoardA="00000000-0000-4000-8000-000000000021",adminBoardB="00000000-0000-4000-8000-000000000022";
 const linkedTeacher="00000000-0000-4000-8000-000000000002";
@@ -63,14 +63,14 @@ const server=await createServer({configFile:"./vite.config.ts",
    // The list is genuinely asynchronous on each remount, including Back.
    if(path==="/api/v1/admin/users"){await delay(400);return send(rows)}
    if(path==="/api/v1/admin/boards")return send([board(adminBoardA,"Доска Алексея",rows[0]),board(adminBoardB,"Доска Бориса",rows[1])]);
-   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",object_count:0,asset_count:0,source_digest:adminSourceDigest});
+   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024});
    if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-prepare"){
     if(req.method!=="POST")return send({detail:"Wrong method"},405);
     let raw="";for await(const chunk of req)raw+=chunk;
     const input=JSON.parse(raw);
-    if(input.expected_version!==1||input.expected_digest!==adminSourceDigest)return send({detail:"Wrong source"},409);
+    if(input.expected_version!==1||input.expected_digest!==adminSourceDigest||input.expected_attachment_digest!==adminAttachmentDigest)return send({detail:"Wrong source"},409);
     adminPrepareRequests++;
-    return send({board_id:adminBoardA,version:1,status:"prepared",reason:"document_prepared_only",object_count:0,asset_count:0,source_digest:adminSourceDigest,prepared_at:"2026-12-14T09:00:00Z"});
+    return send({board_id:adminBoardA,version:1,status:"prepared",reason:"document_and_assets_prepared",object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024,prepared_at:"2026-12-14T09:00:00Z"});
    }
    if(path==="/api/v1/boards/"+adminBoardA+"/document"){
     if(req.method==="PUT"){adminBoardWrites++;return send({detail:"Unexpected write"},403)}
@@ -287,7 +287,7 @@ try{
   await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Кандидат для проверки на копии")',"Read-only preflight result missing");
   assert.equal(adminPrepareRequests,0,"Preflight must not prepare a copy automatically");
   await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:nth-child(2)");
-  await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Копия документа сохранена")',"Explicit version-bound preparation result missing");
+  await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Копия документа и вложений сохранена")',"Explicit version-bound preparation result missing");
   assert.equal(adminPrepareRequests,1);
   assert.equal(adminBoardWrites,0,"Preparation must not write the original document");
   await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:last-child");

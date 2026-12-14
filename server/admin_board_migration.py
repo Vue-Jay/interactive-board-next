@@ -1,7 +1,9 @@
 """Bounded catalogue preflight and version-bound document preparation. Never grants a writer lease."""
 import asyncio
+import hashlib
 import json
 import re
+from uuid import UUID
 from fastapi import HTTPException
 
 # One board at a time per API process; bounded asset and raster audit.
@@ -73,11 +75,24 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
                 # Verify stored bytes and raster geometry, not only metadata.
                 # The MVCC result is preliminary; no owner impersonation,
                 # source freeze or permission to write.
-                from ink_frozen_assets import audit_frozen_assets
+                from ink_frozen_assets import (audit_frozen_assets, verify_asset_files,
+                    MAX_PREPARATION_ASSET_BYTES)
                 from ink_pilot_asset_fence import public_raster_inventory, require_raster_source
-                inventory = await audit_frozen_assets(conn, board, manifest, verify_files=True, validate_rasters=True)
+                inventory = await audit_frozen_assets(conn, board, manifest, verify_files=False)
+                attachment_bytes = sum(entry["size"] for entry in inventory)
+                attachment_digest = None
+                captured = {}
                 if inventory:
+                    if attachment_bytes > MAX_PREPARATION_ASSET_BYTES:
+                        raise ValueError("attachment_backup_capacity")
                     await asyncio.to_thread(require_raster_source, document, public_raster_inventory(inventory))
+                    attachment_digest = hashlib.sha256(json.dumps(inventory,sort_keys=True,
+                        separators=(",",":"),allow_nan=False).encode("utf-8")).hexdigest()
+                    from assets import assets_root
+                    captured = await asyncio.to_thread(verify_asset_files,assets_root(),board,inventory,
+                        validate_rasters=True,expanded_raster_source=True,capture_bytes=preparation is not None)
+                    if preparation is not None and set(captured)!={entry["id"] for entry in inventory}:
+                        raise RuntimeError("migration_attachment_capture_mismatch")
             except (ValueError, TypeError, KeyError, OverflowError) as error:
                 reason = str(error)
                 if not re.fullmatch(r"[a-z_]{1,100}", reason):
@@ -87,31 +102,55 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
                 return {**result, "reason":"active_legacy_sockets"}
             evidence = {**result, "source_digest":digest,"object_count": len(manifest.objects),
                         "asset_count": len(manifest.asset_ids)}
+            if inventory:
+                evidence.update(attachment_digest=attachment_digest,attachment_bytes=attachment_bytes)
             if preparation is None:
                 return {**evidence, "status": "candidate", "reason": "preliminary_only"}
-            actor, expected_version, expected_digest = preparation
-            if digest != expected_digest:
+            actor, expected_version, expected_digest, expected_attachment_digest = preparation
+            if digest != expected_digest or attachment_digest != expected_attachment_digest:
                 return {**result, "reason": "source_changed"}
-            # This is a document copy, not a backup of external file bytes.
-            # Do not advertise a recoverable preparation for attached files
-            # until a separate immutable attachment copy is implemented.
-            if inventory:
-                return {**result, "reason": "attachment_backup_required"}
+            # A different inventory under the same saved document version
+            # cannot silently replace a previously prepared source.
+            existing = await conn.fetchrow("""SELECT source_version,source_digest,attachment_digest
+                FROM board_migration_preparations WHERE board_id=$1""",board)
+            if existing and existing["source_version"] == expected_version and (
+                    existing["source_digest"] != digest or existing["attachment_digest"] != attachment_digest):
+                return {**result, "reason": "source_changed"}
             from ink_legacy_backfill import encode
             # Same board lock as ordinary saves. Explicit replacement only
             # for a different version/digest; same source is idempotent.
-            await conn.execute("""INSERT INTO board_migration_preparations
-                (board_id,source_version,source_digest,source_document,source_order,prepared_by)
-                VALUES($1,$2,$3,$4::jsonb,$5,$6)
+            changed = await conn.fetchval("""INSERT INTO board_migration_preparations
+                (board_id,source_version,source_digest,source_document,source_order,prepared_by,attachment_digest)
+                VALUES($1,$2,$3,$4::jsonb,$5,$6,$7)
                 ON CONFLICT(board_id) DO UPDATE SET source_version=EXCLUDED.source_version,
                     source_digest=EXCLUDED.source_digest,source_document=EXCLUDED.source_document,
-                    source_order=EXCLUDED.source_order,prepared_by=EXCLUDED.prepared_by,prepared_at=now()
+                    source_order=EXCLUDED.source_order,prepared_by=EXCLUDED.prepared_by,
+                    attachment_digest=EXCLUDED.attachment_digest,prepared_at=now()
                 WHERE (board_migration_preparations.source_version,board_migration_preparations.source_digest)
-                    IS DISTINCT FROM (EXCLUDED.source_version,EXCLUDED.source_digest)""",
-                board, expected_version, digest, encode(document), row["item_order"], actor)
-            saved = await conn.fetchrow("""SELECT source_version,source_digest,prepared_at
+                    IS DISTINCT FROM (EXCLUDED.source_version,EXCLUDED.source_digest)
+                RETURNING prepared_at""",
+                board, expected_version, digest, encode(document), row["item_order"], actor,attachment_digest)
+            if changed is not None:
+                # The previous source remains intact if any part of this
+                # transaction fails, including a file insert or constraint.
+                await conn.execute("DELETE FROM board_migration_preparation_assets WHERE board_id=$1",board)
+                for entry in inventory:
+                    await conn.execute("""INSERT INTO board_migration_preparation_assets
+                        (board_id,asset_id,content_type,size_bytes,sha256,storage_name,payload)
+                        VALUES($1,$2,$3,$4,$5,$6,$7)""",board,entry["id"],entry["mime"],entry["size"],
+                        entry["sha256"],UUID(entry["storage"]),captured[entry["id"]])
+            saved = await conn.fetchrow("""SELECT source_version,source_digest,attachment_digest,prepared_at
                 FROM board_migration_preparations WHERE board_id=$1""", board)
-            if saved["source_version"] != expected_version or saved["source_digest"] != digest:
+            if (saved["source_version"] != expected_version or saved["source_digest"] != digest
+                    or saved["attachment_digest"] != attachment_digest):
                 raise RuntimeError("migration_preparation_mismatch")
-            return {**evidence, "status":"prepared", "reason":"document_prepared_only",
+            # Verify the exact stored inventory even on an idempotent retry.
+            # The SQL payload size/hash constraints attest the stored bytes.
+            copied = await conn.fetch("""SELECT asset_id,content_type,size_bytes,sha256,storage_name
+                FROM board_migration_preparation_assets WHERE board_id=$1 ORDER BY asset_id""",board)
+            from ink_frozen_assets import attachment_requirements, checked_asset_inventory
+            from ink_pilot_asset_fence import require_exact_inventory
+            require_exact_inventory(inventory,checked_asset_inventory(attachment_requirements(manifest),copied))
+            return {**evidence, "status":"prepared",
+                    "reason":"document_and_assets_prepared" if inventory else "document_prepared_only",
                     "prepared_at":saved["prepared_at"].isoformat()}
