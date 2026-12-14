@@ -150,8 +150,6 @@ jobs:
           curl --cacert "$ca" -fsS https://localhost/web-build.json | python -c 'import json,sys; b=json.load(sys.stdin)["build"]; assert isinstance(b,str) and b; print("Compiled web build:",b)'
       - name: Verify the Amvera image with PostgreSQL and a persisted disk
         if: github.ref_name == 'main' || github.base_ref == 'main' || github.ref_name == 'deploy/amvera-lektrus' || github.base_ref == 'deploy/amvera-lektrus'
-        env:
-          LEKTRUS_APPLY_SCHEMA: 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -159,21 +157,23 @@ jobs:
           docker volume create lektrus-amvera-ci
           trap 'docker logs lektrus-amvera-ci || true; docker rm -f lektrus-amvera-ci || true; docker volume rm lektrus-amvera-ci' EXIT
           start_app() {
-            local migration_args=()
-            if [[ -v LEKTRUS_ADMIN_MIGRATION_ENABLED ]]; then
-              migration_args=(-e LEKTRUS_ADMIN_MIGRATION_ENABLED)
-            fi
+            local overrides=() name
+            for name in LEKTRUS_APPLY_SCHEMA LEKTRUS_INK_VNEXT_NEW_BOARDS LEKTRUS_INK_VNEXT_INSTALL_SCHEMA LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS LEKTRUS_ADMIN_MIGRATION_ENABLED; do
+              if [[ -v $name ]]; then
+                overrides+=(-e "$name=${!name}")
+              fi
+            done
             docker run -d --name lektrus-amvera-ci --network host -v lektrus-amvera-ci:/data \
-              "${migration_args[@]}" \
-              -e DATABASE_URL -e LEKTRUS_ALLOWED_ORIGINS -e LEKTRUS_JWT_SECRET \
-              -e LEKTRUS_APPLY_SCHEMA -e LEKTRUS_INK_VNEXT_NEW_BOARDS \
-              -e LEKTRUS_INK_VNEXT_INSTALL_SCHEMA -e LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS lektrus-amvera:ci
+              "${overrides[@]}" \
+              -e DATABASE_URL -e LEKTRUS_ALLOWED_ORIGINS -e LEKTRUS_JWT_SECRET lektrus-amvera:ci
             curl --retry 12 --retry-all-errors --retry-delay 1 -fsS \
               http://127.0.0.1:8080/api/v1/health | grep '"ok":true' >/dev/null
             curl --max-time 5 -fsS http://127.0.0.1:8080/api/v1/ready | grep '"ok":true' >/dev/null
             curl -fsS -D - -o /dev/null http://127.0.0.1:8080/api/v1/ready | grep -i 'cache-control: no-store' >/dev/null
             docker logs lektrus-amvera-ci 2>&1 | grep 'API ready; opening public listener' >/dev/null
           }
+          # The generic proxy/persistence smoke deliberately uses Legacy.
+          export LEKTRUS_INK_VNEXT_NEW_BOARDS=false LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=false
           start_app
           curl -fsS http://127.0.0.1:8080/app | grep '/assets/' >/dev/null
           # Amvera forwards the public Host to Caddy. Do not redirect the
@@ -217,7 +217,7 @@ jobs:
           docker exec -u 10001 lektrus-amvera-ci cat /data/assets/probe | grep -x persisted >/dev/null
           test "$(curl -so /dev/null -w '%{http_code}' http://127.0.0.1:8080/assets/probe)" = 404
           # Actual release image on a separate disposable database with an
-          # existing legacy document. Exercise opt-in installation and restart.
+          # existing legacy document. Exercise actual image defaults and restart.
           docker stop lektrus-amvera-ci
           docker rm lektrus-amvera-ci
           python - <<'PY'
@@ -261,8 +261,8 @@ jobs:
 
           asyncio.run(seed_legacy())
           PY
-          export LEKTRUS_INK_VNEXT_NEW_BOARDS=true LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=true
-          unset LEKTRUS_ADMIN_MIGRATION_ENABLED
+          # Do not inject release flags: the image must initialize vNext itself.
+          unset LEKTRUS_APPLY_SCHEMA LEKTRUS_INK_VNEXT_NEW_BOARDS LEKTRUS_INK_VNEXT_INSTALL_SCHEMA LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS LEKTRUS_ADMIN_MIGRATION_ENABLED
           start_app
           python - <<'PY'
           import asyncio, os
