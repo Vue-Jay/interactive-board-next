@@ -33,7 +33,8 @@ const studioBoard="/board/00000000-0000-4000-8000-00000000a11a?layout-editor=1";
 const studioUser={id:"00000000-0000-4000-8000-000000000001",email:"admin@example.test",user_metadata:{display_name:"Admin"},account_role:"teacher",teacher_status:"approved",is_admin:true};
 let publishedLayout=null;
 let fixtureAvatar=null,avatarWrites=0;
-let adminBoardWrites=0,adminInkEntryRequests=0;
+let adminBoardWrites=0,adminInkEntryRequests=0,adminPrepareRequests=0;
+const adminSourceDigest="a".repeat(64);
 const adminA="00000000-0000-4000-8000-000000000011",adminB="00000000-0000-4000-8000-000000000012",adminC="00000000-0000-4000-8000-000000000013";
 const adminBoardA="00000000-0000-4000-8000-000000000021",adminBoardB="00000000-0000-4000-8000-000000000022";
 const linkedTeacher="00000000-0000-4000-8000-000000000002";
@@ -59,9 +60,18 @@ const server=await createServer({configFile:"./vite.config.ts",
    if(path==="/api/v1/admin/storage")return send({database_bytes:100000,wal_bytes:null,measured_at:"2026-11-25T00:00:00Z",tables:[],users:[],offset:0,has_more:false,guests:{active:0,expired:0,pending:0,historical:0,access_hours:72,cleanup_interval_seconds:3600,grace_minutes:5,batch_size:100}});
    if(path==="/api/v1/admin/maintenance")return send({state:"off",starts_at:null,ends_at:null,notice:"",allowed_accounts:[]});
    if(path==="/api/v1/admin/guests"){const now=Date.now(),iso=n=>new Date(n).toISOString();return send({server_time:iso(now),access_hours:72,offset:0,has_more:false,guests:[{id:"12345678-0000-4000-8000-000000000001",name:"Александр",board_title:"Общая доска",joined_at:iso(now-3600000),expires_at:iso(now+71*3600000),cleanup_eligible_at:iso(now+71*3600000+300000),protected:false},{id:"87654321-0000-4000-8000-000000000002",name:"Александр",board_title:"Общая доска",joined_at:iso(now-73*3600000),expires_at:iso(now-3600000),cleanup_eligible_at:iso(now-3300000),protected:false}]})}
-   if(path==="/api/v1/admin/users")return send(rows);
+   // The list is genuinely asynchronous on each remount, including Back.
+   if(path==="/api/v1/admin/users"){await delay(400);return send(rows)}
    if(path==="/api/v1/admin/boards")return send([board(adminBoardA,"Доска Алексея",rows[0]),board(adminBoardB,"Доска Бориса",rows[1])]);
-   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",object_count:0,asset_count:0});
+   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",object_count:0,asset_count:0,source_digest:adminSourceDigest});
+   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-prepare"){
+    if(req.method!=="POST")return send({detail:"Wrong method"},405);
+    let raw="";for await(const chunk of req)raw+=chunk;
+    const input=JSON.parse(raw);
+    if(input.expected_version!==1||input.expected_digest!==adminSourceDigest)return send({detail:"Wrong source"},409);
+    adminPrepareRequests++;
+    return send({board_id:adminBoardA,version:1,status:"prepared",reason:"document_prepared_only",object_count:0,asset_count:0,source_digest:adminSourceDigest,prepared_at:"2026-12-14T09:00:00Z"});
+   }
    if(path==="/api/v1/boards/"+adminBoardA+"/document"){
     if(req.method==="PUT"){adminBoardWrites++;return send({detail:"Unexpected write"},403)}
     return send({board_id:adminBoardA,version:1,updated_at:"2026-11-20T10:00:00Z",updated_by:rows[0].user_id,
@@ -226,7 +236,11 @@ try{
   await wait('!!document.querySelector(\'.lectris-workspace-sidebar button[aria-label="Администрирование"]\')',"Admin navigation did not load",30000);
   await click('.lectris-workspace-sidebar button[aria-label="Администрирование"]');
   await wait('document.querySelectorAll(".admin-user-card").length===3',"Admin users did not render",30000);
-  const toggle=id=>click('[data-admin-user="'+id+'"] .admin-user-boards-toggle');
+  const toggle=async id=>{
+   const selector='[data-admin-user="'+id+'"] .admin-user-boards-toggle';
+   await wait(`!!document.querySelector(${JSON.stringify(selector+":not(:disabled)")})`,"User board toggle did not become ready: "+id,30000);
+   await click(selector);
+  };
   const panel=id=>'[data-admin-user="'+id+'"] .admin-user-workspace';
   const hasBoard=(id,title)=>wait(`document.querySelector(${JSON.stringify(panel(id))})?.textContent.includes(${JSON.stringify(title)})`,"Board did not load: "+title);
   await toggle(adminA);
@@ -267,6 +281,11 @@ try{
   await wait('!!document.querySelector(".admin-migration-panel")',"Migration tab missing");
   await click(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:first-child");
   await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Кандидат для проверки на копии")',"Read-only preflight result missing");
+  assert.equal(adminPrepareRequests,0,"Preflight must not prepare a copy automatically");
+  await click(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:nth-child(2)");
+  await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Копия документа сохранена")',"Explicit version-bound preparation result missing");
+  assert.equal(adminPrepareRequests,1);
+  assert.equal(adminBoardWrites,0,"Preparation must not write the original document");
   await click(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:last-child");
   await wait('!!document.querySelector("section.board")',"Migration catalogue board did not open",30000);
   await evaluate("history.back()");
@@ -274,11 +293,12 @@ try{
   assert.equal(adminBoardWrites,0,"Inspection must not persist board data");
   console.log("✓ Admin board ID, ordinary route, read-only inspection, vNext refusal, return context, browser Back and migration preflight");
   await click(".admin-section-nav button:nth-child(1)");
+  await wait('document.querySelectorAll(".admin-user-card").length===3',"Registered users did not reload after browser Back",30000);
   await toggle(adminC);await wait('!!document.querySelector(".admin-user-workspace-error")',"Request error should appear in selected card");
   await click(".admin-user-workspace-error button");
   await hasBoard(adminC,"Доступных досок нет.");
   await toggle(adminC);
-  assert.equal(await evaluate('document.querySelectorAll(".admin-user-workspace").length'),0);
+  await wait('document.querySelectorAll(".admin-user-workspace").length===0',"Retry workspace did not collapse");
   console.log("✓ Admin workspace inline, desktop/tablet/mobile, stale response isolation, collapse, error and retry");
   for(const [width,height] of [[320,640],[390,844],[768,1024],[1440,900],[844,390]]){
    await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
