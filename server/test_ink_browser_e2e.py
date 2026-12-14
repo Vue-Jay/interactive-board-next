@@ -3528,12 +3528,14 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     origin=f"http://127.0.0.1:{web_port}"
     monkeypatch.setenv("LEKTRUS_DEPLOYMENT_ORIGINS",origin)
     from app import _subscribers
-    # A legacy document is saved and activated through the existing import
-    # path before enabling the combined gateway. No production data.
-    from ink_protocol_fence import set_legacy_freeze
-    from ink_legacy_backfill import backfill_frozen_ink,read_frozen_mixed_projection
-    from ink_frozen_activation import activate_frozen_import
+    # The actual administrator route switches this disposable source.
+    from admin_migration_clearance import PENDING_POLICY
+    import admin_migration_cutover
+    from test_api import OUTSIDER
     imported=await fixture(client,writer_mode=None)
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",OUTSIDER)
+    _,administrator=await sign_in(client,"outsider@example.test")
     import io
     from PIL import Image
     imported_png=io.BytesIO()
@@ -3552,14 +3554,48 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     assert saved.status_code==200,saved.text
     original=(await client.get(old_url,headers=owner)).json()["document"]
     token=teacher["access_token"]
-    assert await set_legacy_freeze(pool,imported,token,expected_version=1,freeze=True)
-    assert await backfill_frozen_ink(pool,imported,token,expected_version=1)
-    projection=await read_frozen_mixed_projection(pool,imported,token,expected_version=1)
-    await activate_frozen_import(pool,imported,token,expected_version=1,expected_digest=projection["source_digest"])
     gateway=create_application_gateway(pool,{imported},[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),
         object_motion_boards={imported},new_boards=True)
     assert app.state.ink_vnext_gateway is None
     app.state.ink_vnext_gateway=gateway
+    prefix=f"/api/v1/admin/boards/{imported}/migration-"
+    preflight=await client.get(prefix+"preflight",headers=administrator)
+    assert preflight.status_code==200 and preflight.json()["status"]=="candidate",preflight.text
+    evidence=preflight.json()
+    payload={"expected_version":1,"expected_digest":evidence["source_digest"],
+        "expected_attachment_digest":evidence["attachment_digest"]}
+    prepared=await client.post(prefix+"prepare",headers=administrator,json=payload)
+    assert prepared.status_code==200 and prepared.json()["status"]=="prepared",prepared.text
+    monkeypatch.delenv("LEKTRUS_ADMIN_MIGRATION_TEST_ONLY",raising=False)
+    confirmed=await client.post(prefix+"confirm",headers=administrator,json={**payload,"pending_policy":PENDING_POLICY})
+    assert confirmed.status_code==200 and confirmed.json()["activation_available"] is False,confirmed.text
+    activation={**payload,"clearance_id":confirmed.json()["clearance_id"]}
+    disabled=await client.post(prefix+"activate",headers=administrator,json=activation)
+    assert disabled.status_code==200 and disabled.json()["reason"]=="migration_activation_disabled",disabled.text
+    assert (await client.post(prefix+"activate",headers=owner,json=activation)).status_code==403
+    monkeypatch.setenv("LEKTRUS_ADMIN_MIGRATION_TEST_ONLY","true")
+    confirmed=await client.post(prefix+"confirm",headers=administrator,json={**payload,"pending_policy":PENDING_POLICY})
+    assert confirmed.status_code==200 and confirmed.json()["activation_available"] is True,confirmed.text
+    activation={**payload,"clearance_id":confirmed.json()["clearance_id"]}
+    async def fail_after_import(*args,**kwargs):
+        raise ValueError("injected_cutover_failure")
+    with monkeypatch.context() as injected:
+        injected.setattr(admin_migration_cutover,"_activate_locked_frozen_candidate",fail_after_import)
+        failure=await client.post(prefix+"activate",headers=administrator,json=activation)
+        assert failure.status_code==200 and failure.json()["reason"]=="injected_cutover_failure",failure.text
+    async with pool.acquire() as conn:
+        from ink_writer_admission import read_admission_on_connection
+        assert await read_admission_on_connection(conn,imported)=={"state":"legacy","epoch":0,"version":1}
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_imports WHERE board_id=$1)",imported)
+        assert await conn.fetchval("SELECT head FROM ink_vnext_streams WHERE board_id=$1",imported)==0
+        assert await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_clearances WHERE board_id=$1)",imported)
+    activated=await client.post(prefix+"activate",headers=administrator,json=activation)
+    assert activated.status_code==200 and activated.json()["status"]=="activated",activated.text
+    assert (await client.get(old_url,headers=owner)).json()["document"]==original
+    async with pool.acquire() as conn:
+        assert await read_admission_on_connection(conn,imported)=={"state":"pilot","epoch":1,"version":1}
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_clearances WHERE board_id=$1)",imported)
+    print("Admin cutover: default closed, nonowner admin, failure rolls back freeze/baseline, exact source and epoch committed PASS",flush=True)
     # The application CORS middleware captures its origins at import time.
     # The random Vite port was allocated afterwards. Use the same isolated
     # outer ASGI CORS boundary as the existing paired-browser stand, without
@@ -4143,8 +4179,21 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         def document_items(row):
                             d=row["document"]
                             return {i["id"]:i for i in d["items"]+[entry["stroke"] for entry in d.get("ink",[])]}
+                        def rollback_stroke_complete(stroke, y):
+                            # A new document version can represent a live,
+                            # unfinished pen segment. Require both endpoints
+                            # of the commanded 180px gesture in board space.
+                            points=stroke.get("points", [])
+                            if stroke.get("kind")!="pen" or len(points)<2:
+                                return False
+                            return all(
+                                abs(stroke["x"]+point["x"]-x)<=2 and
+                                abs(stroke["y"]+point["y"]-y)<=2
+                                for point,x in ((points[0],350),(points[-1],530))
+                            )
                         originals=document_items(initial)
                         previous=initial
+                        completed_strokes={}
                         # Force a real stale CAS, rather than relying on the
                         # race between the 700ms poll and the next writer.
                         # Delay student document reads until its first PUT
@@ -4170,21 +4219,31 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         for actor,peer,y,author in ((a,b,680,TEACHER),(b,a,735,STUDENT)):
                             await actor.locator('[data-interface-control="pen"]:visible').first.click()
                             await drag(actor,(350,y),(530,y));await actor.mouse.up()
+                            before_items=document_items(previous)
                             for _ in range(150):
                                 row=(await client.get(document_url,headers=owner)).json()
-                                if row["version"]>previous["version"]:break
+                                after_items=document_items(row)
+                                new_ids=set(after_items)-set(before_items)
+                                if row["version"]>previous["version"] and len(new_ids)==1:
+                                    stroke=after_items[next(iter(new_ids))]
+                                    if stroke.get("createdBy")==str(author) and rollback_stroke_complete(stroke,y):
+                                        break
                                 await asyncio.sleep(.1)
                             else:
                                 state=await actor.evaluate("""()=>({authority:document.querySelector(\'[data-board-authority="legacy-rollback"]\')?.dataset.boardAuthority,notices:Array.from(document.querySelectorAll(\'[role="status"],[role="alert"]\'),e=>e.textContent?.slice(0,160)).slice(0,8),pen:!!document.querySelector(\'[data-interface-control="pen"][aria-pressed="true"]\')})""")
-                                pytest.fail(f"fresh rollback legacy write not persisted: actor={author}, http={rollback_responses[-12:]}, state={state}")
+                                pytest.fail(f"fresh rollback legacy full stroke not persisted: actor={author}, version={row['version']}, previous={previous['version']}, new_items={[after_items[key] for key in new_ids]}, http={rollback_responses[-12:]}, state={state}")
                             if author==STUDENT:
-                                await pixel(peer,[check(510,y)])
-                                await pixel(b,[check(510,680)])
+                                await pixel(peer,[check(525,y)])
+                                await pixel(b,[check(525,680)])
                                 assert student_conflicts==[(409,f"Версия доски изменилась: {previous['version']}.")],student_conflicts
                             before_items,after_items=document_items(previous),document_items(row)
                             new_ids=set(after_items)-set(before_items)
                             assert len(new_ids)==1 and set(before_items)<=set(after_items)
-                            assert after_items[next(iter(new_ids))]["createdBy"]==str(author)
+                            stroke_id=next(iter(new_ids))
+                            assert after_items[stroke_id]["createdBy"]==str(author)
+                            assert rollback_stroke_complete(after_items[stroke_id],y)
+                            assert all(after_items.get(key)==item for key,item in completed_strokes.items())
+                            completed_strokes[stroke_id]=after_items[stroke_id]
                             assert all(after_items[key].get("createdBy")==item.get("createdBy") and
                                        after_items[key]["kind"]==item["kind"] and
                                        after_items[key].get("assetId")==item.get("assetId")
@@ -4195,7 +4254,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await audit_index(pool,board)
                         await asyncio.gather(*(page.reload() for page in pages))
                         await asyncio.gather(*(rollback_ready(page) for page in pages))
-                        for page in pages:await pixel(page,[check(510,680),check(510,735)])
+                        for page in pages:await pixel(page,[check(525,680),check(525,735)])
                         assert (await client.get(document_url,headers=owner)).json()["document"]==previous["document"]
                         assert (await client.get(path,headers=member)).content==png.getvalue()
                         assert (await client.get(pdf_path,headers=member)).content==pdf.getvalue()

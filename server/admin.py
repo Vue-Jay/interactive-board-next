@@ -37,6 +37,10 @@ class MigrationConfirmationInput(MigrationPreparationInput):
     pending_policy: Literal["checked_devices_retain_offline_never_replay_v1"]
 
 
+class MigrationActivationInput(MigrationPreparationInput):
+    clearance_id: UUID
+
+
 class TeacherApplicationInput(BaseModel):
     phone: str = Field(default="", max_length=40)
     city: str = Field(default="", max_length=100)
@@ -570,7 +574,35 @@ def make_admin_router(current_user) -> APIRouter:
             if not re.fullmatch(r"[a-z_]{1,100}",reason):
                 reason="invalid_legacy_document"
             result={"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":reason}
+        if result["status"]=="confirmed":
+            from admin_migration_cutover import cutover_available
+            result["activation_available"]=cutover_available(getattr(request.app.state,"ink_vnext_gateway",None),board_id)
         server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_confirm","engine":"legacy",
+            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
+        return result
+
+    @router.post("/api/v1/admin/boards/{board_id}/migration-activate")
+    async def admin_migration_activate(board_id: UUID, payload: MigrationActivationInput,
+                                       request: Request, user=Depends(current_user)):
+        require_admin(user)
+        from admin_migration_cutover import activate_admin_migration
+        from app import _subscribers
+        from board_sync_journal import server_sync_journal
+        try:
+            result=await activate_admin_migration(request.app.state.pool,board_id,user["id"],payload.clearance_id,
+                payload.expected_version,payload.expected_digest,payload.expected_attachment_digest,
+                gateway=getattr(request.app.state,"ink_vnext_gateway",None),
+                legacy_busy=lambda board:bool(_subscribers.get(board)))
+        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError,asyncpg.UniqueViolationError):
+            raise HTTPException(409,"Доска изменилась или занята. Повторите проверку совместимости.")
+        except (ValueError,TypeError,KeyError,OverflowError) as exc:
+            import re
+            reason=str(exc)
+            if not re.fullmatch(r"[a-z_]{1,100}",reason):
+                reason="invalid_legacy_document"
+            result={"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":reason}
+        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_activate",
+            "engine":"vnext" if result["status"]=="activated" else "legacy",
             "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
         return result
 
