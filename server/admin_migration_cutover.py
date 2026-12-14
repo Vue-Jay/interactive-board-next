@@ -17,6 +17,25 @@ def cutover_available(gateway,board):
         and gateway is not None and gateway.new_boards
         and board in gateway.boards and gateway.motion_enabled(board))
 
+ 
+async def imported_rollback_entry_available(conn,gateway,board):
+    """Only explicitly admitted admin imports with their exact retained source.
+    This is not a release operation or a replacement for the scoped grant audit.
+    """
+    if not cutover_available(gateway,board):
+        return False
+    return bool(await conn.fetchval("""SELECT EXISTS(
+        SELECT 1 FROM board_migration_preparations p
+        JOIN ink_vnext_imports i ON i.board_id=p.board_id
+        JOIN ink_vnext_rollback_stages s ON s.board_id=p.board_id
+        JOIN boards b ON b.id=p.board_id
+        WHERE p.board_id=$1 AND NOT b.ink_vnext_native
+          AND b.deleted_at IS NULL AND s.native_assets IS NULL
+          AND p.source_version=i.source_version AND p.source_version=s.source_version
+          AND p.source_digest=i.source_digest AND p.source_digest=s.source_digest
+          AND p.source_document=s.source_document
+          AND s.released_epoch=b.ink_vnext_pilot_epoch)""",board))
+
 
 async def activate_admin_migration(pool,board,actor,clearance_id,version,digest,attachment_digest,*,gateway,legacy_busy):
     if not cutover_available(gateway,board):

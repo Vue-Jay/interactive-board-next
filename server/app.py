@@ -812,8 +812,15 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
                     if board["has_ink_fence"] and board["has_ink_epoch"]
                     else {"state":"blocked","epoch":None,"version":None})
                 if admission["state"] != "legacy":
-                    code=("ink_native_rollback_entry_required" if board["native_ink"] and
-                          admission["state"]=="rollback_grant_required" else "ink_writer_admission_required")
+                    rollback_entry=False
+                    if admission["state"]=="rollback_grant_required":
+                        from admin_migration_cutover import imported_rollback_entry_available
+                        rollback_entry=board["native_ink"] or await imported_rollback_entry_available(
+                            conn,getattr(request.app.state,"ink_vnext_gateway",None),board_id)
+                    # Preserve the existing client code for the scoped
+                    # recovery route. Ordinary legacy entry remains denied.
+                    code=("ink_native_rollback_entry_required" if rollback_entry
+                          else "ink_writer_admission_required")
                     raise HTTPException(409, detail={"code":code,
                         "message":"Доска переведена на другой режим синхронизации. Обычный редактор недоступен.",
                         "admission":admission},headers={"Cache-Control":"no-store"})
@@ -881,8 +888,13 @@ async def application_native_rollback_entry(board_id: UUID, request: Request,
     try:
         async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
             identity=await lookup_board_session_on_connection(conn,board_id,token)
-            if identity["role"] not in ("owner","editor") or identity.get("native_ink") is not True:
+            if identity["role"] not in ("owner","editor"):
                 error(403,"Доступ к восстановлению закрыт.")
+            if identity.get("native_ink") is not True:
+                from admin_migration_cutover import imported_rollback_entry_available
+                if not await imported_rollback_entry_available(
+                        conn,getattr(request.app.state,"ink_vnext_gateway",None),board_id):
+                    error(403,"Доступ к восстановлению закрыт.")
             admission=await read_admission_on_connection(conn,board_id)
             if admission["state"]!="rollback_grant_required":
                 error(409,"Обратный перенос ещё не завершён.")
