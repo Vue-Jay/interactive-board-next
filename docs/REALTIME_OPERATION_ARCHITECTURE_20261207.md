@@ -2713,3 +2713,15 @@ c7e3417586e70e949f4f01ab72cb2ed9778b0d37: Verify 49318211840 и API 49318211862 
 ## 14 декабря 2026 — #511: исправить устаревшее утверждение allowlist
 
 2aa132afd6a9aa37eac1c415f4857753e40367d1: Verify 49327751385 success; API 49327751453 integration/legacy/erase/network success, capacity 151788156610 failure на строке 3728: после успешного permanent cutover и создания native board тест ошибочно всё ещё требовал gateway.boards=={imported}, хотя теперь список пуст. Заменено на строгую проверку пустого списка, классификации native/imported и допуска обеих досок. Sustained 151788156640 не дошёл до теста: playwright install --with-deps chromium завершился apt exit 100, packages.microsoft.com/ubuntu/24.04/prod noble InRelease вернул HTTP 403. Код приложения и пороги не менялись, CI повторно запускается автоматически на исправленном SHA, отдельного rerun старого SHA нет. Main efc240a: application и native success, API ещё выполнялся. Этап 10 не принят до exact CI и публикации.
+
+
+## 14 декабря 2026 — #511 принят; выпуск административной миграции Amvera
+
+962820b8d713fae52cfd7d8bd8e74a1b4296a584: Verify 49331391510, API 49331391525 success, capacity 151801229619, sustained 151801229400, network 151801229589 success. Merge e43c4c325bd1839ae0b1f8b4ccc383f74e1c752e, дерево cb9f44fee1459d9a68308590a56945c4ab6149fd совпадает. Постоянный per-board допуск принят; live release не подтверждён.
+
+Финальный выпуск: Amvera image ENV LEKTRUS_ADMIN_MIGRATION_ENABLED=true, только существующий combined gateway, явная version-bound clearance администратора, ни одного автоматического переноса. Runtime false имеет приоритет и останавливает новые cutovers без блокировки committed import/rollback. В существующей контейнерной приёмке на disposable PostgreSQL проверить фактический default образа, сохранение старой доски на Legacy до подтверждения, реальный admin cutover, importedEditor, перезапуск контейнера при false, сохранение native/imported grants и reverse preflight, отказ новой миграции. Не менять глобальный default иных серверов, не менять экспериментальный schema digest, не трогать production boards. Нужны exact Verify/API и подтверждение публикации; физическая приёмка исключена.
+
+
+## 14 декабря 2026 — #512: корректный smoke для досок без вложений
+
+73faa293510b9cd78b4062c4a441f1b86b02d268: Verify 49336112118 success; API 49336112472 browser capacity/network/legacy/erase/sustained success; api-integration 151818279989 failure только в новом Amvera container smoke, KeyError 'attachment_digest' после успешного preflight. По контракту preliminary_board_check при пустом inventory опускает attachment_digest; payload принимает null. Исправлены оба smoke-вызова (активация и отказ при pause): evidence.get("attachment_digest"), явный assert asset_count==0 и digest is None. Не менялись сервер, Dockerfile, пороги или функциональные проверки. Main e43c4c3: application 49335614385, native 49335614444, API 49335614415 success. Новый exact SHA требует Verify/API; live release не подтверждён.

@@ -159,7 +159,12 @@ jobs:
           docker volume create lektrus-amvera-ci
           trap 'docker logs lektrus-amvera-ci || true; docker rm -f lektrus-amvera-ci || true; docker volume rm lektrus-amvera-ci' EXIT
           start_app() {
+            local migration_args=()
+            if [[ -v LEKTRUS_ADMIN_MIGRATION_ENABLED ]]; then
+              migration_args=(-e LEKTRUS_ADMIN_MIGRATION_ENABLED)
+            fi
             docker run -d --name lektrus-amvera-ci --network host -v lektrus-amvera-ci:/data \
+              "${migration_args[@]}" \
               -e DATABASE_URL -e LEKTRUS_ALLOWED_ORIGINS -e LEKTRUS_JWT_SECRET \
               -e LEKTRUS_APPLY_SCHEMA -e LEKTRUS_INK_VNEXT_NEW_BOARDS \
               -e LEKTRUS_INK_VNEXT_INSTALL_SCHEMA -e LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS lektrus-amvera:ci
@@ -242,13 +247,14 @@ jobs:
               try:
                   await apply_schema(conn)
                   await conn.execute("""INSERT INTO account_users
-                      (id,email,password_hash,display_name,account_role,teacher_status,email_confirmed_at)
-                      VALUES($1,'release-ci@example.test',$2,'CI','teacher','approved',now())""",
+                      (id,email,password_hash,display_name,account_role,teacher_status,email_confirmed_at,is_admin)
+                      VALUES($1,'release-ci@example.test',$2,'CI','teacher','approved',now(),true)""",
                       owner,bcrypt.hashpw(b"ci-native-release-password",bcrypt.gensalt(rounds=4)).decode())
                   await conn.execute("INSERT INTO boards(id,owner_id,title) VALUES($1,$2,'Legacy before release')",board,owner)
                   await conn.execute("""INSERT INTO board_documents(board_id,document,version,updated_by)
                       VALUES($1,$2::jsonb,1,$3)""",board,json.dumps({"version":1,"title":"Legacy before release",
-                      "view":{"x":0,"y":0,"zoom":1},"items":[]}),owner)
+                      "view":{"x":0,"y":0,"zoom":1},"items":[{"id":"release-note","kind":"text",
+                          "text":"Release migration","x":100,"y":100,"width":200,"height":80,"createdBy":str(owner)}]}),owner)
                   assert await conn.fetchval("SELECT to_regclass('ink_vnext_streams') IS NULL")
               finally:
                   await conn.close()
@@ -256,6 +262,7 @@ jobs:
           asyncio.run(seed_legacy())
           PY
           export LEKTRUS_INK_VNEXT_NEW_BOARDS=true LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=true
+          unset LEKTRUS_ADMIN_MIGRATION_ENABLED
           start_app
           python - <<'PY'
           import asyncio, os
@@ -282,8 +289,31 @@ jobs:
                       assert grant.status_code==200,grant.status_code
                       assert grant.json()["nativeBoard"] is True and grant.json()["canWrite"] is True
                       assert grant.json()["admission"]=={"state":"pilot","epoch":1,"version":1}
+                      # The image's actual release default enables explicit admin
+                      # migration, not automatic conversion of existing boards.
+                      prefix=f"/api/v1/admin/boards/{legacy}/migration-"
+                      preview=await client.get(prefix+"preflight",headers=headers)
+                      assert preview.status_code==200 and preview.json()["status"]=="candidate",preview.text
+                      evidence=preview.json()
+                      assert evidence["asset_count"]==0 and evidence.get("attachment_digest") is None,evidence
+                      payload={"expected_version":evidence["version"],"expected_digest":evidence["source_digest"],
+                          "expected_attachment_digest":evidence.get("attachment_digest")}
+                      prepared=await client.post(prefix+"prepare",headers=headers,json=payload)
+                      assert prepared.status_code==200 and prepared.json()["status"]=="prepared",prepared.text
+                      confirmed=await client.post(prefix+"confirm",headers=headers,json={**payload,
+                          "pending_policy":"checked_devices_retain_offline_never_replay_v1"})
+                      assert confirmed.status_code==200 and confirmed.json()["persistent_available"] is True,confirmed.text
+                      assert confirmed.json()["activation_available"] is True
+                      assert (await client.get(f"/api/v1/boards/{legacy}/document?entry_protocol=true",headers=headers)).json()["writer_admission"]=={"state":"legacy","epoch":0,"version":1}
+                      activated=await client.post(prefix+"activate",headers=headers,json={**payload,
+                          "clearance_id":confirmed.json()["clearance_id"]})
+                      assert activated.status_code==200 and activated.json()["reason"]=="migration_activated",activated.text
+                      imported=await client.get(f"/api/v1/boards/{legacy}/ink-vnext/entry",headers=headers)
+                      assert imported.status_code==200 and imported.json()["importedEditor"] is True,imported.text
+                      assert not imported.json().get("nativeBoard") and imported.json()["admission"]=={"state":"pilot","epoch":1,"version":1}
+                  assert await conn.fetchval("SELECT count(*) FROM board_migration_admissions")==1
                   assert await conn.fetchval("SELECT count(*) FROM lektrus_native_schema_versions")==1
-                  print("Amvera explicit native release: legacy unchanged, native creation PASS")
+                  print("Amvera release: legacy unchanged until explicit admin cutover, native and durable import PASS")
               finally:
                   await conn.close()
 
@@ -292,7 +322,7 @@ jobs:
           docker stop lektrus-amvera-ci
           docker rm lektrus-amvera-ci
           # Stop expanding native creation without disabling the gateway.
-          export LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=true
+          export LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=true LEKTRUS_ADMIN_MIGRATION_ENABLED=false
           start_app
           python - <<'PY'
           import asyncio, os
@@ -302,9 +332,10 @@ jobs:
               conn = await asyncpg.connect(os.environ["DATABASE_URL"])
               try:
                   assert await conn.fetchval("SELECT count(*) FROM lektrus_native_schema_versions")==1
-                  assert await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE head=1 AND writer_mode='isolated_test'")==1
+                  assert await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE head=1 AND writer_mode='isolated_test'")==2
                   assert await conn.fetchval("SELECT count(*) FROM boards WHERE ink_vnext_native AND ink_vnext_legacy_frozen")==1
-                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE NOT ink_vnext_native AND NOT ink_vnext_legacy_frozen")==1
+                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE NOT ink_vnext_native AND ink_vnext_legacy_frozen")==1
+                  imported=await conn.fetchval("SELECT board_id FROM board_migration_admissions")
                   native=await conn.fetchval("SELECT id FROM boards WHERE ink_vnext_native")
                   async with httpx.AsyncClient(base_url="http://127.0.0.1:8080") as client:
                       login=await client.post("/api/v1/auth/login",json={"email":"release-ci@example.test","password":"ci-native-release-password"})
@@ -313,6 +344,10 @@ jobs:
                       grant=await client.get(f"/api/v1/boards/{native}/ink-vnext/entry",headers=headers)
                       assert grant.status_code==200 and grant.json()["nativeBoard"] is True and grant.json()["canWrite"] is True
                       assert (await client.get(f"/api/v1/boards/{native}/document?entry_protocol=true",headers=headers)).status_code==409
+                      restored=await client.get(f"/api/v1/boards/{imported}/ink-vnext/entry",headers=headers)
+                      assert restored.status_code==200 and restored.json()["importedEditor"] is True and not restored.json().get("nativeBoard"),restored.text
+                      review=await client.get(f"/api/v1/admin/boards/{imported}/migration-rollback-preflight",headers=headers)
+                      assert review.status_code==200 and review.json()["status"]=="candidate",review.text
                       created=await client.post("/api/v1/boards",headers=headers,json={"title":"Created during release pause"})
                       assert created.status_code==201,created.status_code
                       legacy=created.json()["id"]
@@ -322,10 +357,25 @@ jobs:
                           "version":1,"title":"Created during release pause","view":{"x":0,"y":0,"zoom":1},"items":[]}})
                       assert saved.status_code==200,saved.status_code
                       assert (await client.get(f"/api/v1/boards/{legacy}/document?entry_protocol=true",headers=headers)).json()["writer_admission"]=={"state":"legacy","epoch":0,"version":1}
-                  assert await conn.fetchval("SELECT count(*) FROM ink_vnext_streams")==1
-                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE NOT ink_vnext_native AND NOT ink_vnext_legacy_frozen")==2
-                  print("Amvera release restart: schema and both boards retained PASS")
-                  print("Amvera native creation pause: native grant retained and new writable legacy board PASS")
+                      prefix=f"/api/v1/admin/boards/{legacy}/migration-"
+                      preview=await client.get(prefix+"preflight",headers=headers)
+                      assert preview.status_code==200 and preview.json()["status"]=="candidate",preview.text
+                      evidence=preview.json()
+                      assert evidence["asset_count"]==0 and evidence.get("attachment_digest") is None,evidence
+                      payload={"expected_version":evidence["version"],"expected_digest":evidence["source_digest"],
+                          "expected_attachment_digest":evidence.get("attachment_digest")}
+                      prepared=await client.post(prefix+"prepare",headers=headers,json=payload)
+                      assert prepared.status_code==200 and prepared.json()["status"]=="prepared",prepared.text
+                      confirmed=await client.post(prefix+"confirm",headers=headers,json={**payload,
+                          "pending_policy":"checked_devices_retain_offline_never_replay_v1"})
+                      assert confirmed.status_code==200 and confirmed.json()["activation_available"] is False,confirmed.text
+                      rejected=await client.post(prefix+"activate",headers=headers,json={**payload,
+                          "clearance_id":confirmed.json()["clearance_id"]})
+                      assert rejected.status_code==200 and rejected.json()["reason"]=="migration_activation_disabled",rejected.text
+                  assert await conn.fetchval("SELECT count(*) FROM ink_vnext_streams")==2
+                  assert await conn.fetchval("SELECT count(*) FROM board_migration_admissions")==1
+                  assert await conn.fetchval("SELECT count(*) FROM boards WHERE NOT ink_vnext_native AND NOT ink_vnext_legacy_frozen")==1
+                  print("Amvera restart: durable import and native retained, reverse review available, new cutover paused PASS")
               finally:
                   await conn.close()
 
