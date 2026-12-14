@@ -295,8 +295,9 @@ jobs:
                       preview=await client.get(prefix+"preflight",headers=headers)
                       assert preview.status_code==200 and preview.json()["status"]=="candidate",preview.text
                       evidence=preview.json()
+                      assert evidence["asset_count"]==0 and evidence.get("attachment_digest") is None,evidence
                       payload={"expected_version":evidence["version"],"expected_digest":evidence["source_digest"],
-                          "expected_attachment_digest":evidence["attachment_digest"]}
+                          "expected_attachment_digest":evidence.get("attachment_digest")}
                       prepared=await client.post(prefix+"prepare",headers=headers,json=payload)
                       assert prepared.status_code==200 and prepared.json()["status"]=="prepared",prepared.text
                       confirmed=await client.post(prefix+"confirm",headers=headers,json={**payload,
@@ -360,8 +361,9 @@ jobs:
                       preview=await client.get(prefix+"preflight",headers=headers)
                       assert preview.status_code==200 and preview.json()["status"]=="candidate",preview.text
                       evidence=preview.json()
+                      assert evidence["asset_count"]==0 and evidence.get("attachment_digest") is None,evidence
                       payload={"expected_version":evidence["version"],"expected_digest":evidence["source_digest"],
-                          "expected_attachment_digest":evidence["attachment_digest"]}
+                          "expected_attachment_digest":evidence.get("attachment_digest")}
                       prepared=await client.post(prefix+"prepare",headers=headers,json=payload)
                       assert prepared.status_code==200 and prepared.json()["status"]=="prepared",prepared.text
                       confirmed=await client.post(prefix+"confirm",headers=headers,json={**payload,
