@@ -3725,7 +3725,10 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert created.status==201,(created.status,await created.text())
                         board=UUID((await created.json())["id"])
                         await a.wait_for_url(origin+"/board/"+str(board),timeout=30000)
-                        assert gateway.boards==frozenset({imported}) and board not in gateway.boards and await gateway.allows_board(board)
+                        assert not gateway.boards
+                        assert await gateway.board_kind(board)=="native"
+                        assert await gateway.board_kind(imported)=="imported"
+                        assert await gateway.allows_board(board) and await gateway.allows_board(imported)
                         await ready(a)
                         assert (await recover(pool,board)).sequence==1
                         # Standard editor invite dialog, real authenticated member endpoint.
