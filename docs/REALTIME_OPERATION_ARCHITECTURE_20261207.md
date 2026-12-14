@@ -2734,3 +2734,15 @@ c7e3417586e70e949f4f01ab72cb2ed9778b0d37: Verify 49318211840 и API 49318211862 
 ## 15 декабря 2026 — включение vNext по умолчанию в реальном образе Amvera
 
 На main d59d9f67ba2643f3db7439f723e7450f736537ef пользователь наблюдает Legacy даже у новой доски. Доказанный разрыв: контейнерный smoke вручную экспортировал NEW_BOARDS=true и INSTALL_SCHEMA=true, а Dockerfile выставлял только ADMIN_MIGRATION_ENABLED. Runtime окружение Amvera пока не прочитано. Пакет: production image defaults APPLY_SCHEMA=true, NEW_BOARDS=true, INSTALL_SCHEMA=true, PAUSE_NEW_BOARDS=false; обычный selfhost и существующие Legacy доски не изменяются автоматически. Явные runtime overrides сохраняют приоритет; для остановки расширения использовать PAUSE_NEW_BOARDS=true, не отключать gateway у уже принятых досок. Контейнерный regression теперь проверяет actual defaults без подстановки переменных и сохранённый Legacy документ, создание native, реальный per-board admin import, restart и pause. Generic proxy smoke явно остаётся на Legacy. Не менять существующие ограничения imported subset до отдельной доказанной поддержки, не форсировать миграцию оригиналов. Exact Verify/API и live release остаются обязательными; фактическая активация в production не доказана.
+
+
+## 15 декабря 2026 — #513 принят, административный онлайн и невидимка (#514)
+
+571365d7d27d3dcf047017251ba96b7609d02763: Verify 49371310084 и API 49371310051 success. Merge 17b6e64ed44aa3f97635381c0c2918e10b2c7f74, дерево 948a1e1e972535076c0faf22f73eecf20ee3055e совпадает. Live Amvera и runtime overrides ещё не подтверждены.
+
+Следующий пакет: admin-only sparse presence snapshot из существующего Legacy roster и авторизованных vNext socket leases, дедупликация по account/board, исключение невидимых, обновление одним запросом раз в 3 секунды только при открытом каталоге/миграции/досках пользователя. Отдельная кнопка невидимки с общей настройкой, landscape bridge и vNext opt-in handshake/update, без изменения прав writer и без дополнительного запроса на каждый ink frame. Не подменять отсутствие ответа нулём. Новый vNext roster учитывает фактические подключённые сокеты, отдельный vNext idle policy и публичный roster не добавлены. Миграционный subset и оригиналы не изменены. Exact Verify/API необходимы.
+
+
+### 15 декабря 2026 — исправление API #515 и объединение с #516
+
+На e8aacd5961aa05ec15e29ad8b031cc814691ac3d Verify 49377567385 success, API 49377567485: все пять realtime browser jobs success, api-integration 151967035418 failure: test_admin_board_presence_snapshot_deduplicates_and_is_private, 422 вместо 403. Причина — отсутствующий импорт FastAPI Response (отложенная аннотация превращала параметр в обязательный query). Добавлен импорт. #516 Verify 49380539673 success, merge dbebc701333f5cb73475834757c0f9adb87e2e84 (дерево совпадает с кандидатом 0af6567). Согласованы пересекающиеся изменения App, NativeAuthorityBoard, BoardApp и журнал; сохранены остальные файлы #516. Повтор exact Verify/API на объединённом кандидате обязателен. Публикация Amvera ещё не подтверждена.

@@ -2096,13 +2096,14 @@ const itemIconName = (item: Item): IconName => {
   return "marker";
 };
 
-function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false, rollbackEditor, authorityEditor }: {
+function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = false, adminMaintenance = false, adminInvisible = false, onAdminInvisibleChange, globalRolePreview="actual", onGlobalRolePreviewChange, onBackToBoards, onLogout, onBoardChanged, initialRemoteVersion = null, initialPrepared, demoMode = false, demoInitialDocument, selfhostMode = false, rollbackEditor, authorityEditor }: {
   authUser: AuthUser;
   boardSummary: BoardSummary;
   accountRole: AccountRole;
   isAppAdmin?: boolean;
   adminMaintenance?: boolean;
   adminInvisible?: boolean;
+  onAdminInvisibleChange?:(value:boolean)=>void;
   globalRolePreview?:BoardRolePreview;
   onGlobalRolePreviewChange?:(role:"actual"|AccountRole)=>void;
   onBackToBoards: () => void;
@@ -9762,6 +9763,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
         </div>
         <div className="topbar-right">
+          {!layoutEditing&&!publicPresentation&&(showAdminControls||!!authorityEditor)&&onAdminInvisibleChange&&<button type="button" className="board-admin-visibility" aria-label="Невидимка" aria-pressed={adminInvisible} title={adminInvisible?"Невидимка включена · показать присутствие":"Присутствие видно · включить невидимку"} onClick={()=>onAdminInvisibleChange(!adminInvisible)}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>{adminInvisible&&<path d="M3 3l18 18"/>}</svg></button>}
           {importedAuthority&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id} migration/>}
           {rollbackEditor&&<><LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>
             <InkRetainedRecoveryMenu board={boardSummary.id} account={authUser.id} writer="application-ink-v1"/></>}

@@ -49,6 +49,7 @@ class InkPilotGateway:
         self._handshakes=0
         self._closed=False
         self._tasks:set[asyncio.Task]=set()
+        self._presence={}
 
     async def board_kind(self,board_id: UUID):
         if self.native_board_admission is None:
@@ -85,6 +86,12 @@ class InkPilotGateway:
             if pending:
                 pending=False
                 self._handshakes-=1
+        presence_key=object()
+        def presence(meta,visible):
+            if visible:
+                self._presence[presence_key]=(board_id,{key:meta[key] for key in ("user_id","name","role","participant_role")})
+            else:
+                self._presence.pop(presence_key,None)
         async def authenticate(token):
             identity=await self.authenticate(board_id,token)
             if self.require_frozen_legacy:
@@ -106,7 +113,8 @@ class InkPilotGateway:
                     await identity.read(conn,target,actor)
                     return await read_fenced_watermark(conn,target,epoch)
                 return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch,epoch,
-                    identity.authorize_object_motion,read_watermark,authorize_retirement=identity.authorize_retirement)
+                    identity.authorize_object_motion,read_watermark,authorize_retirement=identity.authorize_retirement,
+                    presence_meta=identity.presence_meta)
             if identity.authorize_object_motion is not None:
                 raise PermissionError("object_motion_scope_required")
             async with self.registry.pool.acquire() as conn:
@@ -121,16 +129,24 @@ class InkPilotGateway:
                 return await read_fenced_watermark(conn,target,None)
             return SocketIdentity(identity.actor,read_unversioned,identity.write,
                 identity.seat_lease,identity.authorize_batch,read_watermark=read_watermark,
-                authorize_retirement=identity.authorize_retirement)
+                authorize_retirement=identity.authorize_retirement,presence_meta=identity.presence_meta)
         try:
             await _serve_ink_socket(ws,pool=self.registry.pool,board_id=board_id,
                 acquire_room=lambda:self.registry.lease(board_id),
                 allowed_origins=self.origins,
                 authenticate=authenticate,
-                on_admitted=admitted,participant_seats=self.registry.participant_seats,journal=journal)
+                on_admitted=admitted,participant_seats=self.registry.participant_seats,journal=journal,on_presence=presence)
         finally:
             admitted()
             self._tasks.discard(task)
+            self._presence.pop(presence_key,None)
+
+    def presence_snapshot(self):
+        # The same single event loop owns socket admission and cleanup.
+        boards={}
+        for board,meta in self._presence.values():
+            boards.setdefault(board,[]).append(dict(meta))
+        return boards
 
     def stats(self):
         return {**self.registry.stats(),"handshakes":self._handshakes,

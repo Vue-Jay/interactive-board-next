@@ -192,3 +192,8 @@ html body .lectris-workspace .lectris-workspace-stage .admin-redesign .admin-gue
 .admin-migration-panel .admin-migration-actions{display:flex;gap:8px;flex-wrap:wrap}
 .admin-migration-panel .admin-migration-summary{display:flex;gap:12px;flex-wrap:wrap}
 .admin-migration-panel .admin-migration-status{overflow-wrap:anywhere;max-width:100%}
+
+.admin-board-online{display:flex;flex-direction:column;gap:3px;margin:3px 0;min-width:0}
+.admin-board-online[data-state="online"]>small:first-child{color:#16803c!important;font-weight:650}
+.admin-board-online i{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px}
+.admin-board-online-names{display:flex!important;flex-wrap:wrap;gap:3px 10px;overflow-wrap:anywhere}

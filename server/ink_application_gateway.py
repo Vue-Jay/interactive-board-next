@@ -136,7 +136,8 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
         return SocketIdentity(identity.actor, read, write, identity.seat_lease, identity.authorize_batch,
             authorize_object_motion=authorize_motion if enabled else None,
             read_fenced=read_fenced if identity.read_fenced is not None else None,
-            authorize_retirement=authorize_retirement if identity.authorize_retirement is not None else None)
+            authorize_retirement=authorize_retirement if identity.authorize_retirement is not None else None,
+            presence_meta=identity.presence_meta)
 
     return InkPilotGateway(registry, boards=boards, allowed_origins=frozenset(origins),
                            authenticate=bound_authenticate, require_frozen_legacy=True,object_motion_boards=motion,

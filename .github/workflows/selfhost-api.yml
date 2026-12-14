@@ -265,9 +265,9 @@ jobs:
           unset LEKTRUS_APPLY_SCHEMA LEKTRUS_INK_VNEXT_NEW_BOARDS LEKTRUS_INK_VNEXT_INSTALL_SCHEMA LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS LEKTRUS_ADMIN_MIGRATION_ENABLED
           start_app
           python - <<'PY'
-          import asyncio, os
+          import asyncio, os, json
           from uuid import UUID
-          import asyncpg, httpx
+          import asyncpg, httpx, websockets
 
           async def native_release_smoke():
               legacy = UUID("10000000-0000-4000-8000-000000000002")
@@ -311,6 +311,41 @@ jobs:
                       imported=await client.get(f"/api/v1/boards/{legacy}/ink-vnext/entry",headers=headers)
                       assert imported.status_code==200 and imported.json()["importedEditor"] is True,imported.text
                       assert not imported.json().get("nativeBoard") and imported.json()["admission"]=={"state":"pilot","epoch":1,"version":1}
+                      # Real authenticated sockets: initial hidden admission, live
+                      # visibility changes, independent boards, cleanup on disconnect.
+                      async def roster():
+                          result=await client.get("/api/v1/admin/board-presence",headers=headers)
+                          assert result.status_code==200,result.text
+                          return result.json()
+                      async def wait_for_frame(socket,kind):
+                          async with asyncio.timeout(10):
+                              while True:
+                                  frame=json.loads(await socket.recv())
+                                  if frame["type"]==kind:
+                                      return frame
+                      for board in (new,legacy):
+                          async with websockets.connect(
+                              f"ws://127.0.0.1:8080/api/v1/boards/{board}/ink-vnext/events",
+                              origin="https://lektrus.example") as socket:
+                              await socket.send(json.dumps({"type":"hello","protocol":"lektrus-ink-v1",
+                                  "token":login.json()["access_token"],"after":None,"board_id":str(board),
+                                  "pilot_epoch":1,"object_motion":True,"presence_visible":False}))
+                              await wait_for_frame(socket,"ready")
+                              assert str(board) not in await roster()
+                              await socket.send(json.dumps({"type":"presence_visibility","visible":True}))
+                              await socket.send(json.dumps({"type":"ping"}))
+                              await wait_for_frame(socket,"pong")
+                              assert [u["name"] for u in (await roster())[str(board)]]==["CI"]
+                              await socket.send(json.dumps({"type":"presence_visibility","visible":False}))
+                              await socket.send(json.dumps({"type":"ping"}))
+                              await wait_for_frame(socket,"pong")
+                              assert str(board) not in await roster()
+                              await socket.send(json.dumps({"type":"presence_visibility","visible":True}))
+                              await socket.send(json.dumps({"type":"ping"}))
+                              await wait_for_frame(socket,"pong")
+                          async with asyncio.timeout(10):
+                              while str(board) in await roster():
+                                  await asyncio.sleep(.1)
                   assert await conn.fetchval("SELECT count(*) FROM board_migration_admissions")==1
                   assert await conn.fetchval("SELECT count(*) FROM lektrus_native_schema_versions")==1
                   print("Amvera release: legacy unchanged until explicit admin cutover, native and durable import PASS")

@@ -1133,6 +1133,8 @@ export const selfhostAdminSetSubscription=(userId:string,plan:"free"|"pro",until
     method:"PATCH",body:JSON.stringify({plan,until}),
   });
 export const selfhostAdminBoards=()=>selfhostRequest<SelfhostAdminBoard[]>("/api/v1/admin/boards");
+export type AdminBoardPresence=Record<string,SelfhostPresenceUser[]>;
+export const selfhostAdminBoardPresence=()=>selfhostRequest<AdminBoardPresence>("/api/v1/admin/board-presence");
 export const selfhostAdminUserWorkspace=(userId:string)=>selfhostRequest<SelfhostAdminBoard[]>(
   "/api/v1/admin/users/"+encodeURIComponent(userId)+"/boards"
 );

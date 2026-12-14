@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {PwaInstallOffer} from "./PwaInstallOffer";
+import {useAdminInvisiblePreference} from "./adminInvisiblePreference";
 import { LEKTRUS_LOCAL_TEST_MODE } from "./lektrusLocalTestMode";
 import AuthScreen from "./AuthScreen";
 import { loadGlobalInterfaceLayout, saveInterfaceLayout } from "./lektrusInterfaceLayout";
@@ -222,8 +223,7 @@ export default function App() {
   const [adminInspecting,setAdminInspecting]=useState(false);
   const [adminEdit,setAdminEdit]=useState(()=>{try{return localStorage.getItem("onlinerepetitor.adminEdit")==="1"}catch{return false}});
   const changeAdminEdit=useCallback((value:boolean)=>{setAdminEdit(value);try{localStorage.setItem("onlinerepetitor.adminEdit",value?"1":"0")}catch{}},[]);
-  const [adminInvisible,setAdminInvisible]=useState(()=>{try{return localStorage.getItem("onlinerepetitor.adminInvisible")==="1"}catch{return false}});
-  const changeAdminInvisible=useCallback((value:boolean)=>{setAdminInvisible(value);try{localStorage.setItem("onlinerepetitor.adminInvisible",value?"1":"0")}catch{}},[]);
+  const [adminInvisible,changeAdminInvisible]=useAdminInvisiblePreference();
   const [activeBoard, setActiveBoard] = useState<BoardSummary | null>(null);
   const [pilotBoard,setPilotBoard]=useState<{route:AppRoute;entry:ApplicationInkEntry}|null>(null);
   const [rollbackEntry,setRollbackEntry]=useState<{route:AppRoute;actor:string}|null>(null);
@@ -932,7 +932,7 @@ export default function App() {
       initialPrepared:preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?
         {...preparedBoard,startedAt:performance.timeOrigin+preparedBoard.startedAt,documentReadyAt:performance.timeOrigin+preparedBoard.documentReadyAt}:undefined}:undefined;
     const path=route.kind==="board"?window.location.pathname+window.location.search+window.location.hash:`/board/${id}`;
-    return <BrowserBoardLandscape key={path} path={path} payload={activePilot?undefined:payload} pilot={activePilot??undefined} onBack={returnFromBoard} onLogout={logout} onChanged={boardChanged} onRoleChange={changeAppRolePreview}/>;
+    return <BrowserBoardLandscape key={path} path={path} payload={activePilot?undefined:payload} pilot={activePilot??undefined} onBack={returnFromBoard} onLogout={logout} onChanged={boardChanged} onRoleChange={changeAppRolePreview} onInvisibleChange={isAppAdmin&&appRolePreview==="actual"?changeAdminInvisible:undefined}/>;
   }
 
   if(activePilot)return <Suspense fallback={<BoardLoadingScreen/>}><ApplicationInkBoard entry={activePilot} onExit={returnFromBoard}/></Suspense>;
@@ -1000,6 +1000,7 @@ export default function App() {
       onGlobalRolePreviewChange={changeAppRolePreview}
       adminMaintenance={adminInspecting && isAppAdmin && adminEdit}
       adminInvisible={adminInvisible}
+      onAdminInvisibleChange={isAppAdmin&&appRolePreview==="actual"?changeAdminInvisible:undefined}
       initialRemoteVersion={remoteVersion}
       applicationRollback={applicationRollback}
       initialPrepared={preparedBoard?.boardId===activeBoard.id&&preparedBoard.actorId===authUser.id&&preparedBoard.version===remoteVersion?preparedBoard:undefined}

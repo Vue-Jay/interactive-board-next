@@ -290,3 +290,29 @@ async def test_gateway_uses_bound_single_statement_without_changing_send_policy(
     gateway=ink_pilot_gateway.InkPilotGateway(registry,boards=frozenset({board}),
         allowed_origins=frozenset({"http://localhost"}),authenticate=authenticate,require_frozen_legacy=managed)
     await gateway.serve(SimpleNamespace(headers={"origin":"http://localhost"}),board)
+
+
+@pytest.mark.asyncio
+async def test_gateway_presence_lifetime_and_visibility(monkeypatch):
+    board,actor=uuid4(),uuid4()
+    meta={"user_id":str(actor),"name":"Admin","role":"viewer","participant_role":"observer","is_admin":True}
+    async def fetchval(query,target):return False
+    @asynccontextmanager
+    async def acquire():yield SimpleNamespace(fetchval=fetchval)
+    async def authenticate(target,token):
+        return ink_pilot_gateway.SocketIdentity(actor,None,None,presence_meta=meta)
+    async def serve(_ws,**kwargs):
+        bound=await kwargs["authenticate"]("token")
+        kwargs["on_admitted"]()
+        kwargs["on_presence"](bound.presence_meta,False)
+        assert gateway.presence_snapshot()=={}
+        kwargs["on_presence"](bound.presence_meta,True)
+        assert gateway.presence_snapshot()[board]==[{key:value for key,value in meta.items() if key!="is_admin"}]
+        kwargs["on_presence"](bound.presence_meta,False)
+        assert gateway.presence_snapshot()=={}
+        kwargs["on_presence"](bound.presence_meta,True)
+    monkeypatch.setattr(ink_pilot_gateway,"_serve_ink_socket",serve)
+    registry=SimpleNamespace(pool=SimpleNamespace(acquire=acquire),participant_seats=None)
+    gateway=ink_pilot_gateway.InkPilotGateway(registry,boards=frozenset({board}),allowed_origins=frozenset({"http://localhost"}),authenticate=authenticate)
+    await gateway.serve(SimpleNamespace(headers={"origin":"http://localhost"}),board)
+    assert gateway.presence_snapshot()=={}

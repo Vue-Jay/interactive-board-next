@@ -2007,6 +2007,10 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             # open an old editor socket alongside the new journal.
             await websocket.close(code=4403)
             return
+        # Invisible presence is a privilege of the authenticated administrator.
+        # Old clients may request it, but cannot hide an ordinary account.
+        if presence_enabled and not user["is_admin"]:
+            presence_visible=True
         current_role = user["role"]
         current_version = user["version"]
         if len(_subscribers[board_id]) >= 100:
