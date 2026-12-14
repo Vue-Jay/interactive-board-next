@@ -68,14 +68,14 @@ async def require_application_motion_state(conn, board, enabled):
         raise PermissionError("object_motion_delivery_not_enabled")
 
 
-def create_application_gateway(pool, boards, origins, *, legacy_busy, object_motion=False, object_motion_boards=None,new_boards=False):
+def create_application_gateway(pool, boards, origins, *, legacy_busy, object_motion=False, object_motion_boards=None,new_boards=False,persistent_imports=False):
     if not callable(legacy_busy) or type(object_motion) is not bool:
         raise ValueError("legacy_socket_policy_required")
     boards=frozenset(boards)
     motion=frozenset(boards if object_motion else ()) if object_motion_boards is None else frozenset(object_motion_boards)
     if (object_motion and object_motion_boards is not None) or not motion<=boards:
         raise ValueError("object_motion_board_not_allowlisted")
-    if type(new_boards) is not bool:
+    if type(new_boards) is not bool or type(persistent_imports) is not bool or persistent_imports and not new_boards:
         raise ValueError("invalid_native_gateway_scope")
     # Mixed admission uses one motion-capable registry for both modes.
     # An imported board must explicitly opt in to motion; never silently
@@ -91,6 +91,10 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
     async def native_admission(board):
         async with pool.acquire() as conn:
             return await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1 AND deleted_at IS NULL",board) is True
+    async def imported_admission(board):
+        from admin_migration_admission import persistent_import_on_connection
+        async with pool.acquire() as conn:
+            return await persistent_import_on_connection(conn,board)
     authenticators={enabled:create_ink_authenticator(pool,authorize_object=authorize_application_ink,
                         require_eligible_read=True,object_motion=enabled) for enabled in (False,True)}
 
@@ -103,7 +107,8 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
         native=await native_admission(board) if new_boards else False
         if board in boards and native:
             raise PermissionError("native_board_in_imported_scope")
-        if board not in boards and not native:
+        if board not in boards and not native and not (
+                persistent_imports and await imported_admission(board)):
             raise PermissionError("application_ink_board_not_allowlisted")
         enabled=new_boards or board in motion
         identity = await authenticators[enabled](board, token)
@@ -135,4 +140,5 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
 
     return InkPilotGateway(registry, boards=boards, allowed_origins=frozenset(origins),
                            authenticate=bound_authenticate, require_frozen_legacy=True,object_motion_boards=motion,
-                           native_board_admission=native_admission if new_boards else None)
+                           native_board_admission=native_admission if new_boards else None,
+                           imported_board_admission=imported_admission if persistent_imports else None)

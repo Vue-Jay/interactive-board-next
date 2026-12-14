@@ -181,9 +181,11 @@ async def lifespan(app: FastAPI):
                 await conn.fetchval("SELECT count(*) FROM ink_vnext_rollback_stages WHERE FALSE")
                 if native_boards:
                     await conn.fetchval("SELECT ink_vnext_native FROM boards LIMIT 1")
+                    await conn.fetchval("SELECT count(*) FROM board_migration_admissions WHERE FALSE")
             app.state.ink_vnext_gateway = create_application_gateway(
                 app.state.pool, ink_boards, allowed_origins(),
-                legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards,new_boards=native_boards)
+                legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards,
+                new_boards=native_boards,persistent_imports=native_boards)
             async def reap_ink_rooms():
                 while True:
                     await asyncio.sleep(30)
@@ -918,7 +920,8 @@ async def application_native_rollback_entry(board_id: UUID, request: Request,
 @app.get("/api/v1/boards/{board_id}/ink-vnext/entry")
 async def application_ink_entry(board_id: UUID, request: Request, authorization: str | None = Header(None)):
     gateway = getattr(request.app.state, "ink_vnext_gateway", None)
-    if gateway is None or not await gateway.allows_board(board_id):
+    kind=await gateway.board_kind(board_id) if gateway is not None else None
+    if kind is None:
         error(404, "Доска недоступна.")
     if not authorization or not authorization.startswith("Bearer "):
         error(401, "Требуется авторизация.")
@@ -933,7 +936,7 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
         error(409, "Новый режим синхронизации недоступен.")
     if result["admission"]["state"] != "pilot" or result["source"] is None or _subscribers.get(board_id):
         error(409, "Новый режим синхронизации недоступен.")
-    if gateway.new_boards and board_id not in gateway.boards:
+    if kind=="native":
         result["nativeBoard"]=True
     elif gateway.new_boards and gateway.motion_enabled(board_id):
         # Ordinary editor reuses the bounded verified raster decoder. At most
