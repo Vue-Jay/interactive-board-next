@@ -537,6 +537,27 @@ def make_admin_router(current_user) -> APIRouter:
             "deleted_at": row["deleted_at"].isoformat() if row["deleted_at"] else None,
         } for row in rows]
 
+    @router.get("/api/v1/admin/board-presence")
+    async def admin_board_presence(request: Request, response: Response, user=Depends(current_user)):
+        require_admin(user)
+        from app import _subscriber_users, _unique_presence
+        # A sparse roster; missing board IDs mean no visible live participants.
+        # Never enumerate inactive boards or open a room for the observer.
+        by_board={board:{m["user_id"]:m for m in _unique_presence(board)}
+                  for board in tuple(_subscriber_users)}
+        gateway=getattr(request.app.state,"ink_vnext_gateway",None)
+        if gateway is not None:
+            for board,users in gateway.presence_snapshot().items():
+                entries=by_board.setdefault(board,{})
+                for meta in users:
+                    entries.setdefault(meta["user_id"],meta)
+        response.headers["Cache-Control"]="no-store"
+        return {str(board):sorted(
+            ({"user_id":m["user_id"],"name":m["name"],"role":m["role"],
+              "participant_role":m.get("participant_role")} for m in users.values()),
+            key=lambda m:(m["role"]!="owner",m["name"].casefold()))
+            for board,users in by_board.items() if users}
+
     @router.get("/api/v1/admin/boards/{board_id}/migration-preflight")
     async def admin_migration_preflight(board_id: UUID, request: Request, user=Depends(current_user)):
         require_admin(user)

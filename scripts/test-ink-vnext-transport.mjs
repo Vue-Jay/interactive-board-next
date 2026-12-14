@@ -802,3 +802,19 @@ await import("./test-ink-pilot-camera.mjs");
   handle.close();queue.length=0;
   console.log("Contiguous ACKs share one durable retirement, unacknowledged suffix survives reconnect PASS");
 }
+
+// Invisible preference is negotiated before admission, updated without reconnect,
+// and reused on a reconnect. The ordinary protocol stays unchanged.
+{
+ timers.clear();let visible=false;
+ const presence=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",presenceVisibility:()=>visible,
+  socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+ presence.start();await tick();const s=sockets.at(-1);s.open();assert.equal(JSON.parse(s.sent[0]).presence_visible,false);
+ visible=true;presence.setPresenceVisible();assert.equal(s.sent.length,1);
+ ready(s);assert.deepEqual(JSON.parse(s.sent[1]),{type:"presence_visibility",visible:true});
+ snapshot(s,0);caught(s,0);visible=false;presence.setPresenceVisible();
+ assert.deepEqual(JSON.parse(s.sent.at(-1)),{type:"presence_visibility",visible:false});assert.equal(presence.getState(),"online");
+ presence.setPresenceVisible();assert.equal(s.sent.filter(x=>JSON.parse(x).type==="presence_visibility").length,2);
+ s.disconnect();await tick();const retry=[...timers].find(([,v])=>v.ms===250);assert.ok(retry);timers.delete(retry[0]);retry[1].fn();await tick();
+ const next=sockets.at(-1);next.open();assert.equal(JSON.parse(next.sent[0]).presence_visible,false);presence.close();
+}

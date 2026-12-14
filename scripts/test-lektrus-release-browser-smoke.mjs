@@ -34,6 +34,7 @@ const studioUser={id:"00000000-0000-4000-8000-000000000001",email:"admin@example
 let publishedLayout=null;
 let fixtureAvatar=null,avatarWrites=0;
 let adminBoardWrites=0,adminInkEntryRequests=0,adminPrepareRequests=0,adminConfirmRequests=0;
+let adminOnline=true;
 const adminSourceDigest="a".repeat(64),adminAttachmentDigest="b".repeat(64);
 const adminA="00000000-0000-4000-8000-000000000011",adminB="00000000-0000-4000-8000-000000000012",adminC="00000000-0000-4000-8000-000000000013";
 const adminBoardA="00000000-0000-4000-8000-000000000021",adminBoardB="00000000-0000-4000-8000-000000000022";
@@ -63,6 +64,7 @@ const server=await createServer({configFile:"./vite.config.ts",
    // The list is genuinely asynchronous on each remount, including Back.
    if(path==="/api/v1/admin/users"){await delay(400);return send(rows)}
    if(path==="/api/v1/admin/boards")return send([board(adminBoardA,"Доска Алексея",rows[0]),board(adminBoardB,"Доска Бориса",rows[1])]);
+   if(path==="/api/v1/admin/board-presence")return send(adminOnline?{[adminBoardA]:[{user_id:adminA,name:"Алексей",role:"owner",participant_role:"owner"}]}:{});
    if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024});
    if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-prepare"){
     if(req.method!=="POST")return send({detail:"Wrong method"},405);
@@ -274,11 +276,22 @@ try{
   await click(panel(adminA)+" .admin-board-card>button");
   await wait(`location.pathname===${JSON.stringify("/board/"+adminBoardA)}&&!!document.querySelector("section.board")`,"Admin legacy board did not open through normal route",30000);
   await wait('!!document.querySelector(\'.board-access-status[aria-label="Только просмотр"]\')',"Inspection must remain read-only");
+  await clickReady(".board-admin-visibility");
+  await wait('document.querySelector(".board-admin-visibility")?.getAttribute("aria-pressed")==="true"',"Admin visibility did not toggle");
+  assert.equal(await evaluate('localStorage.getItem("onlinerepetitor.adminInvisible")'),"1");
+  await clickReady(".board-admin-visibility");
+  await wait('document.querySelector(".board-admin-visibility")?.getAttribute("aria-pressed")==="false"',"Admin visibility did not restore");
+  assert.equal(await evaluate('localStorage.getItem("onlinerepetitor.adminInvisible")'),"0");
+  assert.equal(adminBoardWrites,0,"Presence preference must not write the document");
   await click(".back-to-boards");
   await hasBoard(adminA,"Доска Алексея");
   assert.ok(await evaluate('location.search.includes("section=admin")&&location.search.includes("admin-tab=users")'));
   await click(".admin-section-nav button:nth-child(2)");
   await wait('document.querySelectorAll(".admin-board-list .admin-board-card").length===2',"Board catalogue did not load");
+  await wait('document.querySelector(".admin-board-card .admin-board-online[data-state=online]")?.textContent.includes("Алексей")',"Admin roster missing on initial load");
+  assert.equal(await evaluate('document.querySelectorAll(".admin-board-online[data-state=offline]").length'),1);
+  adminOnline=false;
+  await wait('document.querySelectorAll(".admin-board-online[data-state=offline]").length===2',"Roster did not refresh after participant left",10000);
   await evaluate(`(()=>{const e=document.querySelector('[aria-label="Поиск досок"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,${JSON.stringify(adminBoardB)});e.dispatchEvent(new Event("input",{bubbles:true}));})()`);
   await wait('document.querySelectorAll(".admin-board-list .admin-board-card").length===1',"Search by ID did not filter boards");
   await click(".admin-board-list .admin-board-card>button");

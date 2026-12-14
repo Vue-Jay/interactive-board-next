@@ -900,3 +900,28 @@ async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(c
         assert await conn.fetchval("SELECT storage_name FROM board_migration_preparation_assets WHERE board_id=$1",board)==storage
         await conn.execute("DELETE FROM boards WHERE id=$1",board)
         assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_preparation_assets WHERE board_id=$1)",board)
+
+
+@pytest.mark.asyncio
+async def test_admin_board_presence_snapshot_deduplicates_and_is_private(client,monkeypatch):
+    from app import _subscriber_users
+    from types import SimpleNamespace
+    async with app.state.pool.acquire() as conn:
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1", TEACHER)
+    _, administrator=await sign_in(client,"teacher@example.test")
+    _, student=await sign_in(client,"student@example.test")
+    board,other=uuid4(),uuid4()
+    teacher={"user_id":str(TEACHER),"name":"Teacher","role":"owner","participant_role":"owner"}
+    learner={"user_id":str(STUDENT),"name":"Student","role":"editor","participant_role":"student"}
+    monkeypatch.setitem(_subscriber_users,board,{object():teacher,object():teacher})
+    monkeypatch.setattr(app.state,"ink_vnext_gateway",SimpleNamespace(presence_snapshot=lambda:{board:[teacher,learner],other:[learner,learner]}),raising=False)
+    path="/api/v1/admin/board-presence"
+    assert (await client.get(path)).status_code==401
+    assert (await client.get(path,headers=student)).status_code==403
+    snapshot=await client.get(path,headers=administrator)
+    assert snapshot.status_code==200 and snapshot.headers["cache-control"]=="no-store"
+    assert snapshot.json()[str(board)]==[teacher,learner]
+    assert snapshot.json()[str(other)]==[learner]
+    _subscriber_users[board].clear()
+    monkeypatch.setattr(app.state.ink_vnext_gateway,"presence_snapshot",lambda:{})
+    assert str(board) not in (await client.get(path,headers=administrator)).json()

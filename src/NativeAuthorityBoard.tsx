@@ -1,4 +1,5 @@
-import {lazy,Suspense,useEffect,useState} from "react";
+import {lazy,Suspense,useEffect,useRef,useState} from "react";
+import {useAdminInvisiblePreference} from "./adminInvisiblePreference";
 import type {ApplicationInkEntry} from "./applicationInkEntry";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {selfhostDownloadAsset,selfhostUploadAsset} from "./selfhostApi";
@@ -21,6 +22,10 @@ type Session=ReturnType<typeof createInkSession>;
 function canonical(v:unknown){return JSON.stringify(v,(_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value)}
 export default function NativeAuthorityBoard({config}:{config:Config}){
   const [props,setProps]=useState<AuthorityEditorProps|null>(null);
+  const [adminInvisible,changeAdminInvisible]=useAdminInvisiblePreference();
+  const invisibleRef=useRef(adminInvisible);invisibleRef.current=adminInvisible;
+  const presenceSession=useRef<Session|Owned|undefined>(undefined);
+  useEffect(()=>presenceSession.current?.setPresenceVisible(),[adminInvisible]);
   const [status,setStatus]=useState("connecting");
   const [ready,setReady]=useState(false),[editReady,setEditReady]=useState(false);
   const [error,setError]=useState("");
@@ -152,6 +157,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,
         credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
         objectMotion:true,nativeObjects:native,
+        presenceVisibility:access.isAdmin?()=>!invisibleRef.current:undefined,
         objectBounds:(id:string)=>{
           const body=session?.getConfirmedObjectPose(id)?.body??frozenItems.get(id);
           return body?{width:Number(body.width),height:Number(body.height),locked:body.locked===true}:undefined;
@@ -181,7 +187,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       };
       const opened=config.canWrite?await openOwnedInkSession(options):createInkSession(options);
       if(cancelled){await opened.close(true);return}
-      session=opened;
+      session=opened;presenceSession.current=opened;
       if(config.canWrite){
         const active=opened as Owned;
         setRecover(()=>async()=>{
@@ -211,10 +217,11 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         }
       };
       setProps({authorityEditor,editor:{authUser:user,boardSummary:board,accountRole:access.role,
-        onBackToBoards:config.onExit,onLogout:config.onExit,onBoardChanged:()=>{}}});
+        onBackToBoards:config.onExit,onLogout:config.onExit,onBoardChanged:()=>{},
+        onAdminInvisibleChange:access.isAdmin?changeAdminInvisible:undefined}});
       opened.start();schedule();
     }catch(e){report(e);setStatus("blocked")}})();
-    return()=>{cancelled=true;disposeAssets();if(frameId)cancelAnimationFrame(frameId);stop();listeners.clear();void session?.close(true).catch(()=>{})};
+    return()=>{cancelled=true;if(presenceSession.current===session)presenceSession.current=undefined;disposeAssets();if(frameId)cancelAnimationFrame(frameId);stop();listeners.clear();void session?.close(true).catch(()=>{})};
   },[config]);
   // The same BoardApp remains mounted while reconnecting. Never reveal a
   // frozen fallback or open another writer. Explicit recovery is available.
@@ -227,6 +234,6 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       {config.importedEditor&&!props&&<Suspense fallback={null}><LegacyRecovery key={config.board+":"+config.author} board={config.board} account={config.author} migration/></Suspense>}
       <button onClick={()=>{if(!config.canWrite||window.confirm("Выйти? Неподтверждённые операции останутся в локальном журнале."))config.onExit()}}>К доскам</button>
     </div>}
-    {props?<Suspense fallback={<div role="status">Загружаем доску…</div>}><Board {...props}/></Suspense>:<button onClick={config.onExit}>К доскам</button>}
+    {props?<Suspense fallback={<div role="status">Загружаем доску…</div>}><Board {...props} editor={{...props.editor,adminInvisible}}/></Suspense>:<button onClick={config.onExit}>К доскам</button>}
   </div>;
 }

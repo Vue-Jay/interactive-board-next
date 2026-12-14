@@ -10,7 +10,7 @@ const Demo=lazy(()=>import("./PublicDemoBoard"));
 const FRAME="lektrus-board-frame";
 const CHANNEL="lektrus:browser-board";
 type BoardProps=LegacyBoardProps;
-export type BrowserBoardPayload=Omit<BoardProps,"onBackToBoards"|"onLogout"|"onBoardChanged"|"onGlobalRolePreviewChange"> & {mountKey:number};
+export type BrowserBoardPayload=Omit<BoardProps,"onBackToBoards"|"onLogout"|"onBoardChanged"|"onGlobalRolePreviewChange"|"onAdminInvisibleChange"> & {mountKey:number};
 type Orientation=ScreenOrientation & {lock?:(value:"landscape")=>Promise<void>};
 let orientationGeneration=0;
 let orientationEngaged=false;
@@ -97,16 +97,17 @@ type HostProps={
  path:string; demo?:boolean; payload?:BrowserBoardPayload;pilot?:ApplicationInkEntry;
  onBack:()=>void;onLogout:()=>void;onChanged?:(board:BoardProps["boardSummary"])=>void;
  onRoleChange?:BoardProps["onGlobalRolePreviewChange"];
+ onInvisibleChange?:BoardProps["onAdminInvisibleChange"];
 };
 /** The transformed element is the iframe, not BoardApp. The browser itself
  * converts pointer coordinates into its independent landscape CSS viewport.
  * Canvas, editor portals, overlays and pinch gestures all share that viewport. */
-export function BrowserBoardLandscape({path,demo,payload,pilot,onBack,onLogout,onChanged,onRoleChange}:HostProps){
+export function BrowserBoardLandscape({path,demo,payload,pilot,onBack,onLogout,onChanged,onRoleChange,onInvisibleChange}:HostProps){
  const iframe=useRef<HTMLIFrameElement>(null),host=useRef<HTMLDivElement>(null),area=useRef<HTMLDivElement>(null);
  const [ready,setReady]=useState(false),[timedOut,setTimedOut]=useState(false),[attempt,setAttempt]=useState(0);
  const [size,setSize]=useState(()=>({width:innerWidth,height:innerHeight,rotated:innerHeight>innerWidth}));
- const callbacks=useRef({onBack,onLogout,onChanged,onRoleChange});
- callbacks.current={onBack,onLogout,onChanged,onRoleChange};
+ const callbacks=useRef({onBack,onLogout,onChanged,onRoleChange,onInvisibleChange});
+ callbacks.current={onBack,onLogout,onChanged,onRoleChange,onInvisibleChange};
  const latest=useRef({payload,demo,pilot});
  latest.current={payload,demo,pilot};
  const send=()=>iframe.current?.contentWindow?.postMessage({channel:CHANNEL,type:"payload",...latest.current},location.origin);
@@ -158,6 +159,7 @@ export function BrowserBoardLandscape({path,demo,payload,pilot,onBack,onLogout,o
     case "logout":callbacks.current.onLogout();break;
     case "changed":if(event.data.board?.id===latest.current.payload?.boardSummary.id)callbacks.current.onChanged?.(event.data.board);break;
     case "role":if(["actual","teacher","student"].includes(event.data.role))callbacks.current.onRoleChange?.(event.data.role);break;
+    case "admin-invisible":if(typeof event.data.value==="boolean"&&latest.current.payload?.isAppAdmin&&latest.current.payload.globalRolePreview==="actual")callbacks.current.onInvisibleChange?.(event.data.value);break;
     case "apply-update":window.dispatchEvent(new Event("lektrus:apply-update"));break;
    }
   };
@@ -211,5 +213,5 @@ export function BrowserBoardFrameEntry(){
  if(state.pilot)return <Suspense fallback={<BoardLoadingScreen/>}><ApplicationInkBoard entry={state.pilot} onExit={()=>emit("back")}/></Suspense>;
  if(!state.payload)return <BoardLoadingScreen/>;
  const {mountKey,...props}=state.payload;
- return <Suspense fallback={<BoardLoadingScreen/>}><Board key={`${props.boardSummary.id}:${mountKey}`} {...props} onBackToBoards={()=>emit("back")} onLogout={()=>emit("logout")} onBoardChanged={board=>emit("changed",{board})} onGlobalRolePreviewChange={role=>emit("role",{role})}/></Suspense>;
+ return <Suspense fallback={<BoardLoadingScreen/>}><Board key={`${props.boardSummary.id}:${mountKey}`} {...props} onBackToBoards={()=>emit("back")} onLogout={()=>emit("logout")} onBoardChanged={board=>emit("changed",{board})} onGlobalRolePreviewChange={role=>emit("role",{role})} onAdminInvisibleChange={value=>emit("admin-invisible",{value})}/></Suspense>;
 }

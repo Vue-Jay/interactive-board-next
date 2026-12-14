@@ -28,6 +28,7 @@ type Options={
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
+  presenceVisibility?:()=>boolean;
   connectionAdmission?:InkConnectionAdmission;
   guardMetadata?:{refreshMs?:number;onChange?:()=>void};
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean;onAdmissionChange?:()=>void};
@@ -66,6 +67,7 @@ export function createInkTransport(options:Options){
   const schedule=options.schedule??((fn,ms)=>window.setTimeout(fn,ms));
   const cancel=options.cancel??(id=>window.clearTimeout(id));
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
+  let lastPresenceSent:boolean|undefined;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
   let admissionAbort:AbortController|undefined,rotation:number|undefined;
   const lease=options.credentialLease,now=lease?.now??Date.now;
@@ -150,6 +152,13 @@ export function createInkTransport(options:Options){
   function send(value:string){
     if(!ws||ws.readyState!==1||ws.bufferedAmount>MAX_BUFFER)throw new Error("socket_backpressure");
     ws.send(value);
+  }
+  function syncPresence(){
+    if(!options.presenceVisibility||!ready||!ws||stopped||blocked)return;
+    const visible=options.presenceVisibility();
+    if(visible===lastPresenceSent)return;
+    try{send(JSON.stringify({type:"presence_visibility",visible}));lastPresenceSent=visible}
+    catch{reconnect("presence_update_failed")}
   }
   // Explicit opt-in; legacy clients and existing browser load fixtures send no metadata queries.
   const guard=options.guardMetadata?createInkGuardSync({schedule,cancel,
@@ -287,7 +296,7 @@ export function createInkTransport(options:Options){
       drawBound=!!expectedBoard&&frame.draw_receipts===2&&!!outbox?.enqueueDraw;
       editBound=!!expectedBoard&&frame.edit_receipts===2&&!!outbox?.enqueueEdit;
       objectBound=objectMotion&&frame.object_receipts===2;
-      ready=true;setState("syncing");arm();return;
+      ready=true;setState("syncing");arm();syncPresence();return;
     }
     if(!ready)throw new Error("missing_ready");
     if(frame.type==="caught_up"){
@@ -380,7 +389,9 @@ export function createInkTransport(options:Options){
       next.onopen=()=>{
         if(generation!==epoch)return;
         try{
+          lastPresenceSent=options.presenceVisibility?.();
           send(JSON.stringify({type:"hello",protocol:INK_PROTOCOL,token,after:!forceSnapshot&&store.hasSnapshot()?store.getSequence():null,
+            ...(lastPresenceSent===undefined?{}:{presence_visible:lastPresenceSent}),
             ...(pilotEpoch===undefined?{}:{pilot_epoch:pilotEpoch}),
             ...(expectedBoard===undefined?{}:{board_id:expectedBoard}),
             ...(objectMotion?{object_motion:true}:{})}));
@@ -404,7 +415,7 @@ export function createInkTransport(options:Options){
     }catch{if(generation===epoch)reconnect("connect_failed")}
   }
   return {
-    store,getState:()=>state,getInFlightCount:()=>pending.size,
+    store,getState:()=>state,getInFlightCount:()=>pending.size,setPresenceVisible:syncPresence,
     getGuardState:()=>guard?.status()??null,
     refreshMixedOrder:()=>mixed?.request(),
     isMixedAdmitted:()=>mixedAdmitted,

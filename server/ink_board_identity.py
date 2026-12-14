@@ -116,6 +116,9 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
 
         return SocketIdentity(actor, read, write, seat_lease,
             authorize_object_motion=authorize_motion if object_motion else None,
-            read_fenced=read_fenced, authorize_retirement=fresh_writer)
+            read_fenced=read_fenced, authorize_retirement=fresh_writer,
+            presence_meta={"user_id":str(actor),"name":str(row.get("display_name") or "Участник")[:100],
+                "role":row["role"],"participant_role":row["participant_role"] or ("owner" if row["role"]=="owner" else "observer" if row["role"]=="viewer" else "student"),
+                "is_admin":bool(row.get("is_admin",False))})
 
     return authenticate

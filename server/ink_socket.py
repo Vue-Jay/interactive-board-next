@@ -51,6 +51,7 @@ class SocketIdentity:
     # Only the trusted gateway supplies the bound epoch to this callback.
     read_fenced: Callable | None = None
     authorize_retirement: Callable | None = None
+    presence_meta: dict | None = None  # server-authenticated display data, never wire input
 
 
 class BadFrame(ValueError):
@@ -298,7 +299,7 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
 
 
 async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
-                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None):
+                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None,on_presence=None):
     if ws.headers.get("origin") not in allowed_origins:
         await ws.close(code=4403)
         return
@@ -315,6 +316,11 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             journal.submit(board_id,journal_actor,{"event":event,"engine":"vnext","epoch":journal_epoch,"transport":"socket",**fields})
     try:
         raw_hello=await asyncio.wait_for(receive_frame(ws,8192),timeout=5)
+        visible=True
+        if on_presence is not None and "presence_visible" in raw_hello:
+            visible=raw_hello.pop("presence_visible")
+            if type(visible) is not bool:
+                raise BadFrame("invalid_presence_visibility")
         bound_hello,board_bound=scoped_hello(raw_hello,board_id)
         bound_hello,requested_motion=motion_hello(bound_hello)
         token,after,requested_epoch=negotiated_hello(bound_hello)
@@ -348,6 +354,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             raise PermissionError("object_motion_room_mismatch")
         diagnostic=leases.enter_context(room._diagnostics.context("initial" if after is None else "resume"))
         on_admitted()
+        meta=identity.presence_meta
+        if on_presence is not None and meta is not None:
+            on_presence(meta, visible or not meta["is_admin"])
         journal_actor, journal_epoch = actor, identity.pilot_epoch
         log("vnext_socket_online", resumed=after is not None)
 
@@ -432,6 +441,17 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 frame=await receive_frame(ws)
                 if frame=={"type":"ping"}:
                     await send({"type":"pong"})
+                    continue
+                if frame.get("type")=="presence_visibility" and on_presence is not None and meta is not None:
+                    if set(frame)!={"type","visible"} or type(frame["visible"]) is not bool:
+                        raise BadFrame("invalid_presence_visibility")
+                    # An ordinary member cannot suppress authenticated presence.
+                    # This is an explicit setting change, not a per-ink lookup.
+                    async with room._diagnostics.budget("read",room.send_timeout):
+                        async with room._connection("read") as conn:
+                            await identity.read(conn,board_id,actor)
+                            is_admin=await conn.fetchval("SELECT is_admin FROM account_users WHERE id=$1",actor)
+                    on_presence(meta, frame["visible"] or not is_admin)
                     continue
                 # Explicit pull only: old v1 clients never receive unsolicited
                 # metadata and ordinary journal delivery gets no extra lookup.
