@@ -17,7 +17,8 @@ const uuid=(value:string)=>typeof value==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0
 // Only a strict server CAS rejection proves that this write did not commit.
 // A revoked grant, a frozen protocol, malformed response or lost ACK does not.
 export class RollbackVersionConflict extends Error {
-  constructor(readonly currentVersion:number){super("rollback_version_conflict");}
+  readonly currentVersion: number;
+  constructor(currentVersion:number){super("rollback_version_conflict");this.currentVersion=currentVersion;}
 }
 export function rollbackConflictVersion(status:number,body:unknown,expectedVersion:number):number|null{
   if(status!==409||!body||typeof body!=="object"||!positive(expectedVersion))return null;
