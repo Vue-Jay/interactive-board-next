@@ -15,7 +15,8 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { completeEmailConfirmation, getCachedCurrentUser, getCurrentUser, logoutUser, type AuthUser } from "./authStore";
-import { boardStorageKey, getBoardForUser, getSelfhostBoardEntry, type BoardSummary } from "./boardStore";
+import { boardStorageKey, getBoardForUser, getSelfhostBoardEntry, listAdminBoards, type BoardSummary } from "./boardStore";
+import {adminBoardPath,adminBoardReturnPath,adminHomePath,type AdminBoardContext} from "./adminBoardNavigation";
 import {accountBoardStorageKey,readBoardDraft,serializeBoardDraft,tryWriteBoardCache,readScopedBoardCache,writeScopedBoardCache} from "./boardDraftStorage";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { isSelfhostBackendEnabled, selfhostReadDocument, selfhostSaveDocument, SelfhostHttpError, type SelfhostDocument } from "./selfhostApi";
@@ -143,7 +144,10 @@ export default function App() {
       if(!window.dispatchEvent(new Event("lektrus:board-native-back",{cancelable:true})))return;
       const current = new URL(window.location.href);
       if (current.pathname !== "/" && current.pathname !== "/app") {
-        window.history.pushState({}, "", "/app");
+        const adminReturn=adminBoardReturnPath(current.search);
+        if(adminReturn&&window.history.state?.lektrusAdminBack===adminReturn){window.history.back();return;}
+        if(adminReturn)window.history.replaceState({}, "", adminReturn);
+        else window.history.pushState({}, "", "/app");
         window.dispatchEvent(new PopStateEvent("popstate"));
       } else if (current.searchParams.has("section")) {
         window.history.pushState({}, "", "/app");
@@ -742,6 +746,8 @@ export default function App() {
   // board or spend the retry budget again. A genuine user/permission change
   // still reloads with the fresh server-authorized board role.
   const studioAdminAccess=route.kind==="board"&&route.boardId===INTERFACE_STUDIO_BOARD_ID&&isAppAdmin;
+  const adminInspectionAllowed=route.kind==="board"&&!!adminBoardReturnPath(window.location.search)&&isAppAdmin&&appRolePreview==="actual";
+  const adminInspectionEdit=adminInspectionAllowed&&adminEdit;
   useEffect(() => {
     if (!authReady || !authUser) return;
     let alive = true;
@@ -752,6 +758,8 @@ export default function App() {
     setPreparedBoard(null);
     setBoardLoadError(null);
     setSharePasswordRequired(false);
+    const inspect=adminInspectionAllowed;
+    setAdminInspecting(inspect);
     if (route.kind === "site") { setBoardLoading(false); return; }
     if (route.kind === "tool") { setBoardLoading(false); return; }
     if (route.kind === "demo") { setBoardLoading(false); return; }
@@ -779,7 +787,6 @@ export default function App() {
           navigate(`/board/${redeemed.board_id}`, true);
           return;
         }
-        setAdminInspecting(false);
         if(route.boardId===INTERFACE_STUDIO_BOARD_ID){
           if(!studioAdminAccess||new URLSearchParams(window.location.search).get("layout-editor")!=="1")
            throw new Error("Редактор интерфейса доступен только администратору.");
@@ -803,6 +810,7 @@ export default function App() {
               // No ordinary openBoard draft hydration or delta cache across
               // a rollback epoch. The mounted editor obtains its own grant.
               setPreparedBoard(null);setRemoteVersion(null);
+              if(inspect&&!adminInspectionEdit&&board.role!=="viewer")throw Error("Для открытия собственной восстановленной доски включите режим редактирования или откройте её из личного кабинета.");
               setRollbackEntry({route,actor:authUser.id});setActiveBoard(board);
               setBoardMountKey(key=>key+1);clearPendingBoardPath();setBoardLoading(false);return;
             }
@@ -810,15 +818,18 @@ export default function App() {
             if(!alive)return;
             const pilot=await readApplicationInkEntry(boardId.toLowerCase(),authUser.id,entryAbort.signal);
             if(!alive)return;
+            // Never silently promote an administrator in inspection mode to a writer.
+            if(inspect&&!adminInspectionEdit&&pilot.canWrite)throw Error("Для открытия собственной доски vNext включите режим редактирования в админке или откройте её из личного кабинета.");
             // Do not hydrate or write any legacy draft, template or assets.
             setPreparedBoard(null);setRemoteVersion(null);setActiveBoard(null);
             setPilotBoard({route,entry:pilot});
             clearPendingBoardPath();setBoardLoading(false);return;
           }
         }
-        const board=selfhost?entry?.board??null:await readBoardWithRetry(()=>getBoardForUser(authUser,boardId),()=>alive);
+        let board=selfhost?entry?.board??null:await readBoardWithRetry(async()=>inspect?(await listAdminBoards()).find(row=>row.id.toLowerCase()===boardId.toLowerCase())??null:getBoardForUser(authUser,boardId),()=>alive);
         if (!alive) return;
         if (!board) throw new Error("Доска недоступна. Попросите владельца прислать ссылку для доступа.");
+        if(inspect)board={...board,role:"viewer",participantRole:"observer"};
         await openBoard(board, () => alive,startedAt,entry?.document);
       } catch (error) {
         if (!alive) return;
@@ -835,7 +846,7 @@ export default function App() {
     })();
     return () => { alive = false; entryAbort.abort(); };
   }, [route, authReady, authUser?.id, authUser?.email, authUser?.guestBoardId, authUser?.accountRole,
-      authUser?.teacherStatus, authUser?.isAdmin, studioAdminAccess, navigate, openBoard, submittedSharePassword, mobileJoinUrl]);
+      authUser?.teacherStatus, authUser?.isAdmin, studioAdminAccess, navigate, openBoard, submittedSharePassword, mobileJoinUrl, adminInspectionAllowed, adminInspectionEdit]);
 
   useEffect(()=>{
     if(route.kind==="demo"||!authUser)return;
@@ -893,7 +904,23 @@ export default function App() {
 
   // Never mount ordinary legacy persistence for a stale rollback selection during navigation.
   if(rollbackEntry&&!applicationRollback)return <BoardLoadingScreen/>;
-  const returnFromBoard=()=>{setPilotBoard(null);if(authUser.guestBoardId){logout();return;}setActiveBoard(null);if(adminInspecting||new URLSearchParams(window.location.search).get("layout-editor")==="1"){setAdminInspecting(false);navigate("/?section=admin");}else navigate("/")};
+  const adminReturn=isAppAdmin?adminBoardReturnPath(window.location.search):null;
+  const returnFromBoard=()=>{
+    setPilotBoard(null);if(authUser.guestBoardId){logout();return;}
+    setActiveBoard(null);setAdminInspecting(false);clearPendingBoardPath();
+    if(adminReturn){
+      if(window.history.state?.lektrusAdminBack===adminReturn){window.history.back();return;}
+      navigate(adminReturn,true);
+    }else if(new URLSearchParams(window.location.search).get("layout-editor")==="1")navigate("/?section=admin");
+    else navigate("/");
+  };
+  const openAdminBoard=(board:BoardSummary,context:AdminBoardContext)=>{
+    if(!isAppAdmin||appRolePreview!=="actual")return;
+    const target=adminBoardPath(board.id,context),back=adminHomePath(context);
+    window.history.replaceState({lektrusAdminContext:context,lektrusAdminActor:authUser.id},"",back);
+    navigate(target);
+    window.history.replaceState({lektrusAdminBack:back},"");
+  };
   if(activePilot&&appRolePreview!=="actual")return <main role="alert">Новый движок доступен только в фактической роли. <button onClick={returnFromBoard}>К доскам</button></main>;
   if(wantsBrowserBoardLandscape()&&!boardLoadError&&(route.kind==="board"||(adminInspecting&&activeBoard))){
     const id=route.kind==="board"?route.boardId:activeBoard!.id;
@@ -915,7 +942,7 @@ export default function App() {
         {route.kind === "home" && <LectrisWorkspaceShell section={new URLSearchParams(window.location.search).get("section")||""} role={workspaceRole} isAdmin={isAppAdmin} name={authUser.name} avatar={accountAvatar} rolePreview={appRolePreview} workspaceMode={modeEnabled?workspaceMode:undefined} onWorkspaceMode={chooseWorkspaceMode} modeBusy={workspaceModeBusy} modeNotice={workspaceModeNotice}><Suspense fallback={<div className="lectris-section-loading" role="status"><strong>Открываем раздел…</strong><span>Загружаем только нужный модуль.</span></div>}>{(()=>{const section=new URLSearchParams(window.location.search).get("section");return section==="registration-preview"&&isAppAdmin&&appRolePreview==="actual"
           ? <AuthScreen onAuthenticated={()=>{}} previewMode onPreviewClose={()=>{window.history.pushState({}, "", "/app?section=boards");window.dispatchEvent(new PopStateEvent("popstate"))}} />
           : section==="admin" && isAppAdmin && appRolePreview==="actual"
-          ? <AdminScreen user={authUser} invisible={adminInvisible} onInvisibleChange={changeAdminInvisible} adminEdit={adminEdit} onAdminEditChange={changeAdminEdit} rolePreview={appRolePreview} onRolePreviewChange={changeAppRolePreview} onCheckRegistration={()=>navigate("/?section=registration-preview")} onOpenBoard={(board)=>{setAdminInspecting(true);void openBoard(board,()=>true)}} onOpenLayout={async()=>{navigate(`/board/${INTERFACE_STUDIO_BOARD_ID}?layout-editor=1`)}} onBack={()=>navigate("/app?section=boards")} />
+          ? <AdminScreen user={authUser} invisible={adminInvisible} onInvisibleChange={changeAdminInvisible} adminEdit={adminEdit} onAdminEditChange={changeAdminEdit} rolePreview={appRolePreview} onRolePreviewChange={changeAppRolePreview} onCheckRegistration={()=>navigate("/?section=registration-preview")} onOpenBoard={openAdminBoard} onOpenLayout={async()=>{navigate(`/board/${INTERFACE_STUDIO_BOARD_ID}?layout-editor=1`)}} onBack={()=>navigate("/app?section=boards")} />
           : section==="students" && workspaceRole==="teacher"
           ? <StudentsScreen user={authUser} onBack={()=>navigate("/app?section=boards")} onOpenBoard={(board)=>navigate(`/board/${board.id}`)} />
           : section==="teachers" && workspaceRole==="student"
@@ -956,7 +983,7 @@ export default function App() {
               void logoutUser().catch(()=>{});
               clearAccountAccessCache();clearNotificationCache();setActiveBoard(null);setAuthUser(null);setBoardLoadError(null);
             }}>Войти заново</button>:<button type="button" className="primary" autoFocus onClick={()=>setRoute({...route})}>Повторить</button>}
-            <button type="button" onClick={()=>{if(authUser.guestBoardId){logout();return}clearPendingShare();clearPendingBoardPath();navigate("/app?section=boards",true)}}>{authUser.guestBoardId?"Выйти":"К моим доскам"}</button>
+            <button type="button" onClick={()=>{if(authUser.guestBoardId){logout();return}clearPendingShare();clearPendingBoardPath();if(adminReturn){returnFromBoard();return;}navigate("/app?section=boards",true)}}>{authUser.guestBoardId?"Выйти":adminReturn?"В администрирование":"К моим доскам"}</button>
           </div></section></div>}
       </>
     );

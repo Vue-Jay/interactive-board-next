@@ -1507,3 +1507,35 @@ async def test_profile_avatar_is_account_scoped_and_survives_settings(client):
     assert "avatar_jpeg" not in (await client.get("/api/v1/account/profile", headers=teacher)).json()
     assert (await client.put(path, headers=teacher, json={"account_id": str(TEACHER), "avatar": None})).status_code == 204
     assert (await client.get(path, headers=teacher)).json()["avatar"] is None
+
+
+@pytest.mark.asyncio
+async def test_vnext_diagnostics_count_only_committed_receipts_and_flush_on_export(monkeypatch):
+    from board_sync_journal import ServerSyncJournal, export_metadata
+    import board_sync_journal as module
+    from types import SimpleNamespace
+    board=UUID("00000000-0000-4000-8000-000000000091")
+    stored=[]
+    async def write(pool,target,actor,source,events):
+        assert target==board and actor==TEACHER and source=="server"
+        stored.extend(events)
+        return True
+    monkeypatch.setattr(module,"write_sync_events",write)
+    writer=ServerSyncJournal(object())
+    writer.record_vnext_batch(board,TEACHER,1,[{"type":"begin","points":"PRIVATE"},{"type":"append","points":"PRIVATE"}],
+        [SimpleNamespace(sequence=2,duplicate=False),SimpleNamespace(sequence=3,duplicate=False)],12)
+    writer.record_vnext_batch(board,TEACHER,1,[{"type":"append","points":"PRIVATE"},{"type":"object_set","body":"PRIVATE"}],
+        [SimpleNamespace(sequence=3,duplicate=True),SimpleNamespace(sequence=4,duplicate=False)],24)
+    assert writer.metadata()["server_vnext_windows_buffered"]==1 and not stored
+    writer.flush_vnext(board)
+    await writer.drain()
+    assert len(stored)==1
+    row=stored[0]
+    assert row["event"]=="vnext_commit_batch" and row["engine"]=="vnext" and row["epoch"]==1
+    assert row["count"]==3 and row["duplicates"]==1 and row["batches"]==2
+    assert row["first_ink_sequence"]==2 and row["last_ink_sequence"]==4
+    assert row["operation_counts"]=={"begin":1,"append":1,"object_set":1}
+    assert row["max_submit_ms"]==24 and row["submit_total_ms"]==36
+    assert "PRIVATE" not in json.dumps(row) and "version" not in row
+    assert export_metadata(stored,1,writer)["latest_server_version"]==1
+    assert writer.metadata()["server_vnext_windows_buffered"]==0

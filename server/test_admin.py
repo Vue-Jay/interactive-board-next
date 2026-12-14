@@ -227,7 +227,13 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
 
     boards = await client.get("/api/v1/admin/boards", headers=admin)
     assert boards.status_code == 200, boards.text
-    assert any(row["id"] == str(board_id) and row["member_count"] == 1 for row in boards.json())
+    assert any(row["id"] == str(board_id) and row["member_count"] == 1 and row["engine_marker"] == "legacy" for row in boards.json())
+    preflight_path = f"/api/v1/admin/boards/{board_id}/migration-preflight"
+    assert (await client.get(preflight_path, headers=ordinary_student)).status_code == 403
+    preliminary = await client.get(preflight_path, headers=admin)
+    assert preliminary.status_code == 200, preliminary.text
+    assert preliminary.json()["status"] == "blocked"
+    assert preliminary.json()["reason"] == "no_document"
 
     workspace = await client.get(
         f"/api/v1/admin/users/{STUDENT}/boards", headers=admin
@@ -243,10 +249,26 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
     assert document.status_code == 200
     saved = await client.put(
         f"/api/v1/boards/{board_id}/document", headers=admin,
-        json={"expected_version": 0, "document": {"items": [], "ink": []}},
+        json={"expected_version": 0, "document": {"version":1,"title":"Доска преподавателя","view":{"x":0,"y":0,"zoom":1},"items": [], "ink": []}},
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["version"] == 1
+    before = (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json()
+    preliminary = await client.get(preflight_path, headers=admin)
+    assert preliminary.status_code == 200, preliminary.text
+    result=preliminary.json()
+    digest=result.pop("source_digest")
+    assert len(digest)==64 and all(c in "0123456789abcdef" for c in digest)
+    assert result == {"board_id":str(board_id),"version":1,"status":"candidate","reason":"preliminary_only","object_count":0,"asset_count":0}
+    assert (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json() == before
+    export_path=f"/api/v1/boards/{board_id}/sync-journal"
+    assert (await client.get(export_path,headers=ordinary_student)).status_code==403
+    exported=await client.get(export_path,headers=admin)
+    assert exported.status_code==200,exported.text
+    report=exported.json()
+    assert report["latest_server_version"]==1 and report["vnext_state"] is None
+    assert any(e["event"]=="migration_preflight" and e["outcome"]=="candidate" and e["actor_id"]==str(STUDENT) for e in report["events"])
+    assert any(e["event"]=="save_ack" and e["engine"]=="legacy" for e in report["events"])
 
     until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
     grant = await client.patch(
@@ -652,3 +674,15 @@ async def test_guest_directory_duplicate_names_and_lifetime(client):
     assert datetime.fromisoformat(next(g for g in expired["guests"] if g["id"]==ids[0])["expires_at"])<datetime.fromisoformat(expired["server_time"])
     assert (await client.post("/api/v1/admin/storage/cleanup-guests",headers=admin)).json()["deleted"]==1
     assert [g["id"] for g in (await client.get(path,headers=admin)).json()["guests"]]==[ids[1]]
+
+
+def test_admin_migration_preflight_snapshot_reuses_static_policy():
+    from admin_board_migration import check_snapshot
+    empty = {"version":1, "title":"Test", "items":[]}
+    _, manifest, digest = check_snapshot(empty, [])
+    assert len(digest)==64
+    assert manifest.objects == ()
+    with pytest.raises(ValueError, match="pilot_unsupported_legacy_object"):
+        check_snapshot({**empty,"items":[{"id":"table-1","kind":"table"}]}, ["table-1"])
+    with pytest.raises(ValueError, match="inconsistent_normalized_order"):
+        check_snapshot(empty, ["unexpected"])

@@ -1096,7 +1096,10 @@ export type SelfhostTeacherRequest={
 export type SelfhostAdminBoard={
   id:string;owner_id:string;title:string;owner_name:string;owner_email:string;
   member_count:number;created_at:string;updated_at:string;deleted_at:string|null;
+  engine_marker?:"legacy"|"native"|"imported"|"frozen"|"unknown";
 };
+export type AdminMigrationPreflight={board_id:string;version:number|null;status:"candidate"|"blocked";reason:string;object_count?:number;asset_count?:number;source_digest?:string};
+export const selfhostAdminMigrationPreflight=(boardId:string)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-preflight");
 export type SelfhostProductFeedback={
   id:string;user_id:string|null;name:string;email:string;
   topic:"Предложение"|"Отзыв о сервисе"|"Сообщить о проблеме"|"Другое";

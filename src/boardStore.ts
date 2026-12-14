@@ -8,7 +8,7 @@ export type BoardSummary={id:string;title:string;initialSubject?:string;ownerId:
 export type BoardMember={boardId:string;userId:string;role:Exclude<BoardRole,"owner">;participantRole?:InvitedParticipantRole;addedAt:string};
 export type BoardInvitation={id:string;boardId:string;email:string;role:Exclude<BoardRole,"owner">;participantRole?:InvitedParticipantRole;createdAt:string};
 export type BoardAccessMember=BoardMember&{user:AuthUser|null};
-export type AdminBoardSummary=BoardSummary&{ownerName:string;ownerEmail:string;memberCount:number};
+export type AdminBoardSummary=BoardSummary&{ownerName:string;ownerEmail:string;memberCount:number;engineMarker?:"legacy"|"native"|"imported"|"frozen"|"unknown"};
 
 const localPrefix=LEKTRUS_LOCAL_TEST_MODE?"lesson-board.local-test.":"lesson-board.";
 const BOARDS_KEY=localPrefix+"boards.v1",MEMBERS_KEY=localPrefix+"board-members.v1",INVITES_KEY=localPrefix+"board-invites.v1";
@@ -70,7 +70,7 @@ export const getUserBoards=async(user:AuthUser):Promise<BoardSummary[]>=>{
 export const listAdminBoards=async():Promise<AdminBoardSummary[]>=>{
  if(isSelfhostBackendEnabled()){
   const rows=await selfhostAdminBoards();
-  return rows.map(row=>({...rowToBoard(row,"viewer"),ownerName:row.owner_name||"Пользователь",ownerEmail:row.owner_email||"",memberCount:Number(row.member_count||0)}));
+  return rows.map(row=>({...rowToBoard(row,"viewer"),ownerName:row.owner_name||"Пользователь",ownerEmail:row.owner_email||"",memberCount:Number(row.member_count||0),engineMarker:row.engine_marker??"unknown"}));
  }
  if(isRemoteBackendEnabled()){
    const rows=await remoteRequest<any[]>("/rest/v1/rpc/admin_list_boards",{method:"POST",body:"{}"});
@@ -86,7 +86,7 @@ export const listAdminBoards=async():Promise<AdminBoardSummary[]>=>{
 export const listAdminUserWorkspace=async(userId:string):Promise<AdminBoardSummary[]>=>{
   if(isSelfhostBackendEnabled()){
    const rows=await selfhostAdminUserWorkspace(userId);
-   return rows.map(row=>({...rowToBoard(row,"viewer"),ownerName:row.owner_name||"Пользователь",ownerEmail:row.owner_email||"",memberCount:Number(row.member_count||0)}));
+   return rows.map(row=>({...rowToBoard(row,"viewer"),ownerName:row.owner_name||"Пользователь",ownerEmail:row.owner_email||"",memberCount:Number(row.member_count||0),engineMarker:row.engine_marker??"unknown"}));
   }
   if(!isRemoteBackendEnabled())return (await listAdminBoards()).filter(x=>x.ownerId===userId);
   const rows=await remoteRequest<any[]>("/rest/v1/rpc/admin_list_user_workspace",{

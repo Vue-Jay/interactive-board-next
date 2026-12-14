@@ -195,6 +195,8 @@ class ServerSyncJournal:
         self.ink_sampled = {}
         self.trace_buffers = {}
         self.trace_dropped = 0
+        self.vnext_batches = {}
+        self.vnext_dropped = 0
 
     def submit(self, board_id, actor_id, event):
         if len(self.queue) >= 512:
@@ -244,6 +246,60 @@ class ServerSyncJournal:
             return
         entry[1].append(trace)
 
+    def record_vnext_batch(self, board_id, actor_id, epoch, operations, receipts, elapsed_ms):
+        """Post-COMMIT metadata only; no queries, geometry, payload or ACK wait.
+
+        Count new operations separately from duplicate receipts. Shared buffer
+        allows an admin export to include the active sockets' latest window.
+        """
+        if len(operations) != len(receipts):
+            self.vnext_dropped += len(receipts)
+            return
+        now = time.monotonic()
+        key = (board_id, actor_id, epoch)
+        entry = self.vnext_batches.get(key)
+        if entry and now-entry["started"] >= 15:
+            self._flush_vnext_key(key)
+            entry = None
+        if entry is None:
+            if len(self.vnext_batches) >= 512:
+                self.vnext_dropped += len(receipts)
+                return
+            entry = {"started":now, "batches":0, "count":0, "duplicates":0,
+                     "operation_counts":{}, "first_ink_sequence":None, "last_ink_sequence":None,
+                     "max_submit_ms":0, "submit_total_ms":0}
+            self.vnext_batches[key] = entry
+        entry["batches"] += 1
+        entry["max_submit_ms"] = max(entry["max_submit_ms"], elapsed_ms)
+        entry["submit_total_ms"] += elapsed_ms
+        for operation, receipt in zip(operations, receipts):
+            if receipt.duplicate:
+                entry["duplicates"] += 1
+                continue
+            entry["count"] += 1
+            # The journal has already validated each operation's type.
+            kind = operation["type"]
+            counts = entry["operation_counts"]
+            counts[kind] = counts.get(kind, 0) + 1
+            first, last = entry["first_ink_sequence"], entry["last_ink_sequence"]
+            entry["first_ink_sequence"] = receipt.sequence if first is None else min(first, receipt.sequence)
+            entry["last_ink_sequence"] = receipt.sequence if last is None else max(last, receipt.sequence)
+
+    def _flush_vnext_key(self, key):
+        entry = self.vnext_batches.pop(key, None)
+        if entry is None:
+            return
+        board_id, actor_id, epoch = key
+        started = entry.pop("started")
+        self.submit(board_id, actor_id, {"event":"vnext_commit_batch","engine":"vnext",
+            "epoch":epoch, "transport":"socket", "window_ms":round((time.monotonic()-started)*1000),
+            "occurred_at_ms":round(time.time()*1000), **entry})
+
+    def flush_vnext(self, board_id=None):
+        for key in list(self.vnext_batches):
+            if board_id is None or key[0] == board_id:
+                self._flush_vnext_key(key)
+
     async def _run(self):
         while self.queue:
             board_id, actor_id, event = self.queue.popleft()
@@ -263,6 +319,7 @@ class ServerSyncJournal:
                 pass
 
     async def close(self):
+        self.flush_vnext()
         for board_id in list(self.trace_buffers):
             self.flush_trace(board_id)
         await self.drain()
@@ -275,6 +332,8 @@ class ServerSyncJournal:
                 "server_trace_dropped_since_start": self.trace_dropped,
                 "server_trace_buffered": sum(len(entry[1]) for entry in self.trace_buffers.values()),
                 "server_writer_dropped_since_start": self.dropped,
+                "server_vnext_receipts_dropped_since_start": self.vnext_dropped,
+                "server_vnext_windows_buffered":len(self.vnext_batches),
                 "server_writer_pending": len(self.queue) + int(self.task is not None and not self.task.done())}
 
 
@@ -293,9 +352,35 @@ def export_metadata(rows, version, writer):
             "trace_notes": "Live motion is sampled; durable revisions are traced individually when observed, subject to overload limits; actor_id identifies the reporting participant, sender_id the origin; revision IDs are board scoped.",
             "timing_sample_notes": "ink_ack_sample summarizes individual client commit ACKs (count, last elapsed_ms, max_ms); ink_pipeline_sample is the duration of a complete multi-commit stream, not per-request latency. revision_wait_sample summarizes completed waits; waits >=500 ms are also logged individually.",
             "ink_lifecycle_notes": "Counters aggregated per reason per five seconds; first and last UTC time, latest sender/client/sequence/version. Handoff is expected; ack_missing, tail_missing, capacity, expired are diagnostic anomalies. No geometry or content.",
+            "vnext_journal_version": 1,
+            "vnext_timing_note": "Submit duration is server-side admission plus commit, not network RTT or peer rendering. Counts are best-effort diagnostic windows, not the durable operation journal. Duplicate receipts are counted separately.",
             "retention_days": 7, "max_events": MAX_EVENTS,
             "possibly_truncated": len(rows) == MAX_EVENTS,
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "latest_server_version": version,
             "client_batch_interval_ms": 15000, "ink_server_sample_interval_ms": 5000,
             **writer.metadata()}
+
+
+async def read_vnext_export_state(conn, board_id):
+    """Distinguish source document version from live operation sequence.
+
+    Existing installations without the optional vNext schema still export
+    their original technical journal. No operation bodies are returned.
+    """
+    flags = await conn.fetchrow("""SELECT to_jsonb(b)->>'ink_vnext_native' AS native,
+        to_jsonb(b)->>'ink_vnext_legacy_frozen' AS frozen,
+        to_jsonb(b)->>'ink_vnext_pilot_epoch' AS epoch
+        FROM boards b WHERE b.id=$1""", board_id)
+    if flags is None:
+        return None
+    if not await conn.fetchval("SELECT to_regclass('ink_vnext_streams') IS NOT NULL"):
+        return None if flags["frozen"] is None and flags["epoch"] is None else {"state":"schema_unavailable"}
+    stream = await conn.fetchrow("""SELECT head,checkpoint_sequence,writer_mode
+        FROM ink_vnext_streams WHERE board_id=$1""", board_id)
+    if stream is None:
+        return None
+    return {"native":flags["native"]=="true", "legacy_frozen":flags["frozen"]=="true",
+        "epoch":int(flags["epoch"]) if flags["epoch"] is not None else None,
+        "writer_mode":stream["writer_mode"], "head":stream["head"],
+        "checkpoint_sequence":stream["checkpoint_sequence"]}

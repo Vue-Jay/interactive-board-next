@@ -33,6 +33,9 @@ const studioBoard="/board/00000000-0000-4000-8000-00000000a11a?layout-editor=1";
 const studioUser={id:"00000000-0000-4000-8000-000000000001",email:"admin@example.test",user_metadata:{display_name:"Admin"},account_role:"teacher",teacher_status:"approved",is_admin:true};
 let publishedLayout=null;
 let fixtureAvatar=null,avatarWrites=0;
+let adminBoardWrites=0,adminInkEntryRequests=0;
+const adminA="00000000-0000-4000-8000-000000000011",adminB="00000000-0000-4000-8000-000000000012",adminC="00000000-0000-4000-8000-000000000013";
+const adminBoardA="00000000-0000-4000-8000-000000000021",adminBoardB="00000000-0000-4000-8000-000000000022";
 const linkedTeacher="00000000-0000-4000-8000-000000000002";
 const linkedBoard="00000000-0000-4000-8000-000000000003";
 let assignmentFailure=false;
@@ -42,8 +45,8 @@ const educationRows=[
 ];
 const server=await createServer({configFile:"./vite.config.ts",
  plugins:adminOnly?[{name:"admin-api-fixture",configureServer(server){
-  const rows=[{user_id:"admin-a",name:"Алексей",email:"a@example.test"},{user_id:"admin-b",name:"Борис",email:"b@example.test"},{user_id:"admin-c",name:"Виктор",email:"c@example.test"}].map(row=>({...row,role:"student",teacher_status:"none",is_admin:false,subscription_plan:"free",subscription_until:null,created_at:"2026-11-20T10:00:00Z"}));
-  const board=(id,title,owner)=>({id,title,owner_id:owner.user_id,owner_name:owner.name,owner_email:owner.email,member_count:1,created_at:"2026-11-20T10:00:00Z",updated_at:"2026-11-20T10:00:00Z",deleted_at:null});
+  const rows=[{user_id:adminA,name:"Алексей",email:"a@example.test"},{user_id:adminB,name:"Борис",email:"b@example.test"},{user_id:adminC,name:"Виктор",email:"c@example.test"}].map(row=>({...row,role:"student",teacher_status:"none",is_admin:false,subscription_plan:"free",subscription_until:null,created_at:"2026-11-20T10:00:00Z"}));
+  const board=(id,title,owner)=>({id,title,owner_id:owner.user_id,owner_name:owner.name,owner_email:owner.email,member_count:1,engine_marker:id===adminBoardA?"legacy":"native",created_at:"2026-11-20T10:00:00Z",updated_at:"2026-11-20T10:00:00Z",deleted_at:null});
   let failures=0;
   server.middlewares.use(async(req,res,next)=>{
    const path=req.url?.split("?")[0];if(!path?.startsWith("/api/v1/"))return next();
@@ -57,9 +60,23 @@ const server=await createServer({configFile:"./vite.config.ts",
    if(path==="/api/v1/admin/maintenance")return send({state:"off",starts_at:null,ends_at:null,notice:"",allowed_accounts:[]});
    if(path==="/api/v1/admin/guests"){const now=Date.now(),iso=n=>new Date(n).toISOString();return send({server_time:iso(now),access_hours:72,offset:0,has_more:false,guests:[{id:"12345678-0000-4000-8000-000000000001",name:"Александр",board_title:"Общая доска",joined_at:iso(now-3600000),expires_at:iso(now+71*3600000),cleanup_eligible_at:iso(now+71*3600000+300000),protected:false},{id:"87654321-0000-4000-8000-000000000002",name:"Александр",board_title:"Общая доска",joined_at:iso(now-73*3600000),expires_at:iso(now-3600000),cleanup_eligible_at:iso(now-3300000),protected:false}]})}
    if(path==="/api/v1/admin/users")return send(rows);
-   if(path==="/api/v1/admin/users/admin-a/boards"){await delay(750);return send([board("board-a","Доска Алексея",rows[0])])}
-   if(path==="/api/v1/admin/users/admin-b/boards")return send([board("board-b","Доска Бориса",rows[1])]);
-   if(path==="/api/v1/admin/users/admin-c/boards")return ++failures===1?send({detail:"Тестовый сбой"},503):send([]);
+   if(path==="/api/v1/admin/boards")return send([board(adminBoardA,"Доска Алексея",rows[0]),board(adminBoardB,"Доска Бориса",rows[1])]);
+   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",object_count:0,asset_count:0});
+   if(path==="/api/v1/boards/"+adminBoardA+"/document"){
+    if(req.method==="PUT"){adminBoardWrites++;return send({detail:"Unexpected write"},403)}
+    return send({board_id:adminBoardA,version:1,updated_at:"2026-11-20T10:00:00Z",updated_by:rows[0].user_id,
+     document:{version:1,title:"Доска Алексея",subject:"",view:{x:0,y:0,zoom:1},items:[]},
+     board:{...board(adminBoardA,"Доска Алексея",rows[0]),role:"viewer",participant_role:"observer"},
+     writer_admission:{state:"legacy",epoch:0,version:1}});
+   }
+   if(path==="/api/v1/boards/"+adminBoardB+"/document"){
+    if(req.method==="PUT"){adminBoardWrites++;return send({detail:"Unexpected write"},403)}
+    return send({detail:{code:"ink_writer_admission_required",message:"Другой режим синхронизации"}},409);
+   }
+   if(path==="/api/v1/boards/"+adminBoardB+"/ink-vnext/entry"){adminInkEntryRequests++;return send({detail:"Доступ закрыт"},403)}
+   if(path==="/api/v1/admin/users/"+adminA+"/boards"){await delay(750);return send([board(adminBoardA,"Доска Алексея",rows[0])])}
+   if(path==="/api/v1/admin/users/"+adminB+"/boards")return send([board(adminBoardB,"Доска Бориса",rows[1])]);
+   if(path==="/api/v1/admin/users/"+adminC+"/boards")return ++failures===1?send({detail:"Тестовый сбой"},503):send([]);
    if(path==="/api/v1/account/profile/avatar"){
     if(req.method==="PUT"){
      let raw="";for await(const chunk of req)raw+=chunk;
@@ -212,33 +229,62 @@ try{
   const toggle=id=>click('[data-admin-user="'+id+'"] .admin-user-boards-toggle');
   const panel=id=>'[data-admin-user="'+id+'"] .admin-user-workspace';
   const hasBoard=(id,title)=>wait(`document.querySelector(${JSON.stringify(panel(id))})?.textContent.includes(${JSON.stringify(title)})`,"Board did not load: "+title);
-  await toggle("admin-a");
+  await toggle(adminA);
   await wait('!!document.querySelector(".admin-user-workspace[aria-busy=true]")',"Loading must appear within selected user");
-  await toggle("admin-b");
-  await hasBoard("admin-b","Доска Бориса");
+  await toggle(adminB);
+  await hasBoard(adminB,"Доска Бориса");
   await delay(900);
   assert.equal(await evaluate('document.querySelectorAll(".admin-user-workspace").length'),1);
   assert.equal(await evaluate('document.querySelector(".admin-user-workspace").textContent.includes("Доска Алексея")'),false,"Late response must not overwrite the selected user");
-  await toggle("admin-b");
+  await toggle(adminB);
   await wait('!document.querySelector(".admin-user-workspace")',"Second click must collapse boards");
-  await toggle("admin-a");await hasBoard("admin-a","Доска Алексея");
+  await toggle(adminA);await hasBoard(adminA,"Доска Алексея");
+  assert.equal(await evaluate('document.querySelector(".admin-user-workspace .admin-board-id code").textContent'),adminBoardA);
   for(const [width,height] of [[1440,900],[768,1024],[390,844]]){
    await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
    await delay(200);
-   const geometry=await evaluate(`(()=>{const list=document.querySelector(".admin-users-list"),card=list.querySelector('[data-admin-user="admin-a"]'),section=card.querySelector(".admin-user-workspace"),next=card.nextElementSibling,r=section.getBoundingClientRect(),c=card.getBoundingClientRect();return {nested:section.parentElement===card,fullWidth:r.width>=c.width-30,below:r.top>=card.querySelector(".admin-user-main").getBoundingClientRect().bottom-1,beforeNext:!next||r.bottom<=next.getBoundingClientRect().top,inside:r.left>=c.left&&r.right<=c.right,overflow:section.scrollWidth>section.clientWidth+1}})()`);
+   const geometry=await evaluate(`(()=>{const list=document.querySelector(".admin-users-list"),card=list.querySelector('[data-admin-user="${adminA}"]'),section=card.querySelector(".admin-user-workspace"),next=card.nextElementSibling,r=section.getBoundingClientRect(),c=card.getBoundingClientRect();return {nested:section.parentElement===card,fullWidth:r.width>=c.width-30,below:r.top>=card.querySelector(".admin-user-main").getBoundingClientRect().bottom-1,beforeNext:!next||r.bottom<=next.getBoundingClientRect().top,inside:r.left>=c.left&&r.right<=c.right,overflow:section.scrollWidth>section.clientWidth+1}})()`);
    assert.deepEqual(geometry,{nested:true,fullWidth:true,below:true,beforeNext:true,inside:true,overflow:false},"Inline workspace layout "+width);
   }
-  await toggle("admin-c");await wait('!!document.querySelector(".admin-user-workspace-error")',"Request error should appear in selected card");
+  await call("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await click(panel(adminA)+" .admin-board-card>button");
+  await wait(`location.pathname===${JSON.stringify("/board/"+adminBoardA)}&&!!document.querySelector("section.board")`,"Admin legacy board did not open through normal route",30000);
+  await wait('!!document.querySelector(\'.board-access-status[aria-label="Только просмотр"]\')',"Inspection must remain read-only");
+  await click(".back-to-boards");
+  await hasBoard(adminA,"Доска Алексея");
+  assert.ok(await evaluate('location.search.includes("section=admin")&&location.search.includes("admin-tab=users")'));
+  await click(".admin-section-nav button:nth-child(2)");
+  await wait('document.querySelectorAll(".admin-board-list .admin-board-card").length===2',"Board catalogue did not load");
+  await evaluate(`(()=>{const e=document.querySelector('[aria-label="Поиск досок"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,${JSON.stringify(adminBoardB)});e.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+  await wait('document.querySelectorAll(".admin-board-list .admin-board-card").length===1',"Search by ID did not filter boards");
+  await click(".admin-board-list .admin-board-card>button");
+  await wait('!!document.querySelector(".board-recovery-overlay")',"vNext admission refusal did not surface",30000);
+  assert.ok(adminInkEntryRequests>0,"Admin entry bypassed vNext admission");
+  assert.equal(await evaluate('!!document.querySelector("section.board")'),false,"Denied vNext entry must not fall back to legacy");
+  await click(".board-recovery-actions button:last-child");
+  await wait(`document.querySelector('[aria-label="Поиск досок"]')?.value===${JSON.stringify(adminBoardB)}`,"Return did not restore board tab/search");
+  await click(".admin-section-nav button:nth-child(8)");
+  await wait('!!document.querySelector(".admin-migration-panel")',"Migration tab missing");
+  await click(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:first-child");
+  await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Кандидат для проверки на копии")',"Read-only preflight result missing");
+  await click(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:last-child");
+  await wait('!!document.querySelector("section.board")',"Migration catalogue board did not open",30000);
+  await evaluate("history.back()");
+  await wait('!!document.querySelector(".admin-migration-panel")',"Browser Back did not restore migration catalogue");
+  assert.equal(adminBoardWrites,0,"Inspection must not persist board data");
+  console.log("✓ Admin board ID, ordinary route, read-only inspection, vNext refusal, return context, browser Back and migration preflight");
+  await click(".admin-section-nav button:nth-child(1)");
+  await toggle(adminC);await wait('!!document.querySelector(".admin-user-workspace-error")',"Request error should appear in selected card");
   await click(".admin-user-workspace-error button");
-  await hasBoard("admin-c","Доступных досок нет.");
-  await toggle("admin-c");
+  await hasBoard(adminC,"Доступных досок нет.");
+  await toggle(adminC);
   assert.equal(await evaluate('document.querySelectorAll(".admin-user-workspace").length'),0);
   console.log("✓ Admin workspace inline, desktop/tablet/mobile, stale response isolation, collapse, error and retry");
   for(const [width,height] of [[320,640],[390,844],[768,1024],[1440,900],[844,390]]){
    await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
    await delay(180);
    const g=await evaluate(`(()=>{const p=document.querySelector(".admin-redesign"),n=p.querySelector(".admin-section-nav"),r=n.getBoundingClientRect(),h=p.querySelector(".admin-heading").getBoundingClientRect(),b=p.querySelector(".admin-back").getBoundingClientRect();return {tabs:n.querySelectorAll("button").length,visible:[...n.querySelectorAll("button")].every(el=>{const q=el.getBoundingClientRect();return q.left>=r.left&&q.right<=r.right+1&&q.height>=39}),overflow:n.scrollWidth>n.clientWidth+2,backAbove:b.bottom<=h.top+1,cardOverflow:[...p.querySelectorAll(".admin-user-card")].some(el=>el.scrollWidth>el.clientWidth+2)}})()`);
-   assert.deepEqual(g,{tabs:7,visible:true,overflow:false,backAbove:true,cardOverflow:false},"Admin layout "+width);
+   assert.deepEqual(g,{tabs:8,visible:true,overflow:false,backAbove:true,cardOverflow:false},"Admin layout "+width);
   }
   await click(".admin-control-panel summary");
   await wait('document.querySelectorAll(".admin-mode-switch input[role=switch]").length===2',"Admin switches not rendered");
@@ -253,7 +299,7 @@ try{
   assert.equal(await evaluate('document.querySelector(".admin-user-settings").open'),true);
   assert.ok(await evaluate('document.querySelector(".admin-user-grant").scrollWidth<=document.querySelector(".admin-user-grant").clientWidth+2'),"Tariff form overflow");
   await click(".admin-user-settings summary");
-  for(const [index,selector] of [[2,".admin-board-list"],[3,".admin-mail"],[4,".admin-news-panel"],[5,".finance-panel"],[6,".storage-admin"],[7,".admin-maintenance"],[1,".admin-users-list"]]){
+  for(const [index,selector] of [[2,".admin-board-list"],[3,".admin-mail"],[4,".admin-news-panel"],[5,".finance-panel"],[6,".storage-admin"],[7,".admin-maintenance"],[8,".admin-migration-panel"],[1,".admin-users-list"]]){
    await click(".admin-section-nav button:nth-child("+index+")");
    await wait(`!!document.querySelector(${JSON.stringify(selector)})`,"Admin tab did not open: "+selector);
    assert.equal(await evaluate('document.querySelectorAll(".admin-section-nav button[aria-pressed=true]").length'),1);
