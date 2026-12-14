@@ -134,3 +134,33 @@ const pdfEnvelope={...motion,source:pdfSource,attachmentGrant:{board:appBoard,au
 assert.equal(exports.classifyApplicationEntry(pdfEnvelope,appBoard,appActor,origin).objectMotion,true);
 assert.throws(()=>exports.classifyApplicationEntry({...pdfEnvelope,objectMotion:"true"},appBoard,appActor,origin),/application_ink_capability/);
 console.log("Application ordinary motion capability: strict board grant, observer, reconnect mismatch and PDF admission PASS");
+
+// Rollback transport distinguishes a proven stale CAS from every ambiguous
+// or permission failure. No generic 409 can reopen the scoped editor.
+{
+  const rollback={};
+  new Function("exports",ts.transpileModule(readFileSync(new URL("../src/legacyRollbackEditor.ts",import.meta.url),"utf8"),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(rollback);
+  const {rollbackConflictVersion,RollbackVersionConflict,prepareLegacyRollback}=rollback;
+  const stale={detail:"Версия доски изменилась: 9."};
+  assert.equal(rollbackConflictVersion(409,stale,8),9);
+  for(const body of [null,{}, {detail:"legacy_rollback_grant_invalid"},{detail:"legacy_protocol_frozen"},
+    {detail:"Версия доски изменилась: 8."},{detail:"Версия доски изменилась: 7."},
+    {detail:"Версия доски изменилась: 9007199254740992."},{detail:"Версия доски изменилась: 09."},
+    {detail:"Версия доски изменилась: 9. extra"}])assert.equal(rollbackConflictVersion(409,body,8),null);
+  assert.equal(rollbackConflictVersion(403,stale,8),null);
+  const originalFetch=globalThis.fetch;
+  const grant={board:appBoard,actor:appActor,epoch:3,version:8,document:{items:[]},grant:"a".repeat(64),token:"test",apiOrigin:origin};
+  const editor=prepareLegacyRollback(grant,appBoard,appActor,"localhost",appBoard,{origin,token:async()=>"current"});
+  try{
+    globalThis.fetch=async()=>new Response(JSON.stringify(stale),{status:409});
+    await assert.rejects(editor.save(8,grant.document),e=>e instanceof RollbackVersionConflict&&e.currentVersion===9);
+    for(const body of [{detail:"legacy_rollback_grant_invalid"},{detail:"legacy_protocol_frozen"},null]){
+      globalThis.fetch=async()=>new Response(JSON.stringify(body),{status:409});
+      await assert.rejects(editor.save(8,grant.document),e=>!(e instanceof RollbackVersionConflict)&&e.message==="rollback_http_409");
+    }
+    globalThis.fetch=async()=>{throw Error("lost acknowledgement")};
+    await assert.rejects(editor.save(8,grant.document),/lost acknowledgement/);
+  }finally{globalThis.fetch=originalFetch}
+  console.log("Rollback: strict CAS classification only; invalid grant, frozen protocol and lost ACK remain fail closed PASS");
+}

@@ -1,4 +1,4 @@
-"""Non-mutating, bounded catalogue preflight. Never grants a writer lease."""
+"""Bounded catalogue preflight and version-bound document preparation. Never grants a writer lease."""
 import asyncio
 import json
 import re
@@ -35,17 +35,20 @@ def check_snapshot(document, item_order):
     return document, manifest, digest
 
 
-async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:False):
+async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:False, preparation=None):
     result = {"board_id": str(board), "version": None, "status": "blocked"}
     if _preflight_lock.locked():
         raise HTTPException(429, "Уже выполняется проверка другой доски.")
     async with _preflight_lock:
-        async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
+        async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=preparation is None):
+            if preparation is not None:
+                await conn.execute("SET LOCAL lock_timeout = '5s'")
+            lock = " FOR UPDATE" if preparation is not None else ""
             flags = await conn.fetchrow("""SELECT b.is_pilot,
                 to_jsonb(b)->>'ink_vnext_native' AS native,
                 to_jsonb(b)->>'ink_vnext_legacy_frozen' AS frozen,
                 to_jsonb(b)->>'ink_vnext_pilot_epoch' AS epoch
-                FROM boards b WHERE b.id=$1 AND b.deleted_at IS NULL""", board)
+                FROM boards b WHERE b.id=$1 AND b.deleted_at IS NULL""" + lock, board)
             if flags is None:
                 raise HTTPException(404, "Доска не найдена.")
             if (flags["is_pilot"] or flags["native"] not in (None, "false")
@@ -59,10 +62,12 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
             if legacy_busy(board):
                 return {**result, "reason":"active_legacy_sockets"}
             row = await conn.fetchrow("""SELECT version,item_order,lektrus_board_document(d) AS document
-                FROM board_documents d WHERE board_id=$1""", board)
+                FROM board_documents d WHERE board_id=$1""" + lock, board)
             if row is None or row["version"] < 1:
                 return {**result, "reason": "no_document"}
             result["version"] = row["version"]
+            if preparation is not None and row["version"] != preparation[1]:
+                return {**result, "reason": "source_changed"}
             try:
                 document, manifest, digest = await asyncio.to_thread(check_snapshot, row["document"], row["item_order"])
                 # Verify stored bytes and raster geometry, not only metadata.
@@ -80,5 +85,33 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
                 return {**result, "reason": reason}
             if legacy_busy(board):
                 return {**result, "reason":"active_legacy_sockets"}
-            return {**result, "status": "candidate", "reason": "preliminary_only",
-                    "source_digest":digest,"object_count": len(manifest.objects), "asset_count": len(manifest.asset_ids)}
+            evidence = {**result, "source_digest":digest,"object_count": len(manifest.objects),
+                        "asset_count": len(manifest.asset_ids)}
+            if preparation is None:
+                return {**evidence, "status": "candidate", "reason": "preliminary_only"}
+            actor, expected_version, expected_digest = preparation
+            if digest != expected_digest:
+                return {**result, "reason": "source_changed"}
+            # This is a document copy, not a backup of external file bytes.
+            # Do not advertise a recoverable preparation for attached files
+            # until a separate immutable attachment copy is implemented.
+            if inventory:
+                return {**result, "reason": "attachment_backup_required"}
+            from ink_legacy_backfill import encode
+            # Same board lock as ordinary saves. Explicit replacement only
+            # for a different version/digest; same source is idempotent.
+            await conn.execute("""INSERT INTO board_migration_preparations
+                (board_id,source_version,source_digest,source_document,source_order,prepared_by)
+                VALUES($1,$2,$3,$4::jsonb,$5,$6)
+                ON CONFLICT(board_id) DO UPDATE SET source_version=EXCLUDED.source_version,
+                    source_digest=EXCLUDED.source_digest,source_document=EXCLUDED.source_document,
+                    source_order=EXCLUDED.source_order,prepared_by=EXCLUDED.prepared_by,prepared_at=now()
+                WHERE (board_migration_preparations.source_version,board_migration_preparations.source_digest)
+                    IS DISTINCT FROM (EXCLUDED.source_version,EXCLUDED.source_digest)""",
+                board, expected_version, digest, encode(document), row["item_order"], actor)
+            saved = await conn.fetchrow("""SELECT source_version,source_digest,prepared_at
+                FROM board_migration_preparations WHERE board_id=$1""", board)
+            if saved["source_version"] != expected_version or saved["source_digest"] != digest:
+                raise RuntimeError("migration_preparation_mismatch")
+            return {**evidence, "status":"prepared", "reason":"document_prepared_only",
+                    "prepared_at":saved["prepared_at"].isoformat()}

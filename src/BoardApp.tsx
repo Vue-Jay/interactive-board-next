@@ -23,7 +23,7 @@ import { applyBoardSelectionCursor, clearBoardSelectionCursor, selectionCursorFo
 import "./App.css";
 import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} from "./BoardObjectVisuals";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
-import {prepareLegacyRollback,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
+import {prepareLegacyRollback,RollbackVersionConflict,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 import {applicationInkToken} from "./applicationInkEntry";
 import {selfhostOrigin,cachedSelfhostSession} from "./selfhostApi";
 import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
@@ -3452,7 +3452,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     remoteSaveInFlight.current = true;
     remoteSaveSuperseded.current = false;
     const inkGesture=lastInkGesture.current;
-    remoteSaveInkMayRebase.current=selfhostMode&&!!inkGesture;
+    remoteSaveInkMayRebase.current=selfhostMode&&!rollbackEditor&&!!inkGesture;
     let rebasedVersion=-1;
     const acceptRebased=(accepted:DocumentData,version:number)=>{
       if(!boardMounted.current||version<=rebasedVersion)return;
@@ -3530,7 +3530,29 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           );
           result={conflict:false,version:saved.version};
         }catch(error){
-          if(rollbackEditor)throw error;
+          if(rollbackEditor){
+            if(!(error instanceof RollbackVersionConflict))throw error;
+            // Strict CAS failed before any write. Only reconcile a newer
+            // confirmed revision through the mounted rollback transport;
+            // never retry an old payload or obtain a replacement grant.
+            if(remoteSaveSuperseded.current&&
+               (remoteVersion.current??-1)>=error.currentVersion)return;
+            const held=deferredRemote.current;
+            if(held?.document&&held.version>=error.currentVersion&&held.version>(remoteVersion.current??-1))return;
+            const latest=await rollbackEditor.read();
+            if(!boardMounted.current)return;
+            if(latest.version<error.currentVersion)throw error;
+            if(latest.version<=(remoteVersion.current??-1)){
+              if(remoteSaveSuperseded.current)return;
+              throw error;
+            }
+            if(!deferredRemote.current||deferredRemote.current.version<latest.version)
+              deferredRemote.current={board_id:latest.board_id,version:latest.version,document:latest.document,
+                updated_at:latest.updated_at??"",updated_by:latest.updated_by};
+            // finally applies the peer revision via the existing three-way
+            // merge; only its fresh merged draft is eligible for a new CAS.
+            return;
+          }
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
             if(error.code==="ink_rebased"){
               // Non-pipelined socket writes have one accepted candidate.
@@ -3651,7 +3673,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     } catch (error) {
       retryAfterFailure=true;
       if(rollbackEditor){
-        // No automatic rebase/retry of a rejected or ambiguous recovery write.
+        // No automatic retry of an ambiguous or non-CAS recovery failure.
         // Preserve the scoped draft; a new explicit admission is required.
         rollbackWriteBlocked.current=true;
         const latest=snapshot.current;
