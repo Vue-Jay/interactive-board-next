@@ -1,12 +1,15 @@
 import {useEffect,useRef,useState} from "react";
-import {inspectLegacyRetainedRecovery,type LegacyRetainedRecovery} from "./legacyRetainedRecovery";
+import {inspectLegacyRetainedRecovery,inspectMigrationRetainedRecovery,type LegacyRetainedRecovery,type MigrationRetainedRecovery} from "./legacyRetainedRecovery";
 
 const labels={indexedWorkingCopy:"Рабочая копия IndexedDB",localWorkingCopy:"Рабочая копия localStorage",
-  attachmentPending:"Заявки на вложения",attachmentDecisions:"Решения по вложениям"} as const;
+  attachmentPending:"Заявки на вложения",attachmentDecisions:"Решения по вложениям",
+  indexedRecoveryBackup:"Архив черновика IndexedDB",localRecoveryBackup:"Локальный архив черновика",
+  localPendingMarker:"Отметка несохранённых изменений",localPendingBase:"Базовая версия черновика",
+  rejectedStudentInserts:"Отдельно сохранённые объекты ученика"} as const;
 
 // Mounted only in the isolated fresh rollback editor or authenticated recovery entry.
-export default function LegacyRetainedRecoveryMenu({board,account}:{board:string;account:string}){
-  const [report,setReport]=useState<LegacyRetainedRecovery|null>(null);
+export default function LegacyRetainedRecoveryMenu({board,account,migration=false}:{board:string;account:string;migration?:boolean}){
+  const [report,setReport]=useState<LegacyRetainedRecovery|MigrationRetainedRecovery|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(false);
   const generation=useRef(0);
   useEffect(()=>()=>{generation.current++},[]);
@@ -14,7 +17,7 @@ export default function LegacyRetainedRecoveryMenu({board,account}:{board:string
   async function inspect(){
     const current=++generation.current;setBusy(true);setError(false);setReport(null);
     try{
-      const data=await inspectLegacyRetainedRecovery(board,account);
+      const data=await (migration?inspectMigrationRetainedRecovery:inspectLegacyRetainedRecovery)(board,account);
       if(generation.current===current)setReport(data);
     }catch{if(generation.current===current)setError(true)}
     finally{if(generation.current===current)setBusy(false)}
@@ -32,6 +35,7 @@ export default function LegacyRetainedRecoveryMenu({board,account}:{board:string
     <div className="lectris-layout-menu" data-legacy-retained-recovery>
       <strong>Сохранённые данные старого редактора</strong>
       <span>Только чтение. Не восстанавливаются автоматически.</span>
+      {migration&&<span>Проверяется только этот браузер и аккаунт. Проверьте остальные устройства отдельно.</span>}
       <button type="button" disabled={busy} onClick={()=>void inspect()}>{busy?"Чтение…":"Проверить черновики"}</button>
       {error&&<span role="alert">Не удалось проверить сохранённые данные.</span>}
       {records.map(([key,value])=><span key={key}>{labels[key as keyof typeof labels]}: {

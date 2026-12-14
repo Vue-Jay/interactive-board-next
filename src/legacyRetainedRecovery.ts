@@ -30,4 +30,30 @@ export async function inspectLegacyRetainedRecovery(board:string,account:string,
   return {format:"lektrus-legacy-retained-recovery-v1",board,account,
     records:{indexedWorkingCopy,localWorkingCopy,attachmentPending,attachmentDecisions}};
 }
+// Preserve the established v1 rollback export contract. The migration
+// report also includes the old separate baseline/marker and recovery archives,
+// which may exist even when the ordinary working copy was replaced.
+export async function inspectMigrationRetainedRecovery(board:string,account:string,readers:Readers={
+  indexed:readIndexedBoardCache,local:key=>localStorage.getItem(key)
+}){
+  const legacy=await inspectLegacyRetainedRecovery(board,account,readers);
+  const key=accountBoardStorageKey(boardStorageKey(board),account);
+  const [indexedRecoveryBackup,localRecoveryBackup,localPendingMarker,localPendingBase,rejectedStudentInserts]=await Promise.all([
+    inspect(readers.indexed,key+".recovery-backup"),
+    inspect(readers.local,key+".recovery-backup"),
+    inspect(readers.local,key+".pending-sync"),
+    inspect(readers.local,key+".pending-base"),
+    inspect(readers.local,key+".recovery-student-inserts."+account)
+  ]);
+  return {format:"lektrus-legacy-migration-recovery-v2",board,account,
+    records:{...legacy.records,indexedRecoveryBackup,localRecoveryBackup,localPendingMarker,localPendingBase,rejectedStudentInserts}};
+}
 export type LegacyRetainedRecovery=Awaited<ReturnType<typeof inspectLegacyRetainedRecovery>>;
+export type MigrationRetainedRecovery=Awaited<ReturnType<typeof inspectMigrationRetainedRecovery>>;
+
+// Imported boards must never read or write the legacy attachment approval
+// queue. Native-created boards keep their existing scope for compatibility.
+export function importedAttachmentKey(base:string,epoch:number):string{
+  if(!Number.isSafeInteger(epoch)||epoch<1)throw Error("legacy_recovery_invalid_epoch");
+  return base+".imported-authority."+epoch;
+}
