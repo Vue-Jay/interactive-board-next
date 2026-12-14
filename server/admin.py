@@ -30,6 +30,7 @@ def require_admin(user):
 class MigrationPreparationInput(BaseModel):
     expected_version: int = Field(strict=True, ge=1, le=2**53-1)
     expected_digest: str = Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
+    expected_attachment_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
 
 
 class TeacherApplicationInput(BaseModel):
@@ -539,7 +540,7 @@ def make_admin_router(current_user) -> APIRouter:
         try:
             result = await preliminary_board_check(request.app.state.pool, board_id,
                 legacy_busy=lambda board:bool(_subscribers.get(board)),
-                preparation=(user["id"],payload.expected_version,payload.expected_digest))
+                preparation=(user["id"],payload.expected_version,payload.expected_digest,payload.expected_attachment_digest))
         except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError):
             raise HTTPException(409,"Доска изменилась или занята. Повторите проверку совместимости.")
         server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_prepare","engine":"legacy",

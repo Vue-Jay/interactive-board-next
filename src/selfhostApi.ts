@@ -1098,9 +1098,9 @@ export type SelfhostAdminBoard={
   member_count:number;created_at:string;updated_at:string;deleted_at:string|null;
   engine_marker?:"legacy"|"native"|"imported"|"frozen"|"unknown";
 };
-export type AdminMigrationPreflight={board_id:string;version:number|null;status:"candidate"|"blocked"|"prepared";reason:string;object_count?:number;asset_count?:number;source_digest?:string;prepared_at?:string};
+export type AdminMigrationPreflight={board_id:string;version:number|null;status:"candidate"|"blocked"|"prepared";reason:string;object_count?:number;asset_count?:number;source_digest?:string;prepared_at?:string;attachment_digest?:string;attachment_bytes?:number};
 export const selfhostAdminMigrationPreflight=(boardId:string)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-preflight");
-export const selfhostAdminMigrationPrepare=(boardId:string,version:number,digest:string)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-prepare",{method:"POST",body:JSON.stringify({expected_version:version,expected_digest:digest})});
+export const selfhostAdminMigrationPrepare=(boardId:string,version:number,digest:string,attachmentDigest?:string)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-prepare",{method:"POST",body:JSON.stringify({expected_version:version,expected_digest:digest,expected_attachment_digest:attachmentDigest})});
 export type SelfhostProductFeedback={
   id:string;user_id:string|null;name:string;email:string;
   topic:"Предложение"|"Отзыв о сервисе"|"Сообщить о проблеме"|"Другое";

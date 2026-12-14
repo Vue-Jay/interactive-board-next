@@ -720,3 +720,126 @@ def test_admin_migration_preflight_snapshot_reuses_static_policy():
         check_snapshot({**empty,"items":[{"id":"table-1","kind":"table"}]}, ["table-1"])
     with pytest.raises(ValueError, match="inconsistent_normalized_order"):
         check_snapshot(empty, ["unexpected"])
+
+
+@pytest.mark.asyncio
+async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(client,tmp_path,monkeypatch):
+    import hashlib
+    import io
+    from PIL import Image
+    from admin_board_migration import preliminary_board_check
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
+    async with app.state.pool.acquire() as conn:
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",STUDENT)
+    _,owner=await sign_in(client,"teacher@example.test")
+    _,admin=await sign_in(client,"student@example.test")
+    _,student=await sign_in(client,"outsider@example.test")
+    created=await client.post("/api/v1/boards",headers=owner,json={"title":"Attached migration"})
+    assert created.status_code==201,created.text
+    board=UUID(created.json()["id"])
+    base=f"/api/v1/boards/{board}"
+    preflight=f"/api/v1/admin/boards/{board}/migration-preflight"
+    prepare=f"/api/v1/admin/boards/{board}/migration-prepare"
+    png=io.BytesIO()
+    Image.new("RGB",(96,48),(42,92,180)).save(png,format="PNG")
+    body=png.getvalue()
+    for asset_id in ("photo","unreferenced"):
+        uploaded=await client.post(base+"/assets/"+asset_id,headers={**owner,"Content-Type":"image/png"},content=body)
+        assert uploaded.status_code==201,uploaded.text
+    item={"id":"image","kind":"image","assetId":"photo","name":"pic.png","mime":"image/png","text":"",
+          "x":160,"y":180,"width":160,"height":80,"imageSourceAspect":2,"createdBy":str(TEACHER)}
+    document={"version":1,"title":"Attached migration","view":{"x":0,"y":0,"zoom":1},
+              "items":[item,dict(item,id="duplicate",x=400)]}
+    saved=await client.put(base+"/document",headers=owner,json={"expected_version":0,"document":document})
+    assert saved.status_code==200,saved.text
+    before=(await client.get(base+"/document",headers=owner)).json()
+    checked=await client.get(preflight,headers=admin)
+    assert checked.status_code==200,checked.text
+    result=checked.json()
+    assert result["status"]=="candidate",result
+    import ink_frozen_assets
+    with monkeypatch.context() as limit:
+        limit.setattr(ink_frozen_assets,"MAX_PREPARATION_ASSET_BYTES",len(body)-1)
+        oversized=await client.get(preflight,headers=admin)
+        assert oversized.status_code==200 and oversized.json()["reason"]=="attachment_backup_capacity",oversized.text
+    assert (result["object_count"],result["asset_count"],result["attachment_bytes"])==(2,1,len(body))
+    digest=result["attachment_digest"]
+    assert len(digest)==64
+    payload={"expected_version":1,"expected_digest":result["source_digest"],"expected_attachment_digest":digest}
+    assert (await client.post(prepare,json=payload,headers=student)).status_code==403
+    for wrong in (None,"0"*64):
+        rejected=await client.post(prepare,json={**payload,"expected_attachment_digest":wrong},headers=admin)
+        assert rejected.status_code==200 and rejected.json()["reason"]=="source_changed",rejected.text
+    async with app.state.pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_preparations WHERE board_id=$1)",board)
+        storage=await conn.fetchval("SELECT storage_name FROM board_assets WHERE board_id=$1 AND asset_id='photo'",board)
+    physical=tmp_path/str(board)/storage.hex
+    response=await client.post(prepare,json=payload,headers=admin)
+    assert response.status_code==200,response.text
+    receipt=response.json()
+    assert receipt["status"]=="prepared" and receipt["reason"]=="document_and_assets_prepared",receipt
+    assert receipt["attachment_digest"]==digest
+    assert (await client.post(prepare,json=payload,headers=admin)).json()==receipt
+    async with app.state.pool.acquire() as conn:
+        copied=await conn.fetch("""SELECT asset_id,content_type,size_bytes,sha256,storage_name,payload
+            FROM board_migration_preparation_assets WHERE board_id=$1""",board)
+        assert [tuple(row) for row in copied]==[("photo","image/png",len(body),hashlib.sha256(body).hexdigest(),storage,body)]
+        assert await conn.fetchval("SELECT attachment_digest FROM board_migration_preparations WHERE board_id=$1",board)==digest
+    assert physical.read_bytes()==body
+    assert (await client.get(base+"/document",headers=owner)).json()==before
+    assert (await client.get(base+"/assets/photo",headers=owner)).content==body
+    assert any(row["id"]==str(board) and row["engine_marker"]=="legacy" for row in
+               (await client.get("/api/v1/admin/boards",headers=admin)).json())
+    journal=(await client.get(base+"/sync-journal",headers=admin)).json()
+    assert any(e["event"]=="migration_prepare" and e["reason"]=="document_and_assets_prepared" for e in journal["events"])
+    # The source file fails integrity after a new document save; old backup
+    # remains immutable and no partial replacement can be committed.
+    changed=await client.put(base+"/document",headers=owner,json={"expected_version":1,
+        "document":{**before["document"],"title":"Second version"}})
+    assert changed.status_code==200,changed.text
+    next_source=(await client.get(preflight,headers=admin)).json()
+    next_payload={"expected_version":2,"expected_digest":next_source["source_digest"],
+                  "expected_attachment_digest":next_source["attachment_digest"]}
+    physical.write_bytes(b"x"*len(body))
+    bad=await client.post(prepare,json=next_payload,headers=admin)
+    assert bad.status_code==200 and bad.json()["reason"]=="mixed_asset_digest",bad.text
+    async with app.state.pool.acquire() as conn:
+        assert await conn.fetchval("SELECT source_version FROM board_migration_preparations WHERE board_id=$1",board)==1
+        assert await conn.fetchval("SELECT payload FROM board_migration_preparation_assets WHERE board_id=$1",board)==body
+    physical.write_bytes(body)
+    # Force a real DB failure in the replacement after deleting old children.
+    # The transaction must restore the prior parent and bytes.
+    async with app.state.pool.acquire() as conn:
+        await conn.execute("""CREATE FUNCTION reject_migration_asset_test() RETURNS trigger LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'injected_migration_copy_failure'; END; $$;
+            CREATE TRIGGER reject_migration_asset_test BEFORE INSERT ON board_migration_preparation_assets
+            FOR EACH ROW EXECUTE FUNCTION reject_migration_asset_test()""")
+    try:
+        with pytest.raises(asyncpg.RaiseError,match="injected_migration_copy_failure"):
+            await preliminary_board_check(app.state.pool,board,
+                preparation=(STUDENT,2,next_payload["expected_digest"],next_payload["expected_attachment_digest"]))
+    finally:
+        async with app.state.pool.acquire() as conn:
+            await conn.execute("DROP TRIGGER reject_migration_asset_test ON board_migration_preparation_assets; DROP FUNCTION reject_migration_asset_test()")
+            assert await conn.fetchval("SELECT source_version FROM board_migration_preparations WHERE board_id=$1",board)==1
+            assert await conn.fetchval("SELECT payload FROM board_migration_preparation_assets WHERE board_id=$1",board)==body
+    updated=await client.post(prepare,json=next_payload,headers=admin)
+    assert updated.status_code==200 and updated.json()["status"]=="prepared",updated.text
+    assert updated.json()["version"]==2
+    deleted=await client.delete(base+"/assets/photo",headers=owner)
+    assert deleted.status_code==204,deleted.text
+    assert not physical.exists()
+    # Re-upload under the same asset ID but different storage identity.
+    # A fresh audit cannot replace the frozen preparation of the same version.
+    uploaded=await client.post(base+"/assets/photo",headers={**owner,"Content-Type":"image/png"},content=body)
+    assert uploaded.status_code==201,uploaded.text
+    changed_inventory=(await client.get(preflight,headers=admin)).json()
+    assert changed_inventory["status"]=="candidate" and changed_inventory["version"]==2,changed_inventory
+    assert changed_inventory["attachment_digest"]!=digest
+    same_version=await client.post(prepare,json={**next_payload,"expected_attachment_digest":changed_inventory["attachment_digest"]},headers=admin)
+    assert same_version.status_code==200 and same_version.json()["reason"]=="source_changed",same_version.text
+    async with app.state.pool.acquire() as conn:
+        assert await conn.fetchval("SELECT payload FROM board_migration_preparation_assets WHERE board_id=$1",board)==body
+        assert await conn.fetchval("SELECT storage_name FROM board_migration_preparation_assets WHERE board_id=$1",board)==storage
+        await conn.execute("DELETE FROM boards WHERE id=$1",board)
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_preparation_assets WHERE board_id=$1)",board)
