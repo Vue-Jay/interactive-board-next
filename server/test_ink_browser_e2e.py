@@ -4092,6 +4092,28 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             return {i["id"]:i for i in d["items"]+[entry["stroke"] for entry in d.get("ink",[])]}
                         originals=document_items(initial)
                         previous=initial
+                        # Force a real stale CAS, rather than relying on the
+                        # race between the 700ms poll and the next writer.
+                        # Delay student document reads until its first PUT
+                        # has received the server response. Keep all assertions
+                        # on persistence, authorship, peer rendering and reload.
+                        poll_held=asyncio.Event()
+                        release_poll=asyncio.Event()
+                        student_conflicts=[]
+                        async def hold_student_poll(route):
+                            if route.request.method=="GET":
+                                poll_held.set()
+                                await asyncio.wait_for(release_poll.wait(),25)
+                                await route.continue_()
+                            elif route.request.method=="PUT" and not release_poll.is_set():
+                                response=await route.fetch()
+                                student_conflicts.append((response.status,(await response.json()).get("detail")))
+                                await route.fulfill(response=response)
+                                release_poll.set()
+                            else:
+                                await route.continue_()
+                        await b.route(api_origin+document_url,hold_student_poll)
+                        await asyncio.wait_for(poll_held.wait(),5)
                         for actor,peer,y,author in ((a,b,680,TEACHER),(b,a,735,STUDENT)):
                             await actor.locator('[data-interface-control="pen"]:visible').first.click()
                             await drag(actor,(350,y),(530,y));await actor.mouse.up()
@@ -4102,7 +4124,10 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             else:
                                 state=await actor.evaluate("""()=>({authority:document.querySelector(\'[data-board-authority="legacy-rollback"]\')?.dataset.boardAuthority,notices:Array.from(document.querySelectorAll(\'[role="status"],[role="alert"]\'),e=>e.textContent?.slice(0,160)).slice(0,8),pen:!!document.querySelector(\'[data-interface-control="pen"][aria-pressed="true"]\')})""")
                                 pytest.fail(f"fresh rollback legacy write not persisted: actor={author}, http={rollback_responses[-12:]}, state={state}")
-                            await pixel(peer,[check(510,y)])
+                            if author==STUDENT:
+                                await pixel(peer,[check(510,y)])
+                                await pixel(b,[check(510,680)])
+                                assert student_conflicts==[(409,f"Версия доски изменилась: {previous['version']}.")],student_conflicts
                             before_items,after_items=document_items(previous),document_items(row)
                             new_ids=set(after_items)-set(before_items)
                             assert len(new_ids)==1 and set(before_items)<=set(after_items)
@@ -4112,6 +4137,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                        after_items[key].get("assetId")==item.get("assetId")
                                        for key,item in originals.items())
                             previous=row
+                        await b.unroute(api_origin+document_url,hold_student_poll)
                         assert (await recover(pool,board)).sequence==head
                         await audit_index(pool,board)
                         await asyncio.gather(*(page.reload() for page in pages))

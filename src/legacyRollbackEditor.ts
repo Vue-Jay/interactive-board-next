@@ -14,6 +14,21 @@ const loopback=(host:string)=>["localhost","127.0.0.1","[::1]"].includes(host);
 const positive=(value:number)=>Number.isSafeInteger(value)&&value>0;
 const uuid=(value:string)=>typeof value==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 
+// Only a strict server CAS rejection proves that this write did not commit.
+// A revoked grant, a frozen protocol, malformed response or lost ACK does not.
+export class RollbackVersionConflict extends Error {
+  constructor(readonly currentVersion:number){super("rollback_version_conflict");}
+}
+export function rollbackConflictVersion(status:number,body:unknown,expectedVersion:number):number|null{
+  if(status!==409||!body||typeof body!=="object"||!positive(expectedVersion))return null;
+  const detail=(body as {detail?:unknown}).detail;
+  if(typeof detail!=="string")return null;
+  const match=/^Версия доски изменилась: ([1-9][0-9]*)\.$/.exec(detail);
+  if(!match)return null;
+  const current=Number(match[1]);
+  return positive(current)&&current>expectedVersion?current:null;
+}
+
 export function rollbackStorageScope(base:string,epoch:number,instance:string){
   if(!positive(epoch)||!uuid(instance))throw Error("rollback_invalid_scope");
   return base+".rollback."+epoch+"."+instance;
@@ -35,7 +50,7 @@ export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,act
   // account/session from the normal global selfhost client.
   const {epoch,version,token}=grant,secret=grant.grant;
   const path=origin.origin+"/api/v1/boards/"+board+"/document";
-  const request=async<T>(init:RequestInit={},signal?:AbortSignal):Promise<T>=>{
+  const request=async<T>(init:RequestInit={},signal?:AbortSignal,expectedVersion?:number):Promise<T>=>{
     const controller=new AbortController();
     const abort=()=>controller.abort();
     if(signal?.aborted)abort();else signal?.addEventListener("abort",abort,{once:true});
@@ -46,7 +61,14 @@ export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,act
       const response=await fetch(path,{...init,signal:controller.signal,cache:"no-store",
         credentials:"omit",redirect:"error",headers:{Authorization:"Bearer "+bearer,
           ...init.headers}});
-      if(!response.ok)throw Error("rollback_http_"+response.status);
+      if(!response.ok){
+        if(expectedVersion!==undefined&&response.status===409){
+          const body:unknown=await response.json().catch(()=>null);
+          const current=rollbackConflictVersion(response.status,body,expectedVersion);
+          if(current!==null&&!controller.signal.aborted)throw new RollbackVersionConflict(current);
+        }
+        throw Error("rollback_http_"+response.status);
+      }
       return await response.json() as T;
     }finally{clearTimeout(timer);signal?.removeEventListener("abort",abort)}
   };
@@ -94,7 +116,7 @@ export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,act
       if(!positive(expectedVersion)||expectedVersion<version)throw Error("rollback_invalid_revision");
       const result=await request<{version:number}>({method:"PUT",
         headers:{"Content-Type":"application/json","X-Lektrus-Rollback-Grant":secret},
-        body:JSON.stringify({expected_version:expectedVersion,document})});
+        body:JSON.stringify({expected_version:expectedVersion,document})},undefined,expectedVersion);
       if(result.version!==expectedVersion+1)throw Error("rollback_invalid_ack");
       return result;
     }
