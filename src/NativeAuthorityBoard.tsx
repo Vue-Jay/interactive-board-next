@@ -92,14 +92,14 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     void (async()=>{try{
       const grant=config.rasterGrant;
       if(native===Boolean(config.importedEditor)||!config.objectMotion||!grant||
-        (native?grant.assets.length!==0:grant.assets.length>2)||config.pdfAttachmentGrant)throw Error("authority_source_scope");
+        (native&&grant.assets.length!==0)||config.pdfAttachmentGrant)throw Error("authority_source_scope");
       const source=parseDocument(JSON.stringify(config.legacyDocument));
       if(native){
         if(source.items.length||source.ink?.length||config.importedInkIds?.length)throw Error("native_source_not_empty");
       }else{
         const imported=new Set(config.importedInkIds??[]);
         const assetIds=new Set<string>();
-        let imageCount=0;
+        const grantedAssets=new Map(grant.assets.map(entry=>[entry.id,entry.mime]));
         for(const item of source.items){
           if(item.hidden||item.groupId)throw Error("imported_source_scope");
           if(item.kind==="pen"||item.kind==="marker"){
@@ -108,7 +108,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
             if(!["text","shape","image"].includes(item.kind)||imported.has(item.id)||frozenItems.has(item.id))
               throw Error("imported_source_scope");
             if(item.kind==="image"){
-              if(++imageCount>8||!item.assetId||!grant.assets.some(e=>e.id===item.assetId&&e.mime===item.mime))
+              if(!item.assetId||grantedAssets.get(item.assetId)!==item.mime)
                 throw Error("imported_asset_scope");
               assetIds.add(item.assetId);
             }

@@ -62,7 +62,13 @@ async def audit_locked_preparation(conn,board,version,digest,attachment_digest,*
     document,manifest,actual_digest=await asyncio.to_thread(check_snapshot,source["document"],source["item_order"])
     if actual_digest!=digest:
         raise ValueError("source_changed")
-    inventory=await audit_frozen_assets(conn,board,manifest,verify_files=True,validate_rasters=True)
+    inventory=await audit_frozen_assets(conn,board,manifest,verify_files=False)
+    # Match the ordinary editor's aggregate decode budget at confirmation and
+    # activation, not only the broader offline pilot audit.
+    if inventory:
+        from assets import assets_root
+        from ink_frozen_assets import verify_asset_files
+        await asyncio.to_thread(verify_asset_files,assets_root(),board,inventory,validate_rasters=True)
     if sum(e["size"] for e in inventory)>MAX_PREPARATION_ASSET_BYTES:
         raise ValueError("attachment_backup_capacity")
     if (canonical_digest(inventory) if inventory else None)!=attachment_digest:

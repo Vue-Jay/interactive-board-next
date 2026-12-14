@@ -10,10 +10,28 @@ from fastapi import HTTPException
 _preflight_lock = asyncio.Lock()
 
 
+def require_ordinary_editor_source(document, manifest):
+    """Match the imported BoardApp's supported object contract.
+    Raster count is not a resource bound; verify actual bytes/pixels separately.
+    """
+    from ink_object_pose_index import initial_object_poses
+    if any(o.kind not in ("pen", "marker", "text", "shape", "image") for o in manifest.objects):
+        raise ValueError("ordinary_editor_subset")
+    if any(o.hidden for o in manifest.objects):
+        raise ValueError("migration_hidden_objects")
+    if any(o.group_id for o in manifest.objects):
+        raise ValueError("migration_grouped_objects")
+    if any(o.has_nested_ink for o in manifest.objects):
+        raise ValueError("migration_nested_ink")
+    poses = initial_object_poses(document, manifest.reserved_ids, include_images=True)
+    if set(poses) != set(manifest.reserved_ids):
+        raise ValueError("migration_object_geometry")
+    return poses
+
+
 def check_snapshot(document, item_order):
     from ink_legacy_backfill import legacy_checkpoint
     from ink_pilot_static_policy import require_pilot_static_legacy
-    from ink_object_pose_index import initial_object_poses
     from ink_pilot_budget import frozen_pilot_reserves, pilot_live_limits, pilot_encoded_upper_bound
     from ink_mixed_manifest import MAX_DOCUMENT_BYTES
     from ink_object_motion_replay import motion_coordinate_reserve
@@ -21,13 +39,8 @@ def check_snapshot(document, item_order):
     require_pilot_static_legacy(manifest)
     if isinstance(document, str):
         document = json.loads(document)
-    if (len(manifest.asset_ids) > 2 or sum(o.kind == "image" for o in manifest.objects) > 8
-            or any(o.kind not in ("pen", "marker", "text", "shape", "image")
-                   or o.hidden or o.group_id or o.has_nested_ink for o in manifest.objects)
-            or set(initial_object_poses(document, manifest.reserved_ids, include_images=True)) != set(manifest.reserved_ids)):
-        raise ValueError("ordinary_editor_subset")
+    poses = require_ordinary_editor_source(document, manifest)
     reserved_objects, reserved_points, reserved_bytes = frozen_pilot_reserves(document, manifest)
-    poses = initial_object_poses(document,manifest.reserved_ids,include_images=True)
     reserved_bytes += motion_coordinate_reserve(poses)
     objects, points = pilot_live_limits(reserved_objects, reserved_points)
     if len(manifest.stream_ink_ids) > objects or replay.point_count > points:
@@ -90,7 +103,7 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
                         separators=(",",":"),allow_nan=False).encode("utf-8")).hexdigest()
                     from assets import assets_root
                     captured = await asyncio.to_thread(verify_asset_files,assets_root(),board,inventory,
-                        validate_rasters=True,expanded_raster_source=True,capture_bytes=preparation is not None)
+                        validate_rasters=True,capture_bytes=preparation is not None)
                     if preparation is not None and set(captured)!={entry["id"] for entry in inventory}:
                         raise RuntimeError("migration_attachment_capture_mismatch")
             except (ValueError, TypeError, KeyError, OverflowError) as error:

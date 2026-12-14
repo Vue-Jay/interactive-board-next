@@ -939,22 +939,32 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
     if kind=="native":
         result["nativeBoard"]=True
     elif gateway.new_boards and gateway.motion_enabled(board_id):
-        # Ordinary editor reuses the bounded verified raster decoder. At most
-        # two distinct sources (each <=16M pixels under the existing audit)
-        # fit its 32M budget. Larger inventories retain the existing pilot
-        # viewport/canvas resource policy; no expansion of activation scope.
         from ink_mixed_manifest import mixed_manifest
-        from ink_object_pose_index import initial_object_poses
+        from admin_board_migration import require_ordinary_editor_source
         source=result["source"]
         document=source["document"]
         manifest=mixed_manifest(document)
-        if (len(manifest.asset_ids)<=2 and
-                sum(obj.kind=="image" for obj in manifest.objects)<=8 and all(
-                obj.kind in ("pen","marker","text","shape","image") and not obj.hidden
-                and not obj.group_id and not obj.has_nested_ink
-                for obj in manifest.objects)
-                and set(initial_object_poses(document,manifest.reserved_ids,include_images=True))==set(manifest.reserved_ids)):
-            result["importedEditor"]=True
+        # Historical explicit allowlists used a different renderer and a
+        # larger offline pixel budget. Preserve their original routing.
+        # Administrative cutovers additionally attest exact prepared bytes
+        # within the ordinary editor's 32M decode budget.
+        ordinary_budget=(len(manifest.asset_ids)<=2 and
+            sum(obj.kind=="image" for obj in manifest.objects)<=8)
+        if not ordinary_budget:
+            async with request.app.state.pool.acquire() as conn:
+                ordinary_budget=bool(await conn.fetchval("""SELECT EXISTS(
+                    SELECT 1 FROM board_migration_preparations p
+                    JOIN ink_vnext_imports i ON i.board_id=p.board_id
+                    WHERE p.board_id=$1 AND p.source_version=i.source_version
+                    AND p.source_digest=i.source_digest
+                    AND p.source_digest=$2)""",board_id,source["sourceDigest"]))
+        if ordinary_budget:
+            try:
+                require_ordinary_editor_source(document,manifest)
+            except ValueError:
+                pass
+            else:
+                result["importedEditor"]=True
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
 
 
