@@ -586,7 +586,10 @@ def make_admin_router(current_user) -> APIRouter:
             result={"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":reason}
         if result["status"]=="confirmed":
             from admin_migration_cutover import cutover_available
-            result["activation_available"]=cutover_available(getattr(request.app.state,"ink_vnext_gateway",None),board_id)
+            from admin_migration_admission import persistent_cutover_available
+            gateway=getattr(request.app.state,"ink_vnext_gateway",None)
+            result["activation_available"]=cutover_available(gateway,board_id)
+            result["persistent_available"]=persistent_cutover_available(gateway)
         server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_confirm","engine":"legacy",
             "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
         return result

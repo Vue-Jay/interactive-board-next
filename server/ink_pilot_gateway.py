@@ -21,7 +21,7 @@ class InkPilotGateway:
     def __init__(self,registry: InkRoomRegistry,*,boards: frozenset[UUID],
                  allowed_origins: frozenset[str],
                  authenticate: Callable[[UUID,str],Awaitable[SocketIdentity]],
-                 max_handshakes: int=32, require_frozen_legacy: bool=False,object_motion_boards=frozenset(), native_board_admission=None):
+                 max_handshakes: int=32, require_frozen_legacy: bool=False,object_motion_boards=frozenset(), native_board_admission=None,imported_board_admission=None):
         if ((not boards and native_board_admission is None) or any(not isinstance(board,UUID) for board in boards)
                 or not allowed_origins or any(not isinstance(origin,str) or not origin for origin in allowed_origins)
                 or not callable(authenticate) or type(require_frozen_legacy) is not bool
@@ -33,6 +33,10 @@ class InkPilotGateway:
         if native_board_admission is not None and (not callable(native_board_admission)
                 or not require_frozen_legacy or motion!=frozenset(boards)):
             raise ValueError("invalid_native_gateway_scope")
+        if imported_board_admission is not None and (not callable(imported_board_admission) or native_board_admission is None):
+            raise ValueError("invalid_persistent_import_scope")
+        self.imported_board_admission=imported_board_admission
+        self.persistent_imports=imported_board_admission is not None
         self.native_board_admission=native_board_admission
         self.new_boards=native_board_admission is not None
         self.object_motion_boards=motion
@@ -46,13 +50,20 @@ class InkPilotGateway:
         self._closed=False
         self._tasks:set[asyncio.Task]=set()
 
-    async def allows_board(self,board_id: UUID):
+    async def board_kind(self,board_id: UUID):
         if self.native_board_admission is None:
-            return board_id in self.boards
+            return "imported" if board_id in self.boards else None
         native=await self.native_board_admission(board_id)
-        # Disjoint imported and native paths. A mistaken allowlist entry
-        # must not route a native board into the imported pilot renderer.
-        return (not native) if board_id in self.boards else native
+        if board_id in self.boards:
+            return None if native else "imported"
+        if native:
+            return "native"
+        if self.imported_board_admission is not None and await self.imported_board_admission(board_id):
+            return "imported"
+        return None
+
+    async def allows_board(self,board_id: UUID):
+        return await self.board_kind(board_id) is not None
 
     def motion_enabled(self,board_id: UUID):
         return self.new_boards or board_id in self.object_motion_boards

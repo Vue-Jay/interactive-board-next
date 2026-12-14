@@ -3554,8 +3554,9 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     assert saved.status_code==200,saved.text
     original=(await client.get(old_url,headers=owner)).json()["document"]
     token=teacher["access_token"]
-    gateway=create_application_gateway(pool,{imported},[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),
-        object_motion_boards={imported},new_boards=True)
+    gateway=create_application_gateway(pool,set(),[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),
+        new_boards=True,persistent_imports=True)
+    assert not await gateway.allows_board(imported)
     assert app.state.ink_vnext_gateway is None
     app.state.ink_vnext_gateway=gateway
     prefix=f"/api/v1/admin/boards/{imported}/migration-"
@@ -3567,13 +3568,14 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     prepared=await client.post(prefix+"prepare",headers=administrator,json=payload)
     assert prepared.status_code==200 and prepared.json()["status"]=="prepared",prepared.text
     monkeypatch.delenv("LEKTRUS_ADMIN_MIGRATION_TEST_ONLY",raising=False)
+    monkeypatch.delenv("LEKTRUS_ADMIN_MIGRATION_ENABLED",raising=False)
     confirmed=await client.post(prefix+"confirm",headers=administrator,json={**payload,"pending_policy":PENDING_POLICY})
     assert confirmed.status_code==200 and confirmed.json()["activation_available"] is False,confirmed.text
     activation={**payload,"clearance_id":confirmed.json()["clearance_id"]}
     disabled=await client.post(prefix+"activate",headers=administrator,json=activation)
     assert disabled.status_code==200 and disabled.json()["reason"]=="migration_activation_disabled",disabled.text
     assert (await client.post(prefix+"activate",headers=owner,json=activation)).status_code==403
-    monkeypatch.setenv("LEKTRUS_ADMIN_MIGRATION_TEST_ONLY","true")
+    monkeypatch.setenv("LEKTRUS_ADMIN_MIGRATION_ENABLED","true")
     confirmed=await client.post(prefix+"confirm",headers=administrator,json={**payload,"pending_policy":PENDING_POLICY})
     assert confirmed.status_code==200 and confirmed.json()["activation_available"] is True,confirmed.text
     activation={**payload,"clearance_id":confirmed.json()["clearance_id"]}
@@ -3589,13 +3591,27 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
         assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_imports WHERE board_id=$1)",imported)
         assert await conn.fetchval("SELECT head FROM ink_vnext_streams WHERE board_id=$1",imported)==0
         assert await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_clearances WHERE board_id=$1)",imported)
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_admissions WHERE board_id=$1)",imported)
+    assert not await gateway.allows_board(imported)
     activated=await client.post(prefix+"activate",headers=administrator,json=activation)
     assert activated.status_code==200 and activated.json()["status"]=="activated",activated.text
     assert (await client.get(old_url,headers=owner)).json()["document"]==original
     async with pool.acquire() as conn:
         assert await read_admission_on_connection(conn,imported)=={"state":"pilot","epoch":1,"version":1}
         assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_clearances WHERE board_id=$1)",imported)
-    print("Admin cutover: default closed, nonowner admin, failure rolls back freeze/baseline, exact source and epoch committed PASS",flush=True)
+        assert await conn.fetchval("SELECT activated_by FROM board_migration_admissions WHERE board_id=$1",imported)==OUTSIDER
+    assert activated.json()["reason"]=="migration_activated"
+    assert await gateway.board_kind(imported)=="imported"
+    # Replace gateway as on restart; pause new cutovers without losing access.
+    monkeypatch.delenv("LEKTRUS_ADMIN_MIGRATION_ENABLED")
+    await gateway.aclose()
+    gateway=create_application_gateway(pool,set(),[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),
+        new_boards=True,persistent_imports=True)
+    app.state.ink_vnext_gateway=gateway
+    assert not gateway.boards and await gateway.board_kind(imported)=="imported"
+    entry=await client.get(f"/api/v1/boards/{imported}/ink-vnext/entry",headers=owner)
+    assert entry.status_code==200 and entry.json()["importedEditor"] is True and not entry.json().get("nativeBoard"),entry.text
+    print("Admin cutover: default closed, atomic durable admission, empty allowlist, new gateway and pause preserve access PASS",flush=True)
     # The application CORS middleware captures its origins at import time.
     # The random Vite port was allocated afterwards. Use the same isolated
     # outer ASGI CORS boundary as the existing paired-browser stand, without
@@ -3709,7 +3725,10 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert created.status==201,(created.status,await created.text())
                         board=UUID((await created.json())["id"])
                         await a.wait_for_url(origin+"/board/"+str(board),timeout=30000)
-                        assert gateway.boards==frozenset({imported}) and board not in gateway.boards and await gateway.allows_board(board)
+                        assert not gateway.boards
+                        assert await gateway.board_kind(board)=="native"
+                        assert await gateway.board_kind(imported)=="imported"
+                        assert await gateway.allows_board(board) and await gateway.allows_board(imported)
                         await ready(a)
                         assert (await recover(pool,board)).sequence==1
                         # Standard editor invite dialog, real authenticated member endpoint.
@@ -4168,11 +4187,12 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         async with pool.acquire() as conn:
                             assert await conn.fetchval("SELECT staged_by FROM ink_vnext_rollback_stages WHERE board_id=$1",imported)==OUTSIDER
                             assert await conn.fetchval("SELECT updated_by FROM board_documents WHERE board_id=$1",imported)==OUTSIDER
-                        with monkeypatch.context() as disabled_rollback:
-                            disabled_rollback.delenv("LEKTRUS_ADMIN_MIGRATION_TEST_ONLY")
-                            denied=await client.get(old_url,headers=owner,params={"entry_protocol":True})
-                            assert denied.status_code==409 and denied.json()["detail"]["code"]=="ink_writer_admission_required"
-                            assert (await client.post(entry_url,headers=owner)).status_code==403
+                        assert released_import.json()["reason"]=="migration_rollback"
+                        assert await gateway.board_kind(imported)=="imported"
+                        assert (await client.get(f"/api/v1/boards/{imported}/ink-vnext/entry",headers=owner)).status_code==409
+                        async with pool.acquire() as conn:
+                            assert await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_admissions WHERE board_id=$1)",imported)
+                        assert not gateway.boards
                         denied=await client.get(old_url,headers=owner,params={"entry_protocol":True})
                         assert denied.status_code==409 and denied.json()["detail"]["code"]=="ink_native_rollback_entry_required"
                         assert (await client.post(entry_url)).status_code==401

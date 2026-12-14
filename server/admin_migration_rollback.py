@@ -1,7 +1,8 @@
 """Administrator-reviewed atomic reverse migration for the isolated admin import stand."""
 import asyncio
 
-from admin_migration_cutover import cutover_available,imported_rollback_entry_available
+from admin_migration_cutover import rollback_available,imported_rollback_entry_available
+from admin_migration_admission import persistent_import_on_connection
 from admin_migration_clearance import canonical_digest
 from ink_pilot_lifecycle import _lock_stream,require_lifecycle_state,_audited_recovery,MAX_SEQUENCE
 from ink_legacy_rollback import project_legacy_candidate
@@ -15,7 +16,7 @@ from ink_order_slots import decode
 
 
 async def _candidate(conn,board,actor_id,*,gateway,legacy_busy):
-    if not cutover_available(gateway,board):
+    if not await rollback_available(conn,gateway,board):
         raise ValueError("migration_rollback_disabled")
     stream=await _lock_stream(conn,board)
     flags=await conn.fetchrow("""SELECT ink_vnext_legacy_frozen AS frozen,
@@ -68,7 +69,8 @@ async def _candidate(conn,board,actor_id,*,gateway,legacy_busy):
     evidence={"board_id":str(board),"status":"candidate","reason":"migration_rollback_review",
         "epoch":epoch,"head":stream["head"],"version":candidate["sourceVersion"],
         "document_digest":candidate["documentDigest"],"participant_digest":participant_digest,
-        "offline_verified":False}
+        "offline_verified":False,
+        "persistent":bool(getattr(gateway,"persistent_imports",False) and await persistent_import_on_connection(conn,board))}
     if legacy_busy(board) or gateway.registry.board_busy(board):
         raise ValueError("migration_rollback_active_sessions")
     return evidence,stream,flags,actor
@@ -107,5 +109,5 @@ async def admin_reverse_migration(pool,board,actor,*,epoch,head,version,digest,p
             raise ValueError("migration_rollback_admission")
         if legacy_busy(board) or gateway.registry.board_busy(board):
             raise ValueError("migration_rollback_active_sessions")
-        return {**evidence,"status":"restored","reason":"migration_rollback_test",
+        return {**evidence,"status":"restored","reason":"migration_rollback" if evidence["persistent"] else "migration_rollback_test",
             "epoch":released["epoch"],"version":released["version"]}

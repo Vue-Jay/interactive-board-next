@@ -10,19 +10,30 @@ from ink_legacy_backfill import _install_locked_frozen_baseline
 from ink_frozen_activation import _audit_locked_frozen_candidate,_activate_locked_frozen_candidate
 from admin_migration_clearance import require_migration_clearance
 from ink_writer_admission import read_admission_on_connection
+from admin_migration_admission import persistent_cutover_available,persistent_import_on_connection,remember_persistent_import
 
 
-def cutover_available(gateway,board):
+def test_cutover_available(gateway,board):
     return (os.getenv("LEKTRUS_ADMIN_MIGRATION_TEST_ONLY")=="true"
         and gateway is not None and gateway.new_boards
         and board in gateway.boards and gateway.motion_enabled(board))
 
  
+def cutover_available(gateway,board):
+    return test_cutover_available(gateway,board) or persistent_cutover_available(gateway)
+
+
+async def rollback_available(conn,gateway,board):
+    return test_cutover_available(gateway,board) or (gateway is not None
+        and getattr(gateway,"persistent_imports",False)
+        and await persistent_import_on_connection(conn,board))
+
+
 async def imported_rollback_entry_available(conn,gateway,board):
     """Only explicitly admitted admin imports with their exact retained source.
     This is not a release operation or a replacement for the scoped grant audit.
     """
-    if not cutover_available(gateway,board):
+    if not await rollback_available(conn,gateway,board):
         return False
     return bool(await conn.fetchval("""SELECT EXISTS(
         SELECT 1 FROM board_migration_preparations p
@@ -38,7 +49,8 @@ async def imported_rollback_entry_available(conn,gateway,board):
 
 
 async def activate_admin_migration(pool,board,actor,clearance_id,version,digest,attachment_digest,*,gateway,legacy_busy):
-    if not cutover_available(gateway,board):
+    persistent=persistent_cutover_available(gateway)
+    if not persistent and not test_cutover_available(gateway,board):
         raise ValueError("migration_activation_disabled")
     async with pool.acquire() as conn,conn.transaction():
         await conn.execute("SET LOCAL lock_timeout = '5s'")
@@ -73,6 +85,8 @@ async def activate_admin_migration(pool,board,actor,clearance_id,version,digest,
             raise ValueError("migration_activation_admission")
         if legacy_busy(board):
             raise ValueError("active_legacy_sockets")
+        if persistent:
+            await remember_persistent_import(conn,board,actor,version,digest,attachment_digest)
         await conn.execute("DELETE FROM board_migration_clearances WHERE board_id=$1",board)
         return {"board_id":str(board),"version":version,"status":"activated",
-            "reason":"migration_activated_test","source_digest":digest,"attachment_digest":attachment_digest,"epoch":1}
+            "reason":"migration_activated" if persistent else "migration_activated_test","source_digest":digest,"attachment_digest":attachment_digest,"epoch":1}
