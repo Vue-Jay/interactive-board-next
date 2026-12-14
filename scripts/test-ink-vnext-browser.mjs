@@ -174,6 +174,39 @@ try{
   const finished=await evaluate('window.fixture.finish()');
   assert.deepEqual(finished,{ok:true,lock:true,errors:[]});
   console.log('Ink vNext real Chromium surface:',JSON.stringify(finished));
+  // Both production loaders must use the shared board shell, never a
+  // separate engine-specific status element in the editor's normal flow.
+  for(const name of ["ApplicationInkBoard.tsx","NativeAuthorityBoard.tsx"]){
+    const source=await readFile(new URL("../src/"+name,import.meta.url),"utf8");
+    assert.ok(source.includes("<BoardLoadingScreen/>"),name+" must reuse the normal loader");
+    assert.doesNotMatch(source,/Подключаем новый движок/);
+  }
+  const platform=await readFile(new URL("../src/lektrusPlatform.css",import.meta.url),"utf8");
+  const layout=await evaluate(`(()=>{
+    const results=[];
+    const frame=document.createElement("iframe");
+    frame.style.cssText="position:fixed;left:0;top:0;border:0;";
+    document.body.append(frame);
+    const d=frame.contentDocument;
+    d.open();d.write('<!doctype html><html class="lektrus-native-board"><head></head><body style="margin:0"><div id="root"></div></body></html>');d.close();
+    const sheet=d.createElement("style");sheet.textContent=".app{width:100vw;height:100vh}#root{padding-left:40px;padding-top:24px}"+${JSON.stringify(platform)};
+    d.head.append(sheet);
+    const root=d.getElementById("root");
+    for(const [width,height] of [[844,390],[1024,600]]){
+      frame.style.width=width+"px";frame.style.height=height+"px";
+      const rect=()=>{const el=d.querySelector(".app"),r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height,d.defaultView.getComputedStyle(el).position]};
+      root.innerHTML='<div class="app"></div>';const legacy=rect();
+      root.innerHTML='<div data-board-authority="vnext" style="display:contents"><div class="app"></div></div>';const vnext=rect();
+      results.push({legacy,vnext,viewport:[width,height]});
+    }
+    frame.remove();return results;
+  })()`);
+  for(const {legacy,vnext,viewport} of layout){
+    assert.deepEqual(legacy,[0,0,...viewport,"fixed"],"native Legacy must fill the viewport");
+    assert.deepEqual(vnext,legacy,"vNext wrapper must preserve the identical fixed surface");
+  }
+  console.log("Native board shell: Legacy and vNext geometry identical in Chromium",JSON.stringify(layout));
+
 
 }finally{
   ws?.close();
