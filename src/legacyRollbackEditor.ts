@@ -35,8 +35,41 @@ export function rollbackStorageScope(base:string,epoch:number,instance:string){
   return base+".rollback."+epoch+"."+instance;
 }
 
+type RollbackItem={id:string;[key:string]:unknown};
+type RollbackItems={items:RollbackItem[]};
+type RollbackNormalize=(document:unknown)=>{items:readonly {id:string}[]};
+
+function canonicalJson(value:unknown){
+  return JSON.stringify(value,(_key,entry:unknown)=>{
+    if(!entry||typeof entry!=="object"||Array.isArray(entry))return entry;
+    const record=entry as Record<string,unknown>;
+    return Object.fromEntries(Object.keys(record).sort().map(key=>[key,record[key]]));
+  });
+}
+
+/** Import validation supplies display defaults and may omit fields that the
+ * editor does not understand. Those are not user edits. Keep the exact raw
+ * bodies of semantically unchanged objects, in the submitted order. Never
+ * resurrect deleted IDs or substitute a body for a genuinely edited object. */
+export function preserveRollbackItems(base:unknown,document:unknown,normalize:RollbackNormalize){
+  const before=base as RollbackItems|null,after=document as RollbackItems|null;
+  if(!before||!after||!Array.isArray(before.items)||!Array.isArray(after.items))
+    throw Error("rollback_invalid_snapshot");
+  const raw=new Map(before.items.map(item=>[item.id,item]));
+  const old=normalize(before).items,newItems=normalize(after).items;
+  if(raw.size!==before.items.length||old.length!==raw.size||newItems.length!==after.items.length)
+    throw Error("rollback_invalid_snapshot");
+  const canonical=new Map(old.map(item=>[item.id,canonicalJson(item)]));
+  const next=new Map(newItems.map(item=>[item.id,canonicalJson(item)]));
+  if(canonical.size!==raw.size||next.size!==after.items.length)throw Error("rollback_invalid_snapshot");
+  return {...after,items:after.items.map(item=>{
+    if(!next.has(item.id))throw Error("rollback_invalid_snapshot");
+    return raw.has(item.id)&&canonical.get(item.id)===next.get(item.id)?raw.get(item.id)!:item;
+  })};
+}
+
 export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,actor:string,pageHost:string,instance:string,
-    application?:{origin:string;token:()=>Promise<string>}){
+    application?:{origin:string;token:()=>Promise<string>},normalize?:RollbackNormalize){
   const origin=new URL(grant.apiOrigin);
   const validEndpoint=application?origin.origin===application.origin&&grant.apiOrigin===application.origin&&
     (origin.protocol==="https:"||origin.protocol==="http:"&&loopback(pageHost)&&loopback(origin.hostname)):
@@ -105,20 +138,33 @@ export function prepareLegacyRollback(grant:LegacyRollbackGrant,board:string,act
       return blob;
     }finally{clearTimeout(timer);signal?.removeEventListener("abort",abort)}
   }
+  // Keep the most recent confirmed raw server snapshot, never a speculative
+  // draft. A read that finishes behind an accepted save cannot regress it.
+  let confirmed={version,document:grant.document};
+  const remember=(nextVersion:number,document:unknown)=>{
+    if(nextVersion>confirmed.version)confirmed={version:nextVersion,document};
+  };
   return {
     readAsset,epoch,version,scope:(base:string)=>rollbackStorageScope(base,epoch,instance),
     async read(signal?:AbortSignal){
       const row=await request<RollbackDocumentRow>({},signal);
       if(row.board_id!==board||!positive(row.version)||row.version<version||!row.document)
         throw Error("rollback_invalid_snapshot");
+      remember(row.version,row.document);
       return row;
     },
     async save(expectedVersion:number,document:unknown){
-      if(!positive(expectedVersion)||expectedVersion<version)throw Error("rollback_invalid_revision");
+      if(!positive(expectedVersion)||expectedVersion<version||expectedVersion>confirmed.version)
+        throw Error("rollback_invalid_revision");
+      // If a concurrent read already proved a newer version, retain the
+      // real server CAS rejection path; this stale revision cannot commit.
+      const payload=normalize&&expectedVersion===confirmed.version?
+        preserveRollbackItems(confirmed.document,document,normalize):document;
       const result=await request<{version:number}>({method:"PUT",
         headers:{"Content-Type":"application/json","X-Lektrus-Rollback-Grant":secret},
-        body:JSON.stringify({expected_version:expectedVersion,document})},undefined,expectedVersion);
+        body:JSON.stringify({expected_version:expectedVersion,document:payload})},undefined,expectedVersion);
       if(result.version!==expectedVersion+1)throw Error("rollback_invalid_ack");
+      remember(result.version,payload);
       return result;
     }
   };
