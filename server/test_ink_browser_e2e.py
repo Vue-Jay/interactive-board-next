@@ -4118,38 +4118,56 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         print("Migration retained legacy work: scoped v2 export, no old approval replay, stale save rejected and original cache unchanged after reload PASS",flush=True)
                         await audit_index(pool,imported)
                         print("Imported ordinary App: preserved source and verified image, teacher/student, held drawing and text/image translation, compact/reload, one writer PASS",flush=True)
-                        # Reverse the actual admin-imported fixture through
-                        # existing owner-reviewed lifecycle steps, then open
-                        # the same authenticated scoped rollback editor.
+                        # Actual nonowner administrator, no owner impersonation.
                         from ink_pilot_lifecycle import suspend_imported_pilot
                         from ink_legacy_rollback import read_legacy_rollback_candidate
                         from ink_legacy_rollback_stage import stage_legacy_rollback
-                        from ink_legacy_writer_release import release_staged_legacy,HISTORY_POLICY,PENDING_POLICY
+                        from ink_legacy_writer_release import release_staged_legacy,HISTORY_POLICY,PENDING_POLICY,document_digest
                         from ink_journal import InkJournalError
                         from ink_object_motion_replay import project_pose_bodies
+                        import admin_migration_rollback
                         imported_head=(await recover(pool,imported)).sequence
                         imported_poses=(await recover(pool,imported)).object_poses
                         expected_bodies=project_pose_bodies(original,imported_poses)
                         entry_url=f"/api/v1/boards/{imported}/legacy-rollback/entry"
+                        rollback_preflight=prefix+"rollback-preflight"
+                        rollback_url=prefix+"rollback"
                         assert (await client.post(entry_url,headers=owner)).status_code==403
-                        suspended_import=await suspend_imported_pilot(pool,imported,token,expected_epoch=1)
-                        assert suspended_import=={"epoch":2,"head":imported_head}
-                        reverse=await read_legacy_rollback_candidate(pool,imported,token,
-                            expected_epoch=2,expected_head=imported_head)
-                        reverse_items={item["id"]:item for item in reverse["document"]["items"]}
-                        assert all(reverse_items[key]==item for key,item in expected_bodies.items())
-                        assert reverse_items["old-note"]!=next(item for item in original["items"] if item["id"]=="old-note")
-                        assert reverse_items["old-image"]!=next(item for item in original["items"] if item["id"]=="old-image")
-                        assert len(reverse_items)==len(original["items"])+1
-                        staged_import=await stage_legacy_rollback(pool,imported,token,expected_epoch=2,
-                            expected_head=imported_head,expected_source_version=reverse["sourceVersion"],
-                            expected_document_digest=reverse["documentDigest"])
-                        assert (await client.post(entry_url,headers=owner)).status_code==403
-                        released_import=await release_staged_legacy(pool,imported,token,
-                            expected_epoch=staged_import["epoch"],expected_head=imported_head,
-                            expected_version=staged_import["version"],expected_digest=staged_import["documentDigest"],
-                            history_policy=HISTORY_POLICY,pending_policy=PENDING_POLICY)
-                        assert released_import["state"]=="grant_required"
+                        assert (await client.get(rollback_preflight,headers=owner)).status_code==403
+                        busy=await client.get(rollback_preflight,headers=administrator)
+                        assert busy.json()["reason"]=="migration_rollback_active_sessions",busy.text
+                        await asyncio.gather(*(page.goto(origin+"/") for page in pages))
+                        for _ in range(150):
+                            if not gateway.registry.board_busy(imported):break
+                            await asyncio.sleep(.1)
+                        else:pytest.fail("imported sockets did not close")
+                        preview=await client.get(rollback_preflight,headers=administrator)
+                        assert preview.status_code==200 and preview.json()["status"]=="candidate",preview.text
+                        evidence=preview.json()
+                        assert evidence["head"]==imported_head and evidence["epoch"]==1 and evidence["offline_verified"] is False
+                        rollback_payload={"expected_epoch":evidence["epoch"],"expected_head":evidence["head"],
+                            "expected_version":evidence["version"],"expected_document_digest":evidence["document_digest"],
+                            "expected_participant_digest":evidence["participant_digest"],
+                            "history_policy":HISTORY_POLICY,"pending_policy":PENDING_POLICY}
+                        assert (await client.post(rollback_url,headers=owner,json=rollback_payload)).status_code==403
+                        stale=await client.post(rollback_url,headers=administrator,json={**rollback_payload,"expected_head":imported_head+1})
+                        assert stale.json()["reason"]=="migration_rollback_changed",stale.text
+                        async def injected_release(*args,**kwargs):
+                            raise ValueError("injected_reverse_failure")
+                        with monkeypatch.context() as injected:
+                            injected.setattr(admin_migration_rollback,"_release_locked_legacy",injected_release)
+                            failure=await client.post(rollback_url,headers=administrator,json=rollback_payload)
+                            assert failure.json()["reason"]=="injected_reverse_failure",failure.text
+                        async with pool.acquire() as conn:
+                            assert await read_admission_on_connection(conn,imported)=={"state":"pilot","epoch":1,"version":1}
+                            assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_rollback_stages WHERE board_id=$1)",imported)
+                        assert (await client.get(old_url,headers=owner)).json()["document"]==original
+                        released_import=await client.post(rollback_url,headers=administrator,json=rollback_payload)
+                        assert released_import.status_code==200 and released_import.json()["status"]=="restored",released_import.text
+                        assert released_import.json()["epoch"]==4
+                        async with pool.acquire() as conn:
+                            assert await conn.fetchval("SELECT staged_by FROM ink_vnext_rollback_stages WHERE board_id=$1",imported)==OUTSIDER
+                            assert await conn.fetchval("SELECT updated_by FROM board_documents WHERE board_id=$1",imported)==OUTSIDER
                         with monkeypatch.context() as disabled_rollback:
                             disabled_rollback.delenv("LEKTRUS_ADMIN_MIGRATION_TEST_ONLY")
                             denied=await client.get(old_url,headers=owner,params={"entry_protocol":True})
@@ -4165,7 +4183,12 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                 WHERE p.board_id=$1""",imported)
                             assert await conn.fetchval("SELECT payload FROM board_migration_preparation_assets WHERE board_id=$1 AND asset_id='old-photo'",imported)==imported_bytes
                         baseline=(await client.get(old_url,headers=owner)).json()
-                        assert baseline["document"]==reverse["document"]
+                        assert document_digest(baseline["document"])==evidence["document_digest"]
+                        reverse_items={item["id"]:item for item in baseline["document"]["items"]}
+                        assert all(reverse_items[key]==item for key,item in expected_bodies.items())
+                        assert reverse_items["old-note"]!=next(item for item in original["items"] if item["id"]=="old-note")
+                        assert reverse_items["old-image"]!=next(item for item in original["items"] if item["id"]=="old-image")
+                        assert len(reverse_items)==len(original["items"])+1
                         assert (await client.put(old_url,headers=owner,json={"expected_version":baseline["version"],
                             "document":baseline["document"]})).status_code==409
                         async def imported_rollback_ready(page):
@@ -4174,7 +4197,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.get_by_text("Старый текст",exact=True).first.wait_for(timeout=15000)
                             await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=15000)
                             await pixel(page,[check(525,500),check(430,402)])
-                        await asyncio.gather(*(page.reload() for page in pages))
+                        await asyncio.gather(*(page.goto(origin+"/board/"+str(imported)) for page in pages))
                         await asyncio.gather(*(imported_rollback_ready(page) for page in pages))
                         # New writes must use the scoped legacy capability,
                         # never resume vNext or overwrite the old source.

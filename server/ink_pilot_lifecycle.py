@@ -25,8 +25,7 @@ def require_lifecycle_state(stream, flags, expected_epoch, *, suspended):
         raise PermissionError("pilot_epoch_changed")
 
 
-async def _locked_state(conn, board, token):
-    from app import board_access, lookup_board_session_on_connection
+async def _lock_stream(conn, board):
     stream = await conn.fetchrow("""SELECT s.writer_mode,s.head,s.membership_head,s.mixed_order_auto,
         s.requires_pilot_epoch,s.guard_count,s.pilot_reserved_objects,s.pilot_reserved_points,s.pilot_reserved_bytes
         FROM ink_vnext_streams s WHERE s.board_id=$1 FOR UPDATE""", board)
@@ -36,6 +35,12 @@ async def _locked_state(conn, board, token):
         stream = dict(stream)
         stream["rollback_staged"] = await conn.fetchval(
             "SELECT EXISTS(SELECT 1 FROM ink_vnext_rollback_stages WHERE board_id=$1)",board)
+    return stream
+
+
+async def _locked_state(conn, board, token):
+    from app import board_access, lookup_board_session_on_connection
+    stream = await _lock_stream(conn,board)
     initial = await lookup_board_session_on_connection(conn, board, token)
     _, role = await board_access(conn, board, initial["id"], lock=True)
     fresh = await lookup_board_session_on_connection(conn, board, token)

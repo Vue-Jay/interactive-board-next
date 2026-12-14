@@ -41,6 +41,16 @@ class MigrationActivationInput(MigrationPreparationInput):
     clearance_id: UUID
 
 
+class MigrationRollbackInput(BaseModel):
+    expected_epoch: int = Field(strict=True,ge=1,le=2**53-4)
+    expected_head: int = Field(strict=True,ge=1,le=2**53-1)
+    expected_version: int = Field(strict=True,ge=1,le=2**53-2)
+    expected_document_digest: str = Field(pattern=r"^[0-9a-f]{64}$",min_length=64,max_length=64)
+    expected_participant_digest: str = Field(pattern=r"^[0-9a-f]{64}$",min_length=64,max_length=64)
+    history_policy: Literal["retained_in_vnext_not_legacy"]
+    pending_policy: Literal["retain_old_queues_never_replay"]
+
+
 class TeacherApplicationInput(BaseModel):
     phone: str = Field(default="", max_length=40)
     city: str = Field(default="", max_length=100)
@@ -603,6 +613,51 @@ def make_admin_router(current_user) -> APIRouter:
             result={"board_id":str(board_id),"version":payload.expected_version,"status":"blocked","reason":reason}
         server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_activate",
             "engine":"vnext" if result["status"]=="activated" else "legacy",
+            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
+        return result
+
+    @router.get("/api/v1/admin/boards/{board_id}/migration-rollback-preflight")
+    async def admin_migration_rollback_preflight(board_id: UUID, request: Request,user=Depends(current_user)):
+        require_admin(user)
+        from admin_migration_rollback import admin_rollback_preflight
+        from app import _subscribers
+        try:
+            return await admin_rollback_preflight(request.app.state.pool,board_id,user["id"],
+                gateway=getattr(request.app.state,"ink_vnext_gateway",None),
+                legacy_busy=lambda board:bool(_subscribers.get(board)))
+        except PermissionError:
+            raise HTTPException(403,"Недостаточно прав администратора.")
+        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError):
+            raise HTTPException(409,"Доска изменилась или занята.")
+        except (ValueError,TypeError,KeyError,OverflowError) as exc:
+            import re
+            reason=str(exc)
+            return {"board_id":str(board_id),"status":"blocked","reason":reason if re.fullmatch(r"[a-z_]{1,100}",reason) else "invalid_legacy_document"}
+
+
+    @router.post("/api/v1/admin/boards/{board_id}/migration-rollback")
+    async def admin_migration_rollback(board_id: UUID,payload:MigrationRollbackInput,request:Request,user=Depends(current_user)):
+        require_admin(user)
+        from admin_migration_rollback import admin_reverse_migration
+        from app import _subscribers
+        from board_sync_journal import server_sync_journal
+        try:
+            result=await admin_reverse_migration(request.app.state.pool,board_id,user["id"],
+                epoch=payload.expected_epoch,head=payload.expected_head,version=payload.expected_version,
+                digest=payload.expected_document_digest,participant_digest=payload.expected_participant_digest,
+                history_policy=payload.history_policy,pending_policy=payload.pending_policy,
+                gateway=getattr(request.app.state,"ink_vnext_gateway",None),
+                legacy_busy=lambda board:bool(_subscribers.get(board)))
+        except PermissionError:
+            raise HTTPException(403,"Недостаточно прав администратора.")
+        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError,asyncpg.UniqueViolationError):
+            raise HTTPException(409,"Доска изменилась или занята. Повторите проверку отката.")
+        except (ValueError,TypeError,KeyError,OverflowError) as exc:
+            import re
+            reason=str(exc)
+            result={"board_id":str(board_id),"status":"blocked","reason":reason if re.fullmatch(r"[a-z_]{1,100}",reason) else "invalid_legacy_document","version":payload.expected_version}
+        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_rollback",
+            "engine":"legacy-rollback" if result["status"]=="restored" else "vnext",
             "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
         return result
 
