@@ -4179,8 +4179,21 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         def document_items(row):
                             d=row["document"]
                             return {i["id"]:i for i in d["items"]+[entry["stroke"] for entry in d.get("ink",[])]}
+                        def rollback_stroke_complete(stroke, y):
+                            # A new document version can represent a live,
+                            # unfinished pen segment. Require both endpoints
+                            # of the commanded 180px gesture in board space.
+                            points=stroke.get("points", [])
+                            if stroke.get("kind")!="pen" or len(points)<2:
+                                return False
+                            return all(
+                                abs(stroke["x"]+point["x"]-x)<=2 and
+                                abs(stroke["y"]+point["y"]-y)<=2
+                                for point,x in ((points[0],350),(points[-1],530))
+                            )
                         originals=document_items(initial)
                         previous=initial
+                        completed_strokes={}
                         # Force a real stale CAS, rather than relying on the
                         # race between the 700ms poll and the next writer.
                         # Delay student document reads until its first PUT
@@ -4206,21 +4219,31 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         for actor,peer,y,author in ((a,b,680,TEACHER),(b,a,735,STUDENT)):
                             await actor.locator('[data-interface-control="pen"]:visible').first.click()
                             await drag(actor,(350,y),(530,y));await actor.mouse.up()
+                            before_items=document_items(previous)
                             for _ in range(150):
                                 row=(await client.get(document_url,headers=owner)).json()
-                                if row["version"]>previous["version"]:break
+                                after_items=document_items(row)
+                                new_ids=set(after_items)-set(before_items)
+                                if row["version"]>previous["version"] and len(new_ids)==1:
+                                    stroke=after_items[next(iter(new_ids))]
+                                    if stroke.get("createdBy")==str(author) and rollback_stroke_complete(stroke,y):
+                                        break
                                 await asyncio.sleep(.1)
                             else:
                                 state=await actor.evaluate("""()=>({authority:document.querySelector(\'[data-board-authority="legacy-rollback"]\')?.dataset.boardAuthority,notices:Array.from(document.querySelectorAll(\'[role="status"],[role="alert"]\'),e=>e.textContent?.slice(0,160)).slice(0,8),pen:!!document.querySelector(\'[data-interface-control="pen"][aria-pressed="true"]\')})""")
-                                pytest.fail(f"fresh rollback legacy write not persisted: actor={author}, http={rollback_responses[-12:]}, state={state}")
+                                pytest.fail(f"fresh rollback legacy full stroke not persisted: actor={author}, version={row['version']}, previous={previous['version']}, new_items={[after_items[key] for key in new_ids]}, http={rollback_responses[-12:]}, state={state}")
                             if author==STUDENT:
-                                await pixel(peer,[check(510,y)])
-                                await pixel(b,[check(510,680)])
+                                await pixel(peer,[check(525,y)])
+                                await pixel(b,[check(525,680)])
                                 assert student_conflicts==[(409,f"Версия доски изменилась: {previous['version']}.")],student_conflicts
                             before_items,after_items=document_items(previous),document_items(row)
                             new_ids=set(after_items)-set(before_items)
                             assert len(new_ids)==1 and set(before_items)<=set(after_items)
-                            assert after_items[next(iter(new_ids))]["createdBy"]==str(author)
+                            stroke_id=next(iter(new_ids))
+                            assert after_items[stroke_id]["createdBy"]==str(author)
+                            assert rollback_stroke_complete(after_items[stroke_id],y)
+                            assert all(after_items.get(key)==item for key,item in completed_strokes.items())
+                            completed_strokes[stroke_id]=after_items[stroke_id]
                             assert all(after_items[key].get("createdBy")==item.get("createdBy") and
                                        after_items[key]["kind"]==item["kind"] and
                                        after_items[key].get("assetId")==item.get("assetId")
@@ -4231,7 +4254,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await audit_index(pool,board)
                         await asyncio.gather(*(page.reload() for page in pages))
                         await asyncio.gather(*(rollback_ready(page) for page in pages))
-                        for page in pages:await pixel(page,[check(510,680),check(510,735)])
+                        for page in pages:await pixel(page,[check(525,680),check(525,735)])
                         assert (await client.get(document_url,headers=owner)).json()["document"]==previous["document"]
                         assert (await client.get(path,headers=member)).content==png.getvalue()
                         assert (await client.get(pdf_path,headers=member)).content==pdf.getvalue()
