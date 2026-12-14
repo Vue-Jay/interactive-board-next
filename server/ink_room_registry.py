@@ -121,6 +121,12 @@ class InkRoomRegistry:
             if entry.leases==0:
                 entry.idle_since=asyncio.get_running_loop().time()
 
+    def board_busy(self,board_id):
+        # Called on the owning event loop; the database epoch remains the
+        # authoritative fence against concurrent handshakes or delayed writes.
+        entry=self._entries.get(board_id)
+        return entry is not None and entry.leases>0
+
     def stats(self):
         return {"rooms":len(self._entries),"connections":self._connections,
                 "active_rooms":sum(entry.leases>0 for entry in self._entries.values())}

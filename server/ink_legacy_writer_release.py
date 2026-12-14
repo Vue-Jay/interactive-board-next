@@ -103,30 +103,40 @@ async def release_staged_legacy(pool,board,token,*,expected_epoch,expected_head,
     if not isinstance(board,UUID) or expected_epoch>=MAX_SEQUENCE:
         raise ValueError("legacy_rollback_invalid_revision")
     digest_secret(expected_digest)
-    from ink_journal import audit_index_on_connection
     async with pool.acquire() as conn,conn.transaction():
         stream,flags=await _locked_state(conn,board,token)
-        stage=await conn.fetchrow("SELECT * FROM ink_vnext_rollback_stages WHERE board_id=$1",board)
-        if (stream is None or stream["writer_mode"]!="frozen" or not stream["requires_pilot_epoch"]
-                or flags["frozen"] is not True or stage is None or stage["released_epoch"] is not None):
-            raise ValueError("legacy_rollback_not_staged")
-        if flags["epoch"]!=expected_epoch or stage["epoch"]!=expected_epoch:
-            raise PermissionError("pilot_epoch_changed")
-        if stream["head"]!=expected_head or stage["ink_head"]!=expected_head:
-            raise ValueError("pilot_head_changed")
-        if stage["installed_version"]!=expected_version or stage["document_digest"]!=expected_digest:
-            raise ValueError("legacy_rollback_stage_changed")
-        row=await conn.fetchrow("""SELECT version,lektrus_board_document(d) AS document
-            FROM board_documents d WHERE board_id=$1 FOR UPDATE""",board)
-        if (row is None or row["version"]!=expected_version or
-                await asyncio.to_thread(document_digest,decode(row["document"]))!=expected_digest):
-            raise ValueError("legacy_rollback_stage_changed")
-        await audit_rollback_assets(conn,board,stage,decode(row["document"]),allow_pdf=allow_pdf)
-        await audit_index_on_connection(conn,board)
-        epoch=expected_epoch+1
-        await conn.execute("UPDATE ink_vnext_rollback_stages SET released_epoch=$2 WHERE board_id=$1",board,epoch)
-        await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=$2 WHERE id=$1",board,epoch)
-        return {"epoch":epoch,"version":expected_version,"head":expected_head,"state":"grant_required"}
+        return await _release_locked_legacy(conn,board,stream,flags,
+            expected_epoch=expected_epoch,expected_head=expected_head,expected_version=expected_version,
+            expected_digest=expected_digest,allow_pdf=allow_pdf)
+
+
+async def _release_locked_legacy(conn,board,stream,flags,*,expected_epoch,expected_head,
+                                 expected_version,expected_digest,allow_pdf=False):
+    """Internal release under authorized stream/board locks."""
+    if not conn.is_in_transaction():
+        raise RuntimeError("migration_transaction_required")
+    from ink_journal import audit_index_on_connection
+    stage=await conn.fetchrow("SELECT * FROM ink_vnext_rollback_stages WHERE board_id=$1",board)
+    if (stream is None or stream["writer_mode"]!="frozen" or not stream["requires_pilot_epoch"]
+            or flags["frozen"] is not True or stage is None or stage["released_epoch"] is not None):
+        raise ValueError("legacy_rollback_not_staged")
+    if flags["epoch"]!=expected_epoch or stage["epoch"]!=expected_epoch:
+        raise PermissionError("pilot_epoch_changed")
+    if stream["head"]!=expected_head or stage["ink_head"]!=expected_head:
+        raise ValueError("pilot_head_changed")
+    if stage["installed_version"]!=expected_version or stage["document_digest"]!=expected_digest:
+        raise ValueError("legacy_rollback_stage_changed")
+    row=await conn.fetchrow("""SELECT version,lektrus_board_document(d) AS document
+        FROM board_documents d WHERE board_id=$1 FOR UPDATE""",board)
+    if (row is None or row["version"]!=expected_version or
+            await asyncio.to_thread(document_digest,decode(row["document"]))!=expected_digest):
+        raise ValueError("legacy_rollback_stage_changed")
+    await audit_rollback_assets(conn,board,stage,decode(row["document"]),allow_pdf=allow_pdf)
+    await audit_index_on_connection(conn,board)
+    epoch=expected_epoch+1
+    await conn.execute("UPDATE ink_vnext_rollback_stages SET released_epoch=$2 WHERE board_id=$1",board,epoch)
+    await conn.execute("UPDATE boards SET ink_vnext_pilot_epoch=$2 WHERE id=$1",board,epoch)
+    return {"epoch":epoch,"version":expected_version,"head":expected_head,"state":"grant_required"}
 
 
 async def issue_legacy_editor_grant(pool,board,token,*,expected_epoch,expected_version,
