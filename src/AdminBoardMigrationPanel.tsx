@@ -1,6 +1,6 @@
 import {useState} from "react";
 import type {AdminBoardSummary} from "./boardStore";
-import {isSelfhostBackendEnabled,selfhostAdminMigrationPreflight,type AdminMigrationPreflight} from "./selfhostApi";
+import {isSelfhostBackendEnabled,selfhostAdminMigrationPreflight,selfhostAdminMigrationPrepare,type AdminMigrationPreflight} from "./selfhostApi";
 const labels={legacy:"Legacy",native:"Маркер native vNext",imported:"Импорт vNext / переход",frozen:"Запись заморожена",unknown:"Не определён"} as const;
 const reasons:Record<string,string>={
  not_legacy:"Доска не является обычной Legacy-доской.",
@@ -8,7 +8,10 @@ const reasons:Record<string,string>={
  active_legacy_sockets:"Доска сейчас открыта участниками. Повторите после завершения урока.",
  ordinary_editor_subset:"Состав объектов выходит за проверенный объём обычного редактора.",
  pilot_unsupported_legacy_object:"Есть неподдержанные типы объектов.",
- preliminary_only:"Предварительная проверка пройдена. Нужна проверка замороженной копии и отката."
+ preliminary_only:"Предварительная проверка пройдена. Нужна проверка замороженной копии и отката.",
+ source_changed:"Сохранённая версия изменилась. Повторите проверку.",
+ attachment_backup_required:"Для переноса вложений требуется отдельная резервная копия файлов.",
+ document_prepared_only:"Копия сохранённого документа записана на сервере. Доска остаётся на Legacy."
 };
 export default function AdminBoardMigrationPanel({boards,loaded,onOpenBoard,onCopyId,onJournal,journalBusy,query,onQuery,filter,onFilter}:{boards:AdminBoardSummary[];loaded:boolean;onOpenBoard:(board:AdminBoardSummary)=>void;onCopyId:(id:string)=>Promise<void>;onJournal:(id:string)=>Promise<void>;journalBusy:string|null;query:string;onQuery:(value:string)=>void;filter:string;onFilter:(value:string)=>void}){
  const [busy,setBusy]=useState<string|null>(null);
@@ -22,16 +25,24 @@ export default function AdminBoardMigrationPanel({boards,loaded,onOpenBoard,onCo
   catch(e){setError(e instanceof Error?e.message:"Не удалось выполнить проверку")}
   finally{setBusy(null)}
  };
+ const prepare=async(b:AdminBoardSummary)=>{
+  const prior=results[b.id];
+  if(busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"||prior?.status!=="candidate"||prior.version===null||!prior.source_digest||prior.asset_count!==0)return;
+  setBusy(b.id);setError("");
+  try{const result=await selfhostAdminMigrationPrepare(b.id,prior.version,prior.source_digest);if(result.board_id!==b.id)throw Error("Несовпадение ID результата");setResults(old=>({...old,[b.id]:result}))}
+  catch(e){setResults(old=>{const next={...old};delete next[b.id];return next});setError(e instanceof Error?e.message:"Не удалось сохранить копию")}
+  finally{setBusy(null)}
+ };
  return <section className="admin-migration-panel" aria-label="Миграция досок">
   <header><h2>Миграция досок</h2><p>Предварительная проверка без записи в доски. Маркеры показывают состояние хранения, а не доступность активного движка.</p></header>
   <div className="admin-migration-summary">{Object.entries(labels).map(([key,label])=><span key={key}>{label}: {boards.filter(b=>(b.engineMarker??"unknown")===key).length}</span>)}</div>
-  <p>Проверяется сохранённая версия, геометрия, типы объектов, содержимое файлов и лимиты. Доски с открытым legacy-соединением пропускаются. Офлайн-очереди, фактическое переключение и откат требуют отдельной приёмки. Перенос рабочих досок пока не разрешён.</p>
+  <p>Проверяется сохранённая версия, геометрия, типы объектов, содержимое файлов и лимиты. Доски с открытым legacy-соединением пропускаются. Офлайн-очереди, фактическое переключение и откат требуют отдельной приёмки. После проверки доски без внешних вложений можно сохранить копию документа. Это не переключает движок. Перенос рабочих досок пока не разрешён.</p>
   {!isSelfhostBackendEnabled()&&<p role="status">Предварительная проверка доступна только на self-hosted сервере.</p>}
   <div className="admin-user-filters"><input type="search" aria-label="Поиск досок для миграции" placeholder="Название, владелец или ID" value={query} onChange={e=>onQuery(e.target.value)}/><select aria-label="Фильтр движка" value={filter} onChange={e=>onFilter(e.target.value)}><option value="all">Все доски</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></div>
   {error&&<p role="alert">{error}</p>}
   <div className="admin-board-list">{rows.map(b=>{
    const result=results[b.id];
-   return <article className="admin-board-card" key={b.id}><div className="admin-board-main"><div><strong>{b.title}</strong><span>{b.ownerName}</span><div className="admin-board-id"><code>{b.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void onCopyId(b.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void onJournal(b.id)}>{journalBusy===b.id?"Выгружаем…":"Журнал"}</button>}</div><small>{labels[b.engineMarker??"unknown"]}</small>{result&&<p className="admin-migration-status" role="status">{result.status==="candidate"?"Кандидат для проверки на копии":"Не допущена к предварительному переносу"} · версия {result.version??"—"} · {reasons[result.reason]??result.reason}{result.object_count!==undefined?` · объектов: ${result.object_count}, вложений: ${result.asset_count}`:""}</p>}</div></div><div className="admin-migration-actions"><button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void check(b)}>{busy===b.id?"Проверяем…":"Проверить совместимость"}</button><button type="button" className="students-primary" onClick={()=>onOpenBoard(b)}>Открыть</button></div></article>
+   return <article className="admin-board-card" key={b.id}><div className="admin-board-main"><div><strong>{b.title}</strong><span>{b.ownerName}</span><div className="admin-board-id"><code>{b.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void onCopyId(b.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void onJournal(b.id)}>{journalBusy===b.id?"Выгружаем…":"Журнал"}</button>}</div><small>{labels[b.engineMarker??"unknown"]}</small>{result&&<p className="admin-migration-status" role="status">{result.status==="prepared"?"Копия документа сохранена":result.status==="candidate"?"Кандидат для проверки на копии":"Не допущена к предварительному переносу"} · версия {result.version??"—"} · {reasons[result.reason]??result.reason}{result.object_count!==undefined?` · объектов: ${result.object_count}, вложений: ${result.asset_count}`:""}</p>}</div></div><div className="admin-migration-actions"><button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void check(b)}>{busy===b.id?"Проверяем…":"Проверить совместимость"}</button>{result?.status==="candidate"&&result.asset_count===0&&<button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void prepare(b)}>Сохранить копию документа</button>}<button type="button" className="students-primary" onClick={()=>onOpenBoard(b)}>Открыть</button></div></article>
   })}</div>
   {loaded&&!rows.length&&<p>Доски не найдены.</p>}
  </section>

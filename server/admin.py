@@ -27,6 +27,11 @@ def require_admin(user):
         raise HTTPException(403, "Недостаточно прав администратора.")
 
 
+class MigrationPreparationInput(BaseModel):
+    expected_version: int = Field(strict=True, ge=1, le=2**53-1)
+    expected_digest: str = Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
+
+
 class TeacherApplicationInput(BaseModel):
     phone: str = Field(default="", max_length=40)
     city: str = Field(default="", max_length=100)
@@ -521,6 +526,23 @@ def make_admin_router(current_user) -> APIRouter:
         from board_sync_journal import server_sync_journal
         result = await preliminary_board_check(request.app.state.pool, board_id,legacy_busy=lambda board:bool(_subscribers.get(board)))
         server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_preflight","engine":"legacy",
+            "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
+        return result
+
+    @router.post("/api/v1/admin/boards/{board_id}/migration-prepare")
+    async def admin_migration_prepare(board_id: UUID, payload: MigrationPreparationInput,
+                                      request: Request, user=Depends(current_user)):
+        require_admin(user)
+        from admin_board_migration import preliminary_board_check
+        from app import _subscribers
+        from board_sync_journal import server_sync_journal
+        try:
+            result = await preliminary_board_check(request.app.state.pool, board_id,
+                legacy_busy=lambda board:bool(_subscribers.get(board)),
+                preparation=(user["id"],payload.expected_version,payload.expected_digest))
+        except (asyncpg.SerializationError,asyncpg.DeadlockDetectedError,asyncpg.LockNotAvailableError):
+            raise HTTPException(409,"Доска изменилась или занята. Повторите проверку совместимости.")
+        server_sync_journal(request.app).submit(board_id,user["id"],{"event":"migration_prepare","engine":"legacy",
             "version":result["version"],"outcome":result["status"],"reason":result["reason"]})
         return result
 

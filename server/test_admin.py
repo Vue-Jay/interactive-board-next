@@ -261,6 +261,32 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
     assert len(digest)==64 and all(c in "0123456789abcdef" for c in digest)
     assert result == {"board_id":str(board_id),"version":1,"status":"candidate","reason":"preliminary_only","object_count":0,"asset_count":0}
     assert (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json() == before
+    prepare_path=f"/api/v1/admin/boards/{board_id}/migration-prepare"
+    payload={"expected_version":1,"expected_digest":digest}
+    assert (await client.post(prepare_path,json=payload)).status_code==401
+    assert (await client.post(prepare_path,json=payload,headers=ordinary_student)).status_code==403
+    assert (await client.post(prepare_path,json={**payload,"expected_version":True},headers=admin)).status_code==422
+    for wrong in ({**payload,"expected_version":2},{**payload,"expected_digest":"0"*64}):
+        blocked=await client.post(prepare_path,json=wrong,headers=admin)
+        assert blocked.status_code==200 and blocked.json()["reason"]=="source_changed"
+    async with app.state.pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_preparations WHERE board_id=$1)",board_id)
+    prepared=await client.post(prepare_path,json=payload,headers=admin)
+    assert prepared.status_code==200,prepared.text
+    receipt=prepared.json()
+    assert receipt["status"]=="prepared" and receipt["source_digest"]==digest
+    assert receipt["reason"]=="document_prepared_only"
+    assert (await client.post(prepare_path,json=payload,headers=admin)).json()==receipt
+    async with app.state.pool.acquire() as conn:
+        copy=await conn.fetchrow("""SELECT p.source_version,p.source_digest,p.prepared_by,
+            p.source_document=lektrus_board_document(d) AS same_document,
+            p.source_order IS NOT DISTINCT FROM d.item_order AS same_order
+            FROM board_migration_preparations p JOIN board_documents d USING(board_id)
+            WHERE p.board_id=$1""",board_id)
+        assert tuple(copy)==(1,digest,STUDENT,True,True)
+    assert (await client.get(f"/api/v1/boards/{board_id}/document",headers=admin)).json()==before
+    assert any(row["id"]==str(board_id) and row["engine_marker"]=="legacy" for row in
+               (await client.get("/api/v1/admin/boards",headers=admin)).json())
     export_path=f"/api/v1/boards/{board_id}/sync-journal"
     assert (await client.get(export_path,headers=ordinary_student)).status_code==403
     exported=await client.get(export_path,headers=admin)
@@ -269,6 +295,14 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
     assert report["latest_server_version"]==1 and report["vnext_state"] is None
     assert any(e["event"]=="migration_preflight" and e["outcome"]=="candidate" and e["actor_id"]==str(STUDENT) for e in report["events"])
     assert any(e["event"]=="save_ack" and e["engine"]=="legacy" for e in report["events"])
+    assert any(e["event"]=="migration_prepare" and e["outcome"]=="prepared" and e["actor_id"]==str(STUDENT) for e in report["events"])
+    changed=await client.put(f"/api/v1/boards/{board_id}/document",headers=teacher,
+        json={"expected_version":1,"document":{**before["document"],"title":"Изменённая версия"}})
+    assert changed.status_code==200,changed.text
+    stale=await client.post(prepare_path,json=payload,headers=admin)
+    assert stale.status_code==200 and stale.json()["reason"]=="source_changed"
+    async with app.state.pool.acquire() as conn:
+        assert await conn.fetchval("SELECT source_version FROM board_migration_preparations WHERE board_id=$1",board_id)==1
 
     until = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
     grant = await client.patch(
