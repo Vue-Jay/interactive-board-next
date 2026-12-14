@@ -3978,6 +3978,27 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert any(e["operation_counts"].get("object_set",0) for e in commits)
                         print("Native technical journal: both authenticated authors, committed operation counts and current watermark PASS",flush=True)
                         print("Native student attachments: durable request, preview, atomic teacher approval, undo/redo, rejection, reload and one writer PASS",flush=True)
+                        # Seed divergent, uncommitted legacy work for the two
+                        # exact account scopes before opening the imported board.
+                        # Neither the new document nor its attachment channel
+                        # may adopt the old queue or overwrite these records.
+                        retained=[]
+                        for page,actor in zip(pages,(TEACHER,STUDENT)):
+                            retained.append(await page.evaluate("""async ({board,actor})=>{
+                                const {accountBoardStorageKey,writeScopedBoardCache}=await import("/src/boardDraftStorage.ts");
+                                const {boardStorageKey}=await import("/src/boardStore.ts");
+                                const key=accountBoardStorageKey(boardStorageKey(board),actor);
+                                const raw=JSON.stringify({version:1,title:"unsent-"+actor,items:[{id:"uncommitted-"+actor,kind:"text"}],__lektrusDraft:{base:null,version:1}});
+                                const archive="archive-"+actor;
+                                if(!await writeScopedBoardCache(key,raw)||!await writeScopedBoardCache(key+".recovery-backup",archive))throw Error("seed failed");
+                                const pending="lektrus.attachment.pending."+board+"."+actor,decisions="lektrus.attachment.decisions."+board+"."+actor;
+                                const oldPending=JSON.stringify([{requestId:"old-request",studentId:actor,assetId:"uncommitted-image",name:"unsent.png",sentAt:Date.now()}]);
+                                const oldDecisions=JSON.stringify([["old-request",{requestId:"old-request",studentId:actor,approved:false}]]);
+                                localStorage.setItem(key,"divergent-local-"+actor);
+                                localStorage.setItem(key+".pending-sync","1");localStorage.setItem(key+".pending-base","old-base-"+actor);
+                                localStorage.setItem(pending,oldPending);localStorage.setItem(decisions,oldDecisions);
+                                return {key,raw,archive,pending,decisions,oldPending,oldDecisions,actor};
+                            }""",{"board":str(imported),"actor":str(actor)}))
                         # Switch both real browser sessions to the imported
                         # document while the fresh board remains native.
                         await asyncio.gather(*(page.goto(origin+"/board/"+str(imported)) for page in pages))
@@ -3989,6 +4010,26 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=15000)
                         assert (await client.get(imported_asset,headers=member)).content==imported_bytes
                         assert (await client.get(imported_asset)).status_code in (401,403)
+                        # Old attachment metadata is not displayed as an
+                        # active new approval and the local export is scoped.
+                        assert not await b.locator(".student-media-pending").count()
+                        for page,old in zip(pages,retained):
+                            await page.get_by_label("Старые черновики",exact=True).click()
+                            await page.get_by_role("button",name="Проверить черновики",exact=True).click()
+                            async with page.expect_download(timeout=15000) as downloaded:
+                                await page.get_by_role("button",name="Выгрузить старые черновики JSON",exact=True).click(timeout=15000)
+                            data=json.loads((await (await downloaded.value).path()).read_text())
+                            assert data["format"]=="lektrus-legacy-migration-recovery-v2" and data["account"]==old["actor"] and data["board"]==str(imported)
+                            assert data["records"]["indexedWorkingCopy"]=={"status":"present","raw":old["raw"]}
+                            assert data["records"]["indexedRecoveryBackup"]=={"status":"present","raw":old["archive"]}
+                            assert data["records"]["localWorkingCopy"]=={"status":"present","raw":"divergent-local-"+old["actor"]}
+                            assert data["records"]["attachmentPending"]=={"status":"present","raw":old["oldPending"]}
+                            assert data["records"]["localPendingBase"]=={"status":"present","raw":"old-base-"+old["actor"]}
+                            await page.get_by_label("Старые черновики",exact=True).click()
+                        stale=await client.put(old_url,headers=owner,json={"expected_version":1,
+                            "document":{**original,"title":"Late disconnected legacy write"}})
+                        assert stale.status_code==409,stale.text
+                        assert (await client.get(old_url,headers=owner)).json()["document"]==original
                         before=(await recover(pool,imported)).object_poses["old-note"]
                         await choose(b,"select")
                         await drag(b,(470,210),(510,250))
@@ -4027,6 +4068,18 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert not writes,writes
                         assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
                         assert (await recover(pool,board)).object_poses==final_poses
+                        for page,old in zip(pages,retained):
+                            assert await page.evaluate("""async old=>{
+                                const {readIndexedBoardCache}=await import("/src/boardDraftStorage.ts");
+                                return await readIndexedBoardCache(old.key)===old.raw&&
+                                    await readIndexedBoardCache(old.key+".recovery-backup")===old.archive&&
+                                    localStorage.getItem(old.key)==="divergent-local-"+old.actor&&
+                                    localStorage.getItem(old.key+".pending-sync")==="1"&&
+                                    localStorage.getItem(old.key+".pending-base")==="old-base-"+old.actor&&
+                                    localStorage.getItem(old.pending)===old.oldPending&&
+                                    localStorage.getItem(old.decisions)===old.oldDecisions;
+                            }""",old)
+                        print("Migration retained legacy work: scoped v2 export, no old approval replay, stale save rejected and original cache unchanged after reload PASS",flush=True)
                         await audit_index(pool,imported)
                         print("Imported ordinary App: preserved source and verified image, teacher/student, held drawing and text/image translation, compact/reload, one writer PASS",flush=True)
                         # I4: actual fresh board with both authors, real PDF and

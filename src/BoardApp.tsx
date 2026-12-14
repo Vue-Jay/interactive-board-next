@@ -118,6 +118,7 @@ import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./aut
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeScopedBoardCache} from "./boardDraftStorage";
 import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
+import {importedAttachmentKey} from "./legacyRetainedRecovery";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
 import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
@@ -2161,8 +2162,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [attachmentRequests,setAttachmentRequests]=useState<AttachmentApprovalRequest[]>([]);
   const attachmentPendingBase="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
   const attachmentDecisionBase="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
-  const attachmentPendingKey=rollbackEditor?.scope(attachmentPendingBase)??attachmentPendingBase;
-  const attachmentDecisionKey=rollbackEditor?.scope(attachmentDecisionBase)??attachmentDecisionBase;
+  const importedAuthority=authorityEditor?.nativeObjects===false?authorityEditor:null;
+  const attachmentPendingKey=importedAuthority?importedAttachmentKey(attachmentPendingBase,importedAuthority.epoch):rollbackEditor?.scope(attachmentPendingBase)??attachmentPendingBase;
+  const attachmentDecisionKey=importedAuthority?importedAttachmentKey(attachmentDecisionBase,importedAuthority.epoch):rollbackEditor?.scope(attachmentDecisionBase)??attachmentDecisionBase;
   const [pendingAttachmentRequests,setPendingAttachmentRequests]=useState<AttachmentApprovalRequest[]>(()=>{
     try{
       const rows=JSON.parse(localStorage.getItem(attachmentPendingKey)??"[]");
@@ -9760,6 +9762,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
         </div>
         <div className="topbar-right">
+          {importedAuthority&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id} migration/>}
           {rollbackEditor&&<><LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>
             <InkRetainedRecoveryMenu board={boardSummary.id} account={authUser.id} writer="application-ink-v1"/></>}
           {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label="Только просмотр" title={boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>Только просмотр</span></span>}

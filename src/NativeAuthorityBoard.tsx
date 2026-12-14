@@ -14,6 +14,7 @@ import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import type {ConfirmedStroke} from "./inkVNextStore";
 import type {AuthorityEditorProps} from "./BoardApp";
 const Board=lazy(()=>import("./BoardApp"));
+const LegacyRecovery=lazy(()=>import("./LegacyRetainedRecoveryMenu"));
 type Config=BoardInkPilotProps & Pick<ApplicationInkEntry,"applicationOrigin"|"nativeBoard"|"importedEditor">;
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Session=ReturnType<typeof createInkSession>;
@@ -223,6 +224,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     {config.importedEditor&&<div role="status" style={{position:"fixed",top:4,left:"50%",transform:"translateX(-50%)",zIndex:10000,pointerEvents:"none",background:"#fff",padding:4}}>Перенесённая доска: рисование, стирание, перемещение и история. Изменение содержимого объектов пока недоступно.</div>}
     {status==="blocked"&&<div role="alert" style={{position:"fixed",top:8,left:8,zIndex:10000,background:"white",padding:8}}>
       {recover&&<button onClick={()=>void recover().catch(e=>setError(String(e)))}>Выгрузить несохранённые операции</button>}
+      {config.importedEditor&&!props&&<Suspense fallback={null}><LegacyRecovery key={config.board+":"+config.author} board={config.board} account={config.author} migration/></Suspense>}
       <button onClick={()=>{if(!config.canWrite||window.confirm("Выйти? Неподтверждённые операции останутся в локальном журнале."))config.onExit()}}>К доскам</button>
     </div>}
     {props?<Suspense fallback={<div role="status">Загружаем доску…</div>}><Board {...props}/></Suspense>:<button onClick={config.onExit}>К доскам</button>}
