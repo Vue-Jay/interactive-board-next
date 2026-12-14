@@ -236,11 +236,13 @@ try{
   await wait('!!document.querySelector(\'.lectris-workspace-sidebar button[aria-label="Администрирование"]\')',"Admin navigation did not load",30000);
   await click('.lectris-workspace-sidebar button[aria-label="Администрирование"]');
   await wait('document.querySelectorAll(".admin-user-card").length===3',"Admin users did not render",30000);
-  const toggle=async id=>{
-   const selector='[data-admin-user="'+id+'"] .admin-user-boards-toggle';
-   await wait(`!!document.querySelector(${JSON.stringify(selector+":not(:disabled)")})`,"User board toggle did not become ready: "+id,30000);
+  // Async list remounts are not readiness barriers. Keep all post-click
+  // assertions, but require the actual enabled control before each data-dependent action.
+  const clickReady=async selector=>{
+   await wait(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return !!e&&!e.disabled&&e.getClientRects().length>0})()`,"Admin control did not become ready: "+selector,30000);
    await click(selector);
   };
+  const toggle=id=>clickReady('[data-admin-user="'+id+'"] .admin-user-boards-toggle');
   const panel=id=>'[data-admin-user="'+id+'"] .admin-user-workspace';
   const hasBoard=(id,title)=>wait(`document.querySelector(${JSON.stringify(panel(id))})?.textContent.includes(${JSON.stringify(title)})`,"Board did not load: "+title);
   await toggle(adminA);
@@ -278,24 +280,26 @@ try{
   await click(".board-recovery-actions button:last-child");
   await wait(`document.querySelector('[aria-label="Поиск досок"]')?.value===${JSON.stringify(adminBoardB)}`,"Return did not restore board tab/search");
   await click(".admin-section-nav button:nth-child(8)");
-  await wait('!!document.querySelector(".admin-migration-panel")',"Migration tab missing");
-  await click(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:first-child");
+  const migrationLoaded='document.querySelectorAll(".admin-migration-panel .admin-board-card").length===2';
+  await wait(migrationLoaded,"Migration catalogue did not load",30000);
+  assert.equal(await evaluate('document.querySelector(".admin-migration-panel .admin-board-card:first-child .admin-board-id code").textContent'),adminBoardA);
+  await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:first-child");
   await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Кандидат для проверки на копии")',"Read-only preflight result missing");
   assert.equal(adminPrepareRequests,0,"Preflight must not prepare a copy automatically");
-  await click(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:nth-child(2)");
+  await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:nth-child(2)");
   await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Копия документа сохранена")',"Explicit version-bound preparation result missing");
   assert.equal(adminPrepareRequests,1);
   assert.equal(adminBoardWrites,0,"Preparation must not write the original document");
-  await click(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:last-child");
+  await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:last-child");
   await wait('!!document.querySelector("section.board")',"Migration catalogue board did not open",30000);
   await evaluate("history.back()");
-  await wait('!!document.querySelector(".admin-migration-panel")',"Browser Back did not restore migration catalogue");
+  await wait(migrationLoaded,"Browser Back did not restore loaded migration catalogue",30000);
   assert.equal(adminBoardWrites,0,"Inspection must not persist board data");
   console.log("✓ Admin board ID, ordinary route, read-only inspection, vNext refusal, return context, browser Back and migration preflight");
   await click(".admin-section-nav button:nth-child(1)");
   await wait('document.querySelectorAll(".admin-user-card").length===3',"Registered users did not reload after browser Back",30000);
   await toggle(adminC);await wait('!!document.querySelector(".admin-user-workspace-error")',"Request error should appear in selected card");
-  await click(".admin-user-workspace-error button");
+  await clickReady(".admin-user-workspace-error button");
   await hasBoard(adminC,"Доступных досок нет.");
   await toggle(adminC);
   await wait('document.querySelectorAll(".admin-user-workspace").length===0',"Retry workspace did not collapse");
@@ -340,11 +344,11 @@ try{
   await click(".admin-user-subnav button:nth-child(1)");
   await wait('document.querySelectorAll(".admin-user-card").length===3',"Registered users not restored");
   console.log("✓ Guest directory: separate identical names, distinct IDs, expired status, responsive layout");
-  await click(".admin-refresh");
+  await clickReady(".admin-refresh");
   await wait('!document.querySelector(".admin-refresh").disabled',"Admin refresh did not finish");
   await click(".admin-back");
   await wait('!document.querySelector(".admin-redesign")',"Admin back did not navigate");
-  console.log("✓ Admin redesign: all seven tabs, five sizes, compact controls, switches, tariff form, refresh and back");
+  console.log("✓ Admin redesign: all eight tabs, five sizes, compact controls, switches, tariff form, refresh and back");
 
   await call("Page.navigate",{url:url+"?section=billing"});
   await wait('document.querySelector(".billing-current h2")?.textContent==="Администратор"',"Administrator billing data not loaded",30000);
