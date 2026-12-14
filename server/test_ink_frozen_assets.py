@@ -210,3 +210,24 @@ def test_pilot_raster_static_policy():
     for kind,asset in [("image",None),("pdf","file"),("quiz",None),("text","file")]:
         with pytest.raises(ValueError,match="pilot_unsupported_legacy_object"):
             require_pilot_static_legacy(manifest(kind,asset))
+
+
+def test_capture_returns_exact_validated_raster_bytes(tmp_path,monkeypatch):
+    import io
+    from PIL import Image
+    import ink_frozen_assets
+    png=io.BytesIO()
+    Image.new("RGB",(4,2),"red").save(png,format="PNG")
+    body=png.getvalue()
+    board,path,row=fixture_file(tmp_path,body)
+    inventory=checked_asset_inventory({"photo":"image"},[row])
+    assert verify_asset_files(tmp_path,board,inventory,validate_rasters=True,capture_bytes=True)=={"photo":body}
+    with pytest.raises(ValueError,match="pilot_raster_decoder_policy"):
+        verify_asset_files(tmp_path,board,inventory,capture_bytes=True)
+    with monkeypatch.context() as limit:
+        limit.setattr(ink_frozen_assets,"MAX_PREPARATION_ASSET_BYTES",len(body)-1)
+        with pytest.raises(ValueError,match="attachment_backup_capacity"):
+            verify_asset_files(tmp_path,board,inventory,validate_rasters=True,capture_bytes=True)
+    path.write_bytes(b"x"*len(body))
+    with pytest.raises(ValueError,match="mixed_asset_digest"):
+        verify_asset_files(tmp_path,board,inventory,validate_rasters=True,capture_bytes=True)

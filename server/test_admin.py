@@ -757,6 +757,11 @@ async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(c
     assert checked.status_code==200,checked.text
     result=checked.json()
     assert result["status"]=="candidate",result
+    import ink_frozen_assets
+    with monkeypatch.context() as limit:
+        limit.setattr(ink_frozen_assets,"MAX_PREPARATION_ASSET_BYTES",len(body)-1)
+        oversized=await client.get(preflight,headers=admin)
+        assert oversized.status_code==200 and oversized.json()["reason"]=="attachment_backup_capacity",oversized.text
     assert (result["object_count"],result["asset_count"],result["attachment_bytes"])==(2,1,len(body))
     digest=result["attachment_digest"]
     assert len(digest)==64
@@ -824,7 +829,17 @@ async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(c
     deleted=await client.delete(base+"/assets/photo",headers=owner)
     assert deleted.status_code==204,deleted.text
     assert not physical.exists()
+    # Re-upload under the same asset ID but different storage identity.
+    # A fresh audit cannot replace the frozen preparation of the same version.
+    uploaded=await client.post(base+"/assets/photo",headers={**owner,"Content-Type":"image/png"},content=body)
+    assert uploaded.status_code==201,uploaded.text
+    changed_inventory=(await client.get(preflight,headers=admin)).json()
+    assert changed_inventory["status"]=="candidate" and changed_inventory["version"]==2,changed_inventory
+    assert changed_inventory["attachment_digest"]!=digest
+    same_version=await client.post(prepare,json={**next_payload,"expected_attachment_digest":changed_inventory["attachment_digest"]},headers=admin)
+    assert same_version.status_code==200 and same_version.json()["reason"]=="source_changed",same_version.text
     async with app.state.pool.acquire() as conn:
         assert await conn.fetchval("SELECT payload FROM board_migration_preparation_assets WHERE board_id=$1",board)==body
+        assert await conn.fetchval("SELECT storage_name FROM board_migration_preparation_assets WHERE board_id=$1",board)==storage
         await conn.execute("DELETE FROM boards WHERE id=$1",board)
         assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM board_migration_preparation_assets WHERE board_id=$1)",board)
