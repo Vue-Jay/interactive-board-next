@@ -9880,6 +9880,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <span><strong>{authUser.name}</strong><small>{boardSummary.participantRole?PARTICIPANT_ROLE_LABELS[boardSummary.participantRole]:BOARD_ROLE_LABELS[boardSummary.role]}{authUser.email?` · ${authUser.email}`:""}</small></span>
               </div>
               <div className="topbar-menu-section">
+                {importedAuthority&&<small>Перенесённая доска: доступны рисование, стирание, перемещение и история. Изменение содержимого объектов пока недоступно.</small>}
                 {(quizItems.length>0||flashcardItems.length>0)&&<button onClick={()=>setStudyOpen(true)}><Icon name="quiz" size={16}/><span>Учебный режим</span><b>{quizItems.length+flashcardItems.length}</b></button>}
                 {!authUser.isGuest&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void openHistory()}}><Icon name="reset" size={16}/><span>История изменений</span></button>}
                 <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");startPresentation()}}><Icon name="present" size={16}/><span>Презентация</span></button>
@@ -9901,7 +9902,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {selfhostMode&&!demoMode&&!layoutEditing&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportSyncJournal()}}><Icon name="download" size={16}/><span>Выгрузить журнал синхронизации</span></button>}
               </div>}
               <div className="topbar-menu-section">
-                <button className="topbar-menu-danger" disabled={leavingBoard} onClick={()=>void saveBeforeLeaving(true)}><Icon name="close" size={16}/><span>{demoMode?"Закрыть демо":"Выйти из аккаунта"}</span></button>
+                <button className="topbar-menu-danger" disabled={leavingBoard} onClick={()=>void saveBeforeLeaving(!authorityEditor)}><Icon name="close" size={16}/><span>{authorityEditor?"К доскам":demoMode?"Закрыть демо":"Выйти из аккаунта"}</span></button>
               </div>
             </div>
           </details>

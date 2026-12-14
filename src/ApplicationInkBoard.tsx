@@ -2,6 +2,7 @@ import {lazy,Suspense,useMemo,useRef} from "react";
 import {applicationInkToken,applicationInkCredentialLease,type ApplicationInkEntry} from "./applicationInkEntry";
 import {applicationSocketUrl} from "./controlledWriterEntry";
 import {cachedSelfhostSession,selfhostOrigin} from "./selfhostApi";
+import {BoardLoadingScreen} from "./BrowserBoardLandscape";
 const Pilot=lazy(()=>import("./BoardInkPilotApp"));
 const Native=lazy(()=>import("./NativeAuthorityBoard"));
 export default function ApplicationInkBoard({entry,onExit}:{entry:ApplicationInkEntry;onExit:()=>void}){
@@ -13,5 +14,5 @@ export default function ApplicationInkBoard({entry,onExit}:{entry:ApplicationInk
   try{valid=entry.applicationOrigin===selfhostOrigin()&&entry.url===applicationSocketUrl(entry.applicationOrigin,entry.board)&&
     cachedSelfhostSession()?.user.id===entry.author}catch{}
   if(!valid)return <main role="alert">Доступ к доске закрыт. <button onClick={onExit}>К доскам</button></main>;
-  return <Suspense fallback={<div role="status">Подключаем новый движок…</div>}>{entry.nativeBoard||entry.importedEditor?<Native config={config}/>:<Pilot config={config}/>}</Suspense>;
+  return <Suspense fallback={<BoardLoadingScreen/>}>{entry.nativeBoard||entry.importedEditor?<Native config={config}/>:<Pilot config={config}/>}</Suspense>;
 }

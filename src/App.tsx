@@ -255,7 +255,7 @@ export default function App() {
       // Older WebViews can scroll an overflow:hidden ancestor on focus. Do
       // not reset the editor's own scroller or the infinite canvas camera.
       window.scrollTo(0, 0);
-      for (const element of [page, document.body, document.getElementById("root"), document.querySelector("#root > .app")]) {
+      for (const element of [page, document.body, document.getElementById("root"), document.querySelector('#root > .app, #root > [data-board-authority="vnext"] > .app')]) {
         if (element) { element.scrollTop = 0; element.scrollLeft = 0; }
       }
     };

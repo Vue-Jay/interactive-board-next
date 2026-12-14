@@ -14,6 +14,7 @@ import {projectAuthorityStroke} from "./boardAppAuthorityProjection";
 import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import type {ConfirmedStroke} from "./inkVNextStore";
 import type {AuthorityEditorProps} from "./BoardApp";
+import {BoardLoadingScreen} from "./BrowserBoardLandscape";
 const Board=lazy(()=>import("./BoardApp"));
 const LegacyRecovery=lazy(()=>import("./LegacyRetainedRecoveryMenu"));
 type Config=BoardInkPilotProps & Pick<ApplicationInkEntry,"applicationOrigin"|"nativeBoard"|"importedEditor">;
@@ -226,14 +227,19 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
   // The same BoardApp remains mounted while reconnecting. Never reveal a
   // frozen fallback or open another writer. Explicit recovery is available.
   return <div data-board-authority="vnext" data-authority-state={status} data-authority-ready={ready} data-authority-edit-ready={editReady} style={{display:"contents"}}>
-    {status!=="online"&&<div role="status">{status==="blocked"?"Доступ закрыт":"Подключаем новый движок…"}</div>}
-    {error&&<div role="alert">{error}</div>}
-    {config.importedEditor&&<div role="status" style={{position:"fixed",top:4,left:"50%",transform:"translateX(-50%)",zIndex:10000,pointerEvents:"none",background:"#fff",padding:4}}>Перенесённая доска: рисование, стирание, перемещение и история. Изменение содержимого объектов пока недоступно.</div>}
-    {status==="blocked"&&<div role="alert" style={{position:"fixed",top:8,left:8,zIndex:10000,background:"white",padding:8}}>
+    {/* Only the normal board loader before the editor mounts. Reconnection
+        and diagnostics must not insert boxes ahead of the full-screen app. */}
+    {status!=="blocked"&&!props&&<BoardLoadingScreen/>}
+    {error&&status!=="blocked"&&<div className="board-authority-error" role="alert">{error}</div>}
+    {status==="blocked"&&<div className="board-server-overlay board-recovery-overlay"><section className="board-server-card board-recovery-card" role="alertdialog" aria-modal="true" aria-label="Не удалось подключиться к доске">
+      <h1>Не удалось подключиться к доске</h1>
+      <p>{error||"Соединение недоступно. Ваши неподтверждённые операции сохраняются отдельно."}</p>
+      <div className="board-recovery-actions">
       {recover&&<button onClick={()=>void recover().catch(e=>setError(String(e)))}>Выгрузить несохранённые операции</button>}
       {config.importedEditor&&!props&&<Suspense fallback={null}><LegacyRecovery key={config.board+":"+config.author} board={config.board} account={config.author} migration/></Suspense>}
       <button onClick={()=>{if(!config.canWrite||window.confirm("Выйти? Неподтверждённые операции останутся в локальном журнале."))config.onExit()}}>К доскам</button>
-    </div>}
-    {props?<Suspense fallback={<div role="status">Загружаем доску…</div>}><Board {...props} editor={{...props.editor,adminInvisible}}/></Suspense>:<button onClick={config.onExit}>К доскам</button>}
+      </div>
+    </section></div>}
+    {props&&<Suspense fallback={status==="blocked"?null:<BoardLoadingScreen/>}><Board {...props} editor={{...props.editor,adminInvisible}}/></Suspense>}
   </div>;
 }
