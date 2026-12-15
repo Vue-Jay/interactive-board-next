@@ -4022,7 +4022,21 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert (await recover(pool,board)).object_poses[linked.object_id]==linked
                         await ready(a)
                         await a.keyboard.press("u")
-                        await a.mouse.click(*(await screen(a,1050,670)))
+                        await a.locator("section.board.board-tool-cover").wait_for(timeout=8000)
+                        # Choose a genuine canvas hit, not a floating control or
+                        # another embedded widget occupying a hard-coded point.
+                        cover_point=None
+                        for world_point in ((1050,670),(1000,470),(920,720),(780,400),(260,350),(1100,350)):
+                            candidate=await screen(a,*world_point)
+                            hit=await a.evaluate("""([x,y])=>{const el=document.elementFromPoint(x,y);return !!el?.closest('section.board')&&!el.closest('[data-object],button,input,textarea,select,[role=button],[data-board-interactive],.selection-toolbar-screen')}""",candidate)
+                            if hit:
+                                cover_point=candidate
+                                break
+                        assert cover_point is not None, "no unobstructed canvas hit for cover creation"
+                        await a.mouse.click(*cover_point)
+                        room=await wait_room(board,lambda v:any(p.kind=="cover" for p in v.object_poses.values()))
+                        cover_pose=next(p for p in room.object_poses.values() if p.kind=="cover")
+                        assert json.loads(cover_pose.body)["coverOpen"] is False
                         await b.locator(".object-cover .cover-view.closed").wait_for(timeout=10000)
                         await ready(a)
                         await a.get_by_role("button",name="Сделать прозрачной",exact=True).click()
@@ -4030,6 +4044,17 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await history_click(a,"Отменить")
                         await b.locator(".object-cover .cover-view.closed").wait_for(timeout=10000)
                         await history_click(a,"Повторить")
+                        await b.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
+                        await ready(a)
+                        # The reveal control itself must remain visible and
+                        # usable when the masking surface is transparent.
+                        close_cover=a.get_by_role("button",name="Закрыть шторку",exact=True)
+                        await close_cover.wait_for(timeout=8000)
+                        assert await close_cover.evaluate("el=>getComputedStyle(el.parentElement).opacity==='1'")
+                        await close_cover.click()
+                        await b.locator(".object-cover .cover-view.closed").wait_for(timeout=10000)
+                        await ready(a)
+                        await a.get_by_role("button",name="Сделать прозрачной",exact=True).click()
                         await b.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
                         await ready(a)
                         assert all(("object_set",True) in kinds for kinds in object_batches)
@@ -4049,6 +4074,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.locator(".object-table").get_by_text("Таблица vNext 42",exact=True).wait_for(timeout=10000)
                             await page.locator(".object-frame").wait_for(timeout=10000)
                             await page.locator(".object-connector").wait_for(timeout=10000)
+                            await page.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
                             await page.locator(".object-shape").wait_for(timeout=8000)
                             await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
                         assert (await recover(pool,board)).snapshot()==final

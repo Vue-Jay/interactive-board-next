@@ -2022,7 +2022,7 @@ function FlashcardView({ item, onFlip }: { item: Item; onFlip?: () => void }) {
 
 function CoverView({ item, onToggle }: { item: Item; onToggle?: () => void }) {
   const accent=item.color??"#5355c9", opacity=item.coverOpen?0:Math.max(0,Math.min(1,item.coverOpacity??1));
-  return <div className={`cover-view ${opacity===0?"open":"closed"}`} style={{borderColor:accent,background:accent,opacity}}>
+  return <div className={`cover-view ${opacity===0?"open":"closed"}`} style={{borderColor:opacity===0?"transparent":accent,background:`color-mix(in srgb, ${accent} ${opacity*100}%, transparent)`,boxShadow:opacity===0?"none":undefined}}>
     {onToggle&&<button type="button" className="cover-toggle" onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();onToggle()}} title={opacity===0?"Закрыть шторку":"Сделать прозрачной"}><Icon name={opacity===0?"eye-off":"eye"} size={14}/></button>}
   </div>;
 }
@@ -7014,6 +7014,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[graphPointEditId,selectedIds,tool,graphEditorId]);
   const selectedItems = useMemo(() => selected.map((id) => itemById.get(id)).filter((item): item is Item => Boolean(item)), [selected, itemById]);
   const singleSelected = selectedItems.length === 1 ? selectedItems[0] : null;
+  const selectedCoverGeneration=singleSelected?.kind==="cover"?authorityEditor?.session.getConfirmedObjectPose(singleSelected.id)?.generation:undefined;
   const selectedPdfAssetId=singleSelected?.kind==="pdf"?singleSelected.assetId:undefined;
   const [pdfPageInfo,setPdfPageInfo]=useState<{assetId:string;count:number|null}|null>(null);
   const pdfPageCount=selectedPdfAssetId&&pdfPageInfo?.assetId===selectedPdfAssetId?pdfPageInfo.count:null;
@@ -12233,7 +12234,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 } : undefined} />}
                 {item.kind === "quiz" && <QuizView item={item} onSelect={!item.locked ? (indexValue) => selectQuizAnswer(item, indexValue) : undefined} />}
                 {item.kind === "flashcard" && <FlashcardView item={item} onFlip={!item.locked ? () => flipFlashcard(item) : undefined} />}
-                {item.kind === "cover" && editing !== item.id && <CoverView item={item} onToggle={!isStudent && !item.locked ? () => toggleCover(item) : undefined} />}
+                {item.kind === "cover" && editing !== item.id && <CoverView item={item} onToggle={canEdit && !isStudent && !item.locked ? () => toggleCover(item) : undefined} />}
                 {item.locked && <div className="object-lock-badge" aria-label="Объект заблокирован"><Icon name="lock" size={13} /></div>}
                 {item.kind === "sticky" && <>
                   <BoardStickyText item={item}/>
@@ -12537,9 +12538,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 </span>
               )}
               {singleSelected?.kind === "cover" && !isStudent && !selectionLocked && (
-                <span className="cover-selection-controls"><button type="button" className={singleSelected.coverOpen ? "active" : ""} onClick={() => toggleCover(singleSelected)} title="Прозрачность шторки"><Icon name={singleSelected.coverOpen ? "eye-off" : "eye"} size={15}/><span>{singleSelected.coverOpen ? "Закрыть" : "Прозрачная"}</span></button>{authorityEditor?<input key={singleSelected.id+":"+authorityEditor.session.getConfirmedObjectPose(singleSelected.id)?.generation} type="range" min="0" max="100" defaultValue={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)}
-                  onPointerUp={e=>commitNativeCoverOpacity(singleSelected.id,authorityEditor.session.getConfirmedObjectPose(singleSelected.id)?.generation,Number(e.currentTarget.value)/100)}
-                  onKeyUp={e=>commitNativeCoverOpacity(singleSelected.id,authorityEditor.session.getConfirmedObjectPose(singleSelected.id)?.generation,Number(e.currentTarget.value)/100)}
+                <span className="cover-selection-controls"><button type="button" className={singleSelected.coverOpen ? "active" : ""} onClick={() => toggleCover(singleSelected)} title="Прозрачность шторки"><Icon name={singleSelected.coverOpen ? "eye-off" : "eye"} size={15}/><span>{singleSelected.coverOpen ? "Закрыть" : "Прозрачная"}</span></button>{authorityEditor?<input key={singleSelected.id+":"+selectedCoverGeneration} type="range" min="0" max="100" defaultValue={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)}
+                  onPointerUp={e=>commitNativeCoverOpacity(singleSelected.id,selectedCoverGeneration,Number(e.currentTarget.value)/100)}
+                  onKeyUp={e=>commitNativeCoverOpacity(singleSelected.id,selectedCoverGeneration,Number(e.currentTarget.value)/100)}
                   onPointerCancel={e=>{e.currentTarget.value=String(Math.round((singleSelected.coverOpen?0:singleSelected.coverOpacity??1)*100))}}
                   aria-label="Непрозрачность шторки"/>:<input type="range" min="0" max="100" value={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)} onChange={e=>{const opacity=Number(e.target.value)/100;commit(itemsRef.current.map(i=>i.id===singleSelected.id?{...i,coverOpen:opacity===0,coverOpacity:opacity}:i))}} aria-label="Непрозрачность шторки"/>}</span>
               )}
