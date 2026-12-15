@@ -71,6 +71,28 @@ def native_pose(key, x, y, body, generation):
                     or binding["itemId"]==key
                     or not _number(binding["nx"],0,1) or not _number(binding["ny"],0,1)):
                 raise ValueError("invalid_native_connector_binding")
+    elif body.get("kind") == "quiz":
+        options=body.get("quizOptions")
+        if (extra - {"color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"}
+                or not isinstance(options,list) or not 2<=len(options)<=8
+                or any(not isinstance(v,str) or len(v)>2000 for v in options)
+                or not _integer(body.get("quizCorrect"),0,len(options)-1)
+                or ("quizSelected" in body and not _integer(body["quizSelected"],0,len(options)-1))
+                or type(body.get("quizRevealed",False)) is not bool
+                or not isinstance(body.get("quizExplanation",""),str) or len(body.get("quizExplanation",""))>5000
+                or len(body["text"])>2000
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or not _number(body.get("fontSize",15),10,32)):
+            raise ValueError("invalid_native_quiz")
+    elif body.get("kind") == "flashcard":
+        if (extra - {"color","fontSize","flashcardBack","flashcardFlipped","flashcardMastery"}
+                or not isinstance(body.get("flashcardBack"),str) or len(body["flashcardBack"])>5000
+                or len(body["text"])>5000
+                or type(body.get("flashcardFlipped",False)) is not bool
+                or ("flashcardMastery" in body and body["flashcardMastery"] not in ("again","known"))
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or not _number(body.get("fontSize",18),10,48)):
+            raise ValueError("invalid_native_flashcard")
     elif body.get("kind") == "checklist":
         entries, done = body.get("checklistItems"), body.get("checklistDone")
         if (extra - {"color","fontSize","checklistItems","checklistDone"}

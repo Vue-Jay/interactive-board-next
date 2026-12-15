@@ -43,7 +43,7 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
     }
     if(!item||!pose||item.hidden||item.locked||item.groupId||
       (!["text","shape","image"].includes(item.kind)&&
-        (!pose.body||!["pdf","formula","sticky","table","frame","connector","cover","checklist"].includes(item.kind)))||
+        (!pose.body||!["pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard"].includes(item.kind)))||
       !canTransform(item))throw Error("boardapp_authority_move_target");
     if(item.kind==="connector"&&(item.connectorStartBinding||item.connectorEndBinding)){
       // A fully attached line moves by projection when BOTH selected anchors
@@ -93,7 +93,7 @@ export function nudgeBoardAppAuthoritySelection(session:Session,items:readonly I
 /** Resize is an existing native body edit, not a translation. */
 export function canResizeNativeBoardObject(item:Item,student:boolean,author:string):boolean{
   return !item.hidden&&!item.locked&&!item.groupId&&
-    ["text","shape","sticky","image","pdf","formula","table","frame","cover","checklist"].includes(item.kind)&&
+    ["text","shape","sticky","image","pdf","formula","table","frame","cover","checklist","quiz","flashcard"].includes(item.kind)&&
     (!student||(item.createdBy===author&&["text","shape","sticky"].includes(item.kind)));
 }
 export function finishNativeBoardResize(base:Item,latest:Item|undefined,candidate:Item|undefined,
@@ -169,7 +169,7 @@ export function nativeBoardLockEdits(session:Session,items:readonly Item[],ids:r
     const item=byId.get(id),pose=session.getConfirmedObjectPose(id);
     if(!item||item.hidden||!pose?.body||pose.body.hidden||item.kind!==pose.body.kind||
       !!item.locked!==(pose.body.locked===true)||
-      !["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist"].includes(item.kind))return null;
+      !["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard"].includes(item.kind))return null;
     if((pose.body.locked===true)===locked)continue;
     edits.push({id,generation:pose.generation,x:pose.x,y:pose.y,body:{...pose.body,locked}});
   }

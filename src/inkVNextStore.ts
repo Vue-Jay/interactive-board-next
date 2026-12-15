@@ -75,7 +75,7 @@ export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generat
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
-    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
+    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
       typeof body.text==="string"&&(body.locked===undefined||typeof body.locked==="boolean")&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
       (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
       (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||
@@ -99,6 +99,27 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
           p.x>=0&&p.x<=Number(body.width)&&p.y>=0&&p.y<=Number(body.height),"invalid_native_connector_endpoint");
         Object.freeze(p);
       }
+    }
+    if(body.kind==="quiz"){
+      const options=body.quizOptions;
+      requireInk(Array.isArray(options)&&options.length>=2&&options.length<=8&&
+        options.every(v=>typeof v==="string"&&v.length<=4000)&&
+        typeof body.quizCorrect==="number"&&Number.isInteger(body.quizCorrect)&&body.quizCorrect>=0&&body.quizCorrect<options.length&&
+        (body.quizSelected===undefined||typeof body.quizSelected==="number"&&Number.isInteger(body.quizSelected)&&body.quizSelected>=0&&body.quizSelected<options.length)&&
+        (body.quizRevealed===undefined||typeof body.quizRevealed==="boolean")&&
+        (body.quizExplanation===undefined||typeof body.quizExplanation==="string"&&body.quizExplanation.length<=10000)&&
+        typeof body.text==="string"&&body.text.length<=4000&&
+        typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&body.fontSize>=10&&body.fontSize<=32),"invalid_native_quiz");
+      Object.freeze(options);
+    }
+    if(body.kind==="flashcard"){
+      requireInk(typeof body.flashcardBack==="string"&&body.flashcardBack.length<=10000&&
+        typeof body.text==="string"&&body.text.length<=10000&&
+        (body.flashcardFlipped===undefined||typeof body.flashcardFlipped==="boolean")&&
+        (body.flashcardMastery===undefined||body.flashcardMastery==="again"||body.flashcardMastery==="known")&&
+        typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&body.fontSize>=10&&body.fontSize<=48),"invalid_native_flashcard");
     }
     if(body.kind==="checklist"){
       const entries=body.checklistItems,done=body.checklistDone;

@@ -224,19 +224,22 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         raise PermissionError("native_board_required")
                     if ink_participant_capabilities(role,participant)[0] == "student":
                         incoming=frames[index]["body"]
-                        if incoming.get("kind")=="checklist":
-                            if not current or current.kind!="checklist" or not current.body or current.locked:
+                        study_fields={"checklist":{"checklistDone"},"quiz":{"quizSelected","quizRevealed"},
+                                      "flashcard":{"flashcardFlipped","flashcardMastery"}}
+                        fields=study_fields.get(incoming.get("kind"))
+                        if fields is not None:
+                            if not current or current.kind!=incoming.get("kind") or not current.body or current.locked:
                                 raise PermissionError("protected_object")
                             previous=_decode(current.body)
                             if previous.get("hidden") or incoming.get("hidden") or incoming.get("locked"):
                                 raise PermissionError("protected_object")
                             if receipt is None and (
-                                    {k:v for k,v in previous.items() if k!="checklistDone"} !=
-                                    {k:v for k,v in incoming.items() if k!="checklistDone"}
+                                    {k:v for k,v in previous.items() if k not in fields} !=
+                                    {k:v for k,v in incoming.items() if k not in fields}
                                     or (op.x,op.y)!=(current.x,current.y)):
                                 raise PermissionError("protected_object")
                         elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover")
-                                or current and (current.kind=="checklist" or current.author!=str(actor))
+                                or current and (current.kind in study_fields or current.author!=str(actor))
                                 or current and (current.locked or incoming.get("locked",False) is True)):
                             raise PermissionError("protected_object")
                 if (current is None and (not native_set or op.object_id in reserved_ids)

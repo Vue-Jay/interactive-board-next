@@ -2013,7 +2013,7 @@ function FlashcardView({ item, onFlip }: { item: Item; onFlip?: () => void }) {
     <div className={`flashcard-view ${flipped ? "flipped" : ""}`} style={{ fontSize: item.fontSize ?? 18, borderColor: `${accent}55` }}>
       <div className="flashcard-side-label" style={{ color: accent, backgroundColor: `${accent}12` }}>{flipped ? "Ответ" : "Вопрос"}</div>
       <div className="flashcard-content">{content}</div>
-      <button className="flashcard-flip-button" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onFlip?.(); }} style={{ color: accent }} title={flipped ? "Показать вопрос" : "Показать ответ"}>
+      <button className="flashcard-flip-button" disabled={!onFlip||item.locked} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onFlip?.(); }} style={{ color: accent }} title={flipped ? "Показать вопрос" : "Показать ответ"}>
         <Icon name="flip" size={14}/><span>{flipped ? "Вопрос" : "Ответ"}</span>
       </button>
     </div>
@@ -4529,15 +4529,18 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
           (isStudent&&["image","pdf","formula","table","frame","cover"].includes((item??old)!.kind))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
-        const studentChecklist=isStudent&&old?.kind==="checklist"&&item?.kind==="checklist"&&
+        const studyFields: string[]=(item??old)!.kind==="checklist"?["checklistDone"]:
+          (item??old)!.kind==="quiz"?["quizSelected","quizRevealed"]:
+          (item??old)!.kind==="flashcard"?["flashcardFlipped","flashcardMastery"]:[];
+        const studentStudy=isStudent&&studyFields.length>0&&!!old&&!!item&&old.kind===item.kind&&
           !old.locked&&!!pose?.body&&Object.keys({...old,...item}).every(field=>
-            field==="checklistDone"||JSON.stringify(old[field as keyof Item])===JSON.stringify(item[field as keyof Item]));
-        if(isStudent&&(item??old)!.kind==="checklist"&&!studentChecklist){
+            studyFields.includes(field)||JSON.stringify(old[field as keyof Item])===JSON.stringify(item[field as keyof Item]));
+        if(isStudent&&studyFields.length&&!studentStudy){
           setNotice("Изменять структуру задания может преподаватель");return;
         }
         let durable=item??{...old!,hidden:true};
@@ -4547,12 +4550,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           if(!edit){setNotice("Линия изменилась у другого участника.");return;}
           durable=edit;
         }
-        if(studentChecklist&&pose?.body&&item){
-          if(JSON.stringify(old!.checklistItems)!==JSON.stringify(pose.body.checklistItems)||
-            JSON.stringify(old!.checklistDone)!==JSON.stringify(pose.body.checklistDone)){
+        if(studentStudy&&pose?.body&&item){
+          const canonical={...pose.body,id,x:pose.x,y:pose.y} as Item;
+          if(Object.keys({...canonical,...old}).some(field=>JSON.stringify(old![field as keyof Item])!==JSON.stringify(canonical[field as keyof Item]))){
             setNotice("Задание изменилось у другого участника. Повторите действие.");return;
           }
-          durable={...pose.body,id,x:pose.x,y:pose.y,checklistDone:item.checklistDone} as Item;
+          durable={...canonical,...Object.fromEntries(studyFields.map(field=>[field,item[field as keyof Item]]))};
         }
         const {id:key,x,y,...body}=durable;
         // Ordinary duplicate and clipboard commands explicitly clear locks.
@@ -4564,11 +4567,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
             body.kind==="cover"?["color","fontSize","coverOpen","coverOpacity"]:
             body.kind==="checklist"?["color","fontSize","checklistItems","checklistDone"]:
+            body.kind==="quiz"?["color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"]:
+            body.kind==="flashcard"?["color","fontSize","flashcardBack","flashcardFlipped","flashcardMastery"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
             ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
         if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
-           (isStudent&&old&&old.createdBy!==authUser.id&&!studentChecklist)||body.text.includes("\0")){
+           (isStudent&&old&&old.createdBy!==authUser.id&&!studentStudy)||body.text.includes("\0")){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         if(new TextEncoder().encode(JSON.stringify(body)).length>8192){
@@ -8384,7 +8389,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const openQuizEditor = (item: Item) => {
     if (!canEdit || structurallyLockedForStudent(item)) return;
-    if (item.kind !== "quiz" || item.locked) return;
+    if (item.kind !== "quiz" || item.locked || !canEditChecklist || checklistSaving.current) return;
     modalEditorBase.current=item;
     const options = item.quizOptions?.length ? [...item.quizOptions] : ["Вариант 1", "Вариант 2"];
     setSelected([item.id]);
@@ -8399,8 +8404,30 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     });
   };
 
+  const saveNativeStudy=(id:string,original:Item|null,patch:Partial<Item>,close:()=>void)=>{
+    if(!authorityEditor?.nativeObjects||!canEditChecklist||checklistSaving.current)return;
+    const latest=itemsRef.current.find(item=>item.id===id),base=modalEditorBase.current;
+    const pose=authorityEditor.session.getConfirmedObjectPose(id);
+    if(!original&&(!latest||latest.locked||!base||base.id!==id||!pose?.body||pose.body.hidden||
+      Object.keys(patch).some(key=>JSON.stringify(base[key as keyof Item])!==JSON.stringify(pose.body?.[key])))){
+      setNotice("Задание изменено или удалено другим участником. Откройте его заново.");return;
+    }
+    const target=original??latest!,updated={...target,...patch};
+    const {id:_id,x:_x,y:_y,...body}=updated;
+    if(JSON.stringify(body).includes("\\u0000")||new TextEncoder().encode(JSON.stringify(body)).length>7900){
+      setNotice("Задание слишком велико или содержит недопустимые символы.");return;
+    }
+    if(!original&&JSON.stringify(target)===JSON.stringify(updated)){close();return;}
+    const submitted=commit(original?[...itemsRef.current,updated]:itemsRef.current.map(item=>item.id===id?updated:item));
+    if(!submitted)return;
+    checklistSaving.current=true;
+    void submitted.then(()=>{setPendingStudyItem(null);setSelected([id]);close();setNotice("Задание сохранено");})
+      .catch(error=>setNotice(String(error))).finally(()=>{checklistSaving.current=false});
+  };
+
   const saveQuizEditor = () => {
-    if(!canCreateAssignments){setNotice("Изменять структуру задания может преподаватель");return;}
+    if(checklistSaving.current)return;
+    if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
     if (!quizEditorId || !quizDraft) { setQuizEditorId(null); setQuizDraft(null); return; }
     const options = quizDraft.options.slice(0, 8).map((value) => value.slice(0, 2000));
     const correct = Math.max(0, Math.min(options.length - 1, Math.round(quizDraft.correct)));
@@ -8408,6 +8435,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice("Напишите вопрос и минимум два непустых варианта ответа");return;
     }
     const original=pendingStudyItem?.id===quizEditorId?pendingStudyItem:null;
+    if(authorityEditor){
+      saveNativeStudy(quizEditorId,original,{text:quizDraft.question.slice(0,2000),quizOptions:options,quizCorrect:correct,
+        quizExplanation:quizDraft.explanation.slice(0,5000),fontSize:Math.max(10,Math.min(32,Math.round(quizDraft.fontSize))),
+        color:quizDraft.color,quizRevealed:false,quizSelected:undefined},
+        ()=>{setQuizEditorId(null);setQuizDraft(null)});
+      return;
+    }
     const source=original?[...itemsRef.current,original]:itemsRef.current;
     commit(source.map((item) => item.id === quizEditorId ? mergeModalPatch(item,{
       text: quizDraft.question.slice(0, 2000),
@@ -8433,7 +8467,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return { ...current, options, correct: Math.max(0, Math.min(options.length - 1, correct)) };
   });
   const selectQuizAnswer = (item: Item, indexValue: number) => {
-    if (item.kind !== "quiz" || item.locked) return;
+    if (!canEdit||item.kind !== "quiz" || item.locked) return;
+    if(authorityEditor){
+      const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
+      if(!latest||latest.locked||Object.keys({...latest,...item}).some(key=>JSON.stringify(latest[key as keyof Item])!==JSON.stringify(item[key as keyof Item])))return;
+    }
     commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, quizSelected: indexValue, quizRevealed: false } : candidate));
   };
   const toggleQuizReveal = (item: Item) => {
@@ -8447,7 +8485,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const openFlashcardEditor = (item: Item) => {
     if (!canEdit || structurallyLockedForStudent(item)) return;
-    if (item.kind !== "flashcard" || item.locked) return;
+    if (item.kind !== "flashcard" || item.locked || !canEditChecklist || checklistSaving.current) return;
     modalEditorBase.current=item;
     setSelected([item.id]);
     setFlashcardEditorId(item.id);
@@ -8455,12 +8493,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const saveFlashcardEditor = () => {
-    if(!canCreateAssignments){setNotice("Изменять структуру задания может преподаватель");return;}
+    if(checklistSaving.current)return;
+    if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
     if (!flashcardEditorId || !flashcardDraft) { setFlashcardEditorId(null); setFlashcardDraft(null); return; }
     if(pendingStudyItem?.id===flashcardEditorId && (!flashcardDraft.front.trim()||!flashcardDraft.back.trim())){
       setNotice("Заполните вопрос и ответ на карточке");return;
     }
     const original=pendingStudyItem?.id===flashcardEditorId?pendingStudyItem:null;
+    if(authorityEditor){
+      saveNativeStudy(flashcardEditorId,original,{text:flashcardDraft.front.slice(0,5000),flashcardBack:flashcardDraft.back.slice(0,5000),
+        fontSize:Math.max(10,Math.min(48,Math.round(flashcardDraft.fontSize))),color:flashcardDraft.color,flashcardFlipped:false},
+        ()=>{setFlashcardEditorId(null);setFlashcardDraft(null)});
+      return;
+    }
     const source=original?[...itemsRef.current,original]:itemsRef.current;
     commit(source.map((item) => item.id === flashcardEditorId ? mergeModalPatch(item,{
       text: flashcardDraft.front.slice(0, 5000), flashcardBack: flashcardDraft.back.slice(0, 5000),
@@ -8531,13 +8576,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   // An educational task is a draft until Save, not a half-built board object.
   const cancelStudyEditor=(kind:"checklist"|"quiz"|"flashcard")=>{
+    if(checklistSaving.current)return;
     if(kind==="checklist"){if(checklistSaving.current)return;setChecklistEditorId(null);setChecklistDraft(null)}
     if(kind==="quiz"){setQuizEditorId(null);setQuizDraft(null)}
     if(kind==="flashcard"){setFlashcardEditorId(null);setFlashcardDraft(null)}
     setPendingStudyItem(null);
   };
   const beginStudyCreation=(kind:"checklist"|"quiz"|"flashcard",point:Point)=>{
-    if(!(kind==="checklist"?canEditChecklist:canCreateAssignments)){setNotice("Создание заданий доступно преподавателю");return;}
+    if(!canEditChecklist){setNotice("Создание заданий доступно преподавателю");return;}
     const size=kind==="quiz"?{width:380,height:310}:
       kind==="flashcard"?{width:360,height:250}:{width:340,height:260};
     const item:Item={
@@ -8609,7 +8655,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const flipFlashcard = (item: Item) => {
-    if (item.kind !== "flashcard" || item.locked) return;
+    if (!canEdit||item.kind !== "flashcard" || item.locked) return;
+    if(authorityEditor){
+      const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
+      if(!latest||latest.locked||Object.keys({...latest,...item}).some(key=>JSON.stringify(latest[key as keyof Item])!==JSON.stringify(item[key as keyof Item])))return;
+    }
     commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, flashcardFlipped: !item.flashcardFlipped } : candidate));
   };
 
@@ -12283,8 +12333,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   const nextDone = entries.map((_, index) => index === indexValue ? !(item.checklistDone?.[index] === true) : item.checklistDone?.[index] === true);
                   commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, checklistDone: nextDone } : candidate));
                 } : undefined} />}
-                {item.kind === "quiz" && <QuizView item={item} onSelect={!item.locked ? (indexValue) => selectQuizAnswer(item, indexValue) : undefined} />}
-                {item.kind === "flashcard" && <FlashcardView item={item} onFlip={!item.locked ? () => flipFlashcard(item) : undefined} />}
+                {item.kind === "quiz" && <QuizView item={item} onSelect={canEdit&&!item.locked ? (indexValue) => selectQuizAnswer(item, indexValue) : undefined} />}
+                {item.kind === "flashcard" && <FlashcardView item={item} onFlip={canEdit&&!item.locked ? () => flipFlashcard(item) : undefined} />}
                 {item.kind === "cover" && editing !== item.id && <CoverView item={item} onToggle={canEdit && !isStudent && !item.locked ? () => toggleCover(item) : undefined} />}
                 {item.locked && <div className="object-lock-badge" aria-label="Объект заблокирован"><Icon name="lock" size={13} /></div>}
                 {item.kind === "sticky" && <>

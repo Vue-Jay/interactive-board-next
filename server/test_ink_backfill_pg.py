@@ -2186,7 +2186,33 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert (await submit(answer)).sequence==29
         assert (await submit(answer)).sequence==29
         assert (await submit(dict(checklist,op_id="checklist-undo",generation=2))).sequence==30
+        quiz_body=dict(kind="quiz",createdBy=str(TEACHER),width=380,height=310,text="Question",color="#5355c9",fontSize=15,quizOptions=["A","B"],quizCorrect=0,quizRevealed=False)
+        quiz=dict(shape,object_id="quiz",op_id="quiz-add",body=quiz_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(quiz,body=dict(quiz_body,createdBy=str(STUDENT))))
+        for bad in (dict(quiz_body,quizCorrect=2),dict(quiz_body,quizSelected=3)):
+            with pytest.raises(InkJournalError,match="invalid_native_quiz"):
+                await submit(dict(quiz,body=bad),actor=TEACHER)
+        assert (await submit(quiz,actor=TEACHER)).sequence==31
+        quiz_answer=dict(quiz,op_id="quiz-answer",generation=1,body=dict(quiz_body,quizSelected=1))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(quiz_answer,body=dict(quiz_answer["body"],quizCorrect=1)))
+        assert (await submit(quiz_answer)).sequence==32
+        assert (await submit(quiz_answer)).sequence==32
+        card_body=dict(kind="flashcard",createdBy=str(TEACHER),width=360,height=250,text="Front",color="#5355c9",fontSize=18,flashcardBack="Back",flashcardFlipped=False)
+        card=dict(shape,object_id="flashcard",op_id="card-add",body=card_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(card,body=dict(card_body,createdBy=str(STUDENT))))
+        with pytest.raises(InkJournalError,match="invalid_native_flashcard"):
+            await submit(dict(card,body=dict(card_body,flashcardMastery="invalid")),actor=TEACHER)
+        assert (await submit(card,actor=TEACHER)).sequence==33
+        card_answer=dict(card,op_id="card-answer",generation=1,body=dict(card_body,flashcardFlipped=True,flashcardMastery="known"))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(card_answer,body=dict(card_answer["body"],flashcardBack="changed")))
+        assert (await submit(card_answer)).sequence==34
         assert await compact(pool,board)
+        assert json.loads((await recover(pool,board)).object_poses["quiz"].body)==quiz_answer["body"]
+        assert json.loads((await recover(pool,board)).object_poses["flashcard"].body)==card_answer["body"]
         assert json.loads((await recover(pool,board)).object_poses["checklist"].body)==checklist_body
         assert json.loads((await recover(pool,board)).object_poses["cover"].body)==cover_body
         await audit_index(pool,board)
@@ -2342,7 +2368,8 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
     "8eb4fbd11447b7326b11d708545bcc2af583b29b0f248a677f451c9595b41844",
     "ef80918afdd1c491dc9e35c182ea0bfa572f653d5b14d95bad9bc5741aea4109",
     "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750",
-    "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218"])
+    "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218",
+    "9d7a272c387f48442cdbdcce9dacc266ffd5788a100fdd861c1d8a703f8520c1"])
 @pytest.mark.asyncio
 async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_digest):
     from schema import apply_native_release_schema
@@ -2376,9 +2403,9 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
             if not prior_digest.startswith("ef80"):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('frame')")
-            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover'),('checklist')")
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover'),('checklist'),('quiz'),('flashcard')")
             assert not await apply_native_release_schema(conn)
-            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==8
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==10
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
         finally:
