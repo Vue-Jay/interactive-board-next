@@ -199,7 +199,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       }
       stop=opened.subscribeChanges(schedule);
       const authorityEditor:AuthorityEditorProps["authorityEditor"]={
-        board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:native,
+        board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
         async uploadAsset(id,file){

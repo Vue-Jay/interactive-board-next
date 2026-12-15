@@ -1135,6 +1135,7 @@ export const selfhostAdminSetSubscription=(userId:string,plan:"free"|"pro",until
 export const selfhostAdminBoards=()=>selfhostRequest<SelfhostAdminBoard[]>("/api/v1/admin/boards");
 export type AdminBoardPresence=Record<string,SelfhostPresenceUser[]>;
 export const selfhostAdminBoardPresence=()=>selfhostRequest<AdminBoardPresence>("/api/v1/admin/board-presence");
+export const selfhostVNextBoardPresence=(boardId:string)=>selfhostRequest<SelfhostPresenceUser[]>("/api/v1/boards/"+encodeURIComponent(boardId)+"/ink-vnext/presence");
 export const selfhostAdminUserWorkspace=(userId:string)=>selfhostRequest<SelfhostAdminBoard[]>(
   "/api/v1/admin/users/"+encodeURIComponent(userId)+"/boards"
 );

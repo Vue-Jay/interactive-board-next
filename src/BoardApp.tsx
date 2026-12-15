@@ -114,13 +114,13 @@ import { type AccountRole } from "./accountRoleStore";
 import { materialBlob, markMaterialUsed, type Material } from "./materialsStore";
 import ShareDialog from "./ShareDialog";
 import { Capacitor } from "@capacitor/core";
-import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, type AuthUser } from "./authStore";
+import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, participantRoleFor, type AuthUser } from "./authStore";
 import { boardStorageKey, touchBoard, type BoardSummary } from "./boardStore";
 import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeScopedBoardCache} from "./boardDraftStorage";
 import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
 import {importedAttachmentKey} from "./legacyRetainedRecovery";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostVNextBoardPresence, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -2120,7 +2120,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   if(authorityEditor&&(!demoMode||selfhostMode||rollbackEditor))throw Error("boardapp_authority_writer_fence");
   const readBoardAsset=(id:string)=>authorityEditor?authorityEditor.readAsset(id):rollbackEditor?rollbackEditor.readAsset(id):getAsset(id,boardSummary.id);
   const remoteEnabled=!rollbackEditor&&!demoMode&&isRemoteBackendEnabled();
-  const discussionEnabled=!rollbackEditor&&!demoMode&&(remoteEnabled||selfhostMode);
+  const applicationServices=authorityEditor?.applicationServices===true;
+  // Real application services are independent of the legacy document writer.
+  const realBoardUI=!demoMode||applicationServices;
+  const discussionEnabled=!rollbackEditor&&(applicationServices||!demoMode&&(remoteEnabled||selfhostMode));
   const documentSyncEnabled=!demoMode&&(remoteEnabled||selfhostMode);
   const historyEnabled=documentSyncEnabled&&!authUser.isGuest&&!rollbackEditor;
   useEffect(()=>{
@@ -2140,7 +2143,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canManageBoard=roleCapabilities.canManageBoard;
   const canCreateAssignments=!authorityEditor&&roleCapabilities.canCreateAssignments;
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
-  const showAdminControls=isAppAdmin&&rolePreview==="actual";
+  const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
   const canChangeBoardMetadata=canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance)&&!authorityEditor;
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
@@ -2297,7 +2300,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       return {wheel:v?.wheel==="scroll"?"scroll":defaultControlSettings.wheel,zoomSpeed:Math.max(.4,Math.min(3,Number(v?.zoomSpeed)||1)),panSpeed:Math.max(.4,Math.min(3,Number(v?.panSpeed)||1)),invertZoom:v?.invertZoom===true,horizontalShift:v?.horizontalShift!==false};
     }catch{return {...defaultControlSettings}}
   });
-  useEffect(()=>{if(demoMode)return;try{localStorage.setItem(controlSettingsKey,JSON.stringify(controlSettings))}catch{}},[controlSettingsKey,controlSettings]);
+  useEffect(()=>{if(!realBoardUI)return;try{localStorage.setItem(controlSettingsKey,JSON.stringify(controlSettings))}catch{}},[controlSettingsKey,controlSettings,realBoardUI]);
   const controlSettingsRef=useRef(controlSettings);
   controlSettingsRef.current=controlSettings;
   const [developerPrefs, setDeveloperPrefs] = useState(readDeveloperPreferences);
@@ -2672,18 +2675,18 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEdit)return;
     const pinned=normalizeToolbarPins(next,availablePinnedTools);
     setToolbarChoice({key:lectrisToolbarKey,pinned});
-    if(!demoMode)try{localStorage.setItem(lectrisToolbarKey,JSON.stringify({version:3,pinned}))}catch{}
+    if(realBoardUI)try{localStorage.setItem(lectrisToolbarKey,JSON.stringify({version:3,pinned}))}catch{}
   };
   const [lectrisCustomizeOpen,setLectrisCustomizeOpen]=useState(false);
   const lectrisTouchDockTools=useMemo<Tool[]>(()=>["select","lasso",...lectrisPinned],[lectrisPinned]);
   const [lectrisLayout,setLectrisLayout]=useState<"standard"|"lesson"|"focus">(()=>{
     try{const value=localStorage.getItem(lectrisLayoutKey);return value==="lesson"||value==="focus"?value:"standard"}catch{return"standard"}
   });
-  useEffect(()=>{if(demoMode)return;try{localStorage.setItem(lectrisLayoutKey,lectrisLayout)}catch{}},[lectrisLayoutKey,lectrisLayout]);
+  useEffect(()=>{if(!realBoardUI)return;try{localStorage.setItem(lectrisLayoutKey,lectrisLayout)}catch{}},[lectrisLayoutKey,lectrisLayout,realBoardUI]);
   const lectrisPanelsKey="lectris.panels.v1."+authUser.id+"."+accountRole+"."+(window.matchMedia?.("(pointer:coarse)").matches?"touch":"desktop");
   const [lectrisPanelLayout,setLectrisPanelLayout]=useState<LectrisPanelLayout>(()=>readLectrisPanelLayout(lectrisPanelsKey));
   const [lectrisPanelSettingsOpen,setLectrisPanelSettingsOpen]=useState(false);
-  useEffect(()=>{if(demoMode)return;try{localStorage.setItem(lectrisPanelsKey,JSON.stringify(lectrisPanelLayout))}catch{}},[lectrisPanelsKey,lectrisPanelLayout]);
+  useEffect(()=>{if(!realBoardUI)return;try{localStorage.setItem(lectrisPanelsKey,JSON.stringify(lectrisPanelLayout))}catch{}},[lectrisPanelsKey,lectrisPanelLayout,realBoardUI]);
   const lectrisSavedLayoutKey=lectrisToolbarKey.replace("lectris.toolbar.v3.","lectris.named-layouts.v2.");
   const legacySavedLayoutKey=legacyToolbarKey.replace("lectris.toolbar.v2.","lectris.named-layouts.v1.");
   const [savedLayoutChoice,setSavedLayoutChoice]=useState<{key:string;layouts:LectrisSavedLayout[]}|null>(null);
@@ -2702,7 +2705,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEdit)return;
     const layouts=change(lectrisSavedLayouts);
     setSavedLayoutChoice({key:lectrisSavedLayoutKey,layouts});
-    if(!demoMode)try{localStorage.setItem(lectrisSavedLayoutKey,JSON.stringify(layouts))}catch{}
+    if(realBoardUI)try{localStorage.setItem(lectrisSavedLayoutKey,JSON.stringify(layouts))}catch{}
   };
   const [lectrisLayoutName,setLectrisLayoutName]=useState("");
   const saveLectrisLayout=()=>{
@@ -3965,7 +3968,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     };
   },[boardRealtimeAwake,boardSummary.id,demoMode,layoutEditing,flushSave,selfhostMode]);
   const exportSyncJournal=async()=>{
-    if(!showAdminControls||!selfhostMode||demoMode||layoutEditing)return;
+    if(!showAdminControls||!(applicationServices||selfhostMode&&!demoMode)||layoutEditing)return;
     try{
       const journal=await selfhostExportBoardSync(boardSummary.id);
       const saved=await saveExport(new Blob([JSON.stringify(journal,null,2)],{type:"application/json"}),"lektrus-sync-"+boardSummary.id+"-"+new Date().toISOString().slice(0,10)+".json");
@@ -3984,11 +3987,32 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   useEffect(()=>{
     if(layoutEditing||!discussionEnabled||!boardRealtimeAwake)return;
     const refresh=()=>{void refreshDiscussions().catch(()=>{})};
+    if(applicationServices){
+      // Comments are independent of ink. Poll only while mounted/visible,
+      // never subscribe to the Legacy socket for chat notifications.
+      let active=true,timer:ReturnType<typeof setTimeout>|undefined,seen:Set<string>|null=null;
+      const poll=async()=>{
+        try{
+          if(!document.hidden){
+            const rows=await listBoardComments(boardSummary.id);
+            if(!active)return;
+            if(seen&&!chatOpenRef.current){
+              const previous=seen;
+              const added=rows.filter(row=>!previous.has(row.id)&&row.author_id!==authUser.id).length;
+              if(added)setChatUnread(value=>Math.min(99,value+added));
+            }
+            seen=new Set(rows.map(row=>row.id));setDiscussionRows(rows);
+          }
+        }catch{/* Retry without changing the last confirmed chat. */}
+        finally{if(active)timer=setTimeout(poll,5000)}
+      };
+      void poll();return()=>{active=false;clearTimeout(timer)};
+    }
     return subscribeBoardComments(boardSummary.id,()=>{
       if(!chatOpenRef.current)setChatUnread(value=>Math.min(99,value+1));
       refresh();
     },refresh);
-  },[boardSummary.id,discussionEnabled,layoutEditing,refreshDiscussions,boardRealtimeAwake]);
+  },[boardSummary.id,authUser.id,discussionEnabled,layoutEditing,refreshDiscussions,boardRealtimeAwake,applicationServices]);
   useEffect(()=>{
     const requested=new URLSearchParams(window.location.search).get("discussion");
     if(requested){setDiscussionFocusId(requested);void openDiscussions(requested)}
@@ -9317,7 +9341,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     );
   },[boardSummary.id,layoutEditing,selfhostMode,demoMode,boardRealtimeAwake,rollbackEditor]);
 
-  useEffect(() => rollbackEditor||layoutEditing||!documentSyncEnabled||adminInvisible||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,adminInvisible,boardRealtimeAwake]);
+  useEffect(() => rollbackEditor||layoutEditing||!(documentSyncEnabled||applicationServices)||adminHidden||!boardRealtimeAwake?()=>{}:trackBoardVisit(boardSummary.id),[boardSummary.id,layoutEditing,documentSyncEnabled,applicationServices,adminHidden,boardRealtimeAwake]);
 
   useEffect(()=>{
     if(rollbackEditor||!selfhostMode||demoMode||layoutEditing||!boardRealtimeAwake)return;
@@ -9349,6 +9373,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     };
     return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);
+
+  useEffect(()=>{
+    if(!applicationServices||!authorityEditor)return;
+    let active=true,timer:ReturnType<typeof setTimeout>|undefined;
+    const poll=async()=>{
+      try{
+        const state=authorityEditor.session.status().state;
+        if(state!=="online"){
+          if(active){setPresenceUsers([]);setRealtimeStatus(state==="blocked"||state==="closed"?"offline":"reconnecting")}
+        }else{
+          const rows=await selfhostVNextBoardPresence(boardSummary.id);
+          if(active&&authorityEditor.session.status().state==="online"){
+            setPresenceUsers(rows.map(row=>({userId:row.user_id,name:row.name,role:row.role,
+              participantRole:participantRoleFor(row.role,row.participant_role),onlineAt:row.online_at??"",color:row.color})));
+            setRealtimeStatus("online");
+          }
+        }
+      }catch{if(active){setPresenceUsers([]);setRealtimeStatus("reconnecting")}}
+      finally{if(active)timer=setTimeout(poll,3000)}
+    };
+    void poll();return()=>{active=false;clearTimeout(timer)};
+  },[applicationServices,authorityEditor,boardSummary.id,adminInvisible]);
 
   useEffect(() => rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake?()=>{}:subscribeBoardPresence(
     boardSummary.id,
@@ -9676,7 +9722,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <button key={role} type="button"
                     className={(rolePreview as BoardRolePreview)===role?"active":""}
                     aria-pressed={(rolePreview as BoardRolePreview)===role}
-                    onClick={()=>changeRolePreview(role)}>
+                    disabled={applicationServices} onClick={()=>changeRolePreview(role)}>
                     {BOARD_ROLE_PREVIEW_LABELS[role]}
                   </button>)}
               </div>
@@ -9685,7 +9731,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button type="button" disabled={rolePreview==="actual"}
                   onClick={()=>changeRolePreview("actual")}>Вернуть настоящую роль</button>
               </div>
-              <small>Режим имитирует права и инструменты выбранной роли только на этой доске. Гость и ученик имеют одинаковые функции доски при одинаковом доступе.</small>
+              {applicationServices&&<small>Проверка ролей в vNext пока не подключена.</small>}<small>Режим имитирует права и инструменты выбранной роли только на этой доске. Гость и ученик имеют одинаковые функции доски при одинаковом доступе.</small>
               <small>Настоящие права аккаунта, членство в доске и ограничения Supabase не меняются. Если реальный доступ только на просмотр, тестовые роли не дадут право записи.</small>
               <div className="lektrus-developer-role-permissions">
                 <strong>Действующие разрешения</strong>
@@ -9758,7 +9804,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <h1 className="lektrus-board-title-static" title={title}>{title}</h1>
             <div className="lektrus-board-subject-static" title={lectrisBoardOrganization.subject||"Без предмета"} aria-label={"Предмет: "+(lectrisBoardOrganization.subject||"Без предмета")}><span className="lektrus-board-subject-value">{lectrisBoardOrganization.subject||"Без предмета"}</span></div>
           </div>}
-          {authUser.isGuest&&!demoMode&&<span className="guest-session-badge" title="Временная гостевая сессия">Гость · {authUser.name}</span>}
+          {authUser.isGuest&&realBoardUI&&<span className="guest-session-badge" title="Временная гостевая сессия">Гость · {authUser.name}</span>}
           {canChangeBoardMetadata&&<LektrusSubjectPicker value={lectrisBoardOrganization.subject} options={subjectCategories.filter(Boolean)} onChange={changeBoardSubject}/>}
 
         </div>
@@ -9799,7 +9845,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               <button type="button" className="lectris-interface-settings-entry" onClick={e=>{setControlSettingsOpen(true);e.currentTarget.closest("details")?.removeAttribute("open")}}><Icon name="settings" size={16}/>Управление и интерфейс<span aria-hidden="true">→</span></button>
             </div>
           </details>{installState.eligible&&installState.available&&!installState.installed&&<button type="button" className="install-app-button" disabled={installState.busy} onClick={()=>void installApp()} title="Установить Lektrus на устройство">{isCoarsePointer?"Установить приложение":"Установить"}</button>}
-          {documentSyncEnabled && <details className="presence-menu" data-dismiss-outside ref={visitPresenceMenuRef}>
+          {(documentSyncEnabled||applicationServices) && <details className="presence-menu" data-dismiss-outside ref={visitPresenceMenuRef}>
             <summary title={realtimeStatus === "online" ? "Подключено · пользователи на доске" : realtimeStatus === "reconnecting" ? "Подключение к доске..." : "Нет подключения"}>
               <span className={`presence-live-dot connection-${realtimeStatus}`} aria-hidden="true"/>
               <span className="presence-count">{realtimeStatus==="online"?visiblePresenceUsers.length:"…"}</span>
@@ -9807,7 +9853,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <div className="presence-popover">
               <div className="presence-popover-head">
                 <strong>Сейчас на доске</strong>
-                {canManageBoard && visiblePresenceUsers.some((user) => user.userId !== authUser.id) && <button
+                {!applicationServices&&canManageBoard && visiblePresenceUsers.some((user) => user.userId !== authUser.id) && <button
                   type="button"
                   className="presence-gather-button"
                   title="Переместить всех остальных участников к вашей текущей области доски"
@@ -9828,14 +9874,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   Собрать всех
                 </button>}
               </div>
-              {documentSyncEnabled&&canManageBoard&&<button type="button" className="presence-visit-link" onClick={()=>{visitPresenceMenuRef.current?.removeAttribute("open");setVisitHistoryOpen(true);void loadVisitHistory()}}>История посещений <span>↗</span></button>}
+              {(documentSyncEnabled||applicationServices)&&canManageBoard&&<button type="button" className="presence-visit-link" onClick={()=>{visitPresenceMenuRef.current?.removeAttribute("open");setVisitHistoryOpen(true);void loadVisitHistory()}}>История посещений <span>↗</span></button>}
               {visiblePresenceUsers.length ? visiblePresenceUsers.map((user) => <div className="presence-person" key={user.userId}>
                 <span className="presence-avatar" data-participant-color aria-hidden="true" style={{"--participant-color":presenceColors.get(user.userId)??fallbackParticipantColor(user.userId)} as CSSProperties}><UserAvatar/></span>
                 <span className="presence-person-copy">
                   <b>{user.name}{user.userId === authUser.id ? " · Вы" : ""}</b>
                   <small>{user.participantRole?PARTICIPANT_ROLE_LABELS[user.participantRole]:BOARD_ROLE_LABELS[user.role]}{remoteWork[user.userId]?.editingId ? " · редактирует объект" : remoteWork[user.userId]?.selectedIds.length ? ` · выбрано: ${remoteWork[user.userId].selectedIds.length}` : ""}</small>
                 </span>
-                {canManageBoard && user.userId !== authUser.id && <button
+                {!applicationServices&&canManageBoard && user.userId !== authUser.id && <button
                   type="button"
                   className="presence-focus-button"
                   title={`Переместить экран пользователя ${user.name} к вашей текущей области доски`}
@@ -9849,7 +9895,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 >
                   Ко мне
                 </button>}
-              </div>) : adminHidden ? <div className="presence-person presence-person-empty"><span className="presence-person-copy"><b>Других участников нет</b><small>Невидимка включена · вы не отображаетесь другим</small></span></div> : <div className="presence-person">
+              </div>) : applicationServices&&realtimeStatus!=="online" ? <div className="presence-person presence-person-empty"><span className="presence-person-copy"><b>Подключение к списку участников…</b></span></div> : adminHidden ? <div className="presence-person presence-person-empty"><span className="presence-person-copy"><b>Других участников нет</b><small>Невидимка включена · вы не отображаетесь другим</small></span></div> : applicationServices ? <div className="presence-person presence-person-empty"><span className="presence-person-copy"><b>Нет видимых участников</b></span></div> : <div className="presence-person">
                 <span className="presence-avatar" aria-hidden="true"><UserAvatar/></span>
                 <span className="presence-person-copy">
                   <b>{authUser.name} · Вы</b>
@@ -9882,7 +9928,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               <div className="topbar-menu-section">
                 {importedAuthority&&<small>Перенесённая доска: доступны рисование, стирание, перемещение и история. Изменение содержимого объектов пока недоступно.</small>}
                 {(quizItems.length>0||flashcardItems.length>0)&&<button onClick={()=>setStudyOpen(true)}><Icon name="quiz" size={16}/><span>Учебный режим</span><b>{quizItems.length+flashcardItems.length}</b></button>}
-                {!authUser.isGuest&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void openHistory()}}><Icon name="reset" size={16}/><span>История изменений</span></button>}
+                {!authUser.isGuest&&<button type="button" disabled={applicationServices} title={applicationServices?"История снимков vNext пока не подключена":undefined} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void openHistory()}}><Icon name="reset" size={16}/><span>История изменений</span></button>}
                 <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");startPresentation()}}><Icon name="present" size={16}/><span>Презентация</span></button>
                 <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportItemsToPng("all")}}><Icon name="download" size={16}/><span>Экспорт PNG</span></button>
                 {canSaveTemplate&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");openSaveTemplate()}}><Icon name="templates" size={16}/><span>Сохранить как шаблон</span></button>}
@@ -9899,7 +9945,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               {showAdminControls && <div className="topbar-menu-section">
                 <button type="button" onClick={()=>setDeveloperSettingsOpen(true)}><Icon name="settings" size={16}/><span>Настройки разработчика</span></button>
-                {selfhostMode&&!demoMode&&!layoutEditing&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportSyncJournal()}}><Icon name="download" size={16}/><span>Выгрузить журнал синхронизации</span></button>}
+                {(applicationServices||selfhostMode&&!demoMode)&&!layoutEditing&&<button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportSyncJournal()}}><Icon name="download" size={16}/><span>Выгрузить журнал синхронизации</span></button>}
               </div>}
               <div className="topbar-menu-section">
                 <button className="topbar-menu-danger" disabled={leavingBoard} onClick={()=>void saveBeforeLeaving(!authorityEditor)}><Icon name="close" size={16}/><span>{authorityEditor?"К доскам":demoMode?"Закрыть демо":"Выйти из аккаунта"}</span></button>

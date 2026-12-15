@@ -8,7 +8,7 @@ type Session=Pick<ReturnType<typeof createInkSession>,
   "beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
 type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
 export type BoardAppAuthorityEditor={
-  board:string;author:string;epoch:number;canWrite:boolean;nativeObjects?:boolean;
+  board:string;author:string;epoch:number;canWrite:boolean;nativeObjects?:boolean;applicationServices?:boolean;
   initialDocument:DocumentData;
   session:Session;
   /** Null means the authenticated projection is not available. The host

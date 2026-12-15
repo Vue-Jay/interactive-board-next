@@ -968,6 +968,17 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
 
 
+@app.get("/api/v1/boards/{board_id}/ink-vnext/presence")
+async def application_ink_presence(board_id: UUID, request: Request, user=Depends(current_user)):
+    # Read-only board-scoped roster. Never open a Legacy subscriber or grant a writer.
+    async with request.app.state.pool.acquire() as conn:
+        await board_access(conn, board_id, user["id"])
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    if gateway is None or not await gateway.allows_board(board_id):
+        error(409, "Новый режим синхронизации недоступен.")
+    return JSONResponse(gateway.board_presence(board_id), headers={"Cache-Control":"no-store"})
+
+
 @app.websocket("/api/v1/boards/{board_id}/ink-vnext/events")
 async def application_ink_events(websocket: WebSocket, board_id: UUID):
     gateway = getattr(websocket.app.state, "ink_vnext_gateway", None)

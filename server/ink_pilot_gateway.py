@@ -141,6 +141,11 @@ class InkPilotGateway:
             self._tasks.discard(task)
             self._presence.pop(presence_key,None)
 
+    def board_presence(self, board):
+        # Deduplicate multiple live sockets of one account and omit hidden admins.
+        unique = {meta["user_id"]:dict(meta) for scope,meta in self._presence.values() if scope==board}
+        return sorted(unique.values(),key=lambda m:(m["role"]!="owner",m["name"].casefold(),m["user_id"]))
+
     def presence_snapshot(self):
         # The same single event loop owns socket admission and cleanup.
         boards={}
