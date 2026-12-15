@@ -4,6 +4,7 @@
  */
 import {INK_PROTOCOL,createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedInkStore} from "./inkVNextStore";
+import type {RemoteCursor} from "./boardBroadcast";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {canBindInkEdit} from "./inkVNextOutbox";
 import {createInkGuardSync} from "./inkVNextGuards";
@@ -29,6 +30,7 @@ type Options={
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
   windowSize?:number;
   presenceVisibility?:()=>boolean;
+  cursorExchange?:(rows:RemoteCursor[])=>void;
   connectionAdmission?:InkConnectionAdmission;
   guardMetadata?:{refreshMs?:number;onChange?:()=>void};
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean;onAdmissionChange?:()=>void};
@@ -68,6 +70,8 @@ export function createInkTransport(options:Options){
   const cancel=options.cancel??(id=>window.clearTimeout(id));
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
   let lastPresenceSent:boolean|undefined;
+  let cursorCapable=false,cursorTimer:number|undefined,cursorAwaiting=false;
+  let cursorPosition:[number,number]|null=null;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
   let admissionAbort:AbortController|undefined,rotation:number|undefined;
   const lease=options.credentialLease,now=lease?.now??Date.now;
@@ -108,6 +112,8 @@ export function createInkTransport(options:Options){
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
     guard?.reset();mixed?.reset();confirmation.reset();
+    clearTimer(cursorTimer);cursorTimer=undefined;cursorCapable=cursorAwaiting=false;cursorPosition=null;
+    try{options.cursorExchange?.([])}catch{/* observer only */}
   }
   function reconnect(reason:string,full=false,minimumDelay=0){
     if(stopped||blocked)return;
@@ -159,6 +165,25 @@ export function createInkTransport(options:Options){
     if(visible===lastPresenceSent)return;
     try{send(JSON.stringify({type:"presence_visibility",visible}));lastPresenceSent=visible}
     catch{reconnect("presence_update_failed")}
+  }
+  // Cursor traffic is optional, lossy and paced separately from durable ink.
+  // At most one outstanding exchange; skip a congested socket or hidden tab.
+  function pollCursors(){
+    if(!options.cursorExchange||!cursorCapable||!caught||!ready||stopped||blocked||cursorTimer!==undefined)return;
+    cursorTimer=schedule(()=>{
+      cursorTimer=undefined;
+      if(!cursorAwaiting&&ws?.readyState===1&&ws.bufferedAmount<32768&&
+        (typeof document==="undefined"||!document.hidden)){
+        const position=options.presenceVisibility?.()===false?null:cursorPosition;
+        cursorPosition=null;
+        try{send(JSON.stringify({type:"cursor_exchange",position}));cursorAwaiting=true}catch{/* Drop ephemeral traffic. */}
+      }
+      pollCursors();
+    },300);
+  }
+  function setCursor(x:number,y:number){
+    if(!options.cursorExchange||!caught||!cursorCapable||options.presenceVisibility?.()===false)return;
+    if(Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x)<=1e8&&Math.abs(y)<=1e8)cursorPosition=[x,y];
   }
   // Explicit opt-in; legacy clients and existing browser load fixtures send no metadata queries.
   const guard=options.guardMetadata?createInkGuardSync({schedule,cancel,
@@ -296,6 +321,7 @@ export function createInkTransport(options:Options){
       drawBound=!!expectedBoard&&frame.draw_receipts===2&&!!outbox?.enqueueDraw;
       editBound=!!expectedBoard&&frame.edit_receipts===2&&!!outbox?.enqueueEdit;
       objectBound=objectMotion&&frame.object_receipts===2;
+      cursorCapable=frame.cursor_exchange===true&&!!options.cursorExchange;
       ready=true;setState("syncing");arm();syncPresence();return;
     }
     if(!ready)throw new Error("missing_ready");
@@ -305,7 +331,21 @@ export function createInkTransport(options:Options){
       clearTimer(watch);watch=undefined;
       setState("online");
       if(caught&&ready&&ws&&!stopped&&!blocked){guard?.caughtUp();mixed?.caughtUp()}
-      void pump();void confirmation.poll();return;
+      void pump();void confirmation.poll();pollCursors();return;
+    }
+    if(frame.type==="cursor_exchange"){
+      if(!cursorCapable||!cursorAwaiting)return;
+      cursorAwaiting=false;
+      if(!Array.isArray(frame.cursors)||frame.cursors.length>64)return;
+      const rows:RemoteCursor[]=[];
+      for(const row of frame.cursors){
+        if(!row||typeof row.user_id!=="string"||typeof row.name!=="string"||
+          !(row.role==="owner"||row.role==="editor"||row.role==="viewer")||
+          typeof row.x!=="number"||typeof row.y!=="number"||!Number.isFinite(row.x)||!Number.isFinite(row.y))continue;
+        rows.push({userId:row.user_id,name:row.name,role:row.role,x:row.x,y:row.y,updatedAt:Date.now()});
+      }
+      try{options.cursorExchange?.(rows)}catch{/* observer only */}
+      return;
     }
     if(frame.type==="queue_retirement_observed"){
       confirmation.receive(frame);return;
@@ -323,7 +363,9 @@ export function createInkTransport(options:Options){
       guard.receive(frame);return;
     }
     if(frame.type==="snapshot_begin"){
-      caught=false;guard?.suspend();mixed?.suspend();setState("syncing");arm();
+      caught=false;clearTimer(cursorTimer);cursorTimer=undefined;cursorPosition=null;
+      try{options.cursorExchange?.([])}catch{/* observer only */}
+      guard?.suspend();mixed?.suspend();setState("syncing");arm();
     }
     if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="object_pose_part"||frame.type==="snapshot_end"||frame.type==="operations"){
       const oldIds=mixed?store.getIds():null,oldObjects=mixed?store.getObjectPoseIds():null;
@@ -415,7 +457,7 @@ export function createInkTransport(options:Options){
     }catch{if(generation===epoch)reconnect("connect_failed")}
   }
   return {
-    store,getState:()=>state,getInFlightCount:()=>pending.size,setPresenceVisible:syncPresence,
+    store,getState:()=>state,getInFlightCount:()=>pending.size,setPresenceVisible:syncPresence,setCursor,
     getGuardState:()=>guard?.status()??null,
     refreshMixedOrder:()=>mixed?.request(),
     isMixedAdmitted:()=>mixedAdmitted,

@@ -158,7 +158,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,
         credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
         objectMotion:true,nativeObjects:native,
-        presenceVisibility:access.isAdmin?()=>!invisibleRef.current:undefined,
+        presenceVisibility:access.isAdmin?()=>!invisibleRef.current:undefined,cursorExchange:true,
         objectBounds:(id:string)=>{
           const body=session?.getConfirmedObjectPose(id)?.body??frozenItems.get(id);
           return body?{width:Number(body.width),height:Number(body.height),locked:body.locked===true}:undefined;
@@ -201,6 +201,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       const authorityEditor:AuthorityEditorProps["authorityEditor"]={
         board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
+        cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
         async uploadAsset(id,file){
           if(!native||cancelled||!admitted||!opened.status().writable||!config.canWrite)throw Error("Нет прав на загрузку");

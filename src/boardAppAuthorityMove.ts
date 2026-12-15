@@ -2,6 +2,7 @@
  * session. No document commit, CAS, alternate socket or speculative write. */
 import type {DocumentData,Item} from "./boardModel";
 import type {createInkSession} from "./inkVNextSession";
+import type {RemoteCursor} from "./boardBroadcast";
 type Session=Pick<ReturnType<typeof createInkSession>,
   "setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
   "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
@@ -11,6 +12,7 @@ export type BoardAppAuthorityEditor={
   board:string;author:string;epoch:number;canWrite:boolean;nativeObjects?:boolean;applicationServices?:boolean;
   initialDocument:DocumentData;
   session:Session;
+  cursors?:{send:(x:number,y:number)=>void;subscribe:(fn:(rows:RemoteCursor[])=>void)=>()=>void};
   /** Null means the authenticated projection is not available. The host
    * must not supply a stale legacy document as a fallback. */
   getItems:()=>Item[]|null;

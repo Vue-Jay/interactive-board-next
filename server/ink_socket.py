@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 import json
+import math
 from uuid import UUID
 
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
@@ -299,7 +300,7 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
 
 
 async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
-                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None,on_presence=None):
+                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None,on_presence=None,on_cursor=None):
     if ws.headers.get("origin") not in allowed_origins:
         await ws.close(code=4403)
         return
@@ -406,6 +407,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 room._observe("snapshot_total",clock()-started,error=failure)
 
         await send({"type":"ready","protocol":PROTOCOL,"queue_retirement_observation":True,
+                    **({"cursor_exchange":True} if on_cursor is not None and meta is not None else {}),
                     **({"draw_receipts":2,"edit_receipts":2} if draw_bound else {}),
                     **({"object_receipts":2} if draw_bound and requested_motion else {}),
                     **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
@@ -437,6 +439,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 await deliver_loop(cursor,state)
 
         async def read_loop():
+            last_cursor_query=-1.0
             while True:
                 frame=await receive_frame(ws)
                 if frame=={"type":"ping"}:
@@ -452,6 +455,24 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                             await identity.read(conn,board_id,actor)
                             is_admin=await conn.fetchval("SELECT is_admin FROM account_users WHERE id=$1",actor)
                     on_presence(meta, frame["visible"] or not is_admin)
+                    continue
+                if frame.get("type")=="cursor_exchange" and on_cursor is not None and meta is not None:
+                    position=frame.get("position")
+                    if (set(frame)!={"type","position"} or position is not None and
+                        (not isinstance(position,list) or len(position)!=2 or
+                         any(type(v) not in (int,float) or not -1e8<=v<=1e8 or not math.isfinite(v) for v in position))):
+                        raise BadFrame("invalid_cursor_exchange")
+                    now=asyncio.get_running_loop().time()
+                    if now-last_cursor_query<.15:
+                        continue # bounded ephemeral input, never queue it
+                    last_cursor_query=now
+                    # Revalidate access before either publishing or reading presence.
+                    # No durable operation, journal append or extra socket.
+                    async with send_lock:
+                        async with room._diagnostics.budget("send",room.send_timeout):
+                            async with room._connection("send") as conn:
+                                await identity.read(conn,board_id,actor)
+                            await ws.send_text(encode({"type":"cursor_exchange","cursors":on_cursor(position,now)}))
                     continue
                 # Explicit pull only: old v1 clients never receive unsolicited
                 # metadata and ordinary journal delivery gets no extra lookup.

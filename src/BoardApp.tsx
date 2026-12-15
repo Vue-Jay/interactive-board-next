@@ -5470,6 +5470,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(p.x===active.last.x&&p.y===active.last.y)continue;
       active.last=p;points.push([p.x,p.y]);
     }
+    if(points.length&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
     try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
       else for(const p of points)authorityEditor.session.updateErase(p)}catch(error){setNotice(String(error));finishAuthorityInk()}
     return true;
@@ -9408,6 +9409,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   ), [boardSummary.id, boardSummary.role, authUser.id, authUser.name, adminHidden,demoMode,boardRealtimeAwake]);
 
   useEffect(() => {
+    if(applicationServices&&authorityEditor?.cursors){
+      const cursors=authorityEditor.cursors;
+      const stop=cursors.subscribe(rows=>{
+        const peers=rows.filter(row=>row.userId!==authUser.id);
+        remoteCursorStore.retainOnline(new Set(peers.map(row=>row.userId)));
+        for(const row of peers)remoteCursorStore.push(row);
+      });
+      cursorChannel.current={sendCursor:cursors.send,sendInk:()=>{},close:stop};
+      return()=>{cursorChannel.current=null;stop();remoteCursorStore.reset()};
+    }
     if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     let active=true;
     const channel = connectBoardCursorChannel(
@@ -9426,7 +9437,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       channel.close();
       remoteCursorStore.reset();pendingCommittedCursors.current.clear();
     };
-  }, [boardSummary.id, boardSummary.role, authUser.id, authUser.name, layoutEditing, remoteCursorStore, setInkDiagnostics,demoMode,boardRealtimeAwake]);
+  }, [boardSummary.id, boardSummary.role, authUser.id, authUser.name, layoutEditing, remoteCursorStore, setInkDiagnostics,demoMode,boardRealtimeAwake,applicationServices,authorityEditor]);
 
   useEffect(() => {
     if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;

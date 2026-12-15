@@ -50,6 +50,7 @@ class InkPilotGateway:
         self._closed=False
         self._tasks:set[asyncio.Task]=set()
         self._presence={}
+        self._cursors={}
 
     async def board_kind(self,board_id: UUID):
         if self.native_board_admission is None:
@@ -92,6 +93,21 @@ class InkPilotGateway:
                 self._presence[presence_key]=(board_id,{key:meta[key] for key in ("user_id","name","role","participant_role")})
             else:
                 self._presence.pop(presence_key,None)
+                self._cursors.pop(presence_key,None)
+        def exchange_cursor(position,now):
+            if position is not None and presence_key in self._presence:
+                self._cursors[presence_key]=(now,position)
+            latest={}
+            for key,(stamp,xy) in list(self._cursors.items()):
+                if now-stamp>12 or key not in self._presence:
+                    self._cursors.pop(key,None)
+                    continue
+                scope,meta=self._presence[key]
+                if scope!=board_id:continue
+                uid=meta['user_id']
+                if uid not in latest or latest[uid][0]<stamp:
+                    latest[uid]=(stamp,{**meta,'x':xy[0],'y':xy[1]})
+            return [row for _,row in sorted(latest.values(),key=lambda entry:entry[0],reverse=True)[:64]]
         async def authenticate(token):
             identity=await self.authenticate(board_id,token)
             if self.require_frozen_legacy:
@@ -135,11 +151,12 @@ class InkPilotGateway:
                 acquire_room=lambda:self.registry.lease(board_id),
                 allowed_origins=self.origins,
                 authenticate=authenticate,
-                on_admitted=admitted,participant_seats=self.registry.participant_seats,journal=journal,on_presence=presence)
+                on_admitted=admitted,participant_seats=self.registry.participant_seats,journal=journal,on_presence=presence,on_cursor=exchange_cursor)
         finally:
             admitted()
             self._tasks.discard(task)
             self._presence.pop(presence_key,None)
+            self._cursors.pop(presence_key,None)
 
     def board_presence(self, board):
         # Deduplicate multiple live sockets of one account and omit hidden admins.

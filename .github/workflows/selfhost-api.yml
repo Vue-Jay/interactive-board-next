@@ -359,7 +359,10 @@ jobs:
                               await socket.send(json.dumps({"type":"hello","protocol":"lektrus-ink-v1",
                                   "token":login.json()["access_token"],"after":None,"board_id":str(board),
                                   "pilot_epoch":1,"object_motion":True,"presence_visible":False}))
-                              await wait_for_frame(socket,"ready")
+                              ready=await wait_for_frame(socket,"ready")
+                              assert ready["cursor_exchange"] is True
+                              await socket.send(json.dumps({"type":"cursor_exchange","position":[123,456]}))
+                              assert (await wait_for_frame(socket,"cursor_exchange"))["cursors"]==[]
                               assert str(board) not in await roster()
                               assert await board_roster(board)==[]
                               await socket.send(json.dumps({"type":"presence_visibility","visible":True}))
@@ -368,10 +371,17 @@ jobs:
                               assert [u["name"] for u in (await roster())[str(board)]]==["CI"]
                               assert [u["name"] for u in await board_roster(board)]==["CI"]
                               assert await board_roster(legacy if board==new else new)==[]
+                              await asyncio.sleep(.2)
+                              await socket.send(json.dumps({"type":"cursor_exchange","position":[123,456]}))
+                              cursors=(await wait_for_frame(socket,"cursor_exchange"))["cursors"]
+                              assert len(cursors)==1 and cursors[0]["name"]=="CI" and cursors[0]["x"]==123
                               await socket.send(json.dumps({"type":"presence_visibility","visible":False}))
                               await socket.send(json.dumps({"type":"ping"}))
                               await wait_for_frame(socket,"pong")
                               assert str(board) not in await roster()
+                              await asyncio.sleep(.2)
+                              await socket.send(json.dumps({"type":"cursor_exchange","position":[999,999]}))
+                              assert (await wait_for_frame(socket,"cursor_exchange"))["cursors"]==[]
                               await socket.send(json.dumps({"type":"presence_visibility","visible":True}))
                               await socket.send(json.dumps({"type":"ping"}))
                               await wait_for_frame(socket,"pong")

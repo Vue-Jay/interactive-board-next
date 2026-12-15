@@ -818,3 +818,16 @@ await import("./test-ink-pilot-camera.mjs");
  s.disconnect();await tick();const retry=[...timers].find(([,v])=>v.ms===250);assert.ok(retry);timers.delete(retry[0]);retry[1].fn();await tick();
  const next=sockets.at(-1);next.open();assert.equal(JSON.parse(next.sent[0]).presence_visible,false);presence.close();
 }
+
+// Optional cursor exchange uses the same socket, never the durable outbox.
+{
+  const rows=[];const jobs=new Map();let id=0;
+  const cursor=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",socket:()=>new FakeSocket(),cursorExchange:batch=>rows.push(batch),schedule:(fn,ms)=>{jobs.set(++id,{fn,ms});return id},cancel:i=>jobs.delete(i)});
+  const poll=()=>{const job=[...jobs].find(([,v])=>v.ms===300);assert.ok(job);jobs.delete(job[0]);job[1].fn()};
+  cursor.start();await tick();const ws=sockets.at(-1);ws.open();ws.message({type:"ready",protocol:"lektrus-ink-v1",cursor_exchange:true});snapshot(ws,0);caught(ws,0);await tick();
+  cursor.setCursor(1,2);cursor.setCursor(3,4);poll();assert.deepEqual(JSON.parse(ws.sent.at(-1)),{type:"cursor_exchange",position:[3,4]});
+  const count=ws.sent.length;poll();assert.equal(ws.sent.length,count,"one outstanding cursor query");
+  ws.message({type:"cursor_exchange",cursors:[{user_id:"peer",name:"Peer",role:"editor",x:4,y:5}]});assert.equal(rows.at(-1)[0].userId,"peer");
+  ws.bufferedAmount=32768;poll();assert.equal(ws.sent.length,count,"yield to ink backpressure");ws.bufferedAmount=0;poll();assert.equal(JSON.parse(ws.sent.at(-1)).position,null);
+  cursor.close();assert.equal(jobs.size,0);assert.equal(rows.at(-1).length,0);
+}
