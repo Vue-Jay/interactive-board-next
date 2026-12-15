@@ -36,6 +36,13 @@ def validate_math(body, extra):
                 or not _integer(body.get("fractionNumerator"),0,den)):
             _fail()
         return
+    from ink_native_science import SCIENCE_IDS, validate_science
+    if body.get("graphFigureId") in SCIENCE_IDS:
+        validate_science(body,extra,GRAPH_FIELDS)
+        filtered={k:v for k,v in body.items() if not k.startswith("science")}
+        filtered["graphFigureId"]="free"
+        validate_math(filtered,extra-{k for k in extra if k.startswith("science")})
+        return
     if body.get("graphFigureId")=="lektrus-chart":
         entries=_array(body,"chartEntries",12)
         if (extra-{"color","graphFigureId","chartStyle","chartEntries"} or not entries

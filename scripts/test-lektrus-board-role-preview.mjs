@@ -293,11 +293,12 @@ assert.doesNotMatch(app,/readOnly=\{!canChangeBoardMetadata\}|disabled=\{!canCha
 assert.match(app,/canChangeSubject=\{canChangeBoardMetadata\}/);
 assert.match(app,/if\(!canCreateAssignments\)\{setNotice\("Создавать задания может только преподаватель/,
  "students cannot generate assignments");
+assert.match(app,/const canUseMathSubjects=canCreateAssignments\|\|!!authorityEditor\?\.nativeObjects&&canEdit&&roleCapabilities\.canCreateAssignments;/,"native subject tools require an editable teaching role");
 for(const trigger of ["lektrus-mobile-subject-trigger","lektrus-desktop-subject-trigger"]){
- assert.match(app,new RegExp('\\{canCreateAssignments&&<button[^\\n]*'+trigger),
+ assert.match(app,new RegExp('\\{canUseMathSubjects&&<button[^\\n]*'+trigger),
   "only editable teachers see the subject tools trigger: "+trigger);
 }
-assert.match(app,/\{canCreateAssignments&&subjectToolsOpen&&<LektrusSubjectToolsPanel/,
+assert.match(app,/\{canUseMathSubjects&&subjectToolsOpen&&<LektrusSubjectToolsPanel/,
  "a role change cannot leave the subject tools panel available to students");
 assert.match(app,/if \(!canEdit\) \{ setNotice\("У вас доступ только для просмотра"\); return; \}/,
  "write guard remains at board commit");

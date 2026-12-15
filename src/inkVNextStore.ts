@@ -105,6 +105,24 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
       requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color),"invalid_native_math");
       if(body.kind==="fraction"){
         requireInk(["circle","bar"].includes(String(body.fractionMode))&&safeInt(body.fractionDenominator,1,Number.MAX_SAFE_INTEGER)&&safeInt(body.fractionNumerator,0,Number(body.fractionDenominator)),"invalid_native_math");
+      }else if(["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic"].includes(String(body.graphFigureId))){
+        const figure=String(body.graphFigureId);
+        if(figure==="chem-periodic"){
+          const highlights=body.sciencePeriodicHighlights??[];
+          requireInk(Array.isArray(highlights)&&highlights.length<=24&&highlights.every(v=>safeInt(v,1,118))&&
+            ["school","long"].includes(String(body.sciencePeriodicLayout??"school"))&&
+            (body.sciencePeriodicShowNames===undefined||typeof body.sciencePeriodicShowNames==="boolean"),"invalid_native_science");
+        }else if(figure==="chem-atom"){
+          const atom=object(body.scienceAtomModel);
+          requireInk(safeInt(atom.atomicNumber,1,118)&&["shell","orbit","orbital","nucleus","lewis"].includes(String(atom.mode))&&
+            typeof atom.labelX==="number"&&Number.isFinite(atom.labelX)&&typeof atom.labelY==="number"&&Number.isFinite(atom.labelY)&&
+            typeof atom.showElectronConfiguration==="boolean","invalid_native_science");
+        }else{
+          const doc=object(figure==="physics-forces"?body.scienceMechanics:figure==="physics-optics"?body.scienceOptics:body.scienceCircuit);
+          const limits=figure==="physics-forces"?[["bodies",60],["supports",60],["forces",180]] as const:
+            figure==="physics-optics"?[["elements",80],["rays",160]] as const:[["components",120],["junctions",240],["wires",400]] as const;
+          requireInk(doc.version===1&&limits.every(([k,max])=>{const values=doc[k];return Array.isArray(values)&&values.length<=max&&values.every(v=>v!==null&&typeof v==="object"&&!Array.isArray(v))}),"invalid_native_science");
+        }
       }else if(body.graphFigureId==="lektrus-chart"){
         const entries=body.chartEntries;
         requireInk(["bar","line","pie"].includes(String(body.chartStyle))&&Array.isArray(entries)&&entries.length>=1&&entries.length<=12&&entries.every(v=>{

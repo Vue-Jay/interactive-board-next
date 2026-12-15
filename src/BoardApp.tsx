@@ -2825,7 +2825,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     document.addEventListener("visibilitychange",read);
     return()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",read)};
   },[applicationServices,authorityEditor,boardSummary.id]);
-  const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>(!demoMode||entry.id.startsWith("subject-task-"))&&(!authorityEditor||entry.id.startsWith("math-"))),[lectrisBoardOrganization.subject,demoMode,authorityEditor]);
+  const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>(!demoMode||entry.id.startsWith("subject-task-"))&&(!authorityEditor||(entry.id.startsWith("math-")||["physics-mechanics","physics-optics","physics-circuits","chem-atoms","chem-periodic-table"].includes(entry.id)))),[lectrisBoardOrganization.subject,demoMode,authorityEditor]);
   const [view, setView] = useState<View>(() => {
     if (!realBoardUI) return initial.data.view;
     try {
@@ -4532,13 +4532,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
         if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
-          (isStudent&&["image","pdf","formula","table","frame","cover","fraction"].includes((item??old)!.kind))){
+          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic"].includes((item??old)!.graphFigureId??"")))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         const studyFields: string[]=(item??old)!.kind==="checklist"?["checklistDone"]:
           (item??old)!.kind==="quiz"?["quizSelected","quizRevealed"]:
           (item??old)!.kind==="flashcard"?["flashcardFlipped","flashcardMastery"]:
-          (item??old)!.kind==="graph"&&old?.graphFigureId!=="lektrus-chart"?["graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphMidpoints","graphConstraints","graphFreePathStart","graphGrid","graphSnap","graphMagneticSnap","graphAxisLabelScale","graphXMin","graphXMax","graphYMin","graphYMax","graphRotationX","graphRotationY"]:[];
+          (item??old)!.kind==="graph"&&!["lektrus-chart","physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic"].includes(old?.graphFigureId??"")?["graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphMidpoints","graphConstraints","graphFreePathStart","graphGrid","graphSnap","graphMagneticSnap","graphAxisLabelScale","graphXMin","graphXMax","graphYMin","graphYMax","graphRotationX","graphRotationY"]:[];
         const studentStudy=isStudent&&studyFields.length>0&&!!old&&!!item&&old.kind===item.kind&&
           !old.locked&&!!pose?.body&&Object.keys({...old,...item}).every(field=>
             studyFields.includes(field)||JSON.stringify(old[field as keyof Item])===JSON.stringify(item[field as keyof Item]));
@@ -4571,7 +4571,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             body.kind==="checklist"?["color","fontSize","checklistItems","checklistDone"]:
             body.kind==="quiz"?["color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"]:
             body.kind==="flashcard"?["color","fontSize","flashcardBack","flashcardFlipped","flashcardMastery"]:
-            body.kind==="graph"?["color","graphFigureId","graphExpression","graphTriangleVertex","graphFreePathStart","graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea","graphRotationX","graphRotationY","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphPurpose","graphAxisMode","graphType","graphTriangleInputMode","graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints","graphParallelMarks","graphTriangleLines","graphGivenSides","graphGivenAngles","chartStyle","chartEntries"]:
+            body.kind==="graph"?["color","graphFigureId","graphExpression","graphTriangleVertex","graphFreePathStart","graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea","graphRotationX","graphRotationY","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphPurpose","graphAxisMode","graphType","graphTriangleInputMode","graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints","graphParallelMarks","graphTriangleLines","graphGivenSides","graphGivenAngles","chartStyle","chartEntries","scienceMechanics","scienceOptics","scienceCircuit","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]:
             body.kind==="fraction"?["color","fractionMode","fractionNumerator","fractionDenominator"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
@@ -7958,6 +7958,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
    };
    const livePhysicalEditorUpdate=(itemId:string,field:"scienceMechanics"|"scienceOptics"|"scienceCircuit",
     before:unknown,next:unknown)=>{
+    if(authorityEditor)return;
     const latest=itemsRef.current.find(candidate=>candidate.id===itemId);
     if(!latest||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
     const merged=mergeEditedValue(before,next,latest[field]??before);
@@ -8428,6 +8429,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     });
   };
 
+  const saveNativeScience=(next:Item,close:()=>void)=>{
+    const origin=detachedEditorOrigin.current;
+    if(!origin||origin.base.id!==next.id||!canUseMathSubjects||checklistSaving.current)return;
+    const {id:_id,x:_x,y:_y,createdBy:_author,kind:_kind,...patch}=next;
+    saveNativeStudy(next.id,origin.existing?null:origin.base,patch,close);
+  };
   const saveNativeStudy=(id:string,original:Item|null,patch:Partial<Item>,close:()=>void)=>{
     if(!authorityEditor?.nativeObjects||!canEditChecklist||checklistSaving.current)return;
     const latest=itemsRef.current.find(item=>item.id===id),base=(detachedEditorOrigin.current?.base.id===id?detachedEditorOrigin.current.base:modalEditorBase.current);
@@ -10790,33 +10797,37 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           />,document.body)}
         <Suspense fallback={<div className="board-server-overlay" role="status"><div className="board-server-card"><strong>Открываем предметный инструмент…</strong><span>Загружаем только необходимые модели.</span></div></div>}>
         {atomEditorItem&&<LektrusAtomEditor key={atomEditorItem.id} item={atomEditorItem}
-          onCancel={()=>setAtomEditorItem(null)}
+          onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setAtomEditorItem(null)}}
           onClose={next=>{
+            if(authorityEditor){if(!checklistSaving.current)setAtomEditorItem(null);return;}
             if(detachedEditorOrigin.current?.existing&&saveDetachedEditor(atomEditorItem,next,false,["text","scienceAtomModel","graphFigureId","graphPurpose","graphAxisMode","graphPoints","graphSegments","graphCircles","graphGrid"]))setNotice("Модель атома сохранена");
             setAtomEditorItem(null);
           }}
           onSave={next=>{
+            if(authorityEditor){saveNativeScience(next,()=>setAtomEditorItem(null));return;}
             if(saveDetachedEditor(atomEditorItem,next,true,["text","scienceAtomModel","graphFigureId","graphPurpose","graphAxisMode","graphPoints","graphSegments","graphCircles","graphGrid"]))setNotice("Модель атома сохранена");
             setAtomEditorItem(null);
           }}/>}
         {periodicEditorItem&&<LektrusPeriodicTableEditor key={periodicEditorItem.id}
           item={periodicEditorItem}
-          onCancel={()=>setPeriodicEditorItem(null)}
+          onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setPeriodicEditorItem(null)}}
           onClose={next=>{
+            if(authorityEditor){if(!checklistSaving.current)setPeriodicEditorItem(null);return;}
             if(detachedEditorOrigin.current?.existing&&saveDetachedEditor(periodicEditorItem,next,false,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))setNotice("Периодическая таблица сохранена");
             setPeriodicEditorItem(null);
           }}
           onSave={next=>{
+            if(authorityEditor){saveNativeScience(next,()=>setPeriodicEditorItem(null));return;}
             if(saveDetachedEditor(periodicEditorItem,next,true,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))setNotice("Периодическая таблица сохранена");
             setPeriodicEditorItem(null);
           }}/>}
         {circuitEditorItem&&<LektrusCircuitEditor key={circuitEditorItem.id}
-          shared={items.some(x=>x.id===circuitEditorItem.id)}
-          item={remoteLiveItems[circuitEditorItem.id]??items.find(x=>x.id===circuitEditorItem.id)??circuitEditorItem}
+          shared={!authorityEditor&&items.some(x=>x.id===circuitEditorItem.id)}
+          item={authorityEditor?circuitEditorItem:remoteLiveItems[circuitEditorItem.id]??items.find(x=>x.id===circuitEditorItem.id)??circuitEditorItem}
           onLiveChange={(before,next)=>livePhysicalEditorUpdate(circuitEditorItem.id,"scienceCircuit",before,next)}
-          onCancel={()=>setCircuitEditorItem(null)}
-          onClose={next=>{finalizePhysicalEditor(next,false);setCircuitEditorItem(null);}}
-          onSave={next=>{finalizePhysicalEditor(next,true);setCircuitEditorItem(null);
+          onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setCircuitEditorItem(null)}}
+          onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setCircuitEditorItem(null);return;}finalizePhysicalEditor(next,false);setCircuitEditorItem(null);}}
+          onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setCircuitEditorItem(null));return;}finalizePhysicalEditor(next,true);setCircuitEditorItem(null);
             setNotice("Электрическая схема синхронизирована")}}/>}
         {schoolEditorItem&&<LektrusSchoolDiagramEditor key={schoolEditorItem.id}
           item={remoteLiveItems[schoolEditorItem.id]??items.find(item=>item.id===schoolEditorItem.id)??schoolEditorItem}
@@ -10903,24 +10914,24 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             onClose={closeSubjectBoardEntry}/>;
         })()}
         {scienceEditorItem&&<>{scienceEditorItem.scienceMechanics?
-          <LektrusMechanicsEditor key={scienceEditorItem.id} shared={items.some(x=>x.id===scienceEditorItem.id)} item={remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
+          <LektrusMechanicsEditor key={scienceEditorItem.id} shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)} item={authorityEditor?scienceEditorItem:remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>livePhysicalEditorUpdate(scienceEditorItem.id,"scienceMechanics",before,next)}
-            onCancel={()=>setScienceEditorItem(null)}
-            onClose={next=>{finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
-            onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Механика синхронизирована")}}/>:
+            onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
+            onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Механика синхронизирована")}}/>:
         (scienceEditorItem.scienceOptics||["physics-optics","physics-refraction","physics-lens","physics-diverging-lens","physics-plane-mirror","physics-total-reflection","physics-prism"].includes(scienceEditorItem.graphFigureId??""))?
-          <LektrusOpticsEditor key={scienceEditorItem.id} shared={items.some(x=>x.id===scienceEditorItem.id)} item={remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
+          <LektrusOpticsEditor key={scienceEditorItem.id} shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)} item={authorityEditor?scienceEditorItem:remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>livePhysicalEditorUpdate(scienceEditorItem.id,"scienceOptics",before,next)}
-            onCancel={()=>setScienceEditorItem(null)}
-            onClose={next=>{finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
-            onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Оптика синхронизирована")}}/>:
+            onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
+            onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Оптика синхронизирована")}}/>:
           ["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(scienceEditorItem.graphFigureId??"")?
           <LektrusPhysicsGraphEditor key={scienceEditorItem.id}
-            shared={items.some(x=>x.id===scienceEditorItem.id)}
-            item={remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
+            shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)}
+            item={authorityEditor?scienceEditorItem:remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>liveMotionGraphUpdate(scienceEditorItem.id,before,next)}
-            onCancel={()=>setScienceEditorItem(null)}
-            onClose={next=>{finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
+            onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
             onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Физический график синхронизирован")}}/>:
           <Suspense fallback={<div className="board-server-overlay" role="status"><div className="board-server-card"><strong>Открываем предметный инструмент…</strong><span>Загружаем только необходимые модели.</span></div></div>}><LektrusScienceEditor key={scienceEditorItem.id}
           canTeach={roleCapabilities.canUseTeacherTools}
@@ -10929,7 +10940,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             scienceEditorItem.graphFigureId==="chem-experiment-free"?
             (remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem):
             scienceEditorItem}
-          shared={items.some(x=>x.id===scienceEditorItem.id)}
+          shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)}
           onOrganicLiveChange={(before,next)=>liveOrganicEditorUpdate(before,next)}
           onFormulaLiveChange={(before,next)=>liveChemicalEquationUpdate(before,next)}
           onExperimentLiveChange={(before,next,simulationOnly)=>

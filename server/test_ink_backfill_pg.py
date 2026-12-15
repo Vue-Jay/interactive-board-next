@@ -2232,8 +2232,28 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert (await submit(chart,actor=TEACHER)).sequence==38
         with pytest.raises(PermissionError,match="protected_object"):
             await submit(dict(chart,op_id="chart-edit",generation=1,body=dict(chart_body,chartEntries=[{"label":"A","value":15}])))
+        science_base=dict(kind="graph",createdBy=str(TEACHER),width=540,height=365,text="Science",color="#4267ce",graphPurpose="geometry",graphAxisMode="none",graphPoints=[],graphSegments=[])
+        examples=[
+            ("physics-forces",{"scienceMechanics":{"version":1,"bodies":[{"id":"b","kind":"block","x":100,"y":100,"width":40,"height":40,"mass":2,"label":"Body"}],"supports":[],"forces":[],"grid":True,"labels":True}}),
+            ("physics-optics",{"scienceOptics":{"version":1,"elements":[],"rays":[],"grid":True,"labels":True,"normals":True}}),
+            ("physics-circuit-free",{"scienceCircuit":{"version":1,"components":[],"junctions":[],"wires":[],"showGrid":True,"snap":True}}),
+            ("chem-atom",{"scienceAtomModel":{"atomicNumber":8,"mode":"shell","labelX":0,"labelY":0,"showElectronConfiguration":True}}),
+            ("chem-periodic",{"sciencePeriodicHighlights":[8,1],"sciencePeriodicLayout":"school","sciencePeriodicShowNames":True}),
+        ]
+        for sequence,(figure,model) in enumerate(examples,39):
+            body=dict(science_base,graphFigureId=figure,**model)
+            cmd=dict(shape,object_id=figure,op_id=figure+"-add",body=body)
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(dict(cmd,body=dict(body,createdBy=str(STUDENT))))
+            with pytest.raises(InkJournalError,match="invalid_native_science"):
+                await submit(dict(cmd,body=dict(body,scienceLabBench={})),actor=TEACHER)
+            assert (await submit(cmd,actor=TEACHER)).sequence==sequence
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(dict(cmd,op_id=figure+"-edit",generation=1,body=dict(body,text="tampered")))
         assert await compact(pool,board)
         recovered=await recover(pool,board)
+        for figure,model in examples:
+            assert json.loads(recovered.object_poses[figure].body)==dict(science_base,graphFigureId=figure,**model)
         assert json.loads(recovered.object_poses["graph"].body)==moved["body"]
         assert json.loads(recovered.object_poses["fraction"].body)==fraction_body
         assert json.loads(recovered.object_poses["chart"].body)==chart_body

@@ -227,9 +227,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         study_fields={"checklist":{"checklistDone"},"quiz":{"quizSelected","quizRevealed"},
                                       "flashcard":{"flashcardFlipped","flashcardMastery"}}
                         from ink_native_math import STUDENT_GRAPH_FIELDS
+                        from ink_native_science import SCIENCE_IDS
                         if incoming.get("kind")=="graph" and current and current.body:
                             previous=_decode(current.body)
-                            if previous.get("graphFigureId")!="lektrus-chart":
+                            if previous.get("graphFigureId") not in ["lektrus-chart",*SCIENCE_IDS]:
                                 study_fields["graph"]=STUDENT_GRAPH_FIELDS
                         fields=study_fields.get(incoming.get("kind"))
                         if fields is not None:
