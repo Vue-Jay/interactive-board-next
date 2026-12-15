@@ -313,10 +313,29 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   const body={kind:"connector",createdBy:"student",text:"",width:144,height:44,color:"#5355c9",weight:3,connectorStyle:"double",connectorRouting:"elbow",arrowHeadStyle:"triangle",arrowHeadSize:8,connectorStart:{x:12,y:12},connectorEnd:{x:132,y:32}};
   const insert={type:"object_pose",id:"line",x:1,y:2,generation:1,body};
   assert.throws(()=>s.apply(page(2,{...insert,body:{...body,connectorEnd:{x:145,y:32}}})),/invalid_native_connector_endpoint/);
-  assert.throws(()=>s.apply(page(2,{...insert,body:{...body,connectorStartBinding:{itemId:"missing",nx:0,ny:0}}})),/invalid_native_connector/);
+  assert.throws(()=>s.apply(page(2,{...insert,body:{...body,connectorStartBinding:{itemId:"line",nx:0,ny:0}}})),/invalid_native_connector_binding/);
   s.apply(page(2,insert));assert.ok(Object.isFrozen(s.getObjectPose("line").body.connectorStart));
   s.apply(page(3,{...insert,generation:2,body:{...body,connectorEnd:{x:100,y:32}}}));
   s.apply(page(4,{type:"object_pose",id:"line",generation:3,x:7,y:8}));
   assert.equal(s.getObjectPose("line").body.connectorEnd.x,100);
   console.log("Native standalone connectors: immutable endpoints, bounded style and edit/move PASS");
+}
+
+{
+  const {projectNativeConnectors,nativeConnectorEdit,connectorItemFromPoints}=load("boardConnectorProjection");
+  const target={id:"target",kind:"text",x:100,y:100,width:100,height:40,text:"",createdBy:"teacher"};
+  const binding={itemId:"target",nx:1,ny:.5};
+  const raw={...connectorItemFromPoints({x:200,y:120},{x:400,y:150},"arrow","#5355c9",3,"link","straight",binding),createdBy:"student"};
+  const moved={...target,x:130};
+  const source=projectNativeConnectors([moved,raw]);
+  const line=source[1];assert.equal(line.x+line.connectorStart.x,230);assert.equal(raw.x+raw.connectorStart.x,200);
+  const styled=nativeConnectorEdit(raw,line,{...line,color:"#123456"},source);
+  assert.equal(styled.x,raw.x);assert.deepEqual(clone(styled.connectorStart),clone(raw.connectorStart));
+  const hidden=nativeConnectorEdit(raw,line,undefined,source);assert.deepEqual(clone(hidden),clone({...raw,hidden:true}));
+  const detached=nativeConnectorEdit(raw,line,{...line,connectorStartBinding:undefined},source);
+  assert.equal(detached.x+detached.connectorStart.x,230);assert.equal(detached.connectorStartBinding,undefined);
+  const fallback=projectNativeConnectors([raw])[0];assert.equal(fallback.x+fallback.connectorStart.x,200);assert.equal(fallback.connectorStartBinding.itemId,"target");
+  assert.equal(projectNativeConnectors([moved,fallback])[1].x+projectNativeConnectors([moved,fallback])[1].connectorStart.x,230);
+  assert.equal(nativeConnectorEdit(raw,{...line,text:"stale"},line,source),null);
+  console.log("Native magnetic anchors: derived position, canonical style/hide/detach, hidden fallback and restore PASS");
 }

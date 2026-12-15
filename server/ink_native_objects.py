@@ -44,9 +44,9 @@ def native_pose(key, x, y, body, generation):
         from ink_pilot_pdf_preflight import plan_pdf_source
         plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
     elif body.get("kind") == "connector":
-        # Standalone endpoints only. Magnetic bindings need a separate
-        # authoritative projection/lifecycle contract, not arbitrary IDs.
-        if (extra - {"color","weight","connectorStart","connectorEnd","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"}
+        # Bindings describe stable target identities, never a second write
+        # to their geometry. The stored endpoints remain durable fallbacks.
+        if (extra - {"color","weight","connectorStart","connectorEnd","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize","connectorStartBinding","connectorEndBinding"}
                 or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
                 or not _number(body.get("weight"),1,16)
                 or body.get("connectorStyle") not in ("line","arrow","double")
@@ -60,6 +60,16 @@ def native_pose(key, x, y, body, generation):
             if (not isinstance(point,dict) or set(point)!={"x","y"}
                     or not _number(point["x"],0,body["width"]) or not _number(point["y"],0,body["height"])):
                 raise ValueError("invalid_native_connector_endpoint")
+        for field in ("connectorStartBinding","connectorEndBinding"):
+            if field not in body:
+                continue
+            binding = body[field]
+            if (not isinstance(binding,dict) or set(binding)!={"itemId","nx","ny"}
+                    or not isinstance(binding["itemId"],str)
+                    or not re.fullmatch("[A-Za-z0-9_-]{1,128}",binding["itemId"])
+                    or binding["itemId"]==key
+                    or not _number(binding["nx"],0,1) or not _number(binding["ny"],0,1)):
+                raise ValueError("invalid_native_connector_binding")
     elif body.get("kind") == "frame":
         if (extra - {"color","presentationOrder","notes"}
                 or not isinstance(body.get("color"), str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
@@ -127,6 +137,18 @@ def reserve_bytes(pose):
 async def write_set(conn, board, actor, old, frame, *, role, participant):
     new = prepare_set(old, frame, actor)
     pending = None
+    if new.kind == "connector":
+        # The stream lock serializes target admission with journal writes.
+        # Hidden targets retain identity for undo/redo; unknown IDs, ink,
+        # frames and connector-to-connector chains are never anchor targets.
+        body = frame["body"]
+        targets = {body[k]["itemId"] for k in ("connectorStartBinding","connectorEndBinding") if k in body}
+        if targets:
+            rows = await conn.fetch("""SELECT object_id,kind,body FROM ink_vnext_object_poses
+                WHERE board_id=$1 AND object_id=ANY($2::text[])""",board,sorted(targets))
+            if ({r["object_id"] for r in rows}!=targets or any(not r["body"] or
+                    r["kind"] not in ("text","shape","image","pdf","formula","sticky","table") for r in rows)):
+                raise ValueError("invalid_native_connector_target")
     if new.kind in ("image","pdf"):
         import attachment_approvals as approvals
         from ink_role_policy import ink_participant_capabilities

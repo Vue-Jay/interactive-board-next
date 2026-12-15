@@ -85,8 +85,14 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
         typeof body.weight==="number"&&body.weight>=1&&body.weight<=16&&
         ["line","arrow","double"].includes(String(body.connectorStyle))&&["straight","elbow"].includes(String(body.connectorRouting))&&
         ["triangle","open","stealth","diamond","oval"].includes(String(body.arrowHeadStyle))&&
-        typeof body.arrowHeadSize==="number"&&body.arrowHeadSize>=4&&body.arrowHeadSize<=24&&
-        body.connectorStartBinding===undefined&&body.connectorEndBinding===undefined,"invalid_native_connector");
+        typeof body.arrowHeadSize==="number"&&body.arrowHeadSize>=4&&body.arrowHeadSize<=24,"invalid_native_connector");
+      for(const field of ["connectorStartBinding","connectorEndBinding"]){
+        if(body[field]===undefined)continue;
+        const b=object(body[field]);
+        requireInk(Object.keys(b).length===3&&typeof b.itemId==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(b.itemId)&&
+          b.itemId!==raw.id&&typeof b.nx==="number"&&b.nx>=0&&b.nx<=1&&typeof b.ny==="number"&&b.ny>=0&&b.ny<=1,"invalid_native_connector_binding");
+        Object.freeze(b);
+      }
       for(const field of ["connectorStart","connectorEnd"]){
         const p=object(body[field]);
         requireInk(Object.keys(p).length===2&&typeof p.x==="number"&&typeof p.y==="number"&&

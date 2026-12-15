@@ -11,6 +11,7 @@ import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {projectAuthorityStroke} from "./boardAppAuthorityProjection";
+import {projectNativeConnectors} from "./boardConnectorProjection";
 import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import type {ConfirmedStroke} from "./inkVNextStore";
 import type {AuthorityEditorProps} from "./BoardApp";
@@ -82,7 +83,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         if(!item){item=projectAuthorityStroke(stroke);cache.set(stroke,item)}
         items.push(item);
       }
-      current=items;publish();
+      current=native?projectNativeConnectors(items):items;publish();
     }
     function schedule(){
       if(cancelled||frameId)return;

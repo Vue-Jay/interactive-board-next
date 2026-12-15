@@ -2106,7 +2106,8 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
             width=144,height=44,text="",color="#5355c9",weight=3,connectorStyle="double",connectorRouting="elbow",
             arrowHeadStyle="triangle",arrowHeadSize=8,connectorStart={"x":12,"y":12},connectorEnd={"x":132,"y":32}))
         for bad in (dict(line["body"],connectorEnd={"x":145,"y":32}),dict(line["body"],weight=0),
-                    dict(line["body"],connectorStartBinding={"itemId":"table","nx":1,"ny":1})):
+                    dict(line["body"],connectorStartBinding={"itemId":"missing","nx":1,"ny":1}),
+                    dict(line["body"],connectorStartBinding={"itemId":"line","nx":1,"ny":1})):
             with pytest.raises(InkJournalError):
                 await submit(dict(line,body=bad))
         assert (await submit(line)).sequence==17
@@ -2117,6 +2118,22 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert await compact(pool,board)
         recovered=(await recover(pool,board)).object_poses["line"]
         assert recovered.x==500 and json.loads(recovered.body)["connectorEnd"]["x"]==100
+        binding={"itemId":"table","nx":1,"ny":0.5}
+        bound=dict(changed,op_id="line-bind",generation=3,x=500,y=400,body=dict(changed["body"],connectorStartBinding=binding))
+        assert (await submit(bound)).sequence==20
+        with pytest.raises(InkJournalError):
+            await submit(dict(moved,op_id="bound-move",generation=4,x=501),actor=TEACHER)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(bound,op_id="hide-table-forbidden",object_id="table",generation=3))
+        table_before=(await recover(pool,board)).object_poses["table"]
+        table_body=json.loads(table_before.body)
+        hide=dict(type="object_set",object_id="table",op_id="anchor-hide",generation=table_before.generation,
+            x=table_before.x,y=table_before.y,body=dict(table_body,hidden=True))
+        assert (await submit(hide,actor=TEACHER)).sequence==21
+        assert (await submit(dict(hide,op_id="anchor-restore",generation=table_before.generation+1,body=table_body),actor=TEACHER)).sequence==22
+        assert await compact(pool,board)
+        recovered=(await recover(pool,board)).object_poses["line"]
+        assert recovered.generation==4 and json.loads(recovered.body)["connectorStartBinding"]==binding
         await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
         assert denied.status_code==409,denied.text

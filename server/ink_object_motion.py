@@ -132,8 +132,11 @@ def prepare_object_translations(poses: Mapping[str, ObjectPose], frames, *, role
             raise ValueError("unsupported_object_motion_target")
         if old.body:
             import json
-            if json.loads(old.body).get("hidden"):
+            body = json.loads(old.body)
+            if body.get("hidden"):
                 raise ValueError("hidden_object")
+            if old.kind=="connector" and (body.get("connectorStartBinding") or body.get("connectorEndBinding")):
+                raise ValueError("bound_connector_requires_endpoint_edit")
         if old.locked:
             raise PermissionError("protected_object")
         if old.generation != op.generation:

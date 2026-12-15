@@ -42,7 +42,7 @@ const bindingPoint = (binding: ConnectorBinding | undefined, byId: ReadonlyMap<s
   };
 };
 
-export const syncBoundConnectors = (source: Item[]): Item[] => {
+export const syncBoundConnectors = (source: Item[],preserveNativeBindings=false): Item[] => {
   // Neither connector-free boards nor standalone arrows need any anchor
   // rebuild. Preserve object identities so heavy subject widgets don't
   // rerender just because somebody rotates or resizes an unrelated item.
@@ -50,7 +50,7 @@ export const syncBoundConnectors = (source: Item[]): Item[] => {
     (item.connectorStartBinding||item.connectorEndBinding)))return source;
   // Anchors share one lookup index. Rebuild ONLY when the resolved geometry
   // actually changes, not every connector on every pointermove.
-  const byId=new Map(source.map(item=>[item.id,item] as const));
+  const byId=new Map(source.filter(item=>!preserveNativeBindings||!item.hidden&&isNativeConnectorTarget(item)).map(item=>[item.id,item] as const));
   let changed=false;
   const next=source.map((item) => {
     if(item.kind!=="connector"||
@@ -61,8 +61,8 @@ export const syncBoundConnectors = (source: Item[]): Item[] => {
     const boundEnd = bindingPoint(item.connectorEndBinding, byId);
     const start = boundStart ?? startFallback;
     const end = boundEnd ?? endFallback;
-    const startBinding = boundStart ? item.connectorStartBinding : undefined;
-    const endBinding = boundEnd ? item.connectorEndBinding : undefined;
+    const startBinding = boundStart||preserveNativeBindings ? item.connectorStartBinding : undefined;
+    const endBinding = boundEnd||preserveNativeBindings ? item.connectorEndBinding : undefined;
     const rebuilt = connectorItemFromPoints(
       start,
       end,
@@ -102,4 +102,37 @@ export function rebuildBoardConnector(base:Item,start:Point,end:Point,startBindi
     base.weight??3,base.id,base.connectorRouting??"straight",startBinding,endBinding,base.text,
     base.arrowHeadStyle??"triangle",base.arrowHeadSize??8);
   return {...base,...geometry,connectorStartBinding:startBinding,connectorEndBinding:endBinding};
+}
+
+/** Native anchor scope is intentionally identical to the server's target
+ * policy. Ink, other connectors and frame containers are not stable targets. */
+export function isNativeConnectorTarget(item:Pick<Item,"kind">):boolean{
+  return ["text","shape","image","pdf","formula","sticky","table"].includes(item.kind);
+}
+export function projectNativeConnectors(source:Item[]):Item[]{
+  return syncBoundConnectors(source,true);
+}
+function canonicalConnectorValue(value:unknown){
+  return JSON.stringify(value,(_key,v)=>v&&typeof v==="object"&&!Array.isArray(v)?
+    Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
+}
+/** Convert an explicit UI edit of a derived connector back to its durable
+ * body. Moving or hiding an anchor is NOT a connector edit. Style changes
+ * keep the original fallback coordinates; endpoint/detach commands replace
+ * them intentionally. Deletion must hide the exact canonical body. */
+export function nativeConnectorEdit(raw:Item,old:Item,next:Item|undefined,source:Item[]):Item|null{
+  const projected=projectNativeConnectors(source.map(item=>item.id===raw.id?raw:item)).find(item=>item.id===raw.id);
+  if(!projected||canonicalConnectorValue(projected)!==canonicalConnectorValue(old))return null;
+  if(!next)return {...raw,hidden:true};
+  const geometry=["x","y","width","height","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding"] as const;
+  const geometryChanged=geometry.some(key=>canonicalConnectorValue(old[key])!==canonicalConnectorValue(next[key]));
+  const updated={...raw};
+  for(const key of new Set([...Object.keys(old),...Object.keys(next)])){
+    if(key==="id"||geometry.includes(key as typeof geometry[number]))continue;
+    const field=key as keyof Item;
+    if(canonicalConnectorValue(old[field])!==canonicalConnectorValue(next[field]))
+      Object.assign(updated,{[key]:next[field]});
+  }
+  if(geometryChanged)for(const key of geometry)Object.assign(updated,{[key]:next[key]});
+  return updated;
 }

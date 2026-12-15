@@ -3925,10 +3925,11 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await b.locator(".object-frame").wait_for(timeout=10000)
                         await ready(a)
                         await ready(b)
-                        # Student can create a standalone connector, with the
-                        # same durable history and peer projection as objects.
+                        # A student binds an arrow to the existing text.
+                        # Move that target without writing the connector.
+                        anchor=(await recover(pool,board)).object_poses[note.object_id]
                         await b.keyboard.press("c")
-                        await drag(b,(420,120),(610,120))
+                        await drag(b,(anchor.x,anchor.y+anchor.height/2),(1040,120))
                         await b.mouse.up()
                         await a.locator(".object-connector").wait_for(timeout=10000)
                         await ready(b)
@@ -3937,6 +3938,17 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await history_click(b,"Повторить")
                         await a.locator(".object-connector").wait_for(timeout=10000)
                         await ready(b)
+                        linked=next(p for p in (await recover(pool,board)).object_poses.values() if p.kind=="connector")
+                        assert json.loads(linked.body)["connectorStartBinding"]["itemId"]==note.object_id
+                        await choose(b,"select")
+                        await drag(b,(anchor.x+15,anchor.y+15),(anchor.x+45,anchor.y+15))
+                        try:
+                            await wait_room(board,lambda v:abs(v.object_poses[note.object_id].x-anchor.x-30)<.1)
+                            await a.wait_for_function("""([id,left])=>Math.abs(parseFloat(document.querySelector('[data-object="'+id+'"]')?.style.left)-left)<.2""",
+                                arg=[linked.object_id,anchor.x+30-max(12,json.loads(linked.body)["weight"]*3)],timeout=8000)
+                        finally:await b.mouse.up()
+                        await ready(b)
+                        assert (await recover(pool,board)).object_poses[linked.object_id]==linked
                         assert all(("object_set",True) in kinds for kinds in object_batches)
                         assert ("object_translate",True) in object_batches[1]
                         assert all(bound for kinds in object_batches for _,bound in kinds)
