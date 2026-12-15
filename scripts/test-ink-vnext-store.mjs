@@ -396,3 +396,22 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.deepEqual(calls,[["begin",[item.id]],["finish"]]);
   console.log("Native keyboard placement: same move adapter, no object body write, busy/protected rejection and finish on bounds error PASS");
 }
+
+{
+  const {canResizeNativeBoardObject,finishNativeBoardResize}=load("boardAppAuthorityMove");
+  const base={id:"shape",kind:"shape",createdBy:"student",x:20,y:30,width:80,height:60,text:"",color:"#123456"};
+  const candidate={...base,x:10,width:90,color:"#ffffff"};
+  const pose={id:base.id,generation:4,x:20,y:30,body:base};
+  assert.equal(canResizeNativeBoardObject(base,true,"student"),true);
+  assert.equal(canResizeNativeBoardObject(base,true,"other"),false);
+  assert.equal(canResizeNativeBoardObject({...base,kind:"image"},true,"student"),false);
+  assert.equal(canResizeNativeBoardObject({...base,kind:"image"},false,"teacher"),true);
+  assert.equal(canResizeNativeBoardObject({...base,kind:"connector"},false,"teacher"),false);
+  assert.deepEqual(clone(finishNativeBoardResize(base,base,candidate,4,pose,true,"student")),{...base,x:10,width:90});
+  for(const latest of [{...base,locked:true},{...base,hidden:true},{...base,width:100},{...base,groupId:"group"}])
+    assert.equal(finishNativeBoardResize(base,latest,candidate,4,pose,true,"student"),null);
+  assert.equal(finishNativeBoardResize(base,base,candidate,3,pose,true,"student"),null);
+  assert.equal(finishNativeBoardResize(base,base,{...candidate,width:0},4,pose,true,"student"),null);
+  assert.equal(finishNativeBoardResize(base,base,base,4,pose,true,"student"),null);
+  console.log("Native resize: preserve body, role and lock checks, stale generation and no-op rejected PASS");
+}

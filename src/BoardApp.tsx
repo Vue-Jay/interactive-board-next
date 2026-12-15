@@ -1,5 +1,5 @@
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit} from "./boardConnectorProjection";
-import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
+import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -408,6 +408,7 @@ type Gesture = {
   handle?: string;
   transformItem?: Item;
   authorityGeneration?: number;
+  authorityResizePreview?: Item;
   transformItems?: Item[];
   transformBounds?: Bounds;
   imageAspect?:number;
@@ -5557,6 +5558,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const g = gesture.current;
     finishViewerPan(cancel,g?.view);
     if (!g) return;
+    if(authorityEditor&&g.mode==="resize"){
+      gesture.current=null;
+      setPreview(null);clearGuides();
+      if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
+      if(cancel||!canEdit||!authorityEditor.nativeObjects||!g.transformItem||!g.authorityResizePreview)return;
+      const base=g.transformItem,latest=itemsRef.current.find(item=>item.id===base.id);
+      const next=finishNativeBoardResize(base,latest,g.authorityResizePreview,g.authorityGeneration,
+        authorityEditor.session.getConfirmedObjectPose(base.id),isStudent,authUser.id);
+      if(next)commit(itemsRef.current.map(item=>item.id===next.id?next:item));
+      else if(authorityEditor.session.getConfirmedObjectPose(base.id)?.generation!==g.authorityGeneration)
+        setNotice("Объект изменился у другого участника.");
+      return;
+    }
     if(authorityEditor&&(g.mode==="connector"||g.mode==="connector-end")){
       // Local preview only: commit one new object or endpoint edit against
       // the latest confirmed inventory, never restore the gesture's snapshot.
@@ -5895,6 +5909,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const groupHandleEl = target.closest<HTMLElement>("[data-group-transform-handle]");
     const groupHandle = groupHandleEl?.dataset.groupTransformHandle;
     if ((tool === "select" || tool === "hand" || tool === "lasso") && groupHandle && canEdit && selected.length > 1 && !itemsRef.current.some((i) => selected.includes(i.id) && (i.locked||!canTransformBoardObject(i)))) {
+      if(authorityEditor)return;
       const bases = itemsRef.current.filter((i) => selected.includes(i.id)).map((i) => ({ ...i, points: i.points?.map((p) => ({ ...p })) }));
       const groupBounds = boundsOf(bases);
       if (groupBounds) {
@@ -5966,6 +5981,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const handleEl = target.closest<HTMLElement>("[data-transform-handle]");
     const transformHandle = handleEl?.dataset.transformHandle;
     if ((tool === "select" || tool === "hand" || tool === "lasso") && transformHandle && hit && canEdit && !hit.locked && canTransformBoardObject(hit) && selected.length === 1 && selected[0] === hit.id) {
+      const pose=authorityEditor?.session.getConfirmedObjectPose(hit.id);
+      if(authorityEditor&&(transformHandle==="rotate"||!authorityEditor.nativeObjects||!pose?.body||
+        !authorityEditor.session.canStartGesture("objectMove")||!canResizeNativeBoardObject(hit,isStudent,authUser.id)))return;
       e.preventDefault();
       e.stopPropagation();
       gesture.current = {
@@ -5973,6 +5991,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         mode: transformHandle === "rotate" ? "rotate" : "resize",
         handle: transformHandle,
         transformItem: { ...hit, points: hit.points?.map((p) => ({ ...p })) },
+        authorityGeneration:pose?.generation,
         imageAspect:hit.kind==="image"?imageAspect(hit):undefined,
         start,
         view,
@@ -6456,7 +6475,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const move = (e: PE<HTMLElement>) => {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
-    if(authorityEditor&&!["drag","hand-smart","pan","marquee","lasso","connector","connector-end"].includes(g.mode))return;
+    if(authorityEditor&&!["drag","hand-smart","pan","marquee","lasso","connector","connector-end","resize"].includes(g.mode))return;
     const p = local(e.clientX, e.clientY);
     const dx = p.x - g.start.x,
       dy = p.y - g.start.y;
@@ -6577,6 +6596,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           ?resizedImageRect(base,g.handle,localWx,localWy,g.imageAspect)
           :resizedRect(base, g.handle, localWx, localWy, minW, minH, e.shiftKey);
         const rect = preserveRotatedAnchor(base,localRect,base.rotation??0);
+        if(authorityEditor){
+          g.authorityResizePreview={...base,...rect};
+          setPreview(g.authorityResizePreview);
+          return;
+        }
         const resized=fitItemToRect(base,rect,true,g.handle);
         if(!paintCompositorResize(g,[resized]))
           display(g.before.map(item=>item.id===base.id?resized:item));
@@ -12192,7 +12216,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               );
             })}
-            {preview && (
+            {preview && authorityEditor&&gesture.current?.mode==="resize" ? (
+              <div data-native-resize-preview="true" aria-hidden="true"
+                style={{position:"absolute",pointerEvents:"none",boxSizing:"border-box",zIndex:20,
+                  left:preview.x,top:preview.y,width:preview.width,height:preview.height,
+                  transform:`rotate(${preview.rotation??0}deg)`,border:"2px dashed #5355c9"}}/>
+            ) : preview && (
               <div
                 className={`gesture-preview preview-${preview.kind}`}
                 style={{ left: preview.x, top: preview.y, width: preview.width, height: preview.height }}
@@ -12271,7 +12300,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               >
                 <Icon name="rotate-right" size={14} />
               </button>
-              {(["nw","n","ne","e","se","s","sw","w"] as const).map((h) => (
+              {(!authorityEditor||authorityEditor.nativeObjects&&canResizeNativeBoardObject(singleSelected,isStudent,authUser.id))&&(["nw","n","ne","e","se","s","sw","w"] as const).map((h) => (
                 <button
                   key={h}
                   className={`screen-resize-handle screen-handle-${h}`}

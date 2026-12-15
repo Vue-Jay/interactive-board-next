@@ -3891,6 +3891,32 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.locator(".object-color-square").first.click(timeout=5000)
                         await wait_room(board,lambda v:any(p.kind=="shape" and json.loads(p.body)["color"]=="#202124" for p in v.object_poses.values()))
                         await ready(a)
+                        # Native resize stays private until pointer release.
+                        shape=next(p for p in (await recover(pool,board)).object_poses.values() if p.kind=="shape")
+                        await choose(a,"select")
+                        await a.mouse.click(*(await screen(a,shape.x+shape.width/2,shape.y+shape.height/2)))
+                        handle=a.locator('[data-transform-handle="w"]:visible')
+                        await handle.wait_for(timeout=5000)
+                        rect=await handle.bounding_box()
+                        assert rect
+                        hx,hy=rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+                        await a.mouse.move(hx,hy)
+                        await a.mouse.down()
+                        try:
+                            await a.mouse.move(hx-24,hy,steps=6)
+                            await a.locator('[data-native-resize-preview="true"]').wait_for(timeout=5000)
+                            assert (await recover(pool,board)).object_poses[shape.object_id]==shape
+                        finally:await a.mouse.up()
+                        resized=(await wait_room(board,lambda v:v.object_poses[shape.object_id].width>shape.width)).object_poses[shape.object_id]
+                        await b.wait_for_function("""w=>Math.abs(parseFloat(document.querySelector('.object-shape')?.style.width)-w)<.1""",
+                            arg=resized.width,timeout=8000)
+                        await history_click(a,"Отменить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].width==shape.width)
+                        await history_click(a,"Повторить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].width==resized.width)
+                        await history_click(a,"Отменить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].width==shape.width)
+                        await ready(a)
                         # BoardApp cloneItems emits locked=false for new copies.
                         await a.keyboard.press("Control+c")
                         await a.keyboard.press("Control+v")

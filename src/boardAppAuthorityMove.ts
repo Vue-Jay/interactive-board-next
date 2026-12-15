@@ -89,3 +89,22 @@ export function nudgeBoardAppAuthoritySelection(session:Session,items:readonly I
   const move=beginBoardAppAuthorityMove(session,items,ids,canTransform);
   try{move.update(dx,dy)}finally{move.finish()}
 }
+
+/** Resize is an existing native body edit, not a translation. */
+export function canResizeNativeBoardObject(item:Item,student:boolean,author:string):boolean{
+  return !item.hidden&&!item.locked&&!item.groupId&&
+    ["text","shape","sticky","image","pdf","formula","table","frame"].includes(item.kind)&&
+    (!student||(item.createdBy===author&&["text","shape","sticky"].includes(item.kind)));
+}
+export function finishNativeBoardResize(base:Item,latest:Item|undefined,candidate:Item|undefined,
+  capturedGeneration:number|undefined,pose:ReturnType<Session["getConfirmedObjectPose"]>,
+  student:boolean,author:string):Item|null{
+  if(!latest||!candidate||!pose?.body||capturedGeneration===undefined||pose.generation!==capturedGeneration||
+    latest.id!==base.id||candidate.id!==base.id||pose.id!==base.id||latest.kind!==base.kind||
+    !canResizeNativeBoardObject(latest,student,author)||latest.x!==pose.x||latest.y!==pose.y||
+    (["x","y","width","height","rotation"] as const).some(key=>latest[key]!==base[key]))return null;
+  const {x,y,width,height}=candidate;
+  if(![x,y,width,height].every(Number.isFinite)||width<=0||height<=0)return null;
+  if(x===latest.x&&y===latest.y&&width===latest.width&&height===latest.height)return null;
+  return {...latest,x,y,width,height};
+}
