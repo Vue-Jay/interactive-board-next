@@ -114,6 +114,9 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
         else:
             await asyncio.to_thread(project_pose_bodies,config["document"],room.object_poses)
         bundle["objectPoses"]=await asyncio.to_thread(encode_poses,room.object_poses)
+    # Metadata is a separate overlay; the frozen source digest stays unchanged.
+    metadata=await conn.fetchval("SELECT value FROM ink_vnext_board_metadata WHERE board_id=$1",board)
+    if metadata is not None:bundle["boardMetadata"]=decode(metadata)
     return bundle
 
 

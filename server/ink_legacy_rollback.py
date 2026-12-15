@@ -134,6 +134,8 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
     document = copy.deepcopy(original)
     document.pop("ink",None)
     document["items"] = items
+    if "boardMetadata" in bundle:
+        document.update(bundle["boardMetadata"])
     # Validate size, identities, total points and world geometry using the
     # existing forward importer, not just the reverse encoder's own math.
     check_manifest,check_room,digest = legacy_checkpoint(document)

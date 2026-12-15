@@ -2671,3 +2671,7 @@ export const selfhostFinishLesson=(lessonId:string,result:string,homework:string
   selfhostRequest<{ok:boolean;minutes:number}>("/api/v1/lessons/"+encodeURIComponent(lessonId)+"/finish",{
     method:"POST",body:JSON.stringify({result,homework}),
   });
+
+export type VNextBoardMetadata={revision:number;title:string;subject:string;background:import("./boardModel").BoardBackground;backgroundShared:boolean};
+export type VNextMetadataPatch=Partial<Pick<VNextBoardMetadata,"title"|"subject"|"backgroundShared">>&{background?:Partial<VNextBoardMetadata["background"]>};
+export const selfhostVNextMetadata=(boardId:string,epoch:number,patch?:VNextMetadataPatch)=>selfhostRequest<VNextBoardMetadata>(`/api/v1/boards/${encodeURIComponent(boardId)}/ink-vnext/metadata?epoch=${epoch}`,patch?{method:"PATCH",body:JSON.stringify(patch)}:{});

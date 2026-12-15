@@ -25,7 +25,7 @@ import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} 
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {prepareLegacyRollback,RollbackVersionConflict,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 import {applicationInkToken} from "./applicationInkEntry";
-import {selfhostOrigin,cachedSelfhostSession} from "./selfhostApi";
+import {selfhostOrigin,cachedSelfhostSession,selfhostVNextMetadata,type VNextBoardMetadata,type VNextMetadataPatch} from "./selfhostApi";
 import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
 const ControlledWriterEntry=lazy(()=>import("./ControlledWriterScreen"));
@@ -2144,7 +2144,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canCreateAssignments=!authorityEditor&&roleCapabilities.canCreateAssignments;
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
-  const canChangeBoardMetadata=canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance)&&!authorityEditor;
+  const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
+  const metadataWrite=useRef(false),metadataQueue=useRef<VNextMetadataPatch|null>(null),metadataSerial=useRef(0),metadataTitleEditing=useRef(false);
+  const canChangeBoardMetadata=authorityEditor?applicationServices&&authorityMetadataReady&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls):canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance);
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
@@ -2533,15 +2535,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [backgroundIsShared,setBackgroundIsShared]=useState(initial.data.backgroundShared!==false);
   const visibleBoardBackground=backgroundIsShared?boardBackground:(personalBackground??boardBackground);
   const backgroundAppearance=useMemo(()=>boardBackgroundAppearance(visibleBoardBackground),[visibleBoardBackground]);
-  const canChangeBoardBackground=backgroundIsShared?!authorityEditor&&canManageBoard:!authorityEditor||authorityEditor.applicationServices===true;
+  const canChangeBoardBackground=backgroundIsShared?canManageBoard&&(!authorityEditor||authorityEditor.applicationServices===true&&authorityMetadataReady):!authorityEditor||authorityEditor.applicationServices===true&&authorityMetadataReady;
   const updateBoardBackground=(patch:Partial<BoardBackground>)=>{
     if(!canChangeBoardBackground)return;
-    if(backgroundIsShared)setBoardBackground(current=>normalizeBoardBackground({...current,...patch}));
+    if(backgroundIsShared){setBoardBackground(current=>normalizeBoardBackground({...current,...patch}));if(authorityEditor)persistVNextMetadata({background:patch});}
     else setPersonalBackground(current=>normalizeBoardBackground({...(current??boardBackground),...patch}));
   };
   const changeBackgroundSharing=(shared:boolean)=>{
-    if(!canManageBoard||authorityEditor)return;
+    if(!canManageBoard||authorityEditor&&(!authorityEditor.applicationServices||!authorityMetadataReady))return;
     setBackgroundIsShared(shared);
+    if(authorityEditor)persistVNextMetadata({backgroundShared:shared});
     if(!shared && !personalBackground)setPersonalBackground(normalizeBoardBackground(boardBackground));
   };
   useEffect(()=>{
@@ -2745,6 +2748,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canChangeBoardMetadata)return;
     const next={...lectrisBoardOrganization,subject:normalizeLektrusSubject(subject)};
     setLectrisBoardOrganization(next);
+    if(authorityEditor){persistVNextMetadata({subject:next.subject});return}
     // The self-hosted document save updates the shared catalogue in the same transaction.
     if(!demoMode&&!selfhostMode)queueLectrisBoardOrganization(authUser.id,boardSummary.id,next);
     // An untouched worksheet follows the classroom subject. The first written
@@ -2763,6 +2767,43 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
     }
   };
+  function applyVNextMetadata(value:VNextBoardMetadata){
+    if(!metadataTitleEditing.current)setTitle(value.title);
+    setLectrisBoardOrganization(current=>current.subject===value.subject?current:{...current,subject:normalizeLektrusSubject(value.subject)});
+    setBoardBackground(current=>{const next=normalizeBoardBackground(value.background);return current.mode===next.mode&&current.color===next.color&&current.opacity===next.opacity?current:next});
+    setBackgroundIsShared(value.backgroundShared);
+    setAuthorityMetadataReady(true);
+  }
+  function persistVNextMetadata(patch:VNextMetadataPatch){
+    if(!authorityEditor||!applicationServices||!authorityMetadataReady)return;
+    metadataSerial.current++;
+    const queued=metadataQueue.current;
+    metadataQueue.current={...queued,...patch,...(queued?.background||patch.background?{background:{...queued?.background,...patch.background}}:{})};
+    if(metadataWrite.current)return;
+    metadataWrite.current=true;
+    void (async()=>{
+      try{while(metadataQueue.current){const next=metadataQueue.current;metadataQueue.current=null;
+        const value=await selfhostVNextMetadata(boardSummary.id,authorityEditor.epoch,next);
+        if(!metadataQueue.current&&boardMounted.current)applyVNextMetadata(value);
+      }}catch(error){metadataQueue.current=null;if(boardMounted.current){setNotice(error instanceof Error?error.message:"Не удалось сохранить настройки");
+        try{applyVNextMetadata(await selfhostVNextMetadata(boardSummary.id,authorityEditor.epoch))}catch{/* Next poll retries. */}}}
+      finally{metadataWrite.current=false;metadataSerial.current++}
+    })();
+  }
+  useEffect(()=>{
+    if(!applicationServices||!authorityEditor)return;
+    let active=true,running=false;
+    const read=async()=>{
+      if(!active||running||metadataWrite.current||document.hidden)return;
+      running=true;const serial=metadataSerial.current;
+      try{const value=await selfhostVNextMetadata(boardSummary.id,authorityEditor.epoch);
+        if(active&&!metadataWrite.current&&serial===metadataSerial.current)applyVNextMetadata(value);
+      }catch{/* Leave the last confirmed settings visible. */}finally{running=false}
+    };
+    void read();const timer=setInterval(()=>void read(),3000);
+    document.addEventListener("visibilitychange",read);
+    return()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",read)};
+  },[applicationServices,authorityEditor,boardSummary.id]);
   const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>!demoMode||entry.id.startsWith("subject-task-")),[lectrisBoardOrganization.subject,demoMode]);
   const [view, setView] = useState<View>(() => {
     if (!realBoardUI) return initial.data.view;
@@ -4052,6 +4093,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const saveBeforeLeaving=async (logout=false)=>{
     if(leavingBoard)return;
     if(authorityEditor){
+      if(metadataWrite.current||metadataQueue.current){setNotice("Дождитесь сохранения настроек доски.");return;}
       const s=authorityEditor.session.status();
       if(s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
         setNotice("Дождитесь подтверждения операций нового движка.");return;
@@ -9832,12 +9874,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             className="board-title"
             value={title}
             onChange={(e) => { if (canChangeBoardMetadata) setTitle(e.target.value); }}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {e.stopPropagation();if(applicationServices&&e.key==="Enter")e.currentTarget.blur();}}
+            onBlur={e=>{if(applicationServices){metadataTitleEditing.current=false;persistVNextMetadata({title:e.currentTarget.value});}}}
             onFocus={() => {
+              if(applicationServices)metadataTitleEditing.current=true;
               setSpace(false);
               end(true);
             }}
-            maxLength={300}
+            maxLength={applicationServices?160:300}
           />:<div className="lektrus-board-identity">
             <h1 className="lektrus-board-title-static" title={title}>{title}</h1>
             <div className="lektrus-board-subject-static" title={lectrisBoardOrganization.subject||"Без предмета"} aria-label={"Предмет: "+(lectrisBoardOrganization.subject||"Без предмета")}><span className="lektrus-board-subject-value">{lectrisBoardOrganization.subject||"Без предмета"}</span></div>
@@ -12581,7 +12625,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <button type="button" aria-label="Закрыть настройки фона" onClick={()=>setBackgroundMenuOpen(false)}><Icon name="close" size={16}/></button></div>
           {canManageBoard&&<label className="lektrus-background-sharing">
             <span><strong>Сделать общим</strong><small>{backgroundIsShared?"Виден всем участникам":"Только для вас"}</small></span>
-            <input type="checkbox" role="switch" aria-label="Сделать фон общим для всех" disabled={!!authorityEditor} checked={backgroundIsShared} onChange={e=>changeBackgroundSharing(e.target.checked)}/>
+            <input type="checkbox" role="switch" aria-label="Сделать фон общим для всех" disabled={!!authorityEditor&&(!applicationServices||!authorityMetadataReady)} checked={backgroundIsShared} onChange={e=>changeBackgroundSharing(e.target.checked)}/>
           </label>}
           <div className="lektrus-background-modes" aria-label="Тип фона">
             {(["dots","grid","plain"] as const).map(mode=><button type="button" key={mode}
@@ -12602,7 +12646,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div className="lektrus-background-footer">
             {canChangeBoardBackground
               ?<button type="button" onClick={()=>updateBoardBackground({mode:"dots",color:"#f7f7f8",opacity:100})}>Сбросить фон</button>
-              :<small>{authorityEditor&&backgroundIsShared?"Общий фон vNext пока нельзя изменить":"Настройки задаёт преподаватель"}</small>}
+              :<small>{authorityEditor&&!authorityMetadataReady?"Загружаем настройки фона":"Настройки задаёт преподаватель"}</small>}
             <small>{backgroundIsShared?"Общий фон":"Личный фон для каждого"}</small>
           </div>
         </div>}

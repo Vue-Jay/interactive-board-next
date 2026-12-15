@@ -1805,6 +1805,18 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
             assert state.object_poses["motion-note"].generation==3
             assert (state.object_poses["motion-note"].x,state.object_poses["motion-note"].y)==(220,240)
             print("C3 managed mixed socket: compacted same-epoch old motion receipt, later pose unchanged PASS")
+            metadata_url=f"/api/v1/boards/{board}/ink-vnext/metadata?epoch=1"
+            student_headers={"Authorization":"Bearer "+student["access_token"]}
+            assert (await client.get(metadata_url)).status_code==401
+            assert (await client.patch(metadata_url,headers=student_headers,json={"title":"Forged"})).status_code==403
+            changed=await client.patch(metadata_url,headers=owner,json={"title":"New motion title","subject":"Math","background":{"mode":"grid","color":"#123456","opacity":35},"backgroundShared":False})
+            assert changed.status_code==200,changed.text
+            assert changed.json()["revision"]==1 and changed.json()["background"]["mode"]=="grid"
+            assert (await client.get(metadata_url,headers=student_headers)).json()==changed.json()
+            assert (await client.patch(metadata_url.replace("epoch=1","epoch=2"),headers=owner,json={"title":"Wrong epoch"})).status_code==409
+            assert (await client.patch(metadata_url,headers=owner,json={"background":{"opacity":101}})).status_code==422
+            assert (await client.get(f"/api/v1/boards/{board}",headers=owner)).json()["title"]=="New motion title"
+            assert (await client.get(entry_url,headers=owner)).json()["source"]["document"]==original
             assert (await client.get(url,headers=owner)).json()["document"]==original
         finally:
             server.should_exit=True
