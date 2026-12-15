@@ -51,6 +51,8 @@ class InkPilotGateway:
         self._tasks:set[asyncio.Task]=set()
         self._presence={}
         self._cursors={}
+        self._cursor_clients=set()
+        self._focus={}
 
     async def board_kind(self,board_id: UUID):
         if self.native_board_admission is None:
@@ -94,6 +96,17 @@ class InkPilotGateway:
             else:
                 self._presence.pop(presence_key,None)
                 self._cursors.pop(presence_key,None)
+                self._focus.pop(presence_key,None)
+        def request_focus(targets,center,zoom,now):
+            sender=self._presence.get(presence_key)
+            if sender is None:return
+            _,meta=sender
+            for key,(scope,peer) in self._presence.items():
+                if (scope==board_id and key in self._cursor_clients and peer['user_id'] in targets
+                        and peer['user_id']!=meta['user_id']):
+                    # Latest command only, live recipient only, no durable queue.
+                    self._focus[key]=(now,presence_key,{'sender_id':meta['user_id'],
+                        'sender_name':meta['name'],'center':center,'zoom':zoom})
         def exchange_cursor(position,now):
             if position is not None and presence_key in self._presence:
                 self._cursors[presence_key]=(now,position)
@@ -107,7 +120,13 @@ class InkPilotGateway:
                 uid=meta['user_id']
                 if uid not in latest or latest[uid][0]<stamp:
                     latest[uid]=(stamp,{**meta,'x':xy[0],'y':xy[1]})
-            return [row for _,row in sorted(latest.values(),key=lambda entry:entry[0],reverse=True)[:64]]
+            packet={'cursors':[row for _,row in sorted(latest.values(),key=lambda entry:entry[0],reverse=True)[:64]]}
+            pending=self._focus.pop(presence_key,None)
+            if pending is not None:
+                stamp,sender,command=pending
+                if now-stamp<=5 and sender in self._presence and presence_key in self._presence:
+                    packet['focus']=command
+            return packet
         async def authenticate(token):
             identity=await self.authenticate(board_id,token)
             if self.require_frozen_legacy:
@@ -151,12 +170,17 @@ class InkPilotGateway:
                 acquire_room=lambda:self.registry.lease(board_id),
                 allowed_origins=self.origins,
                 authenticate=authenticate,
-                on_admitted=admitted,participant_seats=self.registry.participant_seats,journal=journal,on_presence=presence,on_cursor=exchange_cursor)
+                on_admitted=admitted,participant_seats=self.registry.participant_seats,journal=journal,on_presence=presence,on_cursor=exchange_cursor,
+                on_focus=request_focus,on_cursor_admitted=lambda:self._cursor_clients.add(presence_key))
         finally:
             admitted()
             self._tasks.discard(task)
             self._presence.pop(presence_key,None)
             self._cursors.pop(presence_key,None)
+            self._cursor_clients.discard(presence_key)
+            self._focus.pop(presence_key,None)
+            for key,(_,sender,_) in list(self._focus.items()):
+                if sender is presence_key:self._focus.pop(key,None)
 
     def board_presence(self, board):
         # Deduplicate multiple live sockets of one account and omit hidden admins.

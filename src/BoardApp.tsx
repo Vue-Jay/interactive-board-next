@@ -9440,6 +9440,24 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   }, [boardSummary.id, boardSummary.role, authUser.id, authUser.name, layoutEditing, remoteCursorStore, setInkDiagnostics,demoMode,boardRealtimeAwake,applicationServices,authorityEditor]);
 
   useEffect(() => {
+    if(applicationServices&&authorityEditor?.focus){
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      const stop=authorityEditor.focus.subscribe(command=>{
+        clearTimeout(timer);
+        const deadline=Date.now()+5000;
+        const apply=()=>{
+          if(document.hidden||authorityEditor.session.status().state!=="online"||Date.now()>deadline)return;
+          // Never change coordinates midway through a stroke, drag or pinch.
+          if(authorityInkPointer.current||gesture.current||eraserSession.current||pinchState.current){timer=setTimeout(apply,100);return}
+          const rect=board.current?.getBoundingClientRect();if(!rect)return;
+          finishViewerPan();
+          setView({x:rect.width/2-command.centerX*command.zoom,y:rect.height/2-command.centerY*command.zoom,zoom:command.zoom});
+          setNotice(`${command.senderName} переместил вас к своей области доски`);
+        };
+        apply();
+      });
+      return()=>{clearTimeout(timer);stop()};
+    }
     if(rollbackEditor||demoMode||layoutEditing||!boardRealtimeAwake)return;
     const channel = connectBoardViewControl(
       boardSummary.id,
@@ -9465,7 +9483,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       viewControlChannel.current = null;
       channel.close();
     };
-  }, [boardSummary.id, authUser.id, authUser.name,demoMode,boardRealtimeAwake]);
+  }, [boardSummary.id, authUser.id, authUser.name,demoMode,boardRealtimeAwake,applicationServices,authorityEditor]);
 
   useEffect(() => {
     followTeacherRef.current = followTeacher;
@@ -9868,7 +9886,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <div className="presence-popover">
               <div className="presence-popover-head">
                 <strong>Сейчас на доске</strong>
-                {!applicationServices&&canManageBoard && visiblePresenceUsers.some((user) => user.userId !== authUser.id) && <button
+                {canManageBoard&&(!applicationServices||!adminHidden&&realtimeStatus==="online"&&authorityEditor?.focus?.available()) && visiblePresenceUsers.some((user) => user.userId !== authUser.id) && <button
                   type="button"
                   className="presence-gather-button"
                   title="Переместить всех остальных участников к вашей текущей области доски"
@@ -9879,6 +9897,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     const center = world({ x: rect.width / 2, y: rect.height / 2 });
                     const targets = visiblePresenceUsers.filter((user) => user.userId !== authUser.id);
 
+                    if(applicationServices){
+                      const sent=authorityEditor?.focus?.send(targets.map(user=>user.userId),center.x,center.y,view.zoom);
+                      setNotice(sent?"Запрос на перемещение участников отправлен":"Не удалось отправить запрос на перемещение");return;
+                    }
                     for (const user of targets) {
                       viewControlChannel.current?.sendFocus(user.userId, center.x, center.y, view.zoom);
                     }
@@ -9896,7 +9918,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <b>{user.name}{user.userId === authUser.id ? " · Вы" : ""}</b>
                   <small>{user.participantRole?PARTICIPANT_ROLE_LABELS[user.participantRole]:BOARD_ROLE_LABELS[user.role]}{remoteWork[user.userId]?.editingId ? " · редактирует объект" : remoteWork[user.userId]?.selectedIds.length ? ` · выбрано: ${remoteWork[user.userId].selectedIds.length}` : ""}</small>
                 </span>
-                {!applicationServices&&canManageBoard && user.userId !== authUser.id && <button
+                {canManageBoard&&(!applicationServices||!adminHidden&&realtimeStatus==="online"&&authorityEditor?.focus?.available()) && user.userId !== authUser.id && <button
                   type="button"
                   className="presence-focus-button"
                   title={`Переместить экран пользователя ${user.name} к вашей текущей области доски`}
@@ -9904,6 +9926,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     const rect = board.current?.getBoundingClientRect();
                     if (!rect) return;
                     const center = world({ x: rect.width / 2, y: rect.height / 2 });
+                    if(applicationServices){
+                      const sent=authorityEditor?.focus?.send([user.userId],center.x,center.y,view.zoom);
+                      setNotice(sent?`${user.name}: запрос на перемещение отправлен`:"Не удалось отправить запрос на перемещение");return;
+                    }
                     viewControlChannel.current?.sendFocus(user.userId, center.x, center.y, view.zoom);
                     setNotice(`${user.name}: экран перемещён к вам`);
                   }}

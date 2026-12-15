@@ -31,11 +31,13 @@ type Options={
   windowSize?:number;
   presenceVisibility?:()=>boolean;
   cursorExchange?:(rows:RemoteCursor[])=>void;
+  onFocus?:(command:InkFocusCommand)=>void;
   connectionAdmission?:InkConnectionAdmission;
   guardMetadata?:{refreshMs?:number;onChange?:()=>void};
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean;onAdmissionChange?:()=>void};
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
+export type InkFocusCommand={senderName:string;centerX:number;centerY:number;zoom:number};
 const ACK_TIMEOUT=15000, HEARTBEAT=10000, MAX_BUFFER=1024*1024;
 const CONNECTION_ADMISSION_TIMEOUT=120000;
 const MAX_IN_FLIGHT_BYTES=2*1024*1024;
@@ -70,7 +72,7 @@ export function createInkTransport(options:Options){
   const cancel=options.cancel??(id=>window.clearTimeout(id));
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
   let lastPresenceSent:boolean|undefined;
-  let cursorCapable=false,cursorTimer:number|undefined,cursorAwaiting=false;
+  let cursorCapable=false,focusCapable=false,cursorTimer:number|undefined,cursorAwaiting=false,cursorSentAt=0;
   let cursorPosition:[number,number]|null=null;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
   let admissionAbort:AbortController|undefined,rotation:number|undefined;
@@ -112,7 +114,7 @@ export function createInkTransport(options:Options){
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
     guard?.reset();mixed?.reset();confirmation.reset();
-    clearTimer(cursorTimer);cursorTimer=undefined;cursorCapable=cursorAwaiting=false;cursorPosition=null;
+    clearTimer(cursorTimer);cursorTimer=undefined;cursorCapable=focusCapable=cursorAwaiting=false;cursorPosition=null;cursorSentAt=0;
     try{options.cursorExchange?.([])}catch{/* observer only */}
   }
   function reconnect(reason:string,full=false,minimumDelay=0){
@@ -172,11 +174,13 @@ export function createInkTransport(options:Options){
     if(!options.cursorExchange||!cursorCapable||!caught||!ready||stopped||blocked||cursorTimer!==undefined)return;
     cursorTimer=schedule(()=>{
       cursorTimer=undefined;
+      // A rate-limited or lost ephemeral response must not stall presence forever.
+      if(cursorAwaiting&&Date.now()-cursorSentAt>=3000)cursorAwaiting=false;
       if(!cursorAwaiting&&ws?.readyState===1&&ws.bufferedAmount<32768&&
         (typeof document==="undefined"||!document.hidden)){
         const position=options.presenceVisibility?.()===false?null:cursorPosition;
         cursorPosition=null;
-        try{send(JSON.stringify({type:"cursor_exchange",position}));cursorAwaiting=true}catch{/* Drop ephemeral traffic. */}
+        try{send(JSON.stringify({type:"cursor_exchange",position}));cursorAwaiting=true;cursorSentAt=Date.now()}catch{/* Drop ephemeral traffic. */}
       }
       pollCursors();
     },300);
@@ -184,6 +188,12 @@ export function createInkTransport(options:Options){
   function setCursor(x:number,y:number){
     if(!options.cursorExchange||!caught||!cursorCapable||options.presenceVisibility?.()===false)return;
     if(Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x)<=1e8&&Math.abs(y)<=1e8)cursorPosition=[x,y];
+  }
+  const canFocus=()=>focusCapable&&caught&&ready&&!stopped&&!blocked&&ws?.readyState===1&&ws.bufferedAmount<32768&&options.presenceVisibility?.()!==false;
+  function sendFocus(targets:readonly string[],x:number,y:number,zoom:number):boolean{
+    if(!canFocus()||!targets.length||targets.length>64||!targets.every(id=>/^[0-9a-f-]{36}$/i.test(id))||
+      !Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>1e8||Math.abs(y)>1e8||!Number.isFinite(zoom)||zoom<.1||zoom>8)return false;
+    try{send(JSON.stringify({type:"focus_view",targets:[...new Set(targets)],center:[x,y],zoom}));return true}catch{return false}
   }
   // Explicit opt-in; legacy clients and existing browser load fixtures send no metadata queries.
   const guard=options.guardMetadata?createInkGuardSync({schedule,cancel,
@@ -322,6 +332,7 @@ export function createInkTransport(options:Options){
       editBound=!!expectedBoard&&frame.edit_receipts===2&&!!outbox?.enqueueEdit;
       objectBound=objectMotion&&frame.object_receipts===2;
       cursorCapable=frame.cursor_exchange===true&&!!options.cursorExchange;
+      focusCapable=cursorCapable&&frame.focus_view===true;
       ready=true;setState("syncing");arm();syncPresence();return;
     }
     if(!ready)throw new Error("missing_ready");
@@ -345,6 +356,15 @@ export function createInkTransport(options:Options){
         rows.push({userId:row.user_id,name:row.name,role:row.role,x:row.x,y:row.y,updatedAt:Date.now()});
       }
       try{options.cursorExchange?.(rows)}catch{/* observer only */}
+      const f=frame.focus;
+      if(focusCapable&&caught&&f&&typeof f==="object"&&!Array.isArray(f)){
+        const cmd=f as Record<string,unknown>,center=cmd.center,zoom=cmd.zoom;
+        if(typeof cmd.sender_name==="string"&&Array.isArray(center)&&center.length===2&&
+          center.every(v=>typeof v==="number"&&Number.isFinite(v)&&Math.abs(v)<=1e8)&&
+          typeof zoom==="number"&&Number.isFinite(zoom)&&zoom>=.1&&zoom<=8){
+          try{options.onFocus?.({senderName:cmd.sender_name,centerX:center[0],centerY:center[1],zoom})}catch{/* observer only */}
+        }
+      }
       return;
     }
     if(frame.type==="queue_retirement_observed"){
@@ -434,6 +454,7 @@ export function createInkTransport(options:Options){
           lastPresenceSent=options.presenceVisibility?.();
           send(JSON.stringify({type:"hello",protocol:INK_PROTOCOL,token,after:!forceSnapshot&&store.hasSnapshot()?store.getSequence():null,
             ...(lastPresenceSent===undefined?{}:{presence_visible:lastPresenceSent}),
+            ...(options.cursorExchange?{cursor_exchange:true}:{}),
             ...(pilotEpoch===undefined?{}:{pilot_epoch:pilotEpoch}),
             ...(expectedBoard===undefined?{}:{board_id:expectedBoard}),
             ...(objectMotion?{object_motion:true}:{})}));
@@ -457,7 +478,7 @@ export function createInkTransport(options:Options){
     }catch{if(generation===epoch)reconnect("connect_failed")}
   }
   return {
-    store,getState:()=>state,getInFlightCount:()=>pending.size,setPresenceVisible:syncPresence,setCursor,
+    store,getState:()=>state,getInFlightCount:()=>pending.size,setPresenceVisible:syncPresence,setCursor,canFocus,sendFocus,
     getGuardState:()=>guard?.status()??null,
     refreshMixedOrder:()=>mixed?.request(),
     isMixedAdmitted:()=>mixedAdmitted,

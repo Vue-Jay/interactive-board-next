@@ -3,6 +3,7 @@
 import type {DocumentData,Item} from "./boardModel";
 import type {createInkSession} from "./inkVNextSession";
 import type {RemoteCursor} from "./boardBroadcast";
+import type {InkFocusCommand} from "./inkVNextTransport";
 type Session=Pick<ReturnType<typeof createInkSession>,
   "setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
   "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
@@ -13,6 +14,7 @@ export type BoardAppAuthorityEditor={
   initialDocument:DocumentData;
   session:Session;
   cursors?:{send:(x:number,y:number)=>void;subscribe:(fn:(rows:RemoteCursor[])=>void)=>()=>void};
+  focus?:{available:()=>boolean;send:(targets:readonly string[],x:number,y:number,zoom:number)=>boolean;subscribe:(fn:(command:InkFocusCommand)=>void)=>()=>void};
   /** Null means the authenticated projection is not available. The host
    * must not supply a stale legacy document as a fallback. */
   getItems:()=>Item[]|null;

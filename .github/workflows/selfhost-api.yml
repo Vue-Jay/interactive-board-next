@@ -358,7 +358,7 @@ jobs:
                               origin="https://lektrus.example") as socket:
                               await socket.send(json.dumps({"type":"hello","protocol":"lektrus-ink-v1",
                                   "token":login.json()["access_token"],"after":None,"board_id":str(board),
-                                  "pilot_epoch":1,"object_motion":True,"presence_visible":False}))
+                                  "pilot_epoch":1,"object_motion":True,"presence_visible":False,"cursor_exchange":True}))
                               ready=await wait_for_frame(socket,"ready")
                               assert ready["cursor_exchange"] is True
                               await socket.send(json.dumps({"type":"cursor_exchange","position":[123,456]}))

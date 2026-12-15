@@ -202,6 +202,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
+        focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
         async uploadAsset(id,file){
           if(!native||cancelled||!admitted||!opened.status().writable||!config.canWrite)throw Error("Нет прав на загрузку");

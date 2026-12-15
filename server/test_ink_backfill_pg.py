@@ -1641,10 +1641,14 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,
             "token":session["access_token"],"after":after,"board_id":str(board),"pilot_epoch":1,
             **({"object_motion":True} if capability else {})}))
-    async def initial(ws,session):
-        await hello(ws,session)
+    async def initial(ws,session,cursors=False):
+        if cursors:
+            await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,"token":session["access_token"],
+                "after":None,"board_id":str(board),"pilot_epoch":1,"object_motion":True,"cursor_exchange":True}))
+        else:await hello(ws,session)
         ready=await recv(ws)
         assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
+                       **({"cursor_exchange":True,"focus_view":True} if cursors else {}),
                        "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2}
         header=await recv(ws)
         assert header["type"]=="snapshot_begin" and header["object_count"]==2
@@ -1693,6 +1697,26 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
                 with pytest.raises(websockets.exceptions.ConnectionClosed) as denied:
                     await recv(old)
                 assert denied.value.code==4403
+            # Explicitly opted-in clients exchange focus on the same socket;
+            # an ordinary student cannot command a teacher even with forged wire input.
+            async with websockets.connect(uri,origin="https://lektrus.example") as pupil:
+                await initial(pupil,student,cursors=True)
+                async with websockets.connect(uri,origin="https://lektrus.example") as owner_ws:
+                    await initial(owner_ws,teacher,cursors=True)
+                    target=str(student["user"]["id"])
+                    owner_id=str(teacher["user"]["id"])
+                    await pupil.send(json.dumps({"type":"focus_view","targets":[owner_id],"center":[10,20],"zoom":2}))
+                    await pupil.send(json.dumps({"type":"ping"}));await until(pupil,"pong")
+                    await owner_ws.send(json.dumps({"type":"cursor_exchange","position":None}))
+                    assert "focus" not in await until(owner_ws,"cursor_exchange")
+                    await owner_ws.send(json.dumps({"type":"focus_view","targets":[target],"center":[50,60],"zoom":2}))
+                    await owner_ws.send(json.dumps({"type":"ping"}));await until(owner_ws,"pong")
+                    await pupil.send(json.dumps({"type":"cursor_exchange","position":None}))
+                    command=(await until(pupil,"cursor_exchange"))["focus"]
+                    assert command["sender_id"]==owner_id and command["center"]==[50,60] and command["zoom"]==2
+                    await asyncio.sleep(.2)
+                    await pupil.send(json.dumps({"type":"cursor_exchange","position":None}))
+                    assert "focus" not in await until(pupil,"cursor_exchange")
             async with websockets.connect(uri,origin="https://lektrus.example") as writer:
                 start,seq=await initial(writer,student)
                 assert seq==1 and start["motion-note"]=={"id":"motion-note","generation":1,"x":10,"y":20}
