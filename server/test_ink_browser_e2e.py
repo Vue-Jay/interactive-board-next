@@ -4112,7 +4112,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await history_click(b,"Повторить")
                         await a.locator(".object-quiz .quiz-option.selected").get_by_text("Second answer").wait_for(timeout=10000)
                         await arm_study("j","flashcard")
-                        card=a.get_by_role("dialog",name="Редактор карточки")
+                        card=a.get_by_role("dialog",name="Редактор карточки вопрос–ответ",exact=True)
                         await card.get_by_placeholder("Что нужно вспомнить?").fill("Front vNext")
                         await card.get_by_placeholder("Ответ или пояснение").fill("Back vNext")
                         await card.get_by_role("button",name="Сохранить",exact=True).click()
