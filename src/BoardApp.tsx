@@ -125,7 +125,7 @@ import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
 import { readDeveloperPreferences, writeDeveloperPreferences } from "./developerPreferences";
-import { canEditBoardMetadata, boardRoleCapabilities, canUseBoardCreationTool, isStudentProtectedBoardObject, canTransformStudentBoardObject, restrictStudentDiagramChange, BOARD_ROLE_PREVIEW_LABELS, toolbarPreferenceKey, normalizeToolbarPins, resolveToolbarPins, TOOLBAR_DEFAULT_DESKTOP, TOOLBAR_DEFAULT_TOUCH, type BoardRolePreview } from "./lektrusBoardRolePreview";
+import { canChangeSharedBoardMetadata, boardRoleCapabilities, canUseBoardCreationTool, isStudentProtectedBoardObject, canTransformStudentBoardObject, restrictStudentDiagramChange, BOARD_ROLE_PREVIEW_LABELS, toolbarPreferenceKey, normalizeToolbarPins, resolveToolbarPins, TOOLBAR_DEFAULT_DESKTOP, TOOLBAR_DEFAULT_TOUCH, type BoardRolePreview } from "./lektrusBoardRolePreview";
 import { subscribeBoardPresence, type BoardPresenceUser } from "./boardPresence";
 import { trackBoardVisit, listBoardVisits, type BoardVisit } from "./boardVisits";
 import BoardVisitHistoryDialog from "./BoardVisitHistoryDialog";
@@ -2146,7 +2146,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
   const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
   const metadataWrite=useRef(false),metadataQueue=useRef<VNextMetadataPatch|null>(null),metadataSerial=useRef(0),metadataTitleEditing=useRef(false);
-  const canChangeBoardMetadata=authorityEditor?applicationServices&&authorityMetadataReady&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls):canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata(boardSummary.role,boardSummary.participantRole,showAdminControls&&adminMaintenance);
+  const canChangeBoardMetadata=canChangeSharedBoardMetadata({
+    boardRole:boardSummary.role,participantRole:boardSummary.participantRole,planReadOnly:boardSummary.planReadOnly,
+    authority:!!authorityEditor,applicationServices,metadataReady:authorityMetadataReady,
+    canEdit,isStudent,isGuest:authUser.isGuest===true,showAdminControls,adminMaintenance
+  });
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;

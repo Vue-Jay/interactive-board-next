@@ -11,6 +11,20 @@ export type BoardRolePreview="actual"|"teacher"|"student"|"guest";
 export function canEditBoardMetadata(boardRole:BoardRole,participantRole?:BoardParticipantRole,isAdmin=false):boolean{
  return isAdmin||boardRole==="owner"||(boardRole==="editor"&&participantRole==="co_teacher");
 }
+/** Shared presentation metadata is independent of the object writer. The
+ * ordinary editor still requires a writable teacher context, while real
+ * vNext uses the explicitly authenticated metadata API, never a fixture. */
+export function canChangeSharedBoardMetadata(input:{
+ boardRole:BoardRole;participantRole?:BoardParticipantRole;planReadOnly?:boolean;
+ authority:boolean;applicationServices:boolean;metadataReady:boolean;
+ canEdit:boolean;isStudent:boolean;isGuest:boolean;showAdminControls:boolean;adminMaintenance:boolean;
+}):boolean{
+ if(input.planReadOnly||input.isGuest)return false;
+ if(input.authority){
+  return input.applicationServices&&input.metadataReady&&canEditBoardMetadata(input.boardRole,input.participantRole,input.showAdminControls);
+ }
+ return input.canEdit&&!input.isStudent&&canEditBoardMetadata(input.boardRole,input.participantRole,input.showAdminControls&&input.adminMaintenance);
+}
 export type BoardRoleCapabilities={
  canEdit:boolean;isStudent:boolean;isGuestPreview:boolean;
  canManageBoard:boolean;canCreateAssignments:boolean;

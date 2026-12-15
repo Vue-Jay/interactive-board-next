@@ -264,8 +264,23 @@ assert.equal(restrictStudentDiagramChange(spelling,{...spelling,response:{index:
 assert.equal(restrictStudentDiagramChange(spelling,{...spelling,response:{index:0,picked:2,checked:false}}),null);
 assert.match(app,/const merged=mergeEditedValue\(base,diagram,before.schoolDiagram\);\s*const allowed=isStudent\?restrictStudentDiagramChange\(before.schoolDiagram,merged\):merged;\s*if\(!allowed\|\|!isSchoolDiagram\(allowed\)\)return;/,
  "student edits are merged against the current assignment, restricted and validated before commit");
-assert.match(app,/const canChangeBoardMetadata=canEdit&&!isStudent&&!boardSummary.planReadOnly&&canEditBoardMetadata\(/,
+assert.match(app,/const canChangeBoardMetadata=canChangeSharedBoardMetadata\(/,
  "shared metadata permission must be independent of assignment authoring and ownership-only membership management");
+const sharedMetadata=api.canChangeSharedBoardMetadata;
+const baseMetadata={boardRole:"owner",participantRole:"owner",authority:false,applicationServices:false,
+ metadataReady:false,canEdit:true,isStudent:false,isGuest:false,showAdminControls:false,adminMaintenance:false};
+assert.equal(sharedMetadata(baseMetadata),true,"legacy owner");
+assert.equal(sharedMetadata({...baseMetadata,canEdit:false}),false,"legacy read-only context");
+assert.equal(sharedMetadata({...baseMetadata,isStudent:true}),false,"legacy student preview");
+const nativeMetadata={...baseMetadata,authority:true,applicationServices:true,metadataReady:true};
+assert.equal(sharedMetadata(nativeMetadata),true,"real vNext owner");
+assert.equal(sharedMetadata({...nativeMetadata,boardRole:"editor",participantRole:"co_teacher"}),true);
+assert.equal(sharedMetadata({...nativeMetadata,boardRole:"editor",participantRole:"student"}),false);
+assert.equal(sharedMetadata({...nativeMetadata,boardRole:"viewer",participantRole:"observer",canEdit:false}),false);
+assert.equal(sharedMetadata({...nativeMetadata,boardRole:"viewer",participantRole:"observer",canEdit:false,showAdminControls:true}),true);
+for(const patch of [{planReadOnly:true},{isGuest:true},{applicationServices:false},{metadataReady:false}]){
+ assert.equal(sharedMetadata({...nativeMetadata,...patch}),false,"fail closed for unavailable or unauthorized metadata");
+}
 assert.match(app,/const changeBoardSubject=\(subject:string\)=>\{\s*if\(!canChangeBoardMetadata\)return;/);
 assert.match(app,/\{canChangeBoardMetadata\?<input\s+aria-label="Название доски"/);
 assert.match(app,/<h1 className="lektrus-board-title-static" title=\{title\}>\{title\}<\/h1>/);
