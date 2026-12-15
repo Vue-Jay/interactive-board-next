@@ -27,13 +27,13 @@ const cases=[
 for(const [boardRole,accountRole,participantRole,isGuest,manager] of cases){
   const {canManageBoard}=roleExports.boardRoleCapabilities({preview:"actual",boardRole,accountRole,participantRole,isGuest,isAppAdmin:false,adminMaintenance:false});
   assert.equal(canManageBoard,manager);
-  for(const authority of [false,true])for(const shared of [false,true]){
+  for(const authority of [undefined,{}, {applicationServices:true}])for(const shared of [false,true]){
     const writes=[];
     const base={mode:"dots",color:"#ffffff",opacity:100};
     const personal={...base,mode:"plain"};
     const setter=kind=>value=>writes.push([kind,typeof value==="function"?value(kind==="shared"?base:personal):value]);
-    const api=exercise(authority?{}:undefined,shared,canManageBoard,base,personal,setter("shared"),setter("personal"),setter("sharing"),x=>x);
-    const allowed=!authority&&(!shared||manager);
+    const api=exercise(authority,shared,canManageBoard,base,personal,setter("shared"),setter("personal"),setter("sharing"),x=>x);
+    const allowed=shared?!authority&&manager:!authority||authority.applicationServices===true;
     assert.equal(api.canChangeBoardBackground,allowed);
     api.updateBoardBackground({opacity:35});
     assert.deepEqual(writes,allowed?[[shared?"shared":"personal",{...(shared?base:personal),opacity:35}]]:[]);
@@ -43,7 +43,8 @@ for(const [boardRole,accountRole,participantRole,isGuest,manager] of cases){
   }
 }
 assert.match(app,/aria-label="Сделать фон общим для всех" disabled=\{!!authorityEditor\}/);
-assert.match(app,/if\(demoMode\|\|backgroundIsShared\|\|!personalBackground\)return/);
+assert.match(app,/if\(!realBoardUI\|\|backgroundIsShared\|\|!personalBackground\)return/);
+assert.match(app,/if\(!realBoardUI\)return null;\s*try\{\s*const raw=localStorage.getItem\(personalBackgroundKey\)/);
 
 assert.match(app,/setBoardBackground\(normalizeBoardBackground\(data\.background\)\)/);
 assert.match(app,/const onlyBackgroundChanged=/);

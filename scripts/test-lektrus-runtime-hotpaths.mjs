@@ -53,8 +53,10 @@ for(let trial=0;trial<4;trial++){
 }
 
 const receivedStart=app.indexOf("  receiveRemote.current = row => {");
-const receivedEnd=app.indexOf("  useEffect(() => rollbackEditor||layoutEditing||!documentSyncEnabled",receivedStart);
+// The visit effect is outside the receiver; its permission guard can evolve.
+const receivedEnd=app.lastIndexOf("  useEffect(",app.indexOf("trackBoardVisit(boardSummary.id)",receivedStart));
 assert.ok(receivedStart>=0 && receivedEnd>receivedStart);
+assert.match(app.slice(receivedEnd,receivedEnd+500),/trackBoardVisit\(boardSummary.id\)/);
 const receiver=app.slice(receivedStart,receivedEnd);
 assert.ok(receiver.indexOf('if (preliminary === "ignore")')>=0);
 // Geometry gestures and in-flight saves defer only write-side reconciliation.
@@ -787,3 +789,12 @@ assert.match(coldBoard,/event:"board_first_frame"/);
  assert.equal((app.match(/rememberCommittedAssets\(data\);/g)||[]).length,2);
  assert.match(app,/useLayoutEffect\(\(\) => \{\s*const keyDown = \(e: KeyboardEvent\)/);
 }
+
+// Native application preferences are local only and must not enable Legacy writes.
+assert.match(app,/const documentSyncEnabled=!demoMode&&\(remoteEnabled\|\|selfhostMode\)/);
+assert.match(app,/const lectrisToolbarKey=sharedToolbarKey\+\(applicationServices\?"\.vnext":""\)/);
+assert.match(app,/localStorage.getItem\(lectrisToolbarKey\)\?\?\(applicationServices\?localStorage.getItem\(sharedToolbarKey\):null\)/);
+assert.match(app,/localStorage.getItem\(lectrisSavedLayoutKey\)\?\?\(applicationServices\?localStorage.getItem\(sharedSavedLayoutKey\):null\)/);
+assert.match(app,/if \(!realBoardUI\) return initial.data.view;/);
+assert.match(app,/viewRef.current = view;\s*if \(!realBoardUI\) return;/);
+assert.match(app,/if \(!realBoardUI\) return;\s*const saveViewNow/);

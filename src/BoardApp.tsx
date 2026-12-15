@@ -2521,9 +2521,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // A personal background is viewport preference, never part of the shared board document.
   const personalBackgroundKey="lektrus.personal-background.v1."+authUser.id+"."+boardSummary.id;
   const [personalBackground,setPersonalBackground]=useState<BoardBackground|null>(()=>{
-    if(demoMode)return null;
+    if(!realBoardUI)return null;
     try{
-      const raw=localStorage.getItem("lektrus.personal-background.v1."+authUser.id+"."+boardSummary.id);
+      const raw=localStorage.getItem(personalBackgroundKey);
       return raw?normalizeBoardBackground(JSON.parse(raw)):null;
     }catch{return null}
   });
@@ -2532,7 +2532,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [backgroundIsShared,setBackgroundIsShared]=useState(initial.data.backgroundShared!==false);
   const visibleBoardBackground=backgroundIsShared?boardBackground:(personalBackground??boardBackground);
   const backgroundAppearance=useMemo(()=>boardBackgroundAppearance(visibleBoardBackground),[visibleBoardBackground]);
-  const canChangeBoardBackground=!authorityEditor&&(backgroundIsShared?canManageBoard:true);
+  const canChangeBoardBackground=backgroundIsShared?!authorityEditor&&canManageBoard:!authorityEditor||authorityEditor.applicationServices===true;
   const updateBoardBackground=(patch:Partial<BoardBackground>)=>{
     if(!canChangeBoardBackground)return;
     if(backgroundIsShared)setBoardBackground(current=>normalizeBoardBackground({...current,...patch}));
@@ -2544,9 +2544,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!shared && !personalBackground)setPersonalBackground(normalizeBoardBackground(boardBackground));
   };
   useEffect(()=>{
-    if(demoMode||backgroundIsShared||!personalBackground)return;
+    if(!realBoardUI||backgroundIsShared||!personalBackground)return;
     try{localStorage.setItem(personalBackgroundKey,JSON.stringify(personalBackground))}catch{/* Storage blocked */}
-  },[backgroundIsShared,personalBackground,personalBackgroundKey,demoMode]);
+  },[backgroundIsShared,personalBackground,personalBackgroundKey,realBoardUI]);
   const [previous, setPrevious] = useState<DocumentData | null>(() => {
     if(demoMode)return null;
     try {
@@ -2656,7 +2656,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[]);
   const toolbarDevice=toolbarTouch?"touch":"desktop";
   const toolbarPreview=isAppAdmin?rolePreview:"actual";
-  const lectrisToolbarKey=toolbarPreferenceKey(authUser.id,roleCapabilities.effectiveRole,toolbarDevice,toolbarPreview);
+  const sharedToolbarKey=toolbarPreferenceKey(authUser.id,roleCapabilities.effectiveRole,toolbarDevice,toolbarPreview);
+  // The supported tool subset differs between engines. Inherit the existing
+  // layout on first use, but never overwrite Legacy pins with a filtered list.
+  const lectrisToolbarKey=sharedToolbarKey+(applicationServices?".vnext":"");
   const legacyToolbarKey="lectris.toolbar.v2."+authUser.id+"."+accountRole+"."+(window.matchMedia?.("(pointer:coarse)").matches?"touch":"desktop");
   const availablePinnedTools=useMemo<Tool[]>(()=>tools.filter(t=>!["select","hand","lasso","formula","graph"].includes(t.id)&&toolAllowedForRole(t.id)).map(t=>t.id),[isStudent,canEdit,demoMode]);
   const lectrisDefaultPinned=useMemo<Tool[]>(()=>normalizeToolbarPins(toolbarTouch?TOOLBAR_DEFAULT_TOUCH:TOOLBAR_DEFAULT_DESKTOP,availablePinnedTools),[toolbarTouch,availablePinnedTools]);
@@ -2665,12 +2668,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canEdit)return [];
     if(toolbarChoice?.key===lectrisToolbarKey)return normalizeToolbarPins(toolbarChoice.pinned,availablePinnedTools);
     try{
-      const saved=JSON.parse(localStorage.getItem(lectrisToolbarKey)||"null");
+      const saved=JSON.parse((localStorage.getItem(lectrisToolbarKey)??(applicationServices?localStorage.getItem(sharedToolbarKey):null))||"null");
       const legacy=toolbarPreview==="actual"&&roleCapabilities.effectiveRole===accountRole
         ?JSON.parse(localStorage.getItem(legacyToolbarKey)||"null"):null;
       return resolveToolbarPins(saved,legacy,lectrisDefaultPinned,availablePinnedTools);
     }catch{return lectrisDefaultPinned}
-  },[canEdit,toolbarChoice,lectrisToolbarKey,legacyToolbarKey,toolbarPreview,roleCapabilities.effectiveRole,accountRole,lectrisDefaultPinned,availablePinnedTools]);
+  },[canEdit,toolbarChoice,lectrisToolbarKey,sharedToolbarKey,applicationServices,legacyToolbarKey,toolbarPreview,roleCapabilities.effectiveRole,accountRole,lectrisDefaultPinned,availablePinnedTools]);
   const setLectrisPinned=(next:Tool[])=>{
     if(!canEdit)return;
     const pinned=normalizeToolbarPins(next,availablePinnedTools);
@@ -2688,19 +2691,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [lectrisPanelSettingsOpen,setLectrisPanelSettingsOpen]=useState(false);
   useEffect(()=>{if(!realBoardUI)return;try{localStorage.setItem(lectrisPanelsKey,JSON.stringify(lectrisPanelLayout))}catch{}},[lectrisPanelsKey,lectrisPanelLayout,realBoardUI]);
   const lectrisSavedLayoutKey=lectrisToolbarKey.replace("lectris.toolbar.v3.","lectris.named-layouts.v2.");
+  const sharedSavedLayoutKey=sharedToolbarKey.replace("lectris.toolbar.v3.","lectris.named-layouts.v2.");
   const legacySavedLayoutKey=legacyToolbarKey.replace("lectris.toolbar.v2.","lectris.named-layouts.v1.");
   const [savedLayoutChoice,setSavedLayoutChoice]=useState<{key:string;layouts:LectrisSavedLayout[]}|null>(null);
   const lectrisSavedLayouts=useMemo<LectrisSavedLayout[]>(()=>{
     if(savedLayoutChoice?.key===lectrisSavedLayoutKey)return savedLayoutChoice.layouts;
     try{
-      const saved=localStorage.getItem(lectrisSavedLayoutKey);
+      const saved=localStorage.getItem(lectrisSavedLayoutKey)??(applicationServices?localStorage.getItem(sharedSavedLayoutKey):null);
       const legacy=toolbarPreview==="actual"&&roleCapabilities.effectiveRole===accountRole?localStorage.getItem(legacySavedLayoutKey):null;
       const parsed:unknown=JSON.parse(saved??legacy??"[]");
       if(!Array.isArray(parsed))return [];
       return parsed.filter((x):x is LectrisSavedLayout=>x!==null&&typeof x==="object"&&typeof x.id==="string"&&typeof x.name==="string"&&Array.isArray(x.pinned)&&(x.mode==="standard"||x.mode==="lesson"||x.mode==="focus")).slice(0,12)
         .map(p=>({...p,name:p.name.slice(0,40),pinned:normalizeToolbarPins(p.pinned,tools.map(t=>t.id))}));
     }catch{return []}
-  },[savedLayoutChoice,lectrisSavedLayoutKey,legacySavedLayoutKey,toolbarPreview,roleCapabilities.effectiveRole,accountRole]);
+  },[savedLayoutChoice,lectrisSavedLayoutKey,sharedSavedLayoutKey,applicationServices,legacySavedLayoutKey,toolbarPreview,roleCapabilities.effectiveRole,accountRole]);
   const setLectrisSavedLayouts=(change:(previous:LectrisSavedLayout[])=>LectrisSavedLayout[])=>{
     if(!canEdit)return;
     const layouts=change(lectrisSavedLayouts);
@@ -2760,7 +2764,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>!demoMode||entry.id.startsWith("subject-task-")),[lectrisBoardOrganization.subject,demoMode]);
   const [view, setView] = useState<View>(() => {
-    if (demoMode) return initial.data.view;
+    if (!realBoardUI) return initial.data.view;
     try {
       const raw = localStorage.getItem(viewStorageKey);
       if (!raw) return initial.data.view;
@@ -3366,7 +3370,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // without broadcasting pan/zoom changes as document revisions.
   useEffect(() => {
     viewRef.current = view;
-    if (demoMode) return;
+    if (!realBoardUI) return;
     if (viewSaveTimer.current) clearTimeout(viewSaveTimer.current);
     viewSaveTimer.current = setTimeout(() => {
       viewSaveTimer.current = null;
@@ -3381,10 +3385,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return () => {
       if (viewSaveTimer.current) clearTimeout(viewSaveTimer.current);
     };
-  }, [view, viewStorageKey,demoMode]);
+  }, [view, viewStorageKey,realBoardUI]);
 
   useEffect(() => {
-    if (demoMode) return;
+    if (!realBoardUI) return;
     const saveViewNow = () => {
       try {
         const serialized = JSON.stringify(viewRef.current);
@@ -3404,7 +3408,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       window.removeEventListener("pagehide", saveViewNow);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [viewStorageKey,demoMode]);
+  }, [viewStorageKey,realBoardUI]);
   useEffect(() => {
     if (!presentation || !presentationTimerRunning) return;
     const id = window.setInterval(() => {
@@ -12527,7 +12531,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className={"grid-toggle lektrus-background-toggle"+(backgroundMenuOpen?" active":"")}
             aria-label="Настройки фона доски" aria-expanded={backgroundMenuOpen} aria-controls="lektrus-background-settings"
             onClick={()=>setBackgroundMenuOpen(x=>!x)} title="Фон доски: узор, цвет и прозрачность">
-            <Icon name={boardBackground.mode==="dots"?"dots":boardBackground.mode==="grid"?"grid":"plain"} size={16}/>
+            <Icon name={visibleBoardBackground.mode==="dots"?"dots":visibleBoardBackground.mode==="grid"?"grid":"plain"} size={16}/>
           </button>
         {backgroundMenuOpen&&<div id="lektrus-background-settings" className="lektrus-background-settings"
           role="group" aria-label="Настройки фона доски" onPointerDown={e=>e.stopPropagation()}>
@@ -12556,7 +12560,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div className="lektrus-background-footer">
             {canChangeBoardBackground
               ?<button type="button" onClick={()=>updateBoardBackground({mode:"dots",color:"#f7f7f8",opacity:100})}>Сбросить фон</button>
-              :<small>Настройки задаёт преподаватель</small>}
+              :<small>{authorityEditor&&backgroundIsShared?"Общий фон vNext пока нельзя изменить":"Настройки задаёт преподаватель"}</small>}
             <small>{backgroundIsShared?"Общий фон":"Личный фон для каждого"}</small>
           </div>
         </div>}
