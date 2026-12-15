@@ -75,7 +75,7 @@ export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generat
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
-    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
+    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
       typeof body.text==="string"&&(body.locked===undefined||typeof body.locked==="boolean")&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
       (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
       (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||
@@ -99,6 +99,12 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
           p.x>=0&&p.x<=Number(body.width)&&p.y>=0&&p.y<=Number(body.height),"invalid_native_connector_endpoint");
         Object.freeze(p);
       }
+    }
+    if(body.kind==="cover"){
+      requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        (body.coverOpen===undefined||typeof body.coverOpen==="boolean")&&
+        (body.coverOpacity===undefined||typeof body.coverOpacity==="number"&&Number.isFinite(body.coverOpacity)&&body.coverOpacity>=0&&body.coverOpacity<=1)&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&body.fontSize>=10&&body.fontSize<=48),"invalid_native_cover");
     }
     if(body.kind==="frame"){
       requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&

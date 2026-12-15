@@ -4020,6 +4020,18 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         finally:await b.mouse.up()
                         await ready(b)
                         assert (await recover(pool,board)).object_poses[linked.object_id]==linked
+                        await ready(a)
+                        await a.keyboard.press("u")
+                        await a.mouse.click(*(await screen(a,1050,670)))
+                        await b.locator(".object-cover .cover-view.closed").wait_for(timeout=10000)
+                        await ready(a)
+                        await a.get_by_role("button",name="Сделать прозрачной",exact=True).click()
+                        await b.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
+                        await history_click(a,"Отменить")
+                        await b.locator(".object-cover .cover-view.closed").wait_for(timeout=10000)
+                        await history_click(a,"Повторить")
+                        await b.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
+                        await ready(a)
                         assert all(("object_set",True) in kinds for kinds in object_batches)
                         assert ("object_translate",True) in object_batches[1]
                         assert all(bound for kinds in object_batches for _,bound in kinds)

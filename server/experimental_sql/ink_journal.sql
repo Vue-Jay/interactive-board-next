@@ -200,7 +200,7 @@ ALTER TABLE ink_vnext_imports ADD COLUMN IF NOT EXISTS object_pose_index_ready b
 CREATE TABLE IF NOT EXISTS ink_vnext_object_poses (
     board_id uuid NOT NULL REFERENCES ink_vnext_imports(board_id) ON DELETE CASCADE,
     object_id text NOT NULL CHECK(object_id ~ '^[A-Za-z0-9_-]{1,128}$'),
-    kind text NOT NULL CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector')),
+    kind text NOT NULL CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector','cover')),
     author text CHECK(char_length(author) BETWEEN 1 AND 128),
     locked boolean NOT NULL,
     generation bigint NOT NULL CHECK(generation BETWEEN 1 AND 9007199254740991),
@@ -219,7 +219,7 @@ CREATE TABLE IF NOT EXISTS ink_vnext_object_poses (
 -- stream and cannot admit ordinary-object motion.
 ALTER TABLE ink_vnext_object_poses DROP CONSTRAINT IF EXISTS ink_vnext_object_poses_kind_check;
 ALTER TABLE ink_vnext_object_poses ADD CONSTRAINT ink_vnext_object_poses_kind_check
-    CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector'));
+    CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector','cover'));
 ALTER TABLE ink_vnext_object_poses ADD COLUMN IF NOT EXISTS body text;
 ALTER TABLE ink_vnext_streams ADD COLUMN IF NOT EXISTS object_pose_checkpoint jsonb;
 -- Preserve v1 arrays; v2 carries the explicit audited scope so missing

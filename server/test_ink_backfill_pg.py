@@ -2158,6 +2158,21 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
             await submit(dict(unlocking,body=dict(lock_body,text="bypass")),actor=TEACHER)
         assert (await submit(unlocking,actor=TEACHER)).sequence==24
         assert not (await recover(pool,board)).object_poses["square"].locked
+        cover_body=dict(kind="cover",createdBy=str(TEACHER),width=170,height=180,text="",color="#5355c9",fontSize=17,coverOpen=False,coverOpacity=1)
+        cover=dict(shape,object_id="cover",op_id="cover-add",body=cover_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(cover,body=dict(cover_body,createdBy=str(STUDENT))))
+        for bad in (dict(cover_body,coverOpacity=1.1),dict(cover_body,coverOpen="true"),dict(cover_body,color="url(bad)")):
+            with pytest.raises(InkJournalError,match="invalid_native_cover"):
+                await submit(dict(cover,body=bad),actor=TEACHER)
+        assert (await submit(cover,actor=TEACHER)).sequence==25
+        opened=dict(cover,op_id="cover-open",generation=1,body=dict(cover_body,coverOpen=True,coverOpacity=0))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(opened)
+        assert (await submit(opened,actor=TEACHER)).sequence==26
+        assert (await submit(dict(cover,op_id="cover-close",generation=2),actor=TEACHER)).sequence==27
+        assert await compact(pool,board)
+        assert json.loads((await recover(pool,board)).object_poses["cover"].body)==cover_body
         await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
         assert denied.status_code==409,denied.text
@@ -2309,7 +2324,8 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
 @pytest.mark.parametrize("prior_digest",["fc32cc8590baf454b9034caf28de5e857dc19d52cd0d7d6a153c7693590b3e6f",
     "14cc8f37ad974e3b17716270c90c882e3f735d36b076d05e453d92124de3068f",
     "8eb4fbd11447b7326b11d708545bcc2af583b29b0f248a677f451c9595b41844",
-    "ef80918afdd1c491dc9e35c182ea0bfa572f653d5b14d95bad9bc5741aea4109"])
+    "ef80918afdd1c491dc9e35c182ea0bfa572f653d5b14d95bad9bc5741aea4109",
+    "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750"])
 @pytest.mark.asyncio
 async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_digest):
     from schema import apply_native_release_schema
@@ -2343,9 +2359,9 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
             if not prior_digest.startswith("ef80"):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('frame')")
-            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector')")
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover')")
             assert not await apply_native_release_schema(conn)
-            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==6
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==7
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
         finally:

@@ -4527,9 +4527,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
-          (isStudent&&["image","pdf","formula","table","frame"].includes((item??old)!.kind))){
+          (isStudent&&["image","pdf","formula","table","frame","cover"].includes((item??old)!.kind))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         let durable=item??{...old!,hidden:true};
@@ -4547,6 +4547,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden","locked",
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
             body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
+            body.kind==="cover"?["color","fontSize","coverOpen","coverOpacity"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
             ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
@@ -6177,7 +6178,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     } else if (tool === "cover") {
       e.preventDefault();
       const item: Item = { id: createId(), kind: "cover", x: p.x - 85, y: p.y - 90, width: 170, height: 180, text: "", coverOpen: false, coverOpacity: 1, fontSize: 17, color: "#5355c9" };
-      commit([...itemsRef.current, item]);
+      const saved=commit([...itemsRef.current, item]);
+      if(authorityEditor){
+        if(saved)void saved.then(()=>setSelected([item.id]),()=>{});
+        setTool("select");
+        return;
+      }
       setSelected([item.id]);
       setTool("select");
       window.setTimeout(() => startEdit(item), 0);
@@ -8596,8 +8602,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const toggleCover = (item: Item) => {
-    if (item.kind !== "cover" || item.locked) return;
-    commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, coverOpen: !item.coverOpen } : candidate));
+    if (item.kind !== "cover" || item.locked || isStudent || !canEdit) return;
+    const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
+    if(!latest||latest.locked||latest.coverOpen!==item.coverOpen)return;
+    commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, coverOpen: !item.coverOpen,...(item.coverOpen&&item.coverOpacity===0?{coverOpacity:1}:{}) } : candidate));
+  };
+
+  const commitNativeCoverOpacity=(id:string,generation:number|undefined,value:number)=>{
+    if(!authorityEditor?.nativeObjects||!canEdit||isStudent||!Number.isFinite(value)||value<0||value>1)return;
+    const pose=authorityEditor.session.getConfirmedObjectPose(id);
+    const item=itemsRef.current.find(candidate=>candidate.id===id);
+    if(!pose?.body||pose.generation!==generation||!item||item.kind!=="cover"||item.locked)return;
+    if((item.coverOpen?0:item.coverOpacity??1)===value)return;
+    commit(itemsRef.current.map(candidate=>candidate.id===id?{...candidate,coverOpen:value===0,coverOpacity:value}:candidate));
   };
 
   const openFrameNotesEditor = (frame: Item) => {
@@ -12520,7 +12537,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 </span>
               )}
               {singleSelected?.kind === "cover" && !isStudent && !selectionLocked && (
-                <span className="cover-selection-controls"><button type="button" className={singleSelected.coverOpen ? "active" : ""} onClick={() => toggleCover(singleSelected)} title="Прозрачность шторки"><Icon name={singleSelected.coverOpen ? "eye-off" : "eye"} size={15}/><span>{singleSelected.coverOpen ? "Закрыть" : "Прозрачная"}</span></button><input type="range" min="0" max="100" value={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)} onChange={e=>{const opacity=Number(e.target.value)/100;commit(itemsRef.current.map(i=>i.id===singleSelected.id?{...i,coverOpen:opacity===0,coverOpacity:opacity}:i))}} aria-label="Непрозрачность шторки"/></span>
+                <span className="cover-selection-controls"><button type="button" className={singleSelected.coverOpen ? "active" : ""} onClick={() => toggleCover(singleSelected)} title="Прозрачность шторки"><Icon name={singleSelected.coverOpen ? "eye-off" : "eye"} size={15}/><span>{singleSelected.coverOpen ? "Закрыть" : "Прозрачная"}</span></button>{authorityEditor?<input key={singleSelected.id+":"+authorityEditor.session.getConfirmedObjectPose(singleSelected.id)?.generation} type="range" min="0" max="100" defaultValue={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)}
+                  onPointerUp={e=>commitNativeCoverOpacity(singleSelected.id,authorityEditor.session.getConfirmedObjectPose(singleSelected.id)?.generation,Number(e.currentTarget.value)/100)}
+                  onKeyUp={e=>commitNativeCoverOpacity(singleSelected.id,authorityEditor.session.getConfirmedObjectPose(singleSelected.id)?.generation,Number(e.currentTarget.value)/100)}
+                  onPointerCancel={e=>{e.currentTarget.value=String(Math.round((singleSelected.coverOpen?0:singleSelected.coverOpacity??1)*100))}}
+                  aria-label="Непрозрачность шторки"/>:<input type="range" min="0" max="100" value={Math.round((singleSelected.coverOpen?0:(singleSelected.coverOpacity??1))*100)} onChange={e=>{const opacity=Number(e.target.value)/100;commit(itemsRef.current.map(i=>i.id===singleSelected.id?{...i,coverOpen:opacity===0,coverOpacity:opacity}:i))}} aria-label="Непрозрачность шторки"/>}</span>
               )}
               {singleSelected?.kind === "fraction" && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (<span className="graph-selection-controls"><button type="button" onClick={()=>openFractionEditor(singleSelected)} title="Редактировать дробь"><Icon name="shape" size={15}/><span>Дробь</span></button></span>)}
               {singleSelected?.kind==="graph"&&isSubjectBoard(singleSelected)&&

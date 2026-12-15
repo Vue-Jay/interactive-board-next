@@ -71,6 +71,13 @@ def native_pose(key, x, y, body, generation):
                     or binding["itemId"]==key
                     or not _number(binding["nx"],0,1) or not _number(binding["ny"],0,1)):
                 raise ValueError("invalid_native_connector_binding")
+    elif body.get("kind") == "cover":
+        if (extra - {"color","fontSize","coverOpen","coverOpacity"}
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or type(body.get("coverOpen",False)) is not bool
+                or not _number(body.get("coverOpacity",1),0,1)
+                or not _number(body.get("fontSize",17),10,48)):
+            raise ValueError("invalid_native_cover")
     elif body.get("kind") == "frame":
         if (extra - {"color","presentationOrder","notes"}
                 or not isinstance(body.get("color"), str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])

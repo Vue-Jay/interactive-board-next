@@ -49,11 +49,11 @@ assert.equal(tool.readBoardSessionTool("board-1","teacher",8),"select");
 assert.equal(tool.readBoardSessionTool("board-2","teacher",7),"select");
 for(const id of tool.BOARD_SESSION_TOOLS){
  const basic=["select","hand","lasso","pen","marker","eraser"].includes(id);
- const native=basic||["text","shape","formula","sticky","media","table","frame","connector"].includes(id);
+ const native=basic||["text","shape","formula","sticky","media","table","frame","connector","cover"].includes(id);
  assert.equal(tool.canUseAuthoritySessionTool(id,false,false),basic,id+" imported teacher");
  assert.equal(tool.canUseAuthoritySessionTool(id,false,true),basic,id+" imported student");
  assert.equal(tool.canUseAuthoritySessionTool(id,true,false),native,id+" native teacher");
- assert.equal(tool.canUseAuthoritySessionTool(id,true,true),native&&!["formula","table","frame"].includes(id),id+" native student");
+ assert.equal(tool.canUseAuthoritySessionTool(id,true,true),native&&!["formula","table","frame","cover"].includes(id),id+" native student");
 }
 assert.equal(tool.canUseAuthoritySessionTool("unknown",true,false),false);
 // Persisted pencil pressure must allow the actual fifth preset: 22px.

@@ -223,7 +223,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     if not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1", board_id):
                         raise PermissionError("native_board_required")
                     if ink_participant_capabilities(role,participant)[0] == "student" and (
-                            frames[index]["body"].get("kind") in ("image","pdf","formula","table","frame")
+                            frames[index]["body"].get("kind") in ("image","pdf","formula","table","frame","cover")
                             or current and current.author!=str(actor)
                             or current and (current.locked or frames[index]["body"].get("locked",False) is True)):
                         raise PermissionError("protected_object")
