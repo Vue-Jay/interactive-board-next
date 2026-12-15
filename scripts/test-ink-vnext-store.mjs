@@ -415,3 +415,27 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.equal(finishNativeBoardResize(base,base,base,4,pose,true,"student"),null);
   console.log("Native resize: preserve body, role and lock checks, stale generation and no-op rejected PASS");
 }
+
+{
+  const {finishNativeBoardRotation}=load("boardAppAuthorityMove");
+  const {nativeAnchorRotation,projectNativeConnectors,connectorItemFromPoints,syncBoundConnectors}=load("boardConnectorProjection");
+  const base={id:"target",kind:"shape",createdBy:"student",x:100,y:100,width:80,height:40,text:""};
+  const pose={id:base.id,generation:7,x:base.x,y:base.y,body:base};
+  const rotated=finishNativeBoardRotation(base,base,-270,7,pose,true,"student");
+  assert.deepEqual(clone(rotated),{...base,rotation:90});
+  assert.equal(finishNativeBoardRotation(base,base,360,7,pose,true,"student"),null);
+  assert.equal(finishNativeBoardRotation(base,base,90,6,pose,true,"student"),null);
+  assert.equal(finishNativeBoardRotation(base,base,90,7,pose,true,"other"),null);
+  assert.equal(finishNativeBoardRotation(base,base,NaN,7,pose,false,"teacher"),null);
+  const point=nativeAnchorRotation({x:180,y:120},rotated);
+  assert.ok(Math.abs(point.x-140)<1e-8&&Math.abs(point.y-160)<1e-8);
+  const inverse=nativeAnchorRotation(point,rotated,true);
+  assert.ok(Math.abs(inverse.x-180)<1e-8&&Math.abs(inverse.y-120)<1e-8);
+  const raw=connectorItemFromPoints({x:180,y:120},{x:300,y:120},"arrow","#123456",3,"link","straight",{itemId:"target",nx:1,ny:.5});
+  const projected=projectNativeConnectors([rotated,raw])[1];
+  assert.ok(Math.abs(projected.x+projected.connectorStart.x-140)<1e-8&&Math.abs(projected.y+projected.connectorStart.y-160)<1e-8);
+  const legacy=syncBoundConnectors([rotated,raw])[1];
+  assert.equal(legacy.x+legacy.connectorStart.x,180);
+  assert.equal(legacy.y+legacy.connectorStart.y,120);
+  console.log("Native rotation: generation/role, normalized angle, rotated anchors and legacy projection unchanged PASS");
+}

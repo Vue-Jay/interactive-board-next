@@ -108,3 +108,17 @@ export function finishNativeBoardResize(base:Item,latest:Item|undefined,candidat
   if(x===latest.x&&y===latest.y&&width===latest.width&&height===latest.height)return null;
   return {...latest,x,y,width,height};
 }
+
+/** Rotate only the geometry field of a confirmed native body. */
+export function finishNativeBoardRotation(base:Item,latest:Item|undefined,rotation:number,
+  capturedGeneration:number|undefined,pose:ReturnType<Session["getConfirmedObjectPose"]>,
+  student:boolean,author:string):Item|null{
+  if(!latest||!pose?.body||capturedGeneration===undefined||pose.generation!==capturedGeneration||
+    latest.id!==base.id||pose.id!==base.id||latest.kind!==base.kind||
+    !canResizeNativeBoardObject(latest,student,author)||latest.x!==pose.x||latest.y!==pose.y||
+    (["x","y","width","height","rotation"] as const).some(key=>latest[key]!==base[key])||
+    !Number.isFinite(rotation))return null;
+  const normalized=((rotation%360)+360)%360;
+  if(normalized===(((latest.rotation??0)%360)+360)%360)return null;
+  return {...latest,rotation:normalized};
+}

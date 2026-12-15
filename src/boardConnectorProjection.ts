@@ -32,14 +32,24 @@ export const connectorItemFromPoints = (
   };
 };
 
-const bindingPoint = (binding: ConnectorBinding | undefined, byId: ReadonlyMap<string,Item>): Point | null => {
+/** Map a point in the unrotated world-aligned object box to/from the
+ * actual native display. Legacy bindings retain their historical semantics. */
+export function nativeAnchorRotation(point:Point,item:Pick<Item,"x"|"y"|"width"|"height"|"rotation">,inverse=false):Point{
+  const angle=(item.rotation??0)*(inverse?-1:1)*Math.PI/180;
+  if(!angle)return point;
+  const cx=item.x+item.width/2,cy=item.y+item.height/2;
+  const dx=point.x-cx,dy=point.y-cy;
+  return {x:cx+dx*Math.cos(angle)-dy*Math.sin(angle),y:cy+dx*Math.sin(angle)+dy*Math.cos(angle)};
+}
+const bindingPoint = (binding: ConnectorBinding | undefined, byId: ReadonlyMap<string,Item>,native=false): Point | null => {
   if (!binding) return null;
   const target = byId.get(binding.itemId);
   if (!target) return null;
-  return {
+  const point={
     x: target.x + target.width * binding.nx,
     y: target.y + target.height * binding.ny,
   };
+  return native?nativeAnchorRotation(point,target):point;
 };
 
 export const syncBoundConnectors = (source: Item[],preserveNativeBindings=false): Item[] => {
@@ -57,8 +67,8 @@ export const syncBoundConnectors = (source: Item[],preserveNativeBindings=false)
       (!item.connectorStartBinding&&!item.connectorEndBinding))return item;
     const startFallback = { x: item.x + (item.connectorStart?.x ?? 0), y: item.y + (item.connectorStart?.y ?? item.height / 2) };
     const endFallback = { x: item.x + (item.connectorEnd?.x ?? item.width), y: item.y + (item.connectorEnd?.y ?? item.height / 2) };
-    const boundStart = bindingPoint(item.connectorStartBinding, byId);
-    const boundEnd = bindingPoint(item.connectorEndBinding, byId);
+    const boundStart = bindingPoint(item.connectorStartBinding, byId,preserveNativeBindings);
+    const boundEnd = bindingPoint(item.connectorEndBinding, byId,preserveNativeBindings);
     const start = boundStart ?? startFallback;
     const end = boundEnd ?? endFallback;
     const startBinding = boundStart||preserveNativeBindings ? item.connectorStartBinding : undefined;

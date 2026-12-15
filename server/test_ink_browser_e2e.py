@@ -3917,6 +3917,35 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await history_click(a,"Отменить")
                         await wait_room(board,lambda v:v.object_poses[shape.object_id].width==shape.width)
                         await ready(a)
+                        # Native rotate uses the same generation-checked body edit.
+                        original=(await recover(pool,board)).object_poses[shape.object_id]
+                        await a.mouse.click(*(await screen(a,original.x+original.width/2,original.y+original.height/2)))
+                        handle=a.locator('[data-transform-handle="rotate"]:visible')
+                        await handle.wait_for(timeout=5000)
+                        rect=await handle.bounding_box()
+                        assert rect
+                        hx,hy=rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+                        cx,cy=await screen(a,original.x+original.width/2,original.y+original.height/2)
+                        await a.mouse.move(hx,hy)
+                        await a.keyboard.down("Shift")
+                        await a.mouse.down()
+                        try:
+                            await a.mouse.move(cx-(hy-cy),cy+(hx-cx),steps=8)
+                            await a.locator('[data-native-rotate-preview="true"]').wait_for(timeout=5000)
+                            assert (await recover(pool,board)).object_poses[shape.object_id]==original
+                        finally:
+                            await a.mouse.up()
+                            await a.keyboard.up("Shift")
+                        turned=(await wait_room(board,lambda v:v.object_poses[shape.object_id].rotation%360==90)).object_poses[shape.object_id]
+                        assert turned.x==original.x and turned.y==original.y
+                        await b.wait_for_function("""()=>document.querySelector('.object-shape')?.style.transform.includes('90deg')""",timeout=8000)
+                        await history_click(a,"Отменить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].rotation==original.rotation)
+                        await history_click(a,"Повторить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].rotation==turned.rotation)
+                        await history_click(a,"Отменить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].rotation==original.rotation)
+                        await ready(a)
                         # BoardApp cloneItems emits locked=false for new copies.
                         await a.keyboard.press("Control+c")
                         await a.keyboard.press("Control+v")

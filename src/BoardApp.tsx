@@ -1,5 +1,5 @@
-import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit} from "./boardConnectorProjection";
-import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
+import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
+import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -595,16 +595,17 @@ const snappedConnectorEnd = (start: Point, end: Point, snap45: boolean): Point =
 
 type ConnectorAnchorHit = { point: Point; binding: ConnectorBinding };
 
-const connectorAnchor = (point: Point, items: Item[], threshold: number, excludeId?: string): ConnectorAnchorHit | null => {
+const connectorAnchor = (point: Point, items: Item[], threshold: number, excludeId?: string,native=false): ConnectorAnchorHit | null => {
   let best: ConnectorAnchorHit | null = null;
   let bestDistance = threshold;
   for (const item of items) {
     if (item.id === excludeId || item.hidden || item.kind === "connector" || item.kind === "frame") continue;
     const left = item.x, right = item.x + item.width, top = item.y, bottom = item.y + item.height;
-    const insideBounds = point.x >= left && point.x <= right && point.y >= top && point.y <= bottom;
-    if (!insideBounds && (point.x < left - threshold || point.x > right + threshold || point.y < top - threshold || point.y > bottom + threshold)) continue;
-    const clampX = Math.max(left, Math.min(right, point.x));
-    const clampY = Math.max(top, Math.min(bottom, point.y));
+    const localPoint=native?nativeAnchorRotation(point,item,true):point;
+    const insideBounds = localPoint.x >= left && localPoint.x <= right && localPoint.y >= top && localPoint.y <= bottom;
+    if (!insideBounds && (localPoint.x < left - threshold || localPoint.x > right + threshold || localPoint.y < top - threshold || localPoint.y > bottom + threshold)) continue;
+    const clampX = Math.max(left, Math.min(right, localPoint.x));
+    const clampY = Math.max(top, Math.min(bottom, localPoint.y));
     const candidates: ConnectorAnchorHit[] = [
       { point: { x: clampX, y: top }, binding: { itemId: item.id, nx: item.width ? (clampX - left) / item.width : .5, ny: 0 } },
       { point: { x: clampX, y: bottom }, binding: { itemId: item.id, nx: item.width ? (clampX - left) / item.width : .5, ny: 1 } },
@@ -612,6 +613,7 @@ const connectorAnchor = (point: Point, items: Item[], threshold: number, exclude
       { point: { x: right, y: clampY }, binding: { itemId: item.id, nx: 1, ny: item.height ? (clampY - top) / item.height : .5 } },
     ];
     for (const candidate of candidates) {
+      if(native)candidate.point=nativeAnchorRotation(candidate.point,item);
       const distance = Math.hypot(point.x - candidate.point.x, point.y - candidate.point.y);
       if ((insideBounds && best == null) || distance <= bestDistance) {
         bestDistance = distance;
@@ -5558,14 +5560,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const g = gesture.current;
     finishViewerPan(cancel,g?.view);
     if (!g) return;
-    if(authorityEditor&&g.mode==="resize"){
+    if(authorityEditor&&(g.mode==="resize"||g.mode==="rotate")){
       gesture.current=null;
       setPreview(null);clearGuides();
       if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
       if(cancel||!canEdit||!authorityEditor.nativeObjects||!g.transformItem||!g.authorityResizePreview)return;
       const base=g.transformItem,latest=itemsRef.current.find(item=>item.id===base.id);
-      const next=finishNativeBoardResize(base,latest,g.authorityResizePreview,g.authorityGeneration,
-        authorityEditor.session.getConfirmedObjectPose(base.id),isStudent,authUser.id);
+      const pose=authorityEditor.session.getConfirmedObjectPose(base.id);
+      const next=g.mode==="rotate"
+        ?finishNativeBoardRotation(base,latest,g.authorityResizePreview.rotation??0,g.authorityGeneration,pose,isStudent,authUser.id)
+        :finishNativeBoardResize(base,latest,g.authorityResizePreview,g.authorityGeneration,pose,isStudent,authUser.id);
       if(next)commit(itemsRef.current.map(item=>item.id===next.id?next:item));
       else if(authorityEditor.session.getConfirmedObjectPose(base.id)?.generation!==g.authorityGeneration)
         setNotice("Объект изменился у другого участника.");
@@ -5982,7 +5986,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const transformHandle = handleEl?.dataset.transformHandle;
     if ((tool === "select" || tool === "hand" || tool === "lasso") && transformHandle && hit && canEdit && !hit.locked && canTransformBoardObject(hit) && selected.length === 1 && selected[0] === hit.id) {
       const pose=authorityEditor?.session.getConfirmedObjectPose(hit.id);
-      if(authorityEditor&&(transformHandle==="rotate"||!authorityEditor.nativeObjects||!pose?.body||
+      if(authorityEditor&&(!authorityEditor.nativeObjects||!pose?.body||
         !authorityEditor.session.canStartGesture("objectMove")||!canResizeNativeBoardObject(hit,isStudent,authUser.id)))return;
       e.preventDefault();
       e.stopPropagation();
@@ -6230,7 +6234,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     if (mode !== "drag") e.preventDefault();
     const connectorStartHit = mode === "connector"
-      ? connectorAnchor(p, authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):itemsRef.current, 18 / view.zoom)
+      ? connectorAnchor(p, authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):itemsRef.current, 18 / view.zoom,undefined,!!authorityEditor)
       : null;
     const gesturePoint = mode === "connector"
       ? (connectorStartHit?.point ?? p)
@@ -6475,7 +6479,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const move = (e: PE<HTMLElement>) => {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
-    if(authorityEditor&&!["drag","hand-smart","pan","marquee","lasso","connector","connector-end","resize"].includes(g.mode))return;
+    if(authorityEditor&&!["drag","hand-smart","pan","marquee","lasso","connector","connector-end","resize","rotate"].includes(g.mode))return;
     const p = local(e.clientX, e.clientY);
     const dx = p.x - g.start.x,
       dy = p.y - g.start.y;
@@ -6554,7 +6558,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const baseStart = { x: base.x + (base.connectorStart?.x ?? 0), y: base.y + (base.connectorStart?.y ?? 0) };
       const baseEnd = { x: base.x + (base.connectorEnd?.x ?? base.width), y: base.y + (base.connectorEnd?.y ?? base.height) };
       const raw = world(p);
-      const magnetic = connectorAnchor(raw,authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):g.before,18/g.view.zoom,base.id);
+      const magnetic = connectorAnchor(raw,authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):g.before,18/g.view.zoom,base.id,!!authorityEditor);
       const moving = magnetic?.point ?? raw;
       const startPoint = g.handle === "start" ? moving : baseStart;
       const endPoint = g.handle === "end" ? moving : baseEnd;
@@ -6628,12 +6632,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const a1 = Math.atan2(now.y - cy, now.x - cx);
         let rotation = (base.rotation ?? 0) + (a1 - a0) * 180 / Math.PI;
         if (e.shiftKey) rotation = Math.round(rotation / 90) * 90;
+        if(authorityEditor){
+          g.authorityResizePreview={...base,rotation};
+          setPreview(g.authorityResizePreview);
+          return;
+        }
         if(!paintCompositorRotation(g,base,rotation))
           display(g.before.map((item) => item.id === base.id ? { ...item, rotation } : item));
       }
     } else if (g.mode === "connector") {
       const raw = world(p);
-      const magnetic = connectorAnchor(raw,authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):g.before,18/g.view.zoom);
+      const magnetic = connectorAnchor(raw,authorityEditor?itemsRef.current.filter(isNativeConnectorTarget):g.before,18/g.view.zoom,undefined,!!authorityEditor);
       const point = magnetic?.point ?? snappedConnectorEnd(g.path[0], raw, e.shiftKey);
       g.connectorEndBinding = magnetic?.binding;
       g.path = [g.path[0], point];
@@ -12216,8 +12225,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               );
             })}
-            {preview && authorityEditor&&gesture.current?.mode==="resize" ? (
-              <div data-native-resize-preview="true" aria-hidden="true"
+            {preview && authorityEditor&&(gesture.current?.mode==="resize"||gesture.current?.mode==="rotate") ? (
+              <div data-native-resize-preview={gesture.current?.mode==="resize"?"true":undefined}
+                data-native-rotate-preview={gesture.current?.mode==="rotate"?"true":undefined} aria-hidden="true"
                 style={{position:"absolute",pointerEvents:"none",boxSizing:"border-box",zIndex:20,
                   left:preview.x,top:preview.y,width:preview.width,height:preview.height,
                   transform:`rotate(${preview.rotation??0}deg)`,border:"2px dashed #5355c9"}}/>
@@ -12290,6 +12300,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <Icon name="hand" size={13} />
                 <span>Переместить</span>
               </button>
+              {(!authorityEditor||authorityEditor.nativeObjects&&canResizeNativeBoardObject(singleSelected,isStudent,authUser.id))&&<>
               <div className="screen-rotate-connector" />
               <button
                 className="screen-rotate-handle"
@@ -12299,7 +12310,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 aria-label="Повернуть объект"
               >
                 <Icon name="rotate-right" size={14} />
-              </button>
+              </button></>}
               {(!authorityEditor||authorityEditor.nativeObjects&&canResizeNativeBoardObject(singleSelected,isStudent,authUser.id))&&(["nw","n","ne","e","se","s","sw","w"] as const).map((h) => (
                 <button
                   key={h}
