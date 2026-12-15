@@ -2151,6 +2151,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditChecklist=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
+  const canUseMathSubjects=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditFrame=canEdit&&(!authorityEditor||!!authorityEditor.nativeObjects&&roleCapabilities.canCreateAssignments);
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
   const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
@@ -2824,7 +2825,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     document.addEventListener("visibilitychange",read);
     return()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",read)};
   },[applicationServices,authorityEditor,boardSummary.id]);
-  const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>!demoMode||entry.id.startsWith("subject-task-")),[lectrisBoardOrganization.subject,demoMode]);
+  const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>(!demoMode||entry.id.startsWith("subject-task-"))&&(!authorityEditor||entry.id.startsWith("math-"))),[lectrisBoardOrganization.subject,demoMode,authorityEditor]);
   const [view, setView] = useState<View>(() => {
     if (!realBoardUI) return initial.data.view;
     try {
@@ -2995,7 +2996,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     detachedEditorOrigin.current={base,existing:!!stored};
     return base;
   };
-  const openFractionEditor=(item:Item)=>{markDetachedEditor(item);setFractionEditorId(item.id);};
+  const openFractionEditor=(item:Item)=>{if(authorityEditor&&!canUseMathSubjects)return;markDetachedEditor(item);setFractionEditorId(item.id);};
   const detachedEditorResult=(base:Item,next:Item,create:boolean,fields:readonly (keyof Item)[])=>{
     const origin=detachedEditorOrigin.current;
     const latest=itemsRef.current.find(candidate=>candidate.id===base.id);
@@ -3079,8 +3080,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
   const [subjectToolsOpen,setSubjectToolsOpen]=useState(false);
   const [subjectToolsAnchor,setSubjectToolsAnchor]=useState<HTMLElement|null>(null);
-  useEffect(()=>{if(!canCreateAssignments){setSubjectToolsOpen(false);setSubjectToolsAnchor(null)}},[canCreateAssignments]);
-  const toggleSubjectTools=(anchor:HTMLElement)=>{if(!canCreateAssignments)return;setSubjectToolsAnchor(anchor);setSubjectToolsOpen(open=>!open);setMobileToolsOpen(false);setDesktopToolsExpanded(false)};
+  useEffect(()=>{if(!canUseMathSubjects){setSubjectToolsOpen(false);setSubjectToolsAnchor(null)}},[canUseMathSubjects]);
+  const toggleSubjectTools=(anchor:HTMLElement)=>{if(!canUseMathSubjects)return;setSubjectToolsAnchor(anchor);setSubjectToolsOpen(open=>!open);setMobileToolsOpen(false);setDesktopToolsExpanded(false)};
   const [colorMenuOpen,setColorMenuOpen]=useState(false);
   // "Ещё" is a transient floating menu, not a persistent expansion of the rail.
   const [desktopToolsExpanded,setDesktopToolsExpanded]=useState(false);
@@ -4529,14 +4530,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
-          (isStudent&&["image","pdf","formula","table","frame","cover"].includes((item??old)!.kind))){
+          (isStudent&&["image","pdf","formula","table","frame","cover","fraction"].includes((item??old)!.kind))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         const studyFields: string[]=(item??old)!.kind==="checklist"?["checklistDone"]:
           (item??old)!.kind==="quiz"?["quizSelected","quizRevealed"]:
-          (item??old)!.kind==="flashcard"?["flashcardFlipped","flashcardMastery"]:[];
+          (item??old)!.kind==="flashcard"?["flashcardFlipped","flashcardMastery"]:
+          (item??old)!.kind==="graph"&&old?.graphFigureId!=="lektrus-chart"?["graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphMidpoints","graphConstraints","graphFreePathStart","graphGrid","graphSnap","graphMagneticSnap","graphAxisLabelScale","graphXMin","graphXMax","graphYMin","graphYMax","graphRotationX","graphRotationY"]:[];
         const studentStudy=isStudent&&studyFields.length>0&&!!old&&!!item&&old.kind===item.kind&&
           !old.locked&&!!pose?.body&&Object.keys({...old,...item}).every(field=>
             studyFields.includes(field)||JSON.stringify(old[field as keyof Item])===JSON.stringify(item[field as keyof Item]));
@@ -4569,6 +4571,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             body.kind==="checklist"?["color","fontSize","checklistItems","checklistDone"]:
             body.kind==="quiz"?["color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"]:
             body.kind==="flashcard"?["color","fontSize","flashcardBack","flashcardFlipped","flashcardMastery"]:
+            body.kind==="graph"?["color","graphFigureId","graphExpression","graphTriangleVertex","graphFreePathStart","graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea","graphRotationX","graphRotationY","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphPurpose","graphAxisMode","graphType","graphTriangleInputMode","graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints","graphParallelMarks","graphTriangleLines","graphGivenSides","graphGivenAngles","chartStyle","chartEntries"]:
+            body.kind==="fraction"?["color","fractionMode","fractionNumerator","fractionDenominator"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
             ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
@@ -7979,6 +7983,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const liveGraphDraftRef=useRef<GraphDraft|null>(null);
   const graphLiveBaseRef=useRef<Item|null>(null);
   const openGraphEditor = (item: Item) => {
+    if(authorityEditor&&(!canUseMathSubjects||!canEdit))return;
     if(isSubjectBoard(item)){
       setSelected([item.id]);
       if(roleCapabilities.canUseTeacherTools)openSubjectBoardEntry(item,boardTone(item)==="chemistry"?"equation":"task");
@@ -8008,6 +8013,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setGraphEditorId(item.id);setGraphDraft(next);
   };
   const closeGraphEditor=()=>{
+    if(authorityEditor&&checklistSaving.current)return;
     setGraphEditorId(null);setGraphDraft(null);setPendingMathItem(null);
     liveGraphDraftRef.current=null;graphLiveBaseRef.current=null;
   };
@@ -8016,6 +8022,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!before)return;
     const proposed=typeof update==="function"?update(before):update;
     if(!proposed||JSON.stringify(before)===JSON.stringify(proposed))return;
+    if(authorityEditor){liveGraphDraftRef.current=proposed;setGraphDraft(proposed);return;}
     const exists=!!graphEditorId&&itemsRef.current.some(item=>item.id===graphEditorId);
     const latest=exists?itemsRef.current.find(item=>item.id===graphEditorId):null;
     const merged=latest?mergeEditedValue(before,proposed,graphDraftFromItem(latest)):proposed;
@@ -8031,6 +8038,23 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const saveGraphEditor=()=>{
     if(!graphEditorId||!liveGraphDraftRef.current){closeGraphEditor();return;}
     const d=liveGraphDraftRef.current;
+    if(authorityEditor){
+      if(checklistSaving.current||!canUseMathSubjects)return;
+      const base=graphLiveBaseRef.current;
+      const latest=itemsRef.current.find(item=>item.id===graphEditorId);
+      const pending=pendingMathItem?.id===graphEditorId?pendingMathItem:null;
+      if(!base||(!pending&&(!latest||latest.locked||Object.keys({...base,...latest}).some(key=>key!=="x"&&key!=="y"&&JSON.stringify(base[key as keyof Item])!==JSON.stringify(latest[key as keyof Item]))))){
+        setNotice("Чертёж изменён другим участником. Откройте его заново.");return;
+      }
+      const updated=graphItemFromDraft(pending??latest!,d);
+      if(!pending&&JSON.stringify(updated)===JSON.stringify(latest)){closeGraphEditor();return;}
+      const submitted=commit(pending?[...itemsRef.current,updated]:itemsRef.current.map(item=>item.id===updated.id?updated:item));
+      if(!submitted)return;
+      checklistSaving.current=true;
+      void submitted.then(()=>{checklistSaving.current=false;closeGraphEditor();setSelected([updated.id]);setNotice("Чертёж сохранён");})
+        .catch(error=>setNotice(String(error))).finally(()=>{checklistSaving.current=false});
+      return;
+    }
     if(!itemsRef.current.some(item=>item.id===graphEditorId)){
       const pending=pendingMathItem?.kind==="graph"&&pendingMathItem.id===graphEditorId?pendingMathItem:null;
       if(pending)commit([...itemsRef.current,graphItemFromDraft(pending,d)]);
@@ -8042,14 +8066,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // already use the latest item synchronously and never overwrite the whole
   // previous draft when an unrelated point changes.
   useEffect(()=>{
-    if(!graphEditorId)return;
+    if(!graphEditorId||authorityEditor)return;
     const current=remoteLiveItems[graphEditorId]??items.find(item=>item.id===graphEditorId);
     if(!current)return;
     const updated=graphDraftFromItem(current);
     if(JSON.stringify(updated)!==JSON.stringify(liveGraphDraftRef.current)){
       liveGraphDraftRef.current=updated;setGraphDraft(updated);
     }
-  },[items,remoteLiveItems,graphEditorId]);
+  },[items,remoteLiveItems,graphEditorId,authorityEditor]);
 
   // On-board school construction. Changing tools never creates a separate editor:
   // the actual board object is updated through the same undo/realtime commit.
@@ -8406,7 +8430,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const saveNativeStudy=(id:string,original:Item|null,patch:Partial<Item>,close:()=>void)=>{
     if(!authorityEditor?.nativeObjects||!canEditChecklist||checklistSaving.current)return;
-    const latest=itemsRef.current.find(item=>item.id===id),base=modalEditorBase.current;
+    const latest=itemsRef.current.find(item=>item.id===id),base=(detachedEditorOrigin.current?.base.id===id?detachedEditorOrigin.current.base:modalEditorBase.current);
     const pose=authorityEditor.session.getConfirmedObjectPose(id);
     if(!original&&(!latest||latest.locked||!base||base.id!==id||!pose?.body||pose.body.hidden||
       Object.keys(patch).some(key=>JSON.stringify(base[key as keyof Item])!==JSON.stringify(pose.body?.[key])))){
@@ -10743,8 +10767,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <LektrusFractionEditor
             key={fractionEditorId}
             item={pendingMathItem?.id===fractionEditorId?pendingMathItem:items.find(item=>item.id===fractionEditorId)!}
-            onCancel={()=>{setFractionEditorId(null);setPendingMathItem(null)}}
+            onCancel={()=>{if(authorityEditor&&checklistSaving.current)return;setFractionEditorId(null);setPendingMathItem(null)}}
             onClose={draft=>{
+              if(authorityEditor){if(!checklistSaving.current){setFractionEditorId(null);setPendingMathItem(null)}return;}
               if(pendingMathItem?.id===fractionEditorId){setFractionEditorId(null);setPendingMathItem(null);return;}
               const origin=detachedEditorOrigin.current;
               if(origin?.base.id===fractionEditorId)saveDetachedEditor(origin.base,{...origin.base,text:draft.title.slice(0,100),fractionMode:draft.mode,fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},false,["text","fractionMode","fractionNumerator","fractionDenominator"]);
@@ -10752,6 +10777,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             }}
             onSave={draft=>{
               const origin=detachedEditorOrigin.current;
+              if(authorityEditor){
+                if(!origin||origin.base.id!==fractionEditorId)return;
+                saveNativeStudy(fractionEditorId,pendingMathItem?.id===fractionEditorId?pendingMathItem:null,
+                  {text:draft.title.slice(0,100),fractionMode:draft.mode,fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},
+                  ()=>{setFractionEditorId(null);setPendingMathItem(null)});
+                return;
+              }
               if(origin?.base.id===fractionEditorId)saveDetachedEditor(origin.base,{...origin.base,text:draft.title.slice(0,100),fractionMode:draft.mode,fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},true,["text","fractionMode","fractionNumerator","fractionDenominator"]);
               setFractionEditorId(null);setPendingMathItem(null);
             }}
@@ -10930,8 +10962,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }}/></Suspense>}</>}
         </Suspense>
         {chartEditorItem&&createPortal(<LektrusDataChartEditor key={chartEditorItem.id}
-          item={chartEditorItem} onClose={()=>setChartEditorItem(null)}
+          item={chartEditorItem} onClose={()=>{if(!authorityEditor||!checklistSaving.current)setChartEditorItem(null)}}
           onSave={next=>{
+            if(authorityEditor){
+              const origin=detachedEditorOrigin.current;
+              if(!origin||origin.base.id!==chartEditorItem.id)return;
+              saveNativeStudy(chartEditorItem.id,origin.existing?null:origin.base,
+                {text:next.text,chartStyle:next.chartStyle,chartEntries:next.chartEntries},()=>setChartEditorItem(null));
+              return;
+            }
             if(saveDetachedEditor(chartEditorItem,next,true,["text","chartStyle","chartEntries"])){
               setSelected([next.id]);setTool("select");setNotice("Диаграмма сохранена");
             }
@@ -10940,7 +10979,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {graphEditorId && graphDraft && createPortal(
           <LektrusGraphEditor
             draft={graphDraft} userId={authUser.id} mode={graphDraft.purpose==="geometry"?"geometry":"coordinates"}
-            collaborative={items.some(item=>item.id===graphEditorId)}
+            collaborative={!authorityEditor&&items.some(item=>item.id===graphEditorId)}
             onChange={changeLiveGraphDraft} onCancel={closeGraphEditor} onSave={saveGraphEditor} onClose={closeGraphEditor}
             preview={<GraphView item={{
               id:"preview",kind:"graph",x:0,y:0,width:graphDraft.boardWidth??600,height:graphDraft.boardHeight??360,text:graphDraft.title,
@@ -11291,7 +11330,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               editable={canEdit} renderOverlays={false} />}</div>})}
           </div>
           <span className="mobile-tool-separator" aria-hidden="true"/>
-          {canCreateAssignments&&<button type="button" className={`lektrus-mobile-subject-trigger ${subjectToolsOpen?"active":""}`} aria-label="Предметные инструменты" title="Предметные инструменты" aria-haspopup="dialog" aria-controls="lektrus-subject-tools-panel" aria-expanded={subjectToolsOpen} onClick={e=>toggleSubjectTools(e.currentTarget)}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5.5c3.4-.9 6.4-.6 9 1.4 2.6-2 5.6-2.3 9-1.4v13c-3.4-.9-6.4-.6-9 1.4-2.6-2-5.6-2.3-9-1.4z"/><path d="M12 7v13M6 10h3M15 10h3M6 13h2M15 13h2"/></svg></button>}
+          {canUseMathSubjects&&<button type="button" className={`lektrus-mobile-subject-trigger ${subjectToolsOpen?"active":""}`} aria-label="Предметные инструменты" title="Предметные инструменты" aria-haspopup="dialog" aria-controls="lektrus-subject-tools-panel" aria-expanded={subjectToolsOpen} onClick={e=>toggleSubjectTools(e.currentTarget)}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5.5c3.4-.9 6.4-.6 9 1.4 2.6-2 5.6-2.3 9-1.4v13c-3.4-.9-6.4-.6-9 1.4-2.6-2-5.6-2.3-9-1.4z"/><path d="M12 7v13M6 10h3M15 10h3M6 13h2M15 13h2"/></svg></button>}
           <button type="button" className={`mobile-tools-more ${mobileToolsOpen?"active":""}`} aria-label="Все инструменты" title="Все инструменты" aria-expanded={mobileToolsOpen} onClick={()=>setMobileToolsOpen(v=>!v)}><Icon name={mobileToolsOpen?"chevron-left":"plus"} size={20}/></button>
         </nav>}
         {canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet" aria-label="Все инструменты">
@@ -11308,7 +11347,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div className="lektrus-desktop-sections" aria-label="Разделы инструментов">
             {desktopToolSections.filter(g=>g.ids.some(toolAllowedForRole)).map(group=><button key={group.id} type="button" className={`tool-button ${desktopToolsExpanded&&desktopToolSection===group.id?"active":""}`} aria-label={group.label} title={group.label} aria-expanded={desktopToolsExpanded&&desktopToolSection===group.id} onClick={()=>{if(desktopToolSection===group.id)setDesktopToolsExpanded(v=>!v);else{setDesktopToolSection(group.id);setDesktopToolsExpanded(true)}}}><span className="lektrus-section-icon" aria-hidden="true"><Icon name={group.icon} size={22}/></span><span className="tool-tooltip">{group.label}</span></button>)}
           </div>
-          {canCreateAssignments&&<button type="button" className={`tool-button lektrus-desktop-subject-trigger ${subjectToolsOpen?"active":""}`} aria-label="Предметные инструменты" title="Предметные инструменты" aria-expanded={subjectToolsOpen} aria-haspopup="dialog" aria-controls="lektrus-subject-tools-panel" onClick={e=>toggleSubjectTools(e.currentTarget)}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5.5c3.4-.9 6.4-.6 9 1.4 2.6-2 5.6-2.3 9-1.4v13c-3.4-.9-6.4-.6-9 1.4-2.6-2-5.6-2.3-9-1.4z"/><path d="M12 7v13M6 10h3M15 10h3M6 13h2M15 13h2"/></svg><span className="tool-tooltip">Предметные инструменты</span></button>}
+          {canUseMathSubjects&&<button type="button" className={`tool-button lektrus-desktop-subject-trigger ${subjectToolsOpen?"active":""}`} aria-label="Предметные инструменты" title="Предметные инструменты" aria-expanded={subjectToolsOpen} aria-haspopup="dialog" aria-controls="lektrus-subject-tools-panel" onClick={e=>toggleSubjectTools(e.currentTarget)}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5.5c3.4-.9 6.4-.6 9 1.4 2.6-2 5.6-2.3 9-1.4v13c-3.4-.9-6.4-.6-9 1.4-2.6-2-5.6-2.3-9-1.4z"/><path d="M12 7v13M6 10h3M15 10h3M6 13h2M15 13h2"/></svg><span className="tool-tooltip">Предметные инструменты</span></button>}
           <div className="lektrus-toolbar-measure" aria-label="Измерительные инструменты">
             <GeometryInstruments view={view} boardRef={board}
               portalContainer={instrumentViewportHost}
@@ -11356,7 +11395,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             </div>)}
           </div>
         </LektrusToolOverflow>}
-        {canCreateAssignments&&subjectToolsOpen&&<LektrusSubjectToolsPanel anchor={subjectToolsAnchor} subject={lectrisBoardOrganization.subject} canChangeSubject={canChangeBoardMetadata} subjects={subjectCategories.filter(Boolean)} tools={mathematicalSubjectTools.filter(entry=>canEdit&&toolAllowedForRole(entry.id==="math-formula"?"formula":"graph")).map(entry=>({id:entry.id,label:entry.label,description:entry.description,group:entry.group,icon:<LektrusSubjectToolIcon id={entry.id} size={24}/>}))} onClose={()=>setSubjectToolsOpen(false)} onSubjectChange={subject=>{if(canEdit)changeBoardSubject(subject)}} onChoose={id=>{
+        {canUseMathSubjects&&subjectToolsOpen&&<LektrusSubjectToolsPanel anchor={subjectToolsAnchor} subject={lectrisBoardOrganization.subject} canChangeSubject={canChangeBoardMetadata} subjects={subjectCategories.filter(Boolean)} tools={mathematicalSubjectTools.filter(entry=>canEdit&&toolAllowedForRole(entry.id==="math-formula"?"formula":"graph")).map(entry=>({id:entry.id,label:entry.label,description:entry.description,group:entry.group,icon:<LektrusSubjectToolIcon id={entry.id} size={24}/>}))} onClose={()=>setSubjectToolsOpen(false)} onSubjectChange={subject=>{if(canEdit)changeBoardSubject(subject)}} onChoose={id=>{
           finishEdit();
           if(mathematicalSubjectTools.some(entry=>entry.id===id)){
             if(demoMode&&!id.startsWith("subject-task-"))return;

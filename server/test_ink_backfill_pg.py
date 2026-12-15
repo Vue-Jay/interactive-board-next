@@ -2210,7 +2210,33 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         with pytest.raises(PermissionError,match="protected_object"):
             await submit(dict(card_answer,body=dict(card_answer["body"],flashcardBack="changed")))
         assert (await submit(card_answer)).sequence==34
+        graph_body=dict(kind="graph",createdBy=str(TEACHER),width=520,height=340,text="Graph",color="#4267ce",graphPurpose="geometry",graphFigureId="free",graphPoints=[{"x":0,"y":0,"label":"A"},{"x":2,"y":3,"label":"B"}],graphSegments=[{"a":0,"b":1,"kind":"segment","label":"","measure":True}])
+        graph=dict(shape,object_id="graph",op_id="graph-add",body=graph_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(graph,body=dict(graph_body,createdBy=str(STUDENT))))
+        for bad in (dict(graph_body,graphFigureId="chem-atom"),dict(graph_body,graphSegments=[{"a":0,"b":5,"kind":"segment"}]),dict(graph_body,graphXMin=10,graphXMax=0)):
+            with pytest.raises(InkJournalError,match="invalid_native_math"):
+                await submit(dict(graph,body=bad),actor=TEACHER)
+        assert (await submit(graph,actor=TEACHER)).sequence==35
+        moved=dict(graph,op_id="graph-point",generation=1,body=dict(graph_body,graphPoints=[{"x":0,"y":0,"label":"A"},{"x":4,"y":3,"label":"B"}]))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(moved,body=dict(moved["body"],text="changed")))
+        assert (await submit(moved)).sequence==36
+        fraction_body=dict(kind="fraction",createdBy=str(TEACHER),width=360,height=250,text="Fraction",color="#5074dc",fractionMode="circle",fractionNumerator=3,fractionDenominator=4)
+        fraction=dict(shape,object_id="fraction",op_id="fraction-add",body=fraction_body)
+        with pytest.raises(InkJournalError,match="invalid_native_math"):
+            await submit(dict(fraction,body=dict(fraction_body,fractionNumerator=5)),actor=TEACHER)
+        assert (await submit(fraction,actor=TEACHER)).sequence==37
+        chart_body=dict(kind="graph",createdBy=str(TEACHER),width=480,height=340,text="Chart",color="#4774d7",graphFigureId="lektrus-chart",chartStyle="bar",chartEntries=[{"label":"A","value":12}])
+        chart=dict(shape,object_id="chart",op_id="chart-add",body=chart_body)
+        assert (await submit(chart,actor=TEACHER)).sequence==38
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(chart,op_id="chart-edit",generation=1,body=dict(chart_body,chartEntries=[{"label":"A","value":15}])))
         assert await compact(pool,board)
+        recovered=await recover(pool,board)
+        assert json.loads(recovered.object_poses["graph"].body)==moved["body"]
+        assert json.loads(recovered.object_poses["fraction"].body)==fraction_body
+        assert json.loads(recovered.object_poses["chart"].body)==chart_body
         assert json.loads((await recover(pool,board)).object_poses["quiz"].body)==quiz_answer["body"]
         assert json.loads((await recover(pool,board)).object_poses["flashcard"].body)==card_answer["body"]
         assert json.loads((await recover(pool,board)).object_poses["checklist"].body)==checklist_body
@@ -2369,7 +2395,8 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
     "ef80918afdd1c491dc9e35c182ea0bfa572f653d5b14d95bad9bc5741aea4109",
     "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750",
     "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218",
-    "9d7a272c387f48442cdbdcce9dacc266ffd5788a100fdd861c1d8a703f8520c1"])
+    "9d7a272c387f48442cdbdcce9dacc266ffd5788a100fdd861c1d8a703f8520c1",
+    "88f193742b5eb2226f355a128abb45b796d20920497feb9a2792dd2c72005087"])
 @pytest.mark.asyncio
 async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_digest):
     from schema import apply_native_release_schema
@@ -2403,9 +2430,9 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
             if not prior_digest.startswith("ef80"):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('frame')")
-            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover'),('checklist'),('quiz'),('flashcard')")
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover'),('checklist'),('quiz'),('flashcard'),('graph'),('fraction')")
             assert not await apply_native_release_schema(conn)
-            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==10
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==12
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
         finally:

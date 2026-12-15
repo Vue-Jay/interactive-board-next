@@ -226,6 +226,11 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         incoming=frames[index]["body"]
                         study_fields={"checklist":{"checklistDone"},"quiz":{"quizSelected","quizRevealed"},
                                       "flashcard":{"flashcardFlipped","flashcardMastery"}}
+                        from ink_native_math import STUDENT_GRAPH_FIELDS
+                        if incoming.get("kind")=="graph" and current and current.body:
+                            previous=_decode(current.body)
+                            if previous.get("graphFigureId")!="lektrus-chart":
+                                study_fields["graph"]=STUDENT_GRAPH_FIELDS
                         fields=study_fields.get(incoming.get("kind"))
                         if fields is not None:
                             if not current or current.kind!=incoming.get("kind") or not current.body or current.locked:
@@ -238,7 +243,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                                     {k:v for k,v in incoming.items() if k not in fields}
                                     or (op.x,op.y)!=(current.x,current.y)):
                                 raise PermissionError("protected_object")
-                        elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover")
+                        elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover","graph","fraction")
                                 or current and (current.kind in study_fields or current.author!=str(actor))
                                 or current and (current.locked or incoming.get("locked",False) is True)):
                             raise PermissionError("protected_object")

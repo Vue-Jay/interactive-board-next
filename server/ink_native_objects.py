@@ -71,6 +71,9 @@ def native_pose(key, x, y, body, generation):
                     or binding["itemId"]==key
                     or not _number(binding["nx"],0,1) or not _number(binding["ny"],0,1)):
                 raise ValueError("invalid_native_connector_binding")
+    elif body.get("kind") in ("graph","fraction"):
+        from ink_native_math import validate_math
+        validate_math(body,extra)
     elif body.get("kind") == "quiz":
         options=body.get("quizOptions")
         if (extra - {"color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"}

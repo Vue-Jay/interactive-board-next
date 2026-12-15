@@ -75,7 +75,7 @@ export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generat
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
-    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
+    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
       typeof body.text==="string"&&(body.locked===undefined||typeof body.locked==="boolean")&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
       (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
       (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||
@@ -99,6 +99,27 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
           p.x>=0&&p.x<=Number(body.width)&&p.y>=0&&p.y<=Number(body.height),"invalid_native_connector_endpoint");
         Object.freeze(p);
       }
+    }
+    if(body.kind==="graph"||body.kind==="fraction"){
+      const safeInt=(v:unknown,min:number,max:number)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=min&&v<=max;
+      requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color),"invalid_native_math");
+      if(body.kind==="fraction"){
+        requireInk(["circle","bar"].includes(String(body.fractionMode))&&safeInt(body.fractionDenominator,1,Number.MAX_SAFE_INTEGER)&&safeInt(body.fractionNumerator,0,Number(body.fractionDenominator)),"invalid_native_math");
+      }else if(body.graphFigureId==="lektrus-chart"){
+        const entries=body.chartEntries;
+        requireInk(["bar","line","pie"].includes(String(body.chartStyle))&&Array.isArray(entries)&&entries.length>=1&&entries.length<=12&&entries.every(v=>{
+          const e=object(v);return typeof e.label==="string"&&e.label.length<=160&&typeof e.value==="number"&&Number.isFinite(e.value)&&Math.abs(e.value)<=1e9;
+        }),"invalid_native_math");
+      }else{
+        requireInk(["free","blank","linear","quadratic","hyperbola","sine","cosine","number-line","triangle","quadrilateral","angle","circle","unit-circle","cube","prism","pyramid","cone","cylinder","triangle-right","triangle-equilateral","triangle-isosceles","square","rectangle","parallelogram","rhombus","kite","trapezoid","trapezoid-isosceles","trapezoid-right","pentagon","hexagon","octagon","segment","ray","line","parallel","perpendicular","rectangular-prism","triangular-pyramid","sphere",""].includes(String(body.graphFigureId??""))&&
+          ["function","coordinates","geometry","unit-circle","number-line"].includes(String(body.graphPurpose)),"invalid_native_math");
+        const pts=body.graphPoints??[];
+        requireInk(Array.isArray(pts)&&pts.length<=80&&pts.every(v=>{
+          const p=object(v);return typeof p.x==="number"&&Number.isFinite(p.x)&&Math.abs(p.x)<=1e6&&typeof p.y==="number"&&Number.isFinite(p.y)&&Math.abs(p.y)<=1e6;
+        }),"invalid_native_math");
+      }
+      const freezeMath=(v:unknown):void=>{if(v&&typeof v==="object"){for(const child of Object.values(v))freezeMath(child);Object.freeze(v)}};
+      freezeMath(body);
     }
     if(body.kind==="quiz"){
       const options=body.quizOptions;

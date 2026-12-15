@@ -4127,6 +4127,12 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.locator(".object-flashcard").get_by_text("Back vNext",exact=True).wait_for(timeout=10000)
                         await ready(a)
                         await ready(b)
+                        await arm_study("y","graph")
+                        graph=a.get_by_role("dialog",name="Редактор учебного объекта",exact=True)
+                        await graph.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-graph").wait_for(timeout=10000)
+                        await ready(a)
+                        await ready(b)
                         assert all(("object_set",True) in kinds for kinds in object_batches)
                         assert ("object_translate",True) in object_batches[1]
                         assert all(bound for kinds in object_batches for _,bound in kinds)
@@ -4148,6 +4154,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.get_by_role("button",name="Снять отметку: Task one").wait_for(timeout=10000)
                             await page.locator(".object-quiz .quiz-option.selected").get_by_text("Second answer").wait_for(timeout=10000)
                             await page.locator(".object-flashcard").get_by_text("Back vNext",exact=True).wait_for(timeout=10000)
+                            await page.locator(".object-graph").wait_for(timeout=10000)
                             await page.locator(".object-shape").wait_for(timeout=8000)
                             await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
                         assert (await recover(pool,board)).snapshot()==final
