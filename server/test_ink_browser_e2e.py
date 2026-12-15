@@ -3866,6 +3866,22 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                 arg=cropped.x+35,timeout=8000)
                         finally:await b.mouse.up()
                         await ready(b)
+                        # Keyboard placement of a teacher-owned image must use
+                        # object_translate, not a forbidden student body edit.
+                        placed=(await recover(pool,board)).object_poses[photo.object_id]
+                        await b.mouse.click(*(await screen(b,placed.x+placed.width/2,placed.y+placed.height/2)))
+                        await b.keyboard.press("Shift+ArrowRight")
+                        nudged=(await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-placed.x-10)<.1)).object_poses[photo.object_id]
+                        assert nudged.body==placed.body and nudged.author==placed.author
+                        await a.wait_for_function("""x=>Math.abs(parseFloat(document.querySelector('.object-image')?.style.left)-x)<.1""",
+                            arg=placed.x+10,timeout=8000)
+                        await history_click(b,"Отменить")
+                        await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-placed.x)<.1)
+                        await history_click(b,"Повторить")
+                        await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-placed.x-10)<.1)
+                        await history_click(b,"Отменить")
+                        await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-placed.x)<.1)
+                        await ready(b)
                         await a.keyboard.press("r")
                         await a.locator('button[title="Прямоугольник"]:visible').first.click(timeout=5000)
                         await a.mouse.click(*(await screen(a,950,525)))

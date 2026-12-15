@@ -373,3 +373,26 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.deepEqual(calls,[]);
   console.log("Native selection with fully attached connector: only confirmed anchors move; partial, standalone, protected and stale selections rejected PASS");
 }
+
+{
+  const {nudgeBoardAppAuthoritySelection}=load("boardAppAuthorityMove");
+  const item={id:"teacher-image",kind:"image",createdBy:"teacher",x:20,y:30,width:80,height:60,text:""};
+  const calls=[];
+  const session={status:()=>({writable:true}),canStartGesture:()=>true,
+    getConfirmedObjectPose:id=>id===item.id?{id,generation:2,x:item.x,y:item.y,body:item}:undefined,
+    beginObjectMove:ids=>calls.push(["begin",clone(ids)]),
+    updateObjectMove:(dx,dy)=>calls.push(["update",dx,dy]),finishObjectMove:()=>calls.push(["finish"]),
+    setObjects:()=>{throw Error("body edits forbidden for this placement")}};
+  nudgeBoardAppAuthoritySelection(session,[item],[item.id],()=>true,10,-1);
+  assert.deepEqual(calls,[["begin",[item.id]],["update",10,-1],["finish"]]);
+  calls.length=0;
+  nudgeBoardAppAuthoritySelection(session,[item],[item.id],()=>true,0,0);
+  assert.throws(()=>nudgeBoardAppAuthoritySelection(session,[item],[item.id],()=>true,Infinity,0));
+  assert.throws(()=>nudgeBoardAppAuthoritySelection(session,[item],[item.id],()=>false,1,0));
+  assert.throws(()=>nudgeBoardAppAuthoritySelection({...session,canStartGesture:()=>false},[item],[item.id],()=>true,1,0));
+  assert.deepEqual(calls,[]);
+  assert.throws(()=>nudgeBoardAppAuthoritySelection({...session,updateObjectMove:()=>{throw Error("bounds")}},
+    [item],[item.id],()=>true,1,0),/bounds/);
+  assert.deepEqual(calls,[["begin",[item.id]],["finish"]]);
+  console.log("Native keyboard placement: same move adapter, no object body write, busy/protected rejection and finish on bounds error PASS");
+}

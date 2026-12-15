@@ -1,5 +1,5 @@
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit} from "./boardConnectorProjection";
-import {beginBoardAppAuthorityMove,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
+import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -6810,6 +6810,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const step=e.shiftKey?10:1;
         const dx=e.code==="ArrowLeft"?-step:e.code==="ArrowRight"?step:0;
         const dy=e.code==="ArrowUp"?-step:e.code==="ArrowDown"?step:0;
+        if(authorityEditor){
+          // Do not steal a held pointer or turn a move of a teacher's
+          // object into a content edit by a student. While ACK is pending,
+          // repeated key events must not queue stale generations.
+          if(gesture.current||eraserSession.current)return;
+          if(e.repeat){
+            const ink=selected.every(id=>itemsRef.current.some(item=>item.id===id&&(item.kind==="pen"||item.kind==="marker")));
+            if(!authorityEditor.session.canStartGesture(ink?"move":"objectMove"))return;
+          }
+          try{nudgeBoardAppAuthoritySelection(authorityEditor.session,itemsRef.current,selected,canTransformBoardObject,dx,dy)}
+          catch(error){setNotice(String(error))}
+          return;
+        }
         commit(itemsRef.current.map(i=>selected.includes(i.id)?{...i,x:i.x+dx,y:i.y+dy}:i));
         return;
       }

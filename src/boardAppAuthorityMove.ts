@@ -79,3 +79,13 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
     finish(){if(!finished){finished=true;if(ink)session.finishMove();else session.finishObjectMove()}}
   };
 }
+
+/** Keyboard placement uses the same admitted move intent and personal
+ * history as a pointer gesture. Never fall back to a native body edit. */
+export function nudgeBoardAppAuthoritySelection(session:Session,items:readonly Item[],ids:readonly string[],
+  canTransform:(item:Item)=>boolean,dx:number,dy:number):void{
+  if(!Number.isFinite(dx)||!Number.isFinite(dy))throw Error("boardapp_authority_move_unavailable");
+  if(dx===0&&dy===0)return;
+  const move=beginBoardAppAuthorityMove(session,items,ids,canTransform);
+  try{move.update(dx,dy)}finally{move.finish()}
+}
