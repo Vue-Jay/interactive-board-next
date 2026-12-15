@@ -1603,6 +1603,26 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
                                         legacy_busy=lambda _:False,object_motion_boards={board},new_boards=True)
     monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
     entry_url=f"/api/v1/boards/{board}/ink-vnext/entry"
+    # History exposes only registered server commit summaries, never raw telemetry.
+    history_url=f"/api/v1/boards/{board}/ink-vnext/history"
+    event={"event":"vnext_commit_batch","engine":"vnext","epoch":1,"count":2,
+           "first_ink_sequence":1,"last_ink_sequence":2,"private_debug":"not public"}
+    async with pool.acquire() as conn:
+        for source,data,age in [("server",event,0),("client",event,0),("server",{**event,"count":0},0),
+                ("server",{**event,"epoch":2},0),("server",event,8)]:
+            await conn.execute("""INSERT INTO board_sync_journal(board_id,actor_id,source,event,created_at)
+                VALUES($1,$2,$3,$4::jsonb,now()-$5::int*interval '1 day')""",board,STUDENT,source,json.dumps(data),age)
+    assert (await client.get(history_url)).status_code==401
+    for session in (teacher,student):
+        response=await client.get(history_url,headers={"Authorization":"Bearer "+session["access_token"]})
+        assert response.status_code==200,response.text
+        assert response.headers["cache-control"]=="no-store"
+        summary=response.json()
+        assert summary["complete"] is False and summary["retention_days"]==7
+        assert len(summary["entries"])==1
+        row=summary["entries"][0]
+        assert set(row)=={"id","recorded_at","author","operation_count","first_sequence","last_sequence"}
+        assert row["operation_count"]==2 and row["first_sequence"]==1 and row["last_sequence"]==2
     for session in (teacher,student):
         response=await client.get(entry_url,headers={"Authorization":"Bearer "+session["access_token"]})
         assert response.status_code==200,response.text

@@ -368,6 +368,37 @@ def make_history_router(current_user, board_access):
               ORDER BY version DESC LIMIT LEAST($2,CASE WHEN billing_unlimited((SELECT owner_id FROM boards WHERE id=$1)) THEN 100 ELSE 25 END)""", board_id, limit)
         return [{**dict(row), "id": row["version"]} for row in rows]
 
+    @router.get("/boards/{board_id}/ink-vnext/history")
+    async def list_vnext_history(board_id: UUID, request: Request, limit: int = Query(30, ge=1, le=100),
+                                 user=Depends(current_user)):
+        from ink_protocol_fence import read_pilot_epoch
+        from fastapi.responses import JSONResponse
+        # This is a bounded activity summary, not a document snapshot or the
+        # private technical journal. No client events or retry-only batches.
+        async with request.app.state.pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
+            await board_access(conn, board_id, user["id"])
+            try:
+                epoch = await read_pilot_epoch(conn, board_id)
+            except PermissionError:
+                raise HTTPException(409, "Новый режим синхронизации недоступен.")
+            rows = await conn.fetch("""SELECT j.id,j.created_at,COALESCE(u.display_name,'Участник') AS author,
+                    j.event->'count' AS count,j.event->'first_ink_sequence' AS first_sequence,
+                    j.event->'last_ink_sequence' AS last_sequence
+                FROM board_sync_journal j LEFT JOIN account_users u ON u.id=j.actor_id
+                WHERE j.board_id=$1 AND j.source='server' AND j.created_at>=now()-interval '7 days'
+                    AND j.event @> jsonb_build_object('event','vnext_commit_batch','engine','vnext','epoch',$2::bigint)
+                    AND jsonb_typeof(j.event->'count')='number' AND j.event->'count'>'0'::jsonb
+                ORDER BY j.id DESC LIMIT LEAST($3,CASE WHEN billing_unlimited((SELECT owner_id FROM boards WHERE id=$1)) THEN 100 ELSE 25 END)""",
+                board_id, epoch, limit)
+        entries=[]
+        for row in rows:
+            count,first,last=(decode(row[key]) for key in ("count","first_sequence","last_sequence"))
+            if not all(type(v) is int for v in (count,first,last)) or not 1<=first<=last<=2**53-1 or not 1<=count<=last-first+1:
+                continue
+            entries.append({"id":row["id"],"recorded_at":row["created_at"].isoformat(),"author":row["author"],
+                "operation_count":count,"first_sequence":first,"last_sequence":last})
+        return JSONResponse({"entries":entries,"retention_days":7,"complete":False},headers={"Cache-Control":"no-store"})
+
     @router.get("/boards/{board_id}/history/{version}")
     async def get_version(board_id: UUID, version: int, request: Request, user=Depends(current_user)):
         async with request.app.state.pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):

@@ -26,3 +26,10 @@ export async function listBoardActivity(boardId:string,limit=100):Promise<BoardA
  const rows=await remoteRequest<BoardActivityEntry[]>("/rest/v1/rpc/list_board_activity",{method:"POST",body:JSON.stringify({p_board_id:boardId,p_limit:limit})});
  return rows||[];
 }
+
+export type VNextHistoryEntry={id:number;recorded_at:string;author:string;operation_count:number;first_sequence:number;last_sequence:number};
+export async function listVNextHistory(boardId:string,limit=100):Promise<VNextHistoryEntry[]>{
+ const result=await selfhostRequest<{entries:VNextHistoryEntry[];retention_days:number;complete:false}>(`/api/v1/boards/${encodeURIComponent(boardId)}/ink-vnext/history?limit=${Math.max(1,Math.min(100,limit))}`);
+ if(!Array.isArray(result.entries)||result.complete!==false)throw Error("Не удалось получить журнал действий");
+ return result.entries;
+}
