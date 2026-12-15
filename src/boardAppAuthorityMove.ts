@@ -122,3 +122,40 @@ export function finishNativeBoardRotation(base:Item,latest:Item|undefined,rotati
   if(normalized===(((latest.rotation??0)%360)+360)%360)return null;
   return {...latest,rotation:normalized};
 }
+
+/** Group transforms are one object_set batch, never partial writes. */
+export function captureNativeBoardGroup(session:Session,items:readonly Item[],student:boolean,author:string):Map<string,number>|null{
+  if(items.length<2||items.length>32||!session.canStartGesture("objectMove"))return null;
+  const generations=new Map<string,number>();
+  for(const item of items){
+    const pose=session.getConfirmedObjectPose(item.id);
+    if(generations.has(item.id)||!canResizeNativeBoardObject(item,student,author)||!pose?.body||
+      pose.x!==item.x||pose.y!==item.y)return null;
+    generations.set(item.id,pose.generation);
+  }
+  return generations;
+}
+export function finishNativeBoardGroup(session:Session,bases:readonly Item[],latest:readonly Item[],candidates:readonly Item[],
+  generations:ReadonlyMap<string,number>,mode:"resize"|"rotate",student:boolean,author:string):Item[]|null{
+  if(bases.length<2||bases.length>32||generations.size!==bases.length||candidates.length!==bases.length||
+    !session.canStartGesture("objectMove"))return null;
+  const byId=new Map(latest.map(item=>[item.id,item])),proposed=new Map(candidates.map(item=>[item.id,item]));
+  if(proposed.size!==bases.length)return null;
+  const seen=new Set<string>(),next:Item[]=[];
+  for(const base of bases){
+    const item=byId.get(base.id),candidate=proposed.get(base.id),pose=session.getConfirmedObjectPose(base.id);
+    if(seen.has(base.id)||!item||!candidate||candidate.kind!==base.kind||item.kind!==base.kind||
+      !pose?.body||pose.generation!==generations.get(base.id)||!canResizeNativeBoardObject(item,student,author)||
+      item.x!==pose.x||item.y!==pose.y||
+      (["x","y","width","height","rotation"] as const).some(key=>item[key]!==base[key]))return null;
+    seen.add(base.id);
+    const {x,y,width,height}=candidate;
+    if(![x,y,width,height].every(Number.isFinite)||width<=0||height<=0)return null;
+    const angle=candidate.rotation??0;
+    if(!Number.isFinite(angle))return null;
+    const rotation=((angle%360)+360)%360;
+    const transformed=mode==="resize"?{...item,x,y,width,height}:{...item,x,y,rotation};
+    if((["x","y","width","height","rotation"] as const).some(key=>transformed[key]!==item[key]))next.push(transformed);
+  }
+  return next;
+}

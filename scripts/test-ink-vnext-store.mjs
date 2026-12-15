@@ -439,3 +439,26 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.equal(legacy.y+legacy.connectorStart.y,120);
   console.log("Native rotation: generation/role, normalized angle, rotated anchors and legacy projection unchanged PASS");
 }
+
+{
+  const {captureNativeBoardGroup,finishNativeBoardGroup}=load("boardAppAuthorityMove");
+  const a={id:"a",kind:"shape",createdBy:"student",x:10,y:20,width:80,height:60,text:""};
+  const b={...a,id:"b",x:150,text:"B"};
+  const poses=new Map([a,b].map(item=>[item.id,{id:item.id,x:item.x,y:item.y,generation:4,body:item}]));
+  const session={canStartGesture:()=>true,getConfirmedObjectPose:id=>poses.get(id)};
+  const generations=captureNativeBoardGroup(session,[a,b],true,"student");
+  assert.equal(generations.size,2);
+  const resized=[{...a,width:100,text:"ignored"},{...b,x:170,width:100}];
+  assert.deepEqual(clone(finishNativeBoardGroup(session,[a,b],[a,b],resized,generations,"resize",true,"student")),
+    [{...a,width:100},{...b,x:170,width:100}]);
+  const rotated=[{...a,x:30,y:0,rotation:-90},{...b,x:30,y:140,rotation:-90}];
+  assert.deepEqual(clone(finishNativeBoardGroup(session,[a,b],[a,b],rotated,generations,"rotate",true,"student")),
+    [{...a,x:30,y:0,rotation:270},{...b,x:30,y:140,rotation:270}]);
+  assert.equal(finishNativeBoardGroup(session,[a,b],[a,{...b,locked:true}],resized,generations,"resize",true,"student"),null);
+  assert.equal(finishNativeBoardGroup(session,[a,b],[a,b],[resized[0],{...resized[1],width:0}],generations,"resize",true,"student"),null);
+  assert.equal(captureNativeBoardGroup(session,[a,{...b,createdBy:"teacher"}],true,"student"),null);
+  assert.equal(captureNativeBoardGroup(session,[a,{...b,kind:"connector"}],false,"teacher"),null);
+  poses.set("b",{...poses.get("b"),generation:5});
+  assert.equal(finishNativeBoardGroup(session,[a,b],[a,b],resized,generations,"resize",true,"student"),null);
+  console.log("Native group geometry: atomic candidate, all generations and roles checked, no partial updates PASS");
+}

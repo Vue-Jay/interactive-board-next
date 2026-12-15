@@ -1,5 +1,5 @@
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
-import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
+import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -409,6 +409,8 @@ type Gesture = {
   transformItem?: Item;
   authorityGeneration?: number;
   authorityResizePreview?: Item;
+  authorityGroupGenerations?: Map<string,number>;
+  authorityGroupPreview?: Item[];
   transformItems?: Item[];
   transformBounds?: Bounds;
   imageAspect?:number;
@@ -2616,6 +2618,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [commandPaletteQuery, setCommandPaletteQuery] = useState("");
   const [commandPaletteIndex, setCommandPaletteIndex] = useState(0);
   const [preview, setPreview] = useState<Item | null>(null);
+  const [authorityGroupPreview,setAuthorityGroupPreview]=useState<Item[]>([]);
   const [attachmentPreview,setAttachmentPreview]=useState<AttachmentPreview|null>(null);
   // The active tool belongs to THIS viewer/tab, not to the shared document
   // or a collaborator's presence/editor state. Restore it after remounts.
@@ -5562,9 +5565,21 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if (!g) return;
     if(authorityEditor&&(g.mode==="resize"||g.mode==="rotate")){
       gesture.current=null;
-      setPreview(null);clearGuides();
+      setPreview(null);setAuthorityGroupPreview([]);clearGuides();
       if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
-      if(cancel||!canEdit||!authorityEditor.nativeObjects||!g.transformItem||!g.authorityResizePreview)return;
+      if(cancel||!canEdit||!authorityEditor.nativeObjects)return;
+      if(g.transformItems&&g.authorityGroupGenerations){
+        if(!g.authorityGroupPreview)return;
+        const next=finishNativeBoardGroup(authorityEditor.session,g.transformItems,itemsRef.current,
+          g.authorityGroupPreview,g.authorityGroupGenerations,g.mode,isStudent,authUser.id);
+        if(next===null){setNotice("Группа изменилась или недоступна для редактирования.");return;}
+        if(next.length){
+          const byId=new Map(next.map(item=>[item.id,item]));
+          commit(itemsRef.current.map(item=>byId.get(item.id)??item));
+        }
+        return;
+      }
+      if(!g.transformItem||!g.authorityResizePreview)return;
       const base=g.transformItem,latest=itemsRef.current.find(item=>item.id===base.id);
       const pose=authorityEditor.session.getConfirmedObjectPose(base.id);
       const next=g.mode==="rotate"
@@ -5913,8 +5928,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const groupHandleEl = target.closest<HTMLElement>("[data-group-transform-handle]");
     const groupHandle = groupHandleEl?.dataset.groupTransformHandle;
     if ((tool === "select" || tool === "hand" || tool === "lasso") && groupHandle && canEdit && selected.length > 1 && !itemsRef.current.some((i) => selected.includes(i.id) && (i.locked||!canTransformBoardObject(i)))) {
-      if(authorityEditor)return;
       const bases = itemsRef.current.filter((i) => selected.includes(i.id)).map((i) => ({ ...i, points: i.points?.map((p) => ({ ...p })) }));
+      const generations=authorityEditor&&authorityEditor.nativeObjects?captureNativeBoardGroup(authorityEditor.session,bases,isStudent,authUser.id):null;
+      if(authorityEditor&&(!generations||bases.length!==selected.length))return;
       const groupBounds = boundsOf(bases);
       if (groupBounds) {
         e.preventDefault();
@@ -5924,6 +5940,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           mode: groupHandle === "rotate" ? "rotate" : "resize",
           handle: groupHandle,
           transformItems: bases,
+          authorityGroupGenerations:generations??undefined,
           transformBounds: groupBounds,
           start,
           view,
@@ -6583,6 +6600,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           width:Math.max(base.kind==="image"?0.001:8,base.width*sx),
           height:Math.max(base.kind==="image"?0.001:8,base.height*sy),
         },false,g.handle));
+        if(authorityEditor){
+          g.authorityGroupPreview=resized;
+          setAuthorityGroupPreview(resized);
+          return;
+        }
         if(!paintCompositorResize(g,resized)){
           const byId=new Map(resized.map(item=>[item.id,item] as const));
           display(g.before.map(item=>byId.get(item.id)??item));
@@ -6620,6 +6642,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const a1 = Math.atan2(now.y - cy, now.x - cx);
         let delta = (a1 - a0) * 180 / Math.PI;
         if (e.shiftKey) delta = Math.round(delta / 90) * 90;
+        if(authorityEditor){
+          const rotated=rotatedGroupItems(g.transformItems,g.transformBounds,delta);
+          g.authorityGroupPreview=rotated;
+          setAuthorityGroupPreview(rotated);
+          return;
+        }
         if(!paintCompositorGroupRotation(g,delta)){
           const byId=new Map(rotatedGroupItems(
             g.transformItems,g.transformBounds,delta).map(item=>[item.id,item] as const));
@@ -12225,6 +12253,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               );
             })}
+            {authorityGroupPreview.map(item=><div key={item.id} data-native-group-preview={item.id} aria-hidden="true"
+              style={{position:"absolute",pointerEvents:"none",boxSizing:"border-box",zIndex:20,
+                left:item.x,top:item.y,width:item.width,height:item.height,
+                transform:`rotate(${item.rotation??0}deg)`,border:"2px dashed #5355c9"}}/>)}
             {preview && authorityEditor&&(gesture.current?.mode==="resize"||gesture.current?.mode==="rotate") ? (
               <div data-native-resize-preview={gesture.current?.mode==="resize"?"true":undefined}
                 data-native-rotate-preview={gesture.current?.mode==="rotate"?"true":undefined} aria-hidden="true"
@@ -12340,6 +12372,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <Icon name="hand" size={13} />
                 <span>Группа</span>
               </button>
+              {(!authorityEditor||authorityEditor.nativeObjects&&selectedItems.length<=32&&selectedItems.every(item=>canResizeNativeBoardObject(item,isStudent,authUser.id)))&&<>
               <div className="screen-rotate-connector" />
               <button
                 className="screen-rotate-handle"
@@ -12359,7 +12392,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   title="Масштабировать всю группу"
                   aria-label="Масштабировать группу"
                 />
-              ))}
+              ))}</>}
               <div className="group-count-badge">{selectedItems.length}</div>
             </div>
           )}
