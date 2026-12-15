@@ -129,12 +129,22 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
           const e=object(v);return typeof e.label==="string"&&e.label.length<=160&&typeof e.value==="number"&&Number.isFinite(e.value)&&Math.abs(e.value)<=1e9;
         }),"invalid_native_math");
       }else{
-        requireInk(["free","blank","linear","quadratic","hyperbola","sine","cosine","number-line","triangle","quadrilateral","angle","circle","unit-circle","cube","prism","pyramid","cone","cylinder","triangle-right","triangle-equilateral","triangle-isosceles","square","rectangle","parallelogram","rhombus","kite","trapezoid","trapezoid-isosceles","trapezoid-right","pentagon","hexagon","octagon","segment","ray","line","parallel","perpendicular","rectangular-prism","triangular-pyramid","sphere",""].includes(String(body.graphFigureId??""))&&
+        requireInk(["free","blank","linear","quadratic","hyperbola","sine","cosine","number-line","triangle","quadrilateral","angle","circle","unit-circle","cube","prism","pyramid","cone","cylinder","triangle-right","triangle-equilateral","triangle-isosceles","square","rectangle","parallelogram","rhombus","kite","trapezoid","trapezoid-isosceles","trapezoid-right","pentagon","hexagon","octagon","segment","ray","line","parallel","perpendicular","rectangular-prism","triangular-pyramid","sphere","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest",""].includes(String(body.graphFigureId??""))&&
           ["function","coordinates","geometry","unit-circle","number-line"].includes(String(body.graphPurpose)),"invalid_native_math");
         const pts=body.graphPoints??[];
         requireInk(Array.isArray(pts)&&pts.length<=80&&pts.every(v=>{
           const p=object(v);return typeof p.x==="number"&&Number.isFinite(p.x)&&Math.abs(p.x)<=1e6&&typeof p.y==="number"&&Number.isFinite(p.y)&&Math.abs(p.y)<=1e6;
         }),"invalid_native_math");
+        if(["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(String(body.graphFigureId))){
+          const motionPoints=pts.map(v=>object(v));
+          requireInk(body.graphPurpose==="coordinates"&&body.graphAxisMode==="both"&&body.graphXMin===0&&
+            typeof body.graphXMax==="number"&&body.graphXMax>=1&&body.graphXMax<=10000&&
+            body.graphShowCurve!==true&&!body.graphExpression&&
+            motionPoints.every(p=>Number(p.x)>=0&&Number(p.x)<=10000)&&
+            new Set(motionPoints.map(p=>p.x)).size===motionPoints.length&&
+            new Set(motionPoints.filter(p=>p.id).map(p=>p.id)).size===motionPoints.filter(p=>p.id).length,
+            "invalid_native_math");
+        }
       }
       const freezeMath=(v:unknown):void=>{if(v&&typeof v==="object"){for(const child of Object.values(v))freezeMath(child);Object.freeze(v)}};
       freezeMath(body);

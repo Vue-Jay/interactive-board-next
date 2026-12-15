@@ -2214,7 +2214,9 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         graph=dict(shape,object_id="graph",op_id="graph-add",body=graph_body)
         with pytest.raises(PermissionError,match="protected_object"):
             await submit(dict(graph,body=dict(graph_body,createdBy=str(STUDENT))))
-        for bad in (dict(graph_body,graphFigureId="chem-atom"),dict(graph_body,graphSegments=[{"a":0,"b":5,"kind":"segment"}]),dict(graph_body,graphXMin=10,graphXMax=0)):
+        with pytest.raises(InkJournalError,match="invalid_native_science"):
+            await submit(dict(graph,body=dict(graph_body,graphFigureId="chem-atom")),actor=TEACHER)
+        for bad in (dict(graph_body,graphFigureId="unknown-math"),dict(graph_body,graphSegments=[{"a":0,"b":5,"kind":"segment"}]),dict(graph_body,graphXMin=10,graphXMax=0)):
             with pytest.raises(InkJournalError,match="invalid_native_math"):
                 await submit(dict(graph,body=bad),actor=TEACHER)
         assert (await submit(graph,actor=TEACHER)).sequence==35
@@ -2250,8 +2252,27 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
             assert (await submit(cmd,actor=TEACHER)).sequence==sequence
             with pytest.raises(PermissionError,match="protected_object"):
                 await submit(dict(cmd,op_id=figure+"-edit",generation=1,body=dict(body,text="tampered")))
+        motion_base=dict(kind="graph",createdBy=str(TEACHER),width=500,height=360,text="Motion",color="#4267ce",graphPurpose="coordinates",graphAxisMode="both",graphType="linear",graphXMin=0,graphXMax=12,graphYMin=-5,graphYMax=10,graphPoints=[{"x":0,"y":1,"id":"a"},{"x":2,"y":3,"id":"b"}],graphSegments=[],graphConnectPoints=True,graphShowCurve=False)
+        motion_figures=["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"]
+        for sequence,figure in enumerate(motion_figures,44):
+            body=dict(motion_base,graphFigureId=figure)
+            cmd=dict(shape,object_id=figure,op_id=figure+"-add",body=body)
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(dict(cmd,body=dict(body,createdBy=str(STUDENT))))
+            for bad in (dict(body,graphPoints=[{"x":1,"y":1},{"x":1,"y":2}]),dict(body,graphXMin=-1),dict(body,graphPoints=[{"x":-1,"y":2}]),dict(body,graphPoints=[{"x":1,"y":1,"id":"a"},{"x":2,"y":2,"id":"a"}])):
+                with pytest.raises(InkJournalError,match="invalid_native_math"):
+                    await submit(dict(cmd,body=bad),actor=TEACHER)
+            assert (await submit(cmd,actor=TEACHER)).sequence==sequence
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(dict(cmd,op_id=figure+"-edit",generation=1,body=dict(body,graphPoints=[{"x":2,"y":9}])))
+        motion_edit=dict(shape,object_id="physics-motion",op_id="motion-edit",generation=1,body=dict(motion_base,graphFigureId="physics-speed",graphPoints=[{"x":1,"y":3,"id":"a"}]))
+        assert (await submit(motion_edit,actor=TEACHER)).sequence==50
+        assert (await submit(motion_edit,actor=TEACHER)).sequence==50
         assert await compact(pool,board)
         recovered=await recover(pool,board)
+        for figure in motion_figures:
+            expected=motion_edit["body"] if figure=="physics-motion" else dict(motion_base,graphFigureId=figure)
+            assert json.loads(recovered.object_poses[figure].body)==expected
         for figure,model in examples:
             assert json.loads(recovered.object_poses[figure].body)==dict(science_base,graphFigureId=figure,**model)
         assert json.loads(recovered.object_poses["graph"].body)==moved["body"]

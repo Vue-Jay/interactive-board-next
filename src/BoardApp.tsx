@@ -2825,7 +2825,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     document.addEventListener("visibilitychange",read);
     return()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",read)};
   },[applicationServices,authorityEditor,boardSummary.id]);
-  const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>(!demoMode||entry.id.startsWith("subject-task-"))&&(!authorityEditor||(entry.id.startsWith("math-")||["physics-mechanics","physics-optics","physics-circuits","chem-atoms","chem-periodic-table"].includes(entry.id)))),[lectrisBoardOrganization.subject,demoMode,authorityEditor]);
+  const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>(!demoMode||entry.id.startsWith("subject-task-"))&&(!authorityEditor||(entry.id.startsWith("math-")||["physics-mechanics","physics-optics","physics-circuits","physics-graphs","chem-atoms","chem-periodic-table"].includes(entry.id)))),[lectrisBoardOrganization.subject,demoMode,authorityEditor]);
   const [view, setView] = useState<View>(() => {
     if (!realBoardUI) return initial.data.view;
     try {
@@ -4532,13 +4532,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
         if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
-          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic"].includes((item??old)!.graphFigureId??"")))){
+          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         const studyFields: string[]=(item??old)!.kind==="checklist"?["checklistDone"]:
           (item??old)!.kind==="quiz"?["quizSelected","quizRevealed"]:
           (item??old)!.kind==="flashcard"?["flashcardFlipped","flashcardMastery"]:
-          (item??old)!.kind==="graph"&&!["lektrus-chart","physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic"].includes(old?.graphFigureId??"")?["graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphMidpoints","graphConstraints","graphFreePathStart","graphGrid","graphSnap","graphMagneticSnap","graphAxisLabelScale","graphXMin","graphXMax","graphYMin","graphYMax","graphRotationX","graphRotationY"]:[];
+          (item??old)!.kind==="graph"&&!["lektrus-chart","physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(old?.graphFigureId??"")?["graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphMidpoints","graphConstraints","graphFreePathStart","graphGrid","graphSnap","graphMagneticSnap","graphAxisLabelScale","graphXMin","graphXMax","graphYMin","graphYMax","graphRotationX","graphRotationY"]:[];
         const studentStudy=isStudent&&studyFields.length>0&&!!old&&!!item&&old.kind===item.kind&&
           !old.locked&&!!pose?.body&&Object.keys({...old,...item}).every(field=>
             studyFields.includes(field)||JSON.stringify(old[field as keyof Item])===JSON.stringify(item[field as keyof Item]));
@@ -7731,6 +7731,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     "physics-acceleration","physics-braking","physics-rest"
   ].includes(id??"");
   const liveMotionGraphUpdate=(itemId:string,before:Item,next:Item)=>{
+    if(authorityEditor)return;
     const latest=itemsRef.current.find(item=>item.id===itemId);
     if(!latest||!isMotionGraph(latest.graphFigureId)||latest.locked||
       !canEdit||structurallyLockedForStudent(latest))return;
@@ -10932,7 +10933,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             onLiveChange={(before,next)=>liveMotionGraphUpdate(scienceEditorItem.id,before,next)}
             onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
             onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
-            onSave={next=>{finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Физический график синхронизирован")}}/>:
+            onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Физический график синхронизирован")}}/>:
           <Suspense fallback={<div className="board-server-overlay" role="status"><div className="board-server-card"><strong>Открываем предметный инструмент…</strong><span>Загружаем только необходимые модели.</span></div></div>}><LektrusScienceEditor key={scienceEditorItem.id}
           canTeach={roleCapabilities.canUseTeacherTools}
           item={scienceEditorItem.graphFigureId?.startsWith("chem-organic-")||
@@ -12260,11 +12261,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                      if(!latest||latest.locked)return;
                      const changed=movePhysicalPart(latest,target,position.x,position.y);
                      if(changed===latest)return;
+                     if(authorityEditor){
+                       if(!authorityEditor.nativeObjects||JSON.stringify(latest)!==JSON.stringify(item)){
+                         setNotice("Модель изменилась у другого участника. Повторите действие.");return;
+                       }
+                       const submitted=commit(itemsRef.current.map(candidate=>candidate.id===latest.id?changed:candidate));
+                       if(submitted)void submitted.catch(error=>setNotice(String(error)));
+                       return;
+                     }
                      if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
                      commit(itemsRef.current.map(candidate=>candidate.id===latest.id?changed:candidate) ,{publishLiveEdits:false});
                      workChannel.current?.publishEdit(latest.id,editorDiff(latest,changed));
                    }:undefined}
-                  onPhysicalPartPreview={!presentation&&!item.locked&&!space&&canEdit&&
+                  onPhysicalPartPreview={!authorityEditor&&!presentation&&!item.locked&&!space&&canEdit&&
                     !structurallyLockedForStudent(item)&&tool==="select"
                     ?(target,position)=>{
                       const latest=itemsRef.current.find(candidate=>candidate.id===item.id);

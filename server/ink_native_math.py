@@ -3,6 +3,7 @@ import re
 from ink_operations import _integer, _number
 
 GRAPH_FIELDS = set(["color","graphFigureId","graphExpression","graphTriangleVertex","graphFreePathStart","graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea","graphRotationX","graphRotationY","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphPurpose","graphAxisMode","graphType","graphTriangleInputMode","graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints","graphParallelMarks","graphTriangleLines","graphGivenSides","graphGivenAngles"])
+MOTION_IDS = ["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"]
 STUDENT_GRAPH_FIELDS = set(["graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphMidpoints","graphConstraints","graphFreePathStart","graphGrid","graphSnap","graphMagneticSnap","graphAxisLabelScale","graphXMin","graphXMax","graphYMin","graphYMax","graphRotationX","graphRotationY"])
 FIGURES = set(["free","blank","linear","quadratic","hyperbola","sine","cosine","number-line","triangle","quadrilateral","angle","circle","unit-circle","cube","prism","pyramid","cone","cylinder","triangle-right","triangle-equilateral","triangle-isosceles","square","rectangle","parallelogram","rhombus","kite","trapezoid","trapezoid-isosceles","trapezoid-right","pentagon","hexagon","octagon","segment","ray","line","parallel","perpendicular","rectangular-prism","triangular-pyramid","sphere",""])
 BOOLS = ["graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea"]
@@ -52,7 +53,7 @@ def validate_math(body, extra):
             _fail()
         return
     if (extra-GRAPH_FIELDS or not isinstance(body.get("graphFigureId",""),str)
-            or body.get("graphFigureId","") not in FIGURES
+            or body.get("graphFigureId","") not in FIGURES.union(MOTION_IDS)
             or body.get("graphPurpose") not in ENUMS["graphPurpose"]
             or any(k in body and type(body[k]) is not bool for k in BOOLS)
             or any(k in body and not _number(body[k],-1e6,1e6) for k in NUMS)
@@ -71,6 +72,15 @@ def validate_math(body, extra):
                 or not _text(p.get("label",""),100) or not _text(p.get("id",""),128)
                 or ("color" in p and not _color(p["color"]))
                 or any(k in p and not _number(p[k],-1e6,1e6) for k in ("labelDx","labelDy"))):
+            _fail()
+    if body.get("graphFigureId") in MOTION_IDS:
+        if (body.get("graphPurpose")!="coordinates" or body.get("graphAxisMode")!="both"
+                or body.get("graphXMin")!=0 or not _number(body.get("graphXMax"),1,10000)
+                or body.get("graphShowCurve",False) or body.get("graphExpression","")
+                or any(body.get(k,[]) for k in ("graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints"))
+                or any(not _number(p["x"],0,10000) for p in points)
+                or len({p["x"] for p in points})!=len(points)
+                or len({p["id"] for p in points if p.get("id")})!=sum(bool(p.get("id")) for p in points)):
             _fail()
     if not _integer(body.get("graphFreePathStart",0),0,len(points)):
         _fail()
