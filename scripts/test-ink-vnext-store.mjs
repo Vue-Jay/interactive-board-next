@@ -339,3 +339,37 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.equal(nativeConnectorEdit(raw,{...line,text:"stale"},line,source),null);
   console.log("Native magnetic anchors: derived position, canonical style/hide/detach, hidden fallback and restore PASS");
 }
+
+{
+  const {beginBoardAppAuthorityMove}=load("boardAppAuthorityMove");
+  const {connectorItemFromPoints,projectNativeConnectors}=load("boardConnectorProjection");
+  const left={id:"left",kind:"text",x:100,y:100,width:80,height:40,text:"A"};
+  const right={id:"right",kind:"shape",x:300,y:100,width:80,height:40,text:"B"};
+  const raw=connectorItemFromPoints({x:180,y:120},{x:300,y:120},"arrow","#123456",3,"link","straight",
+    {itemId:"left",nx:1,ny:.5},{itemId:"right",nx:0,ny:.5});
+  const movedLeft={...left,x:120};
+  const items=projectNativeConnectors([movedLeft,right,raw]);
+  const poses=new Map([[left.id,{...movedLeft,body:movedLeft}],[right.id,{...right,body:right}],[raw.id,{...raw,body:raw}]]);
+  const calls=[];
+  const session={status:()=>({writable:true}),canStartGesture:kind=>kind==="objectMove",
+    getConfirmedObjectPose:id=>poses.get(id),beginObjectMove:ids=>calls.push(["begin",clone(ids)]),
+    updateObjectMove:(dx,dy)=>calls.push(["update",dx,dy]),finishObjectMove:()=>calls.push(["finish"])};
+  const move=beginBoardAppAuthorityMove(session,items,["left","link","right"],()=>true);
+  move.update(25,10);move.finish();move.finish();
+  assert.deepEqual(calls,[["begin",["left","right"]],["update",25,10],["finish"]]);
+  const translated=projectNativeConnectors([{...movedLeft,x:145,y:110},{...right,x:325,y:110},raw])[2];
+  assert.equal(translated.x+translated.connectorStart.x,225);
+  assert.equal(translated.x+translated.connectorEnd.x,325);
+  calls.length=0;
+  for(const ids of [["link"],["left","link"],["right","link"]])
+    assert.throws(()=>beginBoardAppAuthorityMove(session,items,ids,()=>true),/boardapp_authority_move_target/);
+  const partial={...raw,connectorEndBinding:undefined};
+  poses.set(raw.id,{...partial,body:partial});
+  assert.throws(()=>beginBoardAppAuthorityMove(session,projectNativeConnectors([movedLeft,right,partial]),["left","right","link"],()=>true),/boardapp_authority_move_target/);
+  poses.set(raw.id,{...raw,body:raw});
+  assert.throws(()=>beginBoardAppAuthorityMove(session,items,["left","link","right"],item=>item.id!=="right"),/boardapp_authority_move_target/);
+  assert.throws(()=>beginBoardAppAuthorityMove(session,items,["left","link","right"],item=>item.id!=="link"),/boardapp_authority_move_target/);
+  assert.throws(()=>beginBoardAppAuthorityMove(session,items.map(item=>item.id==="right"?{...item,x:301}:item),["left","link","right"],()=>true),/boardapp_authority_move_target/);
+  assert.deepEqual(calls,[]);
+  console.log("Native selection with fully attached connector: only confirmed anchors move; partial, standalone, protected and stale selections rejected PASS");
+}

@@ -32,6 +32,8 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
   const byId=new Map(items.map(item=>[item.id,item] as const));
   const ink=ids.every(id=>{const item=byId.get(id);return item?.kind==="pen"||item?.kind==="marker"});
   if(!session.canStartGesture(ink?"move":"objectMove"))throw Error("boardapp_authority_move_unavailable");
+  const selected=new Set(ids);
+  const moving:string[]=[];
   for(const id of ids){
     const item=byId.get(id),pose=session.getConfirmedObjectPose(id);
     if(ink){
@@ -42,10 +44,33 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
     if(!item||!pose||item.hidden||item.locked||item.groupId||
       (!["text","shape","image"].includes(item.kind)&&
         (!pose.body||!["pdf","formula","sticky","table","frame","connector"].includes(item.kind)))||
-      (item.kind==="connector"&&(item.connectorStartBinding||item.connectorEndBinding))||!canTransform(item)||
-      item.x!==pose.x||item.y!==pose.y)throw Error("boardapp_authority_move_target");
+      !canTransform(item))throw Error("boardapp_authority_move_target");
+    if(item.kind==="connector"&&(item.connectorStartBinding||item.connectorEndBinding)){
+      // A fully attached line moves by projection when BOTH selected anchors
+      // move. Never submit a separate translation for the line or detach it.
+      // A lone/partially attached line still needs explicit endpoint editing.
+      const raw=pose.body as unknown as Partial<Item>|undefined;
+      const follows=(binding:Item["connectorStartBinding"],confirmed:Item["connectorStartBinding"])=>{
+        const target=binding&&byId.get(binding.itemId);
+        return !!binding&&!!confirmed&&binding.itemId===confirmed.itemId&&
+          binding.nx===confirmed.nx&&binding.ny===confirmed.ny&&
+          !!target&&!target.hidden&&selected.has(target.id)&&
+          ["text","shape","image","pdf","formula","sticky","table"].includes(target.kind);
+      };
+      if(raw?.kind!=="connector"||
+        !follows(item.connectorStartBinding,raw.connectorStartBinding)||
+        !follows(item.connectorEndBinding,raw.connectorEndBinding))
+        throw Error("boardapp_authority_move_target");
+      continue;
+    }
+    if(item.x!==pose.x||item.y!==pose.y)throw Error("boardapp_authority_move_target");
+    moving.push(id);
   }
-  if(ink)session.beginMove(ids);else session.beginObjectMove(ids);
+  if(ink)session.beginMove(ids);
+  else{
+    if(!moving.length)throw Error("boardapp_authority_move_target");
+    session.beginObjectMove(moving);
+  }
   let finished=false;
   return {
     update(dx,dy){if(finished)throw Error("boardapp_authority_move_finished");if(ink)session.updateMove(dx,dy);else session.updateObjectMove(dx,dy)},
