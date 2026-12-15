@@ -156,7 +156,7 @@ import { inkIdsInLasso } from "./inkLasso";
 import { hitTestInk } from "./inkHitTest";
 import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset, retainAssetObjectUrl } from "./assetStore";
 import { readInkPreferences, writeInkPreferences, withInkSetting } from "./inkPreferences";
-import { readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
+import { canUseAuthoritySessionTool, readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
 import { cachedBoardPreview, scheduleBackgroundBoardPreview } from "./boardPreview";
 import { getBoardHistoryVersion, listBoardActivity, listBoardHistory, listVNextHistory, type BoardHistoryEntry, type VNextHistoryEntry } from "./historyStore";
 import { changesSinceLastVisit, recentBoardHistory } from "./boardHistoryUtils";
@@ -2154,8 +2154,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
-  const toolAllowedForRole = (id:Tool) => (!authorityEditor||["select","hand","lasso","pen","marker","eraser","text","shape","formula","sticky"].includes(id)||id==="media"&&canEdit)&&
-    (authorityEditor?.nativeObjects!==false||["select","hand","lasso","pen","marker","eraser"].includes(id))&&id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
+  const toolAllowedForRole = (id:Tool) => (!authorityEditor||canUseAuthoritySessionTool(id,authorityEditor.nativeObjects!==false,isStudent))&&
+    id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
@@ -2610,8 +2610,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [attachmentPreview,setAttachmentPreview]=useState<AttachmentPreview|null>(null);
   // The active tool belongs to THIS viewer/tab, not to the shared document
   // or a collaborator's presence/editor state. Restore it after remounts.
-  const [editingTool, setToolState] = useState<Tool>(()=>authorityEditor?"select":readBoardSessionTool(boardSummary.id,authUser.id));
-  const tool:Tool=canEdit?editingTool:"hand";
+  const toolSessionEpoch=applicationServices?authorityEditor?.epoch:undefined;
+  const persistSessionTool=!authorityEditor||applicationServices;
+  const [editingTool, setToolState] = useState<Tool>(()=>persistSessionTool?readBoardSessionTool(boardSummary.id,authUser.id,toolSessionEpoch):"select");
+  const tool:Tool=canEdit?(authorityEditor&&!canUseAuthoritySessionTool(editingTool,authorityEditor.nativeObjects!==false,isStudent)?"select":editingTool):"hand";
   const viewerToolRef = useRef(tool);
   // Persist before enqueueing React state: an incoming collaborator update
   // may remount the board BEFORE the queued React state updater runs.
@@ -2619,15 +2621,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const setTool: typeof setToolState = useCallback(next=>{
     if(!canEdit)return;
     const chosen=typeof next==="function"?next(viewerToolRef.current):next;
-    if(authorityEditor&&!["select","hand","lasso","pen","marker","eraser","text","shape","formula","sticky","media"].includes(chosen))return;
+    if(authorityEditor&&!canUseAuthoritySessionTool(chosen,authorityEditor.nativeObjects!==false,isStudent))return;
     viewerToolRef.current=chosen;
-    if(!authorityEditor)writeBoardSessionTool(boardSummary.id,authUser.id,chosen);
+    if(persistSessionTool)writeBoardSessionTool(boardSummary.id,authUser.id,chosen,toolSessionEpoch);
     setToolState(chosen);
-  },[boardSummary.id,authUser.id,canEdit,authorityEditor]);
+  },[boardSummary.id,authUser.id,canEdit,authorityEditor,isStudent,persistSessionTool,toolSessionEpoch]);
   useLayoutEffect(()=>{
     viewerToolRef.current=tool;
-    if(canEdit&&!authorityEditor)writeBoardSessionTool(boardSummary.id,authUser.id,tool);
-  },[boardSummary.id,authUser.id,tool,canEdit,authorityEditor]);
+    if(canEdit&&persistSessionTool)writeBoardSessionTool(boardSummary.id,authUser.id,tool,toolSessionEpoch);
+  },[boardSummary.id,authUser.id,tool,canEdit,persistSessionTool,toolSessionEpoch]);
   // Opening the shape palette does not arm a previously chosen figure.
   useEffect(() => { if (tool !== "shape") setShapeType(null); }, [tool]);
   const inkCursorElement=useRef<HTMLDivElement|null>(null);
@@ -2669,7 +2671,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // layout on first use, but never overwrite Legacy pins with a filtered list.
   const lectrisToolbarKey=sharedToolbarKey+(applicationServices?".vnext":"");
   const legacyToolbarKey="lectris.toolbar.v2."+authUser.id+"."+accountRole+"."+(window.matchMedia?.("(pointer:coarse)").matches?"touch":"desktop");
-  const availablePinnedTools=useMemo<Tool[]>(()=>tools.filter(t=>!["select","hand","lasso","formula","graph"].includes(t.id)&&toolAllowedForRole(t.id)).map(t=>t.id),[isStudent,canEdit,demoMode]);
+  const availablePinnedTools=useMemo<Tool[]>(()=>tools.filter(t=>!["select","hand","lasso","formula","graph"].includes(t.id)&&toolAllowedForRole(t.id)).map(t=>t.id),[isStudent,canEdit,demoMode,authorityEditor]);
   const lectrisDefaultPinned=useMemo<Tool[]>(()=>normalizeToolbarPins(toolbarTouch?TOOLBAR_DEFAULT_TOUCH:TOOLBAR_DEFAULT_DESKTOP,availablePinnedTools),[toolbarTouch,availablePinnedTools]);
   const [toolbarChoice,setToolbarChoice]=useState<{key:string;pinned:Tool[]}|null>(null);
   const lectrisPinned=useMemo<Tool[]>(()=>{

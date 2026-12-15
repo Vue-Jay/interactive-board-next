@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 import asyncpg
 import bcrypt
 import httpx
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import sync_playwright, expect, Error as PlaywrightError
 
 BASE=os.getenv("LEKTRUS_QA_BASE","http://127.0.0.1:5173")
 API=os.getenv("LEKTRUS_QA_API","http://127.0.0.1:8000")
@@ -1379,7 +1379,25 @@ def check_guest_and_registration(browser,ident):
                 result.raise_for_status()
                 assert next(x for x in result.json() if x["id"]==links[role]["id"])["use_count"]==0
         else:
-            page.set_viewport_size({"width":844,"height":390})
+            # Chromium can retain a non-normal OS window state during the
+            # join-to-board navigation. Only recover this exact CDP error;
+            # never conceal app-initiated DOM fullscreen or skip the resize.
+            try:
+                page.set_viewport_size({"width":844,"height":390})
+            except PlaywrightError as error:
+                if "Browser.setWindowBounds" not in str(error) or "restore it to normal state first" not in str(error):
+                    raise
+                assert page.evaluate("document.fullscreenElement === null"), "Unexpected app fullscreen during guest admission"
+                cdp=ctx.new_cdp_session(page)
+                try:
+                    window=cdp.send("Browser.getWindowForTarget")
+                    state=window["bounds"].get("windowState")
+                    print(f"Guest viewport: Chromium window state {state}; restoring normal bounds")
+                    if state!="normal":
+                        cdp.send("Browser.setWindowBounds",{"windowId":window["windowId"],"bounds":{"windowState":"normal"}})
+                    page.set_viewport_size({"width":844,"height":390})
+                finally:
+                    cdp.detach()
             scope=assert_board(page,ident,False,False,navigate=False,embedded=True)
             expect(page.get_by_role("button",name="Я преподаю",exact=True)).to_have_count(0)
             if role=="student":
