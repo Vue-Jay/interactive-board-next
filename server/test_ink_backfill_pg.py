@@ -2085,6 +2085,23 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert await compact(pool,board)
         recovered=(await recover(pool,board)).object_poses["table"]
         assert recovered.x==500 and json.loads(recovered.body)["tableCells"]==["A","B","3","4"]
+        frame=dict(shape,op_id="frame-add",object_id="frame",body=dict(kind="frame",createdBy=str(TEACHER),
+            width=640,height=420,text="Slide",color="#8b8f9a",presentationOrder=0))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(frame,body=dict(frame["body"],createdBy=str(STUDENT))))
+        for bad in (dict(frame["body"],presentationOrder=-1),dict(frame["body"],notes=[]),dict(frame["body"],text="x"*121)):
+            with pytest.raises(InkJournalError):
+                await submit(dict(frame,body=bad),actor=TEACHER)
+        assert (await submit(frame,actor=TEACHER)).sequence==14
+        changed=dict(frame,op_id="frame-edit",generation=1,body=dict(frame["body"],notes="Lesson notes",presentationOrder=1))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(changed)
+        assert (await submit(changed,actor=TEACHER)).sequence==15
+        moved=dict(type="object_translate",object_id="frame",op_id="frame-move",generation=2,x=500,y=400)
+        assert (await submit(moved)).sequence==16
+        assert await compact(pool,board)
+        recovered=(await recover(pool,board)).object_poses["frame"]
+        assert recovered.x==500 and json.loads(recovered.body)["notes"]=="Lesson notes"
         await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
         assert denied.status_code==409,denied.text
@@ -2234,7 +2251,8 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
 
 
 @pytest.mark.parametrize("prior_digest",["fc32cc8590baf454b9034caf28de5e857dc19d52cd0d7d6a153c7693590b3e6f",
-    "14cc8f37ad974e3b17716270c90c882e3f735d36b076d05e453d92124de3068f"])
+    "14cc8f37ad974e3b17716270c90c882e3f735d36b076d05e453d92124de3068f",
+    "8eb4fbd11447b7326b11d708545bcc2af583b29b0f248a677f451c9595b41844"])
 @pytest.mark.asyncio
 async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_digest):
     from schema import apply_native_release_schema
@@ -2253,16 +2271,20 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
             with pytest.raises(RuntimeError, match="requires_explicit_upgrade"):
                 await apply_native_release_schema(conn)
             await conn.execute("UPDATE lektrus_native_schema_versions SET digest=$1",prior_digest)
-            if prior_digest.startswith("14cc"):
+            if not prior_digest.startswith("fc32"):
                 await conn.execute("""ALTER TABLE ink_vnext_object_poses DROP CONSTRAINT ink_vnext_object_poses_kind_check,
-                    ADD CONSTRAINT ink_vnext_object_poses_kind_check CHECK(kind IN ('text','shape','image','pdf','formula','sticky'))""")
+                    ADD CONSTRAINT ink_vnext_object_poses_kind_check CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table'))""")
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('formula'),('sticky')")
+                if prior_digest.startswith("8eb4"):
+                    await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
             assert await apply_native_release_schema(conn)
             if prior_digest.startswith("fc32"):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('formula'),('sticky')")
-            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
+            if not prior_digest.startswith("8eb4"):
+                await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('frame')")
             assert not await apply_native_release_schema(conn)
-            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==4
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==5
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
         finally:

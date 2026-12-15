@@ -294,3 +294,15 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.equal(s.getObjectPose("grid").body.tableCells[2],"3");
   console.log("Native table: typed cell counts, immutable payload, edit and move PASS");
 }
+
+{
+  const s=createConfirmedInkStore(undefined,true,true);
+  s.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:0});s.apply({type:"snapshot_end",sequence:1});
+  const body={kind:"frame",createdBy:"teacher",text:"Slide",width:640,height:420,color:"#8b8f9a",presentationOrder:0};
+  const insert={type:"object_pose",id:"slide",x:1,y:2,generation:1,body};
+  assert.throws(()=>s.apply(page(2,{...insert,body:{...body,presentationOrder:-1}})),/invalid_native_frame/);
+  s.apply(page(2,insert));s.apply(page(3,{...insert,generation:2,body:{...body,notes:"Lesson notes"}}));
+  s.apply(page(4,{type:"object_pose",id:"slide",generation:3,x:7,y:8}));
+  assert.equal(s.getObjectPose("slide").body.notes,"Lesson notes");
+  console.log("Native frame: typed presentation metadata, edit and move PASS");
+}

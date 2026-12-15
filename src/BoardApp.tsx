@@ -2144,6 +2144,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canCreateAssignments=!authorityEditor&&roleCapabilities.canCreateAssignments;
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
+  const canEditFrame=canEdit&&(!authorityEditor||!!authorityEditor.nativeObjects&&roleCapabilities.canCreateAssignments);
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
   const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
   const metadataWrite=useRef(false),metadataQueue=useRef<VNextMetadataPatch|null>(null),metadataSerial=useRef(0),metadataTitleEditing=useRef(false);
@@ -4517,9 +4518,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky","table"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table","frame"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text):!!pose)||
-          (isStudent&&["image","pdf","formula","table"].includes((item??old)!.kind))){
+          (isStudent&&["image","pdf","formula","table","frame"].includes((item??old)!.kind))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         const {id:key,x,y,...body}=item??{...old!,hidden:true};
@@ -4529,6 +4530,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
         const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
+            body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
             ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
         if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
@@ -6031,6 +6033,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         x: p.x - 320, y: p.y - 210, width: 640, height: 420,
         text: "Новый фрейм", color: "#8b8f9a", presentationOrder: Math.max(-1, ...itemsRef.current.filter((candidate) => candidate.kind === "frame").map((candidate, indexValue) => candidate.presentationOrder ?? indexValue)) + 1,
       };
+      if(authorityEditor){
+        const submitted=commit([item,...itemsRef.current]);
+        setTool("select");
+        if(submitted)void submitted.then(()=>{setSelected([item.id]);startEdit(item)}).catch(()=>{});
+        return;
+      }
       commit([item, ...itemsRef.current]);
       setSelected([item.id]);
       setTool("select");
@@ -7479,6 +7487,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const resizeSelectedFrame = (ratio: "16:9" | "4:3" | "A4") => {
+    if(authorityEditor&&!canEditFrame)return;
     if (!singleSelected || singleSelected.kind !== "frame" || selectionLocked) return;
     const centerX = singleSelected.x + singleSelected.width / 2;
     const centerY = singleSelected.y + singleSelected.height / 2;
@@ -7497,6 +7506,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const fitSelectedFrameToContents = () => {
+    if(authorityEditor&&!canEditFrame)return;
     if (!singleSelected || singleSelected.kind !== "frame" || selectionLocked) return;
     const content = containedByFrame(singleSelected, itemsRef.current);
     const contentBounds = boundsOf(content);
@@ -7518,6 +7528,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const createFrameAroundSelection = () => {
+    if(authorityEditor&&!canEditFrame)return;
     const chosen = itemsRef.current.filter((item) => selected.includes(item.id) && item.kind !== "frame" && !item.hidden);
     const chosenBounds = boundsOf(chosen);
     if (!chosenBounds) return;
@@ -7536,6 +7547,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       color: "#8b8f9a",
       presentationOrder: nextPresentationOrder(),
     };
+    if(authorityEditor){
+      const submitted=commit([frame,...itemsRef.current]);
+      if(submitted)void submitted.then(()=>{setSelected([frame.id]);startEdit(frame)}).catch(()=>{});
+      return;
+    }
     commit([frame, ...itemsRef.current]);
     setSelected([frame.id]);
     setNotice(`Создан фрейм вокруг объектов: ${chosen.length}`);
@@ -8457,7 +8473,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const openFrameNotesEditor = (frame: Item) => {
-    if (frame.kind !== "frame" || frame.locked) return;
+    if (frame.kind !== "frame" || frame.locked || authorityEditor&&!canEditFrame) return;
     modalEditorBase.current=frame;
     setFrameNotesEditorId(frame.id);
     setFrameNotesDraft(frame.notes ?? "");
@@ -8466,6 +8482,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const saveFrameNotes = () => {
     if (!frameNotesEditorId) return;
     const notes = frameNotesDraft.slice(0, 20000);
+    if(authorityEditor){
+      if(!canEditFrame)return;
+      const latest=itemsRef.current.find(item=>item.id===frameNotesEditorId),base=modalEditorBase.current;
+      if(!latest||latest.kind!=="frame"||!base||base.id!==latest.id||latest.notes!==base.notes){
+        setNotice("Фрейм изменён или удалён другим участником.");return;
+      }
+      if((latest.notes??"")===notes){setFrameNotesEditorId(null);setFrameNotesDraft("");return;}
+      const submitted=commit(itemsRef.current.map(item=>item.id===latest.id?{...item,notes}:item));
+      if(submitted)void submitted.then(()=>{setFrameNotesEditorId(null);setFrameNotesDraft("");setNotice("Заметки к фрейму сохранены")}).catch(()=>{});
+      return;
+    }
     commit(itemsRef.current.map((item) => item.id === frameNotesEditorId ? mergeModalPatch(item,{notes}) : item));
     setFrameNotesEditorId(null);
     setFrameNotesDraft("");
@@ -8507,6 +8534,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const setSelectedFramePosition = (position: number) => {
+    if(authorityEditor&&!canEditFrame)return;
     if (!singleSelected || singleSelected.kind !== "frame" || selectionLocked) return;
     const frames = itemsRef.current.filter(item => item.kind === "frame" && !item.hidden)
       .sort((a,b)=>(a.presentationOrder ?? itemsRef.current.indexOf(a))-(b.presentationOrder ?? itemsRef.current.indexOf(b)));
@@ -8519,12 +8547,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     commit(itemsRef.current.map(item=>order.has(item.id)?{...item,presentationOrder:order.get(item.id)}:item));
   };
   const toggleFrameFixation = () => {
-    if (!singleSelected || singleSelected.kind !== "frame" || !canEdit) return;
+    if (authorityEditor || !singleSelected || singleSelected.kind !== "frame" || !canEdit) return;
     const locked=!singleSelected.locked;
     commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,locked}:item));
     setNotice(locked?"Фрейм зафиксирован":"Фрейм можно перемещать и изменять");
   };
   const moveSelectedFrameInPresentation = (direction: number) => {
+    if(authorityEditor&&!canEditFrame)return;
     if (!singleSelected || singleSelected.kind !== "frame" || singleSelected.locked) return;
     const frames = itemsRef.current.filter((item) => item.kind === "frame" && !item.hidden).sort((a, b) => (a.presentationOrder ?? itemsRef.current.indexOf(a)) - (b.presentationOrder ?? itemsRef.current.indexOf(b)));
     const indexValue = frames.findIndex((frame) => frame.id === singleSelected.id);
@@ -12309,14 +12338,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <span>{singleSelected.text.trim() || "Без названия"}</span>
                 </button>
               )}
-              {singleSelected?.kind === "frame" && canEdit && (
+              {singleSelected?.kind === "frame" && canEdit && (!authorityEditor||canEditFrame) && (
                 <span className="frame-order-controls">
                   <label title="Номер слайда">№ <input type="number" min={1} max={Math.max(1,items.filter(item=>item.kind==="frame"&&!item.hidden).length)}
                     value={1+items.filter(item=>item.kind==="frame"&&!item.hidden).sort((a,b)=>(a.presentationOrder??items.indexOf(a))-(b.presentationOrder??items.indexOf(b))).findIndex(item=>item.id===singleSelected.id)}
                     onChange={e=>setSelectedFramePosition(Number(e.target.value))} onPointerDown={e=>e.stopPropagation()} /></label>
-                  <button type="button" onClick={toggleFrameFixation} title={singleSelected.locked?"Разрешить перемещение":"Зафиксировать положение"}>
+                  {!authorityEditor&&<button type="button" onClick={toggleFrameFixation} title={singleSelected.locked?"Разрешить перемещение":"Зафиксировать положение"}>
                     <Icon name={singleSelected.locked?"unlock":"lock"} size={15}/><span>{singleSelected.locked?"Открепить":"Зафиксировать"}</span>
-                  </button>
+                  </button>}
                 </span>
               )}
               {singleSelected?.kind === "comment" && !selectionLocked && (
@@ -12472,7 +12501,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     <button disabled={!pdfPageCount||(singleSelected.pdfPage??1)>=pdfPageCount} onClick={() => spreadPdfPages(singleSelected, 3)}><Icon name="slides" size={16}/><span>Разложить до 3 страниц</span></button>
                     <button disabled={!pdfPageCount||(singleSelected.pdfPage??1)>=pdfPageCount} onClick={() => spreadPdfPages(singleSelected, 5)}><Icon name="slides" size={16}/><span>Разложить до 5 страниц</span></button>
                   </>)}
-                  {selectedItems.length >= 1 && selectedItems.every((item) => item.kind !== "frame") && (
+                  {selectedItems.length >= 1 && (!authorityEditor||canEditFrame) && selectedItems.every((item) => item.kind !== "frame") && (
                     <button onClick={createFrameAroundSelection}><Icon name="frame" size={16} /><span>Фрейм вокруг выделения</span></button>
                   )}
                   {selectedItems.length >= 2 && !selectionHasGroup && !selectionLocked && (

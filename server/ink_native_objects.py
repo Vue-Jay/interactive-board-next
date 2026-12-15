@@ -43,6 +43,13 @@ def native_pose(key, x, y, body, generation):
             raise ValueError("invalid_native_pdf")
         from ink_pilot_pdf_preflight import plan_pdf_source
         plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
+    elif body.get("kind") == "frame":
+        if (extra - {"color","presentationOrder","notes"}
+                or not isinstance(body.get("color"), str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or len(body["text"]) > 120
+                or not _integer(body.get("presentationOrder",0),0,MAX_SEQUENCE-1)
+                or ("notes" in body and (not isinstance(body["notes"],str) or len(body["notes"])>20000))):
+            raise ValueError("invalid_native_frame")
     elif body.get("kind") == "table":
         rows, cols, cells = (body.get(k) for k in ("tableRows", "tableCols", "tableCells"))
         if (extra - {"tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"}
