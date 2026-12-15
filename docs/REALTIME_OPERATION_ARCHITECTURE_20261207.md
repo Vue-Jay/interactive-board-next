@@ -2753,3 +2753,10 @@ c7e3417586e70e949f4f01ab72cb2ed9778b0d37: Verify 49318211840 и API 49318211862 
 822bfb82bc839dc66bcaac615ab452a6e7a3a10c: Verify 49382575473 success, API 49382575261 success (включая все 5 realtime-browser jobs); merge e3a2e6be21c5ff19b1c02cd26801f6410764ff10, дерево 3c5cae17eed222a270133977fed0c2704072861e совпадает. #516 post-merge frontend/native 49382125159/49382125105 success. Live deployment не подтверждён.
 
 Снимаем искусственные лимиты 2 asset ID / 8 image instances только для проверенного административного переноса; source identity, 32 МиБ backup, 32 млн cumulative decoded pixels, 16 млн per image, document/point bounds и форматные проверки остаются. Preflight/confirm/activate используют один бюджет обычного редактора; старые allowlist без админской копии сохраняют старый routing. Клиент проверяет точный inventory через Map, не отбрасывает изображения по количеству. Более конкретные причины hidden/group/nested/geometry. Тест реального контейнера: три distinct raster assets, девять экземпляров, freeze/import, normal editor entry, restart и rollback preflight; unit проверяет причины блокировки. PDF/таблицы/группы и другие неподдержанные типы не объявлены совместимыми; оригиналы не затронуты. Verify/API необходимы.
+
+
+## 15 декабря 2026 — #517 принят; упрощённый перенос (только ветка)
+
+c8040c18eb41f8ed839efcf3380909040c6e7076: Verify 49387615044 и API 49387615288 success; merge c0b338d12d810079b2b55f09df78dd8aaa5c90fc, дерево 330fbb772653ca90c5578eff25f6cfe1fc9a1fcf совпадает. После уточнения владельца main и Amvera не менять, новые исправления только в отдельных ветках, не сливать без нового разрешения.
+
+UI: после read-only preflight и явного подтверждения checked devices одна кнопка последовательно вызывает prepare, confirm, activate. Проверяет ID, версию и оба digest каждого успешного этапа; блокировка или отключённый допуск останавливают цепочку, повтор через свежий preflight. Серверные ограничения и резервные копии сохранены. Браузерный smoke проверяет запрет без подтверждения, автоматические prepare/confirm и остановку при выключенном допуске. PDF/группы пока не добавлены. Рабочие доски не изменяются.
