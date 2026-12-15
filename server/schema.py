@@ -50,12 +50,13 @@ async def apply_native_release_schema(conn):
                               "14cc8f37ad974e3b17716270c90c882e3f735d36b076d05e453d92124de3068f",
                               "8eb4fbd11447b7326b11d708545bcc2af583b29b0f248a677f451c9595b41844",
                               "ef80918afdd1c491dc9e35c182ea0bfa572f653d5b14d95bad9bc5741aea4109",
-                              "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750")
-                    and digest == "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218"):
+                              "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750",
+                              "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218")
+                    and digest == "9d7a272c387f48442cdbdcce9dacc266ffd5788a100fdd861c1d8a703f8520c1"):
                 await conn.execute("""ALTER TABLE ink_vnext_object_poses
                     DROP CONSTRAINT ink_vnext_object_poses_kind_check,
                     ADD CONSTRAINT ink_vnext_object_poses_kind_check
-                    CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector','cover'))""")
+                    CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector','cover','checklist'))""")
                 await conn.execute("UPDATE lektrus_native_schema_versions SET digest=$1,applied_at=now() WHERE version=1",digest)
                 return True
             if installed != digest:

@@ -71,6 +71,17 @@ def native_pose(key, x, y, body, generation):
                     or binding["itemId"]==key
                     or not _number(binding["nx"],0,1) or not _number(binding["ny"],0,1)):
                 raise ValueError("invalid_native_connector_binding")
+    elif body.get("kind") == "checklist":
+        entries, done = body.get("checklistItems"), body.get("checklistDone")
+        if (extra - {"color","fontSize","checklistItems","checklistDone"}
+                or not isinstance(entries,list) or not 1<=len(entries)<=40
+                or any(not isinstance(entry,str) or len(entry)>2000 for entry in entries)
+                or not isinstance(done,list) or len(done)!=len(entries)
+                or any(type(value) is not bool for value in done)
+                or len(body["text"])>200
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or not _number(body.get("fontSize",15),10,32)):
+            raise ValueError("invalid_native_checklist")
     elif body.get("kind") == "cover":
         if (extra - {"color","fontSize","coverOpen","coverOpacity"}
                 or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])

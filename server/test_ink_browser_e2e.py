@@ -4057,6 +4057,31 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.get_by_role("button",name="Сделать прозрачной",exact=True).click()
                         await b.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
                         await ready(a)
+                        await a.keyboard.press("k")
+                        await a.locator("section.board.board-tool-checklist").wait_for(timeout=8000)
+                        checklist_point=None
+                        for world_point in ((1050,670),(1000,470),(920,720),(780,400),(260,350),(1100,350),(200,700),(500,150)):
+                            candidate=await screen(a,*world_point)
+                            hit=await a.evaluate("""([x,y])=>{const el=document.elementFromPoint(x,y);return !!el?.closest('section.board')&&!el.closest('[data-object],button,input,textarea,select,[role=button],[data-board-interactive],.selection-toolbar-screen')}""",candidate)
+                            if hit:
+                                checklist_point=candidate
+                                break
+                        assert checklist_point is not None, "no canvas hit for checklist"
+                        await a.mouse.click(*checklist_point)
+                        checklist=a.get_by_role("dialog",name="Редактор чек-листа")
+                        await checklist.get_by_text("Название",exact=True).locator("..").locator("input").fill("Tasks vNext")
+                        await checklist.get_by_placeholder("Пункт 1").fill("Task one")
+                        await checklist.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-checklist").get_by_text("Tasks vNext",exact=True).wait_for(timeout=10000)
+                        await ready(b)
+                        await b.get_by_role("button",name="Отметить выполненным: Task one").click()
+                        await a.get_by_role("button",name="Снять отметку: Task one").wait_for(timeout=10000)
+                        await history_click(b,"Отменить")
+                        await a.get_by_role("button",name="Отметить выполненным: Task one").wait_for(timeout=10000)
+                        await history_click(b,"Повторить")
+                        await a.get_by_role("button",name="Снять отметку: Task one").wait_for(timeout=10000)
+                        await ready(a)
+                        await ready(b)
                         assert all(("object_set",True) in kinds for kinds in object_batches)
                         assert ("object_translate",True) in object_batches[1]
                         assert all(bound for kinds in object_batches for _,bound in kinds)
@@ -4075,6 +4100,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.locator(".object-frame").wait_for(timeout=10000)
                             await page.locator(".object-connector").wait_for(timeout=10000)
                             await page.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
+                            await page.get_by_role("button",name="Снять отметку: Task one").wait_for(timeout=10000)
                             await page.locator(".object-shape").wait_for(timeout=8000)
                             await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
                         assert (await recover(pool,board)).snapshot()==final

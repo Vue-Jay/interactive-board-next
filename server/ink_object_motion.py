@@ -63,7 +63,7 @@ def seed_object_pose(body, *, checkpoint=False, native=False):
     if not isinstance(body, dict) or not _identifier(body.get("id")):
         raise ValueError("invalid_object_motion_identity")
     kind = body.get("kind")
-    if (not isinstance(kind, str) or (kind not in MOTION_KINDS and not (kind in ("pdf","formula","sticky","table","frame","connector","cover") and native))
+    if (not isinstance(kind, str) or (kind not in MOTION_KINDS and not (kind in ("pdf","formula","sticky","table","frame","connector","cover","checklist") and native))
             or body.get("hidden", False) is not False
             or body.get("groupId") not in (None, "")
             or body.get("stickerInk") is not None
@@ -128,7 +128,7 @@ def prepare_object_translations(poses: Mapping[str, ObjectPose], frames, *, role
             raise ValueError("duplicate_object_motion_target")
         seen.add(op.op_id)
         old = poses.get(op.object_id)
-        if old is None or old.object_id != op.object_id or (old.kind not in MOTION_KINDS and not (old.kind in ("pdf","formula","sticky","table","frame","connector","cover") and old.body)):
+        if old is None or old.object_id != op.object_id or (old.kind not in MOTION_KINDS and not (old.kind in ("pdf","formula","sticky","table","frame","connector","cover","checklist") and old.body)):
             raise ValueError("unsupported_object_motion_target")
         if old.body:
             import json

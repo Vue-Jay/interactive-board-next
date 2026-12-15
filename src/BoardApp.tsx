@@ -2150,6 +2150,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canCreateAssignments=!authorityEditor&&roleCapabilities.canCreateAssignments;
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
+  const canEditChecklist=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditFrame=canEdit&&(!authorityEditor||!!authorityEditor.nativeObjects&&roleCapabilities.canCreateAssignments);
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
   const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
@@ -2481,6 +2482,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [tableSaving,setTableSaving]=useState(false);
   const [tableDraft, setTableDraft] = useState<{ rows: number; cols: number; cells: string[]; header: boolean; fontSize: number; align: "left" | "center" | "right"; stripe: boolean; compact: boolean } | null>(null);
   const [pendingStudyItem, setPendingStudyItem] = useState<Item | null>(null);
+  const checklistSaving=useRef(false);
   const [checklistEditorId, setChecklistEditorId] = useState<string | null>(null);
   const [checklistDraft, setChecklistDraft] = useState<{ title: string; items: string[]; done: boolean[]; fontSize: number; color: string } | null>(null);
   const [quizEditorId, setQuizEditorId] = useState<string | null>(null);
@@ -4527,10 +4529,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
           (isStudent&&["image","pdf","formula","table","frame","cover"].includes((item??old)!.kind))){
           setNotice("Эта команда недоступна на новой доске.");return;
+        }
+        const studentChecklist=isStudent&&old?.kind==="checklist"&&item?.kind==="checklist"&&
+          !old.locked&&!!pose?.body&&Object.keys({...old,...item}).every(field=>
+            field==="checklistDone"||JSON.stringify(old[field as keyof Item])===JSON.stringify(item[field as keyof Item]));
+        if(isStudent&&(item??old)!.kind==="checklist"&&!studentChecklist){
+          setNotice("Изменять структуру задания может преподаватель");return;
         }
         let durable=item??{...old!,hidden:true};
         if(old?.kind==="connector"&&pose?.body){
@@ -4538,6 +4546,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const edit=nativeConnectorEdit(raw,old,item,current);
           if(!edit){setNotice("Линия изменилась у другого участника.");return;}
           durable=edit;
+        }
+        if(studentChecklist&&pose?.body&&item){
+          if(JSON.stringify(old!.checklistItems)!==JSON.stringify(pose.body.checklistItems)||
+            JSON.stringify(old!.checklistDone)!==JSON.stringify(pose.body.checklistDone)){
+            setNotice("Задание изменилось у другого участника. Повторите действие.");return;
+          }
+          durable={...pose.body,id,x:pose.x,y:pose.y,checklistDone:item.checklistDone} as Item;
         }
         const {id:key,x,y,...body}=durable;
         // Ordinary duplicate and clipboard commands explicitly clear locks.
@@ -4548,11 +4563,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
             body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
             body.kind==="cover"?["color","fontSize","coverOpen","coverOpacity"]:
+            body.kind==="checklist"?["color","fontSize","checklistItems","checklistDone"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
             ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
         if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
-           (isStudent&&old&&old.createdBy!==authUser.id)||body.text.includes("\0")){
+           (isStudent&&old&&old.createdBy!==authUser.id&&!studentChecklist)||body.text.includes("\0")){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         if(new TextEncoder().encode(JSON.stringify(body)).length>8192){
@@ -8289,7 +8305,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const openChecklistEditor = (item: Item) => {
     if (!canEdit || structurallyLockedForStudent(item)) return;
-    if (item.kind !== "checklist" || item.locked) return;
+    if (item.kind !== "checklist" || item.locked || !canEditChecklist || checklistSaving.current) return;
     modalEditorBase.current=item;
     const entries = item.checklistItems?.length ? [...item.checklistItems] : ["Новый пункт"];
     const done = entries.map((_, index) => item.checklistDone?.[index] === true);
@@ -8299,7 +8315,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const saveChecklistEditor = () => {
-    if(!canCreateAssignments){setNotice("Изменять структуру задания может преподаватель");return;}
+    if(!canEditChecklist){setNotice("Изменять структуру задания может преподаватель");return;}
+    if(checklistSaving.current)return;
     if (!checklistEditorId || !checklistDraft) { setChecklistEditorId(null); setChecklistDraft(null); return; }
     const rows = checklistDraft.items.slice(0, 40).map((value,index) => ({text:value.slice(0, 2000),done:checklistDraft.done[index]===true}));
     // New draft rows are placeholders until filled. Do not leave an unused
@@ -8314,6 +8331,37 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice("Введите название и хотя бы один пункт чек-листа");return;
     }
     const original=pendingStudyItem?.id===checklistEditorId?pendingStudyItem:null;
+    if(authorityEditor){
+      const latest=itemsRef.current.find(item=>item.id===checklistEditorId);
+      const base=modalEditorBase.current;
+      const patch={text:checklistDraft.title.slice(0,200),checklistItems:cleanItems.length?cleanItems:["Новый пункт"],
+        checklistDone:cleanItems.length?cleanDone:[false],fontSize:Math.max(10,Math.min(32,Math.round(checklistDraft.fontSize))),color:checklistDraft.color};
+      if(!original){
+        const pose=authorityEditor.session.getConfirmedObjectPose(checklistEditorId);
+        if(!latest||latest.kind!=="checklist"||latest.locked||!base||base.id!==checklistEditorId||!pose?.body||pose.body.hidden||
+          Object.keys(patch).some(key=>JSON.stringify(base[key as keyof Item])!==JSON.stringify(pose.body?.[key]))){
+          setNotice("Задание изменено или удалено другим участником. Откройте его заново.");return;
+        }
+      }
+      const target=original??latest!;
+      const updated={...target,...patch};
+      const {id:_id,x:_x,y:_y,...body}=updated;
+      if(patch.text.includes("\0")||patch.checklistItems.some(entry=>entry.includes("\0"))||
+         new TextEncoder().encode(JSON.stringify(body)).length>7900){
+        setNotice("Чек-лист слишком велик для новой доски. Уменьшите объём текста.");return;
+      }
+      if(!original&&Object.keys(patch).every(key=>JSON.stringify(target[key as keyof Item])===JSON.stringify(patch[key as keyof typeof patch]))){
+        setChecklistEditorId(null);setChecklistDraft(null);return;
+      }
+      const submitted=commit(original?[...itemsRef.current,updated]:itemsRef.current.map(item=>item.id===updated.id?updated:item));
+      if(!submitted)return;
+      checklistSaving.current=true;
+      void submitted.then(()=>{
+        setPendingStudyItem(null);setSelected([updated.id]);setChecklistEditorId(null);setChecklistDraft(null);
+        setNotice("Чек-лист сохранён");
+      }).catch(error=>setNotice(String(error))).finally(()=>{checklistSaving.current=false});
+      return;
+    }
     const source=original?[...itemsRef.current,original]:itemsRef.current;
     commit(source.map((item) => item.id === checklistEditorId ? mergeModalPatch(item,{
       text: checklistDraft.title.slice(0, 200),
@@ -8483,13 +8531,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   // An educational task is a draft until Save, not a half-built board object.
   const cancelStudyEditor=(kind:"checklist"|"quiz"|"flashcard")=>{
-    if(kind==="checklist"){setChecklistEditorId(null);setChecklistDraft(null)}
+    if(kind==="checklist"){if(checklistSaving.current)return;setChecklistEditorId(null);setChecklistDraft(null)}
     if(kind==="quiz"){setQuizEditorId(null);setQuizDraft(null)}
     if(kind==="flashcard"){setFlashcardEditorId(null);setFlashcardDraft(null)}
     setPendingStudyItem(null);
   };
   const beginStudyCreation=(kind:"checklist"|"quiz"|"flashcard",point:Point)=>{
-    if(!canCreateAssignments){setNotice("Создание заданий доступно преподавателю");return;}
+    if(!(kind==="checklist"?canEditChecklist:canCreateAssignments)){setNotice("Создание заданий доступно преподавателю");return;}
     const size=kind==="quiz"?{width:380,height:310}:
       kind==="flashcard"?{width:360,height:250}:{width:340,height:260};
     const item:Item={
@@ -12227,8 +12275,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   onCreateAndPickPoint={item.graphPurpose==="geometry"&&selectedIds.has(item.id)&&tool==="select"&&!item.locked&&canEdit&&!isSolidFigure(item.graphFigureId)&&!isSchoolDiagramId(item.graphFigureId)&&!item.graphFigureId?.startsWith("physics-")&&!item.graphFigureId?.startsWith("chem-")&&activeBoardGeometryMode(item)!=="move"?(x,y)=>tapBoardGeometryBlank(item,x,y):undefined}
                   pickedPoints={boardGeometryMode?.id===item.id?boardGeometryMode.selected:[]}
                   onRemovePoint={isCoordinatePointGraph(item)&&tool==="select"&&!presentation&&!space&&!item.locked&&canEdit&&!structurallyLockedForStudent(item)?(index)=>{commit(itemsRef.current.map(candidate=>candidate.id===item.id?removeGraphBoardPoint(candidate,index):candidate));setSelected([item.id]);}:selectedIds.has(item.id)&&tool==="select"&&!item.locked&&canEdit&&!structurallyLockedForStudent(item)&&item.graphPurpose==="geometry"&&item.graphFigureId!=="ray"&&!isSolidFigure(item.graphFigureId)&&!isSchoolDiagramId(item.graphFigureId)&&!item.graphFigureId?.startsWith("physics-")&&!item.graphFigureId?.startsWith("chem-")?(index)=>{commit(itemsRef.current.map(candidate=>candidate.id===item.id?removeGraphBoardPoint(candidate,index):candidate));setSelected([item.id]);setBoardGeometryError("");} : undefined}/> }
-                {item.kind === "checklist" && <ChecklistView item={item} onToggle={!presentation && !item.locked ? (indexValue) => {
+                {item.kind === "checklist" && <ChecklistView item={item} onToggle={canEdit && !presentation && !item.locked ? (indexValue) => {
                   const entries = item.checklistItems?.length ? item.checklistItems : ["Новый пункт"];
+                  const latest=itemsRef.current.find(candidate=>candidate.id===item.id);
+                  if(!latest||latest.locked||JSON.stringify(latest.checklistItems)!==JSON.stringify(item.checklistItems)||
+                    JSON.stringify(latest.checklistDone)!==JSON.stringify(item.checklistDone))return;
                   const nextDone = entries.map((_, index) => index === indexValue ? !(item.checklistDone?.[index] === true) : item.checklistDone?.[index] === true);
                   commit(itemsRef.current.map((candidate) => candidate.id === item.id ? { ...candidate, checklistDone: nextDone } : candidate));
                 } : undefined} />}

@@ -75,7 +75,7 @@ export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generat
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
-    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
+    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
       typeof body.text==="string"&&(body.locked===undefined||typeof body.locked==="boolean")&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
       (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
       (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||
@@ -99,6 +99,16 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
           p.x>=0&&p.x<=Number(body.width)&&p.y>=0&&p.y<=Number(body.height),"invalid_native_connector_endpoint");
         Object.freeze(p);
       }
+    }
+    if(body.kind==="checklist"){
+      const entries=body.checklistItems,done=body.checklistDone;
+      requireInk(Array.isArray(entries)&&entries.length>=1&&entries.length<=40&&
+        entries.every(value=>typeof value==="string"&&value.length<=4000)&&
+        Array.isArray(done)&&done.length===entries.length&&done.every(value=>typeof value==="boolean")&&
+        typeof body.text==="string"&&body.text.length<=400&&
+        typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&body.fontSize>=10&&body.fontSize<=32),"invalid_native_checklist");
+      Object.freeze(entries);Object.freeze(done);
     }
     if(body.kind==="cover"){
       requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&

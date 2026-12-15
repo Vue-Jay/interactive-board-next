@@ -2171,7 +2171,23 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
             await submit(opened)
         assert (await submit(opened,actor=TEACHER)).sequence==26
         assert (await submit(dict(cover,op_id="cover-close",generation=2),actor=TEACHER)).sequence==27
+        checklist_body=dict(kind="checklist",createdBy=str(TEACHER),width=340,height=260,text="Tasks",color="#5355c9",fontSize=15,checklistItems=["One","Two"],checklistDone=[False,False])
+        checklist=dict(shape,object_id="checklist",op_id="checklist-add",body=checklist_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(checklist,body=dict(checklist_body,createdBy=str(STUDENT))))
+        for bad in (dict(checklist_body,checklistDone=[False]),dict(checklist_body,checklistDone=[1,False])):
+            with pytest.raises(InkJournalError,match="invalid_native_checklist"):
+                await submit(dict(checklist,body=bad),actor=TEACHER)
+        assert (await submit(checklist,actor=TEACHER)).sequence==28
+        answer=dict(checklist,op_id="checklist-answer",generation=1,body=dict(checklist_body,checklistDone=[True,False]))
+        for bad in (dict(answer,body=dict(answer["body"],text="changed")),dict(answer,x=answer["x"]+10),dict(answer,body=dict(answer["body"],hidden=True))):
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(bad)
+        assert (await submit(answer)).sequence==29
+        assert (await submit(answer)).sequence==29
+        assert (await submit(dict(checklist,op_id="checklist-undo",generation=2))).sequence==30
         assert await compact(pool,board)
+        assert json.loads((await recover(pool,board)).object_poses["checklist"].body)==checklist_body
         assert json.loads((await recover(pool,board)).object_poses["cover"].body)==cover_body
         await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
@@ -2325,7 +2341,8 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
     "14cc8f37ad974e3b17716270c90c882e3f735d36b076d05e453d92124de3068f",
     "8eb4fbd11447b7326b11d708545bcc2af583b29b0f248a677f451c9595b41844",
     "ef80918afdd1c491dc9e35c182ea0bfa572f653d5b14d95bad9bc5741aea4109",
-    "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750"])
+    "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750",
+    "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218"])
 @pytest.mark.asyncio
 async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_digest):
     from schema import apply_native_release_schema
@@ -2359,9 +2376,9 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
             if not prior_digest.startswith("ef80"):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('frame')")
-            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover')")
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover'),('checklist')")
             assert not await apply_native_release_schema(conn)
-            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==7
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==8
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
         finally:
