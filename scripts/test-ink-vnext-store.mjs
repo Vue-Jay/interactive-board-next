@@ -306,3 +306,17 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.equal(s.getObjectPose("slide").body.notes,"Lesson notes");
   console.log("Native frame: typed presentation metadata, edit and move PASS");
 }
+
+{
+  const s=createConfirmedInkStore(undefined,true,true);
+  s.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:0});s.apply({type:"snapshot_end",sequence:1});
+  const body={kind:"connector",createdBy:"student",text:"",width:144,height:44,color:"#5355c9",weight:3,connectorStyle:"double",connectorRouting:"elbow",arrowHeadStyle:"triangle",arrowHeadSize:8,connectorStart:{x:12,y:12},connectorEnd:{x:132,y:32}};
+  const insert={type:"object_pose",id:"line",x:1,y:2,generation:1,body};
+  assert.throws(()=>s.apply(page(2,{...insert,body:{...body,connectorEnd:{x:145,y:32}}})),/invalid_native_connector_endpoint/);
+  assert.throws(()=>s.apply(page(2,{...insert,body:{...body,connectorStartBinding:{itemId:"missing",nx:0,ny:0}}})),/invalid_native_connector/);
+  s.apply(page(2,insert));assert.ok(Object.isFrozen(s.getObjectPose("line").body.connectorStart));
+  s.apply(page(3,{...insert,generation:2,body:{...body,connectorEnd:{x:100,y:32}}}));
+  s.apply(page(4,{type:"object_pose",id:"line",generation:3,x:7,y:8}));
+  assert.equal(s.getObjectPose("line").body.connectorEnd.x,100);
+  console.log("Native standalone connectors: immutable endpoints, bounded style and edit/move PASS");
+}

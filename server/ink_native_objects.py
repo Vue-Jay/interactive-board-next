@@ -43,6 +43,23 @@ def native_pose(key, x, y, body, generation):
             raise ValueError("invalid_native_pdf")
         from ink_pilot_pdf_preflight import plan_pdf_source
         plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
+    elif body.get("kind") == "connector":
+        # Standalone endpoints only. Magnetic bindings need a separate
+        # authoritative projection/lifecycle contract, not arbitrary IDs.
+        if (extra - {"color","weight","connectorStart","connectorEnd","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"}
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or not _number(body.get("weight"),1,16)
+                or body.get("connectorStyle") not in ("line","arrow","double")
+                or body.get("connectorRouting") not in ("straight","elbow")
+                or body.get("arrowHeadStyle") not in ("triangle","open","stealth","diamond","oval")
+                or not _number(body.get("arrowHeadSize"),4,24)
+                or not _number(body.get("width"),1,10000000) or not _number(body.get("height"),1,10000000)):
+            raise ValueError("invalid_native_connector")
+        for field in ("connectorStart","connectorEnd"):
+            point=body.get(field)
+            if (not isinstance(point,dict) or set(point)!={"x","y"}
+                    or not _number(point["x"],0,body["width"]) or not _number(point["y"],0,body["height"])):
+                raise ValueError("invalid_native_connector_endpoint")
     elif body.get("kind") == "frame":
         if (extra - {"color","presentationOrder","notes"}
                 or not isinstance(body.get("color"), str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])

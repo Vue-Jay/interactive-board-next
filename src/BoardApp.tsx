@@ -407,6 +407,7 @@ type Gesture = {
   handMoveSelection?: boolean;
   handle?: string;
   transformItem?: Item;
+  authorityGeneration?: number;
   transformItems?: Item[];
   transformBounds?: Bounds;
   imageAspect?:number;
@@ -4518,7 +4519,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky","table","frame"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text):!!pose)||
           (isStudent&&["image","pdf","formula","table","frame"].includes((item??old)!.kind))){
           setNotice("Эта команда недоступна на новой доске.");return;
@@ -4530,6 +4531,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
         const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
+            body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
             ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
@@ -5546,6 +5548,33 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const g = gesture.current;
     finishViewerPan(cancel,g?.view);
     if (!g) return;
+    if(authorityEditor&&(g.mode==="connector"||g.mode==="connector-end")){
+      // Local preview only: commit one new object or endpoint edit against
+      // the latest confirmed inventory, never restore the gesture's snapshot.
+      gesture.current=null;
+      setPreview(null);setPath([]);clearGuides();
+      if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
+      if(cancel||!canEdit||!authorityEditor.nativeObjects)return;
+      if(g.mode==="connector"){
+        const start=g.path[0],last=g.path[g.path.length-1]??start;
+        if(Math.hypot(last.x-start.x,last.y-start.y)<=5/g.view.zoom)return;
+        const connector=connectorItemFromPoints(start,last,connectorStyle,color,connectorWeight,createId(),connectorRouting,undefined,undefined,"",arrowHeadStyle,arrowHeadSize);
+        const submitted=commit([...itemsRef.current,connector]);
+        setTool("select");
+        if(submitted)void submitted.then(()=>setSelected([connector.id])).catch(()=>{});
+      }else if(g.transformItem&&g.handle){
+        const base=g.transformItem,latest=itemsRef.current.find(item=>item.id===base.id);
+        const pose=authorityEditor.session.getConfirmedObjectPose(base.id);
+        if(!latest||!pose?.body||pose.generation!==g.authorityGeneration||latest.locked||
+          isStudent&&latest.createdBy!==authUser.id){setNotice("Линия изменена другим участником.");return;}
+        const point=g.path[g.path.length-1];
+        const start={x:base.x+(base.connectorStart?.x??0),y:base.y+(base.connectorStart?.y??0)};
+        const end={x:base.x+(base.connectorEnd?.x??base.width),y:base.y+(base.connectorEnd?.y??base.height)};
+        const updated=rebuildBoardConnector(latest,g.handle==="start"?point:start,g.handle==="end"?point:end);
+        commit(itemsRef.current.map(item=>item.id===updated.id?updated:item));
+      }
+      return;
+    }
     if(authorityEditor&&(g.mode==="drag"||g.mode==="hand-smart"&&g.handMoveSelection&&g.dragging||
       !["pan","hand-smart","marquee","lasso"].includes(g.mode))){
       const active=authorityGesture.current;authorityGesture.current=null;gesture.current=null;
@@ -5825,11 +5854,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if ((tool === "select" || tool === "hand" || tool === "lasso") && connectorEndpoint && selected.length === 1) {
       const connector = itemsRef.current.find((item) => item.id === selected[0] && item.kind === "connector");
       if (connector && canEdit && !connector.locked && canTransformBoardObject(connector)) {
+        const pose=authorityEditor?.session.getConfirmedObjectPose(connector.id);
+        if(authorityEditor&&(!authorityEditor.nativeObjects||!pose?.body||!authorityEditor.session.canStartGesture("objectMove")||
+          isStudent&&connector.createdBy!==authUser.id))return;
         e.preventDefault();
         e.stopPropagation();
         gesture.current = {
           pointer: e.pointerId, mode: "connector-end", handle: connectorEndpoint,
-          transformItem: deepItem(connector), start, view, before: itemsRef.current, ids: [connector.id], path: [p], additive: false,
+          transformItem: deepItem(connector),authorityGeneration:pose?.generation, start, view, before: itemsRef.current, ids: [connector.id], path: [p], additive: false,
         };
         board.current!.setPointerCapture(e.pointerId);
         return;
@@ -6167,7 +6199,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
     }
     if (mode !== "drag") e.preventDefault();
-    const connectorStartHit = mode === "connector"
+    const connectorStartHit = mode === "connector"&&!authorityEditor
       ? connectorAnchor(p, itemsRef.current, 18 / view.zoom)
       : null;
     const gesturePoint = mode === "connector"
@@ -6413,7 +6445,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const move = (e: PE<HTMLElement>) => {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
-    if(authorityEditor&&!["drag","hand-smart","pan","marquee","lasso"].includes(g.mode))return;
+    if(authorityEditor&&!["drag","hand-smart","pan","marquee","lasso","connector","connector-end"].includes(g.mode))return;
     const p = local(e.clientX, e.clientY);
     const dx = p.x - g.start.x,
       dy = p.y - g.start.y;
@@ -6492,13 +6524,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const baseStart = { x: base.x + (base.connectorStart?.x ?? 0), y: base.y + (base.connectorStart?.y ?? 0) };
       const baseEnd = { x: base.x + (base.connectorEnd?.x ?? base.width), y: base.y + (base.connectorEnd?.y ?? base.height) };
       const raw = world(p);
-      const magnetic = connectorAnchor(raw, g.before, 18 / g.view.zoom, base.id);
+      const magnetic = authorityEditor?null:connectorAnchor(raw, g.before, 18 / g.view.zoom, base.id);
       const moving = magnetic?.point ?? raw;
       const startPoint = g.handle === "start" ? moving : baseStart;
       const endPoint = g.handle === "end" ? moving : baseEnd;
       const startBinding = g.handle === "start" ? magnetic?.binding : base.connectorStartBinding;
       const endBinding = g.handle === "end" ? magnetic?.binding : base.connectorEndBinding;
       const nextConnector=rebuildBoardConnector(base,startPoint,endPoint,startBinding,endBinding);
+      if(authorityEditor){g.path=[moving];setPreview(nextConnector);return;}
       display(g.before.map((item) => item.id === base.id ? nextConnector : item));
     } else if (g.mode === "resize" && g.handle) {
       clearGuides();
@@ -6565,7 +6598,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
     } else if (g.mode === "connector") {
       const raw = world(p);
-      const magnetic = connectorAnchor(raw, g.before, 18 / g.view.zoom);
+      const magnetic = authorityEditor?null:connectorAnchor(raw, g.before, 18 / g.view.zoom);
       const point = magnetic?.point ?? snappedConnectorEnd(g.path[0], raw, e.shiftKey);
       g.connectorEndBinding = magnetic?.binding;
       g.path = [g.path[0], point];
@@ -11020,7 +11053,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             </div>
             <LektrusColorPicker userId={authUser.id} compact label="Цвет" value={color} onChange={setColor}/>
             <label>Толщина <input type="range" min={1} max={8} value={connectorWeight} onChange={(e) => setConnectorWeight(Number(e.target.value))} /><span>{connectorWeight}px</span></label>
-            <label>Наконечник <select aria-label="Форма наконечника" value={arrowHeadStyle} onChange={e=>setArrowHeadStyle(e.target.value as ArrowHeadStyle)}><option value="triangle">Треугольник</option><option value="open">Открытый</option><option value="stealth">Заострённый</option><option value="diamond">Ромб</option><option value="oval">Овал</option></select></label><label>Размер наконечника <input aria-label="Размер наконечника" type="range" min={4} max={24} value={arrowHeadSize} onChange={e=>setArrowHeadSize(Number(e.target.value))}/><span>{arrowHeadSize}px</span></label><span className="connector-hint">Тяните мышью · Shift — угол 45°</span>
+            <label>Наконечник <select aria-label="Форма наконечника" value={arrowHeadStyle} onChange={e=>setArrowHeadStyle(e.target.value as ArrowHeadStyle)}><option value="triangle">Треугольник</option><option value="open">Открытый</option><option value="stealth">Заострённый</option><option value="diamond">Ромб</option><option value="oval">Овал</option></select></label><label>Размер наконечника <input aria-label="Размер наконечника" type="range" min={4} max={24} value={arrowHeadSize} onChange={e=>setArrowHeadSize(Number(e.target.value))}/><span>{arrowHeadSize}px</span></label><span className="connector-hint">{authorityEditor?"Свободная линия · Shift — угол 45°":"Тяните мышью · Shift — угол 45°"}</span>
           </div>
         )}
         {tool === "shape" && shapeType===null && (
@@ -12154,7 +12187,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           )}
           {presentation && presentationBlackout && <div className="presentation-blackout" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={() => setPresentationBlackout(false)}><div><strong>Экран затемнён</strong><span>B или двойной щелчок — вернуться к слайду</span></div></div>}
           <div ref={fastPanSelection} className="board-selection-pan-layer">
-          {singleSelected?.kind === "connector" && selectedConnectorEndpoints && !editing && !selectionLocked && (
+          {singleSelected?.kind === "connector" && selectedConnectorEndpoints && !editing && !selectionLocked &&
+            (!authorityEditor||authorityEditor.nativeObjects&&(!isStudent||singleSelected.createdBy===authUser.id)) && (
             <div className="connector-endpoint-overlay" aria-label="Редактирование соединительной линии">
               <svg className="connector-selection-line" aria-hidden="true">
                 {singleSelected.connectorRouting === "elbow" ? (
@@ -12417,7 +12451,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <button type="button" onClick={() => changeFontSize(2)} aria-label="Увеличить размер">A+</button>
                 </span>
               )}
-              {singleSelected?.kind==="connector"&&!selectionLocked&&<span className="lektrus-connector-quick">
+              {singleSelected?.kind==="connector"&&!selectionLocked&&(!authorityEditor||authorityEditor.nativeObjects&&(!isStudent||singleSelected.createdBy===authUser.id))&&<span className="lektrus-connector-quick">
                   <details className="connector-quick-menu" data-dismiss-outside><summary title="Тип линии и направление" aria-label="Тип линии и направление"><Icon name={(singleSelected.connectorStyle??"arrow")==="line"?"line":singleSelected.connectorStyle==="double"?"arrow-double":"arrow-one"} size={16}/><span>Тип</span></summary><div className="connector-quick-popover"><strong>Тип линии</strong><div className="connector-quick-choices">{(["line","arrow","double"] as ConnectorStyle[]).map(v=><button key={v} type="button" className={(singleSelected.connectorStyle??"arrow")===v?"active":""} onClick={()=>setSelectedConnectorStyle(v)} title={v==="line"?"Линия":v==="arrow"?"Стрелка":"Двусторонняя"}><Icon name={v==="line"?"line":v==="arrow"?"arrow-one":"arrow-double"} size={17}/></button>)}</div><label>Направление<select value={singleSelected.connectorRouting??"straight"} onChange={e=>setSelectedConnectorRouting(e.target.value as ConnectorRouting)}><option value="straight">Прямая</option><option value="elbow">Ломаная</option></select></label></div></details>
                   <details className="connector-quick-menu" data-dismiss-outside><summary title="Цвет линии" aria-label="Цвет линии"><span className="connector-quick-swatch" style={{background:singleSelected.color??"#5355c9"}}/><span>Цвет</span></summary><div className="connector-quick-popover"><strong>Цвет линии</strong><LektrusColorPicker userId={authUser.id} compact label="Цвет линии" value={singleSelected.color??"#5355c9"} onChange={recolorSelected}/></div></details>
                   <details className="connector-quick-menu" data-dismiss-outside><summary title="Толщина линии" aria-label="Толщина линии"><Icon name="line" size={16}/><span>{singleSelected.weight??3}px</span></summary><div className="connector-quick-popover"><strong>Толщина линии</strong><label><input type="range" min={1} max={16} value={singleSelected.weight??3} onChange={e=>commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,weight:Number(e.target.value)}:item))}/><output>{singleSelected.weight??3}px</output></label></div></details>
@@ -12563,7 +12597,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <>
                   <button onClick={() => { duplicateSelected(); setContextMenu(null); }}>Дублировать <span>Ctrl+D</span></button>
                   <button onClick={() => { copySelected(); setContextMenu(null); }}>Копировать <span>Ctrl+C</span></button>
-                  {singleSelected?.kind==="connector"&&!selectionLocked&&<section className="lektrus-connector-context" role="group" aria-label="Редактирование линии и стрелки">
+                  {singleSelected?.kind==="connector"&&!selectionLocked&&(!authorityEditor||authorityEditor.nativeObjects&&(!isStudent||singleSelected.createdBy===authUser.id))&&<section className="lektrus-connector-context" role="group" aria-label="Редактирование линии и стрелки">
                     <strong>Линия и стрелка</strong>
                     <div className="lektrus-connector-context-types" role="group" aria-label="Тип линии">
                       {(["line","arrow","double"] as ConnectorStyle[]).map(style=><button key={style} className={(singleSelected.connectorStyle??"arrow")===style?"active":""} onClick={()=>setSelectedConnectorStyle(style)} title={style==="line"?"Линия":style==="arrow"?"Стрелка":"Двусторонняя стрелка"}><Icon name={style==="line"?"line":style==="arrow"?"arrow-one":"arrow-double"} size={17}/></button>)}
@@ -12573,7 +12607,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     <LektrusColorPicker userId={authUser.id} compact label="Цвет" value={singleSelected.color??"#5355c9"} onChange={recolorSelected}/>
                     {singleSelected.connectorStyle!=="line"&&<><label>Наконечник <select value={singleSelected.arrowHeadStyle??"triangle"} onChange={e=>commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,arrowHeadStyle:e.target.value as ArrowHeadStyle}:item))}><option value="triangle">Треугольник</option><option value="open">Открытый</option><option value="stealth">Заострённый</option><option value="diamond">Ромб</option><option value="oval">Овал</option></select></label>
                     <label>Размер конца <input aria-label="Размер наконечника" type="range" min={4} max={24} value={singleSelected.arrowHeadSize??8} onChange={e=>commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,arrowHeadSize:Number(e.target.value)}:item))}/><span>{singleSelected.arrowHeadSize??8}px</span></label></>}
-                    <div className="lektrus-connector-context-extra"><button onClick={()=>{detachSelectedConnector();setContextMenu(null)}}>Отвязать</button></div>
+                    {!authorityEditor&&<div className="lektrus-connector-context-extra"><button onClick={()=>{detachSelectedConnector();setContextMenu(null)}}>Отвязать</button></div>}
                   </section>}
                   {singleSelected?.kind === "table" && !selectionLocked && (!authorityEditor||canEditTable) && <button onClick={() => { openTableEditor(singleSelected); setContextMenu(null); }}>Редактировать таблицу</button>}
                   {singleSelected?.kind === "formula" && !selectionLocked && <button onClick={() => { openFormulaEditor(singleSelected); setContextMenu(null); }}>Редактировать формулу</button>}

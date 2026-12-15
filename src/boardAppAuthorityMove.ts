@@ -40,7 +40,9 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
       continue;
     }
     if(!item||!pose||item.hidden||item.locked||item.groupId||
-      !["text","shape","image","pdf","formula","sticky"].includes(item.kind)||!canTransform(item)||
+      (!["text","shape","image"].includes(item.kind)&&
+        (!pose.body||!["pdf","formula","sticky","table","frame","connector"].includes(item.kind)))||
+      (item.kind==="connector"&&(item.connectorStartBinding||item.connectorEndBinding))||!canTransform(item)||
       item.x!==pose.x||item.y!==pose.y)throw Error("boardapp_authority_move_target");
   }
   if(ink)session.beginMove(ids);else session.beginObjectMove(ids);

@@ -297,6 +297,18 @@ console.log("Ink vNext recovery export: blocked-only, original samples, immutabl
   assert.equal(rebuilt.groupId,"g");assert.equal(rebuilt.notes,"keep");assert.equal(rebuilt.connectorRouting,"elbow");
   assert.equal(rebuilt.connectorEndBinding,undefined);assert.equal(oldConnector.connectorEndBinding.itemId,"image");
   assert.deepEqual([rebuilt.x+rebuilt.connectorEnd.x,rebuilt.y+rebuilt.connectorEnd.y],[120,45]);
+  // Expanded native ordinary kinds must be admitted by the actual BoardApp
+  // adapter, not merely by server pose validation.
+  for(const kind of ["table","frame","connector"]){
+    const item={...note,kind};
+    let began=0,finished=0;
+    const fake={status:()=>({writable:true}),canStartGesture:()=>true,
+      getConfirmedObjectPose:()=>({id:"note",generation:1,x:10,y:20,body:{kind}}),
+      beginObjectMove:()=>{began++},updateObjectMove:()=>{},finishObjectMove:()=>{finished++}};
+    const m=beginBoardAppAuthorityMove(fake,[item],["note"],()=>true);
+    m.update(1,1);m.finish();assert.equal(began,1);assert.equal(finished,1);
+    assert.throws(()=>beginBoardAppAuthorityMove({...fake,getConfirmedObjectPose:()=>({id:"note",generation:1,x:10,y:20})},[item],["note"],()=>true),/boardapp_authority_move_target/);
+  }
   const ordinaryMove=beginBoardAppAuthorityMove(s,[note],["note"],()=>true);
   ordinaryMove.update(10,20);
   assert.equal(s.mixedObjectMove().getProjected("note").x,20);

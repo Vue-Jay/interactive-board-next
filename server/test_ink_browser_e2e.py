@@ -3924,6 +3924,19 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await history_click(a,"Повторить")
                         await b.locator(".object-frame").wait_for(timeout=10000)
                         await ready(a)
+                        await ready(b)
+                        # Student can create a standalone connector, with the
+                        # same durable history and peer projection as objects.
+                        await b.keyboard.press("c")
+                        await drag(b,(420,120),(610,120))
+                        await b.mouse.up()
+                        await a.locator(".object-connector").wait_for(timeout=10000)
+                        await ready(b)
+                        await history_click(b,"Отменить")
+                        await a.locator(".object-connector").wait_for(state="detached",timeout=10000)
+                        await history_click(b,"Повторить")
+                        await a.locator(".object-connector").wait_for(timeout=10000)
+                        await ready(b)
                         assert all(("object_set",True) in kinds for kinds in object_batches)
                         assert ("object_translate",True) in object_batches[1]
                         assert all(bound for kinds in object_batches for _,bound in kinds)
@@ -3940,6 +3953,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.locator(".object-sticky").wait_for(timeout=8000)
                             await page.locator(".object-table").get_by_text("Таблица vNext 42",exact=True).wait_for(timeout=10000)
                             await page.locator(".object-frame").wait_for(timeout=10000)
+                            await page.locator(".object-connector").wait_for(timeout=10000)
                             await page.locator(".object-shape").wait_for(timeout=8000)
                             await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
                         assert (await recover(pool,board)).snapshot()==final

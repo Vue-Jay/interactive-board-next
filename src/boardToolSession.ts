@@ -10,7 +10,7 @@ export const BOARD_SESSION_TOOLS=[
 ] as const;
 export type BoardSessionTool=typeof BOARD_SESSION_TOOLS[number];
 const AUTHORITY_BASE_TOOLS=new Set<string>(["select","hand","lasso","pen","marker","eraser"]);
-const AUTHORITY_NATIVE_TOOLS=new Set<string>(["text","shape","formula","sticky","media","table","frame"]);
+const AUTHORITY_NATIVE_TOOLS=new Set<string>(["text","shape","formula","sticky","media","table","frame","connector"]);
 /** The imported writer supports geometry and ink only. Native creation has
  * a separately validated object schema; do not arm an unsupported tool
  * through a shortcut, saved preference or toolbar. */
