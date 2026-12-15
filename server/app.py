@@ -947,6 +947,9 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
         error(409, "Новый режим синхронизации недоступен.")
     if kind=="native":
         result["nativeBoard"]=True
+    elif result["source"].get("editableImport") and gateway.persistent_imports:
+        result["importedEditor"]=True
+        result["editableImport"]=True
     elif gateway.new_boards and gateway.motion_enabled(board_id):
         from ink_mixed_manifest import mixed_manifest
         from admin_board_migration import require_ordinary_editor_source
@@ -1887,9 +1890,12 @@ async def native_attachment_mode(conn, board_id, request):
     """The board row is already locked; no legacy writer or second socket."""
     native = await conn.fetchval("""SELECT coalesce((to_jsonb(b)->>'ink_vnext_native')::boolean,false)
         FROM boards b WHERE id=$1""", board_id)
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    if not native and getattr(gateway,"persistent_imports",False):
+        from admin_migration_admission import persistent_import_on_connection
+        native=await persistent_import_on_connection(conn,board_id,editable=True)
     if not native:
         return False
-    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
     if (not getattr(gateway, "new_boards", False) or board_id in getattr(gateway,"boards",()) or not await conn.fetchval(
         """SELECT writer_mode='isolated_test' AND requires_pilot_epoch
             FROM ink_vnext_streams WHERE board_id=$1""", board_id)):
@@ -1924,6 +1930,9 @@ async def get_attachment_requests(board_id: UUID, request: Request, user=Depends
         participant = await board_participant(conn, board_id, user, role)
         native = await conn.fetchval("""SELECT coalesce((to_jsonb(b)->>'ink_vnext_native')::boolean,false)
             FROM boards b WHERE id=$1""",board_id)
+        if not native and getattr(getattr(request.app.state,"ink_vnext_gateway",None),"persistent_imports",False):
+            from admin_migration_admission import persistent_import_on_connection
+            native=await persistent_import_on_connection(conn,board_id,editable=True)
         if native:
             from ink_role_policy import ink_participant_capabilities
             participant, _, _ = ink_participant_capabilities(role,participant)

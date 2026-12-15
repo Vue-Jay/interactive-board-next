@@ -3611,6 +3611,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     assert not gateway.boards and await gateway.board_kind(imported)=="imported"
     entry=await client.get(f"/api/v1/boards/{imported}/ink-vnext/entry",headers=owner)
     assert entry.status_code==200 and entry.json()["importedEditor"] is True and not entry.json().get("nativeBoard"),entry.text
+    assert entry.json()["editableImport"] is True and entry.json()["source"]["editableImport"] is True
     print("Admin cutover: default closed, atomic durable admission, empty allowlist, new gateway and pause preserve access PASS",flush=True)
     # The application CORS middleware captures its origins at import time.
     # The random Vite port was allocated afterwards. Use the same isolated
@@ -4279,6 +4280,31 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert any(e["operation_counts"].get("object_set",0) for e in commits)
                         print("Native technical journal: both authenticated authors, committed operation counts and current watermark PASS",flush=True)
                         print("Native student attachments: durable request, preview, atomic teacher approval, undo/redo, rejection, reload and one writer PASS",flush=True)
+                        # An unconverted twin with the exact source and raster
+                        # bytes provides an independent Legacy rendering oracle.
+                        twin=f"/api/v1/boards/{paused_id}"
+                        uploaded=await client.post(twin+"/assets/old-photo",headers={**owner,"Content-Type":"image/png"},content=imported_bytes)
+                        assert uploaded.status_code==201,uploaded.text
+                        saved=await client.put(twin+"/document",headers=owner,json={"expected_version":0,"document":original})
+                        assert saved.status_code==200,saved.text
+
+                        async def lesson_surface(page):
+                            await page.get_by_text("Старый текст",exact=True).first.wait_for(timeout=30000)
+                            await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=30000)
+                            await pixel(page,[check(430,402)])
+                            await page.evaluate("()=>document.fonts.ready.then(()=>true)")
+                            # Compare viewport and pinned tools, and actual rendered
+                            # pixels in a region containing all four legacy items.
+                            tools=await page.locator(".toolbar-pinned [data-interface-control]:visible").evaluate_all(
+                                "els=>els.map(e=>e.dataset.interfaceControl)")
+                            assert "pen" in tools and "select" in tools,tools
+                            x,y=await screen(page,140,150)
+                            return (tools,x,y,await page.screenshot(clip=dict(x=x,y=y,width=760,height=280),animations="disabled"))
+                        legacy=await contexts[0].new_page()
+                        await legacy.goto(origin+"/board/"+str(paused_id))
+                        reference=await lesson_surface(legacy)
+                        assert not await legacy.locator("[data-board-authority=vnext]").count()
+                        await legacy.close()
                         # Seed divergent, uncommitted legacy work for the two
                         # exact account scopes before opening the imported board.
                         # Neither the new document nor its attachment channel
@@ -4309,12 +4335,24 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.locator(".object-shape").wait_for(timeout=10000)
                             await pixel(page,[check(430,402)])
                             await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=15000)
+                        current=await lesson_surface(a)
+                        assert current[:3]==reference[:3],(current[:3],reference[:3])
+                        from PIL import ImageChops
+                        difference=ImageChops.difference(Image.open(io.BytesIO(current[3])).convert("RGB"),
+                                                         Image.open(io.BytesIO(reference[3])).convert("RGB"))
+                        # Chromium can round coverage at the four clipped
+                        # corners of the image by a few channel levels.
+                        limits=difference.getextrema()
+                        assert all(high<=4 for _,high in limits),("Legacy and vNext pixels differ",limits,difference.getbbox())
+                        assert all(sum(channel.histogram()[1:])<=64 for channel in difference.split()),difference.getbbox()
+                        print("Legacy and vNext ordinary editor: matching camera, pinned tools and lesson pixels PASS",flush=True)
                         assert (await client.get(imported_asset,headers=member)).content==imported_bytes
                         assert (await client.get(imported_asset)).status_code in (401,403)
                         # Old attachment metadata is not displayed as an
                         # active new approval and the local export is scoped.
                         assert not await b.locator(".student-media-pending").count()
                         for page,old in zip(pages,retained):
+                            await page.get_by_label("Дополнительные действия",exact=True).click()
                             await page.get_by_label("Старые черновики",exact=True).click()
                             await page.get_by_role("button",name="Проверить черновики",exact=True).click()
                             async with page.expect_download(timeout=15000) as downloaded:
@@ -4327,6 +4365,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             assert data["records"]["attachmentPending"]=={"status":"present","raw":old["oldPending"]}
                             assert data["records"]["localPendingBase"]=={"status":"present","raw":"old-base-"+old["actor"]}
                             await page.get_by_label("Старые черновики",exact=True).click()
+                            await page.get_by_label("Дополнительные действия",exact=True).click()
                         stale=await client.put(old_url,headers=owner,json={"expected_version":1,
                             "document":{**original,"title":"Late disconnected legacy write"}})
                         assert stale.status_code==409,stale.text
@@ -4355,6 +4394,15 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await pixel(b,[check(510,500)])
                             await wait_room(imported,lambda room:any(not stroke.finished for stroke in room._strokes.values()))
                         finally:await a.mouse.up()
+                        await ready(a)
+                        await a.keyboard.press("t")
+                        await a.mouse.click(*(await screen(a,820,580)))
+                        added_text=a.get_by_label("Текст объекта",exact=True)
+                        await added_text.wait_for(timeout=10000)
+                        await ready(a)
+                        await added_text.fill("После переноса")
+                        await added_text.press("Control+Enter")
+                        await b.get_by_text("После переноса",exact=True).first.wait_for(timeout=15000)
                         await ready(a)
                         assert await compact(pool,imported)
                         await asyncio.gather(*(page.reload() for page in pages))
@@ -4393,7 +4441,13 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         import admin_migration_rollback
                         imported_head=(await recover(pool,imported)).sequence
                         imported_poses=(await recover(pool,imported)).object_poses
-                        expected_bodies=project_pose_bodies(original,imported_poses)
+                        # Independent motion-only oracle for the original
+                        # items. New journal objects must also survive rollback.
+                        from dataclasses import replace
+                        from ink_object_pose_index import PoseInventory
+                        original_ids={"old-note","old-image","old-shape"}
+                        old_poses=PoseInventory({k:replace(imported_poses[k],body=None) for k in original_ids},scope_version=2)
+                        expected_bodies=project_pose_bodies(original,old_poses)
                         entry_url=f"/api/v1/boards/{imported}/legacy-rollback/entry"
                         rollback_preflight=prefix+"rollback-preflight"
                         rollback_url=prefix+"rollback"
@@ -4454,13 +4508,15 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert all(reverse_items[key]==item for key,item in expected_bodies.items())
                         assert reverse_items["old-note"]!=next(item for item in original["items"] if item["id"]=="old-note")
                         assert reverse_items["old-image"]!=next(item for item in original["items"] if item["id"]=="old-image")
-                        assert len(reverse_items)==len(original["items"])+1
+                        assert len(reverse_items)==len(original["items"])+2
+                        assert sum(o.get("text")=="После переноса" for o in reverse_items.values())==1
                         assert (await client.put(old_url,headers=owner,json={"expected_version":baseline["version"],
                             "document":baseline["document"]})).status_code==409
                         async def imported_rollback_ready(page):
                             await page.locator('[data-board-authority="legacy-rollback"] section.board').wait_for(timeout=90000)
                             assert not await page.locator('[data-board-authority="vnext"]').count()
                             await page.get_by_text("Старый текст",exact=True).first.wait_for(timeout=15000)
+                            await page.get_by_text("После переноса",exact=True).first.wait_for(timeout=15000)
                             await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=15000)
                             await pixel(page,[check(525,500),check(430,402)])
                         await asyncio.gather(*(page.goto(origin+"/board/"+str(imported)) for page in pages))

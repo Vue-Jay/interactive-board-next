@@ -10,7 +10,7 @@ type Session=Pick<ReturnType<typeof createInkSession>,
   "beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
 type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
 export type BoardAppAuthorityEditor={
-  board:string;author:string;epoch:number;canWrite:boolean;nativeObjects?:boolean;applicationServices?:boolean;
+  board:string;author:string;epoch:number;canWrite:boolean;nativeObjects?:boolean;imported?:boolean;applicationServices?:boolean;
   initialDocument:DocumentData;
   session:Session;
   cursors?:{send:(x:number,y:number)=>void;subscribe:(fn:(rows:RemoteCursor[])=>void)=>()=>void};

@@ -130,7 +130,10 @@ export function classifyApplicationEntry(raw:unknown,board:string,author:string,
   if(raw.nativeBoard!==undefined&&raw.nativeBoard!==true)throw Error("application_ink_native_scope");
   if(raw.importedEditor!==undefined&&(raw.importedEditor!==true||raw.nativeBoard===true||raw.objectMotion!==true||raw.attachmentGrant!==undefined))
     throw Error("application_ink_imported_scope");
-  const config={...scope,...(raw.nativeBoard===true?{nativeBoard:true as const}:{}),
+  if(raw.editableImport!==source.editableImport||
+    (raw.editableImport!==undefined&&(raw.editableImport!==true||raw.importedEditor!==true)))
+    throw Error("application_ink_editable_scope");
+  const config={...scope,...(raw.editableImport===true?{editableImport:true as const}:{}),...(raw.nativeBoard===true?{nativeBoard:true as const}:{}),
     ...(raw.importedEditor===true?{importedEditor:true as const}:{}),writer:"application-ink-v1",url:applicationSocketUrl(origin,board),
     applicationOrigin:origin,canWrite:raw.canWrite===true,legacyDocument:source.document,
     importedInkIds:[...source.importedInkIds] as string[],sourceDigest:source.sourceDigest};

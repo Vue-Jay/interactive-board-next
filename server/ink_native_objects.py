@@ -188,7 +188,7 @@ def reserve_bytes(pose):
     return len(pose.body.encode()) + 256
 
 
-async def write_set(conn, board, actor, old, frame, *, role, participant):
+async def write_set(conn, board, actor, old, frame, *, role, participant, editable_import=False):
     new = prepare_set(old, frame, actor)
     pending = None
     if new.kind == "connector":
@@ -213,7 +213,15 @@ async def write_set(conn, board, actor, old, frame, *, role, participant):
         asset_row = await conn.fetchrow("""SELECT created_by,native_pixels,native_pdf_page_pixels,native_requires_approval
             FROM board_assets WHERE board_id=$1 AND asset_id=$2 AND content_type=$3""",
             board, body["assetId"],body["mime"])
-        if not asset_row or asset_row["native_pixels"] is None:
+        # A migrated image can only keep its original, independently
+        # backed-up attachment. prepare_set already checked immutable identity.
+        frozen = (editable_import and old is not None and new.kind=="image"
+                  and asset_row and asset_row["native_pixels"] is None
+                  and await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM board_migration_preparation_assets p
+                      JOIN board_assets a USING(board_id,asset_id)
+                      WHERE p.board_id=$1 AND p.asset_id=$2 AND p.sha256=a.sha256
+                          AND p.storage_name=a.storage_name AND p.content_type=a.content_type)""",board,body["assetId"]))
+        if not asset_row or (asset_row["native_pixels"] is None and not frozen):
             raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
         if asset_row["native_requires_approval"]:
             approval = await conn.fetchrow("""SELECT * FROM board_attachment_approvals
@@ -231,7 +239,7 @@ async def write_set(conn, board, actor, old, frame, *, role, participant):
                         or body.get("pdfPage",1) not in (None,1)):
                     raise ValueError("attachment_request_identity_conflict")
                 pending = approval
-        elif asset_row["created_by"] != UUID(new.author) or new.object_id.startswith("approved-media-"):
+        elif not frozen and (asset_row["created_by"] != UUID(new.author) or new.object_id.startswith("approved-media-")):
             raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
     if new.kind == "pdf":
         # The file was checked before its native upload committed. Enforce the

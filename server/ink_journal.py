@@ -194,6 +194,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 raise InkJournalError("object_pose_checkpoint_required")
             ids=[op.object_id for op,_,_ in prepared]
             poses=await read_object_poses(conn,board_id,ids)
+            if native_set:
+                from admin_migration_admission import persistent_import_on_connection
+                native_board=await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1",board_id)
+                editable_import=not native_board and await persistent_import_on_connection(conn,board_id,editable=True)
             reserved=await conn.fetch("""SELECT object_id FROM ink_vnext_object_guards
                 WHERE board_id=$1 AND guard_type='nonink' AND object_id=ANY($2::text[])""",board_id,ids)
             reserved_ids={row["object_id"] for row in reserved}
@@ -220,7 +224,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     raise PermissionError("read_only")
                 current=poses.get(op.object_id)
                 if native_set:
-                    if not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1", board_id):
+                    if not native_board and not editable_import:
                         raise PermissionError("native_board_required")
                     if ink_participant_capabilities(role,participant)[0] == "student":
                         incoming=frames[index]["body"]
@@ -281,7 +285,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if creating and strokes>=stroke_limit:
                     raise InkJournalError("pilot_resource_capacity")
                 try:
-                    reserved_bytes=await write_set(conn,board_id,actor,current,_decode(encoded),role=role,participant=participant)
+                    reserved_bytes=await write_set(conn,board_id,actor,current,_decode(encoded),role=role,participant=participant,editable_import=editable_import)
                 except ValueError as exc:
                     raise InkJournalError(str(exc)) from exc
                 if creating:

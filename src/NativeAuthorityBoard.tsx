@@ -10,15 +10,13 @@ import {parseDocument,type Item} from "./boardModel";
 import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
-import {projectAuthorityStroke} from "./boardAppAuthorityProjection";
-import {projectNativeConnectors} from "./boardConnectorProjection";
+import {createAuthorityFrame} from "./authorityFrame";
 import {createPilotRasterAssets} from "./inkPilotRasterAssets";
-import type {ConfirmedStroke} from "./inkVNextStore";
 import type {AuthorityEditorProps} from "./BoardApp";
 import {BoardLoadingScreen} from "./BrowserBoardLandscape";
 const Board=lazy(()=>import("./BoardApp"));
 const LegacyRecovery=lazy(()=>import("./LegacyRetainedRecoveryMenu"));
-type Config=BoardInkPilotProps & Pick<ApplicationInkEntry,"applicationOrigin"|"nativeBoard"|"importedEditor">;
+type Config=BoardInkPilotProps & Pick<ApplicationInkEntry,"applicationOrigin"|"nativeBoard"|"importedEditor"|"editableImport">;
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Session=ReturnType<typeof createInkSession>;
 function canonical(v:unknown){return JSON.stringify(v,(_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value)}
@@ -38,12 +36,12 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     let stop=()=>{};
     const listeners=new Set<()=>void>();
     const native=config.nativeBoard===true;
-    const order=createMixedLiveOrder(native);
+    const editable=native||config.editableImport===true;
+    const order=createMixedLiveOrder(editable);
     const frozenItems=new Map<string,Item>();
     let verifiedAssets:ReturnType<typeof createPilotRasterAssets>|undefined;
     function disposeAssets(){verifiedAssets?.dispose();verifiedAssets=undefined}
-    const cache=new WeakMap<ConfirmedStroke,Item>();
-    const localPreviewIds=new Set<string>();
+    const projection=createAuthorityFrame(frozenItems);
     let accepted:MixedOrderFrame|null=null,current:Item[]|null=null;
     const publish=()=>{for(const listener of listeners)listener()};
     function project(){
@@ -57,37 +55,16 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       }
       const view=session.mixedConfirmedView();
       if(!view||!view.hasSnapshot()){current=null;publish();return;}
-      const confirmed=new Set(view.getIds());
-      const ids=session.getIds();
-      const items:Item[]=[];
-      // A membership update waits for the server order frame. Existing
-      // confirmed geometry and local preview can keep painting in between.
-      const ordered=accepted.entries.map(e=>e.id),orderedSet=new Set(ordered),liveIds=new Set(ids);
-      for(const id of localPreviewIds)if(orderedSet.has(id)||!liveIds.has(id))localPreviewIds.delete(id);
-      for(const id of ids)if(!orderedSet.has(id)&&(!confirmed.has(id)||session.mixedLocalDraw()?.getPending(id)))localPreviewIds.add(id);
-      const keys=[...ordered,...localPreviewIds];
-      for(const id of new Set(keys)){
-        const pose=session.mixedObjectMove()?.getProjected(id)??view.getObjectPose(id);
-        if(pose?.body){
-          if(!pose.body.hidden)items.push({...pose.body,id,x:pose.x,y:pose.y} as Item);
-          continue;
-        }
-        const frozen=frozenItems.get(id);
-        if(frozen){
-          if(!pose)throw Error("imported_pose_missing");
-          items.push({...frozen,x:pose.x,y:pose.y});
-          continue;
-        }
-        const stroke=session.get(id);if(!stroke)continue;
-        let item=cache.get(stroke);
-        if(!item){item=projectAuthorityStroke(stroke);cache.set(stroke,item)}
-        items.push(item);
-      }
-      current=native?projectNativeConnectors(items):items;publish();
+      const moves=session.mixedObjectMove(),draw=session.mixedLocalDraw();
+      current=projection.paint(accepted,{
+        pose:id=>moves?.getProjected(id)??view.getObjectPose(id),
+        stroke:session.get,ids:session.getIds,confirmed:view.get,pending:id=>draw?.getPending(id)
+      });
+      publish();
     }
     function schedule(){
       if(cancelled||frameId)return;
-      frameId=requestAnimationFrame(()=>{frameId=0;try{project()}catch(e){setError(String(e));current=null;publish()}});
+      frameId=requestAnimationFrame(()=>{frameId=0;try{project()}catch(e){projection.reset();setError(String(e));current=null;publish()}});
     }
     const report=(e:unknown)=>{if(!cancelled)setError(String(e))};
     void (async()=>{try{
@@ -106,7 +83,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
           if(item.kind==="pen"||item.kind==="marker"){
             if(!imported.delete(item.id))throw Error("imported_source_identity");
           }else{
-            if(!["text","shape","image"].includes(item.kind)||imported.has(item.id)||frozenItems.has(item.id))
+            if((!editable&&!["text","shape","image"].includes(item.kind))||imported.has(item.id)||frozenItems.has(item.id))
               throw Error("imported_source_scope");
             if(item.kind==="image"){
               if(!item.assetId||grantedAssets.get(item.assetId)!==item.mime)
@@ -127,12 +104,12 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       if(config.canWrite!==canWrite)throw Error("native_role_scope");
       const connectionAdmission={
         async prepare(secret:string,signal:AbortSignal){
-          disposeAssets();admitted=false;accepted=null;current=null;localPreviewIds.clear();setReady(false);setEditReady(false);publish();
+          disposeAssets();admitted=false;accepted=null;current=null;projection.reset();setReady(false);setEditReady(false);publish();
           const response=await fetch(controlledAdmissionUrl(config.url,location.hostname,config.board,config.applicationOrigin),
             {headers:{Authorization:"Bearer "+secret},credentials:"omit",redirect:"error",cache:"no-store",signal});
           if(!response.ok||signal.aborted)throw Error("native_reauthorization");
           const fresh=classifyApplicationEntry(await response.json(),config.board,config.author,config.applicationOrigin);
-          if(signal.aborted||fresh.nativeBoard!==config.nativeBoard||fresh.importedEditor!==config.importedEditor||
+          if(signal.aborted||fresh.nativeBoard!==config.nativeBoard||fresh.importedEditor!==config.importedEditor||fresh.editableImport!==config.editableImport||
             fresh.objectMotion!==true||!("rasterGrant" in fresh)||canonical(fresh.rasterGrant)!==canonical(grant)||
             fresh.canWrite!==config.canWrite||fresh.pilotEpoch!==config.pilotEpoch||
             fresh.legacyVersion!==config.legacyVersion||fresh.sourceDigest!==config.sourceDigest||
@@ -153,12 +130,12 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
             finally{signal.removeEventListener("abort",abort)}
           }
         },
-        revoke(){disposeAssets();admitted=false;accepted=null;current=null;localPreviewIds.clear();if(!cancelled){setReady(false);setEditReady(false);publish()}}
+        revoke(){disposeAssets();admitted=false;accepted=null;current=null;projection.reset();if(!cancelled){setReady(false);setEditReady(false);publish()}}
       };
       const options={
         author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,
         credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
-        objectMotion:true,nativeObjects:native,
+        objectMotion:true,nativeObjects:editable,
         presenceVisibility:access.isAdmin?()=>!invisibleRef.current:undefined,cursorExchange:true,
         objectBounds:(id:string)=>{
           const body=session?.getConfirmedObjectPose(id)?.body??frozenItems.get(id);
@@ -166,12 +143,17 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         },canDraw:()=>config.canWrite,canEdit:()=>config.canWrite,guardMetadata:{},
         connectionAdmission,mixedOrder:{requireAcceptedFrame:true,onFrame:(frame:MixedOrderFrame|null)=>{
           if(cancelled||!session)return false;
-          if(!frame){admitted=false;accepted=null;current=null;localPreviewIds.clear();setReady(false);setEditReady(false);publish();return false}
+          if(!frame){admitted=false;accepted=null;current=null;projection.reset();setReady(false);setEditReady(false);publish();return false}
           const view=session.mixedConfirmedView();
           if(!view||!view.hasSnapshot()||view.getSequence()<frame.inkSequence||
             frame.legacyVersion!==config.legacyVersion)return false;
           const legacyIds=view.getObjectPoseIds();
-          if(native?legacyIds.some(id=>!view.getObjectPose(id)?.body):
+          if(editable?legacyIds.some(id=>!view.getObjectPose(id)?.body)||
+            [...frozenItems].some(([id,item])=>{
+              const pose=view.getObjectPose(id);
+              return !pose?.body||pose.body.kind!==item.kind||pose.body.createdBy!==item.createdBy||
+                pose.body.assetId!==item.assetId||(pose.generation===1&&(pose.x!==item.x||pose.y!==item.y));
+            }):
             legacyIds.length!==frozenItems.size||legacyIds.some(id=>{
               const item=frozenItems.get(id),pose=view.getObjectPose(id);
               return !item||!pose||pose.body!==undefined||(!item.locked?false:pose.generation!==1)||
@@ -198,15 +180,19 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
           const link=document.createElement("a");link.href=url;link.download="lektrus-vnext-recovery.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
         });
       }
-      stop=opened.subscribeChanges(schedule);
+      const changed=(keys:ReadonlySet<string>,snapshot:boolean)=>{projection.change(keys,snapshot);schedule()};
+      const subscriptions=[opened.subscribeChanges(changed),
+        opened.mixedConfirmedView()?.subscribeObjectPoses(changed),
+        opened.mixedObjectMove()?.subscribeChanges(changed)];
+      stop=()=>subscriptions.forEach(unsubscribe=>unsubscribe?.());
       const authorityEditor:AuthorityEditorProps["authorityEditor"]={
-        board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:native,applicationServices:true,
+        board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:editable,imported:!native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
         async uploadAsset(id,file){
-          if(!native||cancelled||!admitted||!opened.status().writable||!config.canWrite)throw Error("Нет прав на загрузку");
+          if(!editable||cancelled||!admitted||!opened.status().writable||!config.canWrite)throw Error("Нет прав на загрузку");
           await selfhostUploadAsset(config.board,id,file,false);
           if(cancelled||!admitted||!opened.status().writable)throw Error("Соединение прервано");
           return file.type;
@@ -215,7 +201,8 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
           const allowed=()=>!cancelled&&!signal?.aborted&&admitted&&opened.status().state==="online"&&
             current?.some(item=>(item.kind==="image"||item.kind==="pdf")&&item.assetId===id);
           if(!allowed())throw Error("native_attachment_not_admitted");
-          const data=native?await selfhostDownloadAsset(config.board,id):verifiedAssets?.source(id).blob;
+          const data=grant.assets.some(entry=>entry.id===id)?verifiedAssets?.source(id).blob:
+            editable?await selfhostDownloadAsset(config.board,id):undefined;
           if(!data||!allowed())throw Error("native_attachment_not_admitted");
           return data;
         }

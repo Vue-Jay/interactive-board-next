@@ -5,20 +5,32 @@
  */
 import type {Item} from "./boardModel";
 import {syncBoundConnectors} from "./boardConnectorProjection";
-import {rawInkPoints,worldInkPoint,type ConfirmedInkStore,type ConfirmedStroke} from "./inkVNextStore";
+import {worldInkPoint,type ConfirmedInkStore,type ConfirmedStroke} from "./inkVNextStore";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 type Store=Pick<ConfirmedInkStore,"get"|"getIds"|"getSequence"|"hasSnapshot"|"objectMotion"|"getObjectPoseIds"|"getObjectPose">;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const ink=(item:Item)=>item.kind==="pen"||item.kind==="marker";
 function requireState(ok:unknown,reason:string):asserts ok {if(!ok)throw Error(reason)}
 export function projectAuthorityStroke(s:ConfirmedStroke):Item{
-  const world=rawInkPoints(s).map(point=>worldInkPoint(s,point));
-  requireState(world.length===s.count&&world.length>0,"boardapp_ink_points");
-  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
-  for(const [x,y] of world){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
+  const points=new Array<{x:number;y:number}>(s.count);
+  let index=s.count,left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  // Chunks already point backwards. Fill the final buffer from the end
+  // instead of flattening and allocating a second array of world points.
+  for(let chunk:typeof s.tail|null=s.tail;chunk;chunk=chunk.previous){
+    for(let i=chunk.points.length-1;i>=0;i--){
+      const p=chunk.points[i];
+      const world=s.rotation?worldInkPoint(s,p):p;
+      const x=s.rotation?world[0]:p[0]+s.translation[0];
+      const y=s.rotation?world[1]:p[1]+s.translation[1];
+      points[--index]={x,y};
+      left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
+    }
+  }
+  requireState(index===0&&s.count>0,"boardapp_ink_points");
   const x=left-s.weight/2,y=top-s.weight/2;
+  for(const point of points){point.x-=x;point.y-=y}
   return {id:s.id,kind:s.kind,x,y,width:right-left+s.weight,height:bottom-top+s.weight,
-    text:"",color:s.color,weight:s.weight,points:world.map(([wx,wy])=>({x:wx-x,y:wy-y})),
+    text:"",color:s.color,weight:s.weight,points,
     ...(s.author===null?{}:{createdBy:s.author})};
 }
 /** The caller supplies parsed, authenticated frozen items and the exact

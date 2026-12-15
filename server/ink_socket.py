@@ -168,22 +168,26 @@ def snapshot_packets(room, *, object_motion=False):
     if records:
         yield prefix+','.join(records)+suffix
     if object_motion:
-        # Fixed-size records and explicit frame byte guard; the same snapshot
-        # sequence covers both ink and poses. No private source bodies.
+        # Count actual UTF-8 bytes before adding the next public pose.
+        # Typed bodies can be as large as 8 KiB. Sending one WebSocket
+        # message per object made reconnects on large lessons expensive.
+        prefix=encode({"type":"object_pose_part","sequence":seq})[:-1]+',"records":['
+        base=len(prefix.encode("utf-8"))+len(suffix)
         records=[]
+        used=base
         for pose in poses.values():
-            records.append(public_object_pose(pose))
-            if len(records)==128 or pose.body:
-                packet=encode({"type":"object_pose_part","sequence":seq,"records":records})
-                if len(packet.encode("utf-8"))>MAX_SNAPSHOT_FRAME:
-                    raise InkJournalError("oversized_snapshot_part")
-                yield packet
-                records=[]
-        if records:
-            packet=encode({"type":"object_pose_part","sequence":seq,"records":records})
-            if len(packet.encode("utf-8"))>MAX_SNAPSHOT_FRAME:
+            encoded=encode(public_object_pose(pose))
+            size=len(encoded.encode("utf-8"))
+            if base+size>MAX_SNAPSHOT_FRAME:
                 raise InkJournalError("oversized_snapshot_part")
-            yield packet
+            if records and (used+1+size>MAX_SNAPSHOT_FRAME or len(records)>=128):
+                yield prefix+','.join(records)+suffix
+                records=[]
+                used=base
+            used+=size+int(bool(records))
+            records.append(encoded)
+        if records:
+            yield prefix+','.join(records)+suffix
     yield encode({"type":"snapshot_end","sequence":seq})
 
 

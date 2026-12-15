@@ -65,14 +65,14 @@ const server=await createServer({configFile:"./vite.config.ts",
    if(path==="/api/v1/admin/users"){await delay(400);return send(rows)}
    if(path==="/api/v1/admin/boards")return send([board(adminBoardA,"Доска Алексея",rows[0]),board(adminBoardB,"Доска Бориса",rows[1])]);
    if(path==="/api/v1/admin/board-presence")return send(adminOnline?{[adminBoardA]:[{user_id:adminA,name:"Алексей",role:"owner",participant_role:"owner"}]}:{});
-   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024});
+   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",editable_objects:true,object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024});
    if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-prepare"){
     if(req.method!=="POST")return send({detail:"Wrong method"},405);
     let raw="";for await(const chunk of req)raw+=chunk;
     const input=JSON.parse(raw);
     if(input.expected_version!==1||input.expected_digest!==adminSourceDigest||input.expected_attachment_digest!==adminAttachmentDigest)return send({detail:"Wrong source"},409);
     adminPrepareRequests++;
-    return send({board_id:adminBoardA,version:1,status:"prepared",reason:"document_and_assets_prepared",object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024,prepared_at:"2026-12-14T09:00:00Z"});
+    return send({board_id:adminBoardA,version:1,status:"prepared",reason:"document_and_assets_prepared",editable_objects:true,object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024,prepared_at:"2026-12-14T09:00:00Z"});
    }
    if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-confirm"){
     if(req.method!=="POST")return send({detail:"Wrong method"},405);
@@ -304,7 +304,14 @@ try{
   const migrationLoaded='document.querySelectorAll(".admin-migration-panel .admin-board-card").length===2';
   await wait(migrationLoaded,"Migration catalogue did not load",30000);
   assert.equal(await evaluate('document.querySelector(".admin-migration-panel .admin-board-card:first-child .admin-board-id code").textContent'),adminBoardA);
+  await clickReady(".admin-migration-batch button:first-child");
+  await wait('!!document.querySelector(".admin-migration-batch input")',"Batch did not find the compatible Legacy board");
+  assert.equal(await evaluate('document.querySelector(".admin-migration-batch .students-primary").disabled'),true);
+  await click(".admin-migration-batch input");
+  await wait('document.querySelector(".admin-migration-batch .students-primary")?.disabled===false',"Batch acknowledgement ignored");
+  assert.equal(adminPrepareRequests,0);
   await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:first-child");
+  await wait('!document.querySelector(".admin-migration-batch input")',"Individual recheck must invalidate batch consent");
   await wait('document.querySelector(".admin-migration-status")?.textContent.includes("Совместимость проверена")',"Read-only preflight result missing");
   assert.equal(adminPrepareRequests,0,"Preflight must not prepare a copy automatically");
   const migrationSelector=".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:nth-child(2)";

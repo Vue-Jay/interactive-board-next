@@ -41,7 +41,8 @@ async def imported_rollback_entry_available(conn,gateway,board):
         JOIN ink_vnext_rollback_stages s ON s.board_id=p.board_id
         JOIN boards b ON b.id=p.board_id
         WHERE p.board_id=$1 AND NOT b.ink_vnext_native
-          AND b.deleted_at IS NULL AND s.native_assets IS NULL
+          AND b.deleted_at IS NULL AND (s.native_assets IS NULL OR EXISTS (SELECT 1 FROM board_migration_admissions a
+            WHERE a.board_id=p.board_id AND a.editable_objects))
           AND p.source_version=i.source_version AND p.source_version=s.source_version
           AND p.source_digest=i.source_digest AND p.source_digest=s.source_digest
           AND p.source_document=s.source_document
@@ -79,14 +80,15 @@ async def activate_admin_migration(pool,board,actor,clearance_id,version,digest,
             checkpoint,archived_points,point_count,stroke_count,guard_count,mixed_order_auto,requires_pilot_epoch
             FROM ink_vnext_streams WHERE board_id=$1""",board)
         order,manifest,reserves,_,poses=await _audit_locked_frozen_candidate(conn,board,baseline,actor,
-            expected_version=version,expected_digest=digest)
+            expected_version=version,expected_digest=digest,admin_import=persistent)
         await _activate_locked_frozen_candidate(conn,board,version,order,manifest,reserves,poses)
         if await read_admission_on_connection(conn,board)!={"state":"pilot","epoch":1,"version":version}:
             raise ValueError("migration_activation_admission")
         if legacy_busy(board):
             raise ValueError("active_legacy_sockets")
+        editable=persistent and all(p.body is not None for p in poses.values()) and poses.keys()==set(manifest.reserved_ids)
         if persistent:
-            await remember_persistent_import(conn,board,actor,version,digest,attachment_digest)
+            await remember_persistent_import(conn,board,actor,version,digest,attachment_digest,editable=editable)
         await conn.execute("DELETE FROM board_migration_clearances WHERE board_id=$1",board)
-        return {"board_id":str(board),"version":version,"status":"activated",
+        return {"board_id":str(board),"version":version,"status":"activated","editable_objects":editable,
             "reason":"migration_activated" if persistent else "migration_activated_test","source_digest":digest,"attachment_digest":attachment_digest,"epoch":1}

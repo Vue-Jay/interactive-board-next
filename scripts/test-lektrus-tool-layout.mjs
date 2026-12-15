@@ -21,7 +21,7 @@ for(const term of ['<nav className="mobile-board-tools"',
 assert.doesNotMatch(layoutCss,/\.board-object\b|\.viewer-ink-canvas\b|\.object-pen\b/);
 
 // Menu organization and tile geometry regressions.
-const newMobileActionMenu=app.indexOf('<details className="topbar-more-menu">');
+const newMobileActionMenu=app.indexOf('<details className="topbar-more-menu" data-dismiss-outside>');
 const oldActionsSection=app.indexOf('<div className="mobile-tools-group"><span>Действия с доской</span>');
 const toolSheetPos=app.indexOf('className="mobile-tools-sheet"');
 assert.ok(newMobileActionMenu>=0 && newMobileActionMenu<toolSheetPos,

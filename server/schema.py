@@ -53,12 +53,17 @@ async def apply_native_release_schema(conn):
                               "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750",
                               "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218",
                               "9d7a272c387f48442cdbdcce9dacc266ffd5788a100fdd861c1d8a703f8520c1",
-                              "88f193742b5eb2226f355a128abb45b796d20920497feb9a2792dd2c72005087")
-                    and digest == "6b85c20afe5f4735b8eabd7eafbbc4f32fa8fa056349c8e59b35e26c332504b0"):
+                              "88f193742b5eb2226f355a128abb45b796d20920497feb9a2792dd2c72005087",
+                              "6b85c20afe5f4735b8eabd7eafbbc4f32fa8fa056349c8e59b35e26c332504b0")
+                    and digest == "1789b043c8eb4b847fd984f3c59b9e4872ba294a640608c61e56e8c9125e5e33"):
                 await conn.execute("""ALTER TABLE ink_vnext_object_poses
                     DROP CONSTRAINT ink_vnext_object_poses_kind_check,
                     ADD CONSTRAINT ink_vnext_object_poses_kind_check
                     CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector','cover','checklist','quiz','flashcard','graph','fraction'))""")
+                # Install only the final trigger function, keeping all
+                # existing rows, triggers and rollback grants in place.
+                fence = scripts[1][1].decode("utf-8")
+                await conn.execute(fence[fence.rindex("CREATE OR REPLACE FUNCTION ink_vnext_fence_legacy_row()"):])
                 await conn.execute("UPDATE lektrus_native_schema_versions SET digest=$1,applied_at=now() WHERE version=1",digest)
                 return True
             if installed != digest:

@@ -67,10 +67,10 @@ async def seed_initial_pose_index(conn, board, poses):
     if any(key != pose.object_id or pose.generation != 1 for key, pose in poses.items()):
         raise ValueError("invalid_initial_object_pose")
     if poses:
-        await conn.executemany(f"INSERT INTO ink_vnext_object_poses(board_id,{_FIELDS}) "
-                               "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        await conn.executemany(f"INSERT INTO ink_vnext_object_poses(board_id,{_FIELDS},body) "
+                               "VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
                                [(board, p.object_id, p.kind, p.author, p.locked, p.generation,
-                                 p.x, p.y, p.width, p.height, p.rotation) for p in poses.values()])
+                                 p.x, p.y, p.width, p.height, p.rotation, p.body) for p in poses.values()])
     await audit_initial_pose_index(conn, board, poses)
     marked = await conn.fetchval("UPDATE ink_vnext_imports SET object_pose_index_ready=TRUE "
                                  "WHERE board_id=$1 AND NOT object_pose_index_ready "

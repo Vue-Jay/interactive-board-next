@@ -8810,3 +8810,6 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
    and widgets. Their controls must not consume a viewer's drag or wheel. */
 .app.viewer-mode:not(.presentation-mode) .board .world,
 .app.viewer-mode:not(.presentation-mode) .board .world *{pointer-events:none!important;}
+
+.topbar-more-popover .legacy-draft-action>summary{cursor:pointer;padding:9px 12px;font-size:14px}
+.topbar-more-popover .legacy-draft-action [data-legacy-retained-recovery]{display:grid;gap:6px;overflow-wrap:anywhere;padding:8px;font-size:13px}

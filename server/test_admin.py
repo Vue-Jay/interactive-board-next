@@ -259,7 +259,7 @@ async def test_admin_can_manage_accounts_boards_and_feedback_but_students_cannot
     result=preliminary.json()
     digest=result.pop("source_digest")
     assert len(digest)==64 and all(c in "0123456789abcdef" for c in digest)
-    assert result == {"board_id":str(board_id),"version":1,"status":"candidate","reason":"preliminary_only","object_count":0,"asset_count":0}
+    assert result == {"board_id":str(board_id),"version":1,"status":"candidate","reason":"preliminary_only","object_count":0,"asset_count":0,"editable_objects":True}
     assert (await client.get(f"/api/v1/boards/{board_id}/document", headers=admin)).json() == before
     prepare_path=f"/api/v1/admin/boards/{board_id}/migration-prepare"
     payload={"expected_version":1,"expected_digest":digest}
@@ -716,6 +716,12 @@ def test_admin_migration_preflight_snapshot_reuses_static_policy():
     _, manifest, digest = check_snapshot(empty, [])
     assert len(digest)==64
     assert manifest.objects == ()
+    with pytest.raises(ValueError,match="migration_document_format"):
+        check_snapshot(empty,[],with_mode=True)
+    envelope=dict(empty,view=dict(x=0,y=0,zoom=1))
+    note=dict(id="note",kind="text",x=0,y=0,width=50,height=30,text="test",createdBy=str(TEACHER))
+    assert check_snapshot(dict(envelope,items=[note]),["note"],with_mode=True)[3] is True
+    assert check_snapshot(dict(envelope,items=[dict(note,legacyStyle="retain")]),["note"],with_mode=True)[3] is False
     with pytest.raises(ValueError, match="pilot_unsupported_legacy_object"):
         check_snapshot({**empty,"items":[{"id":"table-1","kind":"table"}]}, ["table-1"])
     with pytest.raises(ValueError, match="inconsistent_normalized_order"):

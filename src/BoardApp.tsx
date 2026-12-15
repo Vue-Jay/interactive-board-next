@@ -2182,7 +2182,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [attachmentRequests,setAttachmentRequests]=useState<AttachmentApprovalRequest[]>([]);
   const attachmentPendingBase="lektrus.attachment.pending."+boardSummary.id+"."+authUser.id;
   const attachmentDecisionBase="lektrus.attachment.decisions."+boardSummary.id+"."+authUser.id;
-  const importedAuthority=authorityEditor?.nativeObjects===false?authorityEditor:null;
+  const importedAuthority=authorityEditor?.imported||authorityEditor?.nativeObjects===false?authorityEditor:null;
   const attachmentPendingKey=importedAuthority?importedAttachmentKey(attachmentPendingBase,importedAuthority.epoch):rollbackEditor?.scope(attachmentPendingBase)??attachmentPendingBase;
   const attachmentDecisionKey=importedAuthority?importedAttachmentKey(attachmentDecisionBase,importedAuthority.epoch):rollbackEditor?.scope(attachmentDecisionBase)??attachmentDecisionBase;
   const [pendingAttachmentRequests,setPendingAttachmentRequests]=useState<AttachmentApprovalRequest[]>(()=>{
@@ -2395,7 +2395,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   } | null>(null);
   const baseStorageKey = layoutEditing?boardStorageKey(INTERFACE_STUDIO_BOARD_ID):selfhostMode&&!demoMode?accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id):boardStorageKey(boardSummary.id);
   const storageKey=authorityEditor?baseStorageKey+".authority."+authorityEditor.epoch:rollbackEditor?.scope(baseStorageKey)??baseStorageKey;
-  const viewStorageKey = `${storageKey}.view`;
+  // Camera preferences follow the authenticated viewer across cutover.
+  // Never load the old working copy or replay an offline queue here.
+  const viewerKey=accountBoardStorageKey(boardStorageKey(boardSummary.id),authUser.id);
+  const viewStorageKey = authorityEditor?.imported
+    ? `${viewerKey}.authority.${authorityEditor.epoch}.view` : `${storageKey}.view`;
   const [initial] = useState(() => layoutEditing?
     {data:{version:1 as const,title:"Новая доска",view:{x:0,y:0,zoom:1},items:[] as Item[]},error:""}:
     demoInitialDocument?{data:demoInitialDocument,error:""}:
@@ -2829,7 +2833,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [view, setView] = useState<View>(() => {
     if (!realBoardUI) return initial.data.view;
     try {
-      const raw = localStorage.getItem(viewStorageKey);
+      const raw = localStorage.getItem(viewStorageKey)
+        ?? (authorityEditor?.imported ? localStorage.getItem(viewerKey+".view") : null);
       if (!raw) return initial.data.view;
       const saved = JSON.parse(raw) as Partial<View>;
       if (
@@ -10251,7 +10256,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         </div>
         <div className="topbar-right">
           {!layoutEditing&&!publicPresentation&&(showAdminControls||!!authorityEditor)&&onAdminInvisibleChange&&<button type="button" className="board-admin-visibility" aria-label="Невидимка" aria-pressed={adminInvisible} title={adminInvisible?"Невидимка включена · показать присутствие":"Присутствие видно · включить невидимку"} onClick={()=>onAdminInvisibleChange(!adminInvisible)}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>{adminInvisible&&<path d="M3 3l18 18"/>}</svg></button>}
-          {importedAuthority&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id} migration/>}
           {rollbackEditor&&<><LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id}/>
             <InkRetainedRecoveryMenu board={boardSummary.id} account={authUser.id} writer="application-ink-v1"/></>}
           {!layoutEditing&&!publicPresentation&&!canEdit&&<span className="board-access-status" role="status" aria-label="Только просмотр" title={boardSummary.planReadOnly?"Только просмотр · выберите эту доску в разделе «Тарифы»":"Только просмотр · наблюдатель"}><Icon name="eye" size={16}/><span>Только просмотр</span></span>}
@@ -10375,7 +10379,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <span><strong>{authUser.name}</strong><small>{boardSummary.participantRole?PARTICIPANT_ROLE_LABELS[boardSummary.participantRole]:BOARD_ROLE_LABELS[boardSummary.role]}{authUser.email?` · ${authUser.email}`:""}</small></span>
               </div>
               <div className="topbar-menu-section">
-                {importedAuthority&&<small>Перенесённая доска: доступны рисование, стирание, перемещение и история. Изменение содержимого объектов пока недоступно.</small>}
+                {importedAuthority?.nativeObjects===false&&<small>Перенесённая доска: доступны рисование, стирание, перемещение и история. Изменение содержимого объектов пока недоступно.</small>}
                 {(quizItems.length>0||flashcardItems.length>0)&&<button onClick={()=>setStudyOpen(true)}><Icon name="quiz" size={16}/><span>Учебный режим</span><b>{quizItems.length+flashcardItems.length}</b></button>}
                 {!authUser.isGuest&&<button type="button" title={applicationServices?"Журнал подтверждённых действий":undefined} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void openHistory()}}><Icon name="reset" size={16}/><span>История изменений</span></button>}
                 <button type="button" onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");startPresentation()}}><Icon name="present" size={16}/><span>Презентация</span></button>
@@ -10388,6 +10392,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button type="button" disabled={usePersonalUndo?!personalRedoAvailable():index.current===history.current.length-1} onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");undo(1)}}><Icon name="redo" size={16}/><span>Повторить</span><b>Ctrl+Y</b></button></>}
               </div>
               <div className="topbar-menu-section">
+                {importedAuthority&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id} migration inline/>}
                 {canEdit&&!demoMode&&<button onClick={()=>{finishEdit();fileInput.current?.click()}}><Icon name="open" size={16}/><span>Импорт доски</span></button>}
                 {canEdit&&previous&&<button onClick={()=>{if(window.confirm("Вернуть доску, сохранённую перед последним импортом? Текущие изменения заменятся.")){applyDocument(previous);setNotice("Доска до импорта восстановлена")}}}><Icon name="undo" size={16}/><span>Вернуть до импорта</span></button>}
                 <button onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportBoard()}}><Icon name="download" size={16}/><span>Скачать копию</span></button>

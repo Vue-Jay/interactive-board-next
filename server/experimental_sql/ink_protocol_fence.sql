@@ -134,7 +134,15 @@ BEGIN
     IF TG_TABLE_NAME='board_assets' AND TG_OP='INSERT' THEN
         IF NEW.native_pixels IS NOT NULL AND current_setting('lektrus.native_asset',true)=NEW.board_id::text || '/' || NEW.asset_id
            AND EXISTS (SELECT 1 FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
-               WHERE b.id=NEW.board_id AND b.ink_vnext_native AND b.ink_vnext_legacy_frozen
+               WHERE b.id=NEW.board_id AND b.ink_vnext_legacy_frozen
+               AND (b.ink_vnext_native OR EXISTS (
+                   SELECT 1 FROM board_migration_admissions m
+                   JOIN ink_vnext_imports i USING(board_id)
+                   JOIN board_migration_preparations p USING(board_id)
+                   WHERE m.board_id=b.id AND m.editable_objects
+                     AND i.source_version=m.source_version AND p.source_version=m.source_version
+                     AND i.source_digest=m.source_digest AND p.source_digest=m.source_digest
+                     AND p.attachment_digest IS NOT DISTINCT FROM m.attachment_digest))
                AND b.ink_vnext_pilot_epoch>0 AND s.requires_pilot_epoch AND s.writer_mode='isolated_test'
                AND b.deleted_at IS NULL AND (
                    (b.owner_id=NEW.created_by AND NOT NEW.native_requires_approval)
@@ -150,7 +158,15 @@ BEGIN
         IF current_setting('lektrus.native_approval',true)=NEW.board_id::text || '/' || NEW.request_id
            AND EXISTS (SELECT 1 FROM boards b JOIN ink_vnext_streams s ON s.board_id=b.id
                JOIN board_assets a ON a.board_id=b.id AND a.asset_id=NEW.asset_id
-               WHERE b.id=NEW.board_id AND b.ink_vnext_native AND b.ink_vnext_legacy_frozen
+               WHERE b.id=NEW.board_id AND b.ink_vnext_legacy_frozen
+               AND (b.ink_vnext_native OR EXISTS (
+                   SELECT 1 FROM board_migration_admissions m
+                   JOIN ink_vnext_imports i USING(board_id)
+                   JOIN board_migration_preparations p USING(board_id)
+                   WHERE m.board_id=b.id AND m.editable_objects
+                     AND i.source_version=m.source_version AND p.source_version=m.source_version
+                     AND i.source_digest=m.source_digest AND p.source_digest=m.source_digest
+                     AND p.attachment_digest IS NOT DISTINCT FROM m.attachment_digest))
                AND b.ink_vnext_pilot_epoch>0 AND s.requires_pilot_epoch AND s.writer_mode='isolated_test'
                AND b.deleted_at IS NULL AND a.native_requires_approval AND a.created_by=NEW.student_id) THEN
             IF TG_OP='INSERT' AND NEW.approved IS NULL THEN

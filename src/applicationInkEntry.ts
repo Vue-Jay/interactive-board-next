@@ -4,7 +4,7 @@ import {cachedSelfhostSession,selfhostSession,selfhostOrigin,SelfhostHttpError} 
 
 import type {InkCredentialLease} from "./inkVNextTransport";
 
-export type ApplicationInkEntry=Omit<BoardInkPilotProps,"token"|"credentialLease"|"onExit">&{applicationOrigin:string;nativeBoard?:true;importedEditor?:true};
+export type ApplicationInkEntry=Omit<BoardInkPilotProps,"token"|"credentialLease"|"onExit">&{applicationOrigin:string;nativeBoard?:true;importedEditor?:true;editableImport?:true};
 export async function applicationInkToken(author:string){
   const session=await selfhostSession();
   if(!session||session.user.id!==author||cachedSelfhostSession()?.user.id!==author)

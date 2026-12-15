@@ -474,3 +474,47 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.deepEqual(clone(nativeBoardLockEdits(session,[item],[item.id],false)),[]);
   console.log("Native lock: canonical body, atomic target validation and stale state protection PASS");
 }
+
+// A live append should not visit every object in a large lesson. Echoes
+// may arrive before the mixed membership frame or after a local rejection.
+{
+  const {createAuthorityFrame}=load("authorityFrame");
+  const frame=createAuthorityFrame(new Map());
+  const poses=new Map(Array.from({length:5000},(_,i)=>["p"+i,{x:i,y:0,body:{kind:"shape",width:20,height:30}}]));
+  poses.set("edge",{x:0,y:0,body:{kind:"connector",connectorStart:{x:0,y:0},connectorEnd:{x:100,y:100},
+    connectorStartBinding:{itemId:"p0",nx:0.5,ny:0.5},weight:2}});
+  let reads=0,local=original,echo=false;
+  const view={pose:key=>{reads++;return poses.get(key)},stroke:key=>key==="a"?local:undefined,
+    ids:()=>local?["a"]:[],confirmed:()=>echo?local:undefined,pending:()=>echo?undefined:local};
+  const order={entries:Array.from(poses.keys(),id=>({id}))};
+  const first=frame.paint(order,view);
+  assert.equal(first.length,5002);
+  reads=0;
+  local=before;
+  frame.change(new Set(["a"]),false);
+  const updated=frame.paint(order,view);
+  assert.equal(reads,1);
+  assert.equal(updated[20],first[20]);
+  assert.equal(updated[5000],first[5000]);
+  assert.equal(updated.at(-1).points.length,101);
+  assert.equal(first.at(-1).points.length,1);
+  echo=true;
+  frame.change(new Set(["a"]),false);
+  assert.equal(frame.paint(order,view),updated);
+  poses.set("p0",{...poses.get("p0"),x:35});
+  frame.change(new Set(["p0"]),false);
+  const moved=frame.paint(order,view);
+  assert.equal(moved[5000].x+moved[5000].connectorStart.x,45);
+  const accepted=frame.paint({entries:[{id:"a"},...order.entries]},view);
+  assert.equal(accepted.length,5002);
+  assert.equal(accepted[0],updated.at(-1));
+  local=undefined;
+  frame.change(new Set(),true);
+  assert.equal(frame.paint(order,view).length,5001);
+  echo=false;local=original;
+  frame.change(new Set(["a"]),false);
+  assert.equal(frame.paint(order,view).length,5002);
+  local=undefined;
+  frame.change(new Set(["a"]),false);
+  assert.equal(frame.paint(order,view).length,5001);
+}

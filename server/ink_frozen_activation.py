@@ -46,7 +46,7 @@ async def _audit_frozen_candidate(conn, board, token, *, expected_version, expec
         expected_version=expected_version,expected_digest=expected_digest,pdf_preview=pdf_preview)
 
 
-async def _audit_locked_frozen_candidate(conn,board,stream,author,*,expected_version,expected_digest,pdf_preview=False):
+async def _audit_locked_frozen_candidate(conn,board,stream,author,*,expected_version,expected_digest,pdf_preview=False,admin_import=False):
     """Internal audit under stream/board locks, after authorization."""
     from ink_legacy_backfill import legacy_checkpoint, encode
     from ink_journal import audit_index_on_connection
@@ -78,6 +78,12 @@ async def _audit_locked_frozen_candidate(conn,board,stream,author,*,expected_ver
     # the frozen locks before admitting the bounded immutable raster subset.
     document=decode(source["document"])
     preview=None
+    editable=None
+    if admin_import:
+        from ink_editable_import import editable_candidate
+        reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
+            frozen_pilot_reserves,document,manifest)
+        editable = await asyncio.to_thread(editable_candidate,document,manifest,reserved_bytes,replay.point_count)
     if pdf_preview:
         from ink_pilot_static_policy import require_pdf_preview_static_legacy
         from ink_pilot_asset_fence import audit_imported_pdf_preflight
@@ -97,11 +103,13 @@ async def _audit_locked_frozen_candidate(conn,board,stream,author,*,expected_ver
                          "assets":public,"pdfEvidence":evidence}}
     else:
         actual = await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
-        require_pilot_static_legacy(manifest)
+        if editable is None:
+            require_pilot_static_legacy(manifest)
         if manifest.asset_ids:
             await asyncio.to_thread(require_raster_source,document,public_raster_inventory(actual))
-    reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
-        frozen_pilot_reserves,source["document"],manifest)
+    if not admin_import:
+        reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
+            frozen_pilot_reserves,document,manifest)
     object_limit,point_limit=pilot_live_limits(reserved_objects,reserved_points)
     if len(manifest.stream_ink_ids)>object_limit or replay.point_count>point_limit:
         raise ValueError("pilot_resource_capacity")
@@ -110,11 +118,14 @@ async def _audit_locked_frozen_candidate(conn,board,stream,author,*,expected_ver
     # Only raster-only boards opt in here; the PDF mixed path retains its
     # existing scope. Keep original v1 checkpoints for boards without a
     # promotable image, including their exact reserve and reverse audit.
-    poses = await asyncio.to_thread(initial_object_poses, document, manifest.reserved_ids,
-                                   include_images=not any(o.kind=="pdf" for o in manifest.objects))
-    if not any(pose.kind=="image" for pose in poses.values()):
-        poses.scope_version = 1
-    reserved_bytes += motion_coordinate_reserve(poses)
+    if editable is None:
+        poses = await asyncio.to_thread(initial_object_poses, document, manifest.reserved_ids,
+                                       include_images=not any(o.kind=="pdf" for o in manifest.objects))
+        if not any(pose.kind=="image" for pose in poses.values()):
+            poses.scope_version = 1
+        reserved_bytes += motion_coordinate_reserve(poses)
+    else:
+        poses,reserved_bytes=editable
     if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
         raise ValueError("pilot_encoded_capacity")
     guards = await conn.fetch("SELECT object_id,guard_type FROM ink_vnext_object_guards WHERE board_id=$1", board)

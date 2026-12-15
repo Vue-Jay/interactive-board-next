@@ -120,6 +120,11 @@ def make_asset_router(current_user, board_access, board_participant) -> APIRoute
                 raise HTTPException(403, "Недостаточно прав для загрузки файла.")
             native = bool(getattr(gateway, "new_boards", False) and await conn.fetchval(
                 "SELECT ink_vnext_native FROM boards WHERE id=$1", board_id))
+            editable_import=False
+            if not native and getattr(gateway,"persistent_imports",False):
+                from admin_migration_admission import persistent_import_on_connection
+                editable_import=await persistent_import_on_connection(conn,board_id,editable=True)
+                native=editable_import
             if native:
                 if board_id in getattr(gateway,"boards",()):
                     raise HTTPException(409, "Запись на доску приостановлена.")
@@ -194,8 +199,12 @@ def make_asset_router(current_user, board_access, board_participant) -> APIRoute
                             count(*) FILTER (WHERE content_type='application/pdf') AS pdf_files,
                             coalesce(sum(size_bytes) FILTER (WHERE content_type='application/pdf'),0) AS pdf_bytes
                             FROM board_assets WHERE board_id=$1""", board_id)
+                        # Imported raster bytes remain frozen. Their collective
+                        # preflight bound is separate from native upload counters.
+                        from ink_pilot_raster_policy import MAX_BOARD_PIXELS
+                        prior_pixels=MAX_BOARD_PIXELS if editable_import else 0
                         if (used["files"] >= MAX_ASSETS or used["bytes"] + size > MAX_AUDIT_BYTES
-                                or (pdf_costs is None and used["pixels"] + pixels > MAX_RASTER_SOURCE_PIXELS)):
+                                or (pdf_costs is None and prior_pixels + used["pixels"] + pixels > MAX_RASTER_SOURCE_PIXELS)):
                             raise HTTPException(413, "Недостаточно места для вложения на доске.")
                         if pdf_costs is not None:
                             from ink_pilot_pdf_preflight import MAX_FILES, MAX_TOTAL_BYTES
