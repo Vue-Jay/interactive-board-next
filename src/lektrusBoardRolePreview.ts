@@ -19,8 +19,11 @@ export function canChangeSharedBoardMetadata(input:{
  authority:boolean;applicationServices:boolean;metadataReady:boolean;
  canEdit:boolean;isStudent:boolean;isGuest:boolean;showAdminControls:boolean;adminMaintenance:boolean;
 }):boolean{
- if(input.planReadOnly||input.isGuest)return false;
+ if(input.planReadOnly)return false;
  if(input.authority){
+  // The authenticated vNext metadata route does not authorize guests.
+  // Legacy owners (including the isolated public demo) retain their existing policy.
+  if(input.isGuest)return false;
   return input.applicationServices&&input.metadataReady&&canEditBoardMetadata(input.boardRole,input.participantRole,input.showAdminControls);
  }
  return input.canEdit&&!input.isStudent&&canEditBoardMetadata(input.boardRole,input.participantRole,input.showAdminControls&&input.adminMaintenance);

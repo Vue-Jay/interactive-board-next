@@ -270,6 +270,9 @@ const sharedMetadata=api.canChangeSharedBoardMetadata;
 const baseMetadata={boardRole:"owner",participantRole:"owner",authority:false,applicationServices:false,
  metadataReady:false,canEdit:true,isStudent:false,isGuest:false,showAdminControls:false,adminMaintenance:false};
 assert.equal(sharedMetadata(baseMetadata),true,"legacy owner");
+assert.equal(sharedMetadata({...baseMetadata,isGuest:true}),true,"legacy guest owner / isolated public demo retains editable title");
+assert.equal(sharedMetadata({...baseMetadata,isGuest:true,boardRole:"editor",participantRole:"student",isStudent:true}),false,"legacy guest participant cannot edit metadata");
+assert.equal(sharedMetadata({...baseMetadata,isGuest:true,planReadOnly:true}),false,"legacy guest owner remains read-only on a read-only board");
 assert.equal(sharedMetadata({...baseMetadata,canEdit:false}),false,"legacy read-only context");
 assert.equal(sharedMetadata({...baseMetadata,isStudent:true}),false,"legacy student preview");
 const nativeMetadata={...baseMetadata,authority:true,applicationServices:true,metadataReady:true};
