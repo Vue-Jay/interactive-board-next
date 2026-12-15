@@ -2134,6 +2134,30 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert await compact(pool,board)
         recovered=(await recover(pool,board)).object_poses["line"]
         assert recovered.generation==4 and json.loads(recovered.body)["connectorStartBinding"]==binding
+        # Native locks are durable, teacher-only, and pure transitions.
+        before_lock=(await recover(pool,board)).object_poses["square"]
+        lock_body=json.loads(before_lock.body)
+        locking=dict(shape,op_id="lock-native",generation=before_lock.generation,x=before_lock.x,y=before_lock.y,body=dict(lock_body,locked=True))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(locking)
+        with pytest.raises(InkJournalError,match="invalid_native_lock_change"):
+            await submit(dict(locking,x=before_lock.x+1),actor=TEACHER)
+        assert (await submit(locking,actor=TEACHER)).sequence==23
+        assert (await submit(locking,actor=TEACHER)).sequence==23
+        locked_pose=(await recover(pool,board)).object_poses["square"]
+        assert locked_pose.locked and json.loads(locked_pose.body)["locked"]
+        assert await compact(pool,board)
+        assert (await recover(pool,board)).object_poses["square"]==locked_pose
+        await audit_index(pool,board)
+        unlocking=dict(locking,op_id="unlock-native",generation=locked_pose.generation,body=lock_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(unlocking)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(type="object_translate",object_id="square",op_id="locked-native-move",generation=locked_pose.generation,x=before_lock.x+1,y=before_lock.y),actor=TEACHER)
+        with pytest.raises(InkJournalError,match="invalid_native_lock_change"):
+            await submit(dict(unlocking,body=dict(lock_body,text="bypass")),actor=TEACHER)
+        assert (await submit(unlocking,actor=TEACHER)).sequence==24
+        assert not (await recover(pool,board)).object_poses["square"].locked
         await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
         assert denied.status_code==409,denied.text

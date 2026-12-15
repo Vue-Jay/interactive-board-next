@@ -159,3 +159,19 @@ export function finishNativeBoardGroup(session:Session,bases:readonly Item[],lat
   }
   return next;
 }
+
+/** Lock edits take canonical bodies (including derived connectors), not
+ * rendered geometry. This also preserves absent/false fields for history. */
+export function nativeBoardLockEdits(session:Session,items:readonly Item[],ids:readonly string[],locked:boolean){
+  if(!session.canStartGesture("objectMove")||!ids.length||ids.length>32||new Set(ids).size!==ids.length)return null;
+  const byId=new Map(items.map(item=>[item.id,item])),edits=[];
+  for(const id of ids){
+    const item=byId.get(id),pose=session.getConfirmedObjectPose(id);
+    if(!item||item.hidden||!pose?.body||pose.body.hidden||item.kind!==pose.body.kind||
+      !!item.locked!==(pose.body.locked===true)||
+      !["text","shape","image","pdf","formula","sticky","table","frame","connector"].includes(item.kind))return null;
+    if((pose.body.locked===true)===locked)continue;
+    edits.push({id,generation:pose.generation,x:pose.x,y:pose.y,body:{...pose.body,locked}});
+  }
+  return edits;
+}

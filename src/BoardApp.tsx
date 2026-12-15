@@ -1,5 +1,5 @@
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
-import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
+import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -4544,7 +4544,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         // Lock mutation on an existing object still requires its own policy.
         if(!old&&body.locked===false)delete body.locked;
         if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
-        const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
+        const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden","locked",
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
             body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
@@ -7481,6 +7481,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setNotice("Группа разобрана");
   };
 
+  const changeNativeLocks=(ids:string[],locked:boolean)=>{
+    if(!authorityEditor?.nativeObjects||!canEdit||isStudent)return;
+    const edits=nativeBoardLockEdits(authorityEditor.session,itemsRef.current,ids,locked);
+    if(!edits){setNotice("Объекты изменились или недоступны для блокировки.");return;}
+    if(!edits.length)return;
+    void authorityEditor.session.setObjects(edits).then(
+      ()=>setNotice(locked?"Объекты заблокированы":"Объекты разблокированы"),
+      error=>setNotice(String(error)));
+  };
   const toggleLockSelected = () => {
     if(isStudent&&!isBoardOwner){setNotice("Блокировка объектов доступна преподавателю");return;}
     if (rejectStudentStructuralEdit()) return;
@@ -7488,6 +7497,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const lockable=selectedItems.filter(isLockableBoardItem);
     if(!lockable.length){setNotice("Штрихи пера и маркера нельзя блокировать");return;}
     const shouldLock = lockable.some((item) => !item.locked);
+    if(authorityEditor){changeNativeLocks(lockable.map(item=>item.id),shouldLock);return;}
     commit(itemsRef.current.map((item) => selected.includes(item.id)&&isLockableBoardItem(item) ? { ...item, locked: shouldLock } : item));
     setNotice(shouldLock ? "Объекты заблокированы" : "Объекты разблокированы");
   };
@@ -8665,8 +8675,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     commit(itemsRef.current.map(item=>order.has(item.id)?{...item,presentationOrder:order.get(item.id)}:item));
   };
   const toggleFrameFixation = () => {
-    if (authorityEditor || !singleSelected || singleSelected.kind !== "frame" || !canEdit) return;
+    if (!singleSelected || singleSelected.kind !== "frame" || !canEdit) return;
     const locked=!singleSelected.locked;
+    if(authorityEditor){changeNativeLocks([singleSelected.id],locked);return;}
     commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,locked}:item));
     setNotice(locked?"Фрейм зафиксирован":"Фрейм можно перемещать и изменять");
   };
@@ -10578,12 +10589,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     >
                       <Icon name={familyHidden ? "eye-off" : "eye"} size={15} />
                     </button>
-                    {family.some(isLockableBoardItem)&&<button
+                    {(!authorityEditor||authorityEditor.nativeObjects&&!isStudent)&&family.some(isLockableBoardItem)&&<button
                       className={`layer-lock ${item.locked ? "active" : ""}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         const ids = new Set(family.map((candidate) => candidate.id));
                         const shouldLock = family.some((candidate) => isLockableBoardItem(candidate)&&!candidate.locked);
+                        if(authorityEditor){changeNativeLocks(family.filter(isLockableBoardItem).map(candidate=>candidate.id),shouldLock);return;}
                         commit(itemsRef.current.map((candidate) => ids.has(candidate.id)&&isLockableBoardItem(candidate) ? { ...candidate, locked: shouldLock } : candidate));
                       }}
                       title={item.locked ? "Разблокировать" : "Заблокировать"}
@@ -12474,7 +12486,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <label title="Номер слайда">№ <input type="number" min={1} max={Math.max(1,items.filter(item=>item.kind==="frame"&&!item.hidden).length)}
                     value={1+items.filter(item=>item.kind==="frame"&&!item.hidden).sort((a,b)=>(a.presentationOrder??items.indexOf(a))-(b.presentationOrder??items.indexOf(b))).findIndex(item=>item.id===singleSelected.id)}
                     onChange={e=>setSelectedFramePosition(Number(e.target.value))} onPointerDown={e=>e.stopPropagation()} /></label>
-                  {!authorityEditor&&<button type="button" onClick={toggleFrameFixation} title={singleSelected.locked?"Разрешить перемещение":"Зафиксировать положение"}>
+                  {(!authorityEditor||authorityEditor.nativeObjects&&!isStudent)&&<button type="button" onClick={toggleFrameFixation} title={singleSelected.locked?"Разрешить перемещение":"Зафиксировать положение"}>
                     <Icon name={singleSelected.locked?"unlock":"lock"} size={15}/><span>{singleSelected.locked?"Открепить":"Зафиксировать"}</span>
                   </button>}
                 </span>
@@ -12574,7 +12586,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
               <span className="selection-toolbar-separator" />
               <button type="button" className="icon-action" onClick={duplicateSelected} title="Дублировать · Ctrl+D"><Icon name="duplicate" size={16} /></button>
-              {selectedItems.some(isLockableBoardItem)&&<button type="button" className="icon-action" onClick={toggleLockSelected} disabled={structurallyLockedForStudent(singleSelected)} title={structurallyLockedForStudent(singleSelected)?"Доступно преподавателю":selectionLocked ? "Разблокировать" : "Заблокировать"}><Icon name={selectionLocked ? "unlock" : "lock"} size={16} /></button>}
+              {(!authorityEditor||authorityEditor.nativeObjects&&!isStudent)&&selectedItems.some(isLockableBoardItem)&&<button type="button" className="icon-action" onClick={toggleLockSelected} disabled={structurallyLockedForStudent(singleSelected)} title={structurallyLockedForStudent(singleSelected)?"Доступно преподавателю":selectionLocked ? "Разблокировать" : "Заблокировать"}><Icon name={selectionLocked ? "unlock" : "lock"} size={16} /></button>}
               {singleSelected?.kind !== "connector" && (
                 <>
                   <button type="button" className="icon-action" disabled={selectionLocked} onClick={() => rotateSelected(-90)} title="Повернуть на 90° влево · Alt+←"><Icon name="rotate-left" size={16} /></button>
@@ -12744,7 +12756,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   {selectionHasGroup && !selectionLocked && (
                     <button onClick={() => { ungroupSelected(); setContextMenu(null); }}>Разгруппировать <span>Ctrl+Shift+G</span></button>
                   )}
-                  {selectedItems.some(isLockableBoardItem)&&<button disabled={studentSelectionHasProtected()} onClick={() => { toggleLockSelected(); setContextMenu(null); }}>{selectionLocked ? "Разблокировать" : "Заблокировать"}</button>}
+                  {(!authorityEditor||authorityEditor.nativeObjects&&!isStudent)&&selectedItems.some(isLockableBoardItem)&&<button disabled={studentSelectionHasProtected()} onClick={() => { toggleLockSelected(); setContextMenu(null); }}>{selectionLocked ? "Разблокировать" : "Заблокировать"}</button>}
                   <div className="context-separator" />
                   <button disabled={selectionLocked||studentSelectionHasProtected()} onClick={() => { moveLayerStep(true); setContextMenu(null); }}>На слой вперёд <span>Ctrl+]</span></button>
                   <button disabled={selectionLocked||studentSelectionHasProtected()} onClick={() => { moveLayerStep(false); setContextMenu(null); }}>На слой назад <span>Ctrl+[</span></button>

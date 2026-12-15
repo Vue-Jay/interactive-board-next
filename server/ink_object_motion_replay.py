@@ -48,7 +48,7 @@ def decode_poses(raw, sequence):
             "createdBy":row["author"],"locked":row["locked"],"x":row["x"],
             "y":row["y"],"width":row["width"],"height":row["height"],"rotation":row["rotation"]}, checkpoint=True, native=body is not None)
         if (pose.object_id in result or not _integer(row["generation"],1,sequence)
-                or pose.locked and row["generation"]!=1):
+                or pose.locked and body is None and row["generation"]!=1):
             raise ValueError("invalid_object_pose_checkpoint")
         pose=replace(pose,generation=row["generation"])
         if body is not None:

@@ -462,3 +462,15 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.equal(finishNativeBoardGroup(session,[a,b],[a,b],resized,generations,"resize",true,"student"),null);
   console.log("Native group geometry: atomic candidate, all generations and roles checked, no partial updates PASS");
 }
+
+{
+  const {nativeBoardLockEdits}=load("boardAppAuthorityMove");
+  const item={id:"target",kind:"shape",createdBy:"student",x:10,y:20,width:80,height:60,text:""};
+  const pose={id:item.id,x:10,y:20,generation:4,body:{kind:"shape",createdBy:"student",width:80,height:60,text:""}};
+  const session={canStartGesture:()=>true,getConfirmedObjectPose:id=>id===item.id?pose:undefined};
+  assert.deepEqual(clone(nativeBoardLockEdits(session,[item],[item.id],true)),[{id:item.id,generation:4,x:10,y:20,body:{...pose.body,locked:true}}]);
+  assert.equal(nativeBoardLockEdits(session,[item],[item.id,"missing"],true),null);
+  assert.equal(nativeBoardLockEdits(session,[{...item,locked:true}],[item.id],false),null);
+  assert.deepEqual(clone(nativeBoardLockEdits(session,[item],[item.id],false)),[]);
+  console.log("Native lock: canonical body, atomic target validation and stale state protection PASS");
+}

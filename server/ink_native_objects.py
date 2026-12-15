@@ -7,7 +7,7 @@ from uuid import UUID
 from ink_object_motion import parse_object_translation, seed_object_pose
 from ink_operations import _integer, _number, MAX_SEQUENCE
 
-_COMMON = {"kind", "createdBy", "width", "height", "rotation", "text", "hidden"}
+_COMMON = {"kind", "createdBy", "width", "height", "rotation", "text", "hidden", "locked"}
 _ENUMS = {
     "fontWeight": ("normal", "bold"), "fontStyle": ("normal", "italic"),
     "textAlign": ("left", "center", "right"), "textDecoration": ("none", "underline", "line-through"),
@@ -29,7 +29,8 @@ def parse_set(frame):
 def native_pose(key, x, y, body, generation):
     if (not isinstance(body, dict) or not isinstance(body.get("text"), str)
             or not isinstance(body.get("createdBy"), str) or str(UUID(body["createdBy"])) != body["createdBy"]
-            or type(body.get("hidden", False)) is not bool):
+            or type(body.get("hidden", False)) is not bool
+            or type(body.get("locked", False)) is not bool):
         raise ValueError("invalid_native_body")
     extra = body.keys() - _COMMON
     if body.get("kind") == "image":
@@ -109,12 +110,22 @@ def prepare_set(old, frame, actor):
     body = frame["body"]
     new = native_pose(op.object_id, op.x, op.y, body, op.generation+1)
     if old is None:
-        if op.generation or body.get("hidden") or new.author != str(actor):
+        if op.generation or body.get("hidden") or new.locked or new.author != str(actor):
             raise ValueError("invalid_native_creation")
     else:
-        if old.generation != op.generation or not old.body or old.locked:
+        if old.generation != op.generation or not old.body:
             raise ValueError("stale_native_generation")
         previous = json.loads(old.body)
+        if old.locked != new.locked:
+            # Lock transitions must be pure; a single command cannot unlock
+            # and modify, hide, or move an object. Replay uses the same rule.
+            if (previous.get("hidden") or body.get("hidden")
+                    or dict(previous, locked=False) != dict(body, locked=False)
+                    or (old.x,old.y) != (new.x,new.y)):
+                raise ValueError("invalid_native_lock_change")
+            return new
+        if old.locked:
+            raise ValueError("protected_object")
         if any(previous.get(k) != body.get(k) for k in ("kind","createdBy","assetId","mime")):
             raise ValueError("immutable_native_identity")
         if previous.get("hidden") or body.get("hidden"):
@@ -213,9 +224,9 @@ async def write_set(conn, board, actor, old, frame, *, role, participant):
             board,new.object_id,new.kind,new.author,new.x,new.y,new.width,new.height,new.rotation,new.body)
     else:
         if not await conn.fetchval("""UPDATE ink_vnext_object_poses SET generation=generation+1,
-                x=$4,y=$5,width=$6,height=$7,rotation=$8,body=$9
-                WHERE board_id=$1 AND object_id=$2 AND generation=$3 AND NOT locked RETURNING generation""",
-                board,new.object_id,old.generation,new.x,new.y,new.width,new.height,new.rotation,new.body):
+                x=$4,y=$5,width=$6,height=$7,rotation=$8,body=$9,locked=$10
+                WHERE board_id=$1 AND object_id=$2 AND generation=$3 AND locked=$11 RETURNING generation""",
+                board,new.object_id,old.generation,new.x,new.y,new.width,new.height,new.rotation,new.body,new.locked,old.locked):
             raise ValueError("native_pose_conflict")
     if pending is not None:
         # Approval and placement either both commit or both roll back,

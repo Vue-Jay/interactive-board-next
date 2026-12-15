@@ -76,7 +76,7 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
     requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
-      typeof body.text==="string"&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
+      typeof body.text==="string"&&(body.locked===undefined||typeof body.locked==="boolean")&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
       (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
       (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||
         typeof body.pdfPage==="number"&&Number.isInteger(body.pdfPage)&&body.pdfPage>=1&&body.pdfPage<=256)),"invalid_native_body");
