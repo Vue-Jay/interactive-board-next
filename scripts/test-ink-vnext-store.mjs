@@ -280,3 +280,17 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.equal(fresh.getObjectPose("lesson").x,7);
   console.log("Native object insertion, frozen scope, atomic ink collision, ownership and snapshot continuity PASS");
 }
+
+{
+  const s=createConfirmedInkStore(undefined,true,true);
+  s.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:0});s.apply({type:"snapshot_end",sequence:1});
+  const body={kind:"table",createdBy:"teacher",text:"",width:220,height:150,tableRows:2,tableCols:2,tableCells:["A","B","1","2"],fontSize:13};
+  const insert={type:"object_pose",id:"grid",x:1,y:2,generation:1,body};
+  assert.throws(()=>s.apply(page(2,{...insert,body:{...body,tableCells:["A"]}})),/invalid_native_table/);
+  s.apply(page(2,insert));assert.ok(Object.isFrozen(s.getObjectPose("grid").body.tableCells));
+  s.apply(page(3,{...insert,generation:2,body:{...body,tableCells:["A","B","3","4"]}}));
+  assert.deepEqual(clone(s.getObjectPose("grid").body.tableCells),["A","B","3","4"]);
+  s.apply(page(4,{type:"object_pose",id:"grid",generation:3,x:7,y:8}));
+  assert.equal(s.getObjectPose("grid").body.tableCells[2],"3");
+  console.log("Native table: typed cell counts, immutable payload, edit and move PASS");
+}

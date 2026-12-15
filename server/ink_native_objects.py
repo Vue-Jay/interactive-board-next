@@ -43,6 +43,16 @@ def native_pose(key, x, y, body, generation):
             raise ValueError("invalid_native_pdf")
         from ink_pilot_pdf_preflight import plan_pdf_source
         plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
+    elif body.get("kind") == "table":
+        rows, cols, cells = (body.get(k) for k in ("tableRows", "tableCols", "tableCells"))
+        if (extra - {"tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"}
+                or not _integer(rows, 1, 20) or not _integer(cols, 1, 12)
+                or not isinstance(cells, list) or len(cells) != rows * cols
+                or any(not isinstance(cell, str) or len(cell) > 2000 for cell in cells)
+                or any(k in body and type(body[k]) is not bool for k in ("tableHeader","tableStripe","tableCompact"))
+                or body.get("tableAlign","left") not in ("left","center","right")
+                or not _number(body.get("fontSize",13),9,32)):
+            raise ValueError("invalid_native_table")
     elif body.get("kind") in ("text", "shape", "formula", "sticky"):
         if (extra - {"color", "shapeType", "fontSize", "lineHeight"} - _ENUMS.keys()
                 or any(k in body and body[k] not in choices for k, choices in _ENUMS.items())

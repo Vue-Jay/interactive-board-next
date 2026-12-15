@@ -2143,6 +2143,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canManageBoard=roleCapabilities.canManageBoard;
   const canCreateAssignments=!authorityEditor&&roleCapabilities.canCreateAssignments;
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
+  const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
   const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
   const metadataWrite=useRef(false),metadataQueue=useRef<VNextMetadataPatch|null>(null),metadataSerial=useRef(0),metadataTitleEditing=useRef(false);
@@ -2468,6 +2469,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [templateBusy,setTemplateBusy]=useState(false);
   const [templateError,setTemplateError]=useState("");
   const [tableEditorId, setTableEditorId] = useState<string | null>(null);
+  const pendingAuthorityTable=useRef<Item|null>(null);
+  const tableSaveInFlight=useRef(false);
+  const [tableSaving,setTableSaving]=useState(false);
   const [tableDraft, setTableDraft] = useState<{ rows: number; cols: number; cells: string[]; header: boolean; fontSize: number; align: "left" | "center" | "right"; stripe: boolean; compact: boolean } | null>(null);
   const [pendingStudyItem, setPendingStudyItem] = useState<Item | null>(null);
   const [checklistEditorId, setChecklistEditorId] = useState<string | null>(null);
@@ -4513,9 +4517,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text):!!pose)||
-          (isStudent&&["image","pdf","formula"].includes((item??old)!.kind))){
+          (isStudent&&["image","pdf","formula","table"].includes((item??old)!.kind))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         const {id:key,x,y,...body}=item??{...old!,hidden:true};
@@ -4525,6 +4529,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
         const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden",
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
+            body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
             ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
         if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
            (isStudent&&old&&old.createdBy!==authUser.id)||body.text.includes("\0")){
@@ -6036,6 +6041,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const rows = 3, cols = 3;
       const cells = ["Заголовок 1", "Заголовок 2", "Заголовок 3", "", "", "", "", "", ""];
       const item: Item = { id: createId(), kind: "table", x: p.x - 220, y: p.y - 130, width: 440, height: 260, text: "", tableRows: rows, tableCols: cols, tableCells: cells, tableHeader: true, fontSize: 13 };
+      if(authorityEditor){
+        if(!canEditTable)return;
+        // A new native table is a local draft until its single journal commit.
+        openTableEditor(item);
+        pendingAuthorityTable.current=item;
+        setTool("select");
+        return;
+      }
       commit([...itemsRef.current, item]);
       setSelected([item.id]);
       setTool("select");
@@ -8008,7 +8021,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const openTableEditor = (item: Item) => {
-    if (item.kind !== "table" || item.locked) return;
+    if (item.kind !== "table" || item.locked || authorityEditor&&!canEditTable || tableSaveInFlight.current) return;
+    pendingAuthorityTable.current=null;
     modalEditorBase.current=item;
     const rows = Math.max(1, item.tableRows ?? 3);
     const cols = Math.max(1, item.tableCols ?? 3);
@@ -8072,8 +8086,41 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const copyTableTsv = async () => { if(!tableDraft)return; const value=Array.from({length:tableDraft.rows},(_,r)=>Array.from({length:tableDraft.cols},(_,c)=>tableDraft.cells[r*tableDraft.cols+c]??"").map(v=>v.replace(/\t/g," ").replace(/\r?\n/g," ")).join("\t")).join("\n"); try{await navigator.clipboard.writeText(value);setNotice("Таблица скопирована как TSV")}catch{setNotice("Не удалось скопировать таблицу")} };
   const pasteTableTsv = async () => { if(!tableDraft)return; try{const raw=await navigator.clipboard.readText(),lines=raw.replace(/\r/g,"").split("\n").filter((line,i,a)=>line.length>0||i<a.length-1),matrix=lines.map(line=>line.split("\t"));if(!matrix.length||!matrix.some(row=>row.some(cell=>cell.trim()))){setNotice("В буфере нет табличных данных");return}const rows=Math.min(20,matrix.length),cols=Math.min(12,Math.max(1,...matrix.map(row=>row.length))),cells=Array.from({length:rows*cols},(_,i)=>(matrix[Math.floor(i/cols)]?.[i%cols]??"").slice(0,2000));setTableDraft({...tableDraft,rows,cols,cells});setNotice(`Вставлена таблица ${rows}×${cols}`)}catch{setNotice("Браузер не дал прочитать буфер обмена")} };
   const saveTableEditor = () => {
-    if(!canCreateAssignments){setNotice("Изменять учебную таблицу может преподаватель");return;}
+    if(!canEditTable){setNotice("Изменять учебную таблицу может преподаватель");return;}
+    if(tableSaveInFlight.current)return;
     if (!tableEditorId || !tableDraft) { setTableEditorId(null); setTableDraft(null); return; }
+    if(authorityEditor){
+      const staged=pendingAuthorityTable.current?.id===tableEditorId?pendingAuthorityTable.current:null;
+      const latest=itemsRef.current.find(item=>item.id===tableEditorId);
+      const base=modalEditorBase.current;
+      const patch={tableRows:tableDraft.rows,tableCols:tableDraft.cols,tableCells:tableDraft.cells.map(cell=>cell.slice(0,2000)),
+        tableHeader:tableDraft.header,fontSize:Math.max(9,Math.min(32,Math.round(tableDraft.fontSize))),
+        tableAlign:tableDraft.align,tableStripe:tableDraft.stripe,tableCompact:tableDraft.compact};
+      if(!staged){
+        const pose=authorityEditor.session.getConfirmedObjectPose(tableEditorId);
+        if(!latest||latest.kind!=="table"||latest.locked||!base||base.id!==tableEditorId||!pose?.body||pose.body.hidden||
+          Object.keys(patch).some(key=>JSON.stringify(base[key as keyof Item])!==JSON.stringify(pose.body?.[key]))){
+          setNotice("Таблица изменена или удалена другим участником. Откройте её заново.");return;
+        }
+      }
+      const target=staged??latest!;
+      const updated={...target,...patch};
+      const {id:_id,x:_x,y:_y,...body}=updated;
+      if(patch.tableCells.some(cell=>cell.includes("\0"))||new TextEncoder().encode(JSON.stringify(body)).length>7900){
+        setNotice("Таблица слишком велика для новой доски. Уменьшите объём текста.");return;
+      }
+      if(!staged&&Object.keys(patch).every(key=>JSON.stringify(target[key as keyof Item])===JSON.stringify(patch[key as keyof typeof patch]))){
+        setTableEditorId(null);setTableDraft(null);return;
+      }
+      const submitted=commit(staged?[...itemsRef.current,updated]:itemsRef.current.map(item=>item.id===updated.id?updated:item));
+      if(!submitted)return;
+      tableSaveInFlight.current=true;setTableSaving(true);
+      void submitted.then(()=>{
+        pendingAuthorityTable.current=null;setSelected([updated.id]);setTableEditorId(null);setTableDraft(null);
+        setNotice("Таблица сохранена");
+      }).catch(error=>setNotice(String(error))).finally(()=>{tableSaveInFlight.current=false;setTableSaving(false)});
+      return;
+    }
     commit(itemsRef.current.map((item) => item.id === tableEditorId ? mergeModalPatch(item,{
       tableRows: tableDraft.rows,
       tableCols: tableDraft.cols,
@@ -10927,7 +10974,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button onClick={() => addTableRowAt(tableDraft.rows)} disabled={tableDraft.rows >= 20}><Icon name="plus" size={14}/> Добавить строку</button>
                 <button onClick={() => removeTableRowAt(tableDraft.rows - 1)} disabled={tableDraft.rows <= 1}>× Последняя строка</button>
               </div>
-              <div className="table-editor-footer"><span>{tableDraft.header ? "Первая строка выделена как заголовок." : "Все строки отображаются одинаково."}</span><div><button className="secondary" onClick={() => { setTableEditorId(null); setTableDraft(null); }}>Отмена</button><button className="primary" onClick={saveTableEditor}><Icon name="check" size={15}/> Сохранить</button></div></div>
+              <div className="table-editor-footer"><span>{tableDraft.header ? "Первая строка выделена как заголовок." : "Все строки отображаются одинаково."}</span><div><button className="secondary" disabled={tableSaving} onClick={() => { pendingAuthorityTable.current=null;setTableEditorId(null); setTableDraft(null); }}>Отмена</button><button className="primary" disabled={tableSaving} onClick={saveTableEditor}><Icon name="check" size={15}/> {tableSaving?"Сохранение…":"Сохранить"}</button></div></div>
             </div>
           </div>
         )}
@@ -12279,7 +12326,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   {singleSelected.commentTargetId && <button type="button" onClick={detachSelectedComment} title="Отвязать комментарий от объекта"><Icon name="unlink" size={15}/></button>}
                 </span>
               )}
-              {singleSelected?.kind === "table" && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (
+              {singleSelected?.kind === "table" && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (!authorityEditor||canEditTable) && (
                 <button type="button" className="table-edit-action" onClick={() => openTableEditor(singleSelected)} title="Редактировать таблицу">
                   <Icon name="table" size={15}/><span>{singleSelected.tableRows ?? 3}×{singleSelected.tableCols ?? 3}</span>
                 </button>
@@ -12499,7 +12546,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                     <label>Размер конца <input aria-label="Размер наконечника" type="range" min={4} max={24} value={singleSelected.arrowHeadSize??8} onChange={e=>commit(itemsRef.current.map(item=>item.id===singleSelected.id?{...item,arrowHeadSize:Number(e.target.value)}:item))}/><span>{singleSelected.arrowHeadSize??8}px</span></label></>}
                     <div className="lektrus-connector-context-extra"><button onClick={()=>{detachSelectedConnector();setContextMenu(null)}}>Отвязать</button></div>
                   </section>}
-                  {singleSelected?.kind === "table" && !selectionLocked && <button onClick={() => { openTableEditor(singleSelected); setContextMenu(null); }}>Редактировать таблицу</button>}
+                  {singleSelected?.kind === "table" && !selectionLocked && (!authorityEditor||canEditTable) && <button onClick={() => { openTableEditor(singleSelected); setContextMenu(null); }}>Редактировать таблицу</button>}
                   {singleSelected?.kind === "formula" && !selectionLocked && <button onClick={() => { openFormulaEditor(singleSelected); setContextMenu(null); }}>Редактировать формулу</button>}
                   {singleSelected?.kind === "checklist" && !selectionLocked && <button onClick={() => { openChecklistEditor(singleSelected); setContextMenu(null); }}>Редактировать чек-лист</button>}
                   {singleSelected?.kind === "quiz" && !selectionLocked && !structurallyLockedForStudent(singleSelected) && (<>

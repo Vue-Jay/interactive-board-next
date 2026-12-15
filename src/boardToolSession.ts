@@ -10,12 +10,12 @@ export const BOARD_SESSION_TOOLS=[
 ] as const;
 export type BoardSessionTool=typeof BOARD_SESSION_TOOLS[number];
 const AUTHORITY_BASE_TOOLS=new Set<string>(["select","hand","lasso","pen","marker","eraser"]);
-const AUTHORITY_NATIVE_TOOLS=new Set<string>(["text","shape","formula","sticky","media"]);
+const AUTHORITY_NATIVE_TOOLS=new Set<string>(["text","shape","formula","sticky","media","table"]);
 /** The imported writer supports geometry and ink only. Native creation has
  * a separately validated object schema; do not arm an unsupported tool
  * through a shortcut, saved preference or toolbar. */
 export function canUseAuthoritySessionTool(tool:string,nativeObjects:boolean,isStudent:boolean):boolean{
- return AUTHORITY_BASE_TOOLS.has(tool)||(nativeObjects&&AUTHORITY_NATIVE_TOOLS.has(tool)&&(!isStudent||tool!=="formula"));
+ return AUTHORITY_BASE_TOOLS.has(tool)||(nativeObjects&&AUTHORITY_NATIVE_TOOLS.has(tool)&&(!isStudent||!["formula","table"].includes(tool)));
 }
 export function boardSessionToolKey(boardId:string,userId:string,epoch?:number):string{
  const key="lektrus.viewer-tool.v1."+encodeURIComponent(userId)+"."+encodeURIComponent(boardId);
