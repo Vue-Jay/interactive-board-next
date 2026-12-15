@@ -2746,3 +2746,10 @@ c7e3417586e70e949f4f01ab72cb2ed9778b0d37: Verify 49318211840 и API 49318211862 
 ### 15 декабря 2026 — исправление API #515 и объединение с #516
 
 На e8aacd5961aa05ec15e29ad8b031cc814691ac3d Verify 49377567385 success, API 49377567485: все пять realtime browser jobs success, api-integration 151967035418 failure: test_admin_board_presence_snapshot_deduplicates_and_is_private, 422 вместо 403. Причина — отсутствующий импорт FastAPI Response (отложенная аннотация превращала параметр в обязательный query). Добавлен импорт. #516 Verify 49380539673 success, merge dbebc701333f5cb73475834757c0f9adb87e2e84 (дерево совпадает с кандидатом 0af6567). Согласованы пересекающиеся изменения App, NativeAuthorityBoard, BoardApp и журнал; сохранены остальные файлы #516. Повтор exact Verify/API на объединённом кандидате обязателен. Публикация Amvera ещё не подтверждена.
+
+
+## 15 декабря 2026 — #515 принят; расширение количества растровых объектов
+
+822bfb82bc839dc66bcaac615ab452a6e7a3a10c: Verify 49382575473 success, API 49382575261 success (включая все 5 realtime-browser jobs); merge e3a2e6be21c5ff19b1c02cd26801f6410764ff10, дерево 3c5cae17eed222a270133977fed0c2704072861e совпадает. #516 post-merge frontend/native 49382125159/49382125105 success. Live deployment не подтверждён.
+
+Снимаем искусственные лимиты 2 asset ID / 8 image instances только для проверенного административного переноса; source identity, 32 МиБ backup, 32 млн cumulative decoded pixels, 16 млн per image, document/point bounds и форматные проверки остаются. Preflight/confirm/activate используют один бюджет обычного редактора; старые allowlist без админской копии сохраняют старый routing. Клиент проверяет точный inventory через Map, не отбрасывает изображения по количеству. Более конкретные причины hidden/group/nested/geometry. Тест реального контейнера: три distinct raster assets, девять экземпляров, freeze/import, normal editor entry, restart и rollback preflight; unit проверяет причины блокировки. PDF/таблицы/группы и другие неподдержанные типы не объявлены совместимыми; оригиналы не затронуты. Verify/API необходимы.

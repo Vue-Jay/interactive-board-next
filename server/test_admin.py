@@ -722,6 +722,22 @@ def test_admin_migration_preflight_snapshot_reuses_static_policy():
         check_snapshot(empty, ["unexpected"])
 
 
+def test_admin_migration_many_images_and_precise_blockers():
+    from admin_board_migration import check_snapshot
+    image={"kind":"image","name":"pic.png","mime":"image/png","text":"",
+           "x":10,"y":20,"width":100,"height":50,"imageSourceAspect":2}
+    items=[dict(image,id=f"image-{i}",assetId=f"asset-{i%3}",x=120*i) for i in range(9)]
+    document={"version":1,"title":"Many images","items":items}
+    _,manifest,_=check_snapshot(document,None)
+    assert len(manifest.objects)==9 and len(manifest.asset_ids)==3
+    for patch,reason in [({"hidden":True},"migration_hidden_objects"),
+                         ({"groupId":"group-1"},"migration_grouped_objects"),
+                         ({"width":0},"migration_object_geometry")]:
+        with pytest.raises(ValueError,match=reason):
+            check_snapshot({**document,"items":[dict(items[0],**patch)]},None)
+
+
+
 @pytest.mark.asyncio
 async def test_admin_migration_prepares_exact_referenced_file_bytes_atomically(client,tmp_path,monkeypatch):
     import hashlib
