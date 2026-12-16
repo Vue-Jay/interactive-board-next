@@ -3793,6 +3793,19 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await pixel(peer,[check(430,y),check(430,y+40,False)]);await ready(actor)
                             await actor.locator('button[aria-label="Повторить"]:visible').first.click()
                             await pixel(peer,[check(430,y,False),check(430,y+40)]);await ready(actor)
+                        # Duplicate a moved stroke, delete only the copy, undo
+                        # and redo. Both browsers must keep the original.
+                        await choose(a,"select")
+                        await a.mouse.click(*(await screen(a,430,260)))
+                        await a.keyboard.press("Control+d")
+                        await pixel(b,[check(430,260),check(430,284)]);await ready(a)
+                        await a.mouse.click(*(await screen(a,430,284)))
+                        await a.keyboard.press("Delete")
+                        await pixel(b,[check(430,260),check(430,284,False)]);await ready(a)
+                        await a.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await pixel(b,[check(430,260),check(430,284)]);await ready(a)
+                        await a.locator('button[aria-label="Повторить"]:visible').first.click()
+                        await pixel(b,[check(430,260),check(430,284,False)]);await ready(a)
                         # Both roles erase the other's unlocked ink, before mouseup.
                         for actor,peer,key,y in ((b,a,stroke_ids[0],260),(a,b,stroke_ids[1],380)):
                             await choose(actor,"eraser")

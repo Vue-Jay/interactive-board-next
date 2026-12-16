@@ -97,3 +97,36 @@ assert.equal(hitsInkSweep([[-100,0],[100,0]],[0,-100],[0,100],.1),true);
 const zigzag=Array.from({length:100},(_,i)=>[(i%2?-1:1)*10,i/100]);
 assert.throws(()=>clipInkSweep(zigzag,[0,-1],[0,2],1),/cut_fragment_capacity/);
 assert.equal(hitsInkSweep(zigzag,[0,-1],[0,2],1),true);
+
+// A burst while the first cut is in flight must not lock all future tools.
+const limitedErrors=[],completed=[];
+let heldBatch;
+const limited=createStreamingInkErase({confirmed:store,base:store,canEdit:()=>true,newId:()=>"limit"+(++n),
+  enqueue:async ops=>(heldBatch={...makeInkBatch("test","limit"+n,ops),key:n}),
+  onError:e=>limitedErrors.push(String(e)),onCompleted:steps=>completed.push(steps)});
+limited.begin([100,100],2);await tick();
+assert.ok(heldBatch);
+for(let i=1;i<=280;i++)limited.update([100+i,100]);
+assert.ok(limited.recovery().limited);assert.equal(limited.isInvalid(),false);
+assert.equal(limitedErrors.length,1);limited.finish();
+store.apply({type:"operations",head:seq,through:seq,batches:[[{sequence:seq++,
+  effect:{type:"replace_fragments",stroke_id:"b",children:[]}}]]});
+limited.appliedBatch(heldBatch);await tick();
+assert.equal(limited.isBusy(),false);
+assert.equal(completed.length,1);assert.equal(completed[0].length,1);
+limited.dispose();
+
+// A selected deletion must not include other strokes at the same position.
+const targets=store.getIds().slice(0,2);
+assert.equal(targets.length,2);
+const selected=createStreamingInkErase({confirmed:store,base:store,canEdit:s=>s.id!==targets[1],
+  newId:()=>"chosen"+(++n),enqueue:async ops=>(heldBatch={...makeInkBatch("test","chosen"+n,ops),key:n})});
+assert.throws(()=>selected.removeSelection(targets));
+assert.equal(selected.isBusy(),false);
+selected.removeSelection([targets[0]]);await tick();
+const removed=JSON.parse(heldBatch.wire).operations;
+assert.deepEqual(removed.map(op=>op.stroke_id),[targets[0]]);
+assert.equal(removed[0].type,"cut_whole");
+assert.equal(selected.get(targets[0]),undefined);
+assert.equal(selected.get(targets[1]),store.get(targets[1]));
+selected.dispose();

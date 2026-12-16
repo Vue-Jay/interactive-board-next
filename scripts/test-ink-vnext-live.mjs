@@ -44,11 +44,11 @@ assert.equal(store.getCount(),0);
 store.reset();
 
 const {waitForErase}=load("boardPendingErase");
-for(const scenario of ["ack","release","disconnect","timeout","limit"]){
+for(const scenario of ["ack","release","disconnect","reconnect","timeout","limit"]){
   const moves=[],results=[];
-  let ready=false,writable=true;
+  let ready=false,writable=true,connectionEpoch=1;
   const session={
-    status:()=>({writable,history:{pending:false}}),canStartGesture:()=>ready,
+    status:()=>({writable,connectionEpoch,history:{pending:false}}),canStartGesture:()=>ready,
     beginErase:point=>moves.push(point),updateErase:point=>moves.push(point),
   };
   const path=[[1,1],[2,3],[4,2]];
@@ -56,6 +56,7 @@ for(const scenario of ["ack","release","disconnect","timeout","limit"]){
   held.append(path.slice(1));tick(50);
   assert.deepEqual(moves,[]);
   if(scenario==="release")held.cancel();
+  if(scenario==="reconnect")connectionEpoch++;
   if(scenario==="disconnect")writable=false;
   if(scenario==="limit")held.append(Array(256).fill([5,5]));
   ready=true;tick(scenario==="timeout"?1250:16);
@@ -65,3 +66,25 @@ for(const scenario of ["ack","release","disconnect","timeout","limit"]){
   assert.equal(frames.size,0);
 }
 console.log("Live ink cursor alignment, privacy and held-only eraser after ACK verified");
+
+// Preserve exact z-order while the normal editor stays on the same
+// immutable document during concurrent pen-down events.
+const {splitLiveFrame,liveTailFor,isLiveSlot}=load("boardLiveInkFrame");
+const base=Array.from({length:5000},(_,i)=>({id:String(i)}));
+const a={id:"a"},b={id:"b"},finalA={id:"a"},finalB={id:"b"};
+let doc=splitLiveFrame(base,null,new Set());
+const oldTail=liveTailFor(doc);
+let changes=0;
+oldTail.subscribe(()=>changes++);
+for(const extra of [[a],[a,b],[a,b]]){
+  assert.equal(splitLiveFrame([...base,...extra],doc,new Set(["a","b"])),doc);
+}
+assert.equal(changes,2);
+assert.deepEqual([...oldTail.getSnapshot()],["a","b"]);
+doc=splitLiveFrame([...base,a,finalB],doc,new Set(["a"]));
+assert.equal(doc.at(-2),a);assert.ok(isLiveSlot(a));assert.ok(!isLiveSlot(finalB));
+assert.equal(liveTailFor(doc).getSnapshot().length,0);
+assert.deepEqual([...oldTail.getSnapshot()],["a","b"],"old tail visible until same-commit swap");
+doc=splitLiveFrame([...base,finalA,finalB],doc,new Set());
+assert.ok(!isLiveSlot(doc.at(-2)));assert.equal(doc.at(-1),finalB);
+assert.ok(isLiveSlot(splitLiveFrame([a],[],new Set(["a"]))[0]));

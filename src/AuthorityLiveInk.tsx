@@ -1,4 +1,4 @@
-import {memo,useLayoutEffect,useRef} from "react";
+import {memo,useLayoutEffect,useRef,useSyncExternalStore} from "react";
 import type {ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 import type {RemoteCursorStore} from "./boardRemoteCursors";
 
@@ -45,6 +45,9 @@ export const AuthorityLiveInk=memo(function AuthorityLiveInk({id,source,cursors,
       // On finish the parent swaps this layer for the exact final raster.
       // Keep the last frame visible until that commit.
       if(!stroke)return;
+      // A finish can share a page with the last append. Deliver the final
+      // tip even when React unmounts this slot before its scheduled frame.
+      if(stroke.finished&&(stroke.rotation||stroke.translation[0]||stroke.translation[1]))return;
       if(stroke.tail===tail&&!deferred.length)return;
       const pending:InkChunk[]=[];
       let chunk:InkChunk|null=stroke.tail;
@@ -60,7 +63,7 @@ export const AuthorityLiveInk=memo(function AuthorityLiveInk({id,source,cursors,
       // samples immediately and drain the rest on the next frame, even
       // when the network stops. Never extrapolate, resample or delay local ink.
       for(const p of deferred)append(p);
-      let immediate=peer&&tail&&count>1?Math.ceil(count/2):count;
+      let immediate=!stroke.finished&&peer&&tail&&count>1?Math.ceil(count/2):count;
       deferred=[];
       for(let i=pending.length-1;i>=0;i--)for(const p of pending[i].points){
         if(immediate>0){append(p);immediate--}else deferred.push(p);
@@ -71,7 +74,12 @@ export const AuthorityLiveInk=memo(function AuthorityLiveInk({id,source,cursors,
     }
     const stop=source.subscribeChanges((keys,snapshot)=>{
       if(snapshot){if(raf)cancelAnimationFrame(raf);clear();paint()}
-      else if(keys.has(id)&&!raf)raf=requestAnimationFrame(paint);
+      else if(keys.has(id)){
+        if(source.get(id)?.finished){
+          if(raf)cancelAnimationFrame(raf);
+          paint();
+        }else if(!raf)raf=requestAnimationFrame(paint);
+      }
     });
     paint();
     return ()=>{stop();if(raf)cancelAnimationFrame(raf);clear()};
@@ -80,4 +88,12 @@ export const AuthorityLiveInk=memo(function AuthorityLiveInk({id,source,cursors,
     style={{position:"absolute",left:0,top:0,overflow:"visible",pointerEvents:"none"}}>
     <g fill="none" strokeLinecap="round" strokeLinejoin="round"/>
   </svg>;
+});
+
+export const AuthorityInkTail=memo(function AuthorityInkTail({tail,source,cursors,author}:{
+  tail:NonNullable<ReturnType<typeof import("./boardLiveInkFrame").liveTailFor>>;
+  source:LiveInkSource;cursors:RemoteCursorStore;author:string;
+}){
+  const ids=useSyncExternalStore(tail.subscribe,tail.getSnapshot);
+  return <>{ids.map(id=><AuthorityLiveInk key={id} id={id} source={source} cursors={cursors} author={author}/>)}</>;
 });

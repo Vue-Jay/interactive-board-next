@@ -7,7 +7,7 @@ import type {InkFocusCommand} from "./inkVNextTransport";
 type Session=Pick<ReturnType<typeof createInkSession>,
   "setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
   "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
-  "beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
+  "insertInk"|"deleteInk"|"beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
 type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
 export type BoardAppAuthorityEditor={
   board:string;author:string;epoch:number;canWrite:boolean;nativeObjects?:boolean;imported?:boolean;applicationServices?:boolean;

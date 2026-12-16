@@ -9,6 +9,7 @@ type Mode=Parameters<Session["beginErase"]>[2];
 export function waitForErase(session:Session,point:InkPoint,radius:number,mode:Mode,
   done:(error?:string)=>void){
   const points:InkPoint[]=[point];
+  const epoch=session.status().connectionEpoch;
   const deadline=performance.now()+1200;
   let frame=0,waiting=true;
   const cancel=()=>{
@@ -20,7 +21,7 @@ export function waitForErase(session:Session,point:InkPoint,radius:number,mode:M
     frame=0;
     if(!waiting)return;
     const state=session.status();
-    if(!state.writable||state.pointer||state.move||state.history.pending||performance.now()>=deadline){
+    if(state.connectionEpoch!==epoch||!state.writable||state.pointer||state.move||state.history.pending||performance.now()>=deadline){
       cancel();done("Ластик остановлен. Дождитесь сохранения изменений и повторите движение.");return;
     }
     if(!session.canStartGesture("cut")){

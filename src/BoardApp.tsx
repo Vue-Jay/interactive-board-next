@@ -96,7 +96,8 @@ import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, pr
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
 import {waitForErase} from "./boardPendingErase";
-import {AuthorityLiveInk} from "./AuthorityLiveInk";
+import {isLiveSlot,liveTailFor} from "./boardLiveInkFrame";
+import {AuthorityLiveInk,AuthorityInkTail} from "./AuthorityLiveInk";
 import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
 import {allocateInkLayerBudgets} from "./inkCanvasBudget";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
@@ -5589,7 +5590,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(p.x===active.last.x&&p.y===active.last.y)continue;
       active.last=p;points.push([p.x,p.y]);
     }
-    if(points.length&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
+    if((points.length||e.type==="pointerup")&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
     if(active.waiting){active.waiting.append(points);return true;}
     try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
       else for(const p of points)authorityEditor.session.updateErase(p)}catch(error){setNotice(String(error));finishAuthorityInk()}
@@ -7445,22 +7446,41 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setNotice(`Скопировано объектов: ${clipboard.current.length}`);
   };
 
+  const placeCopies=(copies:Item[])=>{
+    if(!copies.length||!canEdit)return;
+    if(authorityEditor&&copies.some(isInkItem)){
+      if(!copies.every(isInkItem)){
+        setNotice("Копируйте штрихи отдельно от других объектов.");return;
+      }
+      try{
+        const ids=authorityEditor.session.insertInk(copies.map(item=>({
+          kind:item.kind==="marker"?"marker":"pen",color:item.color??"#000000",weight:item.weight??3,
+          points:(item.points??[]).map(p=>[p.x+item.x,p.y+item.y] as const),
+        })));
+        const placed=copies.map((item,i)=>({...item,id:ids[i]}));
+        setSelected(ids);return placed;
+      }catch(error){setNotice(error instanceof Error?error.message:"Не удалось вставить штрихи.");return}
+    }
+    const saved=commit([...itemsRef.current,...copies]);
+    if(authorityEditor&&!saved)return;
+    setSelected(copies.map(item=>item.id));
+    return copies;
+  };
+
   const duplicateSelected = () => {
     if (rejectStudentStructuralEdit()) return;
     if (!selected.length) return;
     const ids = expandedIdsForFrameSelection(selected);
     const copies = cloneItems(itemsRef.current.filter((item) => ids.includes(item.id)));
-    commit([...itemsRef.current, ...copies]);
-    setSelected(copies.map((item) => item.id));
+    if(!placeCopies(copies))return;
+    if(authorityEditor)return;
     setNotice(ids.length > selected.length ? `Фрейм продублирован вместе с содержимым: ${copies.length}` : `Создано копий: ${copies.length}`);
   };
 
   const pasteClipboard = () => {
     if (!clipboard.current.length) return;
-    const copies = cloneItems(clipboard.current);
-    clipboard.current = copies.map(deepItem);
-    commit([...itemsRef.current, ...copies]);
-    setSelected(copies.map((item) => item.id));
+    const copies=placeCopies(cloneItems(clipboard.current));
+    if(copies)clipboard.current=copies.map(deepItem);
   };
 
   const deleteSelected = () => {
@@ -7476,6 +7496,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         "Чужую работу и задания преподавателя удалять нельзя":
         "Сначала разблокируйте выбранные объекты");
       return;
+    }
+    if(authorityEditor){
+      const ink=deletable.filter(id=>{const item=itemById.get(id);return item&&isInkItem(item)});
+      if(ink.length){
+        if(ink.length!==deletable.length){setNotice("Удаляйте штрихи отдельно от других объектов.");return}
+        try{authorityEditor.session.deleteInk(ink)}
+        catch(error){setNotice(error instanceof Error?error.message:"Не удалось удалить штрихи.");return}
+        setSelected(selected.filter(id=>!ink.includes(id)));return;
+      }
     }
     commit(itemsRef.current.filter((item) => !deletable.includes(item.id)));
     setSelected(selected.filter((id) => lockedIds.has(id)||foreignIds.has(id)));
@@ -8980,6 +9009,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // Both the local model and the committed read-side projection use the same
   // permanent render layers. No speculative peer stroke or expiration timer.
   const displayInkItems=visibleItems;
+  const liveTail=authorityEditor?.liveInk&&liveTailFor(items);
   const visibleObjects = visibleItems;
   const objectCount = items.length;
   const drawingCount = useMemo(() => items.filter(isInkItem).length, [items]);
@@ -9028,7 +9058,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     // A few selected strokes may show their editing handles individually.
     // Large lasso selections remain batched to avoid thousands of DOM nodes.
     for (const item of displayInkItems) {
-      if (isInkItem(item)&&authorityEditor?.liveInk?.get(item.id)?.finished===false){
+      if (isInkItem(item)&&isLiveSlot(item)){
         flush();layers.push({kind:"live",key:item.id});runKey="ink-after:"+item.id;
       }else if (isInkItem(item) && item.points?.length &&
           !detailedInkIds.has(item.id)) run.push(item);
@@ -9036,7 +9066,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     flush();
     return layers;
-  }, [displayInkItems, detailedInkIds,authorityEditor]);
+  }, [displayInkItems, detailedInkIds]);
   const renderEntries = useMemo(() => {
     // Wait for ResizeObserver before mounting a heavy board. Without viewport
     // dimensions the old renderer mounted every single object at startup.
@@ -12487,6 +12517,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               );
             })}
+            {liveTail&&authorityEditor?.liveInk&&<AuthorityInkTail tail={liveTail}
+              source={authorityEditor.liveInk} cursors={remoteCursorStore} author={authUser.id}/>}
             {authorityGroupPreview.map(item=><div key={item.id} data-native-group-preview={item.id} aria-hidden="true"
               style={{position:"absolute",pointerEvents:"none",boxSizing:"border-box",zIndex:20,
                 left:item.x,top:item.y,width:item.width,height:item.height,

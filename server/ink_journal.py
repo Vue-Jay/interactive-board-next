@@ -186,6 +186,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         guarded = stream["guard_count"] > 0
         automatic_order = stream["mixed_order_auto"]
         order_changes = []
+        begin_sequences = set()
         if object_motion:
             if not managed_pilot or not automatic_order or not await conn.fetchval(
                     """SELECT i.object_pose_index_ready AND s.object_pose_checkpoint IS NOT NULL
@@ -540,6 +541,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     if saved!=head:
                         raise InkJournalError("append_sequence_conflict")
             else:
+                if not object_motion and op.kind == "begin":
+                    begin_sequences.add(head)
                 committed.append((head,encoded,public_effect))
                 with write_phase("receipt_insert"):
                     await conn.execute(insert_receipt,board_id,actor,op.op_id,head,digest)
@@ -557,7 +560,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         and all(op.kind in ("begin","append","finish") for op,_,_ in prepared)):
                     revision, version = order_fence
                     proof = _encode({"type":"ink_tail","revision":revision,"legacyVersion":version})
-                    committed = [(seq, payload, proof if _decode(payload)["type"] == "begin" else effect)
+                    committed = [(seq, payload, proof if seq in begin_sequences else effect)
                                  for seq, payload, effect in committed]
             first=committed[0][0]
             with write_phase("operations_insert"):

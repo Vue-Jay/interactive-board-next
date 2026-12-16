@@ -17,7 +17,6 @@ type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 export type StreamingEraserMode="partial"|"stroke";
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
 type Flight={
-  sweep:Sweep;
   sources:Map<string,ConfirmedStroke>;
   children:Map<string,ConfirmedStroke>;
   operations:readonly InkCutCommand[];
@@ -150,7 +149,38 @@ export function createStreamingInkErase(options:Options){
         offset:s.count,x:sweep.start[0],y:sweep.start[1],end_x:sweep.end[0],end_y:sweep.end[1],
         radius:sweep.radius,children:Object.freeze(childIds)}));
     }
-    return operations.length?{sweep,sources,children,operations:Object.freeze(operations),queued:false,echoed:false}:null;
+    return operations.length?{sources,children,operations:Object.freeze(operations),queued:false,echoed:false}:null;
+  }
+  async function submit(g:Gesture,flight:Flight){
+    g.flight=flight;
+    publish(keys(flight));
+    await options.enqueue(flight.operations);
+    flight.queued=true;
+  }
+  // Selection deletion is one whole-stroke cut per selected identity.
+  // Use a point on the stroke as the hit witness. Crossings or adjacent
+  // strokes must never be included by a spatial query here.
+  function removeSelection(ids:readonly string[]){
+    if(disposed||blocked||active||!confirmed.hasSnapshot()||!ids.length||ids.length>MAX_OPS)
+      throw Error("Выберите от 1 до 32 штрихов для удаления.");
+    const sources=new Map<string,ConfirmedStroke>(),used=new Set<string>();
+    const operations:InkCutCommand[]=[];
+    for(const key of ids){
+      const s=confirmed.get(key);
+      if(!s?.finished||sources.has(key)||base.get(key)!==s||!options.canEdit(s))
+        throw Error("Штрих изменился или защищён от удаления.");
+      const at=point(worldInkPoint(s,s.tail.points[s.tail.points.length-1]));
+      const op_id=uid();
+      if(!IDENT.test(op_id)||used.has(op_id))throw Error("invalid_erase_id");
+      used.add(op_id);sources.set(key,s);
+      operations.push(Object.freeze({type:"cut_whole",op_id,stroke_id:key,generation:s.generation,
+        offset:s.count,x:at[0],y:at[1],end_x:at[0],end_y:at[1],radius:1,children:Object.freeze([])}));
+    }
+    const g:Gesture={last:[operations[0].x,operations[0].y],radius:1,mode:"stroke",pending:[],flight:null,
+      ending:true,invalid:false,history:[],limited:false};
+    active=g;
+    void submit(g,{sources,children:new Map(),operations:Object.freeze(operations),queued:false,echoed:false})
+      .catch(error=>{blocked=true;invalidate(g,error)});
   }
   function reachLimit(g:Gesture,error:unknown){
     g.limited=true;g.pending.length=0;report(error);
@@ -176,10 +206,8 @@ export function createStreamingInkErase(options:Options){
         if(options.onCompleted&&!cutHistoryFits([...g.history.map(step=>step.operation),...flight.operations])){
           reachLimit(g,new Error("cut_history_gesture_capacity"));break;
         }
-        g.flight=flight;g.pending.shift();
-        publish(keys(flight));
-        await options.enqueue(flight.operations);
-        flight.queued=true;
+        g.pending.shift();
+        await submit(g,flight);
       }
       if(g.ending&&!g.flight&&!g.pending.length&&!g.invalid&&active===g)complete(g);
     }catch(error){
@@ -206,8 +234,11 @@ export function createStreamingInkErase(options:Options){
     if(g.limited)return; // explicit limit notification already sent; finish on release
     if(p[0]===g.last[0]&&p[1]===g.last[1])return;
     if(g.pending.length>=MAX_PENDING){
-      const error=new Error("erase_pending_capacity");
-      invalidate(g,error);throw error;
+      // Stop accepting samples, but retire already queued segments and
+      // keep their exact history. A full input buffer isn't a conflict.
+      g.limited=true;
+      report(new Error("Ластик не успевает за движением. Завершите жест и повторите оставшуюся часть."));
+      return;
     }
     g.pending.push(Object.freeze({start:g.last,end:p,radius:g.radius}));
     g.last=p;void pump();
@@ -253,7 +284,7 @@ export function createStreamingInkErase(options:Options){
       return op.children.map(key=>f.echoed?confirmed.get(key)!:f.children.get(key)!);
     },
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
-    begin,update,finish,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isBlocked:()=>blocked,
+    begin,update,finish,removeSelection,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isInvalid:()=>!!active?.invalid,isBlocked:()=>blocked,
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!active?.flight&&[...keys(active.flight)].some(locked),
     recovery:()=>active?{mode:active.mode,pending:active.pending.slice(),flight:active.flight?.operations??null,
       queued:active.flight?.queued??false,invalid:active.invalid,limited:active.limited}:null,
