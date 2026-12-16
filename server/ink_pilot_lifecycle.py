@@ -75,7 +75,10 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
         JOIN ink_vnext_streams s ON s.board_id=i.board_id WHERE i.board_id=$1 FOR UPDATE OF d""", board)
     if source is None:
         raise ValueError("pilot_import_required")
-    config = await read_checked_source_config(conn,board,source,epoch,verify_files=True,allow_pdf=allow_pdf)
+    from admin_migration_admission import persistent_import_on_connection
+    editable=await persistent_import_on_connection(conn,board,editable=True)
+    config = await read_checked_source_config(conn,board,dict(source,editable_objects=editable),epoch,
+                                               verify_files=True,allow_pdf=allow_pdf)
     room = await audit_index_on_connection(conn,board)
     row = await conn.fetchrow("""SELECT revision,ink_head,membership_head,legacy_version,object_order,order_slots
         FROM ink_vnext_mixed_orders WHERE board_id=$1""", board)
@@ -90,7 +93,18 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
     original = {item["id"] for item in config["document"]["items"]}
     original.update(e["stroke"]["id"] for e in config["document"].get("ink",[]))
     native = bool(room.object_poses and any(p.body for p in room.object_poses.values()))
-    if native:
+    if editable:
+        from ink_editable_import import project_editable_bodies
+        from ink_mixed_manifest import mixed_manifest
+        from ink_pilot_asset_fence import audit_native_attachment_source
+        if room.object_poses is None:
+            raise ValueError("object_pose_checkpoint_required")
+        manifest=await asyncio.to_thread(mixed_manifest,config["document"])
+        bodies=await asyncio.to_thread(project_editable_bodies,config["document"],manifest,room.object_poses)
+        original.update(bodies)
+        document=dict(config["document"],items=list(bodies.values()),ink=[])
+        assets=await audit_native_attachment_source(conn,board,document,await asyncio.to_thread(mixed_manifest,document))
+    elif native:
         from ink_native_objects import projected_bodies
         from ink_mixed_manifest import mixed_manifest
         from ink_pilot_asset_fence import audit_native_attachment_source
@@ -109,11 +123,14 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
             "guards":[dict(g) for g in guards],"snapshot":await asyncio.to_thread(room.snapshot)}
     if room.object_poses is not None:
         from ink_object_motion_replay import encode_poses,project_pose_bodies
-        if native:
+        if native or editable:
             bundle["nativeAssets"]=assets
         else:
             await asyncio.to_thread(project_pose_bodies,config["document"],room.object_poses)
         bundle["objectPoses"]=await asyncio.to_thread(encode_poses,room.object_poses)
+    # Metadata is a separate overlay; the frozen source digest stays unchanged.
+    metadata=await conn.fetchval("SELECT value FROM ink_vnext_board_metadata WHERE board_id=$1",board)
+    if metadata is not None:bundle["boardMetadata"]=decode(metadata)
     return bundle
 
 
@@ -155,8 +172,9 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
                 poses=decode_poses(bundle["objectPoses"],bundle["head"])
                 if poses is None:
                     raise ValueError("object_pose_checkpoint_required")
-                expected=(*expected[:2],expected[2]+motion_coordinate_reserve(
-                    initial_object_poses(document,manifest.reserved_ids,include_images=poses.scope_version==2)))
+                if not bundle["source"].get("editableImport"):
+                    expected=(*expected[:2],expected[2]+motion_coordinate_reserve(
+                        initial_object_poses(document,manifest.reserved_ids,include_images=poses.scope_version==2)))
                 if "nativeAssets" in bundle:
                     from ink_native_objects import reserve_bytes
                     expected=(len(poses),expected[1],expected[2]+sum(map(reserve_bytes,poses.values())))

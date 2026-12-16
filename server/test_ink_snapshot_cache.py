@@ -158,3 +158,24 @@ def test_pose_snapshot_preserves_bounded_public_frames_in_cached_and_streamed_pa
     assert len({p["id"] for p in rows})==300
     assert rows[-1]=={"id":"object-299","generation":2,"x":299.125,"y":20}
     assert all(set(p)=={"id","generation","x","y"} for p in rows)
+
+
+def test_typed_pose_snapshots_pack_utf8_without_exceeding_either_limit():
+    import json
+    from ink_socket import snapshot_packets, MAX_SNAPSHOT_FRAME
+    from ink_native_objects import native_pose
+    poses = {}
+    for i in range(300):
+        key = f"note-{i}"
+        body = {"kind": "text", "text": "Я" * (3900 if i >= 250 else 5),
+                "createdBy": "00000000-0000-0000-0000-000000000001",
+                "width": 200, "height": 100, "color": "#112233"}
+        poses[key] = native_pose(key, 10, 20, body, 1)
+    room = SimpleNamespace(sequence=1, _strokes={}, object_poses=poses)
+    packets = list(snapshot_packets(room, object_motion=True))
+    assert all(len(packet.encode("utf-8")) <= MAX_SNAPSHOT_FRAME for packet in packets)
+    parts = [json.loads(packet)["records"] for packet in packets[1:-1]]
+    assert len(parts[0]) == 128 and len(parts) < 12
+    assert all(1 <= len(part) <= 128 for part in parts)
+    assert [(r["id"], r["body"]) for part in parts for r in part] == [
+        (key, json.loads(pose.body)) for key, pose in poses.items()]

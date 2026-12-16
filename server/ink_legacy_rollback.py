@@ -78,7 +78,12 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
     from ink_pilot_asset_fence import require_raster_source
     if type(allow_pdf) is not bool:
         raise ValueError("invalid_pdf_pilot_opt_in")
-    if allow_pdf and source.get("pdfEvidence"):
+    editable = source.get("editableImport") is True
+    if editable:
+        if "nativeAssets" not in bundle:
+            raise ValueError("migration_asset_inventory_required")
+        require_raster_source(original,source.get("rasterAssets"))
+    elif allow_pdf and source.get("pdfEvidence"):
         from ink_pilot_static_policy import require_pdf_preview_static_legacy
         from ink_pilot_pdf_preflight import plan_pdf_source,require_pdf_inventory,require_pdf_evidence
         require_pdf_preview_static_legacy(manifest,reason="rollback_unsupported_source")
@@ -96,7 +101,23 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
     if room.sequence != bundle["head"] or frame["inkSequence"] != room.sequence or frame["legacyVersion"] != source["version"]:
         raise ValueError("rollback_head_mismatch")
     native = "nativeAssets" in bundle
-    if native:
+    if editable:
+        from ink_editable_import import project_editable_bodies
+        from ink_object_motion_replay import decode_poses
+        from ink_pilot_asset_fence import require_native_attachment_source
+        poses=decode_poses(bundle.get("objectPoses"),room.sequence)
+        if poses is None:
+            raise ValueError("object_pose_source_mismatch")
+        changed=project_editable_bodies(original,manifest,poses)
+        # Keep the original stroke bodies (including historical split ink)
+        # available to the lossless reverse encoder below.
+        inks=[item for item in original["items"] if item["kind"] in ("pen","marker")]
+        inks.extend(entry["stroke"] for entry in original.get("ink",[]))
+        original=dict(original,items=[*changed.values(),*inks])
+        original.pop("ink",None)
+        manifest=mixed_manifest(dict(original,items=list(changed.values())))
+        require_native_attachment_source(original,bundle["nativeAssets"])
+    elif native:
         from ink_native_objects import projected_bodies
         from ink_object_motion_replay import decode_poses
         poses=decode_poses(bundle.get("objectPoses"),room.sequence)
@@ -134,6 +155,8 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
     document = copy.deepcopy(original)
     document.pop("ink",None)
     document["items"] = items
+    if "boardMetadata" in bundle:
+        document.update(bundle["boardMetadata"])
     # Validate size, identities, total points and world geometry using the
     # existing forward importer, not just the reverse encoder's own math.
     check_manifest,check_room,digest = legacy_checkpoint(document)

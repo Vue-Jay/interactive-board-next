@@ -29,24 +29,43 @@ def require_ordinary_editor_source(document, manifest):
     return poses
 
 
-def check_snapshot(document, item_order):
+def check_snapshot(document, item_order, *, with_mode=False):
     from ink_legacy_backfill import legacy_checkpoint
     from ink_pilot_static_policy import require_pilot_static_legacy
     from ink_pilot_budget import frozen_pilot_reserves, pilot_live_limits, pilot_encoded_upper_bound
     from ink_mixed_manifest import MAX_DOCUMENT_BYTES
     from ink_object_motion_replay import motion_coordinate_reserve
     manifest, replay, digest = legacy_checkpoint(document, normalized_order=item_order)
-    require_pilot_static_legacy(manifest)
     if isinstance(document, str):
         document = json.loads(document)
-    poses = require_ordinary_editor_source(document, manifest)
     reserved_objects, reserved_points, reserved_bytes = frozen_pilot_reserves(document, manifest)
-    reserved_bytes += motion_coordinate_reserve(poses)
+    from ink_editable_import import editable_candidate
+    editable = editable_candidate(document, manifest, reserved_bytes, replay.point_count)
+    if editable is None:
+        require_pilot_static_legacy(manifest)
+        poses = require_ordinary_editor_source(document, manifest)
+        reserved_bytes += motion_coordinate_reserve(poses)
+    else:
+        reserved_bytes = editable[1]
     objects, points = pilot_live_limits(reserved_objects, reserved_points)
     if len(manifest.stream_ink_ids) > objects or replay.point_count > points:
         raise ValueError("pilot_resource_capacity")
     if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
         raise ValueError("pilot_encoded_capacity")
+    if with_mode:
+        # The ordinary editor requires a title and a finite camera before
+        # rendering any imported item. Check the persisted envelope too.
+        view, title, subject = document.get("view"), document.get("title"), document.get("subject")
+        if (not isinstance(view, dict) or not isinstance(title, str)
+                or len(title.encode("utf-16-le")) > 20000
+                or (subject is not None and (not isinstance(subject,str) or len(subject.encode("utf-16-le"))>160))
+                or any(type(view.get(k)) not in (int,float) or not -1e9 < view[k] < 1e9 for k in ("x","y","zoom"))
+                or not .1 <= view["zoom"] <= 8):
+            raise ValueError("migration_document_format")
+        if (any(not isinstance(item.get("text"),str) for item in document["items"])
+                or any(not isinstance(entry["stroke"].get("text"),str) for entry in document.get("ink",[]))):
+            raise ValueError("migration_object_geometry")
+        return document, manifest, digest, editable is not None
     return document, manifest, digest
 
 
@@ -84,7 +103,7 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
             if preparation is not None and row["version"] != preparation[1]:
                 return {**result, "reason": "source_changed"}
             try:
-                document, manifest, digest = await asyncio.to_thread(check_snapshot, row["document"], row["item_order"])
+                document, manifest, digest, editable = await asyncio.to_thread(check_snapshot, row["document"], row["item_order"], with_mode=True)
                 # Verify stored bytes and raster geometry, not only metadata.
                 # The MVCC result is preliminary; no owner impersonation,
                 # source freeze or permission to write.
@@ -113,7 +132,7 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
                 return {**result, "reason": reason}
             if legacy_busy(board):
                 return {**result, "reason":"active_legacy_sockets"}
-            evidence = {**result, "source_digest":digest,"object_count": len(manifest.objects),
+            evidence = {**result, "editable_objects":editable, "source_digest":digest,"object_count": len(manifest.objects),
                         "asset_count": len(manifest.asset_ids)}
             if inventory:
                 evidence.update(attachment_digest=attachment_digest,attachment_bytes=attachment_bytes)

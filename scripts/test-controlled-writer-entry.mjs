@@ -117,6 +117,11 @@ for(const patch of [{account:"other"},{board:appActor},{canObserve:true},{admiss
 // Application capability is granted by the authenticated envelope, not URL,
 // local settings or the static source. Reauthorization must match it exactly.
 const motion={...real,objectMotion:true};
+const editable={...motion,importedEditor:true,editableImport:true,source:{...motion.source,editableImport:true}};
+assert.equal(exports.classifyApplicationEntry(editable,appBoard,appActor,origin).editableImport,true);
+for(const patch of [{source:motion.source},{importedEditor:undefined},{editableImport:undefined},{nativeBoard:true}]){
+  assert.throws(()=>exports.classifyApplicationEntry({...editable,...patch},appBoard,appActor,origin),/application_ink_/);
+}
 const opted=exports.classifyApplicationEntry(motion,appBoard,appActor,origin);
 assert.equal(opted.objectMotion,true);
 assert.equal(config.objectMotion,undefined);

@@ -7,7 +7,7 @@ from uuid import UUID
 from ink_object_motion import parse_object_translation, seed_object_pose
 from ink_operations import _integer, _number, MAX_SEQUENCE
 
-_COMMON = {"kind", "createdBy", "width", "height", "rotation", "text", "hidden"}
+_COMMON = {"kind", "createdBy", "width", "height", "rotation", "text", "hidden", "locked"}
 _ENUMS = {
     "fontWeight": ("normal", "bold"), "fontStyle": ("normal", "italic"),
     "textAlign": ("left", "center", "right"), "textDecoration": ("none", "underline", "line-through"),
@@ -29,7 +29,8 @@ def parse_set(frame):
 def native_pose(key, x, y, body, generation):
     if (not isinstance(body, dict) or not isinstance(body.get("text"), str)
             or not isinstance(body.get("createdBy"), str) or str(UUID(body["createdBy"])) != body["createdBy"]
-            or type(body.get("hidden", False)) is not bool):
+            or type(body.get("hidden", False)) is not bool
+            or type(body.get("locked", False)) is not bool):
         raise ValueError("invalid_native_body")
     extra = body.keys() - _COMMON
     if body.get("kind") == "image":
@@ -43,6 +44,93 @@ def native_pose(key, x, y, body, generation):
             raise ValueError("invalid_native_pdf")
         from ink_pilot_pdf_preflight import plan_pdf_source
         plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
+    elif body.get("kind") == "connector":
+        # Bindings describe stable target identities, never a second write
+        # to their geometry. The stored endpoints remain durable fallbacks.
+        if (extra - {"color","weight","connectorStart","connectorEnd","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize","connectorStartBinding","connectorEndBinding"}
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or not _number(body.get("weight"),1,16)
+                or body.get("connectorStyle") not in ("line","arrow","double")
+                or body.get("connectorRouting") not in ("straight","elbow")
+                or body.get("arrowHeadStyle") not in ("triangle","open","stealth","diamond","oval")
+                or not _number(body.get("arrowHeadSize"),4,24)
+                or not _number(body.get("width"),1,10000000) or not _number(body.get("height"),1,10000000)):
+            raise ValueError("invalid_native_connector")
+        for field in ("connectorStart","connectorEnd"):
+            point=body.get(field)
+            if (not isinstance(point,dict) or set(point)!={"x","y"}
+                    or not _number(point["x"],0,body["width"]) or not _number(point["y"],0,body["height"])):
+                raise ValueError("invalid_native_connector_endpoint")
+        for field in ("connectorStartBinding","connectorEndBinding"):
+            if field not in body:
+                continue
+            binding = body[field]
+            if (not isinstance(binding,dict) or set(binding)!={"itemId","nx","ny"}
+                    or not isinstance(binding["itemId"],str)
+                    or not re.fullmatch("[A-Za-z0-9_-]{1,128}",binding["itemId"])
+                    or binding["itemId"]==key
+                    or not _number(binding["nx"],0,1) or not _number(binding["ny"],0,1)):
+                raise ValueError("invalid_native_connector_binding")
+    elif body.get("kind") in ("graph","fraction"):
+        from ink_native_math import validate_math
+        validate_math(body,extra)
+    elif body.get("kind") == "quiz":
+        options=body.get("quizOptions")
+        if (extra - {"color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"}
+                or not isinstance(options,list) or not 2<=len(options)<=8
+                or any(not isinstance(v,str) or len(v)>2000 for v in options)
+                or not _integer(body.get("quizCorrect"),0,len(options)-1)
+                or ("quizSelected" in body and not _integer(body["quizSelected"],0,len(options)-1))
+                or type(body.get("quizRevealed",False)) is not bool
+                or not isinstance(body.get("quizExplanation",""),str) or len(body.get("quizExplanation",""))>5000
+                or len(body["text"])>2000
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or not _number(body.get("fontSize",15),10,32)):
+            raise ValueError("invalid_native_quiz")
+    elif body.get("kind") == "flashcard":
+        if (extra - {"color","fontSize","flashcardBack","flashcardFlipped","flashcardMastery"}
+                or not isinstance(body.get("flashcardBack"),str) or len(body["flashcardBack"])>5000
+                or len(body["text"])>5000
+                or type(body.get("flashcardFlipped",False)) is not bool
+                or ("flashcardMastery" in body and body["flashcardMastery"] not in ("again","known"))
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or not _number(body.get("fontSize",18),10,48)):
+            raise ValueError("invalid_native_flashcard")
+    elif body.get("kind") == "checklist":
+        entries, done = body.get("checklistItems"), body.get("checklistDone")
+        if (extra - {"color","fontSize","checklistItems","checklistDone"}
+                or not isinstance(entries,list) or not 1<=len(entries)<=40
+                or any(not isinstance(entry,str) or len(entry)>2000 for entry in entries)
+                or not isinstance(done,list) or len(done)!=len(entries)
+                or any(type(value) is not bool for value in done)
+                or len(body["text"])>200
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or not _number(body.get("fontSize",15),10,32)):
+            raise ValueError("invalid_native_checklist")
+    elif body.get("kind") == "cover":
+        if (extra - {"color","fontSize","coverOpen","coverOpacity"}
+                or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or type(body.get("coverOpen",False)) is not bool
+                or not _number(body.get("coverOpacity",1),0,1)
+                or not _number(body.get("fontSize",17),10,48)):
+            raise ValueError("invalid_native_cover")
+    elif body.get("kind") == "frame":
+        if (extra - {"color","presentationOrder","notes"}
+                or not isinstance(body.get("color"), str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
+                or len(body["text"]) > 120
+                or not _integer(body.get("presentationOrder",0),0,MAX_SEQUENCE-1)
+                or ("notes" in body and (not isinstance(body["notes"],str) or len(body["notes"])>20000))):
+            raise ValueError("invalid_native_frame")
+    elif body.get("kind") == "table":
+        rows, cols, cells = (body.get(k) for k in ("tableRows", "tableCols", "tableCells"))
+        if (extra - {"tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"}
+                or not _integer(rows, 1, 20) or not _integer(cols, 1, 12)
+                or not isinstance(cells, list) or len(cells) != rows * cols
+                or any(not isinstance(cell, str) or len(cell) > 2000 for cell in cells)
+                or any(k in body and type(body[k]) is not bool for k in ("tableHeader","tableStripe","tableCompact"))
+                or body.get("tableAlign","left") not in ("left","center","right")
+                or not _number(body.get("fontSize",13),9,32)):
+            raise ValueError("invalid_native_table")
     elif body.get("kind") in ("text", "shape", "formula", "sticky"):
         if (extra - {"color", "shapeType", "fontSize", "lineHeight"} - _ENUMS.keys()
                 or any(k in body and body[k] not in choices for k, choices in _ENUMS.items())
@@ -65,12 +153,22 @@ def prepare_set(old, frame, actor):
     body = frame["body"]
     new = native_pose(op.object_id, op.x, op.y, body, op.generation+1)
     if old is None:
-        if op.generation or body.get("hidden") or new.author != str(actor):
+        if op.generation or body.get("hidden") or new.locked or new.author != str(actor):
             raise ValueError("invalid_native_creation")
     else:
-        if old.generation != op.generation or not old.body or old.locked:
+        if old.generation != op.generation or not old.body:
             raise ValueError("stale_native_generation")
         previous = json.loads(old.body)
+        if old.locked != new.locked:
+            # Lock transitions must be pure; a single command cannot unlock
+            # and modify, hide, or move an object. Replay uses the same rule.
+            if (previous.get("hidden") or body.get("hidden")
+                    or dict(previous, locked=False) != dict(body, locked=False)
+                    or (old.x,old.y) != (new.x,new.y)):
+                raise ValueError("invalid_native_lock_change")
+            return new
+        if old.locked:
+            raise ValueError("protected_object")
         if any(previous.get(k) != body.get(k) for k in ("kind","createdBy","assetId","mime")):
             raise ValueError("immutable_native_identity")
         if previous.get("hidden") or body.get("hidden"):
@@ -90,9 +188,21 @@ def reserve_bytes(pose):
     return len(pose.body.encode()) + 256
 
 
-async def write_set(conn, board, actor, old, frame, *, role, participant):
+async def write_set(conn, board, actor, old, frame, *, role, participant, editable_import=False):
     new = prepare_set(old, frame, actor)
     pending = None
+    if new.kind == "connector":
+        # The stream lock serializes target admission with journal writes.
+        # Hidden targets retain identity for undo/redo; unknown IDs, ink,
+        # frames and connector-to-connector chains are never anchor targets.
+        body = frame["body"]
+        targets = {body[k]["itemId"] for k in ("connectorStartBinding","connectorEndBinding") if k in body}
+        if targets:
+            rows = await conn.fetch("""SELECT object_id,kind,body FROM ink_vnext_object_poses
+                WHERE board_id=$1 AND object_id=ANY($2::text[])""",board,sorted(targets))
+            if ({r["object_id"] for r in rows}!=targets or any(not r["body"] or
+                    r["kind"] not in ("text","shape","image","pdf","formula","sticky","table") for r in rows)):
+                raise ValueError("invalid_native_connector_target")
     if new.kind in ("image","pdf"):
         import attachment_approvals as approvals
         from ink_role_policy import ink_participant_capabilities
@@ -103,7 +213,15 @@ async def write_set(conn, board, actor, old, frame, *, role, participant):
         asset_row = await conn.fetchrow("""SELECT created_by,native_pixels,native_pdf_page_pixels,native_requires_approval
             FROM board_assets WHERE board_id=$1 AND asset_id=$2 AND content_type=$3""",
             board, body["assetId"],body["mime"])
-        if not asset_row or asset_row["native_pixels"] is None:
+        # A migrated image can only keep its original, independently
+        # backed-up attachment. prepare_set already checked immutable identity.
+        frozen = (editable_import and old is not None and new.kind=="image"
+                  and asset_row and asset_row["native_pixels"] is None
+                  and await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM board_migration_preparation_assets p
+                      JOIN board_assets a USING(board_id,asset_id)
+                      WHERE p.board_id=$1 AND p.asset_id=$2 AND p.sha256=a.sha256
+                          AND p.storage_name=a.storage_name AND p.content_type=a.content_type)""",board,body["assetId"]))
+        if not asset_row or (asset_row["native_pixels"] is None and not frozen):
             raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
         if asset_row["native_requires_approval"]:
             approval = await conn.fetchrow("""SELECT * FROM board_attachment_approvals
@@ -121,7 +239,7 @@ async def write_set(conn, board, actor, old, frame, *, role, participant):
                         or body.get("pdfPage",1) not in (None,1)):
                     raise ValueError("attachment_request_identity_conflict")
                 pending = approval
-        elif asset_row["created_by"] != UUID(new.author) or new.object_id.startswith("approved-media-"):
+        elif not frozen and (asset_row["created_by"] != UUID(new.author) or new.object_id.startswith("approved-media-")):
             raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
     if new.kind == "pdf":
         # The file was checked before its native upload committed. Enforce the
@@ -157,9 +275,9 @@ async def write_set(conn, board, actor, old, frame, *, role, participant):
             board,new.object_id,new.kind,new.author,new.x,new.y,new.width,new.height,new.rotation,new.body)
     else:
         if not await conn.fetchval("""UPDATE ink_vnext_object_poses SET generation=generation+1,
-                x=$4,y=$5,width=$6,height=$7,rotation=$8,body=$9
-                WHERE board_id=$1 AND object_id=$2 AND generation=$3 AND NOT locked RETURNING generation""",
-                board,new.object_id,old.generation,new.x,new.y,new.width,new.height,new.rotation,new.body):
+                x=$4,y=$5,width=$6,height=$7,rotation=$8,body=$9,locked=$10
+                WHERE board_id=$1 AND object_id=$2 AND generation=$3 AND locked=$11 RETURNING generation""",
+                board,new.object_id,old.generation,new.x,new.y,new.width,new.height,new.rotation,new.body,new.locked,old.locked):
             raise ValueError("native_pose_conflict")
     if pending is not None:
         # Approval and placement either both commit or both roll back,

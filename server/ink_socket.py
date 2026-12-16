@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 import json
+import math
 from uuid import UUID
 
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
@@ -167,22 +168,26 @@ def snapshot_packets(room, *, object_motion=False):
     if records:
         yield prefix+','.join(records)+suffix
     if object_motion:
-        # Fixed-size records and explicit frame byte guard; the same snapshot
-        # sequence covers both ink and poses. No private source bodies.
+        # Count actual UTF-8 bytes before adding the next public pose.
+        # Typed bodies can be as large as 8 KiB. Sending one WebSocket
+        # message per object made reconnects on large lessons expensive.
+        prefix=encode({"type":"object_pose_part","sequence":seq})[:-1]+',"records":['
+        base=len(prefix.encode("utf-8"))+len(suffix)
         records=[]
+        used=base
         for pose in poses.values():
-            records.append(public_object_pose(pose))
-            if len(records)==128 or pose.body:
-                packet=encode({"type":"object_pose_part","sequence":seq,"records":records})
-                if len(packet.encode("utf-8"))>MAX_SNAPSHOT_FRAME:
-                    raise InkJournalError("oversized_snapshot_part")
-                yield packet
-                records=[]
-        if records:
-            packet=encode({"type":"object_pose_part","sequence":seq,"records":records})
-            if len(packet.encode("utf-8"))>MAX_SNAPSHOT_FRAME:
+            encoded=encode(public_object_pose(pose))
+            size=len(encoded.encode("utf-8"))
+            if base+size>MAX_SNAPSHOT_FRAME:
                 raise InkJournalError("oversized_snapshot_part")
-            yield packet
+            if records and (used+1+size>MAX_SNAPSHOT_FRAME or len(records)>=128):
+                yield prefix+','.join(records)+suffix
+                records=[]
+                used=base
+            used+=size+int(bool(records))
+            records.append(encoded)
+        if records:
+            yield prefix+','.join(records)+suffix
     yield encode({"type":"snapshot_end","sequence":seq})
 
 
@@ -299,7 +304,7 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
 
 
 async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
-                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None,on_presence=None):
+                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None,on_presence=None,on_cursor=None,on_focus=None,on_cursor_admitted=None):
     if ws.headers.get("origin") not in allowed_origins:
         await ws.close(code=4403)
         return
@@ -321,6 +326,11 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             visible=raw_hello.pop("presence_visible")
             if type(visible) is not bool:
                 raise BadFrame("invalid_presence_visibility")
+        requested_cursors=False
+        if on_cursor is not None and "cursor_exchange" in raw_hello:
+            requested_cursors=raw_hello.pop("cursor_exchange")
+            if requested_cursors is not True:
+                raise BadFrame("invalid_cursor_capability")
         bound_hello,board_bound=scoped_hello(raw_hello,board_id)
         bound_hello,requested_motion=motion_hello(bound_hello)
         token,after,requested_epoch=negotiated_hello(bound_hello)
@@ -355,6 +365,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
         diagnostic=leases.enter_context(room._diagnostics.context("initial" if after is None else "resume"))
         on_admitted()
         meta=identity.presence_meta
+        cursor_enabled=requested_cursors and on_cursor is not None and meta is not None
+        if cursor_enabled and on_cursor_admitted is not None:
+            on_cursor_admitted()
         if on_presence is not None and meta is not None:
             on_presence(meta, visible or not meta["is_admin"])
         journal_actor, journal_epoch = actor, identity.pilot_epoch
@@ -406,6 +419,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 room._observe("snapshot_total",clock()-started,error=failure)
 
         await send({"type":"ready","protocol":PROTOCOL,"queue_retirement_observation":True,
+                    **({"cursor_exchange":True,"focus_view":True} if cursor_enabled and on_focus is not None else {"cursor_exchange":True} if cursor_enabled else {}),
                     **({"draw_receipts":2,"edit_receipts":2} if draw_bound else {}),
                     **({"object_receipts":2} if draw_bound and requested_motion else {}),
                     **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
@@ -437,6 +451,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 await deliver_loop(cursor,state)
 
         async def read_loop():
+            last_cursor_query=last_focus_query=-1.0
             while True:
                 frame=await receive_frame(ws)
                 if frame=={"type":"ping"}:
@@ -452,6 +467,49 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                             await identity.read(conn,board_id,actor)
                             is_admin=await conn.fetchval("SELECT is_admin FROM account_users WHERE id=$1",actor)
                     on_presence(meta, frame["visible"] or not is_admin)
+                    continue
+                if frame.get("type")=="focus_view" and cursor_enabled and on_focus is not None:
+                    targets,center,zoom=frame.get("targets"),frame.get("center"),frame.get("zoom")
+                    if (set(frame)!={"type","targets","center","zoom"} or not isinstance(targets,list) or
+                        not 1<=len(targets)<=64 or any(not isinstance(v,str) or len(v)!=36 for v in targets) or
+                        not isinstance(center,list) or len(center)!=2 or
+                        any(type(v) not in (int,float) or not -1e8<=v<=1e8 or not math.isfinite(v) for v in center) or
+                        type(zoom) not in (int,float) or not .1<=zoom<=8 or not math.isfinite(zoom)):
+                        raise BadFrame("invalid_focus_view")
+                    try:
+                        targets={str(UUID(v)) for v in targets}
+                    except ValueError:
+                        raise BadFrame("invalid_focus_target")
+                    now=asyncio.get_running_loop().time()
+                    if now-last_focus_query<.15:
+                        continue
+                    last_focus_query=now
+                    async with room._diagnostics.budget("read",room.send_timeout):
+                        async with room._connection("read") as conn:
+                            await identity.read(conn,board_id,actor)
+                            allowed=await conn.fetchval("""SELECT b.owner_id=$2 AND b.deleted_at IS NULL
+                                AND (u.is_admin OR NOT billing_readonly(b.id))
+                                FROM boards b JOIN account_users u ON u.id=$2 WHERE b.id=$1""",board_id,actor)
+                    if allowed:
+                        on_focus(targets,center,zoom,now)
+                    continue
+                if frame.get("type")=="cursor_exchange" and cursor_enabled:
+                    position=frame.get("position")
+                    if (set(frame)!={"type","position"} or position is not None and
+                        (not isinstance(position,list) or len(position)!=2 or
+                         any(type(v) not in (int,float) or not -1e8<=v<=1e8 or not math.isfinite(v) for v in position))):
+                        raise BadFrame("invalid_cursor_exchange")
+                    now=asyncio.get_running_loop().time()
+                    if now-last_cursor_query<.15:
+                        continue # bounded ephemeral input, never queue it
+                    last_cursor_query=now
+                    # Revalidate access before either publishing or reading presence.
+                    # No durable operation, journal append or extra socket.
+                    async with send_lock:
+                        async with room._diagnostics.budget("send",room.send_timeout):
+                            async with room._connection("send") as conn:
+                                await identity.read(conn,board_id,actor)
+                            await ws.send_text(encode({"type":"cursor_exchange",**on_cursor(position,now)}))
                     continue
                 # Explicit pull only: old v1 clients never receive unsolicited
                 # metadata and ordinary journal delivery gets no extra lookup.

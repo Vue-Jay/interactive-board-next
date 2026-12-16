@@ -1603,6 +1603,26 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
                                         legacy_busy=lambda _:False,object_motion_boards={board},new_boards=True)
     monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
     entry_url=f"/api/v1/boards/{board}/ink-vnext/entry"
+    # History exposes only registered server commit summaries, never raw telemetry.
+    history_url=f"/api/v1/boards/{board}/ink-vnext/history"
+    event={"event":"vnext_commit_batch","engine":"vnext","epoch":1,"count":2,
+           "first_ink_sequence":1,"last_ink_sequence":2,"private_debug":"not public"}
+    async with pool.acquire() as conn:
+        for source,data,age in [("server",event,0),("client",event,0),("server",{**event,"count":0},0),
+                ("server",{**event,"epoch":2},0),("server",event,8)]:
+            await conn.execute("""INSERT INTO board_sync_journal(board_id,actor_id,source,event,created_at)
+                VALUES($1,$2,$3,$4::jsonb,now()-$5::int*interval '1 day')""",board,STUDENT,source,json.dumps(data),age)
+    assert (await client.get(history_url)).status_code==401
+    for session in (teacher,student):
+        response=await client.get(history_url,headers={"Authorization":"Bearer "+session["access_token"]})
+        assert response.status_code==200,response.text
+        assert response.headers["cache-control"]=="no-store"
+        summary=response.json()
+        assert summary["complete"] is False and summary["retention_days"]==7
+        assert len(summary["entries"])==1
+        row=summary["entries"][0]
+        assert set(row)=={"id","recorded_at","author","operation_count","first_sequence","last_sequence"}
+        assert row["operation_count"]==2 and row["first_sequence"]==1 and row["last_sequence"]==2
     for session in (teacher,student):
         response=await client.get(entry_url,headers={"Authorization":"Bearer "+session["access_token"]})
         assert response.status_code==200,response.text
@@ -1641,10 +1661,14 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,
             "token":session["access_token"],"after":after,"board_id":str(board),"pilot_epoch":1,
             **({"object_motion":True} if capability else {})}))
-    async def initial(ws,session):
-        await hello(ws,session)
+    async def initial(ws,session,cursors=False):
+        if cursors:
+            await ws.send(json.dumps({"type":"hello","protocol":PROTOCOL,"token":session["access_token"],
+                "after":None,"board_id":str(board),"pilot_epoch":1,"object_motion":True,"cursor_exchange":True}))
+        else:await hello(ws,session)
         ready=await recv(ws)
         assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
+                       **({"cursor_exchange":True,"focus_view":True} if cursors else {}),
                        "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2}
         header=await recv(ws)
         assert header["type"]=="snapshot_begin" and header["object_count"]==2
@@ -1693,6 +1717,26 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
                 with pytest.raises(websockets.exceptions.ConnectionClosed) as denied:
                     await recv(old)
                 assert denied.value.code==4403
+            # Explicitly opted-in clients exchange focus on the same socket;
+            # an ordinary student cannot command a teacher even with forged wire input.
+            async with websockets.connect(uri,origin="https://lektrus.example") as pupil:
+                await initial(pupil,student,cursors=True)
+                async with websockets.connect(uri,origin="https://lektrus.example") as owner_ws:
+                    await initial(owner_ws,teacher,cursors=True)
+                    target=str(student["user"]["id"])
+                    owner_id=str(teacher["user"]["id"])
+                    await pupil.send(json.dumps({"type":"focus_view","targets":[owner_id],"center":[10,20],"zoom":2}))
+                    await pupil.send(json.dumps({"type":"ping"}));await until(pupil,"pong")
+                    await owner_ws.send(json.dumps({"type":"cursor_exchange","position":None}))
+                    assert "focus" not in await until(owner_ws,"cursor_exchange")
+                    await owner_ws.send(json.dumps({"type":"focus_view","targets":[target],"center":[50,60],"zoom":2}))
+                    await owner_ws.send(json.dumps({"type":"ping"}));await until(owner_ws,"pong")
+                    await pupil.send(json.dumps({"type":"cursor_exchange","position":None}))
+                    command=(await until(pupil,"cursor_exchange"))["focus"]
+                    assert command["sender_id"]==owner_id and command["center"]==[50,60] and command["zoom"]==2
+                    await asyncio.sleep(.2)
+                    await pupil.send(json.dumps({"type":"cursor_exchange","position":None}))
+                    assert "focus" not in await until(pupil,"cursor_exchange")
             async with websockets.connect(uri,origin="https://lektrus.example") as writer:
                 start,seq=await initial(writer,student)
                 assert seq==1 and start["motion-note"]=={"id":"motion-note","generation":1,"x":10,"y":20}
@@ -1761,6 +1805,18 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
             assert state.object_poses["motion-note"].generation==3
             assert (state.object_poses["motion-note"].x,state.object_poses["motion-note"].y)==(220,240)
             print("C3 managed mixed socket: compacted same-epoch old motion receipt, later pose unchanged PASS")
+            metadata_url=f"/api/v1/boards/{board}/ink-vnext/metadata?epoch=1"
+            student_headers={"Authorization":"Bearer "+student["access_token"]}
+            assert (await client.get(metadata_url)).status_code==401
+            assert (await client.patch(metadata_url,headers=student_headers,json={"title":"Forged"})).status_code==403
+            changed=await client.patch(metadata_url,headers=owner,json={"title":"New motion title","subject":"Math","background":{"mode":"grid","color":"#123456","opacity":35},"backgroundShared":False})
+            assert changed.status_code==200,changed.text
+            assert changed.json()["revision"]==1 and changed.json()["background"]["mode"]=="grid"
+            assert (await client.get(metadata_url,headers=student_headers)).json()==changed.json()
+            assert (await client.patch(metadata_url.replace("epoch=1","epoch=2"),headers=owner,json={"title":"Wrong epoch"})).status_code==409
+            assert (await client.patch(metadata_url,headers=owner,json={"background":{"opacity":101}})).status_code==422
+            assert (await client.get(f"/api/v1/boards/{board}",headers=owner)).json()["title"]=="New motion title"
+            assert (await client.get(entry_url,headers=owner)).json()["source"]["document"]==original
             assert (await client.get(url,headers=owner)).json()["document"]==original
         finally:
             server.should_exit=True
@@ -2011,6 +2067,221 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert all(r.duplicate for r in await send_group(one,additions))
         restored=await recover(pool,board)
         assert restored.sequence==10 and restored.object_poses["later1"].x==210
+        table=dict(shape,op_id="table-add",object_id="table",body=dict(kind="table",createdBy=str(TEACHER),
+            width=440,height=260,text="",tableRows=2,tableCols=2,tableCells=["A","B","1","2"],fontSize=13))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(table,body=dict(table["body"],createdBy=str(STUDENT))))
+        for bad in (dict(table["body"],tableRows=True),dict(table["body"],tableCells=["A"]),
+                    dict(table["body"],tableAlign="bad"),dict(table["body"],tableCells=["x"*2001,"B","1","2"])):
+            with pytest.raises(InkJournalError):
+                await submit(dict(table,body=bad),actor=TEACHER)
+        assert (await submit(table,actor=TEACHER)).sequence==11
+        changed=dict(table,op_id="table-edit",generation=1,body=dict(table["body"],tableCells=["A","B","3","4"]))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(changed)
+        assert (await submit(changed,actor=TEACHER)).sequence==12
+        moved=dict(type="object_translate",object_id="table",op_id="table-move",generation=2,x=500,y=400)
+        assert (await submit(moved)).sequence==13
+        assert await compact(pool,board)
+        recovered=(await recover(pool,board)).object_poses["table"]
+        assert recovered.x==500 and json.loads(recovered.body)["tableCells"]==["A","B","3","4"]
+        frame=dict(shape,op_id="frame-add",object_id="frame",body=dict(kind="frame",createdBy=str(TEACHER),
+            width=640,height=420,text="Slide",color="#8b8f9a",presentationOrder=0))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(frame,body=dict(frame["body"],createdBy=str(STUDENT))))
+        for bad in (dict(frame["body"],presentationOrder=-1),dict(frame["body"],notes=[]),dict(frame["body"],text="x"*121)):
+            with pytest.raises(InkJournalError):
+                await submit(dict(frame,body=bad),actor=TEACHER)
+        assert (await submit(frame,actor=TEACHER)).sequence==14
+        changed=dict(frame,op_id="frame-edit",generation=1,body=dict(frame["body"],notes="Lesson notes",presentationOrder=1))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(changed)
+        assert (await submit(changed,actor=TEACHER)).sequence==15
+        moved=dict(type="object_translate",object_id="frame",op_id="frame-move",generation=2,x=500,y=400)
+        assert (await submit(moved)).sequence==16
+        assert await compact(pool,board)
+        recovered=(await recover(pool,board)).object_poses["frame"]
+        assert recovered.x==500 and json.loads(recovered.body)["notes"]=="Lesson notes"
+        line=dict(shape,op_id="line-add",object_id="line",body=dict(kind="connector",createdBy=str(STUDENT),
+            width=144,height=44,text="",color="#5355c9",weight=3,connectorStyle="double",connectorRouting="elbow",
+            arrowHeadStyle="triangle",arrowHeadSize=8,connectorStart={"x":12,"y":12},connectorEnd={"x":132,"y":32}))
+        for bad in (dict(line["body"],connectorEnd={"x":145,"y":32}),dict(line["body"],weight=0),
+                    dict(line["body"],connectorStartBinding={"itemId":"missing","nx":1,"ny":1}),
+                    dict(line["body"],connectorStartBinding={"itemId":"line","nx":1,"ny":1})):
+            with pytest.raises(InkJournalError):
+                await submit(dict(line,body=bad))
+        assert (await submit(line)).sequence==17
+        changed=dict(line,op_id="line-edit",generation=1,body=dict(line["body"],connectorEnd={"x":100,"y":32}))
+        assert (await submit(changed)).sequence==18
+        moved=dict(type="object_translate",object_id="line",op_id="line-move",generation=2,x=500,y=400)
+        assert (await submit(moved,actor=TEACHER)).sequence==19
+        assert await compact(pool,board)
+        recovered=(await recover(pool,board)).object_poses["line"]
+        assert recovered.x==500 and json.loads(recovered.body)["connectorEnd"]["x"]==100
+        binding={"itemId":"table","nx":1,"ny":0.5}
+        bound=dict(changed,op_id="line-bind",generation=3,x=500,y=400,body=dict(changed["body"],connectorStartBinding=binding))
+        assert (await submit(bound)).sequence==20
+        with pytest.raises(InkJournalError):
+            await submit(dict(moved,op_id="bound-move",generation=4,x=501),actor=TEACHER)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(bound,op_id="hide-table-forbidden",object_id="table",generation=3))
+        table_before=(await recover(pool,board)).object_poses["table"]
+        table_body=json.loads(table_before.body)
+        hide=dict(type="object_set",object_id="table",op_id="anchor-hide",generation=table_before.generation,
+            x=table_before.x,y=table_before.y,body=dict(table_body,hidden=True))
+        assert (await submit(hide,actor=TEACHER)).sequence==21
+        assert (await submit(dict(hide,op_id="anchor-restore",generation=table_before.generation+1,body=table_body),actor=TEACHER)).sequence==22
+        assert await compact(pool,board)
+        recovered=(await recover(pool,board)).object_poses["line"]
+        assert recovered.generation==4 and json.loads(recovered.body)["connectorStartBinding"]==binding
+        # Native locks are durable, teacher-only, and pure transitions.
+        before_lock=(await recover(pool,board)).object_poses["square"]
+        lock_body=json.loads(before_lock.body)
+        locking=dict(shape,op_id="lock-native",generation=before_lock.generation,x=before_lock.x,y=before_lock.y,body=dict(lock_body,locked=True))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(locking)
+        with pytest.raises(InkJournalError,match="invalid_native_lock_change"):
+            await submit(dict(locking,x=before_lock.x+1),actor=TEACHER)
+        assert (await submit(locking,actor=TEACHER)).sequence==23
+        assert (await submit(locking,actor=TEACHER)).sequence==23
+        locked_pose=(await recover(pool,board)).object_poses["square"]
+        assert locked_pose.locked and json.loads(locked_pose.body)["locked"]
+        assert await compact(pool,board)
+        assert (await recover(pool,board)).object_poses["square"]==locked_pose
+        await audit_index(pool,board)
+        unlocking=dict(locking,op_id="unlock-native",generation=locked_pose.generation,body=lock_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(unlocking)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(type="object_translate",object_id="square",op_id="locked-native-move",generation=locked_pose.generation,x=before_lock.x+1,y=before_lock.y),actor=TEACHER)
+        with pytest.raises(InkJournalError,match="invalid_native_lock_change"):
+            await submit(dict(unlocking,body=dict(lock_body,text="bypass")),actor=TEACHER)
+        assert (await submit(unlocking,actor=TEACHER)).sequence==24
+        assert not (await recover(pool,board)).object_poses["square"].locked
+        cover_body=dict(kind="cover",createdBy=str(TEACHER),width=170,height=180,text="",color="#5355c9",fontSize=17,coverOpen=False,coverOpacity=1)
+        cover=dict(shape,object_id="cover",op_id="cover-add",body=cover_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(cover,body=dict(cover_body,createdBy=str(STUDENT))))
+        for bad in (dict(cover_body,coverOpacity=1.1),dict(cover_body,coverOpen="true"),dict(cover_body,color="url(bad)")):
+            with pytest.raises(InkJournalError,match="invalid_native_cover"):
+                await submit(dict(cover,body=bad),actor=TEACHER)
+        assert (await submit(cover,actor=TEACHER)).sequence==25
+        opened=dict(cover,op_id="cover-open",generation=1,body=dict(cover_body,coverOpen=True,coverOpacity=0))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(opened)
+        assert (await submit(opened,actor=TEACHER)).sequence==26
+        assert (await submit(dict(cover,op_id="cover-close",generation=2),actor=TEACHER)).sequence==27
+        checklist_body=dict(kind="checklist",createdBy=str(TEACHER),width=340,height=260,text="Tasks",color="#5355c9",fontSize=15,checklistItems=["One","Two"],checklistDone=[False,False])
+        checklist=dict(shape,object_id="checklist",op_id="checklist-add",body=checklist_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(checklist,body=dict(checklist_body,createdBy=str(STUDENT))))
+        for bad in (dict(checklist_body,checklistDone=[False]),dict(checklist_body,checklistDone=[1,False])):
+            with pytest.raises(InkJournalError,match="invalid_native_checklist"):
+                await submit(dict(checklist,body=bad),actor=TEACHER)
+        assert (await submit(checklist,actor=TEACHER)).sequence==28
+        answer=dict(checklist,op_id="checklist-answer",generation=1,body=dict(checklist_body,checklistDone=[True,False]))
+        for bad in (dict(answer,body=dict(answer["body"],text="changed")),dict(answer,x=answer["x"]+10),dict(answer,body=dict(answer["body"],hidden=True))):
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(bad)
+        assert (await submit(answer)).sequence==29
+        assert (await submit(answer)).sequence==29
+        assert (await submit(dict(checklist,op_id="checklist-undo",generation=2))).sequence==30
+        quiz_body=dict(kind="quiz",createdBy=str(TEACHER),width=380,height=310,text="Question",color="#5355c9",fontSize=15,quizOptions=["A","B"],quizCorrect=0,quizRevealed=False)
+        quiz=dict(shape,object_id="quiz",op_id="quiz-add",body=quiz_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(quiz,body=dict(quiz_body,createdBy=str(STUDENT))))
+        for bad in (dict(quiz_body,quizCorrect=2),dict(quiz_body,quizSelected=3)):
+            with pytest.raises(InkJournalError,match="invalid_native_quiz"):
+                await submit(dict(quiz,body=bad),actor=TEACHER)
+        assert (await submit(quiz,actor=TEACHER)).sequence==31
+        quiz_answer=dict(quiz,op_id="quiz-answer",generation=1,body=dict(quiz_body,quizSelected=1))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(quiz_answer,body=dict(quiz_answer["body"],quizCorrect=1)))
+        assert (await submit(quiz_answer)).sequence==32
+        assert (await submit(quiz_answer)).sequence==32
+        card_body=dict(kind="flashcard",createdBy=str(TEACHER),width=360,height=250,text="Front",color="#5355c9",fontSize=18,flashcardBack="Back",flashcardFlipped=False)
+        card=dict(shape,object_id="flashcard",op_id="card-add",body=card_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(card,body=dict(card_body,createdBy=str(STUDENT))))
+        with pytest.raises(InkJournalError,match="invalid_native_flashcard"):
+            await submit(dict(card,body=dict(card_body,flashcardMastery="invalid")),actor=TEACHER)
+        assert (await submit(card,actor=TEACHER)).sequence==33
+        card_answer=dict(card,op_id="card-answer",generation=1,body=dict(card_body,flashcardFlipped=True,flashcardMastery="known"))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(card_answer,body=dict(card_answer["body"],flashcardBack="changed")))
+        assert (await submit(card_answer)).sequence==34
+        graph_body=dict(kind="graph",createdBy=str(TEACHER),width=520,height=340,text="Graph",color="#4267ce",graphPurpose="geometry",graphFigureId="free",graphPoints=[{"x":0,"y":0,"label":"A"},{"x":2,"y":3,"label":"B"}],graphSegments=[{"a":0,"b":1,"kind":"segment","label":"","measure":True}])
+        graph=dict(shape,object_id="graph",op_id="graph-add",body=graph_body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(graph,body=dict(graph_body,createdBy=str(STUDENT))))
+        with pytest.raises(InkJournalError,match="invalid_native_science"):
+            await submit(dict(graph,body=dict(graph_body,graphFigureId="chem-atom")),actor=TEACHER)
+        for bad in (dict(graph_body,graphFigureId="unknown-math"),dict(graph_body,graphSegments=[{"a":0,"b":5,"kind":"segment"}]),dict(graph_body,graphXMin=10,graphXMax=0)):
+            with pytest.raises(InkJournalError,match="invalid_native_math"):
+                await submit(dict(graph,body=bad),actor=TEACHER)
+        assert (await submit(graph,actor=TEACHER)).sequence==35
+        moved=dict(graph,op_id="graph-point",generation=1,body=dict(graph_body,graphPoints=[{"x":0,"y":0,"label":"A"},{"x":4,"y":3,"label":"B"}]))
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(moved,body=dict(moved["body"],text="changed")))
+        assert (await submit(moved)).sequence==36
+        fraction_body=dict(kind="fraction",createdBy=str(TEACHER),width=360,height=250,text="Fraction",color="#5074dc",fractionMode="circle",fractionNumerator=3,fractionDenominator=4)
+        fraction=dict(shape,object_id="fraction",op_id="fraction-add",body=fraction_body)
+        with pytest.raises(InkJournalError,match="invalid_native_math"):
+            await submit(dict(fraction,body=dict(fraction_body,fractionNumerator=5)),actor=TEACHER)
+        assert (await submit(fraction,actor=TEACHER)).sequence==37
+        chart_body=dict(kind="graph",createdBy=str(TEACHER),width=480,height=340,text="Chart",color="#4774d7",graphFigureId="lektrus-chart",chartStyle="bar",chartEntries=[{"label":"A","value":12}])
+        chart=dict(shape,object_id="chart",op_id="chart-add",body=chart_body)
+        assert (await submit(chart,actor=TEACHER)).sequence==38
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(chart,op_id="chart-edit",generation=1,body=dict(chart_body,chartEntries=[{"label":"A","value":15}])))
+        science_base=dict(kind="graph",createdBy=str(TEACHER),width=540,height=365,text="Science",color="#4267ce",graphPurpose="geometry",graphAxisMode="none",graphPoints=[],graphSegments=[])
+        examples=[
+            ("physics-forces",{"scienceMechanics":{"version":1,"bodies":[{"id":"b","kind":"block","x":100,"y":100,"width":40,"height":40,"mass":2,"label":"Body"}],"supports":[],"forces":[],"grid":True,"labels":True}}),
+            ("physics-optics",{"scienceOptics":{"version":1,"elements":[],"rays":[],"grid":True,"labels":True,"normals":True}}),
+            ("physics-circuit-free",{"scienceCircuit":{"version":1,"components":[],"junctions":[],"wires":[],"showGrid":True,"snap":True}}),
+            ("chem-atom",{"scienceAtomModel":{"atomicNumber":8,"mode":"shell","labelX":0,"labelY":0,"showElectronConfiguration":True}}),
+            ("chem-periodic",{"sciencePeriodicHighlights":[8,1],"sciencePeriodicLayout":"school","sciencePeriodicShowNames":True}),
+        ]
+        for sequence,(figure,model) in enumerate(examples,39):
+            body=dict(science_base,graphFigureId=figure,**model)
+            cmd=dict(shape,object_id=figure,op_id=figure+"-add",body=body)
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(dict(cmd,body=dict(body,createdBy=str(STUDENT))))
+            with pytest.raises(InkJournalError,match="invalid_native_science"):
+                await submit(dict(cmd,body=dict(body,scienceLabBench={})),actor=TEACHER)
+            assert (await submit(cmd,actor=TEACHER)).sequence==sequence
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(dict(cmd,op_id=figure+"-edit",generation=1,body=dict(body,text="tampered")))
+        motion_base=dict(kind="graph",createdBy=str(TEACHER),width=500,height=360,text="Motion",color="#4267ce",graphPurpose="coordinates",graphAxisMode="both",graphType="linear",graphXMin=0,graphXMax=12,graphYMin=-5,graphYMax=10,graphPoints=[{"x":0,"y":1,"id":"a"},{"x":2,"y":3,"id":"b"}],graphSegments=[],graphConnectPoints=True,graphShowCurve=False)
+        motion_figures=["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"]
+        for sequence,figure in enumerate(motion_figures,44):
+            body=dict(motion_base,graphFigureId=figure)
+            cmd=dict(shape,object_id=figure,op_id=figure+"-add",body=body)
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(dict(cmd,body=dict(body,createdBy=str(STUDENT))))
+            for bad in (dict(body,graphPoints=[{"x":1,"y":1},{"x":1,"y":2}]),dict(body,graphXMin=-1),dict(body,graphPoints=[{"x":-1,"y":2}]),dict(body,graphPoints=[{"x":1,"y":1,"id":"a"},{"x":2,"y":2,"id":"a"}])):
+                with pytest.raises(InkJournalError,match="invalid_native_math"):
+                    await submit(dict(cmd,body=bad),actor=TEACHER)
+            assert (await submit(cmd,actor=TEACHER)).sequence==sequence
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(dict(cmd,op_id=figure+"-edit",generation=1,body=dict(body,graphPoints=[{"x":2,"y":9}])))
+        motion_edit=dict(shape,object_id="physics-motion",op_id="motion-edit",generation=1,body=dict(motion_base,graphFigureId="physics-speed",graphPoints=[{"x":1,"y":3,"id":"a"}]))
+        assert (await submit(motion_edit,actor=TEACHER)).sequence==50
+        assert (await submit(motion_edit,actor=TEACHER)).sequence==50
+        assert await compact(pool,board)
+        recovered=await recover(pool,board)
+        for figure in motion_figures:
+            expected=motion_edit["body"] if figure=="physics-motion" else dict(motion_base,graphFigureId=figure)
+            assert json.loads(recovered.object_poses[figure].body)==expected
+        for figure,model in examples:
+            assert json.loads(recovered.object_poses[figure].body)==dict(science_base,graphFigureId=figure,**model)
+        assert json.loads(recovered.object_poses["graph"].body)==moved["body"]
+        assert json.loads(recovered.object_poses["fraction"].body)==fraction_body
+        assert json.loads(recovered.object_poses["chart"].body)==chart_body
+        assert json.loads((await recover(pool,board)).object_poses["quiz"].body)==quiz_answer["body"]
+        assert json.loads((await recover(pool,board)).object_poses["flashcard"].body)==card_answer["body"]
+        assert json.loads((await recover(pool,board)).object_poses["checklist"].body)==checklist_body
+        assert json.loads((await recover(pool,board)).object_poses["cover"].body)==cover_body
         await audit_index(pool,board)
         denied=await client.put(url+"/document",headers=owner,json={"expected_version":1,"document":{"version":1,"title":"forbidden","items":[]}})
         assert denied.status_code==409,denied.text
@@ -2159,8 +2430,17 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
         await gateway.aclose()
 
 
+@pytest.mark.parametrize("prior_digest",["fc32cc8590baf454b9034caf28de5e857dc19d52cd0d7d6a153c7693590b3e6f",
+    "14cc8f37ad974e3b17716270c90c882e3f735d36b076d05e453d92124de3068f",
+    "8eb4fbd11447b7326b11d708545bcc2af583b29b0f248a677f451c9595b41844",
+    "ef80918afdd1c491dc9e35c182ea0bfa572f653d5b14d95bad9bc5741aea4109",
+    "1cd28cd1a7816b27ebac4c1c36f5f7a373a66349f642ddf3b5868755da0b7750",
+    "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218",
+    "9d7a272c387f48442cdbdcce9dacc266ffd5788a100fdd861c1d8a703f8520c1",
+    "88f193742b5eb2226f355a128abb45b796d20920497feb9a2792dd2c72005087",
+    "6b85c20afe5f4735b8eabd7eafbbc4f32fa8fa056349c8e59b35e26c332504b0"])
 @pytest.mark.asyncio
-async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client):
+async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_digest):
     from schema import apply_native_release_schema
     async with app.state.pool.acquire() as conn:
         # Keep the prior schema simulation local to this test, even when
@@ -2176,13 +2456,99 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client):
             await conn.execute("INSERT INTO lektrus_native_schema_versions VALUES(1,repeat('0',64),now())")
             with pytest.raises(RuntimeError, match="requires_explicit_upgrade"):
                 await apply_native_release_schema(conn)
-            await conn.execute("""UPDATE lektrus_native_schema_versions
-                SET digest='fc32cc8590baf454b9034caf28de5e857dc19d52cd0d7d6a153c7693590b3e6f'""")
+            await conn.execute("UPDATE lektrus_native_schema_versions SET digest=$1",prior_digest)
+            if not prior_digest.startswith("fc32"):
+                await conn.execute("""ALTER TABLE ink_vnext_object_poses DROP CONSTRAINT ink_vnext_object_poses_kind_check,
+                    ADD CONSTRAINT ink_vnext_object_poses_kind_check CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame'))""")
+                await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('formula'),('sticky')")
+                if prior_digest.startswith(("8eb4","ef80")):
+                    await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
+                if prior_digest.startswith("ef80"):
+                    await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('frame')")
             assert await apply_native_release_schema(conn)
-            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('formula'),('sticky')")
+            if prior_digest.startswith("fc32"):
+                await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('formula'),('sticky')")
+            if not prior_digest.startswith(("8eb4","ef80")):
+                await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('table')")
+            if not prior_digest.startswith("ef80"):
+                await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('frame')")
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover'),('checklist'),('quiz'),('flashcard'),('graph'),('fraction')")
             assert not await apply_native_release_schema(conn)
-            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==3
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==12
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
         finally:
             await txn.rollback()
+
+
+@pytest.mark.asyncio
+async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch):
+    """A real legacy table and a new attachment share one journal and undo fence."""
+    import io
+    from PIL import Image
+    from admin_migration_clearance import PENDING_POLICY
+    from ink_legacy_writer_release import HISTORY_POLICY, PENDING_POLICY as REVERSE_POLICY
+    from ink_application_gateway import create_application_gateway
+    from test_api import OUTSIDER
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"assets"))
+    monkeypatch.setenv("LEKTRUS_ADMIN_MIGRATION_ENABLED","true")
+    pool=app.state.pool
+    board=await fixture(client,writer_mode=None)
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",OUTSIDER)
+    _,owner=await sign_in(client,"teacher@example.test")
+    _,admin=await sign_in(client,"outsider@example.test")
+    url=f"/api/v1/boards/{board}"
+    prefix=f"/api/v1/admin/boards/{board}/migration-"
+    table=dict(kind="table",createdBy=str(TEACHER),width=130,height=75,text="",
+               tableRows=1,tableCols=1,tableCells=["До"],locked=True)
+    doc=dict(version=1,title="Таблица",view=dict(x=0,y=0,zoom=1),items=[dict(table,id="t",x=5,y=10)])
+    saved=await client.put(url+"/document",headers=owner,json=dict(expected_version=0,document=doc))
+    assert saved.status_code==200,saved.text
+    gateway=create_application_gateway(pool,set(),["http://127.0.0.1:5173"],legacy_busy=lambda _:False,
+                                       new_boards=True,persistent_imports=True)
+    monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
+    check=(await client.get(prefix+"preflight",headers=admin)).json()
+    assert check.get("editable_objects") is True,check
+    payload=dict(expected_version=1,expected_digest=check["source_digest"],expected_attachment_digest=None)
+    assert (await client.post(prefix+"prepare",headers=admin,json=payload)).json()["status"]=="prepared"
+    confirmed=(await client.post(prefix+"confirm",headers=admin,json=dict(payload,pending_policy=PENDING_POLICY))).json()
+    result=await client.post(prefix+"activate",headers=admin,json=dict(payload,clearance_id=confirmed["clearance_id"]))
+    assert result.json().get("editable_objects") is True,result.text
+    entry=await client.get(url+"/ink-vnext/entry",headers=owner)
+    assert entry.json().get("editableImport") is True,entry.text
+    async def edit(conn,target,actor):
+        _,role=await board_access(conn,target,actor,lock=True)
+        return role,"owner" if actor==TEACHER else "student"
+    async def submit(frame,actor=TEACHER):
+        return (await append_batch(pool,board,actor,[frame],authorize=authorize,
+                                    authorize_object_motion=edit,pilot_epoch=1))[0]
+    change=dict(type="object_set",object_id="t",op_id="unlock",generation=1,x=5,y=10,body=dict(table,locked=False))
+    with pytest.raises(PermissionError):
+        await submit(change,STUDENT)
+    assert (await submit(change)).sequence==2
+    with pytest.raises(InkJournalError,match="stale_native_generation"):
+        await submit(dict(change,op_id="stale"))
+    changed=dict(change["body"],tableCells=["После"])
+    assert (await submit(dict(change,op_id="edit",generation=2,body=changed))).sequence==3
+    png=io.BytesIO()
+    Image.new("RGB",(20,10),"#4c42dc").save(png,format="PNG")
+    media=url+"/assets/new-pic"
+    upload=await client.post(media,headers={**owner,"content-type":"image/png"},content=png.getvalue())
+    assert upload.status_code==201,upload.text
+    image=dict(kind="image",createdBy=str(TEACHER),width=100,height=50,text="",assetId="new-pic",
+               name="new.png",mime="image/png",imageSourceAspect=2)
+    assert (await submit(dict(change,object_id="photo",op_id="insert",generation=0,body=image))).sequence==4
+    assert await compact(pool,board)
+    await audit_index(pool,board)
+    assert (await client.get(url+"/document",headers=owner)).json()["document"]["items"]==doc["items"]
+    review=(await client.get(prefix+"rollback-preflight",headers=admin)).json()
+    assert review.get("status")=="candidate",review
+    reverse=dict(expected_epoch=1,expected_head=4,expected_version=1,expected_document_digest=review["document_digest"],
+                 expected_participant_digest=review["participant_digest"],history_policy=HISTORY_POLICY,pending_policy=REVERSE_POLICY)
+    released=await client.post(prefix+"rollback",headers=admin,json=reverse)
+    assert released.json().get("status")=="restored",released.text
+    restored=(await client.get(url+"/document",headers=owner)).json()["document"]["items"]
+    assert restored==[dict(changed,id="t",x=5,y=10),dict(image,id="photo",x=5,y=10)]
+    assert (await client.get(media,headers=owner)).content==png.getvalue()

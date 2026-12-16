@@ -21,7 +21,7 @@ function same(a:ConfirmedObjectPose|undefined,b:ConfirmedObjectPose|undefined){
 }
 export function validObjectMovePosition(p:ConfirmedObjectPose,b:Bounds){
   const radius=(b.width+b.height)/2;
-  return !b.locked&&Number.isFinite(b.width)&&Number.isFinite(b.height)&&b.width>0&&b.height>0&&
+  return !b.locked&&p.body?.locked!==true&&Number.isFinite(b.width)&&Number.isFinite(b.height)&&b.width>0&&b.height>0&&
     Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x+b.width/2)+radius<=LIMIT&&Math.abs(p.y+b.height/2)+radius<=LIMIT;
 }
 export function createStreamingObjectMove(options:Options){

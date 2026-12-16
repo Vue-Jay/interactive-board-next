@@ -8,7 +8,7 @@ const capacity=read("src/toolbarCapacity.ts");
 const entry=read("src/appEntry.tsx");
 assert.match(entry,/import "\.\/lektrusPolish\.css";\s*import "\.\/lektrusCanvasChrome\.css";/);
 assert.match(app,/ref=\{adaptiveToolbarRef\}/);
-assert.match(app,/useAdaptiveBoardToolbar\(desktopToolsExpanded,desktopToolSection\)/);
+assert.match(app,/useAdaptiveBoardToolbar\(desktopToolsExpanded,desktopToolSection\+":"\+lectrisPinned\.join\(","\)\)/);
 // Regression: referencing a let/const state before its initialization causes
 // a runtime ReferenceError and renders the entire board unusable.
 const desktopStatePos=app.indexOf("const [desktopToolsExpanded,setDesktopToolsExpanded]=useState(");
@@ -35,7 +35,9 @@ assert.doesNotMatch(css, /\.board-object\b|\.viewer-ink-canvas\b|\.canvas\b|\.bo
 
 const overflow=read("src/LektrusToolOverflow.tsx");
 assert.ok(app.includes('className="toolbar-pinned" aria-label="Основные инструменты"')
-  &&app.includes('(["select","lasso",...(isCoarsePointer?["hand"]:[]),"pen","marker","eraser"] as Tool[]).map(id=>'),
+  &&app.includes('(["select","lasso",...(isCoarsePointer?["hand"]:[]),...lectrisPinned] as Tool[]).map(id=>')
+  &&read("src/lektrusBoardRolePreview.ts").includes('TOOLBAR_DEFAULT_DESKTOP=["pen","marker","eraser"]')
+  &&app.includes('normalizeToolbarPins(toolbarTouch?TOOLBAR_DEFAULT_TOUCH:TOOLBAR_DEFAULT_DESKTOP,availablePinnedTools)'),
   "The compact desktop rail must keep the core board tools available");
 assert.match(app,/desktopToolsExpanded&&<LektrusToolOverflow/,
   "Extra tools must appear in the floating dialog");
@@ -56,7 +58,7 @@ const legacyBoardCss=read("src/App.css");
 assert.doesNotMatch(app,/className=\{[^\n]*mobileToolsOpen\?"mobile-open"/,
   "The mobile menu must not toggle the legacy desktop rail");
 assert.match(app,/<nav className="mobile-board-tools"/);
-assert.match(app,/\{mobileToolsOpen&&<section className="mobile-tools-sheet"/);
+assert.match(app,/\{canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet"/);
 assert.match(css,/@media screen and \(max-width:700px\) and \(orientation:portrait\)/);
 assert.match(css,/html body \.workspace \.toolbar\.compact-toolbar\.mobile-open/);
 assert.match(css,/display:none!important/);

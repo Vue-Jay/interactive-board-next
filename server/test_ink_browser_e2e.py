@@ -3611,6 +3611,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     assert not gateway.boards and await gateway.board_kind(imported)=="imported"
     entry=await client.get(f"/api/v1/boards/{imported}/ink-vnext/entry",headers=owner)
     assert entry.status_code==200 and entry.json()["importedEditor"] is True and not entry.json().get("nativeBoard"),entry.text
+    assert entry.json()["editableImport"] is True and entry.json()["source"]["editableImport"] is True
     print("Admin cutover: default closed, atomic durable admission, empty allowlist, new gateway and pause preserve access PASS",flush=True)
     # The application CORS middleware captures its origins at import time.
     # The random Vite port was allocated afterwards. Use the same isolated
@@ -3866,6 +3867,22 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                 arg=cropped.x+35,timeout=8000)
                         finally:await b.mouse.up()
                         await ready(b)
+                        # Keyboard placement of a teacher-owned image must use
+                        # object_translate, not a forbidden student body edit.
+                        placed=(await recover(pool,board)).object_poses[photo.object_id]
+                        await b.mouse.click(*(await screen(b,placed.x+placed.width/2,placed.y+placed.height/2)))
+                        await b.keyboard.press("Shift+ArrowRight")
+                        nudged=(await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-placed.x-10)<.1)).object_poses[photo.object_id]
+                        assert nudged.body==placed.body and nudged.author==placed.author
+                        await a.wait_for_function("""x=>Math.abs(parseFloat(document.querySelector('.object-image')?.style.left)-x)<.1""",
+                            arg=placed.x+10,timeout=8000)
+                        await history_click(b,"Отменить")
+                        await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-placed.x)<.1)
+                        await history_click(b,"Повторить")
+                        await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-placed.x-10)<.1)
+                        await history_click(b,"Отменить")
+                        await wait_room(board,lambda v:abs(v.object_poses[photo.object_id].x-placed.x)<.1)
+                        await ready(b)
                         await a.keyboard.press("r")
                         await a.locator('button[title="Прямоугольник"]:visible').first.click(timeout=5000)
                         await a.mouse.click(*(await screen(a,950,525)))
@@ -3874,6 +3891,61 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.locator(".object-color-trigger:visible").first.click(timeout=5000)
                         await a.locator(".object-color-square").first.click(timeout=5000)
                         await wait_room(board,lambda v:any(p.kind=="shape" and json.loads(p.body)["color"]=="#202124" for p in v.object_poses.values()))
+                        await ready(a)
+                        # Native resize stays private until pointer release.
+                        shape=next(p for p in (await recover(pool,board)).object_poses.values() if p.kind=="shape")
+                        await choose(a,"select")
+                        await a.mouse.click(*(await screen(a,shape.x+shape.width/2,shape.y+shape.height/2)))
+                        handle=a.locator('[data-transform-handle="w"]:visible')
+                        await handle.wait_for(timeout=5000)
+                        rect=await handle.bounding_box()
+                        assert rect
+                        hx,hy=rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+                        await a.mouse.move(hx,hy)
+                        await a.mouse.down()
+                        try:
+                            await a.mouse.move(hx-24,hy,steps=6)
+                            await a.locator('[data-native-resize-preview="true"]').wait_for(timeout=5000)
+                            assert (await recover(pool,board)).object_poses[shape.object_id]==shape
+                        finally:await a.mouse.up()
+                        resized=(await wait_room(board,lambda v:v.object_poses[shape.object_id].width>shape.width)).object_poses[shape.object_id]
+                        await b.wait_for_function("""w=>Math.abs(parseFloat(document.querySelector('.object-shape')?.style.width)-w)<.1""",
+                            arg=resized.width,timeout=8000)
+                        await history_click(a,"Отменить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].width==shape.width)
+                        await history_click(a,"Повторить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].width==resized.width)
+                        await history_click(a,"Отменить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].width==shape.width)
+                        await ready(a)
+                        # Native rotate uses the same generation-checked body edit.
+                        rotationSource=(await recover(pool,board)).object_poses[shape.object_id]
+                        await a.mouse.click(*(await screen(a,rotationSource.x+rotationSource.width/2,rotationSource.y+rotationSource.height/2)))
+                        handle=a.locator('[data-transform-handle="rotate"]:visible')
+                        await handle.wait_for(timeout=5000)
+                        rect=await handle.bounding_box()
+                        assert rect
+                        hx,hy=rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+                        cx,cy=await screen(a,rotationSource.x+rotationSource.width/2,rotationSource.y+rotationSource.height/2)
+                        await a.mouse.move(hx,hy)
+                        await a.keyboard.down("Shift")
+                        await a.mouse.down()
+                        try:
+                            await a.mouse.move(cx-(hy-cy),cy+(hx-cx),steps=8)
+                            await a.locator('[data-native-rotate-preview="true"]').wait_for(timeout=5000)
+                            assert (await recover(pool,board)).object_poses[shape.object_id]==rotationSource
+                        finally:
+                            await a.mouse.up()
+                            await a.keyboard.up("Shift")
+                        turned=(await wait_room(board,lambda v:v.object_poses[shape.object_id].rotation%360==90)).object_poses[shape.object_id]
+                        assert turned.x==rotationSource.x and turned.y==rotationSource.y
+                        await b.wait_for_function("""()=>document.querySelector('.object-shape')?.style.transform.includes('90deg')""",timeout=8000)
+                        await history_click(a,"Отменить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].rotation==rotationSource.rotation)
+                        await history_click(a,"Повторить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].rotation==turned.rotation)
+                        await history_click(a,"Отменить")
+                        await wait_room(board,lambda v:v.object_poses[shape.object_id].rotation==rotationSource.rotation)
                         await ready(a)
                         # BoardApp cloneItems emits locked=false for new copies.
                         await a.keyboard.press("Control+c")
@@ -3895,6 +3967,173 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await b.mouse.click(*(await screen(b,900,230)))
                         await a.locator(".object-sticky").wait_for(timeout=8000)
                         await ready(b)
+                        await ready(a)
+                        # A native table is committed through object_set, not a legacy PUT.
+                        await a.keyboard.press("b")
+                        await a.mouse.click(*(await screen(a,680,600)))
+                        table=a.get_by_role("dialog",name="Редактирование таблицы")
+                        await table.locator(".table-editor-grid textarea").first.fill("Таблица vNext")
+                        await table.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-table").get_by_text("Таблица vNext",exact=True).wait_for(timeout=10000)
+                        await history_click(a,"Отменить")
+                        await b.locator(".object-table").wait_for(state="detached",timeout=10000)
+                        await history_click(a,"Повторить")
+                        await b.locator(".object-table").get_by_text("Таблица vNext",exact=True).wait_for(timeout=10000)
+                        await ready(a)
+                        await a.locator(".object-table").dblclick()
+                        await table.locator(".table-editor-grid textarea").first.fill("Таблица vNext 42")
+                        await table.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-table").get_by_text("Таблица vNext 42",exact=True).wait_for(timeout=10000)
+                        await ready(a)
+                        await a.keyboard.press("f")
+                        await a.mouse.click(*(await screen(a,450,650)))
+                        await b.locator(".object-frame").wait_for(timeout=10000)
+                        await ready(a)
+                        # Complete the rename before testing journal-backed history.
+                        await a.keyboard.press("Escape")
+                        await history_click(a,"Отменить")
+                        await b.locator(".object-frame").wait_for(state="detached",timeout=10000)
+                        await history_click(a,"Повторить")
+                        await b.locator(".object-frame").wait_for(timeout=10000)
+                        await ready(a)
+                        await ready(b)
+                        # A student binds an arrow to the existing text.
+                        # Move that target without writing the connector.
+                        anchor=(await recover(pool,board)).object_poses[note.object_id]
+                        await b.keyboard.press("c")
+                        await drag(b,(anchor.x,anchor.y+anchor.height/2),(1040,120))
+                        await b.mouse.up()
+                        await a.locator(".object-connector").wait_for(timeout=10000)
+                        await ready(b)
+                        await history_click(b,"Отменить")
+                        await a.locator(".object-connector").wait_for(state="detached",timeout=10000)
+                        await history_click(b,"Повторить")
+                        await a.locator(".object-connector").wait_for(timeout=10000)
+                        await ready(b)
+                        linked=next(p for p in (await recover(pool,board)).object_poses.values() if p.kind=="connector")
+                        assert json.loads(linked.body)["connectorStartBinding"]["itemId"]==note.object_id
+                        await choose(b,"select")
+                        await drag(b,(anchor.x+15,anchor.y+15),(anchor.x+45,anchor.y+15))
+                        try:
+                            await wait_room(board,lambda v:abs(v.object_poses[note.object_id].x-anchor.x-30)<.1)
+                            await a.wait_for_function("""([id,left])=>Math.abs(parseFloat(document.querySelector('[data-object="'+id+'"]')?.style.left)-left)<.2""",
+                                arg=[linked.object_id,anchor.x+30-max(12,json.loads(linked.body)["weight"]*3)],timeout=8000)
+                        finally:await b.mouse.up()
+                        await ready(b)
+                        assert (await recover(pool,board)).object_poses[linked.object_id]==linked
+                        await ready(a)
+                        await a.keyboard.press("u")
+                        await a.locator("section.board.board-tool-cover").wait_for(timeout=8000)
+                        # Choose a genuine canvas hit, not a floating control or
+                        # another embedded widget occupying a hard-coded point.
+                        cover_point=None
+                        for world_point in ((1050,670),(1000,470),(920,720),(780,400),(260,350),(1100,350)):
+                            candidate=await screen(a,*world_point)
+                            hit=await a.evaluate("""([x,y])=>{const el=document.elementFromPoint(x,y);return !!el?.closest('section.board')&&!el.closest('[data-object],button,input,textarea,select,[role=button],[data-board-interactive],.selection-toolbar-screen')}""",candidate)
+                            if hit:
+                                cover_point=candidate
+                                break
+                        assert cover_point is not None, "no unobstructed canvas hit for cover creation"
+                        await a.mouse.click(*cover_point)
+                        room=await wait_room(board,lambda v:any(p.kind=="cover" for p in v.object_poses.values()))
+                        cover_pose=next(p for p in room.object_poses.values() if p.kind=="cover")
+                        assert json.loads(cover_pose.body)["coverOpen"] is False
+                        await b.locator(".object-cover .cover-view.closed").wait_for(timeout=10000)
+                        await ready(a)
+                        await a.get_by_role("button",name="Сделать прозрачной",exact=True).click()
+                        await b.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
+                        await history_click(a,"Отменить")
+                        await b.locator(".object-cover .cover-view.closed").wait_for(timeout=10000)
+                        await history_click(a,"Повторить")
+                        await b.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
+                        await ready(a)
+                        # The reveal control itself must remain visible and
+                        # usable when the masking surface is transparent.
+                        close_cover=a.get_by_role("button",name="Закрыть шторку",exact=True)
+                        await close_cover.wait_for(timeout=8000)
+                        assert await close_cover.evaluate("el=>getComputedStyle(el.parentElement).opacity==='1'")
+                        await close_cover.click()
+                        await b.locator(".object-cover .cover-view.closed").wait_for(timeout=10000)
+                        await ready(a)
+                        await a.get_by_role("button",name="Сделать прозрачной",exact=True).click()
+                        await b.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
+                        await ready(a)
+                        await a.keyboard.press("k")
+                        await a.locator("section.board.board-tool-checklist").wait_for(timeout=8000)
+                        checklist_point=None
+                        for world_point in ((1050,670),(1000,470),(920,720),(780,400),(260,350),(1100,350),(200,700),(500,150)):
+                            candidate=await screen(a,*world_point)
+                            hit=await a.evaluate("""([x,y])=>{const el=document.elementFromPoint(x,y);return !!el?.closest('section.board')&&!el.closest('[data-object],button,input,textarea,select,[role=button],[data-board-interactive],.selection-toolbar-screen')}""",candidate)
+                            if hit:
+                                checklist_point=candidate
+                                break
+                        assert checklist_point is not None, "no canvas hit for checklist"
+                        await a.mouse.click(*checklist_point)
+                        checklist=a.get_by_role("dialog",name="Редактор чек-листа")
+                        await checklist.get_by_text("Название",exact=True).locator("..").locator("input").fill("Tasks vNext")
+                        await checklist.get_by_placeholder("Пункт 1").fill("Task one")
+                        await checklist.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-checklist").get_by_text("Tasks vNext",exact=True).wait_for(timeout=10000)
+                        await ready(b)
+                        await b.keyboard.press("Escape")
+                        await b.get_by_role("button",name="Отметить выполненным: Task one").click()
+                        await a.get_by_role("button",name="Снять отметку: Task one").wait_for(timeout=10000)
+                        await history_click(b,"Отменить")
+                        await a.get_by_role("button",name="Отметить выполненным: Task one").wait_for(timeout=10000)
+                        await history_click(b,"Повторить")
+                        await a.get_by_role("button",name="Снять отметку: Task one").wait_for(timeout=10000)
+                        await ready(a)
+                        await ready(b)
+                        async def arm_study(key,kind):
+                            await ready(a)
+                            await a.keyboard.press("Escape")
+                            await a.keyboard.press(key)
+                            await a.locator("section.board.board-tool-"+kind).wait_for(timeout=8000)
+                            # Actual canvas hit; avoid floating controls.
+                            for wy in range(150,780,70):
+                                for wx in range(220,1130,90):
+                                    point=await screen(a,wx,wy)
+                                    if await a.evaluate("""([x,y])=>{const el=document.elementFromPoint(x,y);return !!el?.closest('section.board')&&!el.closest('[data-object],button,input,textarea,select,[role=button],[data-board-interactive],.selection-toolbar-screen')}""",point):
+                                        await a.mouse.click(*point)
+                                        return
+                            pytest.fail("no canvas hit for "+kind)
+                        await arm_study("g","quiz")
+                        quiz=a.get_by_role("dialog",name="Редактор мини-теста")
+                        await quiz.get_by_placeholder("Введите вопрос…").fill("Quiz vNext")
+                        await quiz.get_by_placeholder("Вариант A").fill("First answer")
+                        await quiz.get_by_placeholder("Вариант B").fill("Second answer")
+                        await quiz.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-quiz").get_by_text("Quiz vNext",exact=True).wait_for(timeout=10000)
+                        await ready(b)
+                        await b.keyboard.press("Escape")
+                        await b.locator(".object-quiz .quiz-option").nth(1).click()
+                        await a.locator(".object-quiz .quiz-option.selected").get_by_text("Second answer").wait_for(timeout=10000)
+                        await history_click(b,"Отменить")
+                        await a.locator(".object-quiz .quiz-option.selected").wait_for(state="detached",timeout=10000)
+                        await history_click(b,"Повторить")
+                        await a.locator(".object-quiz .quiz-option.selected").get_by_text("Second answer").wait_for(timeout=10000)
+                        await arm_study("j","flashcard")
+                        card=a.get_by_role("dialog",name="Редактор карточки вопрос–ответ",exact=True)
+                        await card.get_by_placeholder("Что нужно вспомнить?").fill("Front vNext")
+                        await card.get_by_placeholder("Ответ или пояснение").fill("Back vNext")
+                        await card.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-flashcard").get_by_text("Front vNext",exact=True).wait_for(timeout=10000)
+                        await ready(b)
+                        await b.keyboard.press("Escape")
+                        await b.locator(".object-flashcard .flashcard-flip-button").click()
+                        await a.locator(".object-flashcard").get_by_text("Back vNext",exact=True).wait_for(timeout=10000)
+                        await history_click(b,"Отменить")
+                        await a.locator(".object-flashcard").get_by_text("Front vNext",exact=True).wait_for(timeout=10000)
+                        await history_click(b,"Повторить")
+                        await a.locator(".object-flashcard").get_by_text("Back vNext",exact=True).wait_for(timeout=10000)
+                        await ready(a)
+                        await ready(b)
+                        await arm_study("y","graph")
+                        graph=a.get_by_role("dialog",name="Редактор учебного объекта",exact=True)
+                        await graph.get_by_role("button",name="Сохранить",exact=True).click()
+                        await b.locator(".object-graph").wait_for(timeout=10000)
+                        await ready(a)
+                        await ready(b)
                         assert all(("object_set",True) in kinds for kinds in object_batches)
                         assert ("object_translate",True) in object_batches[1]
                         assert all(bound for kinds in object_batches for _,bound in kinds)
@@ -3909,6 +4148,14 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await width_on(page,cropped.width)
                             await page.locator(".object-formula").wait_for(timeout=8000)
                             await page.locator(".object-sticky").wait_for(timeout=8000)
+                            await page.locator(".object-table").get_by_text("Таблица vNext 42",exact=True).wait_for(timeout=10000)
+                            await page.locator(".object-frame").wait_for(timeout=10000)
+                            await page.locator(".object-connector").wait_for(timeout=10000)
+                            await page.locator(".object-cover .cover-view.open").wait_for(timeout=10000)
+                            await page.get_by_role("button",name="Снять отметку: Task one").wait_for(timeout=10000)
+                            await page.locator(".object-quiz .quiz-option.selected").get_by_text("Second answer").wait_for(timeout=10000)
+                            await page.locator(".object-flashcard").get_by_text("Back vNext",exact=True).wait_for(timeout=10000)
+                            await page.locator(".object-graph").wait_for(timeout=10000)
                             await page.locator(".object-shape").wait_for(timeout=8000)
                             await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
                         assert (await recover(pool,board)).snapshot()==final
@@ -4033,6 +4280,31 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert any(e["operation_counts"].get("object_set",0) for e in commits)
                         print("Native technical journal: both authenticated authors, committed operation counts and current watermark PASS",flush=True)
                         print("Native student attachments: durable request, preview, atomic teacher approval, undo/redo, rejection, reload and one writer PASS",flush=True)
+                        # An unconverted twin with the exact source and raster
+                        # bytes provides an independent Legacy rendering oracle.
+                        twin=f"/api/v1/boards/{paused_id}"
+                        uploaded=await client.post(twin+"/assets/old-photo",headers={**owner,"Content-Type":"image/png"},content=imported_bytes)
+                        assert uploaded.status_code==201,uploaded.text
+                        saved=await client.put(twin+"/document",headers=owner,json={"expected_version":0,"document":original})
+                        assert saved.status_code==200,saved.text
+
+                        async def lesson_surface(page):
+                            await page.get_by_text("Старый текст",exact=True).first.wait_for(timeout=30000)
+                            await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=30000)
+                            await pixel(page,[check(430,402)])
+                            await page.evaluate("()=>document.fonts.ready.then(()=>true)")
+                            # Compare viewport and pinned tools, and actual rendered
+                            # pixels in a region containing all four legacy items.
+                            tools=await page.locator(".toolbar-pinned [data-interface-control]:visible").evaluate_all(
+                                "els=>els.map(e=>e.dataset.interfaceControl)")
+                            assert "pen" in tools and "select" in tools,tools
+                            x,y=await screen(page,140,150)
+                            return (tools,x,y,await page.screenshot(clip=dict(x=x,y=y,width=760,height=280),animations="disabled"))
+                        legacy=await contexts[0].new_page()
+                        await legacy.goto(origin+"/board/"+str(paused_id))
+                        reference=await lesson_surface(legacy)
+                        assert not await legacy.locator("[data-board-authority=vnext]").count()
+                        await legacy.close()
                         # Seed divergent, uncommitted legacy work for the two
                         # exact account scopes before opening the imported board.
                         # Neither the new document nor its attachment channel
@@ -4063,12 +4335,24 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.locator(".object-shape").wait_for(timeout=10000)
                             await pixel(page,[check(430,402)])
                             await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=15000)
+                        current=await lesson_surface(a)
+                        assert current[:3]==reference[:3],(current[:3],reference[:3])
+                        from PIL import ImageChops
+                        difference=ImageChops.difference(Image.open(io.BytesIO(current[3])).convert("RGB"),
+                                                         Image.open(io.BytesIO(reference[3])).convert("RGB"))
+                        # Chromium can round coverage at the four clipped
+                        # corners of the image by a few channel levels.
+                        limits=difference.getextrema()
+                        assert all(high<=4 for _,high in limits),("Legacy and vNext pixels differ",limits,difference.getbbox())
+                        assert all(sum(channel.histogram()[1:])<=64 for channel in difference.split()),difference.getbbox()
+                        print("Legacy and vNext ordinary editor: matching camera, pinned tools and lesson pixels PASS",flush=True)
                         assert (await client.get(imported_asset,headers=member)).content==imported_bytes
                         assert (await client.get(imported_asset)).status_code in (401,403)
                         # Old attachment metadata is not displayed as an
                         # active new approval and the local export is scoped.
                         assert not await b.locator(".student-media-pending").count()
                         for page,old in zip(pages,retained):
+                            await page.get_by_label("Дополнительные действия",exact=True).click()
                             await page.get_by_label("Старые черновики",exact=True).click()
                             await page.get_by_role("button",name="Проверить черновики",exact=True).click()
                             async with page.expect_download(timeout=15000) as downloaded:
@@ -4081,6 +4365,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             assert data["records"]["attachmentPending"]=={"status":"present","raw":old["oldPending"]}
                             assert data["records"]["localPendingBase"]=={"status":"present","raw":"old-base-"+old["actor"]}
                             await page.get_by_label("Старые черновики",exact=True).click()
+                            await page.get_by_label("Дополнительные действия",exact=True).click()
                         stale=await client.put(old_url,headers=owner,json={"expected_version":1,
                             "document":{**original,"title":"Late disconnected legacy write"}})
                         assert stale.status_code==409,stale.text
@@ -4109,6 +4394,15 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await pixel(b,[check(510,500)])
                             await wait_room(imported,lambda room:any(not stroke.finished for stroke in room._strokes.values()))
                         finally:await a.mouse.up()
+                        await ready(a)
+                        await a.keyboard.press("t")
+                        await a.mouse.click(*(await screen(a,820,580)))
+                        added_text=a.get_by_label("Текст объекта",exact=True)
+                        await added_text.wait_for(timeout=10000)
+                        await ready(a)
+                        await added_text.fill("После переноса")
+                        await added_text.press("Control+Enter")
+                        await b.get_by_text("После переноса",exact=True).first.wait_for(timeout=15000)
                         await ready(a)
                         assert await compact(pool,imported)
                         await asyncio.gather(*(page.reload() for page in pages))
@@ -4147,7 +4441,13 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         import admin_migration_rollback
                         imported_head=(await recover(pool,imported)).sequence
                         imported_poses=(await recover(pool,imported)).object_poses
-                        expected_bodies=project_pose_bodies(original,imported_poses)
+                        # Independent motion-only oracle for the original
+                        # items. New journal objects must also survive rollback.
+                        from dataclasses import replace
+                        from ink_object_pose_index import PoseInventory
+                        original_ids={"old-note","old-image","old-shape"}
+                        old_poses=PoseInventory({k:replace(imported_poses[k],body=None) for k in original_ids},scope_version=2)
+                        expected_bodies=project_pose_bodies(original,old_poses)
                         entry_url=f"/api/v1/boards/{imported}/legacy-rollback/entry"
                         rollback_preflight=prefix+"rollback-preflight"
                         rollback_url=prefix+"rollback"
@@ -4208,13 +4508,15 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert all(reverse_items[key]==item for key,item in expected_bodies.items())
                         assert reverse_items["old-note"]!=next(item for item in original["items"] if item["id"]=="old-note")
                         assert reverse_items["old-image"]!=next(item for item in original["items"] if item["id"]=="old-image")
-                        assert len(reverse_items)==len(original["items"])+1
+                        assert len(reverse_items)==len(original["items"])+2
+                        assert sum(o.get("text")=="После переноса" for o in reverse_items.values())==1
                         assert (await client.put(old_url,headers=owner,json={"expected_version":baseline["version"],
                             "document":baseline["document"]})).status_code==409
                         async def imported_rollback_ready(page):
                             await page.locator('[data-board-authority="legacy-rollback"] section.board').wait_for(timeout=90000)
                             assert not await page.locator('[data-board-authority="vnext"]').count()
                             await page.get_by_text("Старый текст",exact=True).first.wait_for(timeout=15000)
+                            await page.get_by_text("После переноса",exact=True).first.wait_for(timeout=15000)
                             await page.wait_for_function("""()=>document.querySelector('img.media-image[alt="old-photo.png"]')?.naturalWidth===96""",timeout=15000)
                             await pixel(page,[check(525,500),check(430,402)])
                         await asyncio.gather(*(page.goto(origin+"/board/"+str(imported)) for page in pages))

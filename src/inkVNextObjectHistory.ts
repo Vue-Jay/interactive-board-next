@@ -22,6 +22,11 @@ function sameBody(a:Position,b:Position){
   return Object.keys(left).every(key=>Object.hasOwn(right,key)&&JSON.stringify(left[key])===JSON.stringify(right[key]));
 }
 function equal(a:Position,b:Position){return a.x===b.x&&a.y===b.y&&sameBody(a,b)}
+function pureLockChange(a:Position,b:Position){
+  if(!a.body||!b.body||a.x!==b.x||a.y!==b.y||a.body.hidden||b.body.hidden||
+    (a.body.locked===true)===(b.body.locked===true))return false;
+  return sameBody({...a,body:{...a.body,locked:false}},{...b,body:{...b.body,locked:false}});
+}
 function exact(a:ConfirmedObjectPose|undefined,b:ConfirmedObjectPose){return !!a&&a.id===b.id&&a.generation===b.generation&&equal(a,b)}
 function copy(p:Position):Position{return Object.freeze({x:p.x,y:p.y,...(p.body?{body:p.body}:{})})}
 export function createObjectMoveHistory(options:Options){
@@ -65,7 +70,8 @@ export function createObjectMoveHistory(options:Options){
       const target=direction==="undo"?item.before:item.after;
       return !!p&&!!bounds&&p.generation<Number.MAX_SAFE_INTEGER&&
         token(p)===(direction==="undo"?item.afterToken:item.beforeToken)&&
-        validObjectMovePosition({...p,...target},bounds);
+        validObjectMovePosition({...p,...target,body:pureLockChange(p,target)?{...target.body,locked:false}:target.body},pureLockChange(p,target)?{...bounds,locked:false}:bounds)&&
+        (p.body?.locked!==true||pureLockChange(p,target));
     });
   }
   async function run(direction:Direction){

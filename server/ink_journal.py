@@ -194,6 +194,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 raise InkJournalError("object_pose_checkpoint_required")
             ids=[op.object_id for op,_,_ in prepared]
             poses=await read_object_poses(conn,board_id,ids)
+            if native_set:
+                from admin_migration_admission import persistent_import_on_connection
+                native_board=await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1",board_id)
+                editable_import=not native_board and await persistent_import_on_connection(conn,board_id,editable=True)
             reserved=await conn.fetch("""SELECT object_id FROM ink_vnext_object_guards
                 WHERE board_id=$1 AND guard_type='nonink' AND object_id=ANY($2::text[])""",board_id,ids)
             reserved_ids={row["object_id"] for row in reserved}
@@ -220,15 +224,38 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     raise PermissionError("read_only")
                 current=poses.get(op.object_id)
                 if native_set:
-                    if not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1", board_id):
+                    if not native_board and not editable_import:
                         raise PermissionError("native_board_required")
-                    if ink_participant_capabilities(role,participant)[0] == "student" and (
-                            frames[index]["body"].get("kind") in ("image","pdf","formula") or current and current.author!=str(actor)):
-                        raise PermissionError("protected_object")
+                    if ink_participant_capabilities(role,participant)[0] == "student":
+                        incoming=frames[index]["body"]
+                        study_fields={"checklist":{"checklistDone"},"quiz":{"quizSelected","quizRevealed"},
+                                      "flashcard":{"flashcardFlipped","flashcardMastery"}}
+                        from ink_native_math import STUDENT_GRAPH_FIELDS, MOTION_IDS
+                        from ink_native_science import SCIENCE_IDS
+                        if incoming.get("kind")=="graph" and current and current.body:
+                            previous=_decode(current.body)
+                            if previous.get("graphFigureId") not in ["lektrus-chart",*SCIENCE_IDS,*MOTION_IDS]:
+                                study_fields["graph"]=STUDENT_GRAPH_FIELDS
+                        fields=study_fields.get(incoming.get("kind"))
+                        if fields is not None:
+                            if not current or current.kind!=incoming.get("kind") or not current.body or current.locked:
+                                raise PermissionError("protected_object")
+                            previous=_decode(current.body)
+                            if previous.get("hidden") or incoming.get("hidden") or incoming.get("locked"):
+                                raise PermissionError("protected_object")
+                            if receipt is None and (
+                                    {k:v for k,v in previous.items() if k not in fields} !=
+                                    {k:v for k,v in incoming.items() if k not in fields}
+                                    or (op.x,op.y)!=(current.x,current.y)):
+                                raise PermissionError("protected_object")
+                        elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover","graph","fraction")
+                                or current and (current.kind in study_fields or current.author!=str(actor))
+                                or current and (current.locked or incoming.get("locked",False) is True)):
+                            raise PermissionError("protected_object")
                 if (current is None and (not native_set or op.object_id in reserved_ids)
                         or current is not None and op.object_id not in reserved_ids):
                     raise InkJournalError("unsupported_object_motion_target")
-                if current and current.locked:
+                if current and current.locked and not native_set:
                     raise PermissionError("protected_object")
             else:
                 with write_phase("stroke_lookup"):
@@ -258,7 +285,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if creating and strokes>=stroke_limit:
                     raise InkJournalError("pilot_resource_capacity")
                 try:
-                    reserved_bytes=await write_set(conn,board_id,actor,current,_decode(encoded),role=role,participant=participant)
+                    reserved_bytes=await write_set(conn,board_id,actor,current,_decode(encoded),role=role,participant=participant,editable_import=editable_import)
                 except ValueError as exc:
                     raise InkJournalError(str(exc)) from exc
                 if creating:

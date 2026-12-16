@@ -7,6 +7,8 @@ import {createStreamingObjectMove} from "./inkVNextObjectMove";
 import {createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedStroke,InkPoint,ConfirmedInkStore} from "./inkVNextStore";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
+import type {RemoteCursor} from "./boardBroadcast";
+import type {InkFocusCommand} from "./inkVNextTransport";
 import {createInkTransport} from "./inkVNextTransport";
 import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease} from "./inkVNextTransport";
 import {matchesQueuedInkIntent,openInkOutbox} from "./inkVNextOutbox";
@@ -27,7 +29,7 @@ type Options={
   guardMetadata?:{refreshMs?:number};
   connectionAdmission?:InkConnectionAdmission;
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean};
-  newId?:()=>string;socket?:(url:string)=>WebSocket;presenceVisibility?:()=>boolean;
+  newId?:()=>string;socket?:(url:string)=>WebSocket;presenceVisibility?:()=>boolean;cursorExchange?:boolean;
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
   onChange?:()=>void;onError?:(error:unknown)=>void;
 };
@@ -148,7 +150,10 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     }
     void checkRecovered();notify();
   }
-  const transport=createInkTransport({url:options.url,token:options.token,credentialLease:options.credentialLease,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,presenceVisibility:options.presenceVisibility,store,outbox:trackedOutbox,
+  const cursorListeners=new Set<(rows:RemoteCursor[])=>void>();
+  const focusListeners=new Set<(command:InkFocusCommand)=>void>();
+  const transport=createInkTransport({url:options.url,token:options.token,credentialLease:options.credentialLease,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,presenceVisibility:options.presenceVisibility,cursorExchange:options.cursorExchange?rows=>{for(const fn of cursorListeners)try{fn(rows)}catch{/* observer only */}}:undefined,store,outbox:trackedOutbox,
+    onFocus:command=>{for(const fn of focusListeners)try{fn(command)}catch{/* observer only */}},
     socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,connectionAdmission:options.connectionAdmission,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
@@ -281,6 +286,10 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     start:()=>{if(!closed&&!blocked)transport.start()},
     setPresenceVisible:()=>{if(!closed&&!blocked)transport.setPresenceVisible()},
+    sendCursor:(x:number,y:number)=>{if(!closed&&!blocked)transport.setCursor(x,y)},
+    subscribeCursors:(fn:(rows:RemoteCursor[])=>void)=>{cursorListeners.add(fn);return()=>{cursorListeners.delete(fn)}},
+    canFocus:transport.canFocus,sendFocus:transport.sendFocus,
+    subscribeFocus:(fn:(command:InkFocusCommand)=>void)=>{focusListeners.add(fn);return()=>{focusListeners.delete(fn)}},
     setObjects,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history

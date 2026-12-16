@@ -32,17 +32,27 @@ export const connectorItemFromPoints = (
   };
 };
 
-const bindingPoint = (binding: ConnectorBinding | undefined, byId: ReadonlyMap<string,Item>): Point | null => {
+/** Map a point in the unrotated world-aligned object box to/from the
+ * actual native display. Legacy bindings retain their historical semantics. */
+export function nativeAnchorRotation(point:Point,item:Pick<Item,"x"|"y"|"width"|"height"|"rotation">,inverse=false):Point{
+  const angle=(item.rotation??0)*(inverse?-1:1)*Math.PI/180;
+  if(!angle)return point;
+  const cx=item.x+item.width/2,cy=item.y+item.height/2;
+  const dx=point.x-cx,dy=point.y-cy;
+  return {x:cx+dx*Math.cos(angle)-dy*Math.sin(angle),y:cy+dx*Math.sin(angle)+dy*Math.cos(angle)};
+}
+const bindingPoint = (binding: ConnectorBinding | undefined, byId: ReadonlyMap<string,Item>,native=false): Point | null => {
   if (!binding) return null;
   const target = byId.get(binding.itemId);
   if (!target) return null;
-  return {
+  const point={
     x: target.x + target.width * binding.nx,
     y: target.y + target.height * binding.ny,
   };
+  return native?nativeAnchorRotation(point,target):point;
 };
 
-export const syncBoundConnectors = (source: Item[]): Item[] => {
+export const syncBoundConnectors = (source: Item[],preserveNativeBindings=false): Item[] => {
   // Neither connector-free boards nor standalone arrows need any anchor
   // rebuild. Preserve object identities so heavy subject widgets don't
   // rerender just because somebody rotates or resizes an unrelated item.
@@ -50,19 +60,19 @@ export const syncBoundConnectors = (source: Item[]): Item[] => {
     (item.connectorStartBinding||item.connectorEndBinding)))return source;
   // Anchors share one lookup index. Rebuild ONLY when the resolved geometry
   // actually changes, not every connector on every pointermove.
-  const byId=new Map(source.map(item=>[item.id,item] as const));
+  const byId=new Map(source.filter(item=>!preserveNativeBindings||!item.hidden&&isNativeConnectorTarget(item)).map(item=>[item.id,item] as const));
   let changed=false;
   const next=source.map((item) => {
     if(item.kind!=="connector"||
       (!item.connectorStartBinding&&!item.connectorEndBinding))return item;
     const startFallback = { x: item.x + (item.connectorStart?.x ?? 0), y: item.y + (item.connectorStart?.y ?? item.height / 2) };
     const endFallback = { x: item.x + (item.connectorEnd?.x ?? item.width), y: item.y + (item.connectorEnd?.y ?? item.height / 2) };
-    const boundStart = bindingPoint(item.connectorStartBinding, byId);
-    const boundEnd = bindingPoint(item.connectorEndBinding, byId);
+    const boundStart = bindingPoint(item.connectorStartBinding, byId,preserveNativeBindings);
+    const boundEnd = bindingPoint(item.connectorEndBinding, byId,preserveNativeBindings);
     const start = boundStart ?? startFallback;
     const end = boundEnd ?? endFallback;
-    const startBinding = boundStart ? item.connectorStartBinding : undefined;
-    const endBinding = boundEnd ? item.connectorEndBinding : undefined;
+    const startBinding = boundStart||preserveNativeBindings ? item.connectorStartBinding : undefined;
+    const endBinding = boundEnd||preserveNativeBindings ? item.connectorEndBinding : undefined;
     const rebuilt = connectorItemFromPoints(
       start,
       end,
@@ -102,4 +112,37 @@ export function rebuildBoardConnector(base:Item,start:Point,end:Point,startBindi
     base.weight??3,base.id,base.connectorRouting??"straight",startBinding,endBinding,base.text,
     base.arrowHeadStyle??"triangle",base.arrowHeadSize??8);
   return {...base,...geometry,connectorStartBinding:startBinding,connectorEndBinding:endBinding};
+}
+
+/** Native anchor scope is intentionally identical to the server's target
+ * policy. Ink, other connectors and frame containers are not stable targets. */
+export function isNativeConnectorTarget(item:Pick<Item,"kind">):boolean{
+  return ["text","shape","image","pdf","formula","sticky","table"].includes(item.kind);
+}
+export function projectNativeConnectors(source:Item[]):Item[]{
+  return syncBoundConnectors(source,true);
+}
+function canonicalConnectorValue(value:unknown){
+  return JSON.stringify(value,(_key,v)=>v&&typeof v==="object"&&!Array.isArray(v)?
+    Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
+}
+/** Convert an explicit UI edit of a derived connector back to its durable
+ * body. Moving or hiding an anchor is NOT a connector edit. Style changes
+ * keep the original fallback coordinates; endpoint/detach commands replace
+ * them intentionally. Deletion must hide the exact canonical body. */
+export function nativeConnectorEdit(raw:Item,old:Item,next:Item|undefined,source:Item[]):Item|null{
+  const projected=projectNativeConnectors(source.map(item=>item.id===raw.id?raw:item)).find(item=>item.id===raw.id);
+  if(!projected||canonicalConnectorValue(projected)!==canonicalConnectorValue(old))return null;
+  if(!next)return {...raw,hidden:true};
+  const geometry=["x","y","width","height","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding"] as const;
+  const geometryChanged=geometry.some(key=>canonicalConnectorValue(old[key])!==canonicalConnectorValue(next[key]));
+  const updated={...raw};
+  for(const key of new Set([...Object.keys(old),...Object.keys(next)])){
+    if(key==="id"||geometry.includes(key as typeof geometry[number]))continue;
+    const field=key as keyof Item;
+    if(canonicalConnectorValue(old[field])!==canonicalConnectorValue(next[field]))
+      Object.assign(updated,{[key]:next[field]});
+  }
+  if(geometryChanged)for(const key of geometry)Object.assign(updated,{[key]:next[key]});
+  return updated;
 }

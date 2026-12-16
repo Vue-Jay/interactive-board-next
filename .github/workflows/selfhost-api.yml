@@ -339,6 +339,13 @@ jobs:
                           result=await client.get("/api/v1/admin/board-presence",headers=headers)
                           assert result.status_code==200,result.text
                           return result.json()
+                      async def board_roster(board):
+                          path=f"/api/v1/boards/{board}/ink-vnext/presence"
+                          assert (await client.get(path)).status_code==401
+                          result=await client.get(path,headers=headers)
+                          assert result.status_code==200,result.text
+                          assert result.headers["cache-control"]=="no-store"
+                          return result.json()
                       async def wait_for_frame(socket,kind):
                           async with asyncio.timeout(10):
                               while True:
@@ -351,23 +358,37 @@ jobs:
                               origin="https://lektrus.example") as socket:
                               await socket.send(json.dumps({"type":"hello","protocol":"lektrus-ink-v1",
                                   "token":login.json()["access_token"],"after":None,"board_id":str(board),
-                                  "pilot_epoch":1,"object_motion":True,"presence_visible":False}))
-                              await wait_for_frame(socket,"ready")
+                                  "pilot_epoch":1,"object_motion":True,"presence_visible":False,"cursor_exchange":True}))
+                              ready=await wait_for_frame(socket,"ready")
+                              assert ready["cursor_exchange"] is True
+                              await socket.send(json.dumps({"type":"cursor_exchange","position":[123,456]}))
+                              assert (await wait_for_frame(socket,"cursor_exchange"))["cursors"]==[]
                               assert str(board) not in await roster()
+                              assert await board_roster(board)==[]
                               await socket.send(json.dumps({"type":"presence_visibility","visible":True}))
                               await socket.send(json.dumps({"type":"ping"}))
                               await wait_for_frame(socket,"pong")
                               assert [u["name"] for u in (await roster())[str(board)]]==["CI"]
+                              assert [u["name"] for u in await board_roster(board)]==["CI"]
+                              assert await board_roster(legacy if board==new else new)==[]
+                              await asyncio.sleep(.2)
+                              await socket.send(json.dumps({"type":"cursor_exchange","position":[123,456]}))
+                              cursors=(await wait_for_frame(socket,"cursor_exchange"))["cursors"]
+                              assert len(cursors)==1 and cursors[0]["name"]=="CI" and cursors[0]["x"]==123
                               await socket.send(json.dumps({"type":"presence_visibility","visible":False}))
                               await socket.send(json.dumps({"type":"ping"}))
                               await wait_for_frame(socket,"pong")
                               assert str(board) not in await roster()
+                              await asyncio.sleep(.2)
+                              await socket.send(json.dumps({"type":"cursor_exchange","position":[999,999]}))
+                              assert (await wait_for_frame(socket,"cursor_exchange"))["cursors"]==[]
                               await socket.send(json.dumps({"type":"presence_visibility","visible":True}))
                               await socket.send(json.dumps({"type":"ping"}))
                               await wait_for_frame(socket,"pong")
                           async with asyncio.timeout(10):
                               while str(board) in await roster():
                                   await asyncio.sleep(.1)
+                          assert await board_roster(board)==[]
                   assert await conn.fetchval("SELECT count(*) FROM board_migration_admissions")==1
                   assert await conn.fetchval("SELECT count(*) FROM lektrus_native_schema_versions")==1
                   print("Amvera release: legacy unchanged until explicit admin cutover, native and durable import PASS")

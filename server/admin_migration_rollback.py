@@ -49,7 +49,7 @@ async def _candidate(conn,board,actor_id,*,gateway,legacy_busy):
         WHERE board_id=$1 AND approved IS NULL)""",board):
         raise ValueError("pending_attachment_approvals")
     bundle=await _audited_recovery(conn,board,stream,epoch)
-    if "nativeAssets" in bundle:
+    if "nativeAssets" in bundle and not bundle["source"].get("editableImport"):
         raise ValueError("migration_rollback_import_required")
     manifest=await asyncio.to_thread(mixed_manifest,bundle["source"]["document"])
     copied=await conn.fetch("""SELECT asset_id,content_type,size_bytes,sha256,storage_name,

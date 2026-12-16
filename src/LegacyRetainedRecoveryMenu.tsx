@@ -8,7 +8,7 @@ const labels={indexedWorkingCopy:"Рабочая копия IndexedDB",localWork
   rejectedStudentInserts:"Отдельно сохранённые объекты ученика"} as const;
 
 // Mounted only in the isolated fresh rollback editor or authenticated recovery entry.
-export default function LegacyRetainedRecoveryMenu({board,account,migration=false}:{board:string;account:string;migration?:boolean}){
+export default function LegacyRetainedRecoveryMenu({board,account,migration=false,inline=false}:{board:string;account:string;migration?:boolean;inline?:boolean}){
   const [report,setReport]=useState<LegacyRetainedRecovery|MigrationRetainedRecovery|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(false);
   const generation=useRef(0);
@@ -29,10 +29,10 @@ export default function LegacyRetainedRecoveryMenu({board,account,migration=fals
     try{a.click()}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
   }
   const records=report?Object.entries(report.records):[];
-  return <details className="lectris-layout-picker" data-dismiss-outside
+  return <details className={inline?"legacy-draft-action":"lectris-layout-picker"} data-dismiss-outside
     onToggle={event=>{if(!event.currentTarget.open)clear()}}>
-    <summary aria-label="Старые черновики" title="Старые черновики">Черновики</summary>
-    <div className="lectris-layout-menu" data-legacy-retained-recovery>
+    <summary aria-label="Старые черновики" title="Старые черновики">{inline?"Старые черновики":"Черновики"}</summary>
+    <div className={inline?"topbar-menu-section":"lectris-layout-menu"} data-legacy-retained-recovery>
       <strong>Сохранённые данные старого редактора</strong>
       <span>Только чтение. Не восстанавливаются автоматически.</span>
       {migration&&<span>Проверяется только этот браузер и аккаунт. Проверьте остальные устройства отдельно.</span>}

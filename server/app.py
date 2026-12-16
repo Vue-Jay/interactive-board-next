@@ -35,6 +35,7 @@ from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
 from fastapi.responses import JSONResponse, Response
 from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group, run_history_compactor
+from ink_board_metadata import read_metadata as read_vnext_metadata, save_metadata as save_vnext_metadata
 from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS, read_vnext_export_state
 import attachment_approvals as approvals
 from board_visits import make_visit_router
@@ -361,7 +362,7 @@ async def current_user(request: Request, authorization: str | None = Header(None
             "/api/v1/boards/{board_id}", "/api/v1/boards/{board_id}/document",
             "/api/v1/boards/{board_id}/assets", "/api/v1/boards/{board_id}/assets/{asset_id}",
             "/api/v1/boards/{board_id}/comments", "/api/v1/boards/{board_id}/comment-participants",
-            "/api/v1/boards/{board_id}/visits",
+            "/api/v1/boards/{board_id}/visits", "/api/v1/boards/{board_id}/ink-vnext/metadata",
         }
         # Guests may submit only validated technical events for their own
         # board. Reading/exporting the journal remains administrator-only.
@@ -732,6 +733,14 @@ async def set_shared_board_metadata(board_id: UUID, request: Request, user, chan
                 error(403, "Название и предмет доступны владельцу, сопреподавателю и администратору.")
             if not user["is_admin"] and await conn.fetchval("SELECT billing_readonly($1)", board_id):
                 error(403, "Доска доступна только для просмотра.")
+            frozen=await conn.fetchval("SELECT COALESCE((to_jsonb(b)->>\'ink_vnext_legacy_frozen\')::boolean,false) FROM boards b WHERE id=$1",board_id)
+            if frozen:
+                from ink_protocol_fence import read_pilot_epoch
+                try: await read_pilot_epoch(conn,board_id)
+                except PermissionError: error(409,"Новый режим синхронизации недоступен.")
+                await save_vnext_metadata(conn,board_id,changes,can_background=role=="owner")
+                updated=await conn.fetchrow("SELECT id,owner_id,title,created_at,updated_at,deleted_at FROM boards WHERE id=$1",board_id)
+                return board_view(updated,role,participant)
             version = await conn.fetchval("SELECT version FROM board_documents WHERE board_id=$1", board_id)
             if version is None:
                 # Do not initialize the document here: template imports and
@@ -938,6 +947,9 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
         error(409, "Новый режим синхронизации недоступен.")
     if kind=="native":
         result["nativeBoard"]=True
+    elif result["source"].get("editableImport") and gateway.persistent_imports:
+        result["importedEditor"]=True
+        result["editableImport"]=True
     elif gateway.new_boards and gateway.motion_enabled(board_id):
         from ink_mixed_manifest import mixed_manifest
         from admin_board_migration import require_ordinary_editor_source
@@ -966,6 +978,42 @@ async def application_ink_entry(board_id: UUID, request: Request, authorization:
             else:
                 result["importedEditor"]=True
     return JSONResponse(result, headers={"Cache-Control":"no-store"})
+
+
+@app.get("/api/v1/boards/{board_id}/ink-vnext/metadata")
+async def get_ink_metadata(board_id: UUID, request: Request, epoch: int = Query(..., ge=1), user=Depends(current_user)):
+    from ink_protocol_fence import require_pilot_epoch
+    async with request.app.state.pool.acquire() as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        await board_access(conn,board_id,user["id"])
+        try: await require_pilot_epoch(conn,board_id,epoch)
+        except PermissionError: error(409,"Режим доски изменился.")
+        value=await read_vnext_metadata(conn,board_id)
+    return JSONResponse(value,headers={"Cache-Control":"no-store"})
+
+@app.patch("/api/v1/boards/{board_id}/ink-vnext/metadata")
+async def patch_ink_metadata(board_id: UUID, changes: dict, request: Request, epoch: int = Query(..., ge=1), user=Depends(current_user)):
+    from ink_protocol_fence import require_pilot_epoch
+    async with request.app.state.pool.acquire() as conn, conn.transaction():
+        _,role=await board_access(conn,board_id,user["id"],lock=True)
+        participant=await board_participant(conn,board_id,user,role)
+        if not can_edit_board_metadata(user,participant) or user["guest_board_id"] is not None:
+            error(403,"Настройки доступны преподавателю.")
+        if not user["is_admin"] and await conn.fetchval("SELECT billing_readonly($1)",board_id):
+            error(403,"Доска доступна только для просмотра.")
+        try: await require_pilot_epoch(conn,board_id,epoch)
+        except PermissionError: error(409,"Режим доски изменился.")
+        value=await save_vnext_metadata(conn,board_id,changes,can_background=role=="owner")
+    return JSONResponse(value,headers={"Cache-Control":"no-store"})
+
+@app.get("/api/v1/boards/{board_id}/ink-vnext/presence")
+async def application_ink_presence(board_id: UUID, request: Request, user=Depends(current_user)):
+    # Read-only board-scoped roster. Never open a Legacy subscriber or grant a writer.
+    async with request.app.state.pool.acquire() as conn:
+        await board_access(conn, board_id, user["id"])
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    if gateway is None or not await gateway.allows_board(board_id):
+        error(409, "Новый режим синхронизации недоступен.")
+    return JSONResponse(gateway.board_presence(board_id), headers={"Cache-Control":"no-store"})
 
 
 @app.websocket("/api/v1/boards/{board_id}/ink-vnext/events")
@@ -1842,9 +1890,12 @@ async def native_attachment_mode(conn, board_id, request):
     """The board row is already locked; no legacy writer or second socket."""
     native = await conn.fetchval("""SELECT coalesce((to_jsonb(b)->>'ink_vnext_native')::boolean,false)
         FROM boards b WHERE id=$1""", board_id)
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    if not native and getattr(gateway,"persistent_imports",False):
+        from admin_migration_admission import persistent_import_on_connection
+        native=await persistent_import_on_connection(conn,board_id,editable=True)
     if not native:
         return False
-    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
     if (not getattr(gateway, "new_boards", False) or board_id in getattr(gateway,"boards",()) or not await conn.fetchval(
         """SELECT writer_mode='isolated_test' AND requires_pilot_epoch
             FROM ink_vnext_streams WHERE board_id=$1""", board_id)):
@@ -1879,6 +1930,9 @@ async def get_attachment_requests(board_id: UUID, request: Request, user=Depends
         participant = await board_participant(conn, board_id, user, role)
         native = await conn.fetchval("""SELECT coalesce((to_jsonb(b)->>'ink_vnext_native')::boolean,false)
             FROM boards b WHERE id=$1""",board_id)
+        if not native and getattr(getattr(request.app.state,"ink_vnext_gateway",None),"persistent_imports",False):
+            from admin_migration_admission import persistent_import_on_connection
+            native=await persistent_import_on_connection(conn,board_id,editable=True)
         if native:
             from ink_role_policy import ink_participant_capabilities
             participant, _, _ = ink_participant_capabilities(role,participant)

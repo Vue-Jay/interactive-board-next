@@ -39,6 +39,23 @@ globalThis.sessionStorage=storage();
 assert.equal(tool.readBoardSessionTool("board-1","teacher"),"select");
 globalThis.sessionStorage=firstTab;
 assert.equal(tool.readBoardSessionTool("board-1","teacher"),"marker");
+// Native and imported editor epochs never overwrite Legacy or each other.
+tool.writeBoardSessionTool("board-1","teacher","pen",7);
+tool.writeBoardSessionTool("board-1","student","eraser",7);
+assert.equal(tool.readBoardSessionTool("board-1","teacher",7),"pen");
+assert.equal(tool.readBoardSessionTool("board-1","student",7),"eraser");
+assert.equal(tool.readBoardSessionTool("board-1","teacher"),"marker");
+assert.equal(tool.readBoardSessionTool("board-1","teacher",8),"select");
+assert.equal(tool.readBoardSessionTool("board-2","teacher",7),"select");
+for(const id of tool.BOARD_SESSION_TOOLS){
+ const basic=["select","hand","lasso","pen","marker","eraser"].includes(id);
+ const native=basic||["text","shape","formula","sticky","media","table","frame","connector","cover","checklist","quiz","flashcard","graph"].includes(id);
+ assert.equal(tool.canUseAuthoritySessionTool(id,false,false),basic,id+" imported teacher");
+ assert.equal(tool.canUseAuthoritySessionTool(id,false,true),basic,id+" imported student");
+ assert.equal(tool.canUseAuthoritySessionTool(id,true,false),native,id+" native teacher");
+ assert.equal(tool.canUseAuthoritySessionTool(id,true,true),native&&!["formula","table","frame","cover","checklist","quiz","flashcard","graph"].includes(id),id+" native student");
+}
+assert.equal(tool.canUseAuthoritySessionTool("unknown",true,false),false);
 // Persisted pencil pressure must allow the actual fifth preset: 22px.
 const ink=load("src/inkPreferences.ts");
 const defaults=ink.DEFAULT_INK_PREFERENCES;
@@ -85,18 +102,21 @@ assert.match(inkCss,/\.lektrus-ink-five-widths>\.lektrus-ink-width-button\{/);
 assert.match(inkCss,/pointer-events:auto!important/,
  "All five ink thickness buttons must receive pointer and touch events");
 const app=fs.readFileSync("src/BoardApp.tsx","utf8");
-assert.match(app,/useState<Tool>\(\(\)=>authorityEditor\?"select":readBoardSessionTool\(boardSummary\.id,authUser\.id\)\)/);
-assert.match(app,/writeBoardSessionTool\(boardSummary\.id,authUser\.id,tool\)/);
+assert.match(app,/const toolSessionEpoch=applicationServices\?authorityEditor\?\.epoch:undefined/);
+assert.match(app,/const persistSessionTool=!authorityEditor\|\|applicationServices/);
+assert.match(app,/useState<Tool>\(\(\)=>persistSessionTool\?readBoardSessionTool\(boardSummary\.id,authUser\.id,toolSessionEpoch\):"select"\)/);
+assert.match(app,/writeBoardSessionTool\(boardSummary\.id,authUser\.id,tool,toolSessionEpoch\)/);
 assert.match(app,/const \[editingTool, setToolState\] = useState<Tool>/);
-assert.match(app,/const tool:Tool=canEdit\?editingTool:"hand"/,
+assert.match(app,/const tool:Tool=canEdit\?\(authorityEditor&&!canUseAuthoritySessionTool\(editingTool,authorityEditor\.nativeObjects!==false,isStudent\)\?"select":editingTool\):"hand"/,
  "Viewers always navigate with the hand without overwriting their editing tool");
 assert.match(app,/const setTool: typeof setToolState = useCallback\(next=>\{\s*if\(!canEdit\)return;/,
  "A viewer cannot switch to an editing tool");
 assert.match(app,/const setTool: typeof setToolState = useCallback/);
 assert.match(app,/const viewerToolRef = useRef\(tool\)/);
-assert.match(app,/viewerToolRef\.current=chosen;\s*if\(!authorityEditor\)writeBoardSessionTool\(boardSummary\.id,authUser\.id,chosen\);\s*setToolState\(chosen\)/,
+assert.match(app,/if\(authorityEditor&&!canUseAuthoritySessionTool\(chosen,authorityEditor\.nativeObjects!==false,isStudent\)\)return;/);
+assert.match(app,/viewerToolRef\.current=chosen;\s*if\(persistSessionTool\)writeBoardSessionTool\(boardSummary\.id,authUser\.id,chosen,toolSessionEpoch\);\s*setToolState\(chosen\)/,
  "The viewer's tool must be stored BEFORE React schedules a UI update");
-assert.match(app,/useLayoutEffect\(\(\)=>\{\s*viewerToolRef\.current=tool;\s*if\(canEdit&&!authorityEditor\)writeBoardSessionTool\(boardSummary\.id,authUser\.id,tool\)/,
+assert.match(app,/useLayoutEffect\(\(\)=>\{\s*viewerToolRef\.current=tool;\s*if\(canEdit&&persistSessionTool\)writeBoardSessionTool\(boardSummary\.id,authUser\.id,tool,toolSessionEpoch\)/,
  "Keep individual tool selection intact on document re-render");
 const dockCss=fs.readFileSync("src/lektrusMobileWorkspacePolish.css","utf8");
 const style=fs.readFileSync("src/lektrusResponsive.css","utf8");

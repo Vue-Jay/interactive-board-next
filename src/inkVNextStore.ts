@@ -75,11 +75,133 @@ export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generat
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
-    requireInk(native&&["text","shape","image","pdf","formula","sticky"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
-      typeof body.text==="string"&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
+    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
+      typeof body.text==="string"&&(body.locked===undefined||typeof body.locked==="boolean")&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
       (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
       (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||
         typeof body.pdfPage==="number"&&Number.isInteger(body.pdfPage)&&body.pdfPage>=1&&body.pdfPage<=256)),"invalid_native_body");
+    if(body.kind==="connector"){
+      requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        typeof body.weight==="number"&&body.weight>=1&&body.weight<=16&&
+        ["line","arrow","double"].includes(String(body.connectorStyle))&&["straight","elbow"].includes(String(body.connectorRouting))&&
+        ["triangle","open","stealth","diamond","oval"].includes(String(body.arrowHeadStyle))&&
+        typeof body.arrowHeadSize==="number"&&body.arrowHeadSize>=4&&body.arrowHeadSize<=24,"invalid_native_connector");
+      for(const field of ["connectorStartBinding","connectorEndBinding"]){
+        if(body[field]===undefined)continue;
+        const b=object(body[field]);
+        requireInk(Object.keys(b).length===3&&typeof b.itemId==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(b.itemId)&&
+          b.itemId!==raw.id&&typeof b.nx==="number"&&b.nx>=0&&b.nx<=1&&typeof b.ny==="number"&&b.ny>=0&&b.ny<=1,"invalid_native_connector_binding");
+        Object.freeze(b);
+      }
+      for(const field of ["connectorStart","connectorEnd"]){
+        const p=object(body[field]);
+        requireInk(Object.keys(p).length===2&&typeof p.x==="number"&&typeof p.y==="number"&&
+          p.x>=0&&p.x<=Number(body.width)&&p.y>=0&&p.y<=Number(body.height),"invalid_native_connector_endpoint");
+        Object.freeze(p);
+      }
+    }
+    if(body.kind==="graph"||body.kind==="fraction"){
+      const safeInt=(v:unknown,min:number,max:number)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=min&&v<=max;
+      requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color),"invalid_native_math");
+      if(body.kind==="fraction"){
+        requireInk(["circle","bar"].includes(String(body.fractionMode))&&safeInt(body.fractionDenominator,1,Number.MAX_SAFE_INTEGER)&&safeInt(body.fractionNumerator,0,Number(body.fractionDenominator)),"invalid_native_math");
+      }else if(["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic"].includes(String(body.graphFigureId))){
+        const figure=String(body.graphFigureId);
+        if(figure==="chem-periodic"){
+          const highlights=body.sciencePeriodicHighlights??[];
+          requireInk(Array.isArray(highlights)&&highlights.length<=24&&highlights.every(v=>safeInt(v,1,118))&&
+            ["school","long"].includes(String(body.sciencePeriodicLayout??"school"))&&
+            (body.sciencePeriodicShowNames===undefined||typeof body.sciencePeriodicShowNames==="boolean"),"invalid_native_science");
+        }else if(figure==="chem-atom"){
+          const atom=object(body.scienceAtomModel);
+          requireInk(safeInt(atom.atomicNumber,1,118)&&["shell","orbit","orbital","nucleus","lewis"].includes(String(atom.mode))&&
+            typeof atom.labelX==="number"&&Number.isFinite(atom.labelX)&&typeof atom.labelY==="number"&&Number.isFinite(atom.labelY)&&
+            typeof atom.showElectronConfiguration==="boolean","invalid_native_science");
+        }else{
+          const doc=object(figure==="physics-forces"?body.scienceMechanics:figure==="physics-optics"?body.scienceOptics:body.scienceCircuit);
+          const limits=figure==="physics-forces"?[["bodies",60],["supports",60],["forces",180]] as const:
+            figure==="physics-optics"?[["elements",80],["rays",160]] as const:[["components",120],["junctions",240],["wires",400]] as const;
+          requireInk(doc.version===1&&limits.every(([k,max])=>{const values=doc[k];return Array.isArray(values)&&values.length<=max&&values.every(v=>v!==null&&typeof v==="object"&&!Array.isArray(v))}),"invalid_native_science");
+        }
+      }else if(body.graphFigureId==="lektrus-chart"){
+        const entries=body.chartEntries;
+        requireInk(["bar","line","pie"].includes(String(body.chartStyle))&&Array.isArray(entries)&&entries.length>=1&&entries.length<=12&&entries.every(v=>{
+          const e=object(v);return typeof e.label==="string"&&e.label.length<=160&&typeof e.value==="number"&&Number.isFinite(e.value)&&Math.abs(e.value)<=1e9;
+        }),"invalid_native_math");
+      }else{
+        requireInk(["free","blank","linear","quadratic","hyperbola","sine","cosine","number-line","triangle","quadrilateral","angle","circle","unit-circle","cube","prism","pyramid","cone","cylinder","triangle-right","triangle-equilateral","triangle-isosceles","square","rectangle","parallelogram","rhombus","kite","trapezoid","trapezoid-isosceles","trapezoid-right","pentagon","hexagon","octagon","segment","ray","line","parallel","perpendicular","rectangular-prism","triangular-pyramid","sphere","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest",""].includes(String(body.graphFigureId??""))&&
+          ["function","coordinates","geometry","unit-circle","number-line"].includes(String(body.graphPurpose)),"invalid_native_math");
+        const pts=body.graphPoints??[];
+        requireInk(Array.isArray(pts)&&pts.length<=80&&pts.every(v=>{
+          const p=object(v);return typeof p.x==="number"&&Number.isFinite(p.x)&&Math.abs(p.x)<=1e6&&typeof p.y==="number"&&Number.isFinite(p.y)&&Math.abs(p.y)<=1e6;
+        }),"invalid_native_math");
+        if(["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(String(body.graphFigureId))){
+          const motionPoints=pts.map(v=>object(v));
+          requireInk(body.graphPurpose==="coordinates"&&body.graphAxisMode==="both"&&body.graphXMin===0&&
+            typeof body.graphXMax==="number"&&body.graphXMax>=1&&body.graphXMax<=10000&&
+            body.graphShowCurve!==true&&!body.graphExpression&&
+            motionPoints.every(p=>Number(p.x)>=0&&Number(p.x)<=10000)&&
+            new Set(motionPoints.map(p=>p.x)).size===motionPoints.length&&
+            new Set(motionPoints.filter(p=>p.id).map(p=>p.id)).size===motionPoints.filter(p=>p.id).length,
+            "invalid_native_math");
+        }
+      }
+      const freezeMath=(v:unknown):void=>{if(v&&typeof v==="object"){for(const child of Object.values(v))freezeMath(child);Object.freeze(v)}};
+      freezeMath(body);
+    }
+    if(body.kind==="quiz"){
+      const options=body.quizOptions;
+      requireInk(Array.isArray(options)&&options.length>=2&&options.length<=8&&
+        options.every(v=>typeof v==="string"&&v.length<=4000)&&
+        typeof body.quizCorrect==="number"&&Number.isInteger(body.quizCorrect)&&body.quizCorrect>=0&&body.quizCorrect<options.length&&
+        (body.quizSelected===undefined||typeof body.quizSelected==="number"&&Number.isInteger(body.quizSelected)&&body.quizSelected>=0&&body.quizSelected<options.length)&&
+        (body.quizRevealed===undefined||typeof body.quizRevealed==="boolean")&&
+        (body.quizExplanation===undefined||typeof body.quizExplanation==="string"&&body.quizExplanation.length<=10000)&&
+        typeof body.text==="string"&&body.text.length<=4000&&
+        typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&body.fontSize>=10&&body.fontSize<=32),"invalid_native_quiz");
+      Object.freeze(options);
+    }
+    if(body.kind==="flashcard"){
+      requireInk(typeof body.flashcardBack==="string"&&body.flashcardBack.length<=10000&&
+        typeof body.text==="string"&&body.text.length<=10000&&
+        (body.flashcardFlipped===undefined||typeof body.flashcardFlipped==="boolean")&&
+        (body.flashcardMastery===undefined||body.flashcardMastery==="again"||body.flashcardMastery==="known")&&
+        typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&body.fontSize>=10&&body.fontSize<=48),"invalid_native_flashcard");
+    }
+    if(body.kind==="checklist"){
+      const entries=body.checklistItems,done=body.checklistDone;
+      requireInk(Array.isArray(entries)&&entries.length>=1&&entries.length<=40&&
+        entries.every(value=>typeof value==="string"&&value.length<=4000)&&
+        Array.isArray(done)&&done.length===entries.length&&done.every(value=>typeof value==="boolean")&&
+        typeof body.text==="string"&&body.text.length<=400&&
+        typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&body.fontSize>=10&&body.fontSize<=32),"invalid_native_checklist");
+      Object.freeze(entries);Object.freeze(done);
+    }
+    if(body.kind==="cover"){
+      requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        (body.coverOpen===undefined||typeof body.coverOpen==="boolean")&&
+        (body.coverOpacity===undefined||typeof body.coverOpacity==="number"&&Number.isFinite(body.coverOpacity)&&body.coverOpacity>=0&&body.coverOpacity<=1)&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&body.fontSize>=10&&body.fontSize<=48),"invalid_native_cover");
+    }
+    if(body.kind==="frame"){
+      requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
+        typeof body.text==="string"&&body.text.length<=240&&
+        (body.presentationOrder===undefined||typeof body.presentationOrder==="number"&&Number.isSafeInteger(body.presentationOrder)&&body.presentationOrder>=0)&&
+        (body.notes===undefined||typeof body.notes==="string"&&body.notes.length<=40000),"invalid_native_frame");
+    }
+    if(body.kind==="table"){
+      const rows=body.tableRows,cols=body.tableCols,cells=body.tableCells;
+      requireInk(typeof rows==="number"&&Number.isInteger(rows)&&rows>=1&&rows<=20&&
+        typeof cols==="number"&&Number.isInteger(cols)&&cols>=1&&cols<=12&&Array.isArray(cells)&&
+        cells.length===rows*cols&&cells.every(cell=>typeof cell==="string"&&cell.length<=4000)&&
+        ["tableHeader","tableStripe","tableCompact"].every(key=>body[key]===undefined||typeof body[key]==="boolean")&&
+        (body.tableAlign===undefined||["left","center","right"].includes(String(body.tableAlign)))&&
+        (body.fontSize===undefined||typeof body.fontSize==="number"&&Number.isFinite(body.fontSize)&&body.fontSize>=9&&body.fontSize<=32),"invalid_native_table");
+      Object.freeze(cells);
+    }
     if(body.imageCrop)Object.freeze(body.imageCrop);
     Object.freeze(body);
   }

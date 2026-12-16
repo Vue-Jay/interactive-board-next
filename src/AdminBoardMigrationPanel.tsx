@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {AdminBoardOnline} from "./AdminBoardOnline";
 import type {AdminBoardPresence} from "./selfhostApi";
 import type {AdminBoardSummary} from "./boardStore";
@@ -12,11 +12,12 @@ const reasons:Record<string,string>={
  migration_hidden_objects:"Есть скрытые объекты. Их перенос пока не поддерживается.",
  migration_grouped_objects:"Есть сгруппированные объекты. Их перенос пока не поддерживается.",
  migration_nested_ink:"Есть объекты со встроенными рукописными штрихами.",
+ migration_document_format:"Проверьте название, предмет и положение камеры. Откройте и сохраните доску в старом редакторе.",
  migration_object_geometry:"Геометрия или поля одного из объектов несовместимы с новым редактором.",
  pilot_raster_pixel_capacity:"Изображения превышают безопасный лимит декодирования (32 млн пикселей суммарно, 16 млн на файл).",
  pilot_raster_unsupported_mime:"Есть изображение неподдерживаемого формата.",
  pilot_unsupported_legacy_object:"Есть неподдержанные типы объектов.",
- preliminary_only:"Предварительная проверка пройдена. Нужна проверка замороженной копии и отката.",
+ preliminary_only:"Совместимость проверена. Подтвердите сохранение работы и запустите перенос.",
  source_changed:"Сохранённая версия изменилась. Повторите проверку.",
  attachment_backup_required:"Для переноса вложений требуется отдельная резервная копия файлов.",
  attachment_backup_capacity:"Суммарный размер вложений превышает 32 МиБ. Копия не создана.",
@@ -38,43 +39,109 @@ const reasons:Record<string,string>={
 };
 export default function AdminBoardMigrationPanel({boards,presence,loaded,onOpenBoard,onCopyId,onJournal,journalBusy,query,onQuery,filter,onFilter}:{boards:AdminBoardSummary[];presence?:AdminBoardPresence|null;loaded:boolean;onOpenBoard:(board:AdminBoardSummary)=>void;onCopyId:(id:string)=>Promise<void>;onJournal:(id:string)=>Promise<void>;journalBusy:string|null;query:string;onQuery:(value:string)=>void;filter:string;onFilter:(value:string)=>void}){
  const [busy,setBusy]=useState<string|null>(null);
+ const [phase,setPhase]=useState("");
  const [ack,setAck]=useState<Record<string,boolean>>({});
  const [reverseAck,setReverseAck]=useState<Record<string,boolean>>({});
  const [reverse,setReverse]=useState<Record<string,AdminMigrationRollback>>({});
  const [results,setResults]=useState<Record<string,AdminMigrationPreflight>>({}),[error,setError]=useState("");
+ const [batch,setBatch]=useState<AdminMigrationPreflight[]>([]);
+ const [batchAck,setBatchAck]=useState(false);
+ const [report,setReport]=useState("");
+ const stopped=useRef(false);
+ useEffect(()=>()=>{stopped.current=true},[]);
+ const clearBatch=()=>{setBatch([]);setBatchAck(false);setReport("")};
+ useEffect(clearBatch,[query,filter]);
  const search=query.trim().toLocaleLowerCase("ru");
  const rows=boards.filter(b=>(filter==="all"||(b.engineMarker??"unknown")===filter)&&(!search||[b.id,b.title,b.ownerName,b.ownerEmail].join(" ").toLocaleLowerCase("ru").includes(search)));
+ const legacy=rows.filter(b=>b.engineMarker==="legacy"&&results[b.id]?.status!=="activated"&&reverse[b.id]?.status!=="restored");
+ const selected=new Set(batch.map(item=>item.board_id));
+ const visible=new Set(legacy.map(b=>b.id));
+ const batchCurrent=batch.length>0&&batch.every(item=>visible.has(item.board_id)&&results[item.board_id]===item);
+ const scan=async()=>{
+  if(busy||!isSelfhostBackendEnabled())return;
+  clearBatch();setBusy("batch");setError("");setAck({});stopped.current=false;
+  const candidates:AdminMigrationPreflight[]=[];
+  try{
+   for(const [index,b] of legacy.entries()){
+    if(stopped.current)return;
+    setPhase(`Проверяем ${index+1} из ${legacy.length} · ${b.title}`);
+    const item=await selfhostAdminMigrationPreflight(b.id);
+    if(item.board_id!==b.id)throw Error("Несовпадение ID результата");
+    setResults(old=>({...old,[b.id]:item}));
+    if(item.status==="candidate"&&item.editable_objects===true&&item.version!==null&&item.source_digest&&
+       (item.asset_count===0||item.attachment_digest))candidates.push(item);
+   }
+   if(!stopped.current){
+    setBatch(candidates);
+    setReport(`Проверено ${legacy.length}. С полным редактированием можно перенести ${candidates.length}. Пропущено ${legacy.length-candidates.length}.`);
+   }
+  }catch(e){setError(e instanceof Error?e.message:"Не удалось проверить список")}
+  finally{setPhase("");setBusy(null)}
+ };
  const check=async(b:AdminBoardSummary)=>{
   if(busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy")return;
-  setBusy(b.id);setError("");setAck(old=>({...old,[b.id]:false}));setResults(old=>{const next={...old};delete next[b.id];return next});
+  clearBatch();setBusy(b.id);setError("");setAck(old=>({...old,[b.id]:false}));setResults(old=>{const next={...old};delete next[b.id];return next});
   try{const result=await selfhostAdminMigrationPreflight(b.id);if(result.board_id!==b.id)throw Error("Несовпадение ID результата");setResults(old=>({...old,[b.id]:result}))}
   catch(e){setError(e instanceof Error?e.message:"Не удалось выполнить проверку")}
   finally{setBusy(null)}
  };
- const prepare=async(b:AdminBoardSummary)=>{
+ const migrate=async(b:AdminBoardSummary)=>{
   const prior=results[b.id];
-  if(busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"||prior?.status!=="candidate"||prior.version===null||!prior.source_digest||(prior.asset_count!==0&&!prior.attachment_digest))return;
-  setBusy(b.id);setError("");
-  try{const result=await selfhostAdminMigrationPrepare(b.id,prior.version,prior.source_digest,prior.attachment_digest);if(result.board_id!==b.id)throw Error("Несовпадение ID результата");setResults(old=>({...old,[b.id]:result}))}
-  catch(e){setResults(old=>{const next={...old};delete next[b.id];return next});setError(e instanceof Error?e.message:"Не удалось сохранить копию")}
-  finally{setBusy(null)}
+  if(busy||!ack[b.id]||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"||prior?.status!=="candidate"||prior.version===null||!prior.source_digest||(prior.asset_count!==0&&!prior.attachment_digest))return;
+  clearBatch();setBusy(b.id);setError("");setAck(old=>({...old,[b.id]:false}));
+  try{await transfer(prior)}
+  catch(e){setError(e instanceof Error?e.message:"Не удалось перенести доску. Повторите проверку.")}
+  finally{setPhase("");setBusy(null)}
  };
- const confirm=async(b:AdminBoardSummary)=>{
-  const prior=results[b.id];
-  if(busy||!ack[b.id]||b.engineMarker!=="legacy"||prior?.status!=="prepared"||prior.version===null||!prior.source_digest)return;
-  setBusy(b.id);setError("");setAck(old=>({...old,[b.id]:false}));
-  try{const result=await selfhostAdminMigrationConfirm(b.id,prior.version,prior.source_digest,prior.attachment_digest);if(result.board_id!==b.id)throw Error("Несовпадение ID результата");setResults(old=>({...old,[b.id]:result}))}
-  catch(e){setResults(old=>{const next={...old};delete next[b.id];return next});setError(e instanceof Error?e.message:"Не удалось подтвердить подготовку")}
-  finally{setBusy(null)}
+ // Each step is bound to the exact version, document and asset inventory
+ // reviewed by the administrator. Never substitute a newer preflight.
+ const transfer=async(prior:AdminMigrationPreflight,progress="")=>{
+  const {board_id:id,version,source_digest:digest,attachment_digest:attachment}=prior;
+  if(version===null||!digest)throw Error(reasons.source_changed);
+  const accept=(result:AdminMigrationPreflight,expected:AdminMigrationPreflight["status"])=>{
+   if(result.board_id!==id)throw Error("Несовпадение ID результата");
+   if(result.status!=="blocked"){
+    if(result.status!==expected)throw Error("Неожиданный этап миграции");
+    if(result.version!==version||result.source_digest!==digest||(result.attachment_digest??null)!==(attachment??null))
+     throw Error(reasons.source_changed);
+    if(progress&&expected!=="confirmed"&&result.editable_objects!==true)throw Error(reasons.source_changed);
+   }
+   setResults(old=>({...old,[id]:result}));
+   return result.status===expected;
+  };
+  try{
+   setPhase(progress+"Сохраняем резервную копию…");
+   if(!accept(await selfhostAdminMigrationPrepare(id,version,digest,attachment),"prepared"))return false;
+   setPhase(progress+"Проверяем резервную копию…");
+   const confirmed=await selfhostAdminMigrationConfirm(id,version,digest,attachment);
+   if(!accept(confirmed,"confirmed"))return false;
+   if(!confirmed.activation_available||!confirmed.clearance_id||(progress&&!confirmed.persistent_available)){
+    setError(reasons.migration_activation_disabled);
+    stopped.current=true;
+    return false;
+   }
+   setPhase(progress+"Переключаем на vNext…");
+   return accept(await selfhostAdminMigrationActivate(id,version,digest,confirmed.clearance_id,attachment),"activated");
+  }catch(e){
+   setResults(old=>{const next={...old};delete next[id];return next});
+   throw e;
+  }
  };
- const activate=async(b:AdminBoardSummary)=>{
-  const prior=results[b.id];
-  if(busy||b.engineMarker!=="legacy"||prior?.status!=="confirmed"||!prior.activation_available||prior.version===null||!prior.source_digest||!prior.clearance_id)return;
-  if(!window.confirm("Переключить эту доску на vNext? Старые черновики не будут отправлены автоматически."))return;
-  setBusy(b.id);setError("");
-  try{const result=await selfhostAdminMigrationActivate(b.id,prior.version,prior.source_digest,prior.clearance_id,prior.attachment_digest);if(result.board_id!==b.id)throw Error("Несовпадение ID результата");setResults(old=>({...old,[b.id]:result}))}
-  catch(e){setResults(old=>{const next={...old};delete next[b.id];return next});setError(e instanceof Error?e.message:"Не удалось переключить доску")}
-  finally{setBusy(null)}
+ const runBatch=async()=>{
+  if(busy||!batchCurrent||!batchAck||!isSelfhostBackendEnabled())return;
+  setBusy("batch");setError("");setAck({});clearBatch();stopped.current=false;
+  let completed=0,checked=0;
+  try{
+   for(const item of batch){
+    if(stopped.current)break;
+    if(await transfer(item,`${checked+1} из ${batch.length} · `))completed++;
+    checked++;
+   }
+  }catch(e){setError(e instanceof Error?e.message:"Перенос прерван. Повторите проверку.")}
+  finally{
+   setReport(`Перенесено ${completed} из ${batch.length}. Пропущено ${checked-completed}. Без подтверждённого результата ${batch.length-checked}.`);
+   setPhase("");setBusy(null);
+  }
  };
  const reviewRollback=async(b:AdminBoardSummary)=>{
   if(busy||!isSelfhostBackendEnabled())return;
@@ -96,13 +163,23 @@ export default function AdminBoardMigrationPanel({boards,presence,loaded,onOpenB
  return <section className="admin-migration-panel" aria-label="Миграция досок">
   <header><h2>Миграция досок</h2><p>Предварительная проверка без записи в доски. Маркеры показывают состояние хранения, а не доступность активного движка.</p></header>
   <div className="admin-migration-summary">{Object.entries(labels).map(([key,label])=><span key={key}>{label}: {boards.filter(b=>(b.engineMarker??"unknown")===key).length}</span>)}</div>
-  <p>Проверяется сохранённая версия, геометрия, типы объектов, содержимое файлов и лимиты. Доски с открытым legacy-соединением пропускаются. Сервер не может проверить несохранённые изменения на отключённых устройствах. Перед переносом участники должны сохранить работу и проверить черновики на каждом устройстве. Переключение доступно только по явному подтверждению администратора и при включённом серверном допуске. После проверки совместимой доски можно сохранить копию документа и использованных изображений (до 32 МиБ файлов и 32 млн декодируемых пикселей суммарно, без отдельного ограничения числа изображений). PDF и другие неподдержанные объекты пока блокируют подготовку. Это не переключает движок. Поддерживаются только проверенные типы объектов; остальные доски остаются на Legacy.</p>
+  <p>Поиск и фильтр определяют список для проверки. Пакетный перенос включает только доски с полным редактированием. Перед переключением участники должны сохранить работу и проверить черновики на своих устройствах. Сервер сохраняет и проверяет резервную копию каждой доски и вложений (до 32 МиБ и 32 млн пикселей). Открытые доски, PDF и неподдержанные объекты остаются на Legacy.</p>
   {!isSelfhostBackendEnabled()&&<p role="status">Предварительная проверка доступна только на self-hosted сервере.</p>}
-  <div className="admin-user-filters"><input type="search" aria-label="Поиск досок для миграции" placeholder="Название, владелец или ID" value={query} onChange={e=>onQuery(e.target.value)}/><select aria-label="Фильтр движка" value={filter} onChange={e=>onFilter(e.target.value)}><option value="all">Все доски</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></div>
+  <div className="admin-user-filters"><input type="search" disabled={!!busy} aria-label="Поиск досок для миграции" placeholder="Название, владелец или ID" value={query} onChange={e=>onQuery(e.target.value)}/><select disabled={!!busy} aria-label="Фильтр движка" value={filter} onChange={e=>onFilter(e.target.value)}><option value="all">Все доски</option>{Object.entries(labels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></div>
+  {loaded&&isSelfhostBackendEnabled()&&<div className="admin-migration-batch">
+   <button type="button" className="boards-secondary" disabled={!!busy||!legacy.length} onClick={()=>void scan()}>Проверить все Legacy в списке ({legacy.length})</button>
+   {busy==="batch"&&<><span role="status">{phase}</span><button type="button" className="boards-secondary" onClick={()=>{stopped.current=true;setReport("Остановка после текущей доски.")}}>Остановить после текущей</button></>}
+   {report&&<span role="status">{report}</span>}
+   {batchCurrent&&<><label><input type="checkbox" checked={batchAck} disabled={!!busy} onChange={e=>setBatchAck(e.target.checked)}/> Для всех отмеченных досок работа сохранена на проверенных устройствах. Офлайн-черновики других устройств не проверены и автоматически не переносятся.</label>
+    <button type="button" className="students-primary" disabled={!!busy||!batchAck} onClick={()=>void runBatch()}>Перенести на vNext ({batch.length})</button></>}
+  </div>}
   {error&&<p role="alert">{error}</p>}
   <div className="admin-board-list">{rows.map(b=>{
    const result=results[b.id],rollback=reverse[b.id];
-   return <article className="admin-board-card" key={b.id}><div className="admin-board-main"><div><strong>{b.title}</strong><AdminBoardOnline users={presence?presence[b.id]??[]:undefined}/><span>{b.ownerName}</span><div className="admin-board-id"><code>{b.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void onCopyId(b.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void onJournal(b.id)}>{journalBusy===b.id?"Выгружаем…":"Журнал"}</button>}</div><small>{labels[b.engineMarker??"unknown"]}</small>{result&&<p className="admin-migration-status" role="status">{result.status==="activated"?"Переключена на vNext":result.status==="confirmed"?"Подготовка подтверждена":result.status==="prepared"?(result.attachment_digest?"Копия документа и вложений сохранена":"Копия документа сохранена"):result.status==="candidate"?"Кандидат для проверки на копии":"Не допущена к предварительному переносу"} · версия {result.version??"—"} · {reasons[result.reason]??result.reason}{result.object_count!==undefined?` · объектов: ${result.object_count}, вложений: ${result.asset_count}`:""}{result.attachment_bytes!==undefined?` · ${(result.attachment_bytes/1048576).toFixed(2)} МиБ`:""}</p>}{result?.status==="prepared"&&<label><input type="checkbox" checked={!!ack[b.id]} disabled={!!busy} onChange={e=>setAck(old=>({...old,[b.id]:e.target.checked}))}/> Проверенные устройства сохранили работу. Понимаю, что офлайн-черновики других устройств не проверены и не будут автоматически перенесены.</label>}{rollback&&<p role="status">{rollback.status==="restored"?(rollback.reason==="migration_rollback"?"Возвращена на старый редактор":"Возвращена на старый редактор (тест)"):rollback.status==="candidate"?`Откат проверен: версия ${rollback.version}, журнал ${rollback.head}`:reasons[rollback.reason]??rollback.reason}</p>}{rollback?.status==="candidate"&&<label><input type="checkbox" checked={!!reverseAck[b.id]} disabled={!!busy} onChange={e=>setReverseAck(old=>({...old,[b.id]:e.target.checked}))}/> Участники завершили работу и проверили устройства. История vNext сохраняется отдельно; несохранённые операции не отправляются автоматически.</label>}{result?.status==="confirmed"&&result.expires_at&&<small>Подтверждение до {new Date(result.expires_at).toLocaleTimeString("ru-RU")}. Движок не переключён.</small>}</div></div><div className="admin-migration-actions"><button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"||result?.status==="activated"} onClick={()=>void check(b)}>{busy===b.id?"Проверяем…":"Проверить совместимость"}</button>{result?.status==="candidate"&&(result.asset_count===0||!!result.attachment_digest)&&<button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void prepare(b)}>{result.attachment_digest?"Сохранить документ и вложения":"Сохранить копию документа"}</button>}{result?.status==="prepared"&&<button type="button" className="boards-secondary" disabled={!!busy||!ack[b.id]||b.engineMarker!=="legacy"} onClick={()=>void confirm(b)}>Подтвердить подготовку</button>}{result?.status==="confirmed"&&result.activation_available&&<button type="button" className="boards-secondary" disabled={!!busy} onClick={()=>void activate(b)}>{result.persistent_available?"Переключить доску на vNext":"Переключить тестовую доску на vNext"}</button>}{isSelfhostBackendEnabled()&&(b.engineMarker==="imported"||result?.status==="activated")&&rollback?.status!=="restored"&&<button type="button" className="boards-secondary" disabled={!!busy} onClick={()=>void reviewRollback(b)}>Проверить обратную миграцию</button>}{rollback?.status==="candidate"&&<button type="button" className="boards-secondary" disabled={!!busy||!reverseAck[b.id]} onClick={()=>void executeRollback(b)}>{rollback.persistent?"Вернуть доску на Legacy":"Вернуть тестовую доску на Legacy"}</button>}<button type="button" className="students-primary" onClick={()=>onOpenBoard(b)}>Открыть</button></div></article>
+   return <article className="admin-board-card" key={b.id}><div className="admin-board-main"><div><strong>{b.title}</strong><AdminBoardOnline users={presence?presence[b.id]??[]:undefined}/><span>{b.ownerName}</span><div className="admin-board-id"><code>{b.id}</code><button type="button" className="boards-secondary" aria-label="Скопировать ID доски" onClick={()=>void onCopyId(b.id)}>Копировать ID</button>{isSelfhostBackendEnabled()&&<button type="button" className="boards-secondary" disabled={!!journalBusy} aria-label="Выгрузить журнал синхронизации" onClick={()=>void onJournal(b.id)}>{journalBusy===b.id?"Выгружаем…":"Журнал"}</button>}</div><small>{labels[rollback?.status==="restored"?"legacy":result?.status==="activated"?"imported":b.engineMarker??"unknown"]}</small>
+   {batchCurrent&&selected.has(b.id)&&<strong>В списке переноса</strong>}
+   {result?.status==="candidate"&&result.editable_objects===false&&<p>Только ограниченный режим. Объекты можно перемещать без редактирования содержимого. В пакетный перенос доска не включена.</p>}
+   {result&&<p className="admin-migration-status" role="status">{result.status==="activated"?"Переключена на vNext":result.status==="confirmed"?"Подготовка подтверждена":result.status==="prepared"?(result.attachment_digest?"Копия документа и вложений сохранена":"Копия документа сохранена"):result.status==="candidate"?"Совместимость проверена":"Не допущена к предварительному переносу"} · версия {result.version??"—"} · {reasons[result.reason]??result.reason}{result.object_count!==undefined?` · объектов: ${result.object_count}, вложений: ${result.asset_count}`:""}{result.attachment_bytes!==undefined?` · ${(result.attachment_bytes/1048576).toFixed(2)} МиБ`:""}</p>}{result?.status==="candidate"&&<label><input type="checkbox" checked={!!ack[b.id]} disabled={!!busy} onChange={e=>setAck(old=>({...old,[b.id]:e.target.checked}))}/> Проверенные устройства сохранили работу. Понимаю, что офлайн-черновики других устройств не проверены и не будут автоматически перенесены.</label>}{rollback&&<p role="status">{rollback.status==="restored"?(rollback.reason==="migration_rollback"?"Возвращена на старый редактор":"Возвращена на старый редактор (тест)"):rollback.status==="candidate"?`Откат проверен: версия ${rollback.version}, журнал ${rollback.head}`:reasons[rollback.reason]??rollback.reason}</p>}{rollback?.status==="candidate"&&<label><input type="checkbox" checked={!!reverseAck[b.id]} disabled={!!busy} onChange={e=>setReverseAck(old=>({...old,[b.id]:e.target.checked}))}/> Участники завершили работу и проверили устройства. История vNext сохраняется отдельно; несохранённые операции не отправляются автоматически.</label>}{result?.status==="confirmed"&&result.expires_at&&<small>Подтверждение до {new Date(result.expires_at).toLocaleTimeString("ru-RU")}. Движок не переключён.</small>}</div></div><div className="admin-migration-actions"><button type="button" className="boards-secondary" disabled={!!busy||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"||result?.status==="activated"} onClick={()=>void check(b)}>{busy===b.id&&!phase?"Проверяем…":"Проверить совместимость"}</button>{result?.status==="candidate"&&(result.asset_count===0||!!result.attachment_digest)&&<button type="button" className="boards-secondary" disabled={!!busy||!ack[b.id]||!isSelfhostBackendEnabled()||b.engineMarker!=="legacy"} onClick={()=>void migrate(b)}>Переключить на vNext</button>}{busy===b.id&&phase&&<small role="status">{phase}</small>}{isSelfhostBackendEnabled()&&(b.engineMarker==="imported"||result?.status==="activated")&&rollback?.status!=="restored"&&<button type="button" className="boards-secondary" disabled={!!busy} onClick={()=>void reviewRollback(b)}>Проверить обратную миграцию</button>}{rollback?.status==="candidate"&&<button type="button" className="boards-secondary" disabled={!!busy||!reverseAck[b.id]} onClick={()=>void executeRollback(b)}>{rollback.persistent?"Вернуть доску на Legacy":"Вернуть тестовую доску на Legacy"}</button>}<button type="button" className="students-primary" disabled={!!busy} onClick={()=>onOpenBoard(b)}>Открыть</button></div></article>
   })}</div>
   {loaded&&!rows.length&&<p>Доски не найдены.</p>}
  </section>

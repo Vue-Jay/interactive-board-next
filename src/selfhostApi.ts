@@ -1098,7 +1098,7 @@ export type SelfhostAdminBoard={
   member_count:number;created_at:string;updated_at:string;deleted_at:string|null;
   engine_marker?:"legacy"|"native"|"imported"|"frozen"|"unknown";
 };
-export type AdminMigrationPreflight={board_id:string;version:number|null;status:"candidate"|"blocked"|"prepared"|"confirmed"|"activated";reason:string;object_count?:number;asset_count?:number;source_digest?:string;prepared_at?:string;attachment_digest?:string|null;attachment_bytes?:number;clearance_id?:string;expires_at?:string;offline_verified?:false;activation_available?:boolean;persistent_available?:boolean;epoch?:number};
+export type AdminMigrationPreflight={board_id:string;version:number|null;status:"candidate"|"blocked"|"prepared"|"confirmed"|"activated";reason:string;object_count?:number;asset_count?:number;source_digest?:string;prepared_at?:string;attachment_digest?:string|null;attachment_bytes?:number;clearance_id?:string;expires_at?:string;offline_verified?:false;activation_available?:boolean;persistent_available?:boolean;editable_objects?:boolean;epoch?:number};
 export const selfhostAdminMigrationPreflight=(boardId:string)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-preflight");
 export const selfhostAdminMigrationPrepare=(boardId:string,version:number,digest:string,attachmentDigest?:string|null)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-prepare",{method:"POST",body:JSON.stringify({expected_version:version,expected_digest:digest,expected_attachment_digest:attachmentDigest})});
 export const selfhostAdminMigrationConfirm=(boardId:string,version:number,digest:string,attachmentDigest?:string|null)=>selfhostRequest<AdminMigrationPreflight>("/api/v1/admin/boards/"+encodeURIComponent(boardId)+"/migration-confirm",{method:"POST",body:JSON.stringify({expected_version:version,expected_digest:digest,expected_attachment_digest:attachmentDigest,pending_policy:"checked_devices_retain_offline_never_replay_v1"})});
@@ -1135,6 +1135,7 @@ export const selfhostAdminSetSubscription=(userId:string,plan:"free"|"pro",until
 export const selfhostAdminBoards=()=>selfhostRequest<SelfhostAdminBoard[]>("/api/v1/admin/boards");
 export type AdminBoardPresence=Record<string,SelfhostPresenceUser[]>;
 export const selfhostAdminBoardPresence=()=>selfhostRequest<AdminBoardPresence>("/api/v1/admin/board-presence");
+export const selfhostVNextBoardPresence=(boardId:string)=>selfhostRequest<SelfhostPresenceUser[]>("/api/v1/boards/"+encodeURIComponent(boardId)+"/ink-vnext/presence");
 export const selfhostAdminUserWorkspace=(userId:string)=>selfhostRequest<SelfhostAdminBoard[]>(
   "/api/v1/admin/users/"+encodeURIComponent(userId)+"/boards"
 );
@@ -2670,3 +2671,7 @@ export const selfhostFinishLesson=(lessonId:string,result:string,homework:string
   selfhostRequest<{ok:boolean;minutes:number}>("/api/v1/lessons/"+encodeURIComponent(lessonId)+"/finish",{
     method:"POST",body:JSON.stringify({result,homework}),
   });
+
+export type VNextBoardMetadata={revision:number;title:string;subject:string;background:import("./boardModel").BoardBackground;backgroundShared:boolean};
+export type VNextMetadataPatch=Partial<Pick<VNextBoardMetadata,"title"|"subject"|"backgroundShared">>&{background?:Partial<VNextBoardMetadata["background"]>};
+export const selfhostVNextMetadata=(boardId:string,epoch:number,patch?:VNextMetadataPatch)=>selfhostRequest<VNextBoardMetadata>(`/api/v1/boards/${encodeURIComponent(boardId)}/ink-vnext/metadata?epoch=${epoch}`,patch?{method:"PATCH",body:JSON.stringify(patch)}:{});

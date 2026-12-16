@@ -30,7 +30,10 @@ def imported_source_config(row, epoch, *, with_manifest=False, allow_pdf=False):
         raise ValueError("pilot_source_mismatch")
     if type(allow_pdf) is not bool:
         raise ValueError("invalid_pdf_pilot_opt_in")
-    if allow_pdf:
+    if row.get("editable_objects"):
+        from ink_editable_import import editable_poses
+        editable_poses(document,manifest)
+    elif allow_pdf:
         from ink_pilot_static_policy import require_pdf_preview_static_legacy
         require_pdf_preview_static_legacy(manifest)
     else:
@@ -39,6 +42,8 @@ def imported_source_config(row, epoch, *, with_manifest=False, allow_pdf=False):
         validate_raster_geometry(document)
     config = {"version":row["version"],"document":document,"epoch":epoch,
               "importedInkIds":list(manifest.stream_ink_ids),"sourceDigest":digest}
+    if row.get("editable_objects"):
+        config["editableImport"]=True
     return (config, manifest) if with_manifest else config
 
 
@@ -92,7 +97,10 @@ async def read_source_on_connection(conn, board, epoch, *, allow_pdf=False, expe
         raise ValueError("pilot_import_required")
     if expected_digest is not None and row["source_digest"]!=expected_digest:
         raise ValueError("pilot_pdf_source_mismatch")
-    return await read_checked_source_config(conn,board,row,epoch,verify_files=False,allow_pdf=allow_pdf)
+    from admin_migration_admission import persistent_import_on_connection
+    editable=await persistent_import_on_connection(conn,board,editable=True)
+    return await read_checked_source_config(conn,board,dict(row,editable_objects=editable),epoch,
+                                             verify_files=False,allow_pdf=allow_pdf)
 
 
 async def read_controlled_writer_entry(pool, board, token, *, allow_pdf=False, object_motion=None):

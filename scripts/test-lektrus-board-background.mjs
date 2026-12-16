@@ -16,7 +16,7 @@ assert.ok(start>=0&&end>start,"BoardApp background callbacks missing");
 const compile=source=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const roleExports={};
 new Function("exports",compile(read("src/lektrusBoardRolePreview.ts")))(roleExports);
-const exercise=new Function("authorityEditor","backgroundIsShared","canManageBoard","boardBackground","personalBackground","setBoardBackground","setPersonalBackground","setBackgroundIsShared","normalizeBoardBackground",compile(app.slice(start,end))+"\nreturn {canChangeBoardBackground,updateBoardBackground,changeBackgroundSharing};");
+const exercise=new Function("authorityEditor","backgroundIsShared","canManageBoard","boardBackground","personalBackground","setBoardBackground","setPersonalBackground","setBackgroundIsShared","normalizeBoardBackground","authorityMetadataReady","persistVNextMetadata",compile(app.slice(start,end))+"\nreturn {canChangeBoardBackground,updateBoardBackground,changeBackgroundSharing};");
 const cases=[
   ["owner","teacher",undefined,false,true],
   ["editor","teacher","co_teacher",false,false],
@@ -27,23 +27,25 @@ const cases=[
 for(const [boardRole,accountRole,participantRole,isGuest,manager] of cases){
   const {canManageBoard}=roleExports.boardRoleCapabilities({preview:"actual",boardRole,accountRole,participantRole,isGuest,isAppAdmin:false,adminMaintenance:false});
   assert.equal(canManageBoard,manager);
-  for(const authority of [false,true])for(const shared of [false,true]){
+  for(const authority of [undefined,{}, {applicationServices:true}])for(const shared of [false,true]){
     const writes=[];
     const base={mode:"dots",color:"#ffffff",opacity:100};
     const personal={...base,mode:"plain"};
     const setter=kind=>value=>writes.push([kind,typeof value==="function"?value(kind==="shared"?base:personal):value]);
-    const api=exercise(authority?{}:undefined,shared,canManageBoard,base,personal,setter("shared"),setter("personal"),setter("sharing"),x=>x);
-    const allowed=!authority&&(!shared||manager);
+    const api=exercise(authority,shared,canManageBoard,base,personal,setter("shared"),setter("personal"),setter("sharing"),x=>x,true,patch=>writes.push(["remote",patch]));
+    const real=authority?.applicationServices===true;
+    const allowed=shared?manager&&(!authority||real):!authority||real;
     assert.equal(api.canChangeBoardBackground,allowed);
     api.updateBoardBackground({opacity:35});
-    assert.deepEqual(writes,allowed?[[shared?"shared":"personal",{...(shared?base:personal),opacity:35}]]:[]);
+    assert.deepEqual(writes,allowed?[[shared?"shared":"personal",{...(shared?base:personal),opacity:35}],...(shared&&real?[["remote",{background:{opacity:35}}]]:[])]:[]);
     writes.length=0;
     api.changeBackgroundSharing(!shared);
-    assert.deepEqual(writes,!authority&&manager?[["sharing",!shared]]:[]);
+    assert.deepEqual(writes,manager&&(!authority||real)?[["sharing",!shared],...(real?[["remote",{backgroundShared:!shared}]]:[])]:[]);
   }
 }
-assert.match(app,/aria-label="Сделать фон общим для всех" disabled=\{!!authorityEditor\}/);
-assert.match(app,/if\(demoMode\|\|backgroundIsShared\|\|!personalBackground\)return/);
+assert.match(app,/aria-label="Сделать фон общим для всех" disabled=\{!!authorityEditor&&\(!applicationServices\|\|!authorityMetadataReady\)\}/);
+assert.match(app,/if\(!realBoardUI\|\|backgroundIsShared\|\|!personalBackground\)return/);
+assert.match(app,/if\(!realBoardUI\)return null;\s*try\{\s*const raw=localStorage.getItem\(personalBackgroundKey\)/);
 
 assert.match(app,/setBoardBackground\(normalizeBoardBackground\(data\.background\)\)/);
 assert.match(app,/const onlyBackgroundChanged=/);

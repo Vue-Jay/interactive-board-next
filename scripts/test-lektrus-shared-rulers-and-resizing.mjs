@@ -156,7 +156,10 @@ assert.match(app,/items.filter\(item => item.kind === "instrument"\)/,
  "all viewers render instruments from the shared board items");
 assert.match(app,/commit\(\[\.\.\.itemsRef.current,instrument\]\)/,
  "adding a ruler creates a new shared item instead of replacing the previous one");
-assert.match(app,/commit\(itemsRef.current.map\(item=>item.id===id&&item.kind==="instrument"/,
+const update=app.slice(app.indexOf("const updateSharedInstrument="),app.indexOf("const removeSharedInstrument="));
+assert.match(update,/current\.find\(candidate=>candidate.id===id&&candidate.kind==="instrument"\)/);
+assert.match(update,/if\(!canEdit\|\|!item\|\|item.locked\)return/);
+assert.match(update,/commit\(current\.map\(candidate=>candidate.id===id\?\{\.\.\.candidate,\.\.\.patch\}:candidate\)\)/,
  "moving or rotating one ruler updates only that instrument");
 assert.match(app,/renderOverlays=\{false\}/,
  "the mobile trigger does not duplicate instrument portals");

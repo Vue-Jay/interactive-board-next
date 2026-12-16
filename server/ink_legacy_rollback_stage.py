@@ -90,5 +90,6 @@ async def _stage_locked_legacy(conn,board,stream,flags,actor,*,expected_epoch,ex
     # Full checkpoint, not a synthesized incremental edit. The old
     # in-memory delta cache gets no bridge across this version.
     await record_revision(conn,board,revision,actor,original,persisted,None,complete_document=True)
+    await conn.execute("DELETE FROM ink_vnext_board_metadata WHERE board_id=$1",board)
     return {"version":revision["version"],"epoch":expected_epoch+1,"head":expected_head,
             "documentDigest":actual_digest,"state":"staged","readyForLegacyActivation":False}

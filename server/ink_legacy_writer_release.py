@@ -54,7 +54,12 @@ async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False,
         raise ValueError("legacy_rollback_stage_changed")
     if stage["native_assets"] is not None:
         from ink_pilot_asset_fence import audit_native_attachment_source,require_exact_inventory
-        if mixed_manifest(source).objects or not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1",board):
+        from admin_migration_admission import persistent_import_on_connection
+        editable=await persistent_import_on_connection(conn,board,editable=True)
+        if editable:
+            await require_imported_asset_inventory(conn,board,mixed_manifest(source),prior["asset_inventory"],
+                                                   verify_files=True,validate_rasters=True)
+        elif mixed_manifest(source).objects or not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1",board):
             raise ValueError("native_source_required")
         current=await asyncio.to_thread(mixed_manifest,document)
         actual=await audit_native_attachment_source(conn,board,document,current)
