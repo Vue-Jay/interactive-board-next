@@ -3793,6 +3793,20 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await pixel(peer,[check(430,y),check(430,y+40,False)]);await ready(actor)
                             await actor.locator('button[aria-label="Повторить"]:visible').first.click()
                             await pixel(peer,[check(430,y,False),check(430,y+40)]);await ready(actor)
+                        # The student cuts a moved teacher stroke. Both sides
+                        # must see the gap and both fragments before mouseup.
+                        await choose(b,"eraser")
+                        await b.locator('[data-eraser-mode="partial"]:visible').first.click()
+                        before_cut=order_pulls.copy()
+                        await drag(b,(430,244),(430,276))
+                        try:
+                            for page in (a,b):
+                                await pixel(page,[check(390,260),check(430,260,False),check(490,260)])
+                        finally:await b.mouse.up()
+                        await ready(b)
+                        assert order_pulls==before_cut, "partial erase fetched the entire stacking order"
+                        await b.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await pixel(a,[check(430,260)]);await ready(b)
                         # Duplicate a moved stroke, delete only the copy, undo
                         # and redo. Both browsers must keep the original.
                         await choose(a,"select")

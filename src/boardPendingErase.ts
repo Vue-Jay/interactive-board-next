@@ -1,17 +1,18 @@
 import type {BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import type {InkPoint} from "./inkVNextStore";
 
-type Session=Pick<BoardAppAuthorityEditor["session"],"status"|"canStartGesture"|"beginErase"|"updateErase"|"finishErase">;
+type Session=Pick<BoardAppAuthorityEditor["session"],"captureEraseFence"|"status"|"canStartGesture"|"beginErase"|"updateErase"|"finishErase">;
 type Mode=Parameters<Session["beginErase"]>[2];
 
-// The last draw may be visible before its finish ACK. Retain the pointer
-// only while held, on this connection, and never replay after release.
+// Keep a completed click only across the preceding ACK and only if the
+// exact editable geometry, admission and connection are still current.
 export function waitForErase(session:Session,point:InkPoint,radius:number,mode:Mode,
   done:(error?:string)=>void){
   const points:InkPoint[]=[point];
   const epoch=session.status().connectionEpoch;
   const deadline=performance.now()+1200;
-  let frame=0,waiting=true;
+  const unchanged=session.captureEraseFence();
+  let frame=0,waiting=true,released=false;
   const cancel=()=>{
     waiting=false;
     if(frame)cancelAnimationFrame(frame);
@@ -28,6 +29,9 @@ export function waitForErase(session:Session,point:InkPoint,radius:number,mode:M
       frame=requestAnimationFrame(check);return;
     }
     cancel();
+    if(!unchanged()){
+      done("За время ожидания штрихи изменились. Повторите стирание.");return;
+    }
     try{session.beginErase(points[0],radius,mode)}
     catch{done("Не удалось начать стирание. Повторите движение.");return}
     try{
@@ -36,11 +40,15 @@ export function waitForErase(session:Session,point:InkPoint,radius:number,mode:M
       try{session.finishErase()}catch{/* session retains uncertain operations */}
       done("Стирание прервано. Проверьте соединение.");return;
     }
+    if(released){
+      try{session.finishErase()}
+      catch{done("Не удалось завершить стирание. Проверьте соединение.");return}
+    }
     done();
   }
   frame=requestAnimationFrame(check);
-  return {cancel,append:(next:readonly InkPoint[])=>{
-    if(!waiting)return;
+  return {cancel,release:()=>{released=true},append:(next:readonly InkPoint[])=>{
+    if(!waiting||released)return;
     if(points.length+next.length>256){
       cancel();done("Слишком длинное движение до подтверждения. Повторите стирание.");return;
     }

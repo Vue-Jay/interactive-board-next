@@ -1,5 +1,6 @@
 import {memo,useLayoutEffect,useRef,useSyncExternalStore} from "react";
 import type {ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
+import {createInkPlayback} from "./boardLiveInkFrame";
 import type {RemoteCursorStore} from "./boardRemoteCursors";
 
 export type LiveInkSource={
@@ -19,7 +20,10 @@ export const AuthorityLiveInk=memo(function AuthorityLiveInk({id,source,cursors,
     const group=svg.querySelector("g")!;
     let tail:InkChunk|null=null,line:SVGPolylineElement|undefined,last:InkPoint|undefined;
     let raf=0,peer:string|undefined;
-    let deferred:InkPoint[]=[];
+    const playback=createInkPlayback(append);
+    // Keep the fractional endpoint separate from the durable polyline.
+    const tip=document.createElementNS("http://www.w3.org/2000/svg","polyline");
+    function hideTip(){if(tip.parentNode)tip.remove()}
     function append(p:InkPoint){
       if(!line||line.points.numberOfItems>=128){
         line=document.createElementNS("http://www.w3.org/2000/svg","polyline");
@@ -36,7 +40,7 @@ export const AuthorityLiveInk=memo(function AuthorityLiveInk({id,source,cursors,
     }
     function clear(){
       if(peer)cursors.endInk(peer,id);
-      peer=undefined;deferred=[];
+      peer=undefined;playback.reset();
       tail=null;last=undefined;line=undefined;group.replaceChildren();
     }
     function paint(){
@@ -48,29 +52,33 @@ export const AuthorityLiveInk=memo(function AuthorityLiveInk({id,source,cursors,
       // A finish can share a page with the last append. Deliver the final
       // tip even when React unmounts this slot before its scheduled frame.
       if(stroke.finished&&(stroke.rotation||stroke.translation[0]||stroke.translation[1]))return;
-      if(stroke.tail===tail&&!deferred.length)return;
-      const pending:InkChunk[]=[];
-      let chunk:InkChunk|null=stroke.tail;
-      while(chunk&&chunk!==tail){pending.push(chunk);chunk=chunk.previous}
-      if(chunk!==tail)clear();
-      group.setAttribute("stroke",stroke.color);
-      group.setAttribute("stroke-width",String(stroke.weight));
-      group.setAttribute("opacity",stroke.kind==="marker"?"0.32":"1");
-      peer=stroke.author&&stroke.author!==author?stroke.author:undefined;
-      let count=0;
-      for(const chunk of pending)count+=chunk.points.length;
-      // A packet often spans two or more display frames. Show its first
-      // samples immediately and drain the rest on the next frame, even
-      // when the network stops. Never extrapolate, resample or delay local ink.
-      for(const p of deferred)append(p);
-      let immediate=!stroke.finished&&peer&&tail&&count>1?Math.ceil(count/2):count;
-      deferred=[];
-      for(let i=pending.length-1;i>=0;i--)for(const p of pending[i].points){
-        if(immediate>0){append(p);immediate--}else deferred.push(p);
+      if(stroke.tail===tail&&!playback.busy())return;
+      hideTip();
+      const now=performance.now();
+      if(stroke.tail!==tail){
+        const pending:InkChunk[]=[];
+        let chunk:InkChunk|null=stroke.tail;
+        while(chunk&&chunk!==tail){pending.push(chunk);chunk=chunk.previous}
+        if(chunk!==tail)clear();
+        if(!tail){
+          group.setAttribute("stroke",stroke.color);
+          group.setAttribute("stroke-width",String(stroke.weight));
+          group.setAttribute("opacity",stroke.kind==="marker"?"0.32":"1");
+          peer=stroke.author&&stroke.author!==author?stroke.author:undefined;
+        }
+        const points:InkPoint[]=[];
+        for(let i=pending.length-1;i>=0;i--)for(const p of pending[i].points)points.push(p);
+        playback.feed(points,now,!!peer&&!!tail&&!stroke.finished);
+        tail=stroke.tail;
       }
-      tail=stroke.tail;
-      if(last&&peer)cursors.followInk(peer,id,last[0],last[1]);
-      if(deferred.length)raf=requestAnimationFrame(paint);
+      const next=playback.sample(now,stroke.finished);
+      if(next&&last){
+        tip.points.clear();addPoint(tip,last);addPoint(tip,next);
+        group.appendChild(tip);
+      }
+      const visible=next??last;
+      if(visible&&peer)cursors.followInk(peer,id,visible[0],visible[1]);
+      if(playback.busy())raf=requestAnimationFrame(paint);
     }
     const stop=source.subscribeChanges((keys,snapshot)=>{
       if(snapshot){if(raf)cancelAnimationFrame(raf);clear();paint()}

@@ -218,6 +218,29 @@ export function createStreamingInkErase(options:Options){
       if(repump){repump=false;void pump()}
     }
   }
+  // A quick click may be released while the previous draw is retiring.
+  // Never apply it to a changed scene or a different set of editable IDs.
+  // Immutable strokes usually compare by reference. A local draw and its
+  // echo may use different chunks, so check exact geometry in that case.
+  function captureFence(){
+    const scene=new Map<string,ConfirmedStroke>();
+    for(const id of getIds()){
+      const s=get(id);
+      if(s?.finished&&options.canEdit(s))scene.set(id,s);
+    }
+    return ()=>{
+      if(disposed||blocked||active)return false;
+      let count=0;
+      for(const id of getIds()){
+        const s=get(id);
+        if(!s?.finished||!options.canEdit(s))continue;
+        const old=scene.get(id);
+        if(!old||old!==s&&!sameSource(s,old))return false;
+        count++;
+      }
+      return count===scene.size;
+    };
+  }
   function begin(at:InkPoint,radius:number,mode:StreamingEraserMode="partial"){
     if(disposed||blocked||active||!confirmed.hasSnapshot()||!Number.isFinite(radius)||radius<=0||radius>10000||
        (mode!=="partial"&&mode!=="stroke"))
@@ -233,6 +256,18 @@ export function createStreamingInkErase(options:Options){
     const p=point(at);
     if(g.limited)return; // explicit limit notification already sent; finish on release
     if(p[0]===g.last[0]&&p[1]===g.last[1])return;
+    // A chain of co-directed, exactly collinear capsules covers exactly
+    // the same area as one long capsule. Collapse only unsent segments.
+    // Corners and reversals remain distinct in the journal and history.
+    const prior=g.pending.at(-1);
+    if(prior){
+      const ax=g.last[0]-prior.start[0],ay=g.last[1]-prior.start[1];
+      const bx=p[0]-g.last[0],by=p[1]-g.last[1];
+      if(ax*by===ay*bx&&ax*bx+ay*by>0){
+        g.pending[g.pending.length-1]=Object.freeze({start:prior.start,end:p,radius:g.radius});
+        g.last=p;return;
+      }
+    }
     if(g.pending.length>=MAX_PENDING){
       // Stop accepting samples, but retire already queued segments and
       // keep their exact history. A full input buffer isn't a conflict.
@@ -284,7 +319,7 @@ export function createStreamingInkErase(options:Options){
       return op.children.map(key=>f.echoed?confirmed.get(key)!:f.children.get(key)!);
     },
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
-    begin,update,finish,removeSelection,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isInvalid:()=>!!active?.invalid,isBlocked:()=>blocked,
+    begin,update,finish,captureFence,removeSelection,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isInvalid:()=>!!active?.invalid,isBlocked:()=>blocked,
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!active?.flight&&[...keys(active.flight)].some(locked),
     recovery:()=>active?{mode:active.mode,pending:active.pending.slice(),flight:active.flight?.operations??null,
       queued:active.flight?.queued??false,invalid:active.invalid,limited:active.limited}:null,

@@ -91,3 +91,25 @@ for(const reason of ["old","gap","version","cut","declined"]){
   assert.equal(requests.length,2,reason);
   assert.equal(accepted.at(-1).revision,3);
 }
+
+// A partial and a whole cut can share a transaction. Preserve the source
+// position and fetch a full order if a later cut has no valid proof.
+{
+  let head=1;
+  const requests=[],frames=[];
+  const stream=createInkMixedOrderSync({sequence:()=>head,canSend:()=>true,send:p=>requests.push(p),
+    schedule:()=>1,cancel:()=>{},onFailure:assert.fail,onFrame:f=>{frames.push(f);return true}});
+  stream.caughtUp();
+  stream.receive({type:"mixed_order",request_id:requests[0].request_id,status:"ready",
+    order:{...order(1),entries:[{id:"p",layer:"ink"},...order(1).entries,{id:"s",layer:"ink"}]}});
+  const cut=(stroke_id,ids,version)=>({effect:{type:"replace_fragments",stroke_id,
+    children:ids.map(id=>({id})),orderReplace:[version,1]}});
+  head=3;
+  stream.geometryAdvanced(true,{type:"operations",through:head,batches:[[cut("p",["a","b"],2),cut("s",[],2)]]});
+  assert.equal(requests.length,1);
+  assert.equal(frames.at(-1).entries.map(e=>e.id).join(","),"a,b,note");
+  head=4;
+  stream.geometryAdvanced(true,{type:"operations",through:head,batches:[[cut("b",["c"],4)]]});
+  assert.equal(requests.length,2);
+  assert.equal(frames.at(-1).revision,2);
+}

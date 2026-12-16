@@ -2986,6 +2986,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const remoteLiveCleanup=useRef(new Map<string,ReturnType<typeof setTimeout>>());
   const itemsRef = useRef(items);
   const authorityGesture=useRef<{gesture:Gesture;move:ReturnType<typeof beginBoardAppAuthorityMove>|null}|null>(null);
+  const releasedErase=useRef<ReturnType<typeof waitForErase>|null>(null);
   const authorityInkPointer=useRef<{id:number;kind:"draw"|"cut";last:Point;touch:boolean;waiting?:ReturnType<typeof waitForErase>}|null>(null);
   const [,refreshAuthority]=useState(0);
   useLayoutEffect(()=>{
@@ -2995,7 +2996,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       itemsRef.current=next;setItems(next);refreshAuthority(n=>n+1);
     };
     const unsubscribe=authorityEditor.subscribe(apply);apply();
-    return ()=>{unsubscribe();authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
+    return ()=>{unsubscribe();releasedErase.current?.cancel();releasedErase.current=null;authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
   },[authorityEditor]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
@@ -4124,7 +4125,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(authorityEditor){
       if(metadataWrite.current||metadataQueue.current){setNotice("Дождитесь сохранения настроек доски.");return;}
       const s=authorityEditor.session.status();
-      if(s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
+      if(releasedErase.current||s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
         setNotice("Дождитесь подтверждения операций нового движка.");return;
       }
       if(logout)onLogout();else onBackToBoards();return;
@@ -5568,12 +5569,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return consumed;
   };
 
-  const finishAuthorityInk=()=>{
+  const finishAuthorityInk=(completed=false)=>{
     const active=authorityInkPointer.current;if(!active||!authorityEditor)return;
     authorityInkPointer.current=null;
     if(active.touch&&active.kind==="cut"&&eraserCursorElement.current)eraserCursorElement.current.style.visibility="hidden";
     try{
-      if(active.waiting){active.waiting.cancel();setNotice("Стирание не началось. Повторите после сохранения штриха.");return}
+      if(active.waiting){
+        if(completed){releasedErase.current=active.waiting;active.waiting.release()}
+        else active.waiting.cancel();
+        return;
+      }
       if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));else authorityEditor.session.finishErase()}
     catch(e){setNotice(String(e))}
     finally{if(board.current?.hasPointerCapture(active.id))board.current.releasePointerCapture(active.id)}
@@ -5858,7 +5863,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // removed mid-drag. A window-level fallback retires orphaned pointers.
   useEffect(()=>{
     const release=(event:PointerEvent)=>{
-      if(authorityInkPointer.current?.id===event.pointerId)finishAuthorityInk();
+      if(authorityInkPointer.current?.id===event.pointerId)finishAuthorityInk(event.type==="pointerup");
       if(touchPoints.current.has(event.pointerId)||consumedTouchIds.current.has(event.pointerId))touchEnd(event);
       if(eraserSession.current?.pointer===event.pointerId){
         cancelEraser();
@@ -5866,6 +5871,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(gesture.current?.pointer===event.pointerId)end(true);
     };
     const blur=()=>{
+      releasedErase.current?.cancel();releasedErase.current=null;
       end(true);
       cancelEraser();
       touchPoints.current.clear();
@@ -11604,6 +11610,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 !target.closest("button,input,textarea,select,[data-board-interactive]")){
               e.preventDefault();e.stopPropagation();
               if(!canEdit||!e.isPrimary||authorityInkPointer.current||gesture.current)return;
+              if(releasedErase.current){setNotice("Завершаем предыдущее стирание.");return}
               const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
               const ready=s.canStartGesture(kind);
               if(!ready){
@@ -11618,6 +11625,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 e.currentTarget.setPointerCapture(e.pointerId);
                 const pointerId=e.pointerId;
                 const waiting=!ready?waitForErase(s,[p.x,p.y],eraserSize/(2*view.zoom),eraserMode,error=>{
+                  if(releasedErase.current){
+                    releasedErase.current=null;
+                    if(error)setNotice(error);
+                    return;
+                  }
                   const current=authorityInkPointer.current;
                   if(current?.id!==pointerId)return;
                   if(error){finishAuthorityInk();setNotice(error)}
@@ -11888,7 +11900,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setLiveEraserCursor(screen.x,screen.y,e.pointerType,true);
           }}
           onPointerUpCapture={(e) => {
-            if(authorityInkPointer.current?.id===e.pointerId){sampleAuthorityInk(e);finishAuthorityInk();e.preventDefault();e.stopPropagation();return;}
+            if(authorityInkPointer.current?.id===e.pointerId){sampleAuthorityInk(e);finishAuthorityInk(true);e.preventDefault();e.stopPropagation();return;}
             if(tool==="select"&&e.pointerType!=="touch")applyBoardSelectionCursor(board.current,"idle");
             if(inertSurfaceDragPointer.current===e.pointerId){
               inertSurfaceDragPointer.current=null;

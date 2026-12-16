@@ -555,13 +555,25 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                                                       membership=membership_head, changes=order_changes)
                 # A draw-only batch extends the ordered tail exactly once.
                 # Persist the resulting fence in this same transaction. A
-                # stale order, object edit or cut still requires a full pull.
+                # stale order or object edit still requires a full pull.
                 if (order_fence and managed_pilot and not object_motion
                         and all(op.kind in ("begin","append","finish") for op,_,_ in prepared)):
                     revision, version = order_fence
                     proof = _encode({"type":"ink_tail","revision":revision,"legacyVersion":version})
                     committed = [(seq, payload, proof if seq in begin_sequences else effect)
                                  for seq, payload, effect in committed]
+                elif (order_fence and managed_pilot and not object_motion
+                      and all(op.kind in ("cut_sweep","cut_whole") for op,_,_ in prepared)):
+                    # The slots transaction replaced each cut in place.
+                    # If evidence won't fit, keep the old full-order path.
+                    def fenced_cut(encoded):
+                        effect = _decode(encoded)
+                        if effect["type"] != "replace_fragments":
+                            return encoded
+                        effect["orderReplace"] = list(order_fence)
+                        tagged = _encode(effect)
+                        return tagged if len(tagged.encode("utf-8")) <= MAX_PUBLIC_EFFECT_BYTES else encoded
+                    committed = [(seq, payload, fenced_cut(effect)) for seq, payload, effect in committed]
             first=committed[0][0]
             with write_phase("operations_insert"):
                 await conn.executemany(

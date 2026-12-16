@@ -68,39 +68,68 @@ export function createInkMixedOrderSync(options:Options){
   // Called only after store.apply validated the complete, contiguous page.
   // Never guess z-order from arrival. Each begin carries its committed
   // transaction revision and exact frozen source version, or we pull.
-  function extendTail(page:unknown){
+  function applyOrderedChanges(page:unknown){
     if(!accepted||!active||flight||staged||wanted||unavailableRetry!==undefined)return false;
     const base=accepted;
     let revision=base.revision;
-    const additions:OrderedIdentity[]=[];
+    let entries=base.entries;
     try{
       const data=record(page);
       if(data.type!=="operations"||data.through!==options.sequence()||!Array.isArray(data.batches))return false;
       for(const batch of data.batches){
         if(!Array.isArray(batch))return false;
-        let begins=false;
+        const additions:OrderedIdentity[]=[];
+        const cuts=new Map<string,OrderedIdentity[]>();
         for(const row of batch){
           const effect=record(record(row).effect);
           if(effect.type==="append"||effect.type==="finish")continue;
-          const tail=effect.orderTail,id=effect.stroke_id;
-          if(effect.type!=="begin"||!Array.isArray(tail)||tail.length!==2||
-            !Number.isSafeInteger(tail[0])||tail[0]!==revision+1||tail[1]!==base.legacyVersion||
-            typeof id!=="string"||!IDENT.test(id)||base.entries.length+additions.length>=MAX)return false;
-          additions.push(Object.freeze({id,layer:"ink"}));begins=true;
+          const replace=effect.type==="replace_fragments";
+          const fence=replace?effect.orderReplace:effect.orderTail,id=effect.stroke_id;
+          if(!Array.isArray(fence)||fence.length!==2||!Number.isSafeInteger(fence[0])||
+            fence[0]!==revision+1||fence[1]!==base.legacyVersion||typeof id!=="string"||!IDENT.test(id))return false;
+          if(replace){
+            if(additions.length||cuts.has(id)||!Array.isArray(effect.children)||effect.children.length>32)return false;
+            const children:OrderedIdentity[]=[];
+            for(const child of effect.children){
+              const key=record(child).id;
+              if(typeof key!=="string"||!IDENT.test(key))return false;
+              children.push(Object.freeze({id:key,layer:"ink"}));
+            }
+            cuts.set(id,children);
+          }else if(effect.type==="begin"&&!cuts.size){
+            additions.push(Object.freeze({id,layer:"ink"}));
+          }else return false;
         }
-        if(begins)revision++;
+        if(cuts.size){
+          // Replace at the parent's exact slot. Unknown parents (including
+          // nested redo inside a single transaction) require a fresh frame.
+          const next:OrderedIdentity[]=[];
+          for(const entry of entries){
+            const split=cuts.get(entry.id);
+            if(!split)next.push(entry);
+            else{
+              if(entry.layer!=="ink")return false;
+              next.push(...split);cuts.delete(entry.id);
+            }
+          }
+          if(cuts.size||next.length>MAX)return false;
+          entries=next;revision++;
+        }else if(additions.length){
+          if(entries.length+additions.length>MAX)return false;
+          entries=[...entries,...additions];revision++;
+        }
       }
     }catch{return false}
-    if(!additions.length)return false;
+    if(revision===base.revision)return false;
     // The host still checks exact store membership and ownership via
     // MixedLiveOrder.install. A declined delta forces a fresh full frame.
     return notify(Object.freeze({revision,legacyVersion:base.legacyVersion,
-      inkSequence:options.sequence(),entries:Object.freeze([...base.entries,...additions])}));
+      inkSequence:options.sequence(),entries:Object.freeze(entries)}));
   }
   function geometryAdvanced(membershipChanged:boolean,page?:unknown){
     if(membershipChanged){
       floor=options.sequence();
-      if(extendTail(page))return;
+      if(applyOrderedChanges(page))return;
       accepted=null;wanted=true;
     }
     publish();pump();

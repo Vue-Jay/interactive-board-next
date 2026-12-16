@@ -10,7 +10,7 @@ import {parseDocument,type Item} from "./boardModel";
 import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
-import {splitLiveFrame} from "./boardLiveInkFrame";
+import {previewCuts,splitLiveFrame} from "./boardLiveInkFrame";
 import {createAuthorityFrame} from "./authorityFrame";
 import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import type {AuthorityEditorProps} from "./BoardApp";
@@ -46,6 +46,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     // Membership and final geometry go through the ordinary projection.
     // Append-only changes are consumed by the mounted stroke itself.
     const streaming=new Set<string>();
+    const cuts=new Map<string,readonly string[]>();
     let controls="",lastPainted:Item[]|undefined;
     let accepted:MixedOrderFrame|null=null,current:Item[]|null=null;
     const publish=()=>{for(const listener of listeners)listener()};
@@ -62,7 +63,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       if(!view||!view.hasSnapshot()){current=null;publish();return;}
       const moves=session.mixedObjectMove(),draw=session.mixedLocalDraw();
       const previous=current;
-      const painted=projection.paint(accepted,{
+      const painted=projection.paint(previewCuts(accepted,cuts),{
         pose:id=>moves?.getProjected(id)??view.getObjectPose(id),
         stroke:session.get,ids:session.getIds,confirmed:view.get,pending:id=>draw?.getPending(id)
       });
@@ -194,10 +195,14 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         });
       }
       const changed=(keys:ReadonlySet<string>,snapshot:boolean)=>{projection.change(keys,snapshot);schedule()};
+      const gestures=opened.mixedLocalGestures();
       const inkChanged=(keys:ReadonlySet<string>,snapshot:boolean)=>{
-        if(snapshot)streaming.clear();
+        if(snapshot){streaming.clear();cuts.clear()}
         const dirty=new Set<string>();
         for(const id of keys){
+          const fragments=gestures?.getCut(id);
+          if(fragments)cuts.set(id,fragments.map(child=>child.id));
+          else cuts.delete(id);
           const stroke=opened.get(id);
           if(stroke&&!stroke.finished&&(streaming.size<32||streaming.has(id))){
             if(streaming.has(id))continue;

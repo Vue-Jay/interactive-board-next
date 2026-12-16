@@ -104,15 +104,25 @@ let heldBatch;
 const limited=createStreamingInkErase({confirmed:store,base:store,canEdit:()=>true,newId:()=>"limit"+(++n),
   enqueue:async ops=>(heldBatch={...makeInkBatch("test","limit"+n,ops),key:n}),
   onError:e=>limitedErrors.push(String(e)),onCompleted:steps=>completed.push(steps)});
+const sameScene=limited.captureFence();
+assert.equal(sameScene(),true);
 limited.begin([100,100],2);await tick();
 assert.ok(heldBatch);
-for(let i=1;i<=280;i++)limited.update([100+i,100]);
+for(let i=1;i<=100;i++)limited.update([100+i,100]);
+assert.deepEqual(clone(limited.recovery().pending),[{start:[100,100],end:[200,100],radius:2}]);
+limited.update([100,100]);
+assert.equal(limited.recovery().pending.length,2,"a reversal must not collapse");
+const predictedScene=limited.captureFence();
+assert.equal(predictedScene(),false,"another cut is still retiring");
+for(let i=1;i<=280;i++)limited.update([100+i,100+i%2]);
 assert.ok(limited.recovery().limited);assert.equal(limited.isInvalid(),false);
 assert.equal(limitedErrors.length,1);limited.finish();
 store.apply({type:"operations",head:seq,through:seq,batches:[[{sequence:seq++,
   effect:{type:"replace_fragments",stroke_id:"b",children:[]}}]]});
 limited.appliedBatch(heldBatch);await tick();
 assert.equal(limited.isBusy(),false);
+assert.equal(predictedScene(),true,"an identical echo can retire a queued click");
+assert.equal(sameScene(),false,"a different editable scene cannot receive a stale click");
 assert.equal(completed.length,1);assert.equal(completed[0].length,1);
 limited.dispose();
 
