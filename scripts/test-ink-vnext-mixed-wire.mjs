@@ -64,3 +64,30 @@ for(const bad of [{...order(1),revision:0},{...order(1),inkSequence:1.5},{...ord
 sync.request();const deadline=[...timers].find(([,v])=>v.ms===15000);assert.ok(deadline);timers.delete(deadline[0]);deadline[1].fn();
 assert.equal(failures.at(-1),"mixed_order_timeout");sync.reset();assert.equal(timers.size,0);assert.equal(frames.at(-1),null);
 console.log("Mixed wire: order staging, stale membership rejection, snapshot correlation, explicit refresh, backpressure, bounds, timeout verified");
+
+// A committed begin extends exactly one accepted revision per transaction.
+// Old servers, gaps, non-draw operations and mismatched versions must pull.
+for(const reason of ["old","gap","version","cut","declined"]){
+  let head=1;
+  const requests=[],accepted=[];
+  const stream=createInkMixedOrderSync({sequence:()=>head,canSend:()=>true,send:p=>requests.push(p),
+    schedule:()=>1,cancel:()=>{},onFailure:assert.fail,onFrame:f=>{
+      if(reason==="declined"&&head===6)return false;
+      accepted.push(f);return true;
+    }});
+  stream.caughtUp();
+  stream.receive({type:"mixed_order",request_id:requests[0].request_id,status:"ready",order:order(1)});
+  const begin=(stroke_id,orderTail)=>({effect:{type:"begin",stroke_id,orderTail}});
+  head=5;
+  stream.geometryAdvanced(true,{type:"operations",through:head,batches:[
+    [begin("a",[2,1]),begin("b",[2,1])],[{effect:{type:"append"}},begin("c",[3,1])]]});
+  assert.equal(requests.length,1);
+  assert.equal(accepted.at(-1).revision,3);
+  assert.equal(accepted.at(-1).entries.map(e=>e.id).join(","),"note,a,b,c");
+  head=6;
+  stream.geometryAdvanced(true,{type:"operations",through:head,batches:[[
+    reason==="cut"?{effect:{type:"replace_fragments"}}:
+    begin("d",reason==="old"?undefined:reason==="gap"?[5,1]:reason==="version"?[4,2]:[4,1])]]});
+  assert.equal(requests.length,2,reason);
+  assert.equal(accepted.at(-1).revision,3);
+}

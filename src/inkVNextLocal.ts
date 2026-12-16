@@ -126,8 +126,11 @@ export function createLocalInkProjection(options:Options){
       // Never postpone an existing timer or the explicit finish/flush.
       const pressured=locals.get(key)?.queuedBegin&&
         (options.inFlightCount?.()??0)>=DRAW_PRESSURE_FLIGHTS;
-      const delay=pressured?DRAW_PRESSURE_MS:
-        now()-lastDispatch>=DRAW_CADENCE_MS?DRAW_IDLE_MS:DRAW_CADENCE_MS;
+      // Count the time since the previous dispatch, including time
+      // already spent waiting for input. A late move should not restart
+      // a full cadence window. Keep backpressure and idle bounds intact.
+      const remaining=DRAW_CADENCE_MS-(now()-lastDispatch);
+      const delay=pressured?DRAW_PRESSURE_MS:Math.max(DRAW_IDLE_MS,remaining);
       timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
     }
   }

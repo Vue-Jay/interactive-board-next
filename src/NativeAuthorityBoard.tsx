@@ -42,6 +42,10 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     let verifiedAssets:ReturnType<typeof createPilotRasterAssets>|undefined;
     function disposeAssets(){verifiedAssets?.dispose();verifiedAssets=undefined}
     const projection=createAuthorityFrame(frozenItems);
+    // Membership and final geometry go through the ordinary projection.
+    // Append-only changes are consumed by the mounted stroke itself.
+    const streaming=new Set<string>();
+    let controls="";
     let accepted:MixedOrderFrame|null=null,current:Item[]|null=null;
     const publish=()=>{for(const listener of listeners)listener()};
     function project(){
@@ -56,11 +60,13 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       const view=session.mixedConfirmedView();
       if(!view||!view.hasSnapshot()){current=null;publish();return;}
       const moves=session.mixedObjectMove(),draw=session.mixedLocalDraw();
+      const previous=current;
       current=projection.paint(accepted,{
         pose:id=>moves?.getProjected(id)??view.getObjectPose(id),
         stroke:session.get,ids:session.getIds,confirmed:view.get,pending:id=>draw?.getPending(id)
       });
-      publish();
+      const nextControls=[session.canUndo(),session.canRedo(),state.writable,state.state].join("/");
+      if(previous!==current||controls!==nextControls){controls=nextControls;publish()}
     }
     function schedule(){
       if(cancelled||frameId)return;
@@ -181,13 +187,27 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         });
       }
       const changed=(keys:ReadonlySet<string>,snapshot:boolean)=>{projection.change(keys,snapshot);schedule()};
-      const subscriptions=[opened.subscribeChanges(changed),
+      const inkChanged=(keys:ReadonlySet<string>,snapshot:boolean)=>{
+        if(snapshot)streaming.clear();
+        const dirty=new Set<string>();
+        for(const id of keys){
+          const stroke=opened.get(id);
+          if(stroke&&!stroke.finished&&(streaming.size<32||streaming.has(id))){
+            if(streaming.has(id))continue;
+            streaming.add(id);
+          }else streaming.delete(id);
+          dirty.add(id);
+        }
+        if(snapshot||dirty.size)changed(dirty,snapshot);
+      };
+      const subscriptions=[opened.subscribeChanges(inkChanged),
         opened.mixedConfirmedView()?.subscribeObjectPoses(changed),
         opened.mixedObjectMove()?.subscribeChanges(changed)];
       stop=()=>subscriptions.forEach(unsubscribe=>unsubscribe?.());
       const authorityEditor:AuthorityEditorProps["authorityEditor"]={
         board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:editable,imported:!native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
+        liveInk:{get:id=>streaming.has(id)?opened.get(id):undefined,subscribeChanges:opened.subscribeChanges},
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},

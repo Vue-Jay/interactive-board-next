@@ -218,6 +218,7 @@ export function createInkTransport(options:Options){
         mixedAdmitted=!!frame&&accepted;
         if(before!==mixedAdmitted)try{options.mixedOrder.onAdmissionChange?.()}catch{/* observer only */}
         if(mixedAdmitted&&!before)void pump();
+        return mixedAdmitted;
       }else options.mixedOrder?.onFrame(frame);
     },
     onFailure:reason=>reconnect(reason),
@@ -392,7 +393,7 @@ export function createInkTransport(options:Options){
       const applied=store.apply(frame);
       if(caught){
         guard?.geometryAdvanced();
-        mixed?.geometryAdvanced(applied.snapshotInstalled||oldIds!==store.getIds()||oldObjects!==store.getObjectPoseIds());
+        mixed?.geometryAdvanced(applied.snapshotInstalled||oldIds!==store.getIds()||oldObjects!==store.getObjectPoseIds(),frame);
       }
       if(!caught)arm();
       retireIfReady();return;

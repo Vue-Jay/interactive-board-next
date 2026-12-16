@@ -15,7 +15,8 @@ from fastapi import HTTPException
 from admin_board_migration import check_snapshot
 from ink_frozen_assets import (attachment_requirements, audit_frozen_assets,
     checked_asset_inventory, MAX_PREPARATION_ASSET_BYTES)
-from ink_pilot_asset_fence import require_exact_inventory, public_raster_inventory, require_raster_source
+from ink_pilot_asset_fence import require_exact_inventory, public_raster_inventory
+from ink_editable_import import admin_raster_view
 
 PENDING_POLICY = "checked_devices_retain_offline_never_replay_v1"
 
@@ -74,7 +75,7 @@ async def audit_locked_preparation(conn,board,version,digest,attachment_digest,*
     if (canonical_digest(inventory) if inventory else None)!=attachment_digest:
         raise ValueError("source_changed")
     if inventory:
-        await asyncio.to_thread(require_raster_source,document,public_raster_inventory(inventory))
+        await asyncio.to_thread(admin_raster_view,document,public_raster_inventory(inventory))
     copied=await conn.fetch("""SELECT asset_id,content_type,size_bytes,sha256,storage_name,
         octet_length(payload)=size_bytes AND encode(sha256(payload),'hex')=sha256 AS valid
         FROM board_migration_preparation_assets WHERE board_id=$1""",board)

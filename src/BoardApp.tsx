@@ -95,6 +95,8 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
+import {waitForErase} from "./boardPendingErase";
+import {AuthorityLiveInk} from "./AuthorityLiveInk";
 import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
 import {allocateInkLayerBudgets} from "./inkCanvasBudget";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
@@ -2165,7 +2167,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
   const toolAllowedForRole = (id:Tool) => (!authorityEditor||canUseAuthoritySessionTool(id,authorityEditor.nativeObjects!==false,isStudent))&&
-    id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
+    id!=="comment"&&(!demoMode||id!=="linkmedia"||applicationServices)&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
@@ -2983,7 +2985,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const remoteLiveCleanup=useRef(new Map<string,ReturnType<typeof setTimeout>>());
   const itemsRef = useRef(items);
   const authorityGesture=useRef<{gesture:Gesture;move:ReturnType<typeof beginBoardAppAuthorityMove>|null}|null>(null);
-  const authorityInkPointer=useRef<{id:number;kind:"draw"|"cut";last:Point}|null>(null);
+  const authorityInkPointer=useRef<{id:number;kind:"draw"|"cut";last:Point;touch:boolean;waiting?:ReturnType<typeof waitForErase>}|null>(null);
   const [,refreshAuthority]=useState(0);
   useLayoutEffect(()=>{
     if(!authorityEditor)return;
@@ -2992,7 +2994,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       itemsRef.current=next;setItems(next);refreshAuthority(n=>n+1);
     };
     const unsubscribe=authorityEditor.subscribe(apply);apply();
-    return ()=>{unsubscribe();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
+    return ()=>{unsubscribe();authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
   },[authorityEditor]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
@@ -4535,9 +4537,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
-          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
+          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction","linkmedia","comment"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         const studyFields: string[]=(item??old)!.kind==="checklist"?["checklistDone"]:
@@ -4572,6 +4574,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden","locked",
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
             body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
+            body.kind==="instrument"?["instrumentType","instrumentScale"]:
+            body.kind==="linkmedia"?["mediaUrl","mediaTitle"]:
+            body.kind==="comment"?["color","commentTargetId","resolved"]:
             body.kind==="cover"?["color","fontSize","coverOpen","coverOpacity"]:
             body.kind==="checklist"?["color","fontSize","checklistItems","checklistDone"]:
             body.kind==="quiz"?["color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"]:
@@ -5240,13 +5245,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const openLinkMediaEditor=(item?:Item)=>{
-    if(demoMode||!canEdit)return;
+    if(!realBoardUI||!canEdit||!toolAllowedForRole("linkmedia"))return;
     const current=item?itemsRef.current.find(candidate=>candidate.id===item.id):undefined;
     if(item&&(!current||current.kind!=="linkmedia"||current.locked||structurallyLockedForStudent(current)))return;
     linkMediaBase.current=current??null;
     setLinkMediaEditId(current?.id??null);setLinkMediaUrl(current?.mediaUrl??"");setLinkMediaTitle(current?.mediaTitle??"");setLinkMediaOpen(true);
   };
-  const saveLinkMedia=()=>{if(demoMode||!canEdit)return;const info=resolveLinkMedia(linkMediaUrl);if(!info){setNotice("Нужна корректная ссылка http/https");return}const title=linkMediaTitle.trim()||({youtube:"YouTube",vimeo:"Vimeo",audio:"Аудио",video:"Видео",web:"Медиа по ссылке"} as const)[info.kind];if(linkMediaEditId){
+  const saveLinkMedia=()=>{if(!realBoardUI||!canEdit||!toolAllowedForRole("linkmedia"))return;const info=resolveLinkMedia(linkMediaUrl);if(!info){setNotice("Нужна корректная ссылка http/https");return}const title=linkMediaTitle.trim()||({youtube:"YouTube",vimeo:"Vimeo",audio:"Аудио",video:"Видео",web:"Медиа по ссылке"} as const)[info.kind];if(linkMediaEditId){
     const base=linkMediaBase.current,latest=itemsRef.current.find(i=>i.id===linkMediaEditId);
     const result=base?.id===linkMediaEditId&&!structurallyLockedForStudent(latest)?mergeDetachedBoardItem(base,{...base,mediaUrl:info.sourceUrl,mediaTitle:title},latest,false,["mediaUrl","mediaTitle"]):null;
     if(result){commit(itemsRef.current.map(i=>i.id===result.id?result:i));setNotice("Ссылка мультимедиа обновлена")}
@@ -5565,19 +5570,27 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const finishAuthorityInk=()=>{
     const active=authorityInkPointer.current;if(!active||!authorityEditor)return;
     authorityInkPointer.current=null;
-    try{if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));else authorityEditor.session.finishErase()}
+    if(active.touch&&active.kind==="cut"&&eraserCursorElement.current)eraserCursorElement.current.style.visibility="hidden";
+    try{
+      if(active.waiting){active.waiting.cancel();setNotice("Стирание не началось. Повторите после сохранения штриха.");return}
+      if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));else authorityEditor.session.finishErase()}
     catch(e){setNotice(String(e))}
     finally{if(board.current?.hasPointerCapture(active.id))board.current.releasePointerCapture(active.id)}
   };
   const sampleAuthorityInk=(e:PE<HTMLElement>)=>{
     const active=authorityInkPointer.current;if(!active||active.id!==e.pointerId||!authorityEditor)return false;
+    const rect=board.current?.getBoundingClientRect();
+    if(!rect)return true;
+    if(active.kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);
+    else setLiveEraserCursor(e.clientX-rect.left,e.clientY-rect.top,e.pointerType,true);
     const points: [number,number][]=[];
     for(const sample of [...(e.nativeEvent.getCoalescedEvents?.()??[]),e]){
-      const p=world(local(sample.clientX,sample.clientY));
+      const p=world({x:sample.clientX-rect.left,y:sample.clientY-rect.top});
       if(p.x===active.last.x&&p.y===active.last.y)continue;
       active.last=p;points.push([p.x,p.y]);
     }
     if(points.length&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
+    if(active.waiting){active.waiting.append(points);return true;}
     try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
       else for(const p of points)authorityEditor.session.updateErase(p)}catch(error){setNotice(String(error));finishAuthorityInk()}
     return true;
@@ -9000,6 +9013,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       ...(remoteInkKey?remoteInkKey.split("\u0000"):[]),...(activeDrawingId?[activeDrawingId]:[])]),[selectedInkKey,remoteInkKey,activeDrawingId]);
   const inkLayers = useMemo(() => {
     type Layer =
+      | { kind: "live"; key: string }
       | { kind: "ink"; key: string; strokes: Item[]; bounds: Bounds }
       | { kind: "item"; key: string; item: Item };
     const layers: Layer[] = [];
@@ -9014,13 +9028,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     // A few selected strokes may show their editing handles individually.
     // Large lasso selections remain batched to avoid thousands of DOM nodes.
     for (const item of displayInkItems) {
-      if (isInkItem(item) && item.points?.length &&
+      if (isInkItem(item)&&authorityEditor?.liveInk?.get(item.id)?.finished===false){
+        flush();layers.push({kind:"live",key:item.id});runKey="ink-after:"+item.id;
+      }else if (isInkItem(item) && item.points?.length &&
           !detailedInkIds.has(item.id)) run.push(item);
       else { flush(); layers.push({ kind: "item", key: item.id, item }); runKey="ink-after:"+item.id; }
     }
     flush();
     return layers;
-  }, [displayInkItems, detailedInkIds]);
+  }, [displayInkItems, detailedInkIds,authorityEditor]);
   const renderEntries = useMemo(() => {
     // Wait for ResizeObserver before mounting a heavy board. Without viewport
     // dimensions the old renderer mounted every single object at startup.
@@ -9032,6 +9048,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const right = (boardViewportSize.width - view.x) / view.zoom + margin;
     const bottom = (boardViewportSize.height - view.y) / view.zoom + margin;
     return inkLayers.filter(layer => {
+      if(layer.kind==="live")return true;
       if (layer.kind === "item" && (selectedIds.has(layer.item.id) ||
           layer.item.id === editing || remotePoseIds.has(layer.item.id))) return true;
       if(layer.kind==="item"&&isInkItem(layer.item)){
@@ -11353,7 +11370,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet" aria-label="Все инструменты">
           <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{!demoMode&&canEdit&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode("assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
           <div className="mobile-tools-groups">
-            {mobileToolGroups.map(group=>({...group,label:demoMode&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
+            {mobileToolGroups.map(group=>({...group,label:!realBoardUI&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
           </div>
         </section>}
         {canEdit&&<aside ref={adaptiveToolbarRef} className={`toolbar compact-toolbar ${desktopToolsExpanded?"expanded":""}`} aria-label="Инструменты">
@@ -11488,7 +11505,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }
         }}/>}
         {canEdit&&lectrisCustomizeOpen&&<LectrisToolbarSettings
-          tools={tools.filter(t=>(!demoMode||t.id!=="linkmedia")&&t.id!=="hand"&&t.id!=="select"&&t.id!=="lasso"&&t.id!=="graph"&&t.id!=="formula").map(t=>({id:t.id,label:toolShortLabel[t.id],available:toolAllowedForRole(t.id)}))}
+          tools={tools.filter(t=>(realBoardUI||t.id!=="linkmedia")&&t.id!=="hand"&&t.id!=="select"&&t.id!=="lasso"&&t.id!=="graph"&&t.id!=="formula").map(t=>({id:t.id,label:toolShortLabel[t.id],available:toolAllowedForRole(t.id)}))}
           pinned={lectrisPinned} defaults={lectrisDefaultPinned}
           onChange={next=>setLectrisPinned(next.filter((id):id is Tool=>id!=="formula"&&id!=="graph"&&tools.some(t=>t.id===id)))}
           onClose={()=>setLectrisCustomizeOpen(false)}/>}
@@ -11558,13 +11575,33 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               e.preventDefault();e.stopPropagation();
               if(!canEdit||!e.isPrimary||authorityInkPointer.current||gesture.current)return;
               const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
-              if(!s.canStartGesture(kind)){setNotice("Новый движок ещё не готов к записи.");return;}
+              const ready=s.canStartGesture(kind);
+              if(!ready){
+                const state=s.status();
+                if(!state.writable){setNotice("Подключаемся к доске. Дождитесь синхронизации.");return;}
+                if(kind!=="cut"||state.pointer||!(state.pendingDraw||state.erase)){
+                  setNotice("Предыдущее изменение ещё сохраняется. Повторите движение.");return;
+                }
+              }
               const p=world(local(e.clientX,e.clientY));
               try{
                 e.currentTarget.setPointerCapture(e.pointerId);
-                if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
-                else s.startDraw({kind:tool==="marker"?"marker":"pen",color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight},[p.x,p.y]);
-                authorityInkPointer.current={id:e.pointerId,kind,last:p};setSelected([]);
+                const pointerId=e.pointerId;
+                const waiting=!ready?waitForErase(s,[p.x,p.y],eraserSize/(2*view.zoom),eraserMode,error=>{
+                  const current=authorityInkPointer.current;
+                  if(current?.id!==pointerId)return;
+                  if(error){finishAuthorityInk();setNotice(error)}
+                  else current.waiting=undefined;
+                }):undefined;
+                if(!waiting){
+                  if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
+                  else s.startDraw({kind:tool==="marker"?"marker":"pen",color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight},[p.x,p.y]);
+                }
+                authorityInkPointer.current={id:pointerId,kind,last:p,touch:e.pointerType==="touch",waiting};
+                if(!adminHidden)authorityEditor.cursors?.send(p.x,p.y);
+                if(kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);
+                else {const at=local(e.clientX,e.clientY);setLiveEraserCursor(at.x,at.y,e.pointerType,true)}
+                if(selected.length)setSelected([]);
               }catch(error){if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setNotice(String(error))}
               return;
             }
@@ -12071,6 +12108,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               })}
             </svg>
             {renderEntries.map((entry) => {
+              if(entry.kind==="live")return authorityEditor?.liveInk?
+                <AuthorityLiveInk key={entry.key} id={entry.key} source={authorityEditor.liveInk} cursors={remoteCursorStore} author={authUser.id}/>:null;
               if (entry.kind === "ink") return (
                 <ViewerInkLayer key={entry.key} strokes={entry.strokes} bounds={entry.bounds}
                   view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} pixelRatio={rasterDpr} />

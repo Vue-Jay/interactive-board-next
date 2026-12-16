@@ -42,6 +42,17 @@ def check_snapshot(document, item_order, *, with_mode=False):
     from ink_editable_import import editable_candidate
     editable = editable_candidate(document, manifest, reserved_bytes, replay.point_count)
     if editable is None:
+        # Distinguish structural blockers before falling back to a
+        # motion-only compatibility check for simple documents.
+        if with_mode:
+            if any(o.hidden for o in manifest.objects):
+                raise ValueError("migration_hidden_objects")
+            if any(o.group_id for o in manifest.objects):
+                raise ValueError("migration_grouped_objects")
+            if any(o.has_nested_ink for o in manifest.objects):
+                raise ValueError("migration_nested_ink")
+            if any(o.kind == "pdf" for o in manifest.objects):
+                raise ValueError("migration_pdf_source")
         require_pilot_static_legacy(manifest)
         poses = require_ordinary_editor_source(document, manifest)
         reserved_bytes += motion_coordinate_reserve(poses)
@@ -109,7 +120,8 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
                 # source freeze or permission to write.
                 from ink_frozen_assets import (audit_frozen_assets, verify_asset_files,
                     MAX_PREPARATION_ASSET_BYTES)
-                from ink_pilot_asset_fence import public_raster_inventory, require_raster_source
+                from ink_pilot_asset_fence import public_raster_inventory
+                from ink_editable_import import admin_raster_view
                 inventory = await audit_frozen_assets(conn, board, manifest, verify_files=False)
                 attachment_bytes = sum(entry["size"] for entry in inventory)
                 attachment_digest = None
@@ -117,7 +129,11 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
                 if inventory:
                     if attachment_bytes > MAX_PREPARATION_ASSET_BYTES:
                         raise ValueError("attachment_backup_capacity")
-                    await asyncio.to_thread(require_raster_source, document, public_raster_inventory(inventory))
+                    view = await asyncio.to_thread(admin_raster_view, document, public_raster_inventory(inventory))
+                    if view is not document:
+                        # Recheck the encoded budget for the actual editor
+                        # view, but retain the raw digest and source for CAS.
+                        _, _, _, editable = await asyncio.to_thread(check_snapshot, view, row["item_order"], with_mode=True)
                     attachment_digest = hashlib.sha256(json.dumps(inventory,sort_keys=True,
                         separators=(",",":"),allow_nan=False).encode("utf-8")).hexdigest()
                     from assets import assets_root

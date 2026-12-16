@@ -75,11 +75,23 @@ export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generat
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
-    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction"].includes(String(body.kind))&&typeof body.createdBy==="string"&&
+    requireInk(native&&["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes(String(body.kind))&&(body.createdBy===undefined||typeof body.createdBy==="string")&&
       typeof body.text==="string"&&(body.locked===undefined||typeof body.locked==="boolean")&&typeof body.width==="number"&&typeof body.height==="number"&&body.width>0&&body.height>0&&
       (!["image","pdf"].includes(String(body.kind))||typeof body.assetId==="string")&&
       (body.kind!=="pdf"||body.mime==="application/pdf"&&(body.pdfPage===undefined||body.pdfPage===null||
         typeof body.pdfPage==="number"&&Number.isInteger(body.pdfPage)&&body.pdfPage>=1&&body.pdfPage<=256)),"invalid_native_body");
+    if(body.kind==="instrument"){
+      requireInk(["ruler","triangle","protractor"].includes(String(body.instrumentType))&&
+        typeof body.instrumentScale==="number"&&body.instrumentScale>=.1&&body.instrumentScale<=5,"invalid_native_instrument");
+    }
+    if(body.kind==="linkmedia"){
+      requireInk(typeof body.mediaUrl==="string"&&/^https?:\/\/[^\s]+$/i.test(body.mediaUrl)&&body.mediaUrl.length<=5000&&
+        (body.mediaTitle===undefined||typeof body.mediaTitle==="string"&&body.mediaTitle.length<=500),"invalid_native_media");
+    }
+    if(body.kind==="comment"){
+      requireInk((body.resolved===undefined||typeof body.resolved==="boolean")&&
+        (body.commentTargetId===undefined||typeof body.commentTargetId==="string"),"invalid_native_comment");
+    }
     if(body.kind==="connector"){
       requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
         typeof body.weight==="number"&&body.weight>=1&&body.weight<=16&&
@@ -357,7 +369,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
           requireInk(objectMotion&&Object.keys(effect).length===(effect.own_op_id===undefined?5:6)+(effect.body?1:0),"invalid_object_pose_fields");
           const next=objectPose(effect,sequence,native);
           const old=poseWrites.get(next.id)??poses.get(next.id);
-          if(!old)requireInk(next.body&&next.generation===1&&!get(next.id)&&size+(++poseCount)<=MAX_STROKES,"stale_object_pose");
+          if(!old)requireInk(next.body&&typeof next.body.createdBy==="string"&&next.generation===1&&!get(next.id)&&size+(++poseCount)<=MAX_STROKES,"stale_object_pose");
           else requireInk(next.generation===old.generation+1&&(next.body?
             old.body&&next.body.kind===old.body.kind&&next.body.createdBy===old.body.createdBy&&next.body.assetId===old.body.assetId:
             next.x!==old.x||next.y!==old.y),"stale_object_pose");

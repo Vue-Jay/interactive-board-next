@@ -248,7 +248,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                                     {k:v for k,v in incoming.items() if k not in fields}
                                     or (op.x,op.y)!=(current.x,current.y)):
                                 raise PermissionError("protected_object")
-                        elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover","graph","fraction")
+                        elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover","graph","fraction","linkmedia","comment")
                                 or current and (current.kind in study_fields or current.author!=str(actor))
                                 or current and (current.locked or incoming.get("locked",False) is True)):
                             raise PermissionError("protected_object")
@@ -547,9 +547,18 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         if committed:
             if order_changes:
                 with write_phase("order_update"):
-                    await advance_order(conn, board_id, old_head=stream["head"],
-                                        old_membership=stream["membership_head"], head=head,
-                                        membership=membership_head, changes=order_changes)
+                    order_fence = await advance_order(conn, board_id, old_head=stream["head"],
+                                                      old_membership=stream["membership_head"], head=head,
+                                                      membership=membership_head, changes=order_changes)
+                # A draw-only batch extends the ordered tail exactly once.
+                # Persist the resulting fence in this same transaction. A
+                # stale order, object edit or cut still requires a full pull.
+                if (order_fence and managed_pilot and not object_motion
+                        and all(op.kind in ("begin","append","finish") for op,_,_ in prepared)):
+                    revision, version = order_fence
+                    proof = _encode({"type":"ink_tail","revision":revision,"legacyVersion":version})
+                    committed = [(seq, payload, proof if _decode(payload)["type"] == "begin" else effect)
+                                 for seq, payload, effect in committed]
             first=committed[0][0]
             with write_phase("operations_insert"):
                 await conn.executemany(

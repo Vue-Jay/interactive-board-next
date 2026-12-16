@@ -6,6 +6,10 @@ from ink_mixed_manifest import MAX_DOCUMENT_BYTES
 from ink_pilot_budget import pilot_encoded_upper_bound
 
 
+# Defaults used by the ordinary editor for old, unstyled objects.
+_COLORS = {"text":"#202124", "frame":"#8b8f9a", "shape":"#6064d4", "sticky":"#fff3a6", "formula":"#20242c"}
+
+
 def editable_poses(document, manifest):
     """Use exactly the live schema. Never discard unknown fields or invent authors."""
     poses = PoseInventory(scope_version=2)
@@ -18,9 +22,13 @@ def editable_poses(document, manifest):
         if key not in reserved:
             continue
         body = {k: v for k, v in item.items() if k not in ("id", "x", "y")}
-        if body.get("kind") == "text":
-            body.setdefault("color", "#202124")
-        poses[key] = native_pose(key, item["x"], item["y"], body, 1)
+        if body["kind"] in _COLORS:
+            body.setdefault("color", _COLORS[body["kind"]])
+        if body["kind"] == "shape":
+            body.setdefault("shapeType", "rounded")
+        if body["kind"] == "sticky" and body.get("stickerInk") == []:
+            del body["stickerInk"]
+        poses[key] = native_pose(key, item["x"], item["y"], body, 1, legacy_author=True)
     if poses.keys() != reserved:
         raise ValueError("migration_incomplete_inventory")
     for pose in poses.values():
@@ -59,7 +67,41 @@ def project_editable_bodies(document, manifest, poses):
         if any(prior.get(k) != body.get(k) for k in ("kind","createdBy","assetId","mime")):
             raise ValueError("immutable_native_identity")
     for item in document["items"]:
-        if (item["kind"] == "text" and "color" not in item
-                and bodies[item["id"]].get("color") == "#202124"):
+        if (item["kind"] in _COLORS and "color" not in item
+                and bodies[item["id"]].get("color") == _COLORS[item["kind"]]):
             del bodies[item["id"]]["color"]
+        if (item["kind"] == "shape" and "shapeType" not in item
+                and bodies[item["id"]].get("shapeType") == "rounded"):
+            del bodies[item["id"]]["shapeType"]
+        if item["kind"] == "sticky" and item.get("stickerInk") == []:
+            bodies[item["id"]]["stickerInk"] = []
     return bodies
+
+
+def admin_raster_view(document, inventory):
+    """Render a retained Legacy source with the audited file format.
+
+    Only for administrative imports. The source digest and preparation
+    always bind the original document. No file conversion, ID substitution
+    or inference from a filename. Decoder/hash validation remains mandatory
+    at preparation, activation and recovery.
+    """
+    from ink_pilot_asset_fence import RASTER_MIMES, require_raster_source
+    mime_by_id = {entry["id"]:entry["mime"] for entry in inventory}
+    hints = {}
+    items = None
+    for i, item in enumerate(document["items"]):
+        if item.get("kind") != "image":
+            continue
+        key, hint = item.get("assetId"), item.get("mime")
+        if (not isinstance(key, str) or not isinstance(hint, str)
+                or hint not in RASTER_MIMES or hints.setdefault(key, hint) != hint
+                or mime_by_id.get(key) not in RASTER_MIMES):
+            raise ValueError("pilot_raster_source_mismatch")
+        if hint != mime_by_id[key]:
+            if items is None:
+                items = document["items"].copy()
+            items[i] = dict(item, mime=mime_by_id[key])
+    view = document if items is None else dict(document, items=items)
+    require_raster_source(view, inventory)
+    return view

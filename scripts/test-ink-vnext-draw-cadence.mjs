@@ -70,9 +70,9 @@ const points=[[0,0]];
 for(let i=1;i<=10;i++){
   await dense.advance(i*16);points.push([i,i]);dense.local.append(style.id,[[i,i]]);
 }
-assert.deepEqual(dense.queue.map(b=>b.time),[8,41,73,105,137]);
+assert.deepEqual(dense.queue.map(b=>b.time),[8,33,58,83,108,133,158]);
 await dense.local.finish(style.id);await dense.advance(220);
-assert.equal(dense.queue.length,6);exact(dense,points);dense.local.dispose();
+assert.equal(dense.queue.length,8);exact(dense,points);dense.local.dispose();
 // A slow durable enqueue must not lose points sampled during the transaction,
 // create a second writer, or delay explicit finish to another timer.
 const held=harness({hold:true});held.local.start(style,[0,0]);await held.advance(8);

@@ -99,4 +99,4 @@ async def advance_order(conn, board, *, old_head, old_membership, head, membersh
     await conn.execute("""UPDATE ink_vnext_mixed_orders SET revision=$2,ink_head=$3,membership_head=$4,
         object_order=$5::jsonb,order_slots=$6::jsonb WHERE board_id=$1""", board, revision, head,
         membership, json.dumps(order), json.dumps(slots))
-    return True
+    return revision, row["legacy_version"]

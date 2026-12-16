@@ -55,7 +55,7 @@ def _public_page(page: JournalPage, actor: UUID, *, object_motion=False):
                 from ink_native_objects import parse_set, native_pose
                 try:
                     op=parse_set(payload)
-                    effect=public_object_pose(native_pose(op.object_id,op.x,op.y,payload["body"],op.generation+1))
+                    effect=public_object_pose(native_pose(op.object_id,op.x,op.y,payload["body"],op.generation+1,legacy_author=op.generation>0))
                     effect["type"]="object_pose"
                 except ValueError as exc:
                     raise Resnapshot("effect_mismatch") from exc
@@ -78,6 +78,13 @@ def _public_page(page: JournalPage, actor: UUID, *, object_motion=False):
                 effect={key:value for key,value in payload.items() if key!="op_id"}
                 if kind=="begin":
                     effect["author"]=str(record.actor)
+                    if object_motion and record.public_effect_json is not None:
+                        # Optional server-generated order metadata only. The
+                        # immutable operation never supplies its own fence.
+                        tail=json.loads(record.public_effect_json)
+                        if (isinstance(tail,dict) and tail.get("type")=="ink_tail"
+                                and type(tail.get("revision")) is int and type(tail.get("legacyVersion")) is int):
+                            effect["orderTail"]=[tail["revision"],tail["legacyVersion"]]
             else:
                 raise Resnapshot("unsupported_operation")
             if record.actor==actor:

@@ -4,7 +4,7 @@
 import type {MixedOrderFrame,OrderedIdentity} from "./inkVNextMixedLiveOrder";
 type Options={sequence:()=>number;canSend:()=>boolean;send:(frame:Record<string,unknown>)=>void;
   schedule:(fn:()=>void,ms:number)=>number;cancel:(id:number)=>void;
-  onFrame:(frame:MixedOrderFrame|null)=>void;onFailure:(reason:string)=>void};
+  onFrame:(frame:MixedOrderFrame|null)=>boolean|void;onFailure:(reason:string)=>void};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const MAX=10000;
 const UNAVAILABLE_RETRIES=[250,500,1000] as const;
@@ -27,7 +27,12 @@ export function createInkMixedOrderSync(options:Options){
   let nonce=0,flight:string|null=null,timer:number|undefined,retry:number|undefined;
   let active=false,wanted=false,ignoreFlight=false,floor=0,staged:MixedOrderFrame|null=null;
   let unavailableRetry:number|undefined,unavailableAttempts=0;
-  function notify(frame:MixedOrderFrame|null){try{options.onFrame(frame)}catch{/* observer only */}}
+  let accepted:MixedOrderFrame|null=null;
+  function notify(frame:MixedOrderFrame|null){
+    accepted=null;
+    try{if(options.onFrame(frame)===true)accepted=frame}catch{/* observer only */}
+    return accepted!==null;
+  }
   function clear(){if(timer!==undefined)options.cancel(timer);if(retry!==undefined)options.cancel(retry);timer=retry=undefined}
   function clearUnavailable(){
     if(unavailableRetry!==undefined)options.cancel(unavailableRetry);
@@ -60,8 +65,44 @@ export function createInkMixedOrderSync(options:Options){
   }
   function request(){clearUnavailable();wanted=true;pump()}
   function caughtUp(){active=true;floor=options.sequence();request()}
-  function geometryAdvanced(membershipChanged:boolean){
-    if(membershipChanged){floor=options.sequence();wanted=true}
+  // Called only after store.apply validated the complete, contiguous page.
+  // Never guess z-order from arrival. Each begin carries its committed
+  // transaction revision and exact frozen source version, or we pull.
+  function extendTail(page:unknown){
+    if(!accepted||!active||flight||staged||wanted||unavailableRetry!==undefined)return false;
+    const base=accepted;
+    let revision=base.revision;
+    const additions:OrderedIdentity[]=[];
+    try{
+      const data=record(page);
+      if(data.type!=="operations"||data.through!==options.sequence()||!Array.isArray(data.batches))return false;
+      for(const batch of data.batches){
+        if(!Array.isArray(batch))return false;
+        let begins=false;
+        for(const row of batch){
+          const effect=record(record(row).effect);
+          if(effect.type==="append"||effect.type==="finish")continue;
+          const tail=effect.orderTail,id=effect.stroke_id;
+          if(effect.type!=="begin"||!Array.isArray(tail)||tail.length!==2||
+            !Number.isSafeInteger(tail[0])||tail[0]!==revision+1||tail[1]!==base.legacyVersion||
+            typeof id!=="string"||!IDENT.test(id)||base.entries.length+additions.length>=MAX)return false;
+          additions.push(Object.freeze({id,layer:"ink"}));begins=true;
+        }
+        if(begins)revision++;
+      }
+    }catch{return false}
+    if(!additions.length)return false;
+    // The host still checks exact store membership and ownership via
+    // MixedLiveOrder.install. A declined delta forces a fresh full frame.
+    return notify(Object.freeze({revision,legacyVersion:base.legacyVersion,
+      inkSequence:options.sequence(),entries:Object.freeze([...base.entries,...additions])}));
+  }
+  function geometryAdvanced(membershipChanged:boolean,page?:unknown){
+    if(membershipChanged){
+      floor=options.sequence();
+      if(extendTail(page))return;
+      accepted=null;wanted=true;
+    }
     publish();pump();
   }
   function receive(raw:unknown){

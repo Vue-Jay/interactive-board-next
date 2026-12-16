@@ -13,8 +13,12 @@ const browserScheduler:RemoteInkScheduler={
  * render. Keep only the last position per participant in a frame and expire
  * by local receipt time, independent of clock skew between participants. */
 export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserScheduler){
-  let snapshot:ReadonlyMap<string,RemoteCursor>=new Map();
-  const pending=new Map<string,RemoteCursor>();
+  type VisibleCursor=RemoteCursor & {drawing?:boolean};
+  let snapshot:ReadonlyMap<string,VisibleCursor>=new Map();
+  // A slow presence response must not drag the pointer back along a live
+  // stroke. Tips alone never create presence or extend a presence lease.
+  const tips=new Map<string,{id:string;x:number;y:number;at:number}>();
+  const pending=new Map<string,VisibleCursor>();
   const deadlines=new Map<string,number>();
   const subscribers=new Set<()=>void>();
   let frame:number|undefined,fallback:number|undefined,expiry:number|undefined;
@@ -28,13 +32,17 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
     cancelFrame();
     if(!pending.size)return;
     const next=new Map(snapshot);
-    for(const [id,cursor] of pending)next.set(id,cursor);
+    for(const [id,cursor] of pending){
+      const tip=tips.get(id);
+      next.set(id,tip&&scheduler.now()-tip.at<600?
+        {...cursor,x:tip.x,y:tip.y,drawing:true}:cursor);
+    }
     pending.clear();snapshot=next;publish();
   };
   const remove=(ids:Iterable<string>)=>{
-    let next:Map<string,RemoteCursor>|undefined;
+    let next:Map<string,VisibleCursor>|undefined;
     for(const id of ids){
-      pending.delete(id);deadlines.delete(id);
+      pending.delete(id);deadlines.delete(id);tips.delete(id);
       if(snapshot.has(id)){next??=new Map(snapshot);next.delete(id)}
     }
     if(!pending.size)cancelFrame();
@@ -58,11 +66,25 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
     subscribe:(subscriber:()=>void)=>{
       subscribers.add(subscriber);return()=>{subscribers.delete(subscriber)};
     },
+    followInk:(user:string,id:string,x:number,y:number)=>{
+      tips.set(user,{id,x,y,at:scheduler.now()});
+      const cursor=pending.get(user)??snapshot.get(user);
+      if(!cursor)return;
+      pending.set(user,cursor);flush();
+    },
+    endInk:(user:string,id:string)=>{
+      if(tips.get(user)?.id!==id)return;
+      tips.delete(user);
+      const old=snapshot.get(user);
+      if(old?.drawing&&!pending.has(user)){
+        pending.set(user,{...old,drawing:false});flush();
+      }
+    },
     push:(cursor:RemoteCursor,committed=false)=>{
       const old=pending.get(cursor.userId)??snapshot.get(cursor.userId);
       if(old&&old.updatedAt>cursor.updatedAt)return;
       deadlines.set(cursor.userId,scheduler.now()+CURSOR_TTL);scheduleExpiry();
-      if(old&&old.x===cursor.x&&old.y===cursor.y&&old.name===cursor.name&&old.role===cursor.role)return;
+      if(old&&!old.drawing&&old.x===cursor.x&&old.y===cursor.y&&old.name===cursor.name&&old.role===cursor.role)return;
       pending.set(cursor.userId,cursor);
       // The ink and its cursor belong to the same committed visual frame.
       // Hover presence still uses the usual animation-frame coalescing.
@@ -74,7 +96,7 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
     retainOnline:(online:ReadonlySet<string>)=>remove([...deadlines.keys()].filter(id=>!online.has(id))),
     reset:()=>{
       cancelFrame();if(expiry!==undefined)scheduler.clearTimer(expiry);expiry=undefined;
-      pending.clear();deadlines.clear();
+      pending.clear();deadlines.clear();tips.clear();
       if(snapshot.size){snapshot=new Map();publish()}
     },
   };
