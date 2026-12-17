@@ -12,7 +12,7 @@ function load(name){
   return exports;
 }
 const {createConfirmedInkStore}=load("inkVNextStore");
-const {createStreamingInkErase}=load("inkVNextStreamErase");
+const {createStreamingInkErase,EraserLimit}=load("inkVNextStreamErase");
 const {clipInkSweep,hitsInkSweep}=load("inkVNextClipping");
 const {makeInkBatch}=load("inkVNextOutbox");
 const fixtures=JSON.parse(readFileSync(new URL("../tests/fixtures/ink-vnext-clipping.json",import.meta.url),"utf8"));
@@ -140,3 +140,89 @@ assert.equal(removed[0].type,"cut_whole");
 assert.equal(selected.get(targets[0]),undefined);
 assert.equal(selected.get(targets[1]),store.get(targets[1]));
 selected.dispose();
+
+// The first cut is in flight while the eraser turns twice and crosses two
+// independent strokes. Neither turn may be rounded off or replayed twice.
+function scene(paths){
+  const view=createConfirmedInkStore();
+  view.apply({type:"snapshot_begin",sequence:0,stroke_count:paths.length});
+  for(let i=0;i<paths.length;i+=100)view.apply({type:"snapshot_part",sequence:0,
+    records:paths.slice(i,i+100).map((points,j)=>({id:"s"+(i+j),offset:0,points,stroke:{
+      generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,
+      count:points.length,finished:true,translation:[0,0],rotation:0}}))});
+  view.apply({type:"snapshot_end",sequence:0});
+  return view;
+}
+function probe(view){
+  const sent=[],errors=[],history=[];
+  const tool=createStreamingInkErase({confirmed:view,base:view,canEdit:()=>true,newId:()=>"probe"+(++n),
+    enqueue:async ops=>{const batch={...makeInkBatch("test","probe"+n,ops),key:n};sent.push(batch);return batch},
+    onError:e=>errors.push(e),onCompleted:steps=>history.push(steps)});
+  function retire(batch){
+    let sequence=view.getSequence();
+    const effects=JSON.parse(batch.wire).operations.map(op=>{
+      const s=view.get(op.stroke_id);
+      const runs=op.type==="cut_whole"?[]:clipInkSweep(s.tail.points,[op.x,op.y],[op.end_x,op.end_y],op.radius+s.weight/2);
+      assert.equal(runs.length,op.children.length);
+      return {sequence:++sequence,effect:{type:"replace_fragments",stroke_id:op.stroke_id,
+        children:op.children.map((id,i)=>({id,generation:1,author:s.author,kind:s.kind,
+          color:s.color,weight:s.weight,finished:true,points:runs[i]}))}};
+    });
+    view.apply({type:"operations",head:sequence,through:sequence,batches:[effects]});
+    tool.appliedBatch(batch);
+  }
+  return {tool,sent,errors,history,retire};
+}
+for(const mode of ["partial","stroke"]){
+  const view=scene([[[0,0]],[[20,-10],[20,10]],[[30,20],[50,20]],[[20,20]]]);
+  const {tool,sent,errors,history,retire}=probe(view);
+  tool.begin([0,0],1,mode);await tick();
+  tool.update([40,0]);tool.update([40,40]);tool.update([0,40]);tool.finish();
+  assert.equal(sent.length,1);
+  retire(sent[0]);await tick();
+  assert.equal(sent.length,2);
+  assert.deepEqual(JSON.parse(sent[1].wire).operations.map(op=>op.stroke_id),["s1","s2"]);
+  retire(sent[1]);await tick();
+  assert.equal(tool.isBusy(),false);
+  assert.equal(view.getIds().length,mode==="stroke"?1:5);
+  assert.ok(view.get("s3"),"a diagonal shortcut would erase the corner");
+  assert.equal(history.length,1);
+  assert.equal(history[0].length,3);
+  assert.deepEqual(errors,[]);
+  tool.dispose();
+}
+// A curved stroke crossing the same source twice must cut the newly
+// confirmed child. Never submit two edits against one old generation.
+{
+  const view=scene([[[0,0]],[[20,-20],[20,60]]]);
+  const {tool,sent,retire,history,errors}=probe(view);
+  tool.begin([0,0],1);await tick();
+  tool.update([40,0]);tool.update([40,40]);tool.update([0,40]);tool.finish();
+  retire(sent[0]);await tick();
+  const first=JSON.parse(sent[1].wire).operations;
+  assert.equal(first.length,1);
+  retire(sent[1]);await tick();
+  assert.equal(JSON.parse(sent[2].wire).operations[0].stroke_id,first[0].children[1]);
+  retire(sent[2]);await tick();
+  assert.equal(view.getIds().length,3);
+  assert.equal(history[0].length,3);
+  assert.deepEqual(errors,[]);tool.dispose();
+}
+for(const paths of [[zigzag],Array.from({length:257},()=>[[0,0]]),Array.from({length:33},()=>[[0,0]])]){
+  const view=scene([...paths,[[400,400]]]);
+  const {tool,sent,errors,retire}=probe(view);
+  tool.begin([0,0],1);tool.finish();await tick();
+  assert.equal(sent.length,0);
+  assert.equal(errors.length,1);
+  assert.ok(errors[0] instanceof EraserLimit);
+  assert.equal(errors[0].message,paths.length===1?"cut_fragment_capacity":
+    paths.length===257?"erase_candidate_capacity":"erase_batch_capacity");
+  assert.equal(tool.isInvalid(),false);
+  assert.equal(tool.isBusy(),false);
+  assert.equal(tool.isBlocked(),false);
+  tool.begin([400,400],1);tool.finish();await tick();
+  retire(sent[0]);await tick();
+  assert.equal(view.getIds().length,paths.length);
+  assert.equal(tool.isBusy(),false);tool.dispose();
+}
+console.log("Ink vNext eraser: batched independent turns, dependent child barrier and recovery from dense regions PASS");

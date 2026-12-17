@@ -45,7 +45,7 @@ export function createLocalInkProjection(options:Options){
   const locals=new Map<string,Local>(),listeners=new Set<Changes>();
   const dirty=new Set<string>();
   let total=0,timer:number|undefined,flushing:Promise<void>|null=null;
-  let lastDispatch=-Infinity;
+  let lastDispatch=-Infinity,deadline=0;
   let disposed=false,failed=false;
   function notify(keys:Set<string>,snapshot=false){
     for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
@@ -115,6 +115,22 @@ export function createLocalInkProjection(options:Options){
     if(!locals.size)return keys;
     return [...keys,...[...locals].filter(([key,e])=>!e.hidden&&!confirmed.get(key)).map(([key])=>key)];
   }
+  function arm(delay:number){
+    deadline=now()+delay;
+    timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
+  }
+  // A full window or the first two sends can select the conservative
+  // delay. Recheck once the transport has retired the entire ACK prefix.
+  // Never postpone an existing timer or bypass a still-full window.
+  function afterRetirement(){
+    if(timer===undefined||!dirty.size||flushing||failed||disposed)return;
+    const interval=options.drawInterval?.();
+    if(interval===undefined)return;
+    const target=lastDispatch+Math.max(DRAW_CADENCE_MS,interval);
+    if(target>=deadline)return;
+    clock.clear(timer);
+    arm(Math.max(0,target-now()));
+  }
   function mark(key:string){
     dirty.add(key);notify(new Set([key]));
     if(timer===undefined&&!flushing&&!failed&&!disposed){
@@ -124,9 +140,11 @@ export function createLocalInkProjection(options:Options){
       const pressured=locals.get(key)?.queuedBegin&&
         (options.inFlightCount?.()??0)>=DRAW_PRESSURE_FLIGHTS;
       const interval=pressured?options.drawInterval?.():DRAW_CADENCE_MS;
-      const delay=interval===undefined||interval>=DRAW_PRESSURE_MS?DRAW_PRESSURE_MS:
+      // Cap the wait, not the dispatch spacing. A measured 65 ms
+      // interval must not add 64 ms on top of time already elapsed.
+      const delay=interval===undefined?DRAW_PRESSURE_MS:
         Math.max(DRAW_IDLE_MS,Math.max(DRAW_CADENCE_MS,interval)-(now()-lastDispatch));
-      timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
+      arm(Math.min(DRAW_PRESSURE_MS,delay));
     }
   }
   function validateStart(style:Style){
@@ -265,6 +283,8 @@ export function createLocalInkProjection(options:Options){
       changed.add(key);
     }
     if(changed.size)notify(changed);
+    // onAppliedBatch runs just before the transport releases its slot.
+    if(timer!==undefined&&options.drawInterval)void Promise.resolve().then(afterRetirement);
   }
   return {
     get,getIds,getPending:(id:string)=>{const entry=locals.get(id);return entry&&!entry.hidden?entry.stroke:undefined},

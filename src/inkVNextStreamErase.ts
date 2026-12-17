@@ -14,6 +14,9 @@ import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
 import {cutHistoryFits} from "./inkVNextCutLimits";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
+// Local resource limits are recoverable. Keep stable diagnostic codes
+// separate from both UI text and failures of an uncertain journal write.
+export class EraserLimit extends Error{}
 export type StreamingEraserMode="partial"|"stroke";
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
 type Flight={
@@ -34,7 +37,7 @@ type Options={
   onCompleted?:(steps:readonly RetiredInkCut[])=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
-const MAX_PENDING=256,MAX_CANDIDATES=256,MAX_OPS=32,MAX_POINTS=500_000;
+const MAX_JOINED_SWEEPS=16,MAX_PENDING=256,MAX_CANDIDATES=256,MAX_OPS=32,MAX_POINTS=500_000;
 function point(p:InkPoint):InkPoint{
   if(!Array.isArray(p)||p.length!==2||![p[0],p[1]].every(v=>Number.isFinite(v)&&Math.abs(v)<=10_000_000))
     throw new Error("invalid_erase_point");
@@ -116,11 +119,11 @@ export function createStreamingInkErase(options:Options){
     if(!g||g.invalid||!f||f.echoed)return ids;
     return [...ids.filter(id=>!f.sources.has(id)),...f.children.keys()];
   }
-  function prepare(sweep:Sweep,mode:StreamingEraserMode):Flight|null{
+  function prepare(sweep:Sweep,mode:StreamingEraserMode,used:Set<string>,prior:Flight|null):Flight|null|"dependent"{
     const candidates=candidatesFor(sweep);
     if(candidates.length>MAX_CANDIDATES)throw new Error("erase_candidate_capacity");
     const sources=new Map<string,ConfirmedStroke>(),children=new Map<string,ConfirmedStroke>();
-    const operations:InkCutCommand[]=[],used=new Set<string>();
+    const operations:InkCutCommand[]=[];
     let visited=0;
     function id(){
       const key=uid();
@@ -128,6 +131,13 @@ export function createStreamingInkErase(options:Options){
       used.add(key);return key;
     }
     for(const key of new Set(candidates)){
+      // Whole cuts already remove the complete source. A partial cut
+      // produces new IDs and geometry, so wait for its authoritative echo
+      // before testing a later segment against any of those fragments.
+      if(prior?.sources.has(key)){
+        if(mode==="stroke")continue;
+        return "dependent";
+      }
       const s=confirmed.get(key);
       // Local/unconfirmed/unfinished ink requires separate admission policy.
       if(!s||!s.finished||base.get(key)!==s||!options.canEdit(s))continue;
@@ -182,8 +192,8 @@ export function createStreamingInkErase(options:Options){
     void submit(g,{sources,children:new Map(),operations:Object.freeze(operations),queued:false,echoed:false})
       .catch(error=>{blocked=true;invalidate(g,error)});
   }
-  function reachLimit(g:Gesture,error:unknown){
-    g.limited=true;g.pending.length=0;report(error);
+  function reachLimit(g:Gesture,code:string){
+    g.limited=true;g.pending.length=0;report(new EraserLimit(code));
   }
   async function pump(){
     if(pumping){repump=true;return}
@@ -192,21 +202,41 @@ export function createStreamingInkErase(options:Options){
     pumping=true;
     try{
       while(g.pending.length&&!g.invalid&&!g.flight&&!disposed&&active===g){
-        const sweep=g.pending[0];
-        let flight:Flight|null;
-        try{flight=prepare(sweep,g.mode)}catch(error){
-          // Reject this whole sweep before any projection or durable write;
-          // earlier accepted cuts remain undoable.
-          if(error instanceof Error&&error.message==="erase_batch_capacity"){
-            reachLimit(g,error);break;
+        // A single ACK can leave a bent path in the queue. Pack only
+        // independent sweeps, in order, within the usual 32-op limit.
+        // Never delay an isolated movement to wait for another sample.
+        let flight:Flight|null=null;
+        const used=new Set<string>();
+        for(let i=0;i<MAX_JOINED_SWEEPS&&g.pending.length;i++){
+          let next:ReturnType<typeof prepare>;
+          try{next=prepare(g.pending[0],g.mode,used,flight)}catch(error){
+            // Pure local capacity failures precede any write. They do
+            // not invalidate the connection or earlier undoable cuts.
+            const code=error&&typeof error==="object"&&"message" in error?error.message:null;
+            if(typeof code==="string"&&["erase_batch_capacity","erase_candidate_capacity",
+              "erase_point_budget","cut_point_capacity","cut_fragment_capacity"].includes(code)){
+              reachLimit(g,code);break;
+            }
+            throw error;
           }
-          throw error;
+          if(next==="dependent")break;
+          if(next){
+            const ops:readonly InkCutCommand[]=flight?[...flight.operations,...next.operations]:next.operations;
+            if(ops.length>MAX_OPS)break;
+            if(options.onCompleted&&!cutHistoryFits([...g.history.map(step=>step.operation),...ops])){
+              reachLimit(g,"cut_history_gesture_capacity");break;
+            }
+            if(!flight)flight=next;
+            else{
+              for(const [id,source] of next.sources)flight.sources.set(id,source);
+              for(const [id,child] of next.children)flight.children.set(id,child);
+              flight.operations=Object.freeze(ops);
+            }
+          }
+          g.pending.shift();
+          if(flight?.operations.length===MAX_OPS)break;
         }
-        if(!flight){g.pending.shift();continue}
-        if(options.onCompleted&&!cutHistoryFits([...g.history.map(step=>step.operation),...flight.operations])){
-          reachLimit(g,new Error("cut_history_gesture_capacity"));break;
-        }
-        g.pending.shift();
+        if(!flight)continue;
         await submit(g,flight);
       }
       if(g.ending&&!g.flight&&!g.pending.length&&!g.invalid&&active===g)complete(g);
@@ -272,7 +302,7 @@ export function createStreamingInkErase(options:Options){
       // Stop accepting samples, but retire already queued segments and
       // keep their exact history. A full input buffer isn't a conflict.
       g.limited=true;
-      report(new Error("Ластик не успевает за движением. Завершите жест и повторите оставшуюся часть."));
+      report(new EraserLimit("erase_pending_limit"));
       return;
     }
     g.pending.push(Object.freeze({start:g.last,end:p,radius:g.radius}));
