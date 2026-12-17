@@ -181,8 +181,11 @@ async def resume_imported_pilot(pool, board, token, *, expected_epoch, expected_
                     expected=(*expected[:2],expected[2]+motion_coordinate_reserve(
                         initial_object_poses(document,manifest.reserved_ids,include_images=poses.scope_version==2)))
                 if "nativeAssets" in bundle:
-                    from ink_native_objects import reserve_bytes
-                    expected=(len(poses),expected[1],expected[2]+sum(map(reserve_bytes,poses.values())))
+                    from ink_native_objects import reserve_bytes, nested_point_count
+                    # Nested strokes live on the current sticky bodies, not on
+                    # both the frozen baseline and its editable projection.
+                    nested = sum(map(nested_point_count,poses.values()))
+                    expected=(len(poses),nested,expected[2]+sum(map(reserve_bytes,poses.values())))
                 if not object_motion and any(p.body or p.generation>1 for p in poses.values()):
                     raise ValueError("object_motion_delivery_not_enabled")
             elif object_motion:

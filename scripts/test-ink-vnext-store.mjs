@@ -521,3 +521,45 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   assert.equal(frame.paint(order,view).length,5001);
 }
 await import("./test-ink-vnext-live.mjs");
+
+{
+  const {createConnectorDependencies,projectNativeConnectors,connectorItemFromPoints}=load("boardConnectorProjection");
+  const index=createConnectorDependencies();
+  const line=connectorItemFromPoints({x:90,y:20},{x:160,y:40},"line","#5355c9",3,"link","straight",{itemId:"anchor",nx:1,ny:.5});
+  const anchor={kind:"pen",id:"anchor",x:10,y:15,width:80,height:10};
+  index.update(new Set(["link","other"]),true,()=>line);
+  assert.equal(index.touches(new Set(["unknown"])),false);
+  assert.equal(index.touches(new Set(["anchor"])),true);
+  const position=items=>{const edge=projectNativeConnectors(items).at(-1);return edge.x+edge.connectorStart.x};
+  assert.equal(position([anchor,line]),90);
+  assert.equal(position([{...anchor,x:30},line]),110);
+  assert.equal(position([line]),90);
+  index.update(new Set(["link"]),false,()=>undefined);
+  assert.equal(index.touches(new Set(["anchor"])),true);
+  index.update(new Set(["other"]),false,()=>({...line,hidden:true}));
+  assert.equal(index.touches(new Set(["anchor"])),false);
+  index.update(new Set(["link"]),true,()=>line);
+  index.update(new Set(),true,()=>undefined);
+  assert.equal(index.touches(new Set(["anchor"])),false);
+  console.log("Imported ink anchor follows movement and retains its fallback through erasure and reconnect PASS");
+}
+
+{
+  const s=createConfirmedInkStore(undefined,true,true);
+  const ink={id:"paint",kind:"pen",weight:.01,color:"#224466",points:[{x:0,y:.3},{x:1.04,y:.7}]};
+  const item={kind:"sticky",createdBy:"student",width:120,height:90,color:"#fff3a6",text:"",stickerInk:[ink]};
+  const raw={id:"paper",x:10,y:20,generation:1,body:item};
+  s.apply({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:1});
+  s.apply({type:"object_pose_part",sequence:1,records:[raw]});
+  s.apply({type:"snapshot_end",sequence:1});
+  assert.equal(s.getIds().length,0);
+  assert.ok(Object.isFrozen(s.getObjectPose("paper").body.stickerInk[0].points[0]));
+  const edit={type:"object_pose",...raw,generation:2};
+  assert.throws(()=>s.apply(page(2,{...edit,body:{...item,stickerInk:[ink,ink]}})),/unsupported_legacy_metadata/);
+  assert.equal(s.getSequence(),1);
+  s.apply(page(2,{...edit,body:{...item,stickerInk:[]}}));
+  assert.equal(s.getObjectPose("paper").body.stickerInk.length,0);
+  s.apply(page(3,{...edit,generation:3}));
+  assert.equal(s.getObjectPose("paper").body.stickerInk[0].id,"paint");
+  console.log("Nested annotation, immutable snapshot, malformed update isolation, erase and restore PASS");
+}

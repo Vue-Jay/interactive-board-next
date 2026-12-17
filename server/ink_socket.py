@@ -169,8 +169,8 @@ def snapshot_packets(room, *, object_motion=False):
         yield prefix+','.join(records)+suffix
     if object_motion:
         # Count actual UTF-8 bytes before adding the next public pose.
-        # Typed bodies can be as large as 8 KiB. Sending one WebSocket
-        # message per object made reconnects on large lessons expensive.
+        # Keep ordinary poses in 64 KiB pages. A larger validated sticky
+        # drawing gets a dedicated bounded record in the same snapshot.
         prefix=encode({"type":"object_pose_part","sequence":seq})[:-1]+',"records":['
         base=len(prefix.encode("utf-8"))+len(suffix)
         records=[]
@@ -179,7 +179,14 @@ def snapshot_packets(room, *, object_motion=False):
             encoded=encode(public_object_pose(pose))
             size=len(encoded.encode("utf-8"))
             if base+size>MAX_SNAPSHOT_FRAME:
-                raise InkJournalError("oversized_snapshot_part")
+                if pose.kind != "sticky" or base+size>min(MAX_INPUT_BYTES,MAX_WIRE_BYTES):
+                    raise InkJournalError("oversized_snapshot_part")
+                if records:
+                    yield prefix+','.join(records)+suffix
+                    records=[]
+                    used=base
+                yield prefix+encoded+suffix
+                continue
             if records and (used+1+size>MAX_SNAPSHOT_FRAME or len(records)>=128):
                 yield prefix+','.join(records)+suffix
                 records=[]

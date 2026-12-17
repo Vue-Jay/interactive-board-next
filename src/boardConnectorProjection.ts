@@ -60,7 +60,7 @@ export const syncBoundConnectors = (source: Item[],preserveNativeBindings=false)
     (item.connectorStartBinding||item.connectorEndBinding)))return source;
   // Anchors share one lookup index. Rebuild ONLY when the resolved geometry
   // actually changes, not every connector on every pointermove.
-  const byId=new Map(source.filter(item=>!preserveNativeBindings||!item.hidden&&isNativeConnectorTarget(item)).map(item=>[item.id,item] as const));
+  const byId=new Map(source.filter(item=>!preserveNativeBindings||!item.hidden&&(isNativeConnectorTarget(item)||item.kind==="pen"||item.kind==="marker")).map(item=>[item.id,item] as const));
   let changed=false;
   const next=source.map((item) => {
     if(item.kind!=="connector"||
@@ -114,8 +114,8 @@ export function rebuildBoardConnector(base:Item,start:Point,end:Point,startBindi
   return {...base,...geometry,connectorStartBinding:startBinding,connectorEndBinding:endBinding};
 }
 
-/** Native anchor scope is intentionally identical to the server's target
- * policy. Ink, other connectors and frame containers are not stable targets. */
+/** Fresh magnets use ordinary objects. An imported connector can also
+ * retain a historical binding to a stroke, including across cut/undo. */
 export function isNativeConnectorTarget(item:Pick<Item,"kind">):boolean{
   return ["text","shape","image","pdf","formula","sticky","table"].includes(item.kind);
 }
@@ -145,4 +145,38 @@ export function nativeConnectorEdit(raw:Item,old:Item,next:Item|undefined,source
   }
   if(geometryChanged)for(const key of geometry)Object.assign(updated,{[key]:next[key]});
   return updated;
+}
+
+/** Index only the confirmed connector bindings for this imported session.
+ * A stroke can be shared by multiple arrows or by both ends of a line. */
+export function createConnectorDependencies(){
+  const byLine=new Map<string,string[]>(),references=new Map<string,number>();
+  return {
+    update(keys:ReadonlySet<string>,snapshot:boolean,read:(key:string)=>Readonly<Record<string,unknown>>|undefined){
+      if(snapshot){byLine.clear();references.clear()}
+      for(const key of keys){
+        for(const target of byLine.get(key)??[]){
+          const count=references.get(target)!;
+          if(count===1)references.delete(target);
+          else references.set(target,count-1);
+        }
+        byLine.delete(key);
+        const body=read(key);
+        if(body?.kind!=="connector"||body.hidden)continue;
+        const targets:string[]=[];
+        for(const field of ["connectorStartBinding","connectorEndBinding"]){
+          const binding=body[field] as ConnectorBinding|undefined;
+          if(binding){
+            targets.push(binding.itemId);
+            references.set(binding.itemId,(references.get(binding.itemId)??0)+1);
+          }
+        }
+        if(targets.length)byLine.set(key,targets);
+      }
+    },
+    touches(keys:ReadonlySet<string>){
+      for(const id of keys)if(references.has(id))return true;
+      return false;
+    }
+  };
 }

@@ -2525,6 +2525,18 @@ async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch,histo
             dict(kind="formula",id="math"),
         ]
         historical_items=[dict(item,x=5,y=7,width=130,height=75,text="") for item in extra]
+        # Exceeds a normal 64 KiB snapshot frame. Nested stroke IDs have
+        # their own scope and must never collide with standalone items.
+        annotation = dict(id="ink",kind="pen",color="#112233",weight=.02,
+                          points=[dict(x=i/4000,y=.5) for i in range(4000)])
+        note = dict(id="paper",kind="sticky",x=5,y=10,width=180,height=90,text="",rotation=30,
+                    color="#fff3a6",stickerInk=[annotation])
+        stroke = dict(id="ink",kind="pen",x=10,y=20,width=104,height=4,text="",weight=4,
+                      color="#224466",points=[dict(x=2,y=2),dict(x=102,y=2)])
+        link = dict(id="linked",kind="connector",x=102,y=10,width=100,height=100,text="",
+                    connectorStart=dict(x=12,y=12),connectorEnd=dict(x=88,y=88),
+                    connectorStartBinding=dict(itemId="ink",nx=1,ny=.5))
+        historical_items.extend([note,stroke,link])
         doc["items"].extend([legacy_image,*historical_items])
     saved=await client.put(url+"/document",headers=owner,json=dict(expected_version=0,document=doc))
     assert saved.status_code==200,saved.text
@@ -2565,12 +2577,33 @@ async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch,histo
     image=dict(kind="image",createdBy=str(TEACHER),width=100,height=50,text="",assetId="new-pic",
                name="new.png",mime="image/png",imageSourceAspect=2)
     assert (await submit(dict(change,object_id="photo",op_id="insert",generation=0,body=image))).sequence==4
+    if historical:
+        from ink_socket import snapshot_packets, MAX_INPUT_BYTES
+        room=await recover(pool,board)
+        packets=list(snapshot_packets(room,object_motion=True))
+        assert max(len(packet.encode()) for packet in packets) in range(65537, MAX_INPUT_BYTES+1)
+        paper=json.loads(room.object_poses["paper"].body)
+        assert paper["stickerInk"]==[annotation] and set(room._strokes)=={"ink"}
+        edited=dict(paper,stickerInk=[dict(annotation,points=annotation["points"][:100])])
+        erase=dict(change,object_id="paper",op_id="nested",body=edited)
+        with pytest.raises(PermissionError):
+            await submit(erase,STUDENT)
+        assert (await submit(erase)).sequence==5
+        assert (await submit(erase)).sequence==5
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT pilot_reserved_points FROM ink_vnext_streams WHERE board_id=$1",board)==100
+        assert (await submit(dict(erase,op_id="undo-nested",generation=2,body=paper))).sequence==6
+        arrow=json.loads(room.object_poses["linked"].body)
+        assert (await submit(dict(change,op_id="style",object_id="linked",x=102,body=dict(arrow,color="#123456")))).sequence==7
+        historical_items[-1]=dict(link,color="#123456")
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT pilot_reserved_points FROM ink_vnext_streams WHERE board_id=$1",board)==4000
     assert await compact(pool,board)
     await audit_index(pool,board)
     assert (await client.get(url+"/document",headers=owner)).json()["document"]["items"]==doc["items"]
     review=(await client.get(prefix+"rollback-preflight",headers=admin)).json()
     assert review.get("status")=="candidate",review
-    reverse=dict(expected_epoch=1,expected_head=4,expected_version=1,expected_document_digest=review["document_digest"],
+    reverse=dict(expected_epoch=1,expected_head=7 if historical else 4,expected_version=1,expected_document_digest=review["document_digest"],
                  expected_participant_digest=review["participant_digest"],history_policy=HISTORY_POLICY,pending_policy=REVERSE_POLICY)
     released=await client.post(prefix+"rollback",headers=admin,json=reverse)
     assert released.json().get("status")=="restored",released.text

@@ -3,6 +3,7 @@
  * Not connected to BoardApp. No speculative overlay, TTL or full-map clone
  * on append. A renderer may subscribe to one stroke and to membership only.
  */
+import {pilotStickerPointCount} from "./inkPilotSourcePartition";
 import {validInkEffectBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 export const INK_PROTOCOL="lektrus-ink-v1";
 const MAX_POINTS=500_000, MAX_STROKES=10_000, MAX_CHUNK=200, MAX_COORD=10_000_000;
@@ -72,6 +73,7 @@ export function worldInkPoint(s:ConfirmedStroke,p:InkPoint):InkPoint{
   return [c*p[0]-n*p[1]+s.translation[0],n*p[0]+c*p[1]+s.translation[1]];
 }
 export type ConfirmedObjectPose=Readonly<{body?:Readonly<Json>;id:string;generation:number;x:number;y:number}>;
+const nestedCounts=new WeakMap<object,number>();
 function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose{
   const body=raw.body===undefined?undefined:object(raw.body);
   if(body){
@@ -214,6 +216,16 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
         (body.fontSize===undefined||typeof body.fontSize==="number"&&Number.isFinite(body.fontSize)&&body.fontSize>=9&&body.fontSize<=32),"invalid_native_table");
       Object.freeze(cells);
     }
+    if(body.stickerInk!==undefined){
+      requireInk(body.kind==="sticky"&&Array.isArray(body.stickerInk),"invalid_sticker_ink");
+      const count=pilotStickerPointCount({...body,id:id(raw.id),kind:"sticky",x:raw.x,y:raw.y});
+      for(const ink of body.stickerInk){
+        for(const point of ink.points)Object.freeze(point);
+        Object.freeze(ink.points);Object.freeze(ink);
+      }
+      Object.freeze(body.stickerInk);
+      nestedCounts.set(body,count);
+    }
     if(body.imageCrop)Object.freeze(body.imageCrop);
     Object.freeze(body);
   }
@@ -221,7 +233,7 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
     x:number(raw.x,-MAX_COORD,MAX_COORD),y:number(raw.y,-MAX_COORD,MAX_COORD)});
 }
 type StagedSnapshot={sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>;
-  expectedObjects:number;poses:Map<string,ConfirmedObjectPose>};
+  expectedObjects:number;nested:number;poses:Map<string,ConfirmedObjectPose>};
 export type InkApplyResult=Readonly<{sequence:number;ownOperations:readonly string[];snapshotInstalled:boolean}>;
 export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()=>{},objectMotion=false,native=false){
   let poses=new Map<string,ConfirmedObjectPose>();
@@ -232,7 +244,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     for(const cb of [...poseChanges])try{cb(keys,snapshot)}catch(error){try{onListenerError(error)}catch{/* observer only */}}
   }
   let items=new Map<string,ConfirmedStroke>();
-  let seq=0, total=0, initialized=false;
+  let seq=0, total=0, nested=0, initialized=false;
   let stage:StagedSnapshot|null=null;
   let ids:readonly string[]=Object.freeze([]);
   const membership=new Set<Listener>();
@@ -266,7 +278,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       const expected=integer(frame.stroke_count,0,MAX_STROKES);
       const expectedObjects=objectMotion?integer(frame.object_count,0,MAX_STROKES):0;
       requireInk(expected+expectedObjects<=MAX_STROKES,"snapshot_capacity");
-      stage={sequence,expected,total:0,items:new Map(),counts:new Map(),expectedObjects,poses:new Map()};
+      stage={sequence,expected,total:0,nested:0,items:new Map(),counts:new Map(),expectedObjects,poses:new Map()};
       return result();
     }
     if(frame.type==="snapshot_part"){
@@ -294,7 +306,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
             next=Object.freeze({...old,count:old.count+p.length,tail:chunk(old.tail,p)});
           }
           current.total+=p.length;
-          requireInk(current.total<=MAX_POINTS&&next.count<=current.counts.get(key)!,"snapshot_capacity");
+          requireInk(current.total+current.nested<=MAX_POINTS&&next.count<=current.counts.get(key)!,"snapshot_capacity");
           current.items.set(key,next);
         }
       }catch(error){stage=null;throw error}
@@ -315,6 +327,8 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
           if(initialized)requireInk(!previous?!!pose.body&&pose.generation<=current.sequence-seq:pose.generation>=previous.generation&&
             pose.generation-previous.generation<=current.sequence-seq&&
             (pose.generation!==previous.generation||(pose.x===previous.x&&pose.y===previous.y&&JSON.stringify(pose.body)===JSON.stringify(previous.body))),"object_pose_regressed");
+          if(pose.body)current.nested+=nestedCounts.get(pose.body)??0;
+          requireInk(current.total+current.nested<=MAX_POINTS,"snapshot_capacity");
           current.poses.set(pose.id,pose);
         }
       }catch(error){stage=null;throw error}
@@ -330,7 +344,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       const changed=new Set([...items.keys(),...current.items.keys()]);
       const changedPoses=new Set([...poses.keys(),...current.poses.keys()]);
       poses=current.poses;poseIds=Object.freeze([...poses.keys()]);
-      items=current.items;total=current.total;seq=current.sequence;initialized=true;
+      items=current.items;total=current.total;nested=current.nested;seq=current.sequence;initialized=true;
       publish(changed,true,true);
       if(objectMotion)publishPoses(changedPoses,true);
       return result([],true);
@@ -344,13 +358,13 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     const poseWrites=new Map<string,ConfirmedObjectPose>();
     const get=(key:string)=>writes.has(key)?writes.get(key):items.get(key);
     let poseCount=poses.size;
-    let count=total,size=items.size,cursor=seq,records=0;
+    let count=total,attached=nested,size=items.size,cursor=seq,records=0;
     const own:string[]=[];
     const put=(key:string,value:ConfirmedStroke|null)=>{
       const old=get(key);
       count+=(value?.count??0)-(old?.count??0);
       size+=Number(!!value)-Number(!!old);
-      requireInk(!poses.has(key)&&!poseWrites.has(key)&&count>=0&&count<=MAX_POINTS&&size>=0&&size+poseCount<=MAX_STROKES,"ink_capacity");
+      requireInk(!poses.has(key)&&!poseWrites.has(key)&&count>=0&&count+attached<=MAX_POINTS&&size>=0&&size+poseCount<=MAX_STROKES,"ink_capacity");
       writes.set(key,value);
     };
     for(const batch of frame.batches){
@@ -373,6 +387,10 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
           else requireInk(next.generation===old.generation+1&&(next.body?
             old.body&&next.body.kind===old.body.kind&&next.body.createdBy===old.body.createdBy&&next.body.assetId===old.body.assetId:
             next.x!==old.x||next.y!==old.y),"stale_object_pose");
+          if(next.body){
+            attached+=(nestedCounts.get(next.body)??0)-(old?.body?nestedCounts.get(old.body)??0:0);
+            requireInk(attached>=0&&attached+count<=MAX_POINTS,"ink_capacity");
+          }
           poseWrites.set(next.id,!next.body&&old?.body?Object.freeze({...next,body:old.body}):next);continue;
         }
         const key=id(effect.stroke_id);
@@ -453,7 +471,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     }
     for(const [key,value] of poseWrites)poses.set(key,value);
     if(poseIds.length!==poses.size)poseIds=Object.freeze([...poses.keys()]);
-    total=count;seq=cursor;
+    total=count;nested=attached;seq=cursor;
     publish(new Set(writes.keys()),membersChanged);
     if(objectMotion)publishPoses(new Set(poseWrites.keys()),false);
     return result(Object.freeze(own));

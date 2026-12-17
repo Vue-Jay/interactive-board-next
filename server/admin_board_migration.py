@@ -64,15 +64,18 @@ def _check_editor(document, manifest, point_count, with_mode):
             raise ValueError("migration_hidden_objects")
         if any(o.group_id for o in manifest.objects):
             raise ValueError("migration_grouped_objects")
-        if any(o.has_nested_ink for o in manifest.objects):
-            raise NestedInkError(manifest)
         if any(o.kind == "pdf" for o in manifest.objects):
             raise ValueError("migration_pdf_source")
     # Surface the original error for interactive objects. A static fallback
     # cannot display them and would hide the real cause of a failed import.
     needs_editable = with_mode and any(
         o.kind not in ("pen", "marker", "text", "shape", "image") for o in manifest.objects)
-    editable = editable_candidate(document, manifest, reserved_bytes, point_count, explain=needs_editable)
+    try:
+        editable = editable_candidate(document, manifest, reserved_bytes, point_count, explain=needs_editable)
+    except ValueError as exc:
+        if str(exc) == "migration_sticker_capacity":
+            raise NestedInkError(manifest) from exc
+        raise
     if editable is None:
         require_pilot_static_legacy(manifest)
         poses = require_ordinary_editor_source(document, manifest)

@@ -1021,7 +1021,7 @@ def test_admin_migration_legacy_connector_defaults_fallback_and_restore():
     assert "connectorEndBinding" not in restored and restored["connectorStartBinding"] == anchor
     for patch in (dict(weight=0),dict(weight=33),dict(connectorEndBinding=dict(missing,nx=2)),
                   dict(connectorStart=dict(x=200,y=0))):
-        with pytest.raises(ValueError,match="migration_connector_geometry"):
+        with pytest.raises(ValueError,match="migration_connector_geometry|invalid_native_connector_(binding|endpoint)"):
             check_snapshot(dict(source,items=[box,dict(line,**patch)]),None,with_mode=True)
 
 
@@ -1031,8 +1031,17 @@ def test_migration_reports_sticker_extent_without_flattening():
                points=[dict(x=.1,y=.2),dict(x=1.1,y=.8)])
     sticky = dict(id="note", kind="sticky", x=8, y=12, width=120, height=120, text="", stickerInk=[ink])
     source = dict(version=1, title="Test", view=dict(x=0,y=0,zoom=1), items=[sticky])
+    from ink_editable_import import editable_poses, project_editable_bodies
+    _, manifest, _, editable = check_snapshot(source,None,with_mode=True)
+    assert editable
+    poses = editable_poses(source,manifest)
+    assert project_editable_bodies(source,manifest,poses)["note"] == sticky
+    large = dict(ink,points=ink["points"]*12000)
     with pytest.raises(NestedInkError) as rejected:
-        check_snapshot(source,None,with_mode=True)
-    assert (rejected.value.count,rejected.value.points) == (1,2)
+        check_snapshot(dict(source,items=[dict(sticky,stickerInk=[large])]),None,with_mode=True)
+    assert (rejected.value.count,rejected.value.points) == (1,24000)
+    for bad in ([ink,ink],[dict(ink,points=[dict(x=True,y=0)])],[dict(ink,weight=-1)]):
+        with pytest.raises(ValueError,match="pilot_invalid_sticker_ink"):
+            check_snapshot(dict(source,items=[dict(sticky,stickerInk=bad)]),None,with_mode=True)
     assert str(rejected.value) == "migration_nested_ink"
     assert check_snapshot(dict(source,items=[dict(sticky,stickerInk=[])]),None,with_mode=True)[3]

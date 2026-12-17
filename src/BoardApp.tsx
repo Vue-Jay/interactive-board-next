@@ -153,6 +153,7 @@ import { stampNewBoardItemAuthors, canRemoveBoardItem, blockedBoardItemRemovals,
 import { parseDocument, parseRealtimeDocument, type RealtimeItemCache, packDocumentInk, expandDocumentInk, isInkItem, graphPointLimit, type ShapeType, type ConnectorStyle, type ArrowHeadStyle, type ConnectorRouting, type ConnectorBinding, type Point, type View, type Item, type DocumentData, type BoardBackground, normalizeBoardBackground } from "./boardModel";
 import { boardBackgroundAppearance } from "./boardBackground";
 import { eraseInkAlongPath, type EraserMode } from "./inkEraser";
+import {beginStickerGesture,fitsAuthorityObject} from "./boardAuthoritySticker";
 import { eraseStickerInk, eraserSweepBounds, resizeStickerInk, stickerAt, stickerInkPixels, cachedStickerVisualBounds } from "./stickerInk";
 import {coordinatePlaneViewport,graphPointSnapEnabled,isCoordinatePlane,isCoordinatePointGraph,planeAxisLabelFont,planeAxisLayout,planeLabelHalfWidth,isPlaneMajorTick,planePointFromClient,resizeCoordinatePlane,zoomCoordinatePlane} from "./coordinatePlane";
 import { inkIdsInLasso } from "./inkLasso";
@@ -2987,7 +2988,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const itemsRef = useRef(items);
   const authorityGesture=useRef<{gesture:Gesture;move:ReturnType<typeof beginBoardAppAuthorityMove>|null}|null>(null);
   const releasedErase=useRef<ReturnType<typeof waitForErase>|null>(null);
-  const authorityInkPointer=useRef<{id:number;kind:"draw"|"cut";last:Point;touch:boolean;waiting?:ReturnType<typeof waitForErase>}|null>(null);
+  const writableStickers=useMemo(()=>authorityEditor?.nativeObjects?items.filter(item=>
+    item.kind==="sticky"&&!item.hidden&&!item.locked&&(!isStudent||item.createdBy===authUser.id)):[],
+    [items,authorityEditor,isStudent,authUser.id]);
+  type StickerGesture=NonNullable<ReturnType<typeof beginStickerGesture>>;
+  const pendingSticker=useRef<StickerGesture|null>(null);
+  const authorityInkPointer=useRef<{sticker?:StickerGesture;id:number;kind:"draw"|"cut";last:Point;touch:boolean;waiting?:ReturnType<typeof waitForErase>}|null>(null);
   const [,refreshAuthority]=useState(0);
   useLayoutEffect(()=>{
     if(!authorityEditor)return;
@@ -2996,7 +3002,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       itemsRef.current=next;setItems(next);refreshAuthority(n=>n+1);
     };
     const unsubscribe=authorityEditor.subscribe(apply);apply();
-    return ()=>{unsubscribe();releasedErase.current?.cancel();releasedErase.current=null;authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
+    return ()=>{unsubscribe();pendingSticker.current?.cancel();pendingSticker.current=null;releasedErase.current?.cancel();releasedErase.current=null;authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
   },[authorityEditor]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
@@ -4587,12 +4593,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             body.kind==="fraction"?["color","fractionMode","fractionNumerator","fractionDenominator"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
-            ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList"])]);
+            ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList",
+              ...(body.kind==="sticky"?["stickerInk"]:[])])]);
         if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
            (isStudent&&old&&old.createdBy!==authUser.id&&!studentStudy)||body.text.includes("\0")){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
-        if(new TextEncoder().encode(JSON.stringify(body)).length>8192){
+        if(!fitsAuthorityObject(body)){
           setNotice("Слишком большой объект. Разделите его на части.");return;
         }
         edits.push({id:key,generation:pose?.generation??0,x,y,body});
@@ -5569,17 +5576,35 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return consumed;
   };
 
+  function saveStickerGesture(sticker:StickerGesture){
+    pendingSticker.current=sticker;
+    void sticker.save().catch(error=>setNotice(String(error))).finally(()=>{
+      if(pendingSticker.current!==sticker)return;
+      pendingSticker.current=null;
+      if(sticker.draw)setPreview(null);
+    });
+  }
   const finishAuthorityInk=(completed=false)=>{
     const active=authorityInkPointer.current;if(!active||!authorityEditor)return;
     authorityInkPointer.current=null;
     if(active.touch&&active.kind==="cut"&&eraserCursorElement.current)eraserCursorElement.current.style.visibility="hidden";
     try{
+      if(active.sticker?.draw){
+        if(completed)saveStickerGesture(active.sticker);
+        else {active.sticker.cancel();setPreview(null)}
+        return;
+      }
       if(active.waiting){
         if(completed){releasedErase.current=active.waiting;active.waiting.release()}
         else active.waiting.cancel();
         return;
       }
-      if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));else authorityEditor.session.finishErase()}
+      if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));
+      else {
+        authorityEditor.session.finishErase();
+        if(completed&&active.sticker)saveStickerGesture(active.sticker);
+      }
+    }
     catch(e){setNotice(String(e))}
     finally{if(board.current?.hasPointerCapture(active.id))board.current.releasePointerCapture(active.id)}
   };
@@ -5596,6 +5621,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       active.last=p;points.push([p.x,p.y]);
     }
     if((points.length||e.type==="pointerup")&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
+    if(active.sticker){
+      try{
+        active.sticker.append(points);
+        if(active.sticker.draw){if(points.length)setPreview(active.sticker.preview());return true}
+      }catch(error){setNotice(String(error));finishAuthorityInk();return true}
+    }
     if(active.waiting){active.waiting.append(points);return true;}
     try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
       else for(const p of points)authorityEditor.session.updateErase(p)}catch(error){setNotice(String(error));finishAuthorityInk()}
@@ -11610,6 +11641,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 !target.closest("button,input,textarea,select,[data-board-interactive]")){
               e.preventDefault();e.stopPropagation();
               if(!canEdit||!e.isPrimary||authorityInkPointer.current||gesture.current)return;
+              if(pendingSticker.current){setNotice("Сохраняем рисунок на стикере.");return}
               if(releasedErase.current){setNotice("Завершаем предыдущее стирание.");return}
               const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
               const ready=s.canStartGesture(kind);
@@ -11624,10 +11656,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               try{
                 e.currentTarget.setPointerCapture(e.pointerId);
                 const pointerId=e.pointerId;
+                const style={kind:tool==="marker"?"marker" as const:"pen" as const,
+                  color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight};
+                const sticker=writableStickers.length?beginStickerGesture(s,itemsRef.current,writableStickers,p,
+                  kind==="draw"?{draw:{id:createId(),...style},zoom:view.zoom}:{radius:eraserSize/(2*view.zoom),eraser:eraserMode}):undefined;
                 const waiting=!ready?waitForErase(s,[p.x,p.y],eraserSize/(2*view.zoom),eraserMode,error=>{
                   if(releasedErase.current){
                     releasedErase.current=null;
                     if(error)setNotice(error);
+                    else if(sticker)saveStickerGesture(sticker);
                     return;
                   }
                   const current=authorityInkPointer.current;
@@ -11637,9 +11674,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 }):undefined;
                 if(!waiting){
                   if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
-                  else s.startDraw({kind:tool==="marker"?"marker":"pen",color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight},[p.x,p.y]);
+                  else if(sticker?.draw)setPreview(sticker.preview());
+                  else s.startDraw(style,[p.x,p.y]);
                 }
-                authorityInkPointer.current={id:pointerId,kind,last:p,touch:e.pointerType==="touch",waiting};
+                authorityInkPointer.current={sticker,id:pointerId,kind,last:p,touch:e.pointerType==="touch",waiting};
                 if(!adminHidden)authorityEditor.cursors?.send(p.x,p.y);
                 if(kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);
                 else {const at=local(e.clientX,e.clientY);setLiveEraserCursor(at.x,at.y,e.pointerType,true)}
