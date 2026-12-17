@@ -7,6 +7,17 @@ from uuid import UUID
 from ink_object_motion import parse_object_translation, seed_object_pose
 from ink_operations import _integer, _number, MAX_SEQUENCE
 
+# Keep ordinary object bodies small. Large sticky drawings are one
+# generation-checked edit with room for framing in the 512 KiB batch.
+MAX_STICKER_BYTES = 384 * 1024
+
+
+def nested_point_count(pose):
+    if not pose or pose.kind != "sticky" or not pose.body:
+        return 0
+    return sum(len(ink["points"]) for ink in json.loads(pose.body).get("stickerInk", ()))
+
+
 _COMMON = {"kind", "createdBy", "width", "height", "rotation", "text", "hidden", "locked"}
 _ENUMS = {
     "fontWeight": ("normal", "bold"), "fontStyle": ("normal", "italic"),
@@ -157,6 +168,15 @@ def native_pose(key, x, y, body, generation, *, legacy_author=False):
                 or not _number(body.get("fontSize",13),9,32)):
             raise ValueError("invalid_native_table")
     elif body.get("kind") in ("text", "shape", "formula", "sticky"):
+        if body["kind"] == "sticky" and "stickerInk" in extra:
+            from ink_sticker_geometry import sticker_point_count
+            if not isinstance(body["stickerInk"],list):
+                raise ValueError("pilot_invalid_sticker_ink")
+            sticker_point_count(dict(body,x=x,y=y))
+            if any(set(ink)!={"id","kind","color","weight","points"} or
+                   any(set(p)!={"x","y"} for p in ink["points"]) for ink in body["stickerInk"]):
+                raise ValueError("pilot_invalid_sticker_ink")
+            extra = extra - {"stickerInk"}
         if (extra - {"color", "shapeType", "fontSize", "lineHeight"} - _ENUMS.keys()
                 or any(k in body and body[k] not in choices for k, choices in _ENUMS.items())
                 or not _number(body.get("fontSize", 20), 1, 512)
@@ -167,9 +187,16 @@ def native_pose(key, x, y, body, generation, *, legacy_author=False):
     else:
         raise ValueError("invalid_native_kind")
     encoded = json.dumps(body, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-    if len(encoded.encode()) > 8192 or "\\u0000" in encoded:
+    metadata = body
+    metadata_size = len(encoded.encode())
+    if "stickerInk" in body:
+        if metadata_size > MAX_STICKER_BYTES:
+            raise ValueError("migration_sticker_capacity")
+        metadata = {k:v for k,v in body.items() if k != "stickerInk"}
+        metadata_size = len(json.dumps(metadata, ensure_ascii=False, separators=(",",":")).encode())
+    if metadata_size > 8192 or "\\u0000" in encoded:
         raise ValueError("invalid_native_size")
-    pose = seed_object_pose(dict(body, id=key, x=x, y=y, hidden=False), native=True)
+    pose = seed_object_pose(dict(metadata, id=key, x=x, y=y, hidden=False), native=True)
     return replace(pose, body=encoded, generation=generation)
 
 
@@ -219,14 +246,20 @@ async def write_set(conn, board, actor, old, frame, *, role, participant, editab
     pending = None
     if new.kind == "connector":
         # The stream lock serializes target admission with journal writes.
-        # Hidden targets retain identity for undo/redo; unknown IDs, ink,
-        # frames and connector-to-connector chains are never anchor targets.
+        # A Legacy magnet may target a finished pen stroke. Its identity
+        # survives erasure for undo, like a hidden object. Never anchor to
+        # a partial drawing, an unknown ID or a connector chain.
         body = frame["body"]
         targets = {body[k]["itemId"] for k in ("connectorStartBinding","connectorEndBinding") if k in body}
         if targets:
             rows = await conn.fetch("""SELECT object_id,kind,body FROM ink_vnext_object_poses
                 WHERE board_id=$1 AND object_id=ANY($2::text[])""",board,sorted(targets))
-            if ({r["object_id"] for r in rows}!=targets or any(not r["body"] or
+            missing = targets - {r["object_id"] for r in rows}
+            if missing and editable_import:
+                strokes = await conn.fetch("""SELECT stroke_id FROM ink_vnext_strokes
+                    WHERE board_id=$1 AND finished AND stroke_id=ANY($2::text[])""",board,sorted(missing))
+                missing.difference_update(r["stroke_id"] for r in strokes)
+            if (missing or any(not r["body"] or
                     r["kind"] not in ("text","shape","image","pdf","formula","sticky","table") for r in rows)):
                 raise ValueError("invalid_native_connector_target")
     if new.kind in ("image","pdf"):
@@ -312,6 +345,17 @@ async def write_set(conn, board, actor, old, frame, *, role, participant, editab
         await approvals.resolve(conn,pending,teacher,role,True,native=True)
     # Keep hidden identities in the same slot for late retries and redo.
     delta = reserve_bytes(new) - (reserve_bytes(old) if old else 0)
+    # This batch contains only ordinary object writes. The stream row is
+    # already locked and standalone point_count cannot change underneath it.
+    delta_points = nested_point_count(new) - nested_point_count(old)
+    if delta_points:
+        from ink_operations import MAX_BOARD_POINTS
+        reserved = await conn.fetchval("""UPDATE ink_vnext_streams
+            SET pilot_reserved_points=pilot_reserved_points+$2
+            WHERE board_id=$1 AND pilot_reserved_points+$2 BETWEEN 0 AND $3-point_count
+            RETURNING pilot_reserved_points""", board, delta_points, MAX_BOARD_POINTS)
+        if reserved is None:
+            raise ValueError("pilot_resource_capacity")
     return await conn.fetchval("""UPDATE ink_vnext_streams SET guard_revision=guard_revision+$2::integer,
         guard_count=guard_count+$2,pilot_reserved_objects=pilot_reserved_objects+$2,
         pilot_reserved_bytes=pilot_reserved_bytes+$3 WHERE board_id=$1 RETURNING pilot_reserved_bytes""",

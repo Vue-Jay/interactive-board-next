@@ -22,8 +22,9 @@ def editable_poses(document, manifest):
     poses = PoseInventory(scope_version=2)
     reserved = set(manifest.reserved_ids)
     identities = {obj.id for obj in manifest.objects}
+    ink_ids = set(manifest.stream_ink_ids)
     for obj in manifest.objects:
-        if obj.hidden or obj.group_id or obj.has_nested_ink or obj.kind == "pdf":
+        if obj.hidden or obj.group_id or obj.kind == "pdf":
             raise ValueError("migration_unsupported_body")
     for item in document["items"]:
         key = item["id"]
@@ -37,8 +38,8 @@ def editable_poses(document, manifest):
         pose = native_pose(key, item["x"], item["y"], body, 1, legacy_author=True)
         if pose.kind == "connector":
             # Validate the complete binding before applying the ordinary
-            # editor's fallback for a deleted target. Existing unsupported
-            # targets (including ink) must never be treated as deleted.
+            # editor's fallback for a deleted target. Existing objects and
+            # standalone ink must never be treated as deleted.
             for field in _BINDINGS:
                 if field in body and body[field]["itemId"] not in identities:
                     del body[field]
@@ -51,6 +52,8 @@ def editable_poses(document, manifest):
             body = json.loads(pose.body)
             for field in _BINDINGS:
                 if field in body:
+                    if body[field]["itemId"] in ink_ids:
+                        continue
                     target = poses.get(body[field]["itemId"])
                     if not target or target.kind not in ("text","shape","image","pdf","formula","sticky","table"):
                         raise ValueError("invalid_native_connector_target")
@@ -65,7 +68,10 @@ def editable_candidate(document, manifest, frozen_bytes, point_count, *, explain
     except (ValueError, KeyError, TypeError, OverflowError) as error:
         if explain:
             reason = str(error)
-            if reason.startswith("invalid_native_connector"):
+            if reason in ("invalid_native_connector_endpoint", "invalid_native_connector_target",
+                          "invalid_native_connector_binding", "pilot_invalid_sticker_ink", "migration_sticker_capacity"):
+                raise
+            if reason == "invalid_native_connector":
                 raise ValueError("migration_connector_geometry") from error
             if reason in ("invalid_native_style", "invalid_native_body", "invalid_native_raster",
                           "invalid_object_motion_geometry", "invalid_native_size"):
@@ -102,7 +108,7 @@ def project_editable_bodies(document, manifest, poses, live_ink=()):
             for field in _BINDINGS:
                 if field in item and item[field]["itemId"] not in poses and item[field]["itemId"] not in live_ink:
                     bodies[key][field] = item[field]
-        if item["kind"] == "sticky" and item.get("stickerInk") == []:
+        if item["kind"] == "sticky" and item.get("stickerInk") == [] and "stickerInk" not in bodies[key]:
             bodies[item["id"]]["stickerInk"] = []
     return bodies
 

@@ -11,6 +11,7 @@ import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {previewCuts,splitLiveFrame} from "./boardLiveInkFrame";
+import {createConnectorDependencies} from "./boardConnectorProjection";
 import {createAuthorityFrame} from "./authorityFrame";
 import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import type {AuthorityEditorProps} from "./BoardApp";
@@ -195,6 +196,14 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         });
       }
       const changed=(keys:ReadonlySet<string>,snapshot:boolean)=>{projection.change(keys,snapshot);schedule()};
+      // Imported arrows may depend on finished ink as well as ordinary
+      // objects. Rebuild the ordered frame only for these dependencies.
+      // No scan of the board on ordinary draws or pointer samples.
+      const linked=editable&&!native?createConnectorDependencies():undefined;
+      const posesChanged=(keys:ReadonlySet<string>,snapshot:boolean)=>{
+        if(linked)linked.update(keys,snapshot,id=>opened.getConfirmedObjectPose(id)?.body);
+        changed(keys,snapshot);
+      };
       const gestures=opened.mixedLocalGestures();
       const inkChanged=(keys:ReadonlySet<string>,snapshot:boolean)=>{
         if(snapshot){streaming.clear();cuts.clear()}
@@ -210,10 +219,10 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
           }else streaming.delete(id);
           dirty.add(id);
         }
-        if(snapshot||dirty.size)changed(dirty,snapshot);
+        if(snapshot||dirty.size)changed(dirty,snapshot||!!linked?.touches(dirty));
       };
       const subscriptions=[opened.subscribeChanges(inkChanged),
-        opened.mixedConfirmedView()?.subscribeObjectPoses(changed),
+        opened.mixedConfirmedView()?.subscribeObjectPoses(posesChanged),
         opened.mixedObjectMove()?.subscribeChanges(changed)];
       stop=()=>subscriptions.forEach(unsubscribe=>unsubscribe?.());
       const authorityEditor:AuthorityEditorProps["authorityEditor"]={

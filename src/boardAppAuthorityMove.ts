@@ -107,7 +107,7 @@ export function finishNativeBoardResize(base:Item,latest:Item|undefined,candidat
   const {x,y,width,height}=candidate;
   if(![x,y,width,height].every(Number.isFinite)||width<=0||height<=0)return null;
   if(x===latest.x&&y===latest.y&&width===latest.width&&height===latest.height)return null;
-  return {...latest,x,y,width,height};
+  return {...latest,x,y,width,height,...(candidate.stickerInk?{stickerInk:candidate.stickerInk}:{})};
 }
 
 /** Rotate only the geometry field of a confirmed native body. */
@@ -155,7 +155,7 @@ export function finishNativeBoardGroup(session:Session,bases:readonly Item[],lat
     const angle=candidate.rotation??0;
     if(!Number.isFinite(angle))return null;
     const rotation=((angle%360)+360)%360;
-    const transformed=mode==="resize"?{...item,x,y,width,height}:{...item,x,y,rotation};
+    const transformed=mode==="resize"?{...item,x,y,width,height,...(candidate.stickerInk?{stickerInk:candidate.stickerInk}:{})}:{...item,x,y,rotation};
     if((["x","y","width","height","rotation"] as const).some(key=>transformed[key]!==item[key]))next.push(transformed);
   }
   return next;

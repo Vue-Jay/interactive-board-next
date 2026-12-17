@@ -135,6 +135,9 @@ def prepare_object_translations(poses: Mapping[str, ObjectPose], frames, *, role
             body = json.loads(old.body)
             if body.get("hidden"):
                 raise ValueError("hidden_object")
+            if old.kind=="sticky" and body.get("stickerInk"):
+                from ink_sticker_geometry import sticker_point_count
+                sticker_point_count(dict(body,x=op.x,y=op.y))
             if old.kind=="connector" and (body.get("connectorStartBinding") or body.get("connectorEndBinding")):
                 raise ValueError("bound_connector_requires_endpoint_edit")
         if old.locked:
