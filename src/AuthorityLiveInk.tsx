@@ -86,7 +86,13 @@ export const AuthorityLiveInk=memo(function AuthorityLiveInk({id,source,cursors,
         if(source.get(id)?.finished){
           if(raf)cancelAnimationFrame(raf);
           paint();
-        }else if(!raf)raf=requestAnimationFrame(paint);
+        }else if(!raf){
+          // A peer update has already been batched by the wire. Advance
+          // its tip now, without an extra frame in front of interpolation.
+          // Keep the frame gate for local pointer bursts and queued tips.
+          if(peer)paint();
+          else raf=requestAnimationFrame(paint);
+        }
       }
     });
     paint();

@@ -159,3 +159,44 @@ assert.deepEqual(pasted.queue[0].ops.map(op=>op.type),["begin","finish","begin",
 assert.deepEqual(pasted.queue[0].ops.flatMap(op=>op.points??[]),lines.flatMap(line=>line.points));
 assert.equal(pasted.timers.size,0);
 pasted.local.dispose();
+
+// Both slots were busy at the third sample. A confirmed prefix changes
+// the estimate before the fallback timer fires. A later slower estimate
+// cannot delay this sample. The fake transport releases after the callback.
+for(const scenario of ["release","still-full","finish","dispose","blocked"]){
+  let interval;
+  const h=harness({pressure:true,drawInterval:()=>interval});
+  h.local.start(style,[0,0]);await h.advance(8);
+  await h.advance(32);h.local.append(style.id,[[1,1]]);await h.advance(40);
+  await h.advance(64);h.local.append(style.id,[[2,2]]);
+  assert.equal([...h.timers.values()][0].at,128);
+  const retire=()=>h.local.appliedBatch({wire:JSON.stringify({operations:h.queue[1].ops})});
+  await h.advance(70);retire();
+  if(scenario!=="still-full")interval=40;
+  if(scenario==="dispose")h.local.dispose();
+  if(scenario==="blocked")h.local.onBlocked();
+  if(scenario==="finish")await h.local.finish(style.id);
+  await settle();
+  if(scenario==="release"){
+    assert.equal([...h.timers.values()][0].at,80);
+    interval=62;retire();await settle();
+    assert.equal([...h.timers.values()][0].at,80);
+  }
+  await h.advance(170);
+  const expected={release:[8,40,80],"still-full":[8,40,128],finish:[8,40,70],blocked:[8,40],dispose:[8,40]};
+  assert.deepEqual(h.queue.map(b=>b.time),expected[scenario]);
+  assert.equal(h.timers.size,0);
+  h.local.dispose();
+}
+console.log("Ink vNext pending samples: earlier dispatch on retirement, full-window, teardown and finish fences PASS");
+
+// Around 192 ms RTT the measured spacing crosses 64 ms. This must not
+// switch back to a fresh 64 ms wait on top of elapsed dispatch time.
+const delayedLink=harness({pressure:true,drawInterval:()=>65});
+delayedLink.local.start(style,[0,0]);await delayedLink.advance(8);
+await delayedLink.advance(32);delayedLink.local.append(style.id,[[1,1]]);await delayedLink.advance(40);
+await delayedLink.advance(64);delayedLink.local.append(style.id,[[2,2]]);
+await delayedLink.advance(105);
+assert.deepEqual(delayedLink.queue.map(b=>b.time),[8,40,105]);
+await delayedLink.local.finish(style.id);
+exact(delayedLink,[[0,0],[1,1],[2,2]]);delayedLink.local.dispose();
