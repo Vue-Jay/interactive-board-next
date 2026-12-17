@@ -78,6 +78,9 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
     from ink_pilot_asset_fence import require_raster_source
     if type(allow_pdf) is not bool:
         raise ValueError("invalid_pdf_pilot_opt_in")
+    if bundle.get("adminRasters") is True:
+        from ink_editable_import import admin_raster_view
+        original=admin_raster_view(original,source["rasterAssets"])
     editable = source.get("editableImport") is True
     if editable:
         if "nativeAssets" not in bundle:

@@ -8,14 +8,14 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextLocal
 const {createLocalInkProjection}=exports;
 const style={id:"stroke",kind:"pen",color:"#123456",weight:3};
 async function settle(){for(let i=0;i<12;i++)await Promise.resolve()}
-function harness({hold=false,pressure=false,ackMs=200}={}){
+function harness({hold=false,pressure=false,ackMs=200,drawInterval}={}){
   let time=0,id=0,timerId=0,release;
   const queue=[],timers=new Map(),flights=[];
   const inFlightCount=()=>flights.filter(f=>f.sent<=time&&f.ack>time).length;
   const clock={now:()=>time,set:(fn,ms)=>{timers.set(++timerId,{fn,at:time+ms});return timerId},clear:id=>timers.delete(id)};
   const store={get:()=>undefined,getIds:()=>[],subscribeChanges:()=>()=>{}};
   const local=createLocalInkProjection({store,author:"teacher",clock,newId:()=>"op"+(++id),
-    inFlightCount:pressure?inFlightCount:undefined,enqueue:async ops=>{
+    drawInterval,inFlightCount:pressure?inFlightCount:undefined,enqueue:async ops=>{
     const batch={wire:JSON.stringify({operations:ops})};
     queue.push({time,ops:JSON.parse(batch.wire).operations});
     // Simulate the unchanged four-batch FIFO window with a fixed retirement
@@ -70,16 +70,16 @@ const points=[[0,0]];
 for(let i=1;i<=10;i++){
   await dense.advance(i*16);points.push([i,i]);dense.local.append(style.id,[[i,i]]);
 }
-assert.deepEqual(dense.queue.map(b=>b.time),[8,41,73,105,137]);
+assert.deepEqual(dense.queue.map(b=>b.time),[8,33,58,83,108,133,158]);
 await dense.local.finish(style.id);await dense.advance(220);
-assert.equal(dense.queue.length,6);exact(dense,points);dense.local.dispose();
+assert.equal(dense.queue.length,8);exact(dense,points);dense.local.dispose();
 // A slow durable enqueue must not lose points sampled during the transaction,
 // create a second writer, or delay explicit finish to another timer.
 const held=harness({hold:true});held.local.start(style,[0,0]);await held.advance(8);
 await held.advance(10);held.local.append(style.id,[[1,1]]);
 await held.advance(20);held.local.append(style.id,[[2,2]]);
 await held.advance(22);const finished=held.local.finish(style.id);
-assert.equal(held.queue.length,1);held.release();await finished;
+assert.equal(held.queue.length,1);assert.equal(held.timers.size,0);held.release();await finished;
 assert.deepEqual(held.queue.map(b=>b.time),[8,22]);
 await held.advance(100);assert.equal(held.queue.length,2);exact(held,[[0,0],[1,1],[2,2]]);held.local.dispose();
 const disposed=harness();disposed.local.start(style,[0,0]);disposed.local.dispose();await disposed.advance(100);
@@ -134,3 +134,28 @@ await quickFinish.advance(97);await quickFinish.local.finish(style.id);
 assert.equal(quickFinish.queue.at(-1).time,97);assert.equal(quickFinish.timers.size,0);
 exact(quickFinish,[[0,0],[1,1],[2,2]]);quickFinish.local.dispose();
 console.log("Ink vNext pressure cadence: delayed FIFO model",JSON.stringify({baseline,adaptive}));
+
+// At 90 ms retirement with three usable slots, 2 flights need 30 ms
+// dispatch spacing, not a 64 ms hold starting at the latest sample.
+const paced=harness({pressure:true,ackMs:90,drawInterval:()=>30});
+paced.local.start(style,[0,0]);await paced.advance(8);
+for(let i=1;i<=5;i++){
+  await paced.advance(16*i);paced.local.append(style.id,[[i,i]]);
+}
+await paced.advance(93);
+assert.deepEqual(paced.queue.map(b=>b.time),[8,33,63,93]);
+await paced.local.finish(style.id);
+exact(paced,Array.from({length:6},(_,i)=>[i,i]));paced.local.dispose();
+
+// A multi-stroke paste validates all members before publishing, and seals
+// the accepted points in one FIFO batch including long stroke continuations.
+const pasted=harness();
+const lines=[{style,points:[[3,5]]},{style:{...style,id:"high",kind:"marker"},points:Array.from({length:202},(_,i)=>[i,4])}];
+assert.throws(()=>pasted.local.insert([...lines,{style:{...style,id:"bad"},points:[[NaN,0]]}]));
+assert.equal(pasted.local.pendingCount(),0);assert.equal(pasted.queue.length,0);
+await pasted.local.insert(lines);
+assert.equal(pasted.queue.length,1);
+assert.deepEqual(pasted.queue[0].ops.map(op=>op.type),["begin","finish","begin","append","finish"]);
+assert.deepEqual(pasted.queue[0].ops.flatMap(op=>op.points??[]),lines.flatMap(line=>line.points));
+assert.equal(pasted.timers.size,0);
+pasted.local.dispose();

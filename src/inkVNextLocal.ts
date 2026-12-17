@@ -33,6 +33,7 @@ type Options={
   enqueueDraw?:(drafts:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
   inFlightCount?:()=>number;
+  drawInterval?:()=>number|undefined;
   onCompleted?:(stroke:ConfirmedStroke)=>void;
 };
 export function createLocalInkProjection(options:Options){
@@ -116,26 +117,26 @@ export function createLocalInkProjection(options:Options){
   }
   function mark(key:string){
     dirty.add(key);notify(new Set([key]));
-    if(timer===undefined&&!failed&&!disposed){
-      // Sparse input should not pay a full 25 ms coalescing interval.
-      // Keep the existing dense-input cadence between timer-driven dispatches;
-      // finish and an already-running durable flush still drain immediately.
-      // When the durable transport is already carrying multiple batches,
-      // coalesce subsequent samples for a bounded 64ms window. Sparse
-      // starts keep the quick path; all points still paint locally at once.
-      // Never postpone an existing timer or the explicit finish/flush.
+    if(timer===undefined&&!flushing&&!failed&&!disposed){
+      // Anchor dense samples to dispatch time. Two outstanding writes
+      // can be normal even on a fast connection. Adapt to their actual
+      // retirement time instead of adding 64 ms to every pointer event.
       const pressured=locals.get(key)?.queuedBegin&&
         (options.inFlightCount?.()??0)>=DRAW_PRESSURE_FLIGHTS;
-      const delay=pressured?DRAW_PRESSURE_MS:
-        now()-lastDispatch>=DRAW_CADENCE_MS?DRAW_IDLE_MS:DRAW_CADENCE_MS;
+      const interval=pressured?options.drawInterval?.():DRAW_CADENCE_MS;
+      const delay=interval===undefined||interval>=DRAW_PRESSURE_MS?DRAW_PRESSURE_MS:
+        Math.max(DRAW_IDLE_MS,Math.max(DRAW_CADENCE_MS,interval)-(now()-lastDispatch));
       timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
     }
   }
-  function start(style:Style,raw:InkPoint){
+  function validateStart(style:Style){
     if(disposed||failed||!IDENT.test(style.id)||locals.has(style.id)||confirmed.get(style.id)
        ||locals.size>=LIMIT_LOCAL_STROKES||total>=LIMIT_POINTS||
        !["pen","marker"].includes(style.kind)||!/^#[a-fA-F0-9]{6}$/.test(style.color)
        ||!Number.isFinite(style.weight)||style.weight<=0||style.weight>100)throw new Error("local_begin_not_allowed");
+  }
+  function start(style:Style,raw:InkPoint){
+    validateStart(style);
     const p=point(raw);
     const stroke:ConfirmedStroke=Object.freeze({...style,author:options.author,generation:1,
       count:1,finished:false,translation:Object.freeze([0,0] as [number,number]),rotation:0,tail:chunk(null,[p])});
@@ -153,12 +154,36 @@ export function createLocalInkProjection(options:Options){
     entry.stroke=Object.freeze({...entry.stroke,count:entry.points.length,tail:chunk(entry.stroke.tail,p)});
     mark(key);
   }
-  function finish(key:string){
+  function seal(key:string){
     const entry=locals.get(key);
     if(!entry||entry.hidden||entry.stroke.finished||disposed||failed)throw new Error("local_finish_not_allowed");
     entry.stroke=Object.freeze({...entry.stroke,finished:true});
     mark(key);
+  }
+  function finish(key:string){
+    seal(key);
     // Final packet is not left waiting for another pointer event.
+    return flush();
+  }
+  // Preflight the complete paste before creating a single identity. Keep
+  // it in one existing FIFO transaction, including all finish operations.
+  function insert(strokes:readonly {style:Style;points:readonly InkPoint[]}[]){
+    if(locals.size||dirty.size||!strokes.length)throw Error("Дождитесь сохранения предыдущих штрихов.");
+    let operations=0;
+    const keys=new Set<string>();
+    for(const {style,points} of strokes){
+      validateStart(style);
+      operations+=Math.ceil(points.length/PACKET)+1;
+      if(operations>32)throw Error("Скопируйте меньше штрихов за один раз.");
+      if(!points.length||keys.has(style.id))throw Error("invalid_pasted_ink");
+      keys.add(style.id);
+      for(const p of points)point(p);
+    }
+    for(const {style,points} of strokes){
+      start(style,points[0]);
+      for(let i=1;i<points.length;i+=PACKET)append(style.id,points.slice(i,i+PACKET));
+      seal(style.id);
+    }
     return flush();
   }
   function opId(){
@@ -210,7 +235,12 @@ export function createLocalInkProjection(options:Options){
         }
       }
     };
-    flushing=run().catch(error=>{failed=true;report(error);throw error}).finally(()=>{flushing=null});
+    flushing=run().catch(error=>{failed=true;report(error);throw error}).finally(()=>{
+      flushing=null;
+      // A microtask can supply another sample between the last drain and
+      // promise settlement. No second timer or parallel writer is needed.
+      if(dirty.size&&!failed&&!disposed)return flush();
+    });
     return flushing;
   }
   function appliedBatch(batch:QueuedInkBatch){
@@ -239,7 +269,7 @@ export function createLocalInkProjection(options:Options){
   return {
     get,getIds,getPending:(id:string)=>{const entry=locals.get(id);return entry&&!entry.hidden?entry.stroke:undefined},
     subscribeChanges:(cb:Changes)=>{listeners.add(cb);return()=>listeners.delete(cb)},
-    start,append,finish,flush,appliedBatch,
+    start,append,finish,insert,flush,appliedBatch,
     pendingCount:()=>locals.size,
     isBlocked:()=>failed,
     hasLockedTarget:(locked:(id:string)=>boolean)=>[...locals.keys()].some(locked),

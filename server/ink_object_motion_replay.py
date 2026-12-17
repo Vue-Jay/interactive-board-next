@@ -53,7 +53,7 @@ def decode_poses(raw, sequence):
         pose=replace(pose,generation=row["generation"])
         if body is not None:
             from ink_native_objects import native_pose
-            native=native_pose(pose.object_id,pose.x,pose.y,body,pose.generation)
+            native=native_pose(pose.object_id,pose.x,pose.y,body,pose.generation,legacy_author=pose.author is None)
             if replace(native,body=None)!=pose:
                 raise ValueError("invalid_native_checkpoint")
             pose=native

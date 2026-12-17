@@ -40,7 +40,11 @@ export function createMixedLiveOrder(nativeObjects=false){
     const entries:OrderedIdentity[]=[];
     for(const entry of frame.entries){
       check(entry&&typeof entry.id==="string"&&!seen.has(entry.id)&&nextOwners.has(entry.id)&&nextOwners.get(entry.id)===entry.layer,"mixed_order_identity");
-      seen.add(entry.id);entries.push(Object.freeze({id:entry.id,layer:entry.layer}));
+      seen.add(entry.id);
+      // Reuse only identities previously validated and frozen here.
+      const prior:OrderedIdentity|undefined=current?.entries[entries.length];
+      entries.push(prior&&prior.id===entry.id&&prior.layer===entry.layer?
+        prior:Object.freeze({id:entry.id,layer:entry.layer}));
     }
     if(current){
       if(frame.inkSequence===current.inkSequence)check(sameSet(ink,nextInk),"mixed_ink_membership_conflict");

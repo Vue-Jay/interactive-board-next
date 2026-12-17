@@ -5,8 +5,8 @@ import type { RemoteCursorStore } from "./boardRemoteCursors";
 import { BOARD_SELECTION_ARROW_PATH } from "./lektrusSelectionCursor";
 import "./lektrusRemoteCursor.css";
 
-const Cursor=memo(function Cursor({cursor,x,y,zoom,color}:{cursor:RemoteCursor;x:number;y:number;zoom:number;color:string}){
-  return <div className="remote-cursor lektrus-remote-cursor" style={{transform:`translate(${cursor.x*zoom+x}px,${cursor.y*zoom+y}px)`,"--participant-color":color} as CSSProperties}>
+const Cursor=memo(function Cursor({cursor,x,y,zoom,color}:{cursor:RemoteCursor & {drawing?:boolean};x:number;y:number;zoom:number;color:string}){
+  return <div className="remote-cursor lektrus-remote-cursor" style={{transition:cursor.drawing?"none":undefined,transform:`translate(${cursor.x*zoom+x}px,${cursor.y*zoom+y}px)`,"--participant-color":color} as CSSProperties}>
     <svg className="remote-cursor-pointer" viewBox="0 0 32 32" aria-hidden="true"><path d={BOARD_SELECTION_ARROW_PATH}/></svg>
     <span>{cursor.name}</span>
   </div>;

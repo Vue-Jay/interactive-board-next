@@ -2438,7 +2438,8 @@ async def test_native_authority_reversible_after_object_and_attachment(client, m
     "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218",
     "9d7a272c387f48442cdbdcce9dacc266ffd5788a100fdd861c1d8a703f8520c1",
     "88f193742b5eb2226f355a128abb45b796d20920497feb9a2792dd2c72005087",
-    "6b85c20afe5f4735b8eabd7eafbbc4f32fa8fa056349c8e59b35e26c332504b0"])
+    "6b85c20afe5f4735b8eabd7eafbbc4f32fa8fa056349c8e59b35e26c332504b0",
+    "1789b043c8eb4b847fd984f3c59b9e4872ba294a640608c61e56e8c9125e5e33"])
 @pytest.mark.asyncio
 async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_digest):
     from schema import apply_native_release_schema
@@ -2473,8 +2474,9 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
             if not prior_digest.startswith("ef80"):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('frame')")
             await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('connector'),('cover'),('checklist'),('quiz'),('flashcard'),('graph'),('fraction')")
+            await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('instrument'),('linkmedia'),('comment')")
             assert not await apply_native_release_schema(conn)
-            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==12
+            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==15
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
         finally:
@@ -2482,7 +2484,8 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
 
 
 @pytest.mark.asyncio
-async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch):
+@pytest.mark.parametrize("historical", [False, True])
+async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch,historical):
     """A real legacy table and a new attachment share one journal and undo fence."""
     import io
     from PIL import Image
@@ -2503,7 +2506,26 @@ async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch):
     prefix=f"/api/v1/admin/boards/{board}/migration-"
     table=dict(kind="table",createdBy=str(TEACHER),width=130,height=75,text="",
                tableRows=1,tableCols=1,tableCells=["До"],locked=True)
+    if historical:
+        del table["createdBy"]
     doc=dict(version=1,title="Таблица",view=dict(x=0,y=0,zoom=1),items=[dict(table,id="t",x=5,y=10)])
+    if historical:
+        old=io.BytesIO()
+        Image.new("RGB",(20,10),"#4466ff").save(old,format="PNG")
+        old_url=url+"/assets/optimized"
+        assert (await client.post(old_url,headers={**owner,"content-type":"image/png"},content=old.getvalue())).status_code==201
+        legacy_image=dict(kind="image",id="legacy",assetId="optimized",name="old.jpg",mime="image/jpeg",
+                          x=10,y=30,width=100,height=50,text="")
+        extra=[
+            dict(kind="instrument",id="ruler",instrumentType="ruler",instrumentScale=1.5,rotation=35),
+            dict(kind="linkmedia",id="media",mediaUrl="https://example.test/lesson"),
+            dict(kind="comment",id="note",resolved=True,commentTargetId="t"),
+            dict(kind="sticky",id="sticky",stickerInk=[]),
+            dict(kind="frame",id="frame",presentationOrder=2),
+            dict(kind="formula",id="math"),
+        ]
+        historical_items=[dict(item,x=5,y=7,width=130,height=75,text="") for item in extra]
+        doc["items"].extend([legacy_image,*historical_items])
     saved=await client.put(url+"/document",headers=owner,json=dict(expected_version=0,document=doc))
     assert saved.status_code==200,saved.text
     gateway=create_application_gateway(pool,set(),["http://127.0.0.1:5173"],legacy_busy=lambda _:False,
@@ -2511,13 +2533,16 @@ async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch):
     monkeypatch.setattr(app.state,"ink_vnext_gateway",gateway)
     check=(await client.get(prefix+"preflight",headers=admin)).json()
     assert check.get("editable_objects") is True,check
-    payload=dict(expected_version=1,expected_digest=check["source_digest"],expected_attachment_digest=None)
+    payload=dict(expected_version=1,expected_digest=check["source_digest"],expected_attachment_digest=check.get("attachment_digest"))
     assert (await client.post(prefix+"prepare",headers=admin,json=payload)).json()["status"]=="prepared"
     confirmed=(await client.post(prefix+"confirm",headers=admin,json=dict(payload,pending_policy=PENDING_POLICY))).json()
     result=await client.post(prefix+"activate",headers=admin,json=dict(payload,clearance_id=confirmed["clearance_id"]))
     assert result.json().get("editable_objects") is True,result.text
     entry=await client.get(url+"/ink-vnext/entry",headers=owner)
     assert entry.json().get("editableImport") is True,entry.text
+    if historical:
+        assert entry.json()["source"]["document"]["items"][1]==dict(legacy_image,mime="image/png")
+        assert entry.json()["source"]["sourceDigest"]==check["source_digest"]
     async def edit(conn,target,actor):
         _,role=await board_access(conn,target,actor,lock=True)
         return role,"owner" if actor==TEACHER else "student"
@@ -2550,5 +2575,9 @@ async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch):
     released=await client.post(prefix+"rollback",headers=admin,json=reverse)
     assert released.json().get("status")=="restored",released.text
     restored=(await client.get(url+"/document",headers=owner)).json()["document"]["items"]
-    assert restored==[dict(changed,id="t",x=5,y=10),dict(image,id="photo",x=5,y=10)]
+    expected=[dict(changed,id="t",x=5,y=10),dict(image,id="photo",x=5,y=10)]
+    if historical:
+        expected[1:1]=[dict(legacy_image,mime="image/png"),*historical_items]
+        assert (await client.get(old_url,headers=owner)).content==old.getvalue()
+    assert restored==expected
     assert (await client.get(media,headers=owner)).content==png.getvalue()

@@ -1,4 +1,4 @@
-import {lazy,Suspense,useEffect,useRef,useState} from "react";
+import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
 import {useAdminInvisiblePreference} from "./adminInvisiblePreference";
 import type {ApplicationInkEntry} from "./applicationInkEntry";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
@@ -10,6 +10,7 @@ import {parseDocument,type Item} from "./boardModel";
 import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
+import {previewCuts,splitLiveFrame} from "./boardLiveInkFrame";
 import {createAuthorityFrame} from "./authorityFrame";
 import {createPilotRasterAssets} from "./inkPilotRasterAssets";
 import type {AuthorityEditorProps} from "./BoardApp";
@@ -42,6 +43,11 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     let verifiedAssets:ReturnType<typeof createPilotRasterAssets>|undefined;
     function disposeAssets(){verifiedAssets?.dispose();verifiedAssets=undefined}
     const projection=createAuthorityFrame(frozenItems);
+    // Membership and final geometry go through the ordinary projection.
+    // Append-only changes are consumed by the mounted stroke itself.
+    const streaming=new Set<string>();
+    const cuts=new Map<string,readonly string[]>();
+    let controls="",lastPainted:Item[]|undefined;
     let accepted:MixedOrderFrame|null=null,current:Item[]|null=null;
     const publish=()=>{for(const listener of listeners)listener()};
     function project(){
@@ -56,11 +62,17 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       const view=session.mixedConfirmedView();
       if(!view||!view.hasSnapshot()){current=null;publish();return;}
       const moves=session.mixedObjectMove(),draw=session.mixedLocalDraw();
-      current=projection.paint(accepted,{
+      const previous=current;
+      const painted=projection.paint(previewCuts(accepted,cuts),{
         pose:id=>moves?.getProjected(id)??view.getObjectPose(id),
         stroke:session.get,ids:session.getIds,confirmed:view.get,pending:id=>draw?.getPending(id)
       });
-      publish();
+      if(lastPainted!==painted||!previous){
+        current=splitLiveFrame(painted,previous,streaming);
+        lastPainted=painted;
+      }
+      const nextControls=[session.canUndo(),session.canRedo(),state.writable,state.state].join("/");
+      if(previous!==current||controls!==nextControls){controls=nextControls;publish()}
     }
     function schedule(){
       if(cancelled||frameId)return;
@@ -159,8 +171,10 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
               return !item||!pose||pose.body!==undefined||(!item.locked?false:pose.generation!==1)||
                 (pose.generation===1&&(pose.x!==item.x||pose.y!==item.y));
             }))return false;
-          const ids=view.getIds(),set=new Set([...ids,...legacyIds]);
-          if(set.size!==frame.entries.length||frame.entries.some(e=>!set.has(e.id)))return false;
+          // install validates every ID, owner and position with the exact
+          // inventory. Don't allocate another combined set for each begin.
+          const ids=view.getIds();
+          if(ids.length+legacyIds.length!==frame.entries.length)return false;
           try{
             accepted=order.install({...frame,inkSequence:view.getSequence()},
               {inkSequence:view.getSequence(),legacyVersion:config.legacyVersion,inkIds:ids,legacyIds});
@@ -181,13 +195,31 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         });
       }
       const changed=(keys:ReadonlySet<string>,snapshot:boolean)=>{projection.change(keys,snapshot);schedule()};
-      const subscriptions=[opened.subscribeChanges(changed),
+      const gestures=opened.mixedLocalGestures();
+      const inkChanged=(keys:ReadonlySet<string>,snapshot:boolean)=>{
+        if(snapshot){streaming.clear();cuts.clear()}
+        const dirty=new Set<string>();
+        for(const id of keys){
+          const fragments=gestures?.getCut(id);
+          if(fragments)cuts.set(id,fragments.map(child=>child.id));
+          else cuts.delete(id);
+          const stroke=opened.get(id);
+          if(stroke&&!stroke.finished&&(streaming.size<32||streaming.has(id))){
+            if(streaming.has(id))continue;
+            streaming.add(id);
+          }else streaming.delete(id);
+          dirty.add(id);
+        }
+        if(snapshot||dirty.size)changed(dirty,snapshot);
+      };
+      const subscriptions=[opened.subscribeChanges(inkChanged),
         opened.mixedConfirmedView()?.subscribeObjectPoses(changed),
         opened.mixedObjectMove()?.subscribeChanges(changed)];
       stop=()=>subscriptions.forEach(unsubscribe=>unsubscribe?.());
       const authorityEditor:AuthorityEditorProps["authorityEditor"]={
         board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:editable,imported:!native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
+        liveInk:{get:opened.get,subscribeChanges:opened.subscribeChanges},
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
@@ -214,6 +246,9 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     }catch(e){report(e);setStatus("blocked")}})();
     return()=>{cancelled=true;if(presenceSession.current===session)presenceSession.current=undefined;disposeAssets();if(frameId)cancelAnimationFrame(frameId);stop();listeners.clear();void session?.close(true).catch(()=>{})};
   },[config]);
+  // Session readiness changes on every pen down/up. Keep that status local
+  // to the host. BoardApp subscribes to document and command changes itself.
+  const editor=useMemo(()=>props?<Board {...props} editor={{...props.editor,adminInvisible}}/>:null,[props,adminInvisible]);
   // The same BoardApp remains mounted while reconnecting. Never reveal a
   // frozen fallback or open another writer. Explicit recovery is available.
   return <div data-board-authority="vnext" data-authority-state={status} data-authority-ready={ready} data-authority-edit-ready={editReady} style={{display:"contents"}}>
@@ -230,6 +265,6 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       <button onClick={()=>{if(!config.canWrite||window.confirm("Выйти? Неподтверждённые операции останутся в локальном журнале."))config.onExit()}}>К доскам</button>
       </div>
     </section></div>}
-    {props&&<Suspense fallback={status==="blocked"?null:<BoardLoadingScreen/>}><Board {...props} editor={{...props.editor,adminInvisible}}/></Suspense>}
+    {editor&&<Suspense fallback={status==="blocked"?null:<BoardLoadingScreen/>}>{editor}</Suspense>}
   </div>;
 }

@@ -95,6 +95,9 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
+import {waitForErase} from "./boardPendingErase";
+import {isLiveSlot,liveTailFor} from "./boardLiveInkFrame";
+import {AuthorityLiveInk,AuthorityInkTail} from "./AuthorityLiveInk";
 import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
 import {allocateInkLayerBudgets} from "./inkCanvasBudget";
 import { LectrisQuickProperties, LectrisObjectInspector } from "./LectrisObjectEditor";
@@ -2165,7 +2168,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
   const toolAllowedForRole = (id:Tool) => (!authorityEditor||canUseAuthoritySessionTool(id,authorityEditor.nativeObjects!==false,isStudent))&&
-    id!=="comment"&&(!demoMode||id!=="linkmedia")&&canUseBoardCreationTool(id,roleCapabilities);
+    id!=="comment"&&(!demoMode||id!=="linkmedia"||applicationServices)&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
     !!item&&isStudentProtectedBoardObject(item.kind,roleCapabilities);
   const canTransformBoardObject=(item:Item|null|undefined)=>
@@ -2983,7 +2986,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const remoteLiveCleanup=useRef(new Map<string,ReturnType<typeof setTimeout>>());
   const itemsRef = useRef(items);
   const authorityGesture=useRef<{gesture:Gesture;move:ReturnType<typeof beginBoardAppAuthorityMove>|null}|null>(null);
-  const authorityInkPointer=useRef<{id:number;kind:"draw"|"cut";last:Point}|null>(null);
+  const releasedErase=useRef<ReturnType<typeof waitForErase>|null>(null);
+  const authorityInkPointer=useRef<{id:number;kind:"draw"|"cut";last:Point;touch:boolean;waiting?:ReturnType<typeof waitForErase>}|null>(null);
   const [,refreshAuthority]=useState(0);
   useLayoutEffect(()=>{
     if(!authorityEditor)return;
@@ -2992,7 +2996,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       itemsRef.current=next;setItems(next);refreshAuthority(n=>n+1);
     };
     const unsubscribe=authorityEditor.subscribe(apply);apply();
-    return ()=>{unsubscribe();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
+    return ()=>{unsubscribe();releasedErase.current?.cancel();releasedErase.current=null;authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
   },[authorityEditor]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
@@ -4121,7 +4125,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(authorityEditor){
       if(metadataWrite.current||metadataQueue.current){setNotice("Дождитесь сохранения настроек доски.");return;}
       const s=authorityEditor.session.status();
-      if(s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
+      if(releasedErase.current||s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
         setNotice("Дождитесь подтверждения операций нового движка.");return;
       }
       if(logout)onLogout();else onBackToBoards();return;
@@ -4535,9 +4539,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const edits=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
-        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction"].includes((item??old)!.kind)||
+        if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
-          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
+          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction","linkmedia","comment"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         const studyFields: string[]=(item??old)!.kind==="checklist"?["checklistDone"]:
@@ -4572,6 +4576,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden","locked",
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
             body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
+            body.kind==="instrument"?["instrumentType","instrumentScale"]:
+            body.kind==="linkmedia"?["mediaUrl","mediaTitle"]:
+            body.kind==="comment"?["color","commentTargetId","resolved"]:
             body.kind==="cover"?["color","fontSize","coverOpen","coverOpacity"]:
             body.kind==="checklist"?["color","fontSize","checklistItems","checklistDone"]:
             body.kind==="quiz"?["color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"]:
@@ -5240,13 +5247,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const openLinkMediaEditor=(item?:Item)=>{
-    if(demoMode||!canEdit)return;
+    if(!realBoardUI||!canEdit||!toolAllowedForRole("linkmedia"))return;
     const current=item?itemsRef.current.find(candidate=>candidate.id===item.id):undefined;
     if(item&&(!current||current.kind!=="linkmedia"||current.locked||structurallyLockedForStudent(current)))return;
     linkMediaBase.current=current??null;
     setLinkMediaEditId(current?.id??null);setLinkMediaUrl(current?.mediaUrl??"");setLinkMediaTitle(current?.mediaTitle??"");setLinkMediaOpen(true);
   };
-  const saveLinkMedia=()=>{if(demoMode||!canEdit)return;const info=resolveLinkMedia(linkMediaUrl);if(!info){setNotice("Нужна корректная ссылка http/https");return}const title=linkMediaTitle.trim()||({youtube:"YouTube",vimeo:"Vimeo",audio:"Аудио",video:"Видео",web:"Медиа по ссылке"} as const)[info.kind];if(linkMediaEditId){
+  const saveLinkMedia=()=>{if(!realBoardUI||!canEdit||!toolAllowedForRole("linkmedia"))return;const info=resolveLinkMedia(linkMediaUrl);if(!info){setNotice("Нужна корректная ссылка http/https");return}const title=linkMediaTitle.trim()||({youtube:"YouTube",vimeo:"Vimeo",audio:"Аудио",video:"Видео",web:"Медиа по ссылке"} as const)[info.kind];if(linkMediaEditId){
     const base=linkMediaBase.current,latest=itemsRef.current.find(i=>i.id===linkMediaEditId);
     const result=base?.id===linkMediaEditId&&!structurallyLockedForStudent(latest)?mergeDetachedBoardItem(base,{...base,mediaUrl:info.sourceUrl,mediaTitle:title},latest,false,["mediaUrl","mediaTitle"]):null;
     if(result){commit(itemsRef.current.map(i=>i.id===result.id?result:i));setNotice("Ссылка мультимедиа обновлена")}
@@ -5562,22 +5569,34 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return consumed;
   };
 
-  const finishAuthorityInk=()=>{
+  const finishAuthorityInk=(completed=false)=>{
     const active=authorityInkPointer.current;if(!active||!authorityEditor)return;
     authorityInkPointer.current=null;
-    try{if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));else authorityEditor.session.finishErase()}
+    if(active.touch&&active.kind==="cut"&&eraserCursorElement.current)eraserCursorElement.current.style.visibility="hidden";
+    try{
+      if(active.waiting){
+        if(completed){releasedErase.current=active.waiting;active.waiting.release()}
+        else active.waiting.cancel();
+        return;
+      }
+      if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));else authorityEditor.session.finishErase()}
     catch(e){setNotice(String(e))}
     finally{if(board.current?.hasPointerCapture(active.id))board.current.releasePointerCapture(active.id)}
   };
   const sampleAuthorityInk=(e:PE<HTMLElement>)=>{
     const active=authorityInkPointer.current;if(!active||active.id!==e.pointerId||!authorityEditor)return false;
+    const rect=board.current?.getBoundingClientRect();
+    if(!rect)return true;
+    if(active.kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);
+    else setLiveEraserCursor(e.clientX-rect.left,e.clientY-rect.top,e.pointerType,true);
     const points: [number,number][]=[];
     for(const sample of [...(e.nativeEvent.getCoalescedEvents?.()??[]),e]){
-      const p=world(local(sample.clientX,sample.clientY));
+      const p=world({x:sample.clientX-rect.left,y:sample.clientY-rect.top});
       if(p.x===active.last.x&&p.y===active.last.y)continue;
       active.last=p;points.push([p.x,p.y]);
     }
-    if(points.length&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
+    if((points.length||e.type==="pointerup")&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
+    if(active.waiting){active.waiting.append(points);return true;}
     try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
       else for(const p of points)authorityEditor.session.updateErase(p)}catch(error){setNotice(String(error));finishAuthorityInk()}
     return true;
@@ -5844,7 +5863,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // removed mid-drag. A window-level fallback retires orphaned pointers.
   useEffect(()=>{
     const release=(event:PointerEvent)=>{
-      if(authorityInkPointer.current?.id===event.pointerId)finishAuthorityInk();
+      if(authorityInkPointer.current?.id===event.pointerId)finishAuthorityInk(event.type==="pointerup");
       if(touchPoints.current.has(event.pointerId)||consumedTouchIds.current.has(event.pointerId))touchEnd(event);
       if(eraserSession.current?.pointer===event.pointerId){
         cancelEraser();
@@ -5852,6 +5871,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(gesture.current?.pointer===event.pointerId)end(true);
     };
     const blur=()=>{
+      releasedErase.current?.cancel();releasedErase.current=null;
       end(true);
       cancelEraser();
       touchPoints.current.clear();
@@ -7432,22 +7452,41 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setNotice(`Скопировано объектов: ${clipboard.current.length}`);
   };
 
+  const placeCopies=(copies:Item[])=>{
+    if(!copies.length||!canEdit)return;
+    if(authorityEditor&&copies.some(isInkItem)){
+      if(!copies.every(isInkItem)){
+        setNotice("Копируйте штрихи отдельно от других объектов.");return;
+      }
+      try{
+        const ids=authorityEditor.session.insertInk(copies.map(item=>({
+          kind:item.kind==="marker"?"marker":"pen",color:item.color??"#000000",weight:item.weight??3,
+          points:(item.points??[]).map(p=>[p.x+item.x,p.y+item.y] as const),
+        })));
+        const placed=copies.map((item,i)=>({...item,id:ids[i]}));
+        setSelected(ids);return placed;
+      }catch(error){setNotice(error instanceof Error?error.message:"Не удалось вставить штрихи.");return}
+    }
+    const saved=commit([...itemsRef.current,...copies]);
+    if(authorityEditor&&!saved)return;
+    setSelected(copies.map(item=>item.id));
+    return copies;
+  };
+
   const duplicateSelected = () => {
     if (rejectStudentStructuralEdit()) return;
     if (!selected.length) return;
     const ids = expandedIdsForFrameSelection(selected);
     const copies = cloneItems(itemsRef.current.filter((item) => ids.includes(item.id)));
-    commit([...itemsRef.current, ...copies]);
-    setSelected(copies.map((item) => item.id));
+    if(!placeCopies(copies))return;
+    if(authorityEditor)return;
     setNotice(ids.length > selected.length ? `Фрейм продублирован вместе с содержимым: ${copies.length}` : `Создано копий: ${copies.length}`);
   };
 
   const pasteClipboard = () => {
     if (!clipboard.current.length) return;
-    const copies = cloneItems(clipboard.current);
-    clipboard.current = copies.map(deepItem);
-    commit([...itemsRef.current, ...copies]);
-    setSelected(copies.map((item) => item.id));
+    const copies=placeCopies(cloneItems(clipboard.current));
+    if(copies)clipboard.current=copies.map(deepItem);
   };
 
   const deleteSelected = () => {
@@ -7463,6 +7502,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         "Чужую работу и задания преподавателя удалять нельзя":
         "Сначала разблокируйте выбранные объекты");
       return;
+    }
+    if(authorityEditor){
+      const ink=deletable.filter(id=>{const item=itemById.get(id);return item&&isInkItem(item)});
+      if(ink.length){
+        if(ink.length!==deletable.length){setNotice("Удаляйте штрихи отдельно от других объектов.");return}
+        try{authorityEditor.session.deleteInk(ink)}
+        catch(error){setNotice(error instanceof Error?error.message:"Не удалось удалить штрихи.");return}
+        setSelected(selected.filter(id=>!ink.includes(id)));return;
+      }
     }
     commit(itemsRef.current.filter((item) => !deletable.includes(item.id)));
     setSelected(selected.filter((id) => lockedIds.has(id)||foreignIds.has(id)));
@@ -8967,6 +9015,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // Both the local model and the committed read-side projection use the same
   // permanent render layers. No speculative peer stroke or expiration timer.
   const displayInkItems=visibleItems;
+  const liveTail=authorityEditor?.liveInk&&liveTailFor(items);
   const visibleObjects = visibleItems;
   const objectCount = items.length;
   const drawingCount = useMemo(() => items.filter(isInkItem).length, [items]);
@@ -9000,6 +9049,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       ...(remoteInkKey?remoteInkKey.split("\u0000"):[]),...(activeDrawingId?[activeDrawingId]:[])]),[selectedInkKey,remoteInkKey,activeDrawingId]);
   const inkLayers = useMemo(() => {
     type Layer =
+      | { kind: "live"; key: string }
       | { kind: "ink"; key: string; strokes: Item[]; bounds: Bounds }
       | { kind: "item"; key: string; item: Item };
     const layers: Layer[] = [];
@@ -9014,7 +9064,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     // A few selected strokes may show their editing handles individually.
     // Large lasso selections remain batched to avoid thousands of DOM nodes.
     for (const item of displayInkItems) {
-      if (isInkItem(item) && item.points?.length &&
+      if (isInkItem(item)&&isLiveSlot(item)){
+        flush();layers.push({kind:"live",key:item.id});runKey="ink-after:"+item.id;
+      }else if (isInkItem(item) && item.points?.length &&
           !detailedInkIds.has(item.id)) run.push(item);
       else { flush(); layers.push({ kind: "item", key: item.id, item }); runKey="ink-after:"+item.id; }
     }
@@ -9032,6 +9084,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const right = (boardViewportSize.width - view.x) / view.zoom + margin;
     const bottom = (boardViewportSize.height - view.y) / view.zoom + margin;
     return inkLayers.filter(layer => {
+      if(layer.kind==="live")return true;
       if (layer.kind === "item" && (selectedIds.has(layer.item.id) ||
           layer.item.id === editing || remotePoseIds.has(layer.item.id))) return true;
       if(layer.kind==="item"&&isInkItem(layer.item)){
@@ -11353,7 +11406,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet" aria-label="Все инструменты">
           <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{!demoMode&&canEdit&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode("assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
           <div className="mobile-tools-groups">
-            {mobileToolGroups.map(group=>({...group,label:demoMode&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
+            {mobileToolGroups.map(group=>({...group,label:!realBoardUI&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
           </div>
         </section>}
         {canEdit&&<aside ref={adaptiveToolbarRef} className={`toolbar compact-toolbar ${desktopToolsExpanded?"expanded":""}`} aria-label="Инструменты">
@@ -11488,7 +11541,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           }
         }}/>}
         {canEdit&&lectrisCustomizeOpen&&<LectrisToolbarSettings
-          tools={tools.filter(t=>(!demoMode||t.id!=="linkmedia")&&t.id!=="hand"&&t.id!=="select"&&t.id!=="lasso"&&t.id!=="graph"&&t.id!=="formula").map(t=>({id:t.id,label:toolShortLabel[t.id],available:toolAllowedForRole(t.id)}))}
+          tools={tools.filter(t=>(realBoardUI||t.id!=="linkmedia")&&t.id!=="hand"&&t.id!=="select"&&t.id!=="lasso"&&t.id!=="graph"&&t.id!=="formula").map(t=>({id:t.id,label:toolShortLabel[t.id],available:toolAllowedForRole(t.id)}))}
           pinned={lectrisPinned} defaults={lectrisDefaultPinned}
           onChange={next=>setLectrisPinned(next.filter((id):id is Tool=>id!=="formula"&&id!=="graph"&&tools.some(t=>t.id===id)))}
           onClose={()=>setLectrisCustomizeOpen(false)}/>}
@@ -11557,14 +11610,40 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 !target.closest("button,input,textarea,select,[data-board-interactive]")){
               e.preventDefault();e.stopPropagation();
               if(!canEdit||!e.isPrimary||authorityInkPointer.current||gesture.current)return;
+              if(releasedErase.current){setNotice("Завершаем предыдущее стирание.");return}
               const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
-              if(!s.canStartGesture(kind)){setNotice("Новый движок ещё не готов к записи.");return;}
+              const ready=s.canStartGesture(kind);
+              if(!ready){
+                const state=s.status();
+                if(!state.writable){setNotice("Подключаемся к доске. Дождитесь синхронизации.");return;}
+                if(kind!=="cut"||state.pointer||!(state.pendingDraw||state.erase)){
+                  setNotice("Предыдущее изменение ещё сохраняется. Повторите движение.");return;
+                }
+              }
               const p=world(local(e.clientX,e.clientY));
               try{
                 e.currentTarget.setPointerCapture(e.pointerId);
-                if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
-                else s.startDraw({kind:tool==="marker"?"marker":"pen",color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight},[p.x,p.y]);
-                authorityInkPointer.current={id:e.pointerId,kind,last:p};setSelected([]);
+                const pointerId=e.pointerId;
+                const waiting=!ready?waitForErase(s,[p.x,p.y],eraserSize/(2*view.zoom),eraserMode,error=>{
+                  if(releasedErase.current){
+                    releasedErase.current=null;
+                    if(error)setNotice(error);
+                    return;
+                  }
+                  const current=authorityInkPointer.current;
+                  if(current?.id!==pointerId)return;
+                  if(error){finishAuthorityInk();setNotice(error)}
+                  else current.waiting=undefined;
+                }):undefined;
+                if(!waiting){
+                  if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
+                  else s.startDraw({kind:tool==="marker"?"marker":"pen",color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight},[p.x,p.y]);
+                }
+                authorityInkPointer.current={id:pointerId,kind,last:p,touch:e.pointerType==="touch",waiting};
+                if(!adminHidden)authorityEditor.cursors?.send(p.x,p.y);
+                if(kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);
+                else {const at=local(e.clientX,e.clientY);setLiveEraserCursor(at.x,at.y,e.pointerType,true)}
+                if(selected.length)setSelected([]);
               }catch(error){if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setNotice(String(error))}
               return;
             }
@@ -11821,7 +11900,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setLiveEraserCursor(screen.x,screen.y,e.pointerType,true);
           }}
           onPointerUpCapture={(e) => {
-            if(authorityInkPointer.current?.id===e.pointerId){sampleAuthorityInk(e);finishAuthorityInk();e.preventDefault();e.stopPropagation();return;}
+            if(authorityInkPointer.current?.id===e.pointerId){sampleAuthorityInk(e);finishAuthorityInk(true);e.preventDefault();e.stopPropagation();return;}
             if(tool==="select"&&e.pointerType!=="touch")applyBoardSelectionCursor(board.current,"idle");
             if(inertSurfaceDragPointer.current===e.pointerId){
               inertSurfaceDragPointer.current=null;
@@ -12071,6 +12150,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               })}
             </svg>
             {renderEntries.map((entry) => {
+              if(entry.kind==="live")return authorityEditor?.liveInk?
+                <AuthorityLiveInk key={entry.key} id={entry.key} source={authorityEditor.liveInk} cursors={remoteCursorStore} author={authUser.id}/>:null;
               if (entry.kind === "ink") return (
                 <ViewerInkLayer key={entry.key} strokes={entry.strokes} bounds={entry.bounds}
                   view={view} viewport={boardViewportSize} maxPixels={rasterBudgets.get(entry.key)} pixelRatio={rasterDpr} />
@@ -12448,6 +12529,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               );
             })}
+            {liveTail&&authorityEditor?.liveInk&&<AuthorityInkTail tail={liveTail}
+              source={authorityEditor.liveInk} cursors={remoteCursorStore} author={authUser.id}/>}
             {authorityGroupPreview.map(item=><div key={item.id} data-native-group-preview={item.id} aria-hidden="true"
               style={{position:"absolute",pointerEvents:"none",boxSizing:"border-box",zIndex:20,
                 left:item.x,top:item.y,width:item.width,height:item.height,

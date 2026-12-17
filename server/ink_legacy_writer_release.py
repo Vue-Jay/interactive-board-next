@@ -96,7 +96,10 @@ async def audit_rollback_assets(conn,board,stage,document,*,allow_removed=False,
     actual=await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
     if manifest.asset_ids:
         from ink_pilot_asset_fence import require_raster_source,public_raster_inventory
-        await asyncio.to_thread(require_raster_source,source,public_raster_inventory(actual))
+        from admin_migration_admission import persistent_import_on_connection
+        from ink_editable_import import admin_raster_view
+        check = admin_raster_view if await persistent_import_on_connection(conn,board) else require_raster_source
+        await asyncio.to_thread(check,source,public_raster_inventory(actual))
 
 
 async def release_staged_legacy(pool,board,token,*,expected_epoch,expected_head,expected_version,

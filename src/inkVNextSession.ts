@@ -45,6 +45,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   const store=createConfirmedInkStore(report,options.objectMotion===true,options.nativeObjects===true);
   const listeners=new Set<Changes>(),storage=new Set<Promise<unknown>>();
   let state:InkConnectionState="offline",recovered=false,closed=false,blocked=false;
+  let connectionEpoch=0;
   let blockedReason:string|null=null;
   let pointer:{kind:GestureKind;id?:string}|null=null,closing:Promise<ReturnType<typeof recovery>>|null=null;
   function notify(){try{options.onChange?.()}catch{/* observer only */}}
@@ -158,6 +159,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
     onState(next,reason){
+      if(next==="online"&&state!=="online")connectionEpoch++;
       state=next;
       if(next==="blocked"){fail(reason??"transport_blocked");return}
       if(next==="online")void checkRecovered();
@@ -169,12 +171,19 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     onObjectError:()=>fail("object_history_conflict")});
   const local=createLocalInkProjection({store,author:options.author,enqueue,newId:uid,clock,
     canBindDraw:transport.canBindDraw,enqueueDraw:ops=>transport.enqueue(ops,true),
+    drawInterval:transport.drawInterval,
     inFlightCount:()=>state==="online"?transport.getInFlightCount():0,
     onCompleted:history.recordDraw,onError:report});
   const move=createStreamingInkMove({confirmed:store,base:local,enqueue,newId:uid,clock,
     canEdit:s=>canEdit(s,"move"),onCompleted:history.recordMove,onError:report});
   const erase=createStreamingInkErase({confirmed:store,base:move,enqueue,newId:uid,
-    canEdit:s=>canEdit(s,"cut"),onCompleted:history.recordCut,onError:report});
+    canEdit:s=>canEdit(s,"cut"),onCompleted:history.recordCut,onError:error=>{
+      report(error);
+      // An invalidated cut owns unsent samples or an uncertain transaction.
+      // Surface recovery instead of leaving a supposedly writable editor
+      // permanently busy. Let the current store notification finish first.
+      if(erase.isInvalid()&&!blocked)void Promise.resolve().then(()=>fail("erase_recovery_required"));
+    }});
   const objectMove=createStreamingObjectMove({store,enqueue,newId:uid,clock,bounds:id=>options.objectBounds?.(id),
     canEdit:()=>!closed&&!blocked&&options.objectMotion===true&&options.canDraw(),
     onChange:notify,onError:error=>{report(error);fail("object_move_conflict")},
@@ -214,6 +223,18 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     try{await local.finish(id)}catch(error){fail("draw_storage_failed");throw error}
     finally{notify()}
   }
+  function insertInk(copies:readonly {kind:"pen"|"marker";color:string;weight:number;points:readonly InkPoint[]}[]){
+    admit("draw");
+    const strokes=copies.map(({points,...style})=>{
+      const id=uid();
+      if(transport.isLockedInk(id)||store.getObjectPose(id))throw Error("protected_object");
+      return {style:{...style,id},points};
+    });
+    void local.insert(strokes).catch(error=>{report(error);fail("draw_storage_failed")});
+    notify();
+    return strokes.map(({style})=>style.id);
+  }
+  function deleteInk(ids:readonly string[]){admit("cut");erase.removeSelection(ids);notify()}
   function beginMove(ids:readonly string[]){admit("move");move.begin(ids);pointer={kind:"move"};notify()}
   function updateMove(dx:number,dy:number){requirePointer("move");move.update(dx,dy)}
   function finishMove(){requirePointer("move");pointer=null;move.finish();notify()}
@@ -290,14 +311,15 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     subscribeCursors:(fn:(rows:RemoteCursor[])=>void)=>{cursorListeners.add(fn);return()=>{cursorListeners.delete(fn)}},
     canFocus:transport.canFocus,sendFocus:transport.sendFocus,
     subscribeFocus:(fn:(command:InkFocusCommand)=>void)=>{focusListeners.add(fn);return()=>{focusListeners.delete(fn)}},
-    setObjects,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
+    captureEraseFence:erase.captureFence,
+    setObjects,insertInk,deleteInk,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history
     // conflict. Conservatively disable discard while any lock is observed.
     discardHistoryConflict:(direction:"undo"|"redo")=>
       guardReady()&&!(transport.getGuardState()?.count)&&history.discardConflict(direction),
     isLockedInk:transport.isLockedInk,
-    status:()=>({state:closed?"closed":blocked?"blocked":state,recovered,sequence:store.getSequence(),
+    status:()=>({connectionEpoch,state:closed?"closed":blocked?"blocked":state,recovered,sequence:store.getSequence(),
       pointer:pointer?.kind??null,pendingDraw:local.pendingCount(),move:move.isBusy()||objectMove.isBusy(),erase:erase.isBusy(),
       history:history.stats(),inFlight:transport.getInFlightCount(),writable:writable(),
       guards:transport.getGuardState(),blockedReason}),

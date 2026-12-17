@@ -74,3 +74,16 @@ def test_discard_only_keeps_visible_revision_and_membership():
     assert conn.args[:4] == ("board", 9, 11, 7)
     assert json.loads(conn.args[4]) == ["note"]
     assert json.loads(conn.args[5]) == [["note", True]]
+
+
+def test_draw_tail_checks_archived_ids_and_all_new_slots():
+    original = [["back", True], ["old", False]]
+    slots, order = apply_slots(original, [("begin", "x", []), ("begin", "y", [])])
+    assert slots == original + [["x", True], ["y", True]]
+    assert order == ["back", "x", "y"]
+    for duplicate in ("x", "old", "back"):
+        with pytest.raises(OrderSlotsError, match="identity"):
+            apply_slots(original, [("begin", "x", []), ("begin", duplicate, [])])
+    assert original == [["back", True], ["old", False]]
+    with pytest.raises(OrderSlotsError, match="capacity"):
+        apply_slots([[str(i), True] for i in range(9999)], [("begin", "x", []), ("begin", "y", [])])

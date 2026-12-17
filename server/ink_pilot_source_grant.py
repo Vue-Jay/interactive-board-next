@@ -66,7 +66,15 @@ async def read_checked_source_config(conn, board, row, epoch, *, verify_files, a
     # This public subset does not disclose physical filenames or permit GET.
     config["rasterAssets"] = public_raster_inventory(actual)
     if manifest.asset_ids:
-        await asyncio.to_thread(require_raster_source,config["document"],config["rasterAssets"])
+        from ink_editable_import import admin_raster_view
+        if row.get("admin_import"):
+            # Only the public view may use the normalized MIME. Recovery
+            # callers need the original bytes for source digest validation.
+            view = await asyncio.to_thread(admin_raster_view, config["document"], config["rasterAssets"])
+            if not verify_files:
+                config["document"] = view
+        else:
+            await asyncio.to_thread(require_raster_source,config["document"],config["rasterAssets"])
     return config
 
 
@@ -99,7 +107,8 @@ async def read_source_on_connection(conn, board, epoch, *, allow_pdf=False, expe
         raise ValueError("pilot_pdf_source_mismatch")
     from admin_migration_admission import persistent_import_on_connection
     editable=await persistent_import_on_connection(conn,board,editable=True)
-    return await read_checked_source_config(conn,board,dict(row,editable_objects=editable),epoch,
+    admin_import=editable or (bool(decode(row["asset_inventory"])) and await persistent_import_on_connection(conn,board))
+    return await read_checked_source_config(conn,board,dict(row,editable_objects=editable,admin_import=admin_import),epoch,
                                              verify_files=False,allow_pdf=allow_pdf)
 
 

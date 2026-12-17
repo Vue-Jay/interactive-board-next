@@ -77,7 +77,8 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
         raise ValueError("pilot_import_required")
     from admin_migration_admission import persistent_import_on_connection
     editable=await persistent_import_on_connection(conn,board,editable=True)
-    config = await read_checked_source_config(conn,board,dict(source,editable_objects=editable),epoch,
+    admin_import=editable or (bool(decode(source["asset_inventory"])) and await persistent_import_on_connection(conn,board))
+    config = await read_checked_source_config(conn,board,dict(source,editable_objects=editable,admin_import=admin_import),epoch,
                                                verify_files=True,allow_pdf=allow_pdf)
     room = await audit_index_on_connection(conn,board)
     row = await conn.fetchrow("""SELECT revision,ink_head,membership_head,legacy_version,object_order,order_slots
@@ -100,7 +101,9 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
         if room.object_poses is None:
             raise ValueError("object_pose_checkpoint_required")
         manifest=await asyncio.to_thread(mixed_manifest,config["document"])
-        bodies=await asyncio.to_thread(project_editable_bodies,config["document"],manifest,room.object_poses)
+        from ink_editable_import import admin_raster_view
+        view=await asyncio.to_thread(admin_raster_view,config["document"],config["rasterAssets"])
+        bodies=await asyncio.to_thread(project_editable_bodies,view,manifest,room.object_poses)
         original.update(bodies)
         document=dict(config["document"],items=list(bodies.values()),ink=[])
         assets=await audit_native_attachment_source(conn,board,document,await asyncio.to_thread(mixed_manifest,document))
@@ -121,6 +124,8 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
                              version=config["version"],revision=row["revision"])
     bundle={"source":config,"head":room.sequence,"order":frame,"slots":slots,
             "guards":[dict(g) for g in guards],"snapshot":await asyncio.to_thread(room.snapshot)}
+    if admin_import and config.get("rasterAssets"):
+        bundle["adminRasters"]=True
     if room.object_poses is not None:
         from ink_object_motion_replay import encode_poses,project_pose_bodies
         if native or editable:

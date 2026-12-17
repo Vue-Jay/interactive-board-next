@@ -85,7 +85,11 @@ export function createInkTransport(options:Options){
   if(pilotEpoch!==undefined&&(!Number.isSafeInteger(pilotEpoch)||pilotEpoch<1))throw new Error("invalid_pilot_epoch");
   const windowSize=options.windowSize??4;
   if(!Number.isInteger(windowSize)||windowSize<1||windowSize>8)throw new Error("invalid_pipeline_window");
-  type Flight={batch:QueuedInkBatch;ack?:number;timeout:number};
+  // Include the confirmed echo and IndexedDB retirement, not just the
+  // socket ACK. A slot in this ordered window isn't reusable until then.
+  const monotonic=()=>globalThis.performance?.now()??Date.now();
+  let retirementMs:number|undefined;
+  type Flight={batch:QueuedInkBatch;ack?:number;timeout:number;sentAt:number};
   const pending=new Map<string,Flight>();
   const rejectionBudget=createInkRejectionBudget();
   let drawBound=false,editBound=false,objectBound=false;
@@ -110,7 +114,7 @@ export function createInkTransport(options:Options){
     ready=caught=drawBound=editBound=objectBound=false;guardDeferred=false;
     clearTimer(bufferRetry);clearTimer(bufferDeadline);bufferRetry=bufferDeadline=undefined;
     for(const entry of pending.values())clearTimer(entry.timeout);
-    pending.clear();store.abortSnapshot();
+    pending.clear();retirementMs=undefined;store.abortSnapshot();
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
     guard?.reset();mixed?.reset();confirmation.reset();
@@ -218,6 +222,7 @@ export function createInkTransport(options:Options){
         mixedAdmitted=!!frame&&accepted;
         if(before!==mixedAdmitted)try{options.mixedOrder.onAdmissionChange?.()}catch{/* observer only */}
         if(mixedAdmitted&&!before)void pump();
+        return mixedAdmitted;
       }else options.mixedOrder?.onFrame(frame);
     },
     onFailure:reason=>reconnect(reason),
@@ -254,7 +259,7 @@ export function createInkTransport(options:Options){
         const ready=[];
         for(const entry of pending.values()){
           if(entry.ack===undefined||store.getSequence()<entry.ack)break;
-          ready.push({batch:entry.batch,receiptThrough:entry.ack,timeout:entry.timeout});
+          ready.push({batch:entry.batch,receiptThrough:entry.ack,timeout:entry.timeout,sentAt:entry.sentAt});
           if(!outbox.removePrefix)break;
         }
         if(!ready.length)break;
@@ -263,7 +268,11 @@ export function createInkTransport(options:Options){
         rejectionBudget.progress();
         // All of these rows are now durable retirements, even if a callback
         // or a socket reset changed the epoch during the IDB transaction.
-        for(const {batch,receiptThrough,timeout} of ready){
+        for(const {batch,receiptThrough,timeout,sentAt} of ready){
+          if(generation===epoch){
+            const elapsed=Math.max(0,monotonic()-sentAt);
+            retirementMs=retirementMs===undefined?elapsed:retirementMs*.75+elapsed*.25;
+          }
           try{options.onAppliedBatch?.(batch,receiptThrough)}catch{/* observer only */}
           if(generation===epoch){clearTimer(timeout);pending.delete(batch.requestId)}
         }
@@ -301,7 +310,7 @@ export function createInkTransport(options:Options){
         clearBufferWait();
         // Server serially commits batches and stops at the first rejection.
         const timeout=schedule(()=>reconnect("batch_timeout"),ACK_TIMEOUT);
-        pending.set(batch.requestId,{batch,timeout});
+        pending.set(batch.requestId,{batch,timeout,sentAt:monotonic()});
         try{send(batch.wire)}catch{reconnect("send_failed");return}
         bytes+=batch.bytes;
       }
@@ -392,7 +401,7 @@ export function createInkTransport(options:Options){
       const applied=store.apply(frame);
       if(caught){
         guard?.geometryAdvanced();
-        mixed?.geometryAdvanced(applied.snapshotInstalled||oldIds!==store.getIds()||oldObjects!==store.getObjectPoseIds());
+        mixed?.geometryAdvanced(applied.snapshotInstalled||oldIds!==store.getIds()||oldObjects!==store.getObjectPoseIds(),frame);
       }
       if(!caught)arm();
       retireIfReady();return;
@@ -478,7 +487,11 @@ export function createInkTransport(options:Options){
     }catch{if(generation===epoch)reconnect("connect_failed")}
   }
   return {
-    store,getState:()=>state,getInFlightCount:()=>pending.size,setPresenceVisible:syncPresence,setCursor,canFocus,sendFocus,
+    store,getState:()=>state,getInFlightCount:()=>pending.size,
+    // Keep room for a finish or a burst. Full windows retain conservative
+    // coalescing until ACKs drain. Reset the estimate on every new socket.
+    drawInterval:()=>retirementMs===undefined||pending.size>=windowSize?undefined:
+      Math.ceil(retirementMs/Math.max(1,windowSize-1)),setPresenceVisible:syncPresence,setCursor,canFocus,sendFocus,
     getGuardState:()=>guard?.status()??null,
     refreshMixedOrder:()=>mixed?.request(),
     isMixedAdmitted:()=>mixedAdmitted,

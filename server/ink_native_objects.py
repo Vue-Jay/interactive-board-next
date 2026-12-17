@@ -26,9 +26,12 @@ def parse_set(frame):
     return replace(parse_object_translation(fields), generation=frame["generation"])
 
 
-def native_pose(key, x, y, body, generation):
+def native_pose(key, x, y, body, generation, *, legacy_author=False):
+    # Pre-attribution Legacy objects remain unowned. Never assign them
+    # to the operator, and never permit an anonymous new object.
     if (not isinstance(body, dict) or not isinstance(body.get("text"), str)
-            or not isinstance(body.get("createdBy"), str) or str(UUID(body["createdBy"])) != body["createdBy"]
+            or (not (legacy_author and "createdBy" not in body) and
+                (not isinstance(body.get("createdBy"), str) or str(UUID(body["createdBy"])) != body["createdBy"]))
             or type(body.get("hidden", False)) is not bool
             or type(body.get("locked", False)) is not bool):
         raise ValueError("invalid_native_body")
@@ -44,6 +47,28 @@ def native_pose(key, x, y, body, generation):
             raise ValueError("invalid_native_pdf")
         from ink_pilot_pdf_preflight import plan_pdf_source
         plan_pdf_source({"items": [dict(body,id=key,x=x,y=y)]})
+    elif body.get("kind") == "instrument":
+        if (extra - {"instrumentType","instrumentScale"}
+                or body.get("instrumentType") not in ("ruler","triangle","protractor")
+                or not _number(body.get("instrumentScale"),0.1,5)):
+            raise ValueError("invalid_native_instrument")
+    elif body.get("kind") == "comment":
+        target = body.get("commentTargetId")
+        if (extra - {"color","resolved","commentTargetId"}
+                or type(body.get("resolved",False)) is not bool
+                or ("commentTargetId" in body and (not isinstance(target,str)
+                    or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}",target)))
+                or not isinstance(body.get("color",""),str)
+                or not re.fullmatch("#[0-9a-fA-F]{6}",body.get("color","#fff8d6"))):
+            raise ValueError("invalid_native_comment")
+    elif body.get("kind") == "linkmedia":
+        from urllib.parse import urlsplit
+        url, title = body.get("mediaUrl"), body.get("mediaTitle","")
+        if (extra - {"mediaTitle","mediaUrl"} or not isinstance(title,str)
+                or len(title.encode("utf-16-le"))>1000 or not isinstance(url,str)
+                or len(url.encode("utf-16-le"))>10000 or not re.fullmatch(r"https?://[^\s\x00-\x1f]+",url)
+                or not urlsplit(url).hostname):
+            raise ValueError("invalid_native_media")
     elif body.get("kind") == "connector":
         # Bindings describe stable target identities, never a second write
         # to their geometry. The stored endpoints remain durable fallbacks.
@@ -151,7 +176,8 @@ def native_pose(key, x, y, body, generation):
 def prepare_set(old, frame, actor):
     op = parse_set(frame)
     body = frame["body"]
-    new = native_pose(op.object_id, op.x, op.y, body, op.generation+1)
+    new = native_pose(op.object_id, op.x, op.y, body, op.generation+1,
+                      legacy_author=old is not None and old.author is None)
     if old is None:
         if op.generation or body.get("hidden") or new.locked or new.author != str(actor):
             raise ValueError("invalid_native_creation")
@@ -239,7 +265,7 @@ async def write_set(conn, board, actor, old, frame, *, role, participant, editab
                         or body.get("pdfPage",1) not in (None,1)):
                     raise ValueError("attachment_request_identity_conflict")
                 pending = approval
-        elif not frozen and (asset_row["created_by"] != UUID(new.author) or new.object_id.startswith("approved-media-")):
+        elif not frozen and (not new.author or asset_row["created_by"] != UUID(new.author) or new.object_id.startswith("approved-media-")):
             raise ValueError("missing_native_pdf_page" if new.kind=="pdf" else "missing_native_asset")
     if new.kind == "pdf":
         # The file was checked before its native upload committed. Enforce the

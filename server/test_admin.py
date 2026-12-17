@@ -947,3 +947,45 @@ async def test_admin_board_presence_snapshot_deduplicates_and_is_private(client,
     _subscriber_users[board].clear()
     monkeypatch.setattr(app.state.ink_vnext_gateway,"presence_snapshot",lambda:{})
     assert str(board) not in (await client.get(path,headers=administrator)).json()
+
+
+def test_admin_raster_view_keeps_source_and_rejects_ambiguous_identity():
+    from ink_editable_import import admin_raster_view
+    from ink_pilot_asset_fence import require_raster_source
+    image=dict(id="i",kind="image",assetId="photo",name="file.jpg",mime="image/jpeg",
+               x=20,y=10,width=180,height=90,text="",rotation=30,imageSourceAspect=2)
+    raw=dict(items=[image,dict(image,id="j",x=230)])
+    inventory=[dict(id="photo",mime="image/webp",size=500,sha256="a"*64)]
+    view=admin_raster_view(raw,inventory)
+    assert view==dict(items=[dict(item,mime="image/webp") for item in raw["items"]])
+    assert [item["mime"] for item in raw["items"]]==["image/jpeg","image/jpeg"]
+    with pytest.raises(ValueError,match="pilot_raster_source_mismatch"):
+        require_raster_source(raw,inventory)
+    for patch in (dict(assetId="missing"),dict(mime="image/png"),dict(mime="image/svg+xml"),
+                  dict(points=[0,0]),dict(name=None)):
+        with pytest.raises(ValueError,match="pilot_raster_source_mismatch"):
+            admin_raster_view(dict(items=[image,dict(image,id="j",**patch)]),inventory)
+    for bad in ([],inventory*2,[dict(inventory[0],sha256="broken")]):
+        with pytest.raises(ValueError,match="pilot_raster_source_mismatch"):
+            admin_raster_view(raw,bad)
+
+
+def test_imported_objects_cannot_gain_an_author_or_create_anonymous_objects():
+    from ink_native_objects import native_pose, prepare_set
+    from ink_editable_import import editable_poses, project_editable_bodies
+    from ink_mixed_manifest import mixed_manifest
+    body=dict(kind="sticky",width=100,height=100,text="legacy",color="#fff3a6")
+    source=dict(version=1,items=[dict(body,id="note",x=0,y=0)])
+    manifest=mixed_manifest(source)
+    poses=editable_poses(source,manifest)
+    assert project_editable_bodies(source,manifest,poses)["note"]==source["items"][0]
+    with pytest.raises(ValueError,match="invalid_native_body"):
+        native_pose("fresh",0,0,body,1)
+    frame=dict(type="object_set",object_id="note",x=10,y=20,generation=1,op_id="edit",body=body)
+    with pytest.raises(ValueError,match="immutable_native_identity"):
+        prepare_set(poses["note"],dict(frame,body=dict(body,createdBy=str(TEACHER))),TEACHER)
+    for kind,invalid in (("instrument",dict(instrumentScale=0,instrumentType="ruler")),
+                         ("linkmedia",dict(mediaUrl="javascript:void(0)")),
+                         ("comment",dict(resolved="false"))):
+        with pytest.raises(ValueError,match="invalid_native"):
+            native_pose("fresh",0,0,dict(kind=kind,createdBy=str(TEACHER),width=100,height=100,text="",**invalid),1)

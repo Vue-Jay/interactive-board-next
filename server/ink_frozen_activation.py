@@ -79,11 +79,8 @@ async def _audit_locked_frozen_candidate(conn,board,stream,author,*,expected_ver
     document=decode(source["document"])
     preview=None
     editable=None
-    if admin_import:
-        from ink_editable_import import editable_candidate
-        reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
-            frozen_pilot_reserves,document,manifest)
-        editable = await asyncio.to_thread(editable_candidate,document,manifest,reserved_bytes,replay.point_count)
+    if admin_import and pdf_preview:
+        raise ValueError("invalid_pdf_pilot_opt_in")
     if pdf_preview:
         from ink_pilot_static_policy import require_pdf_preview_static_legacy
         from ink_pilot_asset_fence import audit_imported_pdf_preflight
@@ -103,9 +100,16 @@ async def _audit_locked_frozen_candidate(conn,board,stream,author,*,expected_ver
                          "assets":public,"pdfEvidence":evidence}}
     else:
         actual = await require_imported_asset_inventory(conn,board,manifest,prior["asset_inventory"],verify_files=True,validate_rasters=True)
+        if admin_import:
+            from ink_editable_import import editable_candidate, admin_raster_view
+            if manifest.asset_ids:
+                document = await asyncio.to_thread(admin_raster_view, document, public_raster_inventory(actual))
+            reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(
+                frozen_pilot_reserves,document,manifest)
+            editable = await asyncio.to_thread(editable_candidate,document,manifest,reserved_bytes,replay.point_count)
         if editable is None:
             require_pilot_static_legacy(manifest)
-        if manifest.asset_ids:
+        if manifest.asset_ids and not admin_import:
             await asyncio.to_thread(require_raster_source,document,public_raster_inventory(actual))
     if not admin_import:
         reserved_objects,reserved_points,reserved_bytes = await asyncio.to_thread(

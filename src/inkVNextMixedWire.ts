@@ -4,7 +4,7 @@
 import type {MixedOrderFrame,OrderedIdentity} from "./inkVNextMixedLiveOrder";
 type Options={sequence:()=>number;canSend:()=>boolean;send:(frame:Record<string,unknown>)=>void;
   schedule:(fn:()=>void,ms:number)=>number;cancel:(id:number)=>void;
-  onFrame:(frame:MixedOrderFrame|null)=>void;onFailure:(reason:string)=>void};
+  onFrame:(frame:MixedOrderFrame|null)=>boolean|void;onFailure:(reason:string)=>void};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const MAX=10000;
 const UNAVAILABLE_RETRIES=[250,500,1000] as const;
@@ -27,7 +27,12 @@ export function createInkMixedOrderSync(options:Options){
   let nonce=0,flight:string|null=null,timer:number|undefined,retry:number|undefined;
   let active=false,wanted=false,ignoreFlight=false,floor=0,staged:MixedOrderFrame|null=null;
   let unavailableRetry:number|undefined,unavailableAttempts=0;
-  function notify(frame:MixedOrderFrame|null){try{options.onFrame(frame)}catch{/* observer only */}}
+  let accepted:MixedOrderFrame|null=null;
+  function notify(frame:MixedOrderFrame|null){
+    accepted=null;
+    try{if(options.onFrame(frame)===true)accepted=frame}catch{/* observer only */}
+    return accepted!==null;
+  }
   function clear(){if(timer!==undefined)options.cancel(timer);if(retry!==undefined)options.cancel(retry);timer=retry=undefined}
   function clearUnavailable(){
     if(unavailableRetry!==undefined)options.cancel(unavailableRetry);
@@ -60,8 +65,73 @@ export function createInkMixedOrderSync(options:Options){
   }
   function request(){clearUnavailable();wanted=true;pump()}
   function caughtUp(){active=true;floor=options.sequence();request()}
-  function geometryAdvanced(membershipChanged:boolean){
-    if(membershipChanged){floor=options.sequence();wanted=true}
+  // Called only after store.apply validated the complete, contiguous page.
+  // Never guess z-order from arrival. Each begin carries its committed
+  // transaction revision and exact frozen source version, or we pull.
+  function applyOrderedChanges(page:unknown){
+    if(!accepted||!active||flight||staged||wanted||unavailableRetry!==undefined)return false;
+    const base=accepted;
+    let revision=base.revision;
+    let entries=base.entries;
+    try{
+      const data=record(page);
+      if(data.type!=="operations"||data.through!==options.sequence()||!Array.isArray(data.batches))return false;
+      for(const batch of data.batches){
+        if(!Array.isArray(batch))return false;
+        const additions:OrderedIdentity[]=[];
+        const cuts=new Map<string,OrderedIdentity[]>();
+        for(const row of batch){
+          const effect=record(record(row).effect);
+          if(effect.type==="append"||effect.type==="finish")continue;
+          const replace=effect.type==="replace_fragments";
+          const fence=replace?effect.orderReplace:effect.orderTail,id=effect.stroke_id;
+          if(!Array.isArray(fence)||fence.length!==2||!Number.isSafeInteger(fence[0])||
+            fence[0]!==revision+1||fence[1]!==base.legacyVersion||typeof id!=="string"||!IDENT.test(id))return false;
+          if(replace){
+            if(additions.length||cuts.has(id)||!Array.isArray(effect.children)||effect.children.length>32)return false;
+            const children:OrderedIdentity[]=[];
+            for(const child of effect.children){
+              const key=record(child).id;
+              if(typeof key!=="string"||!IDENT.test(key))return false;
+              children.push(Object.freeze({id:key,layer:"ink"}));
+            }
+            cuts.set(id,children);
+          }else if(effect.type==="begin"&&!cuts.size){
+            additions.push(Object.freeze({id,layer:"ink"}));
+          }else return false;
+        }
+        if(cuts.size){
+          // Replace at the parent's exact slot. Unknown parents (including
+          // nested redo inside a single transaction) require a fresh frame.
+          const next:OrderedIdentity[]=[];
+          for(const entry of entries){
+            const split=cuts.get(entry.id);
+            if(!split)next.push(entry);
+            else{
+              if(entry.layer!=="ink")return false;
+              next.push(...split);cuts.delete(entry.id);
+            }
+          }
+          if(cuts.size||next.length>MAX)return false;
+          entries=next;revision++;
+        }else if(additions.length){
+          if(entries.length+additions.length>MAX)return false;
+          entries=[...entries,...additions];revision++;
+        }
+      }
+    }catch{return false}
+    if(revision===base.revision)return false;
+    // The host still checks exact store membership and ownership via
+    // MixedLiveOrder.install. A declined delta forces a fresh full frame.
+    return notify(Object.freeze({revision,legacyVersion:base.legacyVersion,
+      inkSequence:options.sequence(),entries:Object.freeze(entries)}));
+  }
+  function geometryAdvanced(membershipChanged:boolean,page?:unknown){
+    if(membershipChanged){
+      floor=options.sequence();
+      if(applyOrderedChanges(page))return;
+      accepted=null;wanted=true;
+    }
     publish();pump();
   }
   function receive(raw:unknown){

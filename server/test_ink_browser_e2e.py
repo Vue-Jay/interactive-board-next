@@ -3663,12 +3663,15 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         writes=[];sockets=[[],[]]
                         rollback_responses=[]
                         object_batches=[set(),set()]
+                        order_pulls=[0,0]
                         def track_socket(ws,index):
                             sockets[index].append(ws.url)
                             if "/ink-vnext/events" not in ws.url:
                                 return
                             def on_send(data):
                                 frame=json.loads(data)
+                                if frame.get("type")=="mixed_order":
+                                    order_pulls[index]+=1
                                 if frame.get("type")=="submit":
                                     for op in frame["operations"]:
                                         if op["type"] in ("object_set","object_translate"):
@@ -3744,19 +3747,39 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await b.goto(origin+"/board/"+str(board));await ready(b)
                         assert await b.get_by_role("button",name="Добавить участника",exact=True).count()==0
                         stroke_ids=[]
+                        initial_pulls=order_pulls.copy()
+                        assert all(initial_pulls)
                         for actor,peer,y,author in ((a,b,220,TEACHER),(b,a,340,STUDENT)):
                             await choose(actor,"pen")
                             before=set((await recover(pool,board))._strokes)
-                            await drag(actor,(350,y),(530,y))
+                            await drag(actor,(350,y),(440,y))
                             try:
+                                await pixel(peer,[check(420,y),check(510,y,False)])
+                                await actor.mouse.move(*(await screen(actor,530,y)),steps=8)
+                                cursor=await actor.locator(".lektrus-ink-cursor").evaluate("""e=>{
+                                  const p=new DOMMatrix(getComputedStyle(e).transform),r=e.closest('section.board').getBoundingClientRect();
+                                  return [p.e+r.left,p.f+r.top,getComputedStyle(e).visibility];
+                                }""")
+                                assert cursor[:2]==pytest.approx(await screen(actor,530,y),abs=1) and cursor[2]=="visible"
                                 await pixel(peer,[check(510,y)])
+                                await peer.wait_for_function("""y=>{
+                                  const w=document.querySelector('.world'),box=w.getBoundingClientRect();
+                                  const z=new DOMMatrix(getComputedStyle(w).transform).a;
+                                  return [...document.querySelectorAll('.remote-cursor')].some(e=>{
+                                    const r=e.getBoundingClientRect();
+                                    return Math.abs(r.left-box.left-530*z)<2 && Math.abs(r.top-box.top-y*z)<2;
+                                  });
+                                }""",arg=y,timeout=5000)
                                 room=await wait_room(board,lambda v:len(set(v._strokes)-before)==1 and
                                     not v.get(next(iter(set(v._strokes)-before))).finished)
                                 key=next(iter(set(room._strokes)-before));stroke_ids.append(key)
                                 assert room.get(key).author==str(author)
                             finally:await actor.mouse.up()
                             await wait_room(board,lambda v:v.get(key) is not None and v.get(key).finished)
+                            await peer.locator("svg[data-live-stroke]").wait_for(state="detached")
+                            await pixel(peer,[check(510,y)])
                             await ready(actor)
+                        assert order_pulls==initial_pulls, "drawing fetched the entire stacking order"
                         # Move each participant's existing ink during a held gesture.
                         for actor,peer,key,y in ((a,b,stroke_ids[0],220),(b,a,stroke_ids[1],340)):
                             await choose(actor,"select")
@@ -3770,6 +3793,33 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await pixel(peer,[check(430,y),check(430,y+40,False)]);await ready(actor)
                             await actor.locator('button[aria-label="Повторить"]:visible').first.click()
                             await pixel(peer,[check(430,y,False),check(430,y+40)]);await ready(actor)
+                        # The student cuts a moved teacher stroke. Both sides
+                        # must see the gap and both fragments before mouseup.
+                        await choose(b,"eraser")
+                        await b.locator('[data-eraser-mode="partial"]:visible').first.click()
+                        before_cut=order_pulls.copy()
+                        await drag(b,(430,244),(430,276))
+                        try:
+                            for page in (a,b):
+                                await pixel(page,[check(390,260),check(430,260,False),check(490,260)])
+                        finally:await b.mouse.up()
+                        await ready(b)
+                        assert order_pulls==before_cut, "partial erase fetched the entire stacking order"
+                        await b.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await pixel(a,[check(430,260)]);await ready(b)
+                        # Duplicate a moved stroke, delete only the copy, undo
+                        # and redo. Both browsers must keep the original.
+                        await choose(a,"select")
+                        await a.mouse.click(*(await screen(a,430,260)))
+                        await a.keyboard.press("Control+d")
+                        await pixel(b,[check(430,260),check(430,284)]);await ready(a)
+                        await a.mouse.click(*(await screen(a,430,284)))
+                        await a.keyboard.press("Delete")
+                        await pixel(b,[check(430,260),check(430,284,False)]);await ready(a)
+                        await a.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await pixel(b,[check(430,260),check(430,284)]);await ready(a)
+                        await a.locator('button[aria-label="Повторить"]:visible').first.click()
+                        await pixel(b,[check(430,260),check(430,284,False)]);await ready(a)
                         # Both roles erase the other's unlocked ink, before mouseup.
                         for actor,peer,key,y in ((b,a,stroke_ids[0],260),(a,b,stroke_ids[1],380)):
                             await choose(actor,"eraser")

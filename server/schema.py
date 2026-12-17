@@ -54,12 +54,13 @@ async def apply_native_release_schema(conn):
                               "8f87dcfa0d8106141af6ad8b60148055a618d0afcec9d58bcaa1d1dede830218",
                               "9d7a272c387f48442cdbdcce9dacc266ffd5788a100fdd861c1d8a703f8520c1",
                               "88f193742b5eb2226f355a128abb45b796d20920497feb9a2792dd2c72005087",
-                              "6b85c20afe5f4735b8eabd7eafbbc4f32fa8fa056349c8e59b35e26c332504b0")
-                    and digest == "1789b043c8eb4b847fd984f3c59b9e4872ba294a640608c61e56e8c9125e5e33"):
+                              "6b85c20afe5f4735b8eabd7eafbbc4f32fa8fa056349c8e59b35e26c332504b0",
+                              "1789b043c8eb4b847fd984f3c59b9e4872ba294a640608c61e56e8c9125e5e33")
+                    and digest == "2c99630f1f209d519b2cf8fd5f82a070143c347dd4c45897656fb0375c0921ed"):
                 await conn.execute("""ALTER TABLE ink_vnext_object_poses
                     DROP CONSTRAINT ink_vnext_object_poses_kind_check,
                     ADD CONSTRAINT ink_vnext_object_poses_kind_check
-                    CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector','cover','checklist','quiz','flashcard','graph','fraction'))""")
+                    CHECK(kind IN ('text','shape','image','pdf','formula','sticky','table','frame','connector','cover','checklist','quiz','flashcard','graph','fraction','instrument','comment','linkmedia'))""")
                 # Install only the final trigger function, keeping all
                 # existing rows, triggers and rollback grants in place.
                 fence = scripts[1][1].decode("utf-8")

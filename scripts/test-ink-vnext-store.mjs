@@ -518,3 +518,4 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   frame.change(new Set(["a"]),false);
   assert.equal(frame.paint(order,view).length,5001);
 }
+await import("./test-ink-vnext-live.mjs");

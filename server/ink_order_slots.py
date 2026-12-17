@@ -15,7 +15,7 @@ def decode(value):
     return json.loads(value) if isinstance(value, str) else value
 
 
-def live_order(slots):
+def _inspect_slots(slots):
     if not isinstance(slots, list) or len(slots) > MAX_SLOTS:
         raise OrderSlotsError("mixed_slots_capacity")
     seen, live = set(), []
@@ -28,12 +28,32 @@ def live_order(slots):
             live.append(slot[0])
     if len(live) > MAX_LIVE:
         raise OrderSlotsError("mixed_slots_capacity")
-    return live
+    return live, seen
+
+
+def live_order(slots):
+    return _inspect_slots(slots)[0]
 
 
 def apply_slots(slots, changes):
     """Keep archived slots invisible; replace cuts in place, not at the top."""
-    live_order(slots)
+    prior, seen = _inspect_slots(slots)
+    return _apply_checked(slots, list(changes), prior, seen)
+
+
+def _apply_checked(slots, changes, prior, seen):
+    # Drawing only adds new slots. Reuse the validated membership (including
+    # archived IDs) instead of rebuilding a full position map per pen down.
+    if changes and all(kind == "begin" for kind, _, _ in changes):
+        if len(slots) + len(changes) > MAX_SLOTS or len(prior) + len(changes) > MAX_LIVE:
+            raise OrderSlotsError("mixed_slots_capacity")
+        added = []
+        for _, key, _ in changes:
+            if not isinstance(key, str) or key in seen:
+                raise OrderSlotsError("mixed_slots_identity")
+            seen.add(key)
+            added.append(key)
+        return slots + [[key, True] for key in added], prior + added
     slots = [slot[:] for slot in slots]
     for kind, key, related in changes:
         positions = {slot[0]: i for i, slot in enumerate(slots)}
@@ -88,9 +108,10 @@ async def advance_order(conn, board, *, old_head, old_membership, head, membersh
     try:
         prior = decode(row["object_order"])
         slots = decode(row["order_slots"])
-        if live_order(slots) != prior:
+        live, seen = _inspect_slots(slots)
+        if live != prior:
             return False
-        slots, order = apply_slots(slots, changes)
+        slots, order = _apply_checked(slots, changes, live, seen)
         revision = row["revision"] + int(order != prior)
         if revision > MAX_REVISION:
             return False
@@ -99,4 +120,4 @@ async def advance_order(conn, board, *, old_head, old_membership, head, membersh
     await conn.execute("""UPDATE ink_vnext_mixed_orders SET revision=$2,ink_head=$3,membership_head=$4,
         object_order=$5::jsonb,order_slots=$6::jsonb WHERE board_id=$1""", board, revision, head,
         membership, json.dumps(order), json.dumps(slots))
-    return True
+    return revision, row["legacy_version"]

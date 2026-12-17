@@ -186,6 +186,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         guarded = stream["guard_count"] > 0
         automatic_order = stream["mixed_order_auto"]
         order_changes = []
+        begin_sequences = set()
         if object_motion:
             if not managed_pilot or not automatic_order or not await conn.fetchval(
                     """SELECT i.object_pose_index_ready AND s.object_pose_checkpoint IS NOT NULL
@@ -248,7 +249,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                                     {k:v for k,v in incoming.items() if k not in fields}
                                     or (op.x,op.y)!=(current.x,current.y)):
                                 raise PermissionError("protected_object")
-                        elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover","graph","fraction")
+                        elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover","graph","fraction","linkmedia","comment")
                                 or current and (current.kind in study_fields or current.author!=str(actor))
                                 or current and (current.locked or incoming.get("locked",False) is True)):
                             raise PermissionError("protected_object")
@@ -540,6 +541,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     if saved!=head:
                         raise InkJournalError("append_sequence_conflict")
             else:
+                if not object_motion and op.kind == "begin":
+                    begin_sequences.add(head)
                 committed.append((head,encoded,public_effect))
                 with write_phase("receipt_insert"):
                     await conn.execute(insert_receipt,board_id,actor,op.op_id,head,digest)
@@ -547,9 +550,30 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         if committed:
             if order_changes:
                 with write_phase("order_update"):
-                    await advance_order(conn, board_id, old_head=stream["head"],
-                                        old_membership=stream["membership_head"], head=head,
-                                        membership=membership_head, changes=order_changes)
+                    order_fence = await advance_order(conn, board_id, old_head=stream["head"],
+                                                      old_membership=stream["membership_head"], head=head,
+                                                      membership=membership_head, changes=order_changes)
+                # A draw-only batch extends the ordered tail exactly once.
+                # Persist the resulting fence in this same transaction. A
+                # stale order or object edit still requires a full pull.
+                if (order_fence and managed_pilot and not object_motion
+                        and all(op.kind in ("begin","append","finish") for op,_,_ in prepared)):
+                    revision, version = order_fence
+                    proof = _encode({"type":"ink_tail","revision":revision,"legacyVersion":version})
+                    committed = [(seq, payload, proof if seq in begin_sequences else effect)
+                                 for seq, payload, effect in committed]
+                elif (order_fence and managed_pilot and not object_motion
+                      and all(op.kind in ("cut_sweep","cut_whole") for op,_,_ in prepared)):
+                    # The slots transaction replaced each cut in place.
+                    # If evidence won't fit, keep the old full-order path.
+                    def fenced_cut(encoded):
+                        effect = _decode(encoded)
+                        if effect["type"] != "replace_fragments":
+                            return encoded
+                        effect["orderReplace"] = list(order_fence)
+                        tagged = _encode(effect)
+                        return tagged if len(tagged.encode("utf-8")) <= MAX_PUBLIC_EFFECT_BYTES else encoded
+                    committed = [(seq, payload, fenced_cut(effect)) for seq, payload, effect in committed]
             first=committed[0][0]
             with write_phase("operations_insert"):
                 await conn.executemany(

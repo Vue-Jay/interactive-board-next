@@ -28,7 +28,7 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
     const seen=point=>{
       const {x,y}=screen(point);
       const selector=pilot?'[data-ink-id]:not([data-ink-id^="comparison-base-"]) path,[data-ink-id]:not([data-ink-id^="comparison-base-"]) circle':
-        '.board-object.object-pen:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-marker:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-pen:not([data-object^="comparison-base-"]) svg circle,.board-object.object-marker:not([data-object^="comparison-base-"]) svg circle';
+        'svg[data-live-stroke] polyline,.board-object.object-pen:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-marker:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-pen:not([data-object^="comparison-base-"]) svg circle,.board-object.object-marker:not([data-object^="comparison-base-"]) svg circle';
       if([...document.querySelectorAll(selector)].some(el=>{
         const m=el.getScreenCTM(),style=getComputedStyle(el);
         if(!m||style.visibility==="hidden"||style.display==="none"||Number(style.opacity)===0)return false;
