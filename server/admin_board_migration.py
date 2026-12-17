@@ -10,6 +10,15 @@ from fastapi import HTTPException
 _preflight_lock = asyncio.Lock()
 
 
+class NestedInkError(ValueError):
+    """Report only aggregate counts, never sticker contents or identifiers."""
+    def __init__(self, manifest):
+        super().__init__("migration_nested_ink")
+        counts = [o.nested_points for o in manifest.objects if o.has_nested_ink]
+        self.count = len(counts)
+        self.points = sum(counts)
+
+
 def require_ordinary_editor_source(document, manifest):
     """Match the imported BoardApp's supported object contract.
     Raster count is not a resource bound; verify actual bytes/pixels separately.
@@ -22,7 +31,7 @@ def require_ordinary_editor_source(document, manifest):
     if any(o.group_id for o in manifest.objects):
         raise ValueError("migration_grouped_objects")
     if any(o.has_nested_ink for o in manifest.objects):
-        raise ValueError("migration_nested_ink")
+        raise NestedInkError(manifest)
     poses = initial_object_poses(document, manifest.reserved_ids, include_images=True)
     if set(poses) != set(manifest.reserved_ids):
         raise ValueError("migration_object_geometry")
@@ -30,38 +39,50 @@ def require_ordinary_editor_source(document, manifest):
 
 
 def check_snapshot(document, item_order, *, with_mode=False):
+    data = _check_source(document,item_order,with_mode)
+    return data[:4] if with_mode else data[:3]
+
+
+def _check_source(document, item_order, with_mode):
     from ink_legacy_backfill import legacy_checkpoint
+    manifest, replay, digest = legacy_checkpoint(document, normalized_order=item_order)
+    if isinstance(document, str):
+        document = json.loads(document)
+    editable = _check_editor(document,manifest,replay.point_count,with_mode)
+    return document, manifest, digest, editable, replay.point_count
+
+
+def _check_editor(document, manifest, point_count, with_mode):
     from ink_pilot_static_policy import require_pilot_static_legacy
     from ink_pilot_budget import frozen_pilot_reserves, pilot_live_limits, pilot_encoded_upper_bound
     from ink_mixed_manifest import MAX_DOCUMENT_BYTES
     from ink_object_motion_replay import motion_coordinate_reserve
-    manifest, replay, digest = legacy_checkpoint(document, normalized_order=item_order)
-    if isinstance(document, str):
-        document = json.loads(document)
     reserved_objects, reserved_points, reserved_bytes = frozen_pilot_reserves(document, manifest)
     from ink_editable_import import editable_candidate
-    editable = editable_candidate(document, manifest, reserved_bytes, replay.point_count)
+    if with_mode:
+        if any(o.hidden for o in manifest.objects):
+            raise ValueError("migration_hidden_objects")
+        if any(o.group_id for o in manifest.objects):
+            raise ValueError("migration_grouped_objects")
+        if any(o.has_nested_ink for o in manifest.objects):
+            raise NestedInkError(manifest)
+        if any(o.kind == "pdf" for o in manifest.objects):
+            raise ValueError("migration_pdf_source")
+    # Surface the original error for interactive objects. A static fallback
+    # cannot display them and would hide the real cause of a failed import.
+    needs_editable = with_mode and any(
+        o.kind not in ("pen", "marker", "text", "shape", "image") for o in manifest.objects)
+    editable = editable_candidate(document, manifest, reserved_bytes, point_count, explain=needs_editable)
     if editable is None:
-        # Distinguish structural blockers before falling back to a
-        # motion-only compatibility check for simple documents.
-        if with_mode:
-            if any(o.hidden for o in manifest.objects):
-                raise ValueError("migration_hidden_objects")
-            if any(o.group_id for o in manifest.objects):
-                raise ValueError("migration_grouped_objects")
-            if any(o.has_nested_ink for o in manifest.objects):
-                raise ValueError("migration_nested_ink")
-            if any(o.kind == "pdf" for o in manifest.objects):
-                raise ValueError("migration_pdf_source")
         require_pilot_static_legacy(manifest)
         poses = require_ordinary_editor_source(document, manifest)
         reserved_bytes += motion_coordinate_reserve(poses)
     else:
         reserved_bytes = editable[1]
     objects, points = pilot_live_limits(reserved_objects, reserved_points)
-    if len(manifest.stream_ink_ids) > objects or replay.point_count > points:
+    if len(manifest.stream_ink_ids) > objects or point_count > points:
         raise ValueError("pilot_resource_capacity")
-    if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),replay.point_count)>MAX_DOCUMENT_BYTES:
+    if pilot_encoded_upper_bound(reserved_bytes,len(manifest.stream_ink_ids),point_count)>MAX_DOCUMENT_BYTES:
         raise ValueError("pilot_encoded_capacity")
     if with_mode:
         # The ordinary editor requires a title and a finite camera before
@@ -76,8 +97,7 @@ def check_snapshot(document, item_order, *, with_mode=False):
         if (any(not isinstance(item.get("text"),str) for item in document["items"])
                 or any(not isinstance(entry["stroke"].get("text"),str) for entry in document.get("ink",[]))):
             raise ValueError("migration_object_geometry")
-        return document, manifest, digest, editable is not None
-    return document, manifest, digest
+    return editable is not None
 
 
 async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:False, preparation=None):
@@ -114,7 +134,8 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
             if preparation is not None and row["version"] != preparation[1]:
                 return {**result, "reason": "source_changed"}
             try:
-                document, manifest, digest, editable = await asyncio.to_thread(check_snapshot, row["document"], row["item_order"], with_mode=True)
+                document, manifest, digest, editable, point_count = await asyncio.to_thread(
+                    _check_source, row["document"], row["item_order"], True)
                 # Verify stored bytes and raster geometry, not only metadata.
                 # The MVCC result is preliminary; no owner impersonation,
                 # source freeze or permission to write.
@@ -131,16 +152,20 @@ async def preliminary_board_check(pool, board, *, legacy_busy=lambda _board:Fals
                         raise ValueError("attachment_backup_capacity")
                     view = await asyncio.to_thread(admin_raster_view, document, public_raster_inventory(inventory))
                     if view is not document:
-                        # Recheck the encoded budget for the actual editor
-                        # view, but retain the raw digest and source for CAS.
-                        _, _, _, editable = await asyncio.to_thread(check_snapshot, view, row["item_order"], with_mode=True)
+                        # Only raster MIME hints can change. Recompute the
+                        # exact editor budget without decoding every pen
+                        # stroke or rebuilding the checkpoint a second time.
+                        editable = await asyncio.to_thread(_check_editor, view, manifest, point_count, True)
                     attachment_digest = hashlib.sha256(json.dumps(inventory,sort_keys=True,
                         separators=(",",":"),allow_nan=False).encode("utf-8")).hexdigest()
                     from assets import assets_root
                     captured = await asyncio.to_thread(verify_asset_files,assets_root(),board,inventory,
-                        validate_rasters=True,capture_bytes=preparation is not None)
+                        validate_rasters=True,expanded_raster_source=True,capture_bytes=preparation is not None)
                     if preparation is not None and set(captured)!={entry["id"] for entry in inventory}:
                         raise RuntimeError("migration_attachment_capture_mismatch")
+            except NestedInkError as error:
+                return {**result, "reason": str(error), "sticker_count": error.count,
+                        "sticker_points": error.points}
             except (ValueError, TypeError, KeyError, OverflowError) as error:
                 reason = str(error)
                 if not re.fullmatch(r"[a-z_]{1,100}", reason):

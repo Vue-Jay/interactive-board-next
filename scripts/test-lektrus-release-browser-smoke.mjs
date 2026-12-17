@@ -34,7 +34,7 @@ const studioUser={id:"00000000-0000-4000-8000-000000000001",email:"admin@example
 let publishedLayout=null;
 let fixtureAvatar=null,avatarWrites=0;
 let adminBoardWrites=0,adminInkEntryRequests=0,adminPrepareRequests=0,adminConfirmRequests=0;
-let adminOnline=true;
+let adminOnline=true,rejectNextMigrationRead=false;
 const adminSourceDigest="a".repeat(64),adminAttachmentDigest="b".repeat(64);
 const adminA="00000000-0000-4000-8000-000000000011",adminB="00000000-0000-4000-8000-000000000012",adminC="00000000-0000-4000-8000-000000000013";
 const adminBoardA="00000000-0000-4000-8000-000000000021",adminBoardB="00000000-0000-4000-8000-000000000022";
@@ -65,6 +65,9 @@ const server=await createServer({configFile:"./vite.config.ts",
    if(path==="/api/v1/admin/users"){await delay(400);return send(rows)}
    if(path==="/api/v1/admin/boards")return send([board(adminBoardA,"Доска Алексея",rows[0]),board(adminBoardB,"Доска Бориса",rows[1])]);
    if(path==="/api/v1/admin/board-presence")return send(adminOnline?{[adminBoardA]:[{user_id:adminA,name:"Алексей",role:"owner",participant_role:"owner"}]}:{});
+   if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight"&&rejectNextMigrationRead){
+    rejectNextMigrationRead=false;return send({detail:"Временная ошибка проверки"},503);
+   }
    if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-preflight")return send({board_id:adminBoardA,version:1,status:"candidate",reason:"preliminary_only",editable_objects:true,object_count:1,asset_count:1,source_digest:adminSourceDigest,attachment_digest:adminAttachmentDigest,attachment_bytes:1024});
    if(path==="/api/v1/admin/boards/"+adminBoardA+"/migration-prepare"){
     if(req.method!=="POST")return send({detail:"Wrong method"},405);
@@ -309,6 +312,15 @@ try{
   assert.equal(await evaluate('document.querySelector(".admin-migration-batch .students-primary").disabled'),true);
   await click(".admin-migration-batch input");
   await wait('document.querySelector(".admin-migration-batch .students-primary")?.disabled===false',"Batch acknowledgement ignored");
+  rejectNextMigrationRead=true;
+  await clickReady(".admin-migration-batch button:first-child");
+  await wait('document.querySelector(".admin-board-card [role=alert]")?.textContent.includes("Проверка не завершена")&&'+
+    '!document.querySelector(".admin-migration-batch input")&&!document.querySelector(".admin-migration-status")',
+    "Failed scan left stale migration evidence or acknowledgement");
+  await clickReady(".admin-migration-batch button:first-child");
+  await wait('!!document.querySelector(".admin-migration-batch input")&&!document.querySelector(".admin-board-card [role=alert]")',
+    "A new scan must clear the failed preflight");
+  assert.equal(await evaluate('document.querySelector(".admin-migration-batch input").checked'),false);
   assert.equal(adminPrepareRequests,0);
   await clickReady(".admin-migration-panel .admin-board-card:first-child .admin-migration-actions button:first-child");
   await wait('!document.querySelector(".admin-migration-batch input")',"Individual recheck must invalidate batch consent");

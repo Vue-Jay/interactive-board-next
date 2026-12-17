@@ -131,7 +131,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
             // Exact credential and frozen inventory used for this socket's
             // verified bytes. Normal BoardApp gets a Blob, never a source URL.
             const loader=createPilotRasterAssets({...config,token:async()=>secret},
-              location.hostname,grant,false,true);
+              location.hostname,grant,true);
             verifiedAssets=loader;
             const abort=()=>loader.dispose();
             signal.addEventListener("abort",abort,{once:true});

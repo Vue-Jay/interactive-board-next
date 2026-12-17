@@ -103,7 +103,7 @@ async def _audited_recovery(conn, board, stream, epoch, *, allow_pdf=False):
         manifest=await asyncio.to_thread(mixed_manifest,config["document"])
         from ink_editable_import import admin_raster_view
         view=await asyncio.to_thread(admin_raster_view,config["document"],config["rasterAssets"])
-        bodies=await asyncio.to_thread(project_editable_bodies,view,manifest,room.object_poses)
+        bodies=await asyncio.to_thread(project_editable_bodies,view,manifest,room.object_poses,room._strokes)
         original.update(bodies)
         document=dict(config["document"],items=list(bodies.values()),ink=[])
         assets=await audit_native_attachment_source(conn,board,document,await asyncio.to_thread(mixed_manifest,document))

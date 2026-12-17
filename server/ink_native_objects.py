@@ -74,7 +74,7 @@ def native_pose(key, x, y, body, generation, *, legacy_author=False):
         # to their geometry. The stored endpoints remain durable fallbacks.
         if (extra - {"color","weight","connectorStart","connectorEnd","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize","connectorStartBinding","connectorEndBinding"}
                 or not isinstance(body.get("color"),str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])
-                or not _number(body.get("weight"),1,16)
+                or not _number(body.get("weight"),0,32) or body["weight"] <= 0
                 or body.get("connectorStyle") not in ("line","arrow","double")
                 or body.get("connectorRouting") not in ("straight","elbow")
                 or body.get("arrowHeadStyle") not in ("triangle","open","stealth","diamond","oval")

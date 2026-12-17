@@ -133,6 +133,24 @@ assert.equal(decodes,2);releases[1]();
 for(let i=0;i<100&&closed<budgetClosed+2;i++)await new Promise(resolve=>setTimeout(resolve,1));
 assert.equal(closed,budgetClosed+2);assert.throws(()=>capped.url("large-a"),/pilot_raster_disposed/);
 assert.equal(revoked.at(-1),created.at(-1).url);
+// A raster-only editable import may audit more than 32 MP cumulatively.
+// Hold onto verified compressed blobs and release every decoded bitmap.
+{
+  const entries=["a","b","c"].map(id=>({...largeEntry,id}));
+  let active=0,peak=0,finished=0;
+  decode=async()=>{
+    peak=Math.max(peak,++active);
+    await new Promise(resolve=>setTimeout(resolve,2));
+    return {width:4000,height:4000,close(){active--;finished++}};
+  };
+  const loader=create(scope,"localhost",{...grant,assets:entries},true);
+  await loader.prepare(entries.map(e=>e.id));
+  assert.equal(loader.pixelCount(),48_000_000);
+  assert.equal(finished,3);assert.equal(active,0);assert.ok(peak<=2);
+  assert.equal(loader.source("c").blob.size,large.length);
+  loader.dispose();
+  assert.throws(()=>loader.source("c"),/pilot_raster_disposed/);
+}
 // Reconnect can start a new mount before unabortable native bitmap work in
 // the previous mount finishes. The shared policy must keep both old slots
 // reserved until close, and cancel a queued waiter without starting it.
