@@ -7,6 +7,7 @@ import {getCurrentUser} from "./authStore";
 import {getAccountAccess} from "./accountRoleStore";
 import {getBoardForUser} from "./boardStore";
 import {parseDocument,type Item} from "./boardModel";
+import {EraserLimit} from "./inkVNextStreamErase";
 import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
@@ -22,6 +23,14 @@ type Config=BoardInkPilotProps & Pick<ApplicationInkEntry,"applicationOrigin"|"n
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Session=ReturnType<typeof createInkSession>;
 function canonical(v:unknown){return JSON.stringify(v,(_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value)}
+function eraserNotice(error:EraserLimit){
+  switch(error.message){
+    case "cut_fragment_capacity":return "Штрих делится на слишком много частей. Уменьшите ластик или выберите режим «Штрих».";
+    case "cut_history_gesture_capacity":return "Достигнут предел отмены. Продолжите стирание новым движением.";
+    case "erase_pending_limit":return "Ластик не успевает за движением. Завершите жест и повторите оставшуюся часть.";
+    default:return "Слишком много штрихов под ластиком. Уменьшите его размер или сотрите рисунок по частям.";
+  }
+}
 export default function NativeAuthorityBoard({config}:{config:Config}){
   const [props,setProps]=useState<AuthorityEditorProps|null>(null);
   const [adminInvisible,changeAdminInvisible]=useAdminInvisiblePreference();
@@ -31,9 +40,15 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
   const [status,setStatus]=useState("connecting");
   const [ready,setReady]=useState(false),[editReady,setEditReady]=useState(false);
   const [error,setError]=useState("");
+  const [limit,setLimit]=useState<EraserLimit|null>(null);
+  useEffect(()=>{
+    if(!limit)return;
+    const timeout=window.setTimeout(()=>setLimit(null),5000);
+    return ()=>window.clearTimeout(timeout);
+  },[limit]);
   const [recover,setRecover]=useState<(()=>Promise<void>)|null>(null);
   useEffect(()=>{
-    setProps(null);setRecover(null);setStatus("connecting");setError("");setReady(false);setEditReady(false);
+    setProps(null);setRecover(null);setStatus("connecting");setError("");setLimit(null);setReady(false);setEditReady(false);
     let cancelled=false,session:Session|Owned|undefined,admitted=false,frameId=0;
     let stop=()=>{};
     const listeners=new Set<()=>void>();
@@ -79,7 +94,11 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       if(cancelled||frameId)return;
       frameId=requestAnimationFrame(()=>{frameId=0;try{project()}catch(e){projection.reset();setError(String(e));current=null;publish()}});
     }
-    const report=(e:unknown)=>{if(!cancelled)setError(String(e))};
+    const report=(e:unknown)=>{
+      if(cancelled)return;
+      if(e instanceof EraserLimit)setLimit(e);
+      else setError(String(e));
+    };
     void (async()=>{try{
       const grant=config.rasterGrant;
       if(native===Boolean(config.importedEditor)||!config.objectMotion||!grant||
@@ -264,6 +283,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     {/* Only the normal board loader before the editor mounts. Reconnection
         and diagnostics must not insert boxes ahead of the full-screen app. */}
     {status!=="blocked"&&!props&&<BoardLoadingScreen/>}
+    {limit&&!error&&status!=="blocked"&&<div className="board-authority-error" role="status" style={{pointerEvents:"none"}}>{eraserNotice(limit)}</div>}
     {error&&status!=="blocked"&&<div className="board-authority-error" role="alert">{error}</div>}
     {status==="blocked"&&<div className="board-server-overlay board-recovery-overlay"><section className="board-server-card board-recovery-card" role="alertdialog" aria-modal="true" aria-label="Не удалось подключиться к доске">
       <h1>Не удалось подключиться к доске</h1>

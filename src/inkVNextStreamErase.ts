@@ -14,6 +14,9 @@ import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
 import {cutHistoryFits} from "./inkVNextCutLimits";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
+// Local resource limits are recoverable. Keep stable diagnostic codes
+// separate from both UI text and failures of an uncertain journal write.
+export class EraserLimit extends Error{}
 export type StreamingEraserMode="partial"|"stroke";
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
 type Flight={
@@ -189,8 +192,8 @@ export function createStreamingInkErase(options:Options){
     void submit(g,{sources,children:new Map(),operations:Object.freeze(operations),queued:false,echoed:false})
       .catch(error=>{blocked=true;invalidate(g,error)});
   }
-  function reachLimit(g:Gesture,error:unknown){
-    g.limited=true;g.pending.length=0;report(error);
+  function reachLimit(g:Gesture,code:string){
+    g.limited=true;g.pending.length=0;report(new EraserLimit(code));
   }
   async function pump(){
     if(pumping){repump=true;return}
@@ -212,10 +215,7 @@ export function createStreamingInkErase(options:Options){
             const code=error&&typeof error==="object"&&"message" in error?error.message:null;
             if(typeof code==="string"&&["erase_batch_capacity","erase_candidate_capacity",
               "erase_point_budget","cut_point_capacity","cut_fragment_capacity"].includes(code)){
-              const message=code==="cut_fragment_capacity"
-                ?"Штрих делится на слишком много частей. Уменьшите ластик или выберите режим «Штрих»."
-                :"Слишком много штрихов под ластиком. Уменьшите его размер или сотрите рисунок по частям.";
-              reachLimit(g,new Error(message));break;
+              reachLimit(g,code);break;
             }
             throw error;
           }
@@ -224,7 +224,7 @@ export function createStreamingInkErase(options:Options){
             const ops:readonly InkCutCommand[]=flight?[...flight.operations,...next.operations]:next.operations;
             if(ops.length>MAX_OPS)break;
             if(options.onCompleted&&!cutHistoryFits([...g.history.map(step=>step.operation),...ops])){
-              reachLimit(g,new Error("Достигнут предел отмены. Продолжите стирание новым движением."));break;
+              reachLimit(g,"cut_history_gesture_capacity");break;
             }
             if(!flight)flight=next;
             else{
@@ -302,7 +302,7 @@ export function createStreamingInkErase(options:Options){
       // Stop accepting samples, but retire already queued segments and
       // keep their exact history. A full input buffer isn't a conflict.
       g.limited=true;
-      report(new Error("Ластик не успевает за движением. Завершите жест и повторите оставшуюся часть."));
+      report(new EraserLimit("erase_pending_limit"));
       return;
     }
     g.pending.push(Object.freeze({start:g.last,end:p,radius:g.radius}));

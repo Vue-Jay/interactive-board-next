@@ -12,7 +12,7 @@ function load(name){
   return exports;
 }
 const {createConfirmedInkStore}=load("inkVNextStore");
-const {createStreamingInkErase}=load("inkVNextStreamErase");
+const {createStreamingInkErase,EraserLimit}=load("inkVNextStreamErase");
 const {clipInkSweep,hitsInkSweep}=load("inkVNextClipping");
 const {makeInkBatch}=load("inkVNextOutbox");
 const fixtures=JSON.parse(readFileSync(new URL("../tests/fixtures/ink-vnext-clipping.json",import.meta.url),"utf8"));
@@ -157,7 +157,7 @@ function probe(view){
   const sent=[],errors=[],history=[];
   const tool=createStreamingInkErase({confirmed:view,base:view,canEdit:()=>true,newId:()=>"probe"+(++n),
     enqueue:async ops=>{const batch={...makeInkBatch("test","probe"+n,ops),key:n};sent.push(batch);return batch},
-    onError:e=>errors.push(String(e)),onCompleted:steps=>history.push(steps)});
+    onError:e=>errors.push(e),onCompleted:steps=>history.push(steps)});
   function retire(batch){
     let sequence=view.getSequence();
     const effects=JSON.parse(batch.wire).operations.map(op=>{
@@ -214,6 +214,9 @@ for(const paths of [[zigzag],Array.from({length:257},()=>[[0,0]]),Array.from({le
   tool.begin([0,0],1);tool.finish();await tick();
   assert.equal(sent.length,0);
   assert.equal(errors.length,1);
+  assert.ok(errors[0] instanceof EraserLimit);
+  assert.equal(errors[0].message,paths.length===1?"cut_fragment_capacity":
+    paths.length===257?"erase_candidate_capacity":"erase_batch_capacity");
   assert.equal(tool.isInvalid(),false);
   assert.equal(tool.isBusy(),false);
   assert.equal(tool.isBlocked(),false);
