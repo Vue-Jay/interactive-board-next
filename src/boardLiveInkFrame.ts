@@ -52,17 +52,21 @@ export function splitLiveFrame(painted:Item[],previous:Item[]|null,active:Readon
 type XY=readonly [number,number];
 export function createInkPlayback(commit:(p:XY)=>void){
   let queue:XY[]=[],at=0,base:XY|undefined;
-  let received:number|undefined,start=0,duration=0;
+  let received:number|undefined,start=0,duration=0,recentGap=0;
   function take(){base=queue[at++];commit(base)}
-  function reset(){queue=[];at=0;base=undefined;received=undefined}
+  function reset(){queue=[];at=0;base=undefined;received=undefined;recentGap=0}
   function feed(points:XY[],time:number,smooth:boolean){
     while(at<queue.length)take();
     const gap=received===undefined?0:time-received;
     received=time;
     queue=points;at=0;start=time;
-    // Allow roughly one frame of progress immediately. Never play back
-    // a backlog after a stall, snapshot, tab switch or long pause.
-    duration=smooth&&base&&gap>18&&gap<120?Math.min(32,gap-12):0;
+    // Two batches can arrive together after a delayed packet. A near-zero
+    // gap then gives a poor estimate for the next arrival. Keep a short
+    // memory of the spacing, bounded to about three frames of playback.
+    // A finish, snapshot, local pen or long pause never waits for it.
+    recentGap=smooth&&base&&gap>=0&&gap<180?
+      Math.min(66,Math.max(gap,recentGap*.75+gap*.25)):0;
+    duration=recentGap>18?recentGap-12:0;
   }
   function sample(time:number,finish=false):XY|undefined{
     if(!queue.length)return;

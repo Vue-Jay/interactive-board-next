@@ -82,6 +82,34 @@ await held.advance(22);const finished=held.local.finish(style.id);
 assert.equal(held.queue.length,1);assert.equal(held.timers.size,0);held.release();await finished;
 assert.deepEqual(held.queue.map(b=>b.time),[8,22]);
 await held.advance(100);assert.equal(held.queue.length,2);exact(held,[[0,0],[1,1],[2,2]]);held.local.dispose();
+// A point arrives during a strict IndexedDB write. Without a pointer-up
+// it must share the next timed batch, even when the previous write just
+// completed. A public flush must still resolve after the buffered point.
+for(const action of ["timer","flush","dispose","blocked"]){
+  const slow=harness({hold:true,pressure:true});
+  slow.local.start(style,[0,0]);await slow.advance(8);
+  await slow.advance(10);slow.local.append(style.id,[[1,1]]);
+  await slow.advance(13);
+  const pending=action==="flush"?slow.local.flush():undefined;
+  if(action==="dispose")slow.local.dispose();
+  if(action==="blocked")slow.local.onBlocked();
+  slow.release();await pending;await settle();
+  if(action==="timer"){
+    assert.equal(slow.queue.length,1,"IDB completion must not bypass pacing");
+    assert.equal(slow.timers.size,1);
+    await slow.advance(20);slow.local.append(style.id,[[2,2]]);
+    await slow.advance(33);
+    assert.deepEqual(slow.queue.map(b=>b.time),[8,33]);
+    await slow.local.finish(style.id);exact(slow,[[0,0],[1,1],[2,2]]);
+  }else if(action==="flush"){
+    assert.deepEqual(slow.queue.map(b=>b.time),[8,13]);
+    await slow.local.finish(style.id);exact(slow,[[0,0],[1,1]]);
+  }else{
+    await slow.advance(200);assert.equal(slow.queue.length,1);
+  }
+  assert.equal(slow.timers.size,0);
+  slow.local.dispose();
+}
 const disposed=harness();disposed.local.start(style,[0,0]);disposed.local.dispose();await disposed.advance(100);
 assert.equal(disposed.queue.length,0);assert.equal(disposed.timers.size,0);
 console.log("Ink vNext draw cadence: sparse 8 ms, dense coalescing, immediate finish and in-flight sample recovery verified");

@@ -248,8 +248,9 @@ export function createStreamingInkErase(options:Options){
       if(repump){repump=false;void pump()}
     }
   }
-  // A quick click may be released while the previous draw is retiring.
-  // Never apply it to a changed scene or a different set of editable IDs.
+  // A quick erase may be released while the previous draw is retiring.
+  // Reject changed targets in the buffered sweep, including strokes that
+  // appeared, disappeared, moved or changed permissions while waiting.
   // Immutable strokes usually compare by reference. A local draw and its
   // echo may use different chunks, so check exact geometry in that case.
   function captureFence(){
@@ -258,17 +259,44 @@ export function createStreamingInkErase(options:Options){
       const s=get(id);
       if(s?.finished&&options.canEdit(s))scene.set(id,s);
     }
-    return ()=>{
+    return (path?:{points:readonly InkPoint[];radius:number})=>{
       if(disposed||blocked||active)return false;
-      let count=0;
+      let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+      if(path)for(const [x,y] of path.points){
+        left=Math.min(left,x);right=Math.max(right,x);
+        top=Math.min(top,y);bottom=Math.max(bottom,y);
+      }
+      // Conservative world bounds include connecting segments and round
+      // caps. Only skip a change if separation is certain on one axis.
+      let budget=MAX_POINTS;
+      function outside(s:ConfirmedStroke){
+        if(!path?.points.length||!Number.isFinite(path.radius)||path.radius<=0||(budget-=s.count)<0)return false;
+        const pad=path.radius+s.weight/2+1e-7;
+        let west=true,east=true,north=true,south=true;
+        for(let chunk:ConfirmedStroke["tail"]|null=s.tail;chunk;chunk=chunk.previous){
+          for(const p of chunk.points){
+            const [x,y]=worldInkPoint(s,p);
+            west&&=x<left-pad;east&&=x>right+pad;
+            north&&=y<top-pad;south&&=y>bottom+pad;
+            if(!(west||east||north||south))return false;
+          }
+        }
+        return true;
+      }
+      let matched=0;
       for(const id of getIds()){
         const s=get(id);
         if(!s?.finished||!options.canEdit(s))continue;
         const old=scene.get(id);
-        if(!old||old!==s&&!sameSource(s,old))return false;
-        count++;
+        if(old)matched++;
+        if(old===s||old&&sameSource(s,old))continue;
+        if(!outside(s)||old&&!outside(old))return false;
       }
-      return count===scene.size;
+      if(matched!==scene.size)for(const [id,old] of scene){
+        const s=get(id);
+        if((!s?.finished||!options.canEdit(s))&&!outside(old))return false;
+      }
+      return true;
     };
   }
   function begin(at:InkPoint,radius:number,mode:StreamingEraserMode="partial"){

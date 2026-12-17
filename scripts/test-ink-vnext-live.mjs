@@ -48,7 +48,11 @@ for(const scenario of ["ack","click","cancel","changed","disconnect","reconnect"
   const moves=[],results=[];
   let ready=false,writable=true,connectionEpoch=1,finished=0;
   const session={
-    captureEraseFence:()=>()=>scenario!=="changed",finishErase:()=>finished++,
+    captureEraseFence:()=>buffer=>{
+      assert.equal(buffer.radius,8);
+      assert.deepEqual(Array.from(buffer.points),path);
+      return scenario!=="changed";
+    },finishErase:()=>finished++,
     status:()=>({writable,connectionEpoch,history:{pending:false}}),canStartGesture:()=>ready,
     beginErase:point=>moves.push(point),updateErase:point=>moves.push(point),
   };
@@ -106,6 +110,26 @@ player.feed([[30,10]],94,true);player.sample(94,true);
 assert.deepEqual(committed,[[0,0],[10,0],[10,10],[20,10],[30,10]],"only true points committed, no cut corner");
 player.feed([[40,10]],401,true);assert.equal(player.sample(401),undefined,"no replay after idle");
 player.feed([[50,10]],440,true);player.reset();assert.equal(player.busy(),false);
+// A pair of packets arriving after a slow interval must not make
+// the second one jump to its end or leave any estimated points in ink.
+const trace=[];
+const burst=createInkPlayback(p=>trace.push(p));
+burst.feed([[0,0]],0,false);burst.sample(0);
+burst.feed([[5,0],[10,0]],130,true);
+assert.ok(burst.sample(130)[0]<5);
+burst.feed([[10,10]],132,true);
+let tip=burst.sample(132);
+assert.equal(tip[0],10);assert.ok(tip[1]>0&&tip[1]<10);
+assert.ok(burst.sample(148)[1]>tip[1]);
+assert.equal(burst.sample(150,true),undefined);
+assert.deepEqual(trace,[[0,0],[5,0],[10,0],[10,10]]);
+burst.feed([[20,10]],225,true);assert.ok(burst.sample(225));
+assert.equal(burst.sample(279),undefined,"bounded playback");
+burst.feed([[21,10]],290,false);assert.equal(burst.sample(290),undefined,"local pen");
+burst.feed([[22,10]],306,true);assert.equal(burst.sample(306),undefined,"fast stream");
+burst.feed([[30,10]],420,true);burst.reset();
+burst.feed([[0,4]],425,true);assert.equal(burst.sample(425),undefined,"snapshot discards pacing");
+assert.deepEqual(trace.at(-1),[0,4]);
 const stack={entries:[{id:"p",layer:"ink"},{id:"photo",layer:"legacy"},{id:"s",layer:"ink"}]};
 const cuts=new Map([["p",["l","r"]],["s",[]]]);
 const preview=previewCuts(stack,cuts);

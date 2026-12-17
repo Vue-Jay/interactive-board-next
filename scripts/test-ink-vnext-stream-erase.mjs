@@ -123,8 +123,41 @@ limited.appliedBatch(heldBatch);await tick();
 assert.equal(limited.isBusy(),false);
 assert.equal(predictedScene(),true,"an identical echo can retire a queued click");
 assert.equal(sameScene(),false,"a different editable scene cannot receive a stale click");
+assert.equal(sameScene({points:[[0,0],[20,5]],radius:2}),true,"distant deletion must not cancel a pending erase");
+assert.equal(sameScene({points:[[90,100],[110,100]],radius:2}),false,"deleted target inside sweep");
 assert.equal(completed.length,1);assert.equal(completed[0].length,1);
 limited.dispose();
+
+// Two users finish different lines before their pending erasers start.
+// Check both sides of edits against the complete path, caps and transforms.
+{
+  const scene=new Map();
+  const view={get:key=>scene.get(key),getIds:()=>[...scene.keys()],subscribeChanges:()=>()=>{}};
+  let allowed=true;
+  const pending=createStreamingInkErase({confirmed:store,base:view,canEdit:()=>allowed,enqueue:async()=>assert.fail()});
+  const path={points:[[0,0],[0,20],[10,20]],radius:2};
+  const empty=pending.captureFence();
+  const far={...b,translation:[0,0]};
+  scene.set("b",far);
+  assert.equal(empty(path),true,"peer finished a line elsewhere");
+  const after=pending.captureFence();
+  const near={...b,translation:[-87,-80]};
+  scene.set("b",near);
+  assert.equal(after(path),false,"move into the last cap including half the stroke width");
+  assert.equal(empty(path),false,"a new editable stroke in range must not be erased");
+  const touching=pending.captureFence();
+  scene.set("b",far);
+  assert.equal(touching(path),false,"move out of the sweep");
+  scene.set("b",{...b,rotation:180000,translation:[100,110]});
+  assert.equal(empty(path),false,"rotation into the path");
+  const locked=pending.captureFence();
+  allowed=false;assert.equal(locked(path),false,"lost edit permission");
+  const unlocked=pending.captureFence();
+  allowed=true;assert.equal(unlocked(path),false,"newly editable target");
+  scene.set("b",{...b,count:2,tail:{previous:null,points:[[-30,10],[30,10]]}});
+  assert.equal(empty(path),false,"crossing segment with both endpoints far away");
+  pending.dispose();
+}
 
 // A selected deletion must not include other strokes at the same position.
 const targets=store.getIds().slice(0,2);
