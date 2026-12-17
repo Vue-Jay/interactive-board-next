@@ -989,3 +989,50 @@ def test_imported_objects_cannot_gain_an_author_or_create_anonymous_objects():
                          ("comment",dict(resolved="false"))):
         with pytest.raises(ValueError,match="invalid_native"):
             native_pose("fresh",0,0,dict(kind=kind,createdBy=str(TEACHER),width=100,height=100,text="",**invalid),1)
+
+
+def test_admin_migration_legacy_connector_defaults_fallback_and_restore():
+    import json
+    from admin_board_migration import check_snapshot
+    from ink_editable_import import editable_poses, project_editable_bodies
+    from ink_native_objects import prepare_set
+    box = dict(id="box", kind="shape", text="", x=0, y=0, width=100, height=60)
+    anchor = dict(itemId="box", nx=1, ny=.5)
+    missing = dict(itemId="deleted", nx=0, ny=.5)
+    line = dict(id="link", kind="connector", text="", x=88, y=18, width=124, height=24,
+                connectorStart=dict(x=12,y=12), connectorEnd=dict(x=112,y=12),
+                connectorStartBinding=anchor, connectorEndBinding=missing)
+    source = dict(version=1, title="Test", view=dict(x=0,y=0,zoom=1), items=[box,line])
+    _, manifest, digest, editable = check_snapshot(source, ["box","link"], with_mode=True)
+    assert editable
+    poses = editable_poses(source,manifest)
+    body = json.loads(poses["link"].body)
+    assert body["connectorStyle"] == "arrow" and body["weight"] == 3 and body["arrowHeadSize"] == 8
+    assert body["connectorStartBinding"] == anchor and "connectorEndBinding" not in body
+    assert body["connectorEnd"] == line["connectorEnd"]
+    assert project_editable_bodies(source,manifest,poses) == {"box":box, "link":line}
+    assert "connectorEndBinding" not in project_editable_bodies(source,manifest,poses,{"deleted"})["link"]
+    assert check_snapshot(source,None)[2] == digest
+    change = dict(type="object_set",object_id="link",x=88,y=18,generation=1,op_id="edit",
+                  body=dict(body,connectorStyle="double",weight=24))
+    poses["link"] = prepare_set(poses["link"],change,TEACHER)
+    restored = project_editable_bodies(source,manifest,poses)["link"]
+    assert restored["weight"] == 24 and restored["connectorStyle"] == "double"
+    assert "connectorEndBinding" not in restored and restored["connectorStartBinding"] == anchor
+    for patch in (dict(weight=0),dict(weight=33),dict(connectorEndBinding=dict(missing,nx=2)),
+                  dict(connectorStart=dict(x=200,y=0))):
+        with pytest.raises(ValueError,match="migration_connector_geometry"):
+            check_snapshot(dict(source,items=[box,dict(line,**patch)]),None,with_mode=True)
+
+
+def test_migration_reports_sticker_extent_without_flattening():
+    from admin_board_migration import check_snapshot, NestedInkError
+    ink = dict(id="stroke", kind="pen", color="#112233", weight=.012,
+               points=[dict(x=.1,y=.2),dict(x=1.1,y=.8)])
+    sticky = dict(id="note", kind="sticky", x=8, y=12, width=120, height=120, text="", stickerInk=[ink])
+    source = dict(version=1, title="Test", view=dict(x=0,y=0,zoom=1), items=[sticky])
+    with pytest.raises(NestedInkError) as rejected:
+        check_snapshot(source,None,with_mode=True)
+    assert (rejected.value.count,rejected.value.points) == (1,2)
+    assert str(rejected.value) == "migration_nested_ink"
+    assert check_snapshot(dict(source,items=[dict(sticky,stickerInk=[])]),None,with_mode=True)[3]

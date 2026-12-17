@@ -7,13 +7,21 @@ from ink_pilot_budget import pilot_encoded_upper_bound
 
 
 # Defaults used by the ordinary editor for old, unstyled objects.
-_COLORS = {"text":"#202124", "frame":"#8b8f9a", "shape":"#6064d4", "sticky":"#fff3a6", "formula":"#20242c"}
+_DEFAULTS = {
+    "text": {"color": "#202124"}, "frame": {"color": "#8b8f9a"},
+    "shape": {"color": "#6064d4", "shapeType": "rounded"},
+    "sticky": {"color": "#fff3a6"}, "formula": {"color": "#20242c"},
+    "connector": {"color": "#5355c9", "weight": 3, "connectorStyle": "arrow",
+                  "connectorRouting": "straight", "arrowHeadStyle": "triangle", "arrowHeadSize": 8},
+}
+_BINDINGS = ("connectorStartBinding", "connectorEndBinding")
 
 
 def editable_poses(document, manifest):
     """Use exactly the live schema. Never discard unknown fields or invent authors."""
     poses = PoseInventory(scope_version=2)
     reserved = set(manifest.reserved_ids)
+    identities = {obj.id for obj in manifest.objects}
     for obj in manifest.objects:
         if obj.hidden or obj.group_id or obj.has_nested_ink or obj.kind == "pdf":
             raise ValueError("migration_unsupported_body")
@@ -22,19 +30,26 @@ def editable_poses(document, manifest):
         if key not in reserved:
             continue
         body = {k: v for k, v in item.items() if k not in ("id", "x", "y")}
-        if body["kind"] in _COLORS:
-            body.setdefault("color", _COLORS[body["kind"]])
-        if body["kind"] == "shape":
-            body.setdefault("shapeType", "rounded")
+        for name, value in _DEFAULTS.get(body["kind"], {}).items():
+            body.setdefault(name, value)
         if body["kind"] == "sticky" and body.get("stickerInk") == []:
             del body["stickerInk"]
-        poses[key] = native_pose(key, item["x"], item["y"], body, 1, legacy_author=True)
+        pose = native_pose(key, item["x"], item["y"], body, 1, legacy_author=True)
+        if pose.kind == "connector":
+            # Validate the complete binding before applying the ordinary
+            # editor's fallback for a deleted target. Existing unsupported
+            # targets (including ink) must never be treated as deleted.
+            for field in _BINDINGS:
+                if field in body and body[field]["itemId"] not in identities:
+                    del body[field]
+                    pose = native_pose(key, item["x"], item["y"], body, 1, legacy_author=True)
+        poses[key] = pose
     if poses.keys() != reserved:
         raise ValueError("migration_incomplete_inventory")
     for pose in poses.values():
         if pose.kind == "connector":
             body = json.loads(pose.body)
-            for field in ("connectorStartBinding", "connectorEndBinding"):
+            for field in _BINDINGS:
                 if field in body:
                     target = poses.get(body[field]["itemId"])
                     if not target or target.kind not in ("text","shape","image","pdf","formula","sticky","table"):
@@ -42,20 +57,30 @@ def editable_poses(document, manifest):
     return poses
 
 
-def editable_candidate(document, manifest, frozen_bytes, point_count):
+def editable_candidate(document, manifest, frozen_bytes, point_count, *, explain=False):
     # Old text/image documents can lack authors or use a wider style schema.
     # Preserve the explicitly labelled motion-only import for those boards.
     try:
         poses = editable_poses(document, manifest)
-    except (ValueError, KeyError, TypeError, OverflowError):
+    except (ValueError, KeyError, TypeError, OverflowError) as error:
+        if explain:
+            reason = str(error)
+            if reason.startswith("invalid_native_connector"):
+                raise ValueError("migration_connector_geometry") from error
+            if reason in ("invalid_native_style", "invalid_native_body", "invalid_native_raster",
+                          "invalid_object_motion_geometry", "invalid_native_size"):
+                raise ValueError(reason) from error
+            raise ValueError("pilot_unsupported_legacy_object") from error
         return None
     size = frozen_bytes + sum(reserve_bytes(pose) for pose in poses.values())
     if pilot_encoded_upper_bound(size, len(manifest.stream_ink_ids), point_count) > MAX_DOCUMENT_BYTES:
+        if explain:
+            raise ValueError("pilot_encoded_capacity")
         return None
     return poses, size
 
 
-def project_editable_bodies(document, manifest, poses):
+def project_editable_bodies(document, manifest, poses, live_ink=()):
     """Revalidate the complete source partition, including hidden redo slots."""
     initial = editable_poses(document, manifest)
     bodies = projected_bodies(poses)
@@ -67,12 +92,16 @@ def project_editable_bodies(document, manifest, poses):
         if any(prior.get(k) != body.get(k) for k in ("kind","createdBy","assetId","mime")):
             raise ValueError("immutable_native_identity")
     for item in document["items"]:
-        if (item["kind"] in _COLORS and "color" not in item
-                and bodies[item["id"]].get("color") == _COLORS[item["kind"]]):
-            del bodies[item["id"]]["color"]
-        if (item["kind"] == "shape" and "shapeType" not in item
-                and bodies[item["id"]].get("shapeType") == "rounded"):
-            del bodies[item["id"]]["shapeType"]
+        key = item["id"]
+        for name, value in _DEFAULTS.get(item["kind"], {}).items():
+            if name not in item and bodies[key].get(name) == value:
+                del bodies[key][name]
+        if item["kind"] == "connector" and poses[key].generation == 1:
+            # Only restore obsolete references on an untouched connector,
+            # and never bind to a newly created target reusing the old ID.
+            for field in _BINDINGS:
+                if field in item and item[field]["itemId"] not in poses and item[field]["itemId"] not in live_ink:
+                    bodies[key][field] = item[field]
         if item["kind"] == "sticky" and item.get("stickerInk") == []:
             bodies[item["id"]]["stickerInk"] = []
     return bodies

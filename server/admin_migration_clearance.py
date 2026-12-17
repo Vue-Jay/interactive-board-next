@@ -64,12 +64,12 @@ async def audit_locked_preparation(conn,board,version,digest,attachment_digest,*
     if actual_digest!=digest:
         raise ValueError("source_changed")
     inventory=await audit_frozen_assets(conn,board,manifest,verify_files=False)
-    # Match the ordinary editor's aggregate decode budget at confirmation and
-    # activation, not only the broader offline pilot audit.
+    # Match the source audit at preflight, activation and editor entry.
+    # Only one raster is decoded at a time, with its own dimension cap.
     if inventory:
         from assets import assets_root
         from ink_frozen_assets import verify_asset_files
-        await asyncio.to_thread(verify_asset_files,assets_root(),board,inventory,validate_rasters=True)
+        await asyncio.to_thread(verify_asset_files,assets_root(),board,inventory,validate_rasters=True,expanded_raster_source=True)
     if sum(e["size"] for e in inventory)>MAX_PREPARATION_ASSET_BYTES:
         raise ValueError("attachment_backup_capacity")
     if (canonical_digest(inventory) if inventory else None)!=attachment_digest:

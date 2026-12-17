@@ -94,7 +94,7 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
     }
     if(body.kind==="connector"){
       requireInk(typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color)&&
-        typeof body.weight==="number"&&body.weight>=1&&body.weight<=16&&
+        typeof body.weight==="number"&&body.weight>0&&body.weight<=32&&
         ["line","arrow","double"].includes(String(body.connectorStyle))&&["straight","elbow"].includes(String(body.connectorRouting))&&
         ["triangle","open","stealth","diamond","oval"].includes(String(body.arrowHeadStyle))&&
         typeof body.arrowHeadSize==="number"&&body.arrowHeadSize>=4&&body.arrowHeadSize<=24,"invalid_native_connector");

@@ -314,6 +314,8 @@ console.log("BoardApp authority projection: exact frame, ordinary instrument/con
   const insert={type:"object_pose",id:"line",x:1,y:2,generation:1,body};
   assert.throws(()=>s.apply(page(2,{...insert,body:{...body,connectorEnd:{x:145,y:32}}})),/invalid_native_connector_endpoint/);
   assert.throws(()=>s.apply(page(2,{...insert,body:{...body,connectorStartBinding:{itemId:"line",nx:0,ny:0}}})),/invalid_native_connector_binding/);
+  for(const weight of [0,33])assert.throws(()=>s.apply(page(2,{...insert,body:{...body,weight}})),/invalid_native_connector/);
+  insert.body={...body,weight:24};
   s.apply(page(2,insert));assert.ok(Object.isFrozen(s.getObjectPose("line").body.connectorStart));
   s.apply(page(3,{...insert,generation:2,body:{...body,connectorEnd:{x:100,y:32}}}));
   s.apply(page(4,{type:"object_pose",id:"line",generation:3,x:7,y:8}));

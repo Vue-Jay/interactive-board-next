@@ -111,7 +111,7 @@ def project_legacy_candidate(bundle, *, allow_pdf=False):
         poses=decode_poses(bundle.get("objectPoses"),room.sequence)
         if poses is None:
             raise ValueError("object_pose_source_mismatch")
-        changed=project_editable_bodies(original,manifest,poses)
+        changed=project_editable_bodies(original,manifest,poses,room._strokes)
         # Keep the original stroke bodies (including historical split ink)
         # available to the lossless reverse encoder below.
         inks=[item for item in original["items"] if item["kind"] in ("pen","marker")]
