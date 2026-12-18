@@ -21,10 +21,10 @@ class InkPilotGateway:
     def __init__(self,registry: InkRoomRegistry,*,boards: frozenset[UUID],
                  allowed_origins: frozenset[str],
                  authenticate: Callable[[UUID,str],Awaitable[SocketIdentity]],
-                 max_handshakes: int=32, require_frozen_legacy: bool=False,object_motion_boards=frozenset(), native_board_admission=None,imported_board_admission=None):
+                 max_handshakes: int=32, require_frozen_legacy: bool=False,object_motion_boards=frozenset(), native_board_admission=None,imported_board_admission=None,record_terminal_sweeps=True,mixed_translation_test_scope=None,allow_background_idle=False):
         if ((not boards and native_board_admission is None) or any(not isinstance(board,UUID) for board in boards)
                 or not allowed_origins or any(not isinstance(origin,str) or not origin for origin in allowed_origins)
-                or not callable(authenticate) or type(require_frozen_legacy) is not bool
+                or not callable(authenticate) or type(require_frozen_legacy) is not bool or type(record_terminal_sweeps) is not bool or type(allow_background_idle) is not bool
                 or type(max_handshakes) is not int or not 1<=max_handshakes<=256):
             raise ValueError("invalid_ink_pilot_gateway")
         motion=frozenset(object_motion_boards)
@@ -35,6 +35,10 @@ class InkPilotGateway:
             raise ValueError("invalid_native_gateway_scope")
         if imported_board_admission is not None and (not callable(imported_board_admission) or native_board_admission is None):
             raise ValueError("invalid_persistent_import_scope")
+        if mixed_translation_test_scope is not None and (
+                not callable(mixed_translation_test_scope) or native_board_admission is None):
+            raise ValueError("invalid_mixed_translation_test_scope")
+        self.mixed_translation_test_scope=mixed_translation_test_scope
         self.imported_board_admission=imported_board_admission
         self.persistent_imports=imported_board_admission is not None
         self.native_board_admission=native_board_admission
@@ -46,6 +50,8 @@ class InkPilotGateway:
         self.authenticate=authenticate
         self.max_handshakes=max_handshakes
         self.require_frozen_legacy=require_frozen_legacy
+        self.allow_background_idle=allow_background_idle
+        self.record_terminal_sweeps=record_terminal_sweeps
         self._handshakes=0
         self._closed=False
         self._tasks:set[asyncio.Task]=set()
@@ -166,12 +172,19 @@ class InkPilotGateway:
                 identity.seat_lease,identity.authorize_batch,read_watermark=read_watermark,
                 authorize_retirement=identity.authorize_retirement,presence_meta=identity.presence_meta)
         try:
+            # Only the disposable gateway supplied by the acceptance harness
+            # has this hook. No runtime configuration enables it.
+            mixed_test=(self.mixed_translation_test_scope is not None
+                and self.mixed_translation_test_scope(board_id) is True
+                and await self.board_kind(board_id)=="native")
             await _serve_ink_socket(ws,pool=self.registry.pool,board_id=board_id,
                 acquire_room=lambda:self.registry.lease(board_id),
                 allowed_origins=self.origins,
                 authenticate=authenticate,
                 on_admitted=admitted,participant_seats=self.registry.participant_seats,journal=journal,on_presence=presence,on_cursor=exchange_cursor,
-                on_focus=request_focus,on_cursor_admitted=lambda:self._cursor_clients.add(presence_key))
+                on_focus=request_focus,on_cursor_admitted=lambda:self._cursor_clients.add(presence_key),
+                record_terminal_sweeps=self.record_terminal_sweeps,allow_mixed_translation=mixed_test,
+                allow_background_idle=self.allow_background_idle)
         finally:
             admitted()
             self._tasks.discard(task)

@@ -18,7 +18,7 @@ assert.match(save,/acknowledgedSharedContent\.current = fingerprint;/,
   "A successful save must reuse the already computed fingerprint");
 assert.doesNotMatch(save,/sharedBoardFingerprint\(data\)/,
   "Do not hash the same complete document again inside autosave");
-const flushEnd=app.indexOf("// A gesture is saved only when completed;",saveEnd);
+const flushEnd=app.indexOf("// Ink and erasing have their own durable checkpoints during the gesture.",saveEnd);
 assert.ok(flushEnd>saveEnd);
 const flush=app.slice(saveEnd,flushEnd);
 assert.match(flush,/fingerprint === acknowledgedSharedContent\.current/,
@@ -32,9 +32,11 @@ assert.ok(save.indexOf("const payload = {...data, preview: previousPreview??\"\"
   save.indexOf("await (adminMaintenance"));
 assert.ok(app.includes('setSaveStatus(localBackupValid.current?"Сохранено в браузере":"Недостаточно места для локальной копии");'));
 assert.ok(app.includes('if(localBackupValid.current)scheduleBackgroundBoardPreview(boardSummary.id,data,null);'));
-assert.match(app,/try\s*\{\s*localStorage\.setItem\(storageKey,serialized\);/,
+const backup=app.slice(app.indexOf("const writeLocalWorkingCopy="),app.indexOf("const [initialTrustedAssetIds]"));
+assert.match(backup,/try\s*\{\s*localStorage\.setItem\(storageKey,serialized\);/,
   "local storage failure must be isolated");
-assert.ok(app.includes('localBackupValid.current=false;'), "quota error should be tracked");
+assert.match(flush,/try\s*\{\s*writeLocalWorkingCopy\(serialized\);[\s\S]*?catch\(error\)\s*\{[\s\S]*?localBackupValid.current=false;[\s\S]*?pushRemoteSnapshot\(data,fingerprint\)/,
+ "A backup failure must not stop remote saving");
 assert.ok(app.includes('await ensureBoardAssets(boardSummary.id,{...data,items:unsyncedAssets});'),
   "only newly added assets should be verified, not downloaded on every stroke");
 

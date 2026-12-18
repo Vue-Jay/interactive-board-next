@@ -35,10 +35,10 @@ def batch_digest(prepared):
 
 
 async def resolve_draw(conn, board, actor, epoch, request, prepared):
-    """Return (bound, first packed sequence). Caller holds the stream lock."""
+    """Return (bound, first packed sequence, rejected observed head). Caller holds the stream lock."""
     ids = [op.op_id for op, _, _ in prepared]
     if not any(_RESERVED.fullmatch(key) for key in ids):
-        return False, None
+        return False, None, None
     parsed = parse_queue_request(request)
     if (not parsed or len(ids) > 32
             or any(not isinstance(op, ObjectTranslation) and getattr(op, "kind", None) not in _DRAW_KINDS | _EDIT_KINDS
@@ -50,17 +50,21 @@ async def resolve_draw(conn, board, actor, epoch, request, prepared):
             WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[]) AND NOT queue_bound""",
             board, actor, ids)
         if legacy == len(ids):
-            return False, None
+            return False, None, None
         raise ValueError("draw_queue_scope_mismatch")
-    row = await conn.fetchrow("""SELECT request_id,draw_count,packed,receipt_through,batch_digest
+    row = await conn.fetchrow("""SELECT request_id,draw_count,packed,receipt_through,batch_digest,rejected_sweep,rejected_observed_head
         FROM ink_vnext_queue_batches WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4 AND ordinal=$5""",
         board, actor, epoch or 0, *parsed)
+    if row and row["request_id"] == request and row["rejected_sweep"]:
+        if row["batch_digest"] != batch_digest(prepared):
+            raise ValueError("operation_id_conflict")
+        return True, None, row["rejected_observed_head"]
     if row and row["request_id"] == request and row["draw_count"] is not None:
         if row["draw_count"] != len(ids) or row["batch_digest"] != batch_digest(prepared):
             raise ValueError("operation_id_conflict")
         if row["packed"]:
-            return True, row["receipt_through"] - len(ids) + 1
-    return True, None
+            return True, row["receipt_through"] - len(ids) + 1, None
+    return True, None, None
 
 
 async def pack_draws(conn, board, actor, epoch, request, checkpoint, authorize_writer):

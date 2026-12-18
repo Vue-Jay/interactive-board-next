@@ -26,7 +26,10 @@ export default function LegacyRetainedRecoveryMenu({board,account,migration=fals
     if(!report||report.board!==board||report.account!==account)return;
     const url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:"application/json"}));
     const a=document.createElement("a");a.href=url;a.download="lektrus-legacy-retained-"+board+".json";
-    try{a.click()}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}
+    // The browser may consume the blob after the click has returned. Keep
+    // the local recovery bytes alive through a slow download handoff, then
+    // release them even if the editor or its menu has since closed.
+    try{a.click()}finally{setTimeout(()=>URL.revokeObjectURL(url),60000)}
   }
   const records=report?Object.entries(report.records):[];
   return <details className={inline?"legacy-draft-action":"lectris-layout-picker"} data-dismiss-outside

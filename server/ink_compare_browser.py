@@ -5,6 +5,7 @@ coordinate. Frame gaps include probe and automation overhead; they are not
 physical display FPS. No speculative state or HTTP ACK substitutes for pixels.
 """
 import asyncio
+from math import isfinite
 from statistics import median
 from time import perf_counter
 from ink_compare_phases import mixed_status, WirePhases
@@ -16,8 +17,8 @@ from ink_compare_geometry import (MOVE_IDS, MOVE_DY, MOVE_RECT, CUT_ID, CUT_X, C
                                   matches_move, matches_cut, matches_with_draw,
                                   require_move_selection, STROKE_HIT)
 
-PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
-    if(window.__pairedProbe?.stop)window.__pairedProbe.stop();
+PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds,ownPoint,peerMilestones,sentMilestones,independent})=>{
+    if(!independent&&window.__pairedProbe?.stop)window.__pairedProbe.stop();
     const pilot=mode==="vnext",root=()=>document.querySelector(pilot?'[data-board-ink-pilot] svg[aria-label="Тестовая доска"] > g':'.world');
     const screen=p=>{
       const w=root();if(!w)throw Error("comparison_world_missing");
@@ -25,17 +26,22 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
       const r=w.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(w).transform).a;
       return {x:r.left+p.x*s,y:r.top+p.y*s}
     };
+    const selector=pilot?'[data-ink-id]:not([data-ink-id^="comparison-base-"]) path,[data-ink-id]:not([data-ink-id^="comparison-base-"]) circle':
+        'svg[data-live-stroke] polyline,.board-object.object-pen:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-marker:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-pen:not([data-object^="comparison-base-"]) svg circle,.board-object.object-marker:not([data-object^="comparison-base-"]) svg circle';
+    let frameElements=null,frameCanvases=null;
     const seen=point=>{
       const {x,y}=screen(point);
-      const selector=pilot?'[data-ink-id]:not([data-ink-id^="comparison-base-"]) path,[data-ink-id]:not([data-ink-id^="comparison-base-"]) circle':
-        'svg[data-live-stroke] polyline,.board-object.object-pen:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-marker:not([data-object^="comparison-base-"]) svg polyline,.board-object.object-pen:not([data-object^="comparison-base-"]) svg circle,.board-object.object-marker:not([data-object^="comparison-base-"]) svg circle';
-      if([...document.querySelectorAll(selector)].some(el=>{
+      const elements=frameElements??[...document.querySelectorAll(selector)];
+      if(elements.some(el=>{
         const m=el.getScreenCTM(),style=getComputedStyle(el);
         if(!m||style.visibility==="hidden"||style.display==="none"||Number(style.opacity)===0)return false;
-        const p=new DOMPoint(x,y).matrixTransform(m.inverse());
-        return (style.stroke!=="none"&&el.isPointInStroke(p))||(style.fill!=="none"&&el.isPointInFill(p));
+        // Chromium versions with the older SVGGeometryElement binding
+        // reject a plain DOMPoint, even though its coordinates are valid.
+        const p=el.ownerSVGElement.createSVGPoint();p.x=x;p.y=y;
+        const local=p.matrixTransform(m.inverse());
+        return (style.stroke!=="none"&&el.isPointInStroke(local))||(style.fill!=="none"&&el.isPointInFill(local));
       }))return true;
-      return !pilot&&[...document.querySelectorAll('.viewer-ink-canvas')].some(c=>{
+      return !pilot&&(frameCanvases??[...document.querySelectorAll('.viewer-ink-canvas')]).some(c=>{
         const r=c.getBoundingClientRect(),style=getComputedStyle(c);
         if(style.visibility!=="visible"||style.display==="none"||Number(style.opacity)===0||
           x<r.left||x>r.right||y<r.top||y>r.bottom||!c.width||!c.height||!r.width||!r.height)return false;
@@ -51,6 +57,23 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
     if(beforeChecks&&!matches(beforeChecks))throw Error("comparison_probe_wrong_initial_geometry");
     if(!start)return {initial,screen:screen(point??target[0])};
     if(initial)throw Error("comparison_probe_already_satisfied");
+    if(ownPoint&&seen(ownPoint))throw Error("comparison_probe_own_already_drawn");
+    if(peerMilestones?.some(seen))throw Error("comparison_probe_peer_already_drawn");
+    const ownScreen=ownPoint&&screen(ownPoint);
+    const sentScreen=sentMilestones?.map(screen)??[];
+    const sentTimes=sentScreen.map(()=>null);
+    // Both contexts are in one Chromium on one runner. timeOrigin puts
+    // their monotonic clocks in the same time domain; it is not NTP or a
+    // measurement of physical input-to-photon latency on separate devices.
+    let ownInput=null;
+    const at=(event,p)=>Math.hypot(event.clientX-p.x,event.clientY-p.y)<=1.5;
+    const onMove=event=>{
+      if(!event.isTrusted||!(event.buttons&1))return;
+      if(ownScreen&&ownInput===null&&at(event,ownScreen))ownInput=performance.now();
+      for(let i=0;i<sentScreen.length;i++)
+        if(sentTimes[i]===null&&at(event,sentScreen[i]))
+          sentTimes[i]=performance.timeOrigin+performance.now();
+    };
     // Independent observation of an actual atomic intermediate translation.
     // The existing endpoint geometry gate remains unchanged.
     const translations=()=>moveIds?.map(id=>{
@@ -62,16 +85,29 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
     });
     const origin=translations();
     const state={first:null,frameOpportunity:null,gaps:[],droppedGaps:0,released:false,beforeRelease:null,
-      firstAtomicMove:null,atomicMoveBeforeRelease:null,probeError:false};
+      firstAtomicMove:null,atomicMoveBeforeRelease:null,probeError:false,
+      ownPointerToGeometryMs:null,ownBeforeRelease:null,peerProgress:[],sentTimes};
     if(moveIds&&(!origin?.length||origin.some(p=>!p)))throw Error("comparison_move_probe_missing");
-    const t=performance.now();let previous=null,frame=0,paintFrames=0;
+    const t=performance.now();let previous=null,frame=0,paintFrames=0,observedFrame=0;
     const tick=now=>{
       try{
       if(previous!==null){
         if(state.gaps.length<2000)state.gaps.push(now-previous);
         else state.droppedGaps++;
       }
-      previous=now;
+      previous=now;observedFrame++;
+      if(peerMilestones){
+        if(state.peerProgress.length<peerMilestones.length||state.first===null||
+           ownInput!==null&&state.ownPointerToGeometryMs===null){
+          frameElements=[...document.querySelectorAll(selector)];
+          frameCanvases=pilot?null:[...document.querySelectorAll('.viewer-ink-canvas')];
+        }
+        while(state.peerProgress.length<peerMilestones.length&&seen(peerMilestones[state.peerProgress.length])){
+          const observed=performance.now();
+          state.peerProgress.push({elapsedMs:observed-t,at:performance.timeOrigin+observed,
+            frame:observedFrame,held:!state.released});
+        }
+      }
       if(origin&&state.firstAtomicMove===null){
         const current=translations();
         if(current.every(p=>p)){
@@ -83,6 +119,10 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
           }
         }
       }
+      if(ownInput!==null&&state.ownPointerToGeometryMs===null&&seen(ownPoint)){
+        state.ownPointerToGeometryMs=performance.now()-ownInput;
+        state.ownBeforeRelease=!state.released;
+      }
       if(state.first===null&&matches(target)){
         state.first=performance.now()-t;state.beforeRelease=!state.released;
       }
@@ -90,12 +130,17 @@ PROBE = r"""({mode,point,start,checks,beforeChecks,moveIds})=>{
         state.frameOpportunity=performance.now()-t;
       frame=requestAnimationFrame(tick);
       }catch{state.probeError=true}
+      finally{frameElements=frameCanvases=null}
     };
+    if(ownScreen||sentScreen.length)window.addEventListener("pointermove",onMove,true);
     frame=requestAnimationFrame(tick);
     window.__pairedProbe={state,matches,inspect:()=>({
       state,expected:target.map(p=>({x:p.x,y:p.y,visible:p.visible,actual:seen(p)})),
       translations:translations()??null
-    }),stop:()=>cancelAnimationFrame(frame)};
+    }),stop:()=>{
+      cancelAnimationFrame(frame);
+      if(ownScreen||sentScreen.length)window.removeEventListener("pointermove",onMove,true);
+    }};
     return {initial,screen:screen(point??target[0])};
 }"""
 
@@ -107,6 +152,56 @@ def timing_summary(values):
     return {"count":len(ordered),"median":round(median(ordered),2),
             "p95_nearest_rank":round(ordered[max(0,(95*len(ordered)+99)//100-1)],2),
             "max":round(ordered[-1],2)}
+
+
+def held_progress_evidence(trails, expected):
+    """Report jumps while the pointer was held, not display FPS or raw RTT."""
+    rows=[]
+    for trail in trails:
+        held=[mark for mark in trail if mark["held"]]
+        frames={}
+        for mark in held:
+            frames[mark["frame"]]=frames.get(mark["frame"],0)+1
+        gaps=[b["elapsedMs"]-a["elapsedMs"] for a,b in zip(held,held[1:]) if b["frame"]!=a["frame"]]
+        rows.append({"held_samples":len(held),"held_frames_with_progress":len(frames),
+                     "late_samples":len(trail)-len(held),"unobserved_samples":expected-len(trail),
+                     "largest_visible_jump":max(frames.values(),default=0),
+                     "interval_between_progress_ms":timing_summary(gaps)})
+    return rows
+
+
+def paired_input_evidence(pairs, expected):
+    """Correlate the trusted sender event with the matching peer milestone.
+
+    Report late samples separately, but include them in the complete delivery
+    distribution: held-only results would hide bursts after pointer release.
+    Missing samples and timestamp contradictions remain explicit counts.
+    """
+    held, after = [], []
+    missing_input = missing_geometry = contradictory = 0
+    for pair in pairs:
+        assert len(pair)==2, "one drawing pair contains two browser contexts"
+        for index, receiver in enumerate(pair):
+            source=pair[1-index]["sentTimes"]
+            marks=receiver["peerProgress"]
+            assert len(source)==expected and len(marks)<=expected, "unexpected paired probe shape"
+            for step in range(expected):
+                start=source[step]
+                if start is None or not isfinite(start):
+                    missing_input+=1
+                elif step>=len(marks):
+                    missing_geometry+=1
+                else:
+                    mark=marks[step]
+                    delta=mark["at"]-start
+                    if not isfinite(delta) or delta<0:
+                        contradictory+=1
+                    else:
+                        (held if mark["held"] else after).append(delta)
+    return {"expected":len(pairs)*2*expected,"all_observed_ms":timing_summary(held+after),
+        "held_ms":timing_summary(held),
+        "after_release_ms":timing_summary(after),"missing_trusted_input":missing_input,
+        "missing_geometry":missing_geometry,"clock_or_geometry_order_conflicts":contradictory}
 
 
 class WireCounter:
@@ -152,6 +247,11 @@ class WireCounter:
 
     async def post_gc_memory(self):
         # Outside timed gesture windows only. JS heap/DOM are not process RSS.
+        # Page console messages can retain detached DOM. Clear this CDP
+        # session's buffer before collecting, without touching diagnostics
+        # already emitted. Avoid element-returning polls during the workload
+        # too: another DevTools session can keep its own evaluation handles.
+        await self.cdp.send("Runtime.discardConsoleEntries")
         await self.cdp.send("HeapProfiler.collectGarbage")
         metrics=await self.metrics()
         dom=await self.cdp.send("Memory.getDOMCounters")
@@ -164,8 +264,9 @@ class WireCounter:
         return {k:getattr(self,k) for k in ("ws_sent","ws_received","http_response_encoded","http_request_body","http_requests")}
 
 
-async def paired_draws(mode,pages,counters,settled,rounds=3):
+async def paired_draws(mode,pages,counters,settled,rounds=3,*,geometry_mode=None):
     """Identical input points/cadence, bidirectional active-pointer samples."""
+    geometry_mode=geometry_mode or mode
     for counter in counters:
         counter.reset()
     before=await asyncio.gather(*(c.metrics() for c in counters))
@@ -175,7 +276,9 @@ async def paired_draws(mode,pages,counters,settled,rounds=3):
         # 12 moves (one point per 16ms plus real automation dispatch time).
         paths=[[(220+10*i,y) for i in range(13)] for y in ys]
         points=[{"x":280,"y":ys[1-i]} for i in range(2)]
-        baseline=await asyncio.gather(*(p.evaluate(PROBE,{"mode":mode,"point":point,"start":False}) for p,point in zip(pages,points)))
+        own_points=[{"x":280,"y":y} for y in ys]
+        milestones=[[{"x":x,"y":point["y"]} for x in (240,260,280,300,320)] for point in points]
+        baseline=await asyncio.gather(*(p.evaluate(PROBE,{"mode":geometry_mode,"point":point,"start":False}) for p,point in zip(pages,points)))
         assert all(not row["initial"] for row in baseline)
         async def screen(page,xy):
             # Do not stop the running probe when converting pointer coords.
@@ -184,7 +287,7 @@ async def paired_draws(mode,pages,counters,settled,rounds=3):
                     const q=new DOMPoint(x,y).matrixTransform(g.getScreenCTM());return [q.x,q.y]}
                 const w=document.querySelector('.world'),r=w.getBoundingClientRect(),s=new DOMMatrix(getComputedStyle(w).transform).a;
                 return [r.left+x*s,r.top+y*s]
-            }""",{"mode":mode,"x":xy[0],"y":xy[1]})
+            }""",{"mode":geometry_mode,"x":xy[0],"y":xy[1]})
         # Precompute screen coordinates using one transform per page to avoid
         # per-point Playwright RPCs adding asymmetric input cost.
         screen_paths=[]
@@ -194,21 +297,23 @@ async def paired_draws(mode,pages,counters,settled,rounds=3):
             size=page.viewport_size
             assert all(0<x<size["width"] and 0<y<size["height"] for x,y in screen_paths[-1])
         try:
-            await asyncio.gather(*(page.mouse.move(*path[0]) for page,path in zip(pages,screen_paths)))
-            # Start clocks immediately before dispatch; no per-point RPCs to probes.
-            await asyncio.gather(*(page.evaluate(PROBE,{"mode":mode,"point":point,"start":True}) for page,point in zip(pages,points)))
-            started=perf_counter()
-            await asyncio.gather(*(page.mouse.down() for page in pages))
-            for step in range(1,13):
-                await asyncio.gather(*(page.mouse.move(*path[step]) for page,path in zip(pages,screen_paths)))
-                await asyncio.sleep(.016)
-            dispatch_ms=(perf_counter()-started)*1000
-            await asyncio.sleep(.4)
-            held=await asyncio.gather(*(p.evaluate("window.__pairedProbe.state.first!==null") for p in pages))
-            await asyncio.gather(*(p.evaluate("window.__pairedProbe.state.released=true") for p in pages))
-        finally:
-            await asyncio.gather(*(p.mouse.up() for p in pages))
-        try:
+            try:
+                await asyncio.gather(*(page.mouse.move(*path[0]) for page,path in zip(pages,screen_paths)))
+                # Start clocks immediately before dispatch; no per-point RPCs to probes.
+                await asyncio.gather(*(page.evaluate(PROBE,{"mode":geometry_mode,"point":point,"start":True,"ownPoint":own,
+                                                            "peerMilestones":peer,"sentMilestones":sent})
+                                       for page,point,own,peer,sent in zip(pages,points,own_points,milestones,reversed(milestones))))
+                started=perf_counter()
+                await asyncio.gather(*(page.mouse.down() for page in pages))
+                for step in range(1,13):
+                    await asyncio.gather(*(page.mouse.move(*path[step]) for page,path in zip(pages,screen_paths)))
+                    await asyncio.sleep(.016)
+                dispatch_ms=(perf_counter()-started)*1000
+                await asyncio.sleep(.4)
+                held=await asyncio.gather(*(p.evaluate("window.__pairedProbe.state.first!==null") for p in pages))
+                await asyncio.gather(*(p.evaluate("window.__pairedProbe.state.released=true") for p in pages))
+            finally:
+                await asyncio.gather(*(p.mouse.up() for p in pages))
             await asyncio.gather(*(p.wait_for_function("window.__pairedProbe.state.frameOpportunity!==null",timeout=15000) for p in pages))
             probes=await asyncio.gather(*(p.evaluate("()=>{window.__pairedProbe.stop();return window.__pairedProbe.state}") for p in pages))
         finally:
@@ -216,11 +321,22 @@ async def paired_draws(mode,pages,counters,settled,rounds=3):
         # Confirm actual persistence and two distinct identities before the
         # next round. No ID deduplication may hide a lost stroke.
         await settled(index+1)
+        assert all(not p["probeError"] for p in probes), (mode,index,"draw probe failed",probes)
+        if mode=="vnext":
+            assert all(p["ownBeforeRelease"] is True and p["ownPointerToGeometryMs"] is not None
+                       for p in probes), (mode,index,"local ink must render during held input",probes)
         results.append({"dispatch_ms":round(dispatch_ms,2),"held":held,"peers":probes})
     after=await asyncio.gather(*(c.metrics() for c in counters))
     gaps=[v for r in results for p in r["peers"] for v in p["gaps"]]
     latency=[p["frameOpportunity"] for r in results for p in r["peers"]]
-    return {"mode":mode,"rounds":rounds,"samples":results,"peer_frame_opportunity_ms":timing_summary(latency),
+    local=[p for r in results for p in r["peers"]]
+    own_latency=[p["ownPointerToGeometryMs"] for p in local if p["ownPointerToGeometryMs"] is not None]
+    return {"mode":mode,"geometry_mode":geometry_mode,"rounds":rounds,"samples":results,"peer_frame_opportunity_ms":timing_summary(latency),
+            "peer_held_progress":held_progress_evidence([p["peerProgress"] for p in local],5),
+            "paired_input_to_peer_geometry":paired_input_evidence([r["peers"] for r in results],5),
+            "own_pointer_to_geometry_ms":timing_summary(own_latency),
+            "own_geometry_missing":len(local)-len(own_latency),
+            "own_geometry_while_held":sum(p["ownBeforeRelease"] is True for p in local),
             "raf_gap_ms":timing_summary(gaps),"raf_gaps_over_33ms":sum(g>33.34 for g in gaps),
             "seen_while_both_held":sum(sum(r["held"]) for r in results),
             "wire":[c.wire() for c in counters],
@@ -554,7 +670,9 @@ async def paired_edits(mode,pages,counters,read_geometry,*,move_from=100,dy=MOVE
                 hit=await actor.evaluate(STROKE_HIT,{"mode":mode,"id":key})
                 assert hit["point"] is not None,("pilot selection stroke not hittable",key,hit)
                 await actor.mouse.click(*hit["point"])
-                await actor.locator(f'[data-pilot-selection-count="{index}"]').wait_for(timeout=5000)
+                await actor.wait_for_function(
+                    """count=>document.querySelector('[data-pilot-selection-count="'+count+'"]')!==null""",
+                    arg=index,timeout=5000)
         finally:
             await actor.keyboard.up("Shift")
     hit=await actor.evaluate(STROKE_HIT,{"mode":mode,"id":MOVE_IDS[0]})

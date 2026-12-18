@@ -52,6 +52,12 @@
 @media (max-width: 404px) {
   .board-system-notice { max-width: calc(100% - 24px); }
 }
+/* A pending upload has its own fixed preview. Keep transient feedback and
+   its dismiss button reachable, without covering approval controls. */
+.board-system-notice.has-media-approval { z-index: 1910; }
+@media (min-width: 1101px), (min-width: 701px) and (pointer: fine) {
+  .board-system-notice.has-media-approval { right: 396px; max-width: min(380px, calc(100% - 412px)); }
+}
 @media (prefers-reduced-motion: reduce) {
   .board-system-notice { animation-name: board-system-notice-fade; }
   @keyframes board-system-notice-fade { from { opacity: 1; } to { opacity: 0; visibility: hidden; } }

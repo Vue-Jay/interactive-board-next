@@ -4,6 +4,7 @@
 import type {ConfirmedInkStore,ConfirmedObjectPose} from "./inkVNextStore";
 import {matchesQueuedInkIntent,type QueuedInkBatch} from "./inkVNextOutbox";
 import {validObjectMovePosition,type ObjectMoveBounds} from "./inkVNextObjectMove";
+import type {ObjectTranslationRevisions} from "./inkVNextMixedTranslationHistory";
 type Direction="undo"|"redo";
 type Position=Pick<ConfirmedObjectPose,"x"|"y"|"body">;
 type Item=Readonly<{id:string;before:Position;after:Position;beforeToken:object;afterToken:object}>;
@@ -12,7 +13,7 @@ type Expected={pose:ConfirmedObjectPose;token:object};
 type Flight={direction:Direction;entry:Entry;expected:Map<string,Expected>;operations:readonly Record<string,unknown>[];queued:boolean};
 type Options={store:ConfirmedInkStore;enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   bounds:(id:string)=>ObjectMoveBounds|undefined;canEdit:()=>boolean;canRun:()=>boolean;newId:()=>string;limit:number;
-  onRecorded:()=>void;onChange:()=>void;onError:(error:unknown)=>void};
+  onRecorded:()=>void;onChange:()=>void;onError:(error:unknown)=>void;revisions?:ObjectTranslationRevisions};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 function sameBody(a:Position,b:Position){
   if(a.body===b.body)return true;
@@ -32,7 +33,7 @@ function copy(p:Position):Position{return Object.freeze({x:p.x,y:p.y,...(p.body?
 export function createObjectMoveHistory(options:Options){
   const {store}=options;
   const undo:Entry[]=[],redo:Entry[]=[];
-  const revisions=new Map<string,{pose:ConfirmedObjectPose;token:object}>();
+  const revisions=options.revisions??new Map<string,{pose:ConfirmedObjectPose;token:object}>();
   let pending:Flight|null=null,disposed=false,blocked=false;
   function token(p:ConfirmedObjectPose){
     const previous=revisions.get(p.id);

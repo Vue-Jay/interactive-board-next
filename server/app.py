@@ -156,6 +156,11 @@ async def lifespan(app: FastAPI):
         if pause_creation not in ("","false","true") or (pause_creation=="true" and not native_boards):
             raise ValueError("native_creation_pause_requires_gateway")
         app.state.ink_vnext_creation_paused=pause_creation=="true"
+        # Pause *new* terminal settlements without stranding previously
+        # rejected durable packets or falling back to the legacy writer.
+        pause_sweeps=os.getenv("LEKTRUS_INK_VNEXT_PAUSE_SWEEP_SETTLEMENT","")
+        if pause_sweeps not in ("","false","true"):
+            raise ValueError("invalid_native_sweep_pause")
         install_native=os.getenv("LEKTRUS_INK_VNEXT_INSTALL_SCHEMA","")
         if install_native not in ("","false","true") or install_native=="true" and (
                 not native_boards or os.getenv("LEKTRUS_APPLY_SCHEMA")!="true"):
@@ -176,7 +181,9 @@ async def lifespan(app: FastAPI):
                 raise ValueError("mixed_gateway_requires_imported_motion")
             # Without the explicit versioned installer opt-in, an enabled
             # service must have its schema preinstalled. Fail closed otherwise.
+            from schema import require_native_terminal_sweep_schema
             async with app.state.pool.acquire() as conn:
+                await require_native_terminal_sweep_schema(conn)
                 await conn.fetchval("SELECT ink_vnext_pilot_epoch FROM boards LIMIT 1")
                 await conn.fetchval("SELECT count(*) FROM ink_vnext_streams WHERE FALSE")
                 await conn.fetchval("SELECT count(*) FROM ink_vnext_rollback_stages WHERE FALSE")
@@ -186,7 +193,7 @@ async def lifespan(app: FastAPI):
             app.state.ink_vnext_gateway = create_application_gateway(
                 app.state.pool, ink_boards, allowed_origins(),
                 legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards,
-                new_boards=native_boards,persistent_imports=native_boards)
+                new_boards=native_boards,persistent_imports=native_boards,record_terminal_sweeps=pause_sweeps!="true")
             async def reap_ink_rooms():
                 while True:
                     await asyncio.sleep(30)
@@ -644,21 +651,35 @@ async def list_boards(request: Request, user=Depends(current_user)):
         )
     return [board_view(row, row["role"], row["participant_role"]) for row in rows]
 
-@app.post("/api/v1/boards", status_code=201)
-async def create_board(data: NewBoardInput, request: Request,
-                       user=Depends(current_user)):
+async def create_empty_board(request: Request, actor: UUID, title: str, *, is_pilot: bool, native: bool):
     gateway=getattr(request.app.state,"ink_vnext_gateway",None)
     async with request.app.state.pool.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
             """INSERT INTO boards(id,owner_id,title,is_pilot) VALUES($1,$2,$3,$4)
                RETURNING id,owner_id,title,created_at,updated_at,deleted_at""",
-            uuid4(), user["id"], data.title.strip(), data.is_pilot,
+            uuid4(), actor, title.strip(), is_pilot,
         )
-        if (gateway is not None and gateway.new_boards and not data.is_pilot
+        if (native and gateway is not None and gateway.new_boards and not is_pilot
                 and not request.app.state.ink_vnext_creation_paused):
             from ink_native_creation import initialize_native_board
-            await initialize_native_board(conn,row["id"],user["id"],row["title"])
+            await initialize_native_board(conn,row["id"],actor,row["title"])
     return board_view(row, "owner")
+
+
+@app.post("/api/v1/boards", status_code=201)
+async def create_board(data: NewBoardInput, request: Request,
+                       user=Depends(current_user)):
+    return await create_empty_board(request,user["id"],data.title,is_pilot=data.is_pilot,native=True)
+
+
+@app.post("/api/v1/boards/import", status_code=201)
+async def create_backup_import_board(data: UpdateBoardInput, request: Request,
+                                    user=Depends(current_user)):
+    # A backup is still a full Legacy document with an attachment manifest.
+    # An empty vNext journal would expressly reject that content write. The
+    # new isolated copy may migrate later through the existing guarded flow.
+    return await create_empty_board(request,user["id"],data.title,is_pilot=False,native=False)
+
 
 @app.get("/api/v1/boards/trash")
 async def list_trashed_boards(request: Request, user=Depends(current_user)):
@@ -1859,7 +1880,11 @@ async def get_board_sync_journal(board_id: UUID, request: Request, user=Depends(
         rows=await read_sync_events(conn,board_id)
         version=await conn.fetchval("SELECT version FROM board_documents WHERE board_id=$1", board_id)
         vnext_state=await read_vnext_export_state(conn,board_id)
-    return {"board_id":str(board_id),**export_metadata(rows,version,writer),"vnext_state":vnext_state,"events":rows}
+    # This can identify participants and their activity. The explicit local
+    # export is the only persistence we intend on the administrator's device.
+    return JSONResponse({"board_id":str(board_id),**export_metadata(rows,version,writer),
+                         "vnext_state":vnext_state,"events":rows},
+                        headers={"Cache-Control":"no-store"})
 
 
 @app.put("/api/v1/boards/{board_id}/document")

@@ -1,4 +1,4 @@
-import { createBoard, type BoardSummary } from "./boardStore";
+import { createBoardForBackup, type BoardSummary } from "./boardStore";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
 import { isSelfhostBackendEnabled, selfhostSaveDocument } from "./selfhostApi";
 import { putAsset } from "./assetStore";
@@ -39,7 +39,7 @@ export async function importAsNewBoard(user:AuthUser,preview:BoardImportPreview,
   if(media.has(id)&&media.get(id)!==item.kind)throw new Error("У вложения разные типы.");
   media.set(id,item.kind);
  }
- const board=await createBoard(user,preview.title);
+ const board=await createBoardForBackup(user,preview.title);
  try{
   const idMap=new Map<string,StoredAttachment>();let n=0;
   for(const asset of preview.bundledAssets){

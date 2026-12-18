@@ -296,16 +296,37 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     open(){this.readyState=1;this.onopen?.()}
   }
   const listeners=new Map();
-  const makeContext=(withLocks=true)=>vm.createContext({
-    exports:{},require:name=>{if(name==="./boardIdle"){const out={};new Function("exports",ts.transpileModule(readFileSync(new URL("../src/boardIdle.ts",import.meta.url),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(out);return out;}assert.equal(name,"@capacitor/core");return bridge;},fetch,URL,Headers,Response,AbortController,DOMException,FormData,TextEncoder,queueMicrotask,
-    navigator:{onLine:true,locks:withLocks?locks:undefined},
-    document:{hidden:false,visibilityState:"visible",addEventListener(){},removeEventListener(){}},
-    WebSocket:Socket,
-    localStorage:sessionStorage,sessionStorage,setTimeout:timerHooks.setTimeout,clearTimeout:timerHooks.clearTimeout,setInterval:timerHooks.setInterval??setInterval,clearInterval:timerHooks.clearInterval??clearInterval,Date,
-    window:{location:{origin:"https://pilot.lektrus.example"},
-      addEventListener(name,fn){listeners.set(name,fn)},
-      removeEventListener(name){listeners.delete(name)}},
-  });
+  const localModules=new Map(["boardIdle","selfhostCredentialContinuity"].map(name=>[
+    "./"+name, ts.transpileModule(
+      readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
+      {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}
+    ).outputText
+  ]));
+  const makeContext=(withLocks=true)=>{
+    const context=vm.createContext({
+      exports:{},fetch,URL,Headers,Response,AbortController,DOMException,FormData,TextEncoder,queueMicrotask,atob,
+      navigator:{onLine:true,locks:withLocks?locks:undefined},
+      document:{hidden:false,visibilityState:"visible",addEventListener(){},removeEventListener(){}},
+      WebSocket:Socket,
+      localStorage:sessionStorage,sessionStorage,setTimeout:timerHooks.setTimeout,clearTimeout:timerHooks.clearTimeout,setInterval:timerHooks.setInterval??setInterval,clearInterval:timerHooks.clearInterval??clearInterval,Date,
+      window:{location:{origin:"https://pilot.lektrus.example"},
+        addEventListener(name,fn){listeners.set(name,fn)},
+        removeEventListener(name){listeners.delete(name)}},
+    });
+    const moduleExports=new Map();
+    context.require=name=>{
+      if(name==="@capacitor/core")return bridge;
+      const moduleCode=localModules.get(name);
+      assert.ok(moduleCode,"Unrecognized self-hosted fixture dependency: "+name);
+      if(!moduleExports.has(name)){
+        const exports={};
+        vm.compileFunction(moduleCode,["exports"],{filename:name+".vm.js",parsingContext:context})(exports);
+        moduleExports.set(name,exports);
+      }
+      return moduleExports.get(name);
+    };
+    return context;
+  };
   const context=makeContext();
   vm.runInContext(compiled,context);
   const api=context.exports;

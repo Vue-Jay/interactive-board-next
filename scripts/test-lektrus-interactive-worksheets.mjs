@@ -72,7 +72,7 @@ const schema=read("src/boardModel.ts");
 assert.match(board,/LektrusSubjectActivityBuilder/);
 assert.match(board,/LektrusSubjectActivityRunner/);
 assert.match(board,/onActivityAnswer\(entry.id,response\)/);
-assert.match(app,/patchSubjectBoardEntry\(item.id,entryId,\{activityResponse:response\}\)/);
+assert.match(app,/patchSubjectBoardEntry\(item.id,entryId,\{activityResponse:response\},false,item\.subjectBoardEntries\?\.find\(entry=>entry\.id===entryId\)\)/);
 assert.ok(schema.includes("SubjectTaskActivityResponse"),"Student answers are persisted");
 assert.ok(schema.includes("Повреждено интерактивное задание"),"Student answers are validated");
 assert.ok(registry.includes('type("interactive","Интерактивный тренажёр"'));

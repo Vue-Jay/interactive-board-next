@@ -72,7 +72,7 @@ assert.match(app,/if\(!paintCompositorDrag\(g,worldDx,worldDy\)\)\s*display\(/);
 assert.match(app,/paintBoardDragTranslation\(preview\.elements,fastPanSelection\.current/);
 assert.match(app,/workChannel\.current\?\.publishTransform\(preview\.liveBases\.map/);
 assert.match(app,/translatedBoardDragItems\(\s*g\.before,dragPreview\.selected,dragPreview\.dx,dragPreview\.dy\)/);
-assert.match(app,/flushSync\(\(\)=>commit\(itemsRef\.current,\{immediatePaint:true\}\)\)/);
+assert.match(app,/flushSync\(\(\)=>commit\(itemsRef\.current,\{immediatePaint:true,objectBaseline:g\.before\}\)\)/);
 assert.match(app,/clearBoardDragTranslation\(dragPreview\.elements,fastPanSelection\.current\)/);
 assert.match(app,/if\(immediate\)\{\s*if\(displayFrame\.current!==null\)cancelAnimationFrame/);
 assert.match(app,/const setDragGuides=\(next:GuideState\)=>\{/);

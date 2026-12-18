@@ -8,7 +8,30 @@ const output = ts.transpileModule(source, {
   fileName: file,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText.replace(/^export\s*\{\s*\};?\s*$/gm, "");
-const api = new Function(`${output}\nreturn { parseBoardAssistantCommand, findBoardItems, applyBoardAssistantMutation, summarizeBoard, summarizeBoardActivity, createBoardAssistantObject, boardItemBounds };`)();
+const api = new Function(`${output}\nreturn { readNativeBoardAssistant, parseBoardAssistantCommand, findBoardItems, applyBoardAssistantMutation, summarizeBoard, summarizeBoardActivity, createBoardAssistantObject, boardItemBounds };`)();
+
+const nativeProjection = [
+ {id:"visible",kind:"text",text:"Геометрия: треугольник"},
+ {id:"hidden",kind:"text",text:"Закрытое доказательство",hidden:true},
+ {id:"quiz",kind:"quiz",text:"Контрольная",quizExplanation:"Объяснение на обороте"},
+];
+const nativeRead = api.readNativeBoardAssistant;
+assert.match(nativeRead("Сводка доски",nativeProjection).text,/Видимых объектов: 2/);
+assert.doesNotMatch(nativeRead("Сводка доски",nativeProjection).text,/доказательство|обороте/);
+assert.deepEqual(nativeRead("Найди треугольник",nativeProjection).matches.map(x=>x.id),["visible"]);
+assert.equal(nativeRead("Найди доказательство",nativeProjection).matches,undefined);
+assert.equal(nativeRead("Найди обороте",nativeProjection).matches,undefined);
+assert.equal(nativeRead("Найди треугольник",null).matches,undefined);
+for(const command of ["Удали текст", "Скрой контрольную", "Покажи скрытый объект", "Создай формулу: F = ma",
+                     "Покажи историю изменений", "Отмени последнее действие", "Перемести текст вправо"]){
+ const answer=nativeRead(command,nativeProjection);
+ assert.match(answer.text,/только поиск и сводка/);
+ assert.equal(answer.matches,undefined);
+}
+const many=Array.from({length:20},(_,i)=>({id:String(i),kind:"text",text:"Решение "+i}));
+assert.equal(nativeRead("Найди решение",many).matches.length,8);
+assert.match(nativeRead("Найди решение",many).text,/Найдено: 20/);
+console.log("Native board assistant: scoped visibility, bounded local results, no edit/history commands PASS");
 
 assert.deepEqual(api.parseBoardAssistantCommand("Что менялось на доске?"), { kind: "history" });
 assert.deepEqual(api.parseBoardAssistantCommand("Отмени последнее действие"), { kind: "undo" });

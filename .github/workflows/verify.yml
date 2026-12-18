@@ -64,6 +64,9 @@ jobs:
         run: |
           npm run build
           node scripts/test-lektrus-web-build-gate.mjs --built
+          node scripts/test-ai-offline-model-cache.mjs
+          node scripts/test-ai-board-assistant.mjs
+          node scripts/test-board-vnext-presence-roster.mjs
       - name: Check curated subject catalogue, saved objects and sentence dragging
         run: |
           node scripts/test-lektrus-release-tools.mjs

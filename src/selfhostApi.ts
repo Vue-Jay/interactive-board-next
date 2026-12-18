@@ -3,6 +3,8 @@
  * The primary API client used by the regular Lektrus application.
  */
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import {accessSessionHint, confirmedCredentialSuccessor, observeLockedCredentialRotation, SELFHOST_REFRESH_LOCK}
+ from "./selfhostCredentialContinuity";
 
 const backendMode = String(import.meta.env.VITE_LEKTRUS_BACKEND || "").trim().toLowerCase();
 export const SELFHOST_BACKEND_ENABLED = backendMode === "selfhost";
@@ -22,7 +24,7 @@ export type SelfhostUser = {
   subscription_plan?: "free" | "pro";
   subscription_until?: string | null;
 };
-export type SelfhostSession = {access_token:string;refresh_token:string;expires_at:number;user:SelfhostUser};
+export type SelfhostSession = {access_token:string;refresh_token:string;expires_at:number;user:SelfhostUser;refreshed_from_session?:string};
 export type SelfhostBoard = {
   id:string;owner_id:string;title:string;role:SelfhostBoardRole;participant_role?:SelfhostParticipantRole;plan_read_only?:boolean;
   created_at:string;updated_at:string;
@@ -99,6 +101,19 @@ const TIMEOUT_MS=15000;
 const NATIVE_AUTH_TIMEOUT_MS=30000;
 const HEALTH_TIMEOUT_MS=20000;
 let refreshInFlight:Promise<SelfhostSession|null>|null=null;
+let refreshBinding:{account:string;accessToken:string;flight:Promise<SelfhostSession|null>}|null=null;
+const nativeInkActivity=new Map<symbol,{account:string;busy:()=>boolean}>();
+export function trackSelfhostNativeInkActivity(account:string,busy:()=>boolean):()=>void{
+  const key=Symbol();
+  nativeInkActivity.set(key,{account,busy});
+  return ()=>{nativeInkActivity.delete(key)};
+}
+function nativeInkBusy(account:string){
+  for(const entry of nativeInkActivity.values()){
+    if(entry.account===account){try{if(entry.busy())return true}catch{/* stale local observer */}}
+  }
+  return false;
+}
 
 export class SelfhostHttpError extends Error {
   readonly status:number;
@@ -167,7 +182,7 @@ export function leaveSelfhostAccountRemembered(){
  const session=loadSession();
  if(session&&!session.user.guest_board_id&&session.user.email)saveRememberedSession(session);
  else saveRememberedSession(null);
- refreshInFlight=null;
+ refreshInFlight=null;refreshBinding=null;
  saveSession(null);
 }
 export async function forgetRememberedSelfhostAccount(){
@@ -203,7 +218,7 @@ export async function resumeRememberedSelfhostAccount():Promise<SelfhostSession>
  }
 }
 export const cachedSelfhostSession=()=>loadSession();
-export function clearSelfhostSession(){refreshInFlight=null;saveSession(null);}
+export function clearSelfhostSession(){refreshInFlight=null;refreshBinding=null;saveSession(null);}
 export function notifyPlanLimit(detail:{resource?:string;message?:string}){if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent("lektrus:plan-limit",{detail}));}
 async function responseError(response:Response):Promise<SelfhostHttpError>{
   let detail="",code:string|undefined;
@@ -361,6 +376,8 @@ async function refreshSession(snapshot:SelfhostSession):Promise<SelfhostSession|
   const latest=loadSession();
   if(latest?.user.id!==snapshot.user.id)return null;
   if(latest.refresh_token!==snapshot.refresh_token)return latest;
+  const previousSession=accessSessionHint(snapshot.access_token, snapshot.user.id);
+  if(previousSession)next.refreshed_from_session=previousSession;
   saveSession(next);
   return next;
 }
@@ -369,7 +386,7 @@ async function refreshAcrossTabs(snapshot:SelfhostSession):Promise<SelfhostSessi
   if(!locks)return refreshSession(snapshot);
   let entered=false;
   try{
-    return await locks.request("lektrus.selfhost.refresh.v1",()=>{
+    return await locks.request(SELFHOST_REFRESH_LOCK,()=>{
       entered=true;
       return refreshSession(snapshot);
     });
@@ -384,9 +401,25 @@ function sharedRefresh(snapshot:SelfhostSession):Promise<SelfhostSession|null>{
   if(refreshInFlight)return refreshInFlight;
   const request=refreshAcrossTabs(snapshot).finally(()=>{
     if(refreshInFlight===request)refreshInFlight=null;
+    if(refreshBinding?.flight===request)refreshBinding=null;
   });
   refreshInFlight=request;
+  refreshBinding={account:snapshot.user.id,accessToken:snapshot.access_token,flight:request};
   return request;
+}
+/** Observe an already-started refresh for this exact actor and bearer.
+ * Never start a refresh because an existing socket was refused. */
+export function pendingSelfhostCredentialReplacement(account:string,accessToken:string):Promise<string|null>|null{
+  const binding=refreshBinding, old=loadSession();
+  if(!old||old.user.id!==account||old.access_token!==accessToken||!accessSessionHint(accessToken,account))return null;
+  if(binding&&binding.flight===refreshInFlight&&binding.account===account&&binding.accessToken===accessToken)
+    return binding.flight.then(next=>{
+      const successor=confirmedCredentialSuccessor(old,loadSession());
+      return successor&&next?.access_token===successor?successor:null;
+    },()=>null);
+  const locks=typeof navigator!=="undefined"?navigator.locks:undefined;
+  if(!locks||typeof locks.query!=="function")return null;
+  return observeLockedCredentialRotation(locks,()=>confirmedCredentialSuccessor(old,loadSession()));
 }
 function refreshAfterUnauthorized(session:SelfhostSession):Promise<SelfhostSession|null>{
   const current=loadSession();
@@ -402,7 +435,7 @@ export async function selfhostSession():Promise<SelfhostSession|null>{
   // Ordinary HTTP reads must not revoke a bearer with pending durable writes.
   // A real 401 still uses the normal forced refresh path. The scheduled socket
   // renewal has its own hard deadline and will stop accepting new commits.
-  if(remaining>20000&&[...selfhostBoardSockets.values()].some(board=>board.hasPendingCommits()))return session;
+  if(remaining>20000&&(nativeInkBusy(session.user.id)||[...selfhostBoardSockets.values()].some(board=>board.hasPendingCommits())))return session;
   return sharedRefresh(session);
 }
 export async function selfhostLogout():Promise<void>{
@@ -480,6 +513,9 @@ export async function selfhostMaterialFile(id:string,file?:File,title?:string,fo
 export const selfhostDeleteMaterial=(id:string)=>selfhostRequest<void>("/api/v1/materials/"+encodeURIComponent(id),{method:"DELETE"});
 export const selfhostCreateBoard=(title:string,isPilot=false)=>selfhostRequest<SelfhostBoard>("/api/v1/boards",{
   method:"POST",body:JSON.stringify({title,is_pilot:isPilot}),
+});
+export const selfhostCreateBackupBoard=(title:string)=>selfhostRequest<SelfhostBoard>("/api/v1/boards/import",{
+  method:"POST",body:JSON.stringify({title}),
 });
 
 function assetEndpoint(boardId:string,assetId:string):string{
@@ -1138,7 +1174,8 @@ export const selfhostAdminSetSubscription=(userId:string,plan:"free"|"pro",until
 export const selfhostAdminBoards=()=>selfhostRequest<SelfhostAdminBoard[]>("/api/v1/admin/boards");
 export type AdminBoardPresence=Record<string,SelfhostPresenceUser[]>;
 export const selfhostAdminBoardPresence=()=>selfhostRequest<AdminBoardPresence>("/api/v1/admin/board-presence");
-export const selfhostVNextBoardPresence=(boardId:string)=>selfhostRequest<SelfhostPresenceUser[]>("/api/v1/boards/"+encodeURIComponent(boardId)+"/ink-vnext/presence");
+export const selfhostVNextBoardPresence=(boardId:string,signal?:AbortSignal)=>selfhostRequest<SelfhostPresenceUser[]>(
+  "/api/v1/boards/"+encodeURIComponent(boardId)+"/ink-vnext/presence",{signal});
 export const selfhostAdminUserWorkspace=(userId:string)=>selfhostRequest<SelfhostAdminBoard[]>(
   "/api/v1/admin/users/"+encodeURIComponent(userId)+"/boards"
 );
@@ -1217,8 +1254,8 @@ export type SelfhostBoardComment={
   id:string;board_id:string;author_id:string;author_name:string;parent_id:string|null;
   body:string;resolved:boolean;created_at:string;updated_at:string;
 };
-export const selfhostBoardComments=(boardId:string)=>
-  selfhostRequest<SelfhostBoardComment[]>("/api/v1/boards/"+encodeURIComponent(boardId)+"/comments");
+export const selfhostBoardComments=(boardId:string,signal?:AbortSignal)=>
+  selfhostRequest<SelfhostBoardComment[]>("/api/v1/boards/"+encodeURIComponent(boardId)+"/comments",{signal});
 export const selfhostBoardCommentParticipants=(boardId:string)=>
   selfhostRequest<Array<{user_id:string;display_name:string}>>(
     "/api/v1/boards/"+encodeURIComponent(boardId)+"/comment-participants"

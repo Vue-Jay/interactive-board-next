@@ -6,7 +6,7 @@ import type {RemoteCursor} from "./boardBroadcast";
 import type {InkFocusCommand} from "./inkVNextTransport";
 type Session=Pick<ReturnType<typeof createInkSession>,
   "setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
-  "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
+  "finishObjectMove"|"beginMixedMove"|"updateMixedMove"|"finishMixedMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
   "captureEraseFence"|"insertInk"|"deleteInk"|"beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
 type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
 export type BoardAppAuthorityEditor={
@@ -14,6 +14,7 @@ export type BoardAppAuthorityEditor={
   initialDocument:DocumentData;
   liveInk?:import("./AuthorityLiveInk").LiveInkSource;
   session:Session;
+  retainRejectedTextDraft?:(text:string)=>void;
   cursors?:{send:(x:number,y:number)=>void;subscribe:(fn:(rows:RemoteCursor[])=>void)=>()=>void};
   focus?:{available:()=>boolean;send:(targets:readonly string[],x:number,y:number,zoom:number)=>boolean;subscribe:(fn:(command:InkFocusCommand)=>void)=>()=>void};
   /** Null means the authenticated projection is not available. The host
@@ -23,21 +24,22 @@ export type BoardAppAuthorityEditor={
   uploadAsset:(id:string,file:File)=>Promise<string>;
   readAsset:(id:string,signal?:AbortSignal)=>Promise<Blob>;
 };
-/** Only the existing negotiated ordinary-object translation contract is
- * admitted here. Mixed ink/ordinary groups and other commands must fail
- * closed until they have an equivalent journal operation. */
+/** Admission never drops a selected member. Mixed moves require the
+ * negotiated atomic journal path; other edits do not share that capability. */
 export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[],ids:readonly string[],
   canTransform:(item:Item)=>boolean):Move{
   if(!session.status().writable||
     !ids.length||ids.length>32||new Set(ids).size!==ids.length)throw Error("boardapp_authority_move_unavailable");
   const byId=new Map(items.map(item=>[item.id,item] as const));
-  const ink=ids.every(id=>{const item=byId.get(id);return item?.kind==="pen"||item?.kind==="marker"});
-  if(!session.canStartGesture(ink?"move":"objectMove"))throw Error("boardapp_authority_move_unavailable");
+  const inkIds=ids.filter(id=>{const item=byId.get(id);return item?.kind==="pen"||item?.kind==="marker"});
+  const ink=inkIds.length===ids.length,mixed=inkIds.length>0&&!ink;
+  const inkSet=new Set(inkIds);
+  if(!session.canStartGesture(ink?"move":mixed?"mixedMove":"objectMove"))throw Error("boardapp_authority_move_unavailable");
   const selected=new Set(ids);
   const moving:string[]=[];
   for(const id of ids){
     const item=byId.get(id),pose=session.getConfirmedObjectPose(id);
-    if(ink){
+    if(inkSet.has(id)){
       if(!item||item.hidden||item.locked||item.groupId||!canTransform(item)||session.isLockedInk(id)||!session.getConfirmedInk(id)?.finished)
         throw Error("boardapp_authority_move_target");
       continue;
@@ -70,14 +72,15 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
   if(ink)session.beginMove(ids);
   else{
     if(!moving.length)throw Error("boardapp_authority_move_target");
-    session.beginObjectMove(moving);
+    if(mixed)session.beginMixedMove({ink:inkIds,objects:moving});
+    else session.beginObjectMove(moving);
   }
   let finished=false;
   return {
-    update(dx,dy){if(finished)throw Error("boardapp_authority_move_finished");if(ink)session.updateMove(dx,dy);else session.updateObjectMove(dx,dy)},
+    update(dx,dy){if(finished)throw Error("boardapp_authority_move_finished");if(ink)session.updateMove(dx,dy);else if(mixed)session.updateMixedMove(dx,dy);else session.updateObjectMove(dx,dy)},
     // Cancellation has the same semantics as the existing SVG pointer
     // adapter: finish the sampled intent, never synthesize an inverse write.
-    finish(){if(!finished){finished=true;if(ink)session.finishMove();else session.finishObjectMove()}}
+    finish(){if(!finished){finished=true;if(ink)session.finishMove();else if(mixed)session.finishMixedMove();else session.finishObjectMove()}}
   };
 }
 

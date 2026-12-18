@@ -9,14 +9,15 @@ import {createInkMoveHistory} from "./inkVNextHistory";
 import {createInkCutHistory} from "./inkVNextCutHistory";
 import {createObjectMoveHistory} from "./inkVNextObjectHistory";
 import type {ObjectMoveBounds} from "./inkVNextObjectMove";
+import {createMixedTranslationHistory,type ObjectTranslationRevisions} from "./inkVNextMixedTranslationHistory";
 type Direction="undo"|"redo";
 type InkKind="draw"|"move"|"cut";
-type Kind=InkKind|"objectMove";
+type Kind=InkKind|"objectMove"|"mixedMove";
 type Options={
   store:ConfirmedInkStore;author:string;
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   canEdit:(stroke:ConfirmedStroke,kind:InkKind)=>boolean;
-  canEditObject?:()=>boolean;objectBounds?:(id:string)=>ObjectMoveBounds|undefined;
+  canEditObject?:()=>boolean;canTranslateMixed?:()=>boolean;objectBounds?:(id:string)=>ObjectMoveBounds|undefined;
   canRun?:()=>boolean;newId?:()=>string;limit?:number;
   onChange?:()=>void;onError?:(error:unknown)=>void;onObjectError?:(error:unknown)=>void;
 };
@@ -29,6 +30,7 @@ export function createInkUnifiedHistory(options:Options){
   const limit=options.limit??100;
   if(!IDENT.test(options.author)||!Number.isInteger(limit)||limit<1||limit>500)throw new Error("invalid_unified_history");
   const revisions=new WeakMap<ConfirmedStroke,object>();
+  const objectRevisions:ObjectTranslationRevisions=new Map();
   const undo:Kind[]=[],redo:Kind[]=[];
   const drawUndo:DrawEntry[]=[],drawRedo:DrawEntry[]=[];
   let drawFlight:DrawFlight|null=null,active:{kind:Kind;direction:Direction}|null=null,disposed=false,blocked=false;
@@ -40,7 +42,7 @@ export function createInkUnifiedHistory(options:Options){
     undo.push(kind);if(undo.length>limit)undo.shift();
     redo.length=drawRedo.length=0;
     muted=true;
-    try{move.clearRedo();cut.clearRedo();ordinary.clearRedo()}finally{muted=false}
+    try{move.clearRedo();cut.clearRedo();ordinary.clearRedo();mixed.clearRedo()}finally{muted=false}
     notify();
   }
   const common={store,enqueue:options.enqueue,newId:uid,limit,revisions,onChange:notify,onError:report,
@@ -49,7 +51,15 @@ export function createInkUnifiedHistory(options:Options){
   const cut=createInkCutHistory({...common,canEdit:s=>options.canEdit(s,"cut"),onRecorded:()=>recorded("cut")});
   const ordinary=createObjectMoveHistory({store,enqueue:options.enqueue,newId:uid,limit,
     bounds:id=>options.objectBounds?.(id),canEdit:()=>options.canEditObject?.()===true,
-    canRun:common.canRun,onChange:notify,onError:error=>{report(error);options.onObjectError?.(error)},onRecorded:()=>recorded("objectMove")});
+    revisions:objectRevisions,canRun:common.canRun,onChange:notify,onError:error=>{report(error);options.onObjectError?.(error)},onRecorded:()=>recorded("objectMove")});
+  const mixed=createMixedTranslationHistory({store,enqueue:options.enqueue,newId:uid,limit,
+    inkRevisions:revisions,objectRevisions,bounds:id=>options.objectBounds?.(id),
+    canRun:()=>common.canRun()&&options.canTranslateMixed?.()===true,
+    canMoveInk:s=>options.canEdit(s,"move"),canMoveObject:()=>options.canEditObject?.()===true,
+    onChange:notify,onError:report,onRecorded:()=>recorded("mixedMove")});
+  function historyFor(kind:Kind){
+    return kind==="move"?move:kind==="cut"?cut:kind==="objectMove"?ordinary:kind==="mixedMove"?mixed:null;
+  }
   function assertRecord(){
     if(disposed||blocked||active)throw new Error("unified_history_record_unavailable");
   }
@@ -75,9 +85,9 @@ export function createInkUnifiedHistory(options:Options){
   function available(direction:Direction){
     if(disposed||blocked||active||!store.hasSnapshot()||options.canRun?.()===false)return false;
     const kind=(direction==="undo"?undo:redo).at(-1);
-    return kind==="draw"?canDraw(direction):kind==="move"?(direction==="undo"?move.canUndo():move.canRedo()):
-      kind==="cut"?(direction==="undo"?cut.canUndo():cut.canRedo()):
-      kind==="objectMove"?(direction==="undo"?ordinary.canUndo():ordinary.canRedo()):false;
+    if(kind==="draw")return canDraw(direction);
+    const h=kind&&historyFor(kind);
+    return !!h&&(direction==="undo"?h.canUndo():h.canRedo());
   }
   function complete(){
     const a=active;if(!a)return;
@@ -90,8 +100,8 @@ export function createInkUnifiedHistory(options:Options){
     const kind=(direction==="undo"?undo:redo).at(-1)!;
     active={kind,direction};notify();
     try{
-      if(kind==="move"||kind==="cut"||kind==="objectMove"){
-        const h=kind==="move"?move:kind==="cut"?cut:ordinary;
+      const h=historyFor(kind);
+      if(h){
         await h[direction]();
         if(active?.kind===kind&&!h.stats().pending&&!h.stats().blocked)complete();
         return;
@@ -109,8 +119,8 @@ export function createInkUnifiedHistory(options:Options){
   }
   function appliedBatch(batch:QueuedInkBatch){
     const a=active;if(!a)return;
-    if(a.kind==="move"||a.kind==="cut"||a.kind==="objectMove"){
-      const h=a.kind==="move"?move:a.kind==="cut"?cut:ordinary;
+    const h=historyFor(a.kind);
+    if(h){
       h.appliedBatch(batch);
       if(h.stats().blocked){blocked=true;notify()}
       else if(!h.stats().pending)complete();
@@ -133,7 +143,7 @@ export function createInkUnifiedHistory(options:Options){
     const stack=direction==="undo"?undo:redo,kind=stack.at(-1);
     if(!kind)return false;
     if(kind==="draw")(direction==="undo"?drawUndo:drawRedo).pop();
-    else if(!(kind==="move"?move:kind==="cut"?cut:ordinary).discardConflict(direction))return false;
+    else if(!historyFor(kind)?.discardConflict(direction))return false;
     stack.pop();notify();return true;
   }
   return {
@@ -141,16 +151,17 @@ export function createInkUnifiedHistory(options:Options){
     recordObjectMove(before:ReadonlyMap<string,ConfirmedObjectPose>,after:ReadonlyMap<string,ConfirmedObjectPose>){
       assertRecord();ordinary.recordMove(before,after);
     },
+    recordMixedMove(...args:Parameters<typeof mixed.recordMove>){assertRecord();mixed.recordMove(...args)},
     recordMove(...args:Parameters<typeof move.recordMove>){assertRecord();move.recordMove(...args)},
     recordCut(...args:Parameters<typeof cut.recordCut>){assertRecord();cut.recordCut(...args)},
     undo:()=>run("undo"),redo:()=>run("redo"),appliedBatch,discardConflict,
     canUndo:()=>available("undo"),canRedo:()=>available("redo"),
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!active,blocked}),
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!drawFlight&&locked(drawFlight.entry.id)||
-      move.hasLockedTarget(locked)||cut.hasLockedTarget(locked),
+      move.hasLockedTarget(locked)||cut.hasLockedTarget(locked)||mixed.hasLockedTarget(locked),
     recovery:()=>drawFlight?{operations:[drawFlight.operation],queued:drawFlight.queued,direction:drawFlight.direction}:
-      active?.kind==="move"?move.recovery():active?.kind==="cut"?cut.recovery():active?.kind==="objectMove"?ordinary.recovery():null,
+      active?(historyFor(active.kind)?.recovery()??null):null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},
-    dispose(){disposed=true;move.dispose();cut.dispose();ordinary.dispose();undo.length=redo.length=drawUndo.length=drawRedo.length=0;drawFlight=null;active=null},
+    dispose(){disposed=true;move.dispose();cut.dispose();ordinary.dispose();mixed.dispose();undo.length=redo.length=drawUndo.length=drawRedo.length=0;drawFlight=null;active=null},
   };
 }

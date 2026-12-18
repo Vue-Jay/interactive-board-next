@@ -193,3 +193,76 @@ console.log("Ink vNext unified history: retired drawing, chronological moves and
   assert.ok(errors.some(e=>e.includes("object_history_applied_conflict")));h.dispose();
   console.log("Ordinary personal history: later foreign generation never receives our logical token PASS");
 }
+
+// A mixed entry shares tokens with older pure moves; undo/redo never
+// treats confirmed changes on one member as permission to alter the other.
+{
+  const {readMixedTranslationTarget}=load("inkVNextMixedTranslation");
+  const v=createConfirmedInkStore(undefined,true),queued=[],issues=[];
+  let head=3,id=0,capability=true,permitted=true;
+  v.apply({type:"snapshot_begin",sequence:head,stroke_count:1,object_count:1});
+  v.apply({type:"snapshot_part",sequence:head,records:[
+    {id:"ink",offset:0,points:[[0,0],[10,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,finished:true,translation:[0,0],rotation:0}}
+  ]});
+  v.apply({type:"object_pose_part",sequence:head,records:[{id:"shape",generation:1,x:10,y:20}]});
+  v.apply({type:"snapshot_end",sequence:head});
+  const h=createInkUnifiedHistory({store:v,author:"teacher",newId:()=>"mixhist"+(++id),
+    canEdit:()=>permitted,canEditObject:()=>true,canTranslateMixed:()=>capability,
+    objectBounds:()=>({width:100,height:40,locked:false}),enqueue:async ops=>{
+      const b={...makeInkBatch("test","m"+(++id),ops),key:id};queued.push(b);return b
+    },onError:e=>issues.push(String(e))});
+  const inkPos=(translation)=>({type:"transform_stroke",stroke_id:"ink",generation:v.get("ink").generation,translation,rotation:0});
+  const pose=(x,y)=>({type:"object_pose",id:"shape",generation:v.getObjectPose("shape").generation+1,x,y});
+  function put(...effects){
+    const from=head+1;head+=effects.length;
+    v.apply({type:"operations",head,through:head,batches:[effects.map((effect,i)=>({sequence:from+i,effect}))]});
+  }
+  function apply(batch){
+    put(...JSON.parse(batch.wire).operations.map(op=>{
+      if(op.type==="object_translate")return pose(op.x,op.y);
+      const s=v.get(op.stroke_id);
+      return inkPos([s.translation[0]+op.dx,s.translation[1]+op.dy]);
+    }));
+  }
+  function pair(){
+    return new Map([["ink",readMixedTranslationTarget(v,"ink","ink")],["shape",readMixedTranslationTarget(v,"shape","object")]]);
+  }
+  function xy(){return [v.get("ink").translation[0],v.getObjectPose("shape").x]}
+  async function action(direction,kinds){
+    await h[direction]();const batch=queued.at(-1);
+    assert.deepEqual(JSON.parse(batch.wire).operations.map(op=>op.type),kinds);
+    apply(batch);assert.ok(h.stats().pending);h.appliedBatch(batch);
+    assert.equal(h.stats().pending,false);
+  }
+  const i=v.get("ink");put(inkPos([8,12]));
+  h.recordMove(new Map([["ink",i]]),new Map([["ink",v.get("ink")]]));
+  const o=v.getObjectPose("shape");put(pose(15,26));
+  h.recordObjectMove(new Map([["shape",o]]),new Map([["shape",v.getObjectPose("shape")]]));
+  const p=pair();put(inkPos([44,84]),pose(51,98));
+  h.recordMixedMove(p,pair());
+  assert.equal(h.stats().undo,3);
+  assert.deepEqual(xy(),[44,51]);
+  capability=false;
+  await assert.rejects(h.undo(),/unified_history_undo_conflict/);
+  capability=true;permitted=false;
+  await assert.rejects(h.undo(),/unified_history_undo_conflict/);
+  permitted=true;assert.equal(queued.length,0);
+  await action("undo",["translate","object_translate"]);assert.deepEqual(xy(),[8,15]);
+  await action("undo",["object_translate"]);assert.deepEqual(xy(),[8,10]);
+  await action("undo",["translate"]);assert.deepEqual(xy(),[0,10]);
+  await action("redo",["translate"]);assert.deepEqual(xy(),[8,10]);
+  await action("redo",["object_translate"]);assert.deepEqual(xy(),[8,15]);
+  await action("redo",["translate","object_translate"]);assert.deepEqual(xy(),[44,51]);
+  await h.undo();
+  const last=queued.at(-1);apply(last);
+  put(pose(100,150));
+  h.appliedBatch(last);
+  assert.equal(h.stats().blocked,true);
+  assert.equal(h.canRedo(),false);
+  assert.equal(h.canUndo(),false);
+  assert.deepEqual(xy(),[8,100]);
+  assert.ok(issues.at(-1).includes("mixed_history_applied_conflict"));
+  assert.equal(h.recovery().operations.length,2);
+  h.dispose();
+  console.log("Mixed personal history: one entry, shared pure-move tokens, capability and role checks, exact retirement, no foreign overwrite PASS");
+}

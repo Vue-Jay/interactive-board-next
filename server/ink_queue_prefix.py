@@ -49,6 +49,26 @@ async def record_processed_batch(conn, board, actor, epoch, request_id, prepared
         max(r.sequence for r in receipts), len({r.op_id for r in receipts}) != len(receipts))
 
 
+async def record_rejected_sweep(conn, board, actor, epoch, request_id, prepared, observed_head):
+    """Record an exact negative outcome, not a geometry commit or an ACK.
+
+    Call only while holding the stream lock, after fresh authorization and
+    proving the unreceipted atomic sweep intent for partitioned sources.
+    A restored writer which forked the slot must retain its failed intent.
+    """
+    parsed = parse_queue_request(request_id)
+    if parsed is None or not 1<=len(prepared)<=32 or observed_head < 1:
+        return False
+    writer, ordinal = parsed
+    digest = hashlib.sha256("".join(item[2] for item in prepared).encode("ascii")).hexdigest()
+    saved = await conn.fetchval("""INSERT INTO ink_vnext_queue_batches
+        (board_id,actor,epoch,writer,ordinal,request_id,batch_digest,receipt_through,rejected_sweep,rejected_observed_head)
+        VALUES($1,$2,$3,$4,$5,$6,$7,0,true,$8)
+        ON CONFLICT(board_id,actor,epoch,writer,ordinal) DO NOTHING RETURNING ordinal""",
+        board, actor, epoch or 0, writer, ordinal, request_id, digest, observed_head)
+    return saved == ordinal
+
+
 async def read_processed_prefix(conn, board, actor, epoch, request_id, claimed):
     parsed = parse_queue_request(request_id)
     if parsed is None or type(claimed) is not int or not 1 <= claimed <= MAX_SEQUENCE:
@@ -62,7 +82,7 @@ async def read_processed_prefix(conn, board, actor, epoch, request_id, claimed):
     return await conn.fetchval("""SELECT CASE
         WHEN NOT EXISTS (SELECT 1 FROM ink_vnext_queue_batches
             WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4
-            AND ordinal=$5 AND request_id=$6 AND receipt_through=$7)
+            AND ordinal=$5 AND request_id=$6 AND receipt_through=$7 AND NOT rejected_sweep)
         THEN NULL
         WHEN EXISTS (SELECT 1 FROM ink_vnext_queue_batches
             WHERE board_id=$1 AND actor=$2 AND epoch=$3 AND writer=$4
@@ -104,7 +124,7 @@ async def prune_observed_fork_suffix(conn, board, checkpoint):
           ON q.board_id=$1 AND q.actor=f.actor AND q.epoch=f.epoch AND q.writer=f.writer
         WHERE q.ordinal>f.first_fork AND q.retirement_observed
           AND q.receipt_through<=$2 AND q.draw_count IS NULL
-          AND NOT q.packed AND NOT q.conflicted
+          AND NOT q.packed AND NOT q.conflicted AND NOT q.rejected_sweep
         ORDER BY q.actor,q.epoch,q.writer,q.ordinal LIMIT 32
     )
     DELETE FROM ink_vnext_queue_batches q USING removable r

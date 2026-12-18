@@ -32,7 +32,8 @@ SHARDS = {
               (INK + '::test_real_browser_recovers_after_gateway_process_death[browser]', '5m')],
     'network': [(ink(case), '10m') for case in ('loaded-2700-rtt80', 'loaded-2700-two-rtt80-1min', 'loaded-2700-rtt150-jitter15',
                                                 'loaded-2700-kernel-rtt80-loss1')]
-               + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-rtt150-jitter15', 'vnext-first-rtt150-jitter15')],
+               + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-rtt150-jitter15', 'vnext-first-rtt150-jitter15')]
+               + [(INK+'::test_fresh_ordinary_editors_over_delayed_network','3m')],
 }
 
 

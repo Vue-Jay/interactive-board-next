@@ -563,3 +563,81 @@ await import("./test-ink-vnext-live.mjs");
   assert.equal(s.getObjectPose("paper").body.stickerInk[0].id,"paint");
   console.log("Nested annotation, immutable snapshot, malformed update isolation, erase and restore PASS");
 }
+
+// Only committed replace_fragments events can renew a watched cut target.
+{
+  const s=createConfirmedInkStore();
+  const attrs={generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3};
+  const finish=id=>({type:"finish",stroke_id:id,generation:1,offset:2});
+  const cut=(id,...parts)=>({type:"replace_fragments",stroke_id:id,children:parts.map((id,i)=>
+    ({...attrs,id,finished:true,points:[[i*10,0],[i*10+4,0]]}))});
+  const paths=watch=>Array.from(watch.leaves("root"),stroke=>stroke.id).sort();
+  s.apply({type:"snapshot_begin",sequence:0,stroke_count:0});
+  s.apply({type:"snapshot_end",sequence:0});
+  s.apply(page(1,begin("root",[[0,0],[70,0]]),finish("root"),begin("near",[[0,1],[70,1]]),finish("near")));
+  const root=s.get("root"),watch=s.watchCutLineage([root]);
+  assert.ok(watch); assert.deepEqual(paths(watch),["root"]);
+  assert.equal(s.watchCutLineage([root,root]),null);
+  assert.throws(()=>s.apply(page(5,cut("root","a1","a2"),cut("unknown","bad"))),/missing_stroke/);
+  assert.equal(s.get("root"),root); assert.deepEqual(paths(watch),["root"]);
+  let afterPublish;
+  const stop=s.subscribeChanges(()=>{afterPublish=paths(watch)});
+  s.apply(page(5,cut("root","a1","a2"),cut("a2","a3","a4")));
+  stop(); assert.deepEqual(afterPublish,["a1","a3","a4"]);
+  assert.ok(s.get("near")); assert.equal(s.watchCutLineage([root]),null);
+  s.apply(page(7,cut("a3")));
+  assert.deepEqual(paths(watch),["a1","a4"]);
+  s.apply(page(8,{type:"translate",stroke_id:"a1",generation:1,dx:1,dy:0}));
+  assert.equal(watch.leaves("root"),null,"transformed geometry cannot inherit a pending sweep");
+  watch.close();
+  const exhausted=s.watchCutLineage([s.get("a4")]);
+  assert.ok(exhausted);
+  s.apply(page(9,cut("a4"))); assert.equal(exhausted.leaves("a4").length,0,"whole removal is proven empty, not unknown");
+  s.apply({type:"snapshot_begin",sequence:9,stroke_count:2});
+  s.apply({type:"snapshot_part",sequence:9,records:[
+    {id:"near",offset:0,points:[[0,1],[70,1]],stroke:{...attrs,count:2,finished:true,translation:[0,0],rotation:0}},
+    {id:"a1",offset:0,points:[[0,0],[4,0]],stroke:{...attrs,generation:2,count:2,finished:true,translation:[1,0],rotation:0}}]});
+  s.apply({type:"snapshot_end",sequence:9});
+  assert.equal(exhausted.leaves("a4"),null,"snapshot may omit lineage; never infer a replacement by geometry");
+  const active=s.get("near");const slots=Array.from({length:4},()=>s.watchCutLineage([active]));
+  assert.ok(slots.every(Boolean));assert.equal(s.watchCutLineage([active]),null);
+  slots.forEach(x=>x.close());assert.ok(s.watchCutLineage([active]));
+}
+console.log("Confirmed cut lineage: exact committed descendants, atomic page validation, conservative transform/snapshot fences PASS");
+{
+  const s=createConfirmedInkStore();
+  const body=(id,generation,points)=>({id,generation,author:"teacher",kind:"pen",color:"#123456",weight:3,finished:true,points});
+  s.apply({type:"snapshot_begin",sequence:0,stroke_count:0});s.apply({type:"snapshot_end",sequence:0});
+  s.apply(page(1,begin("root",[[0,0],[12,0]]),{type:"finish",stroke_id:"root",generation:1,offset:2}));
+  const w=s.watchCutLineage([s.get("root")]);assert.ok(w);
+  s.apply(page(3,{type:"replace_fragments",stroke_id:"root",children:[body("left",1,[[0,0],[3,0]])]}));
+  assert.equal(w.leaves("root")[0].id,"left");
+  s.apply(page(4,{type:"restore_stroke",stroke_id:"root",removed:["left"],stroke:{
+    ...body("root",2,[[0,0],[12,0]]),translation:[0,0],rotation:0}},
+    {type:"replace_fragments",stroke_id:"root",children:[body("new-left",1,[[0,0],[3,0]])]}));
+  assert.equal(w.leaves("root"),null,"undo then recut in the same page cannot revive an earlier intent");
+  assert.ok(s.get("new-left"));w.close();
+}
+
+{
+  const {createInkCutLineage}=load("inkVNextCutLineage");
+  const stroke=id=>({id,generation:1,author:"author",kind:"pen",color:"#123456",weight:3,finished:true});
+  const originals=Array.from({length:32},(_,i)=>stroke("watched-"+i));
+  const live=new Map(originals.map(x=>[x.id,x]));
+  const lineage=createInkCutLineage(id=>live.get(id));
+  const watch=lineage.watch(originals);
+  assert.ok(watch);
+  lineage.apply(Array.from({length:2000},(_,i)=>({type:"changed",id:"other-"+i})));
+  assert.ok(originals.every(root=>watch.leaves(root.id)[0]===root));
+  const replacement=stroke("replacement");
+  live.delete(originals[0].id);live.set(replacement.id,replacement);
+  lineage.apply([{type:"cut",source:originals[0],children:[replacement]}]);
+  assert.equal(watch.leaves(originals[0].id)[0],replacement);
+  assert.equal(watch.leaves(originals[1].id)[0],originals[1]);
+  lineage.apply([{type:"cut",source:originals[1],children:[replacement]}]);
+  assert.equal(watch.leaves(originals[0].id),null);
+  assert.equal(watch.leaves(originals[1].id),null);
+  assert.equal(watch.leaves(originals[2].id)[0],originals[2]);
+  watch.close();
+}
+console.log("Indexed multi-sweep witnesses skip unrelated input and refuse ambiguous fragment ownership PASS");

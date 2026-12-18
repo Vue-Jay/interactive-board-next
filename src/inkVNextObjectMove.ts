@@ -3,6 +3,7 @@
  * Explicit isolated capability only; no separate socket or visual overlay. */
 import type {ConfirmedInkStore,ConfirmedObjectPose,InkPoint} from "./inkVNextStore";
 import {matchesQueuedInkIntent,type QueuedInkBatch} from "./inkVNextOutbox";
+import {BoardMotionInterruption} from "./inkVNextMotionNotice";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 export type ObjectMoveBounds=Readonly<{width:number;height:number;locked:boolean}>;
 type Bounds=ObjectMoveBounds;
@@ -13,7 +14,7 @@ type Gesture={origin:Map<string,ConfirmedObjectPose>;current:Map<string,Confirme
 type Options={store:ConfirmedInkStore;enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   bounds:(id:string)=>Bounds|undefined;canEdit:()=>boolean;newId:()=>string;
   clock:{set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void;now?:()=>number};
-  onError:(error:unknown)=>void;onChange:()=>void;
+  onError:(error:unknown)=>void;onInterrupted?:(error:BoardMotionInterruption)=>void;onChange:()=>void;
   onCompleted?:(before:ReadonlyMap<string,ConfirmedObjectPose>,after:ReadonlyMap<string,ConfirmedObjectPose>)=>void};
 const LIMIT=10000000,INTERVAL=40,IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 function same(a:ConfirmedObjectPose|undefined,b:ConfirmedObjectPose|undefined){
@@ -47,7 +48,13 @@ export function createStreamingObjectMove(options:Options){
       if(!snapshot&&!keys.has(id))continue;
       const actual=store.getObjectPose(id);
       if(!same(actual,previous)&&!same(actual,g.flight?.expected.get(id))){
-        stop("object_move_conflict");return;
+        if(g.flight||!options.onInterrupted)stop("object_move_conflict");
+        else{
+          clear();active=null;
+          publish(new Set(g.origin.keys()));
+          options.onInterrupted(new BoardMotionInterruption(g.last!==null));
+        }
+        return;
       }
     }
   });

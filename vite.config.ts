@@ -63,6 +63,42 @@ export default defineConfig({
         this.emitFile({type:'asset',fileName:'pdf-standard-fonts/'+name,source});
     }
   }, {
+    name: 'lektrus-offline-curriculum-manifest',
+    generateBundle(_options,bundle){
+      const chunks=Object.values(bundle);
+      const sourceEntries=['aiCurriculumGenerator.ts','LektrusSchoolDiagramView.tsx'];
+      const optional=sourceEntries.map(source=>chunks.find(chunk=>chunk.type==='chunk'&&chunk.facadeModuleId?.endsWith('/'+source)));
+      const board=chunks.find(chunk=>chunk.type==='chunk'&&chunk.facadeModuleId?.endsWith('/BoardApp.tsx'));
+      if(!board||board.type!=='chunk')throw Error('Missing board entry');
+      function staticClosure(entryName:string){
+        const paths=new Set<string>();
+        function visit(name:string){
+          if(paths.has(name))return;
+          const chunk=bundle[name];
+          if(!chunk||chunk.type!=='chunk'||!/^assets\/[A-Za-z0-9._-]+\.js$/.test(name))
+            throw Error('Invalid offline curriculum dependency');
+          paths.add(name);
+          for(const style of chunk.viteMetadata?.importedCss??[]){
+            if(bundle[style]?.type!=='asset'||!/^assets\/[A-Za-z0-9._-]+\.css$/.test(style))
+              throw Error('Invalid offline curriculum stylesheet');
+            paths.add(style);
+          }
+          chunk.imports.forEach(visit);
+        }
+        visit(entryName);
+        return paths;
+      }
+      const initial=staticClosure(board.fileName),assets=new Set<string>();
+      for(const entry of optional){
+        if(!entry||entry.type!=='chunk')throw Error('Missing optional board runtime');
+        if(initial.has(entry.fileName))throw Error('The board must not statically load optional views');
+        for(const dependency of staticClosure(entry.fileName))assets.add(dependency);
+      }
+      if(assets.size>40)throw Error('Optional board cache exceeds the worker manifest limit');
+      this.emitFile({type:'asset',fileName:'ai-offline-assets.json',
+        source:JSON.stringify({board:board.fileName,assets:[...assets].sort()})});
+    }
+  }, {
     name: 'lektrus-service-recovery',
     transformIndexHtml: {order:'pre',handler(html){
       return html.replace('</head>',recoveryScript+initialModuleFallback+'</head>').replace('<div id="root"></div>','<div id="root"></div>'+recoveryTemplate)

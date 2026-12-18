@@ -12,7 +12,7 @@ const geometry={};
 new Function("exports",compile(readFileSync("src/lektrusRotateResize.ts","utf8")))(geometry);
 const app=readFileSync("src/BoardApp.tsx","utf8");
 const fitBegin=app.indexOf("const fitItemToRect =");
-const fitEnd=app.indexOf("const connectorItemFromPoints =",fitBegin);
+const fitEnd=app.indexOf("const snappedConnectorEnd =",fitBegin);
 assert.ok(fitBegin>=0&&fitEnd>fitBegin);
 const plane={};
 new Function("exports",compile(readFileSync("src/coordinatePlane.ts","utf8")))(plane);

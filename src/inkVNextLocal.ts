@@ -7,6 +7,9 @@
 import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 const LIMIT_POINTS=500_000, LIMIT_LOCAL_STROKES=2048, PACKET=200;
+const INSERT_OPERATION_LIMIT=32;
+export const fitsOneInkInsertion=(points:number)=>Number.isSafeInteger(points)&&points>0&&
+  Math.ceil(points/PACKET)+1<=INSERT_OPERATION_LIMIT;
 const DRAW_IDLE_MS=8, DRAW_CADENCE_MS=25, DRAW_PRESSURE_MS=64, DRAW_PRESSURE_FLIGHTS=2;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 type Style={id:string;kind:"pen"|"marker";color:string;weight:number};
@@ -195,7 +198,7 @@ export function createLocalInkProjection(options:Options){
     for(const {style,points} of strokes){
       validateStart(style);
       operations+=Math.ceil(points.length/PACKET)+1;
-      if(operations>32)throw Error("Скопируйте меньше штрихов за один раз.");
+      if(operations>INSERT_OPERATION_LIMIT)throw Error("Скопируйте меньше штрихов за один раз.");
       if(!points.length||keys.has(style.id))throw Error("invalid_pasted_ink");
       keys.add(style.id);
       for(const p of points)point(p);

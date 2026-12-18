@@ -140,7 +140,11 @@ assert.deepEqual(activityScore(punctuationEdited.activity,{values:[",","∅"]}),
 const app=read("src/BoardApp.tsx");
 const patchHandler=app.slice(app.indexOf("   const patchSubjectBoardEntry="),app.indexOf("   const growSubjectBoard="));
 const handlerJs=ts.transpileModule(patchHandler,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
-const makeFixture=new Function("tone",handlerJs+`
+const merge={};
+new Function("exports",ts.transpileModule(read("src/lektrusLiveEditorMerge.ts"),{compilerOptions:{
+ target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS
+}}).outputText)(merge);
+const fixtureFactory=new Function("tone","mergeEditedValue","editorDiff",handlerJs+`
  const initial={id:"worksheet",kind:"graph",subjectBoardEntries:[{id:"entry",kind:"task",subject:tone,format:tone==="russian"?"text":"translation",details:{questions:"First question"}}]};
  const itemsRef={current:[initial]};
  let rendered=itemsRef.current;
@@ -152,6 +156,7 @@ const makeFixture=new Function("tone",handlerJs+`
  const change=fields=>patchSubjectBoardEntry("worksheet","entry",{...get(),...fields},true);
  return {get,change};
 `);
+const makeFixture=tone=>fixtureFactory(tone,merge.mergeEditedValue,merge.editorDiff);
 const fixture=makeFixture("russian");
 fixture.change({details:{questions:"Edited question"}});
 fixture.change({details:{questions:fixture.get().details.questions+"\n"}});

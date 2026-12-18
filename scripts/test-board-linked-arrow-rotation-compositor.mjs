@@ -8,27 +8,12 @@ const compile=(source)=>ts.transpileModule(source,{compilerOptions:{
  module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022
 }}).outputText;
 
-const connectBegin=app.indexOf("const connectorItemFromPoints =");
-const connectEnd=app.indexOf("const snappedConnectorEnd =",connectBegin);
-const bindBegin=app.indexOf("const bindingPoint =");
-const bindEnd=app.indexOf("const connectorAnchor =",bindBegin);
-const syncBegin=app.indexOf("const syncBoundConnectors =");
-const syncEnd=app.indexOf("function Connector(",syncBegin);
-assert.ok(connectBegin>0&&connectEnd>connectBegin&&bindBegin>0&&bindEnd>bindBegin);
-assert.ok(syncBegin>0&&syncEnd>syncBegin);
-let factory=app.slice(connectBegin,connectEnd);
-assert.ok(factory.includes("const pad = Math.max(12, weight * 3);"));
-factory=factory.replace("const pad = Math.max(12, weight * 3);",
- "rebuilds++;const pad = Math.max(12, weight * 3);");
-const runtime=[
- "let rebuilds=0;",
- factory,app.slice(bindBegin,bindEnd),app.slice(syncBegin,syncEnd),
- "exports.connectorItemFromPoints=connectorItemFromPoints;",
- "exports.syncBoundConnectors=syncBoundConnectors;",
- "exports.rebuilds=()=>rebuilds;"
-].join("\n");
+const connectorSource=readFileSync("src/boardConnectorProjection.ts","utf8");
+const anchor="const pad = Math.max(12, weight * 3);";
+assert.ok(connectorSource.includes(anchor));
+const runtime=connectorSource.replace(anchor,"rebuilds++;"+anchor);
 const model={};
-new Function("exports","createId",compile(runtime))(model,()=>"generated");
+new Function("exports",compile("let rebuilds=0;\n"+runtime+"\nexports.rebuilds=()=>rebuilds;"))(model);
 const helper={};
 new Function("exports",compile(drag))(helper);
 

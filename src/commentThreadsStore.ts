@@ -8,10 +8,10 @@ export type BoardCommentThread={
 };
 export type BoardCommentParticipant={user_id:string;display_name:string};
 
-export async function listBoardComments(boardId:string):Promise<BoardCommentThread[]>{
-  if(isSelfhostBackendEnabled())return selfhostBoardComments(boardId);
+export async function listBoardComments(boardId:string,signal?:AbortSignal):Promise<BoardCommentThread[]>{
+  if(isSelfhostBackendEnabled())return selfhostBoardComments(boardId,signal);
   if(!isRemoteBackendEnabled())return [];
-  return remoteRequest<BoardCommentThread[]>(`/rest/v1/board_comments?board_id=eq.${encodeURIComponent(boardId)}&select=id,board_id,author_id,author_name,parent_id,body,resolved,created_at,updated_at&order=created_at.asc`);
+  return remoteRequest<BoardCommentThread[]>(`/rest/v1/board_comments?board_id=eq.${encodeURIComponent(boardId)}&select=id,board_id,author_id,author_name,parent_id,body,resolved,created_at,updated_at&order=created_at.asc`,{signal});
 }
 export async function listBoardCommentParticipants(boardId:string):Promise<BoardCommentParticipant[]>{
   if(isSelfhostBackendEnabled())return selfhostBoardCommentParticipants(boardId);

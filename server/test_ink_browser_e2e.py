@@ -4,6 +4,7 @@ The ink-only gateway is mounted on a separate test ASGI application. No
 production board routes or migrations are used. Timing is input dispatch to
 DOM + two frame opportunities, not a physical display/pixel latency claim.
 """
+import re
 import asyncio
 from contextlib import AsyncExitStack
 import json
@@ -2628,20 +2629,21 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                     page.on("websocket",lambda ws,route=route:route.observe(ws.url,websocket=True))
                                 await asyncio.gather(*(c.attach(p) for c,p in zip(counters,pages)))
                                 for page,actor,auth,role in zip(pages,(TEACHER,STUDENT),(teacher,student),("owner","editor")):
+                                    if mode=="legacy" or sustained:
+                                        # The pilot has an explicit pen style; match it in the
+                                        # ordinary editor before the account preferences hydrate.
+                                        brush={"pen":{"color":"#123456","size":4},"marker":{"color":"#123456","size":12}}
+                                        await page.context.add_init_script(
+                                            "localStorage.setItem('lectris.ink-preferences.v1."+str(actor)+"',"+json.dumps(json.dumps(brush))+");")
                                     if sustained:
                                         # Standard production App route with real authenticated session.
                                         # No fixture BoardApp mount or synthetic pilot config.
                                         import time
                                         session=dict(access_token=auth["access_token"],refresh_token=auth["refresh_token"],
                                             expires_at=int(time.time())+int(auth.get("expires_in",900)),user=auth["user"])
-                                        # Preserve the measured matched brush, independent of
-                                        # account defaults in the ordinary application route.
-                                        brush={"pen":{"color":"#123456","size":4},"marker":{"color":"#123456","size":12}}
                                         await page.context.add_init_script(
                                             "if(!localStorage.getItem('lektrus.selfhost.session.v1'))"
-                                            "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+");"
-                                            "if(!localStorage.getItem('lectris.ink-preferences.v1."+str(actor)+"'))"
-                                            "localStorage.setItem('lectris.ink-preferences.v1."+str(actor)+"',"+json.dumps(json.dumps(brush))+")")
+                                            "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+");")
                                         await page.goto(origin+"/board/"+str(pilot))
                                         await wait_normal_motion_ready(page,timeout=120000)
                                         assert await page.locator("section.board").count()==0
@@ -2666,6 +2668,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                         assert await page.locator('[data-ink-id^="comparison-base-"]').count()==background_count
                                         assert await page.locator('[data-ink-id^="comparison-target-"]').count()==len(targets)
                                 await asyncio.sleep(1)
+                                camera=await check_loaded_normal_app_camera(pool,pages,pilot) if sustained else None
                                 async def settled(round_number):
                                     for _ in range(200):
                                         if mode=="legacy":
@@ -2675,16 +2678,20 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                             new=[i for i in all_items if i["id"] not in base_ids]
                                             counts=Counter(i.get("createdBy") for i in new)
                                             if len(ids)==len(set(ids))==1000+2*round_number and base_ids<=set(ids) and counts=={str(TEACHER):round_number,str(STUDENT):round_number}:
+                                                assert all((i['kind'],i['color'],i['weight'])==('pen','#123456',4) for i in new), 'Legacy draw style was not matched'
                                                 return
                                         else:
                                             room=await recover(pool,pilot)
                                             ids=set(room._strokes)
                                             new=[room.get(i) for i in ids-base_ids]
                                             if len(ids)==1000+2*round_number and base_ids<=ids and all(i.finished for i in new) and Counter(i.author for i in new)=={str(TEACHER):round_number,str(STUDENT):round_number}:
+                                                assert all((i.style.kind,i.style.color,i.style.weight)==('pen','#123456',4) for i in new), 'vNext draw style was not matched'
                                                 return
                                         await asyncio.sleep(.05)
                                     pytest.fail(f"{mode}: both authors' strokes did not converge after round {round_number}")
                                 result=await paired_draws(mode,pages,counters,settled)
+                                if camera is not None:
+                                    result["loaded_camera"]=camera
                                 async def read_geometry(*,include_finished=False):
                                     if mode=="legacy":
                                         assert not include_finished
@@ -2718,7 +2725,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                 if sustained:
                                     assert all(route["board_websockets"]==1 and route["application_entries"]>=2
                                                for route in result["transport_routes"])
-                                    print("Normal App route: two real accounts, authorized application gateway, held drawing/cut/move and sustained convergence PASS",flush=True)
+                                    print("Application entry using the dedicated pilot renderer: two real accounts, held drawing/cut/move and sustained convergence PASS",flush=True)
                                     assert all(stroke.finished for stroke in (await recover(pool,pilot))._strokes.values())
                                     for page in pages:
                                         assert await page.locator('[data-board-ink-pilot] [role="alert"]').count()==0
@@ -2749,7 +2756,7 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                             app.state.ink_vnext_gateway=None
                             application_gateway=None
                             await check_normal_app_ordinary_rollback(client,pool,chromium,url,api_origin,pilot,teacher,owner,original)
-                        print("Actual BoardApp sustained mixed:" if sustained else "Actual BoardApp paired comparison:",json.dumps({"scene_strokes":1000,
+                        print("Authenticated application entry, pilot-renderer sustained mixed:" if sustained else "Legacy BoardApp vs pilot-renderer paired comparison:",json.dumps({"scene_strokes":1000,
                             "scene_points":20000,"ordinary_objects":len(ordinary),"participants":2,"configured_rtt_ms":rtt_ms,
                             "one_way_jitter_ms":jitter_ms,"echo_rtt_ms":echo_rtt_ms,"viewport":[1200,840],
                             "profile":profile_id,"order":mode_order,"results":evidence,
@@ -2857,6 +2864,78 @@ async def wait_normal_motion_ready(page, *, timeout=30000):
         raise AssertionError(f"normal App readiness: {await page.evaluate(probe)}") from error
     state=await page.evaluate(probe)
     assert state["ready"] and not state["error"],state
+
+
+
+async def check_loaded_normal_app_camera(pool,pages,board):
+    """The same large board, two real viewers, wheel plus held middle-button pan."""
+    from ink_compare_browser import timing_summary
+
+    actor,peer=pages
+    surface='[data-board-ink-pilot] svg[aria-label="Тестовая доска"]'
+    actual="""selector=>{
+        const m=document.querySelector(selector)?.querySelector(':scope > g')?.getScreenCTM();
+        return m&&[m.a,m.b,m.c,m.d,m.e,m.f];
+    }"""
+    async def current(page):
+        return await page.evaluate(actual,surface)
+    svg=actor.locator(surface)
+    box=await svg.bounding_box()
+    assert box and box["width"]>=640 and box["height"]>=480
+    start_x=round(box["x"]+box["width"]*.42)
+    start_y=round(box["y"]+box["height"]*.39)
+    start=await current(actor)
+    untouched=await current(peer)
+    assert start and untouched and start[0]>0 and abs(start[1])+abs(start[2])<.001
+    original=(await recover(pool,board)).snapshot()
+    await svg.evaluate("""el=>{
+        const trace={gaps:[],last:null,frame:0};
+        const tick=t=>{
+            if(trace.last!==null&&trace.gaps.length<300)trace.gaps.push(t-trace.last);
+            trace.last=t;trace.frame=requestAnimationFrame(tick);
+        };
+        trace.frame=requestAnimationFrame(tick);el.__cameraAccept=trace;
+    }""")
+    try:
+        await actor.mouse.move(start_x,start_y)
+        await actor.mouse.wheel(0,-150)
+        zoomed=await actor.wait_for_function(
+            """({selector,initial})=>{
+                const m=document.querySelector(selector)?.querySelector(':scope > g')?.getScreenCTM();
+                return m&&m.a>initial+.05&&[m.a,m.b,m.c,m.d,m.e,m.f];
+            }""",arg={"selector":surface,"initial":start[0]},timeout=5000)
+        zoomed=await zoomed.json_value()
+        wx=(start_x-start[4])/start[0];wy=(start_y-start[5])/start[3]
+        assert abs(zoomed[0]*wx+zoomed[4]-start_x)<=1.5
+        assert abs(zoomed[3]*wy+zoomed[5]-start_y)<=1.5
+        dx,dy=66,36
+        await actor.mouse.down(button="middle")
+        try:
+            # Several actual frames while the middle button is still down.
+            for step in (1,2,3,4,5,6):
+                await actor.mouse.move(start_x+dx*step/6,start_y+dy*step/6)
+                await actor.evaluate("()=>new Promise(requestAnimationFrame)")
+            await actor.wait_for_function("""({selector,x,y,z})=>{
+                const m=document.querySelector(selector)?.querySelector(':scope > g')?.getScreenCTM();
+                return m&&Math.abs(m.a-z)<.001&&Math.abs(m.e-x)<=1.5&&Math.abs(m.f-y)<=1.5;
+            }""",arg={"selector":surface,"x":zoomed[4]+dx,"y":zoomed[5]+dy,"z":zoomed[0]},timeout=5000)
+            assert await current(peer)==untouched,"camera leaked into the other browser"
+            assert (await recover(pool,board)).snapshot()==original,"navigation wrote to the drawing stream"
+        finally:
+            await actor.mouse.up(button="middle")
+    finally:
+        gaps=await svg.evaluate("""el=>{
+            const trace=el.__cameraAccept;
+            cancelAnimationFrame(trace.frame);delete el.__cameraAccept;return trace.gaps;
+        }""")
+        await svg.focus()
+        await actor.keyboard.press("Home")
+    assert await current(actor)==start,"Home did not restore the loaded camera"
+    assert await current(peer)==untouched
+    assert (await recover(pool,board)).snapshot()==original
+    assert gaps
+    return {"raf_gap_ms":timing_summary(gaps),"raf_over_33ms":sum(g>33.34 for g in gaps),
+            "held_camera":True,"world_unchanged":True}
 
 
 async def check_normal_app_ordinary_motion(pool,pages,board):
@@ -3503,6 +3582,200 @@ async def check_normal_app_whole_eraser(pool,board,teacher,observer):
     print("Normal App whole eraser: two held whole-stroke removals, no fragments, grouped undo/redo PASS",flush=True)
 
 
+async def check_paired_fresh_ordinary_editors(client,monkeypatch,chromium,origin,api_origin,teacher,student,owner,ready,network,order):
+    """Both production editors on new disposable boards with identical paint.
+    Unlike the broader network fixture, neither side mounts the pilot SVG.
+    """
+    import time
+    from collections import Counter
+    from uuid import UUID
+    from ink_compare_browser import paired_draws,WireCounter
+    from ink_journal import append_batch
+    from test_ink_operations import begin,finish
+
+    pool=app.state.pool
+    boards={}
+    with monkeypatch.context() as policies:
+        for mode in ("legacy","vnext"):
+            policies.setattr(app.state,"ink_vnext_creation_paused",mode=="legacy")
+            response=await client.post("/api/v1/boards",headers=owner,json={"title":"Matched ordinary board"})
+            assert response.status_code==201,response.text
+            boards[mode]=UUID(response.json()["id"])
+    legacy,native=boards["legacy"],boards["vnext"]
+    async with pool.acquire() as conn:
+        for mode,board in boards.items():
+            assert await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1",board) is (mode=="vnext")
+            await conn.execute("INSERT INTO board_members(board_id,user_id,role,participant_role) VALUES($1,$2,'editor','student')",board,STUDENT)
+    scene=[{"id":f"comparison-base-{i}","kind":"pen","createdBy":str(TEACHER),
+        "x":10+(i%90)*8,"y":460+(i//90)*4,"width":5,"height":3,
+        "color":"#123456","weight":4,"text":"","points":[{"x":j/4,"y":j%2} for j in range(20)]}
+        for i in range(1000)]
+    keys={item["id"] for item in scene}
+    response=await client.put(f"/api/v1/boards/{legacy}/document",headers=owner,json={"expected_version":0,"document":{
+        "version":1,"title":"Matched ordinary board","view":{"x":0,"y":0,"zoom":1},"items":scene}})
+    assert response.status_code==200,response.text
+    async def authorize(_conn,board,actor,*_):
+        assert (board,actor)==(native,TEACHER)
+    for start in range(0,len(scene),12):
+        ops=[]
+        for item in scene[start:start+12]:
+            key=item["id"]
+            coords=[[item["x"]+p["x"],item["y"]+p["y"]] for p in item["points"]]
+            ops.extend([{**begin(key,"start-"+key,coords),"weight":4,"color":"#123456"},finish(key,"finish-"+key,len(coords))])
+        await append_batch(pool,native,TEACHER,ops,authorize=authorize,pilot_epoch=1)
+    result=[]
+    for mode in order:
+        board=boards[mode]
+        contexts=[await chromium.new_context(viewport={"width":1200,"height":840},service_workers="block") for _ in range(2)]
+        try:
+            pages=[await ctx.new_page() for ctx in contexts]
+            routes=[ComparisonRoutes(mode,api_origin,paired_board=str(board)) for _ in pages]
+            counters=[WireCounter() for _ in pages]
+            for page,route,auth,actor in zip(pages,routes,(teacher,student),(TEACHER,STUDENT)):
+                session=dict(access_token=auth["access_token"],refresh_token=auth["refresh_token"],
+                    expires_at=int(time.time())+int(auth.get("expires_in",900)),user=auth["user"])
+                brush={"pen":{"color":"#123456","size":4},"marker":{"color":"#123456","size":12}}
+                await page.context.add_init_script(
+                    "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(session))+");"
+                    "localStorage.setItem('lectris.ink-preferences.v1."+str(actor)+"',"+json.dumps(json.dumps(brush))+");")
+                page.on("request",lambda req,route=route:route.observe(req.url))
+                page.on("websocket",lambda ws,route=route:route.observe(ws.url,websocket=True))
+            await asyncio.gather(*(counter.attach(page) for counter,page in zip(counters,pages)))
+            await asyncio.gather(*(page.goto(origin+"/board/"+str(board)) for page in pages))
+            if mode=="vnext":await asyncio.gather(*(ready(page) for page in pages))
+            else:
+                for page in pages:
+                    await page.locator("section.board").wait_for(timeout=90000)
+                    await page.locator(".presence-live-dot.connection-online").wait_for(state="attached",timeout=30000)
+                    assert not await page.locator("[data-board-authority=vnext]").count()
+            for page in pages:
+                assert not await page.locator("[data-board-ink-pilot]").count()
+                await page.locator('[data-interface-control="pen"]:visible').first.click()
+            expected_authors={str(TEACHER),str(STUDENT)}
+            async def settled(round_number):
+                for _ in range(200):
+                    if mode=="vnext":
+                        state=await recover(pool,board)
+                        observed=set(state._strokes)
+                        fresh=[s for k,s in state._strokes.items() if k not in keys]
+                        authors=[s.author for s in fresh if s.finished and s.style.kind=="pen" and s.style.weight==4 and s.style.color=="#123456"]
+                    else:
+                        reply=await client.get(f"/api/v1/boards/{board}/document",headers=owner)
+                        assert reply.status_code==200,reply.text
+                        doc=reply.json()["document"]
+                        rows=doc["items"]+[entry["stroke"] for entry in doc.get("ink",[])]
+                        observed={s["id"] for s in rows}
+                        assert len(observed)==len(rows)
+                        fresh=[s for s in rows if s["id"] not in keys]
+                        authors=[s["createdBy"] for s in fresh if s["kind"]=="pen" and s["weight"]==4 and s["color"]=="#123456"]
+                    if keys<=observed and len(fresh)==len(authors)==2*round_number and Counter(authors)==dict.fromkeys(expected_authors,round_number):
+                        return
+                    await asyncio.sleep(.075)
+                pytest.fail(f"{mode}: both authors' ordinary-board stroke counts, style or history failed to converge")
+            row=await paired_draws(mode,pages,counters,settled,rounds=3,geometry_mode="legacy")
+            if mode=="vnext":assert row["seen_while_both_held"]==6
+            row["transport_routes"]=[route.verified() for route in routes]
+            row.pop("samples")
+            result.append(row)
+        finally:await asyncio.gather(*(ctx.close() for ctx in contexts))
+    print("Paired ordinary application routes:",json.dumps({"boards":result,"scene_strokes":1000,"mode_order":order,"network":network,
+        "limitations":"disposable local server and TCP relay when configured, 6 observations per writer; not a physical FPS or WAN claim"},ensure_ascii=False),flush=True)
+
+
+@pytest.mark.asyncio
+async def test_fresh_ordinary_editors_over_delayed_network(client,tmp_path,monkeypatch):
+    """Run the same normal App comparison with TCP latency in the network shard.
+
+    The capacity shard covers direct ordinary editors in the full native
+    lesson. Don't replay that entire lesson or substitute the pilot renderer.
+    """
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from playwright.async_api import async_playwright
+    from ink_application_gateway import create_application_gateway
+    from app import _subscribers
+
+    rtt,jitter=150,15
+    evidence={"configured_rtt_ms":rtt,"one_way_jitter_ms":jitter,
+              "echo_rtt_ms":await calibrate(rtt,jitter)}
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1",0))
+        web_port=reservation.getsockname()[1]
+    origin=f"http://127.0.0.1:{web_port}"
+    monkeypatch.setenv("LEKTRUS_DEPLOYMENT_ORIGINS",origin)
+    assets=tmp_path/"paired-ordinary-assets"
+    assets.mkdir()
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(assets))
+    teacher,owner=await sign_in(client,"teacher@example.test")
+    student,_=await sign_in(client,"student@example.test")
+    pool=app.state.pool
+    async with pool.acquire() as conn:
+        for name in ("ink_journal.sql","ink_protocol_fence.sql"):
+            await conn.execute((Path(__file__).with_name("experimental_sql")/name).read_text())
+    assert app.state.ink_vnext_gateway is None
+    gateway=create_application_gateway(pool,set(),[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),
+        new_boards=True)
+    app.state.ink_vnext_gateway=gateway
+    isolated=FastAPI()
+    isolated.add_middleware(CORSMiddleware,allow_origins=[origin],allow_credentials=False,
+        allow_methods=["GET","HEAD","POST","PUT","PATCH","DELETE"],
+        allow_headers=["Authorization","Content-Type"])
+    isolated.mount("/",app)
+    try:
+        async with AsyncExitStack() as resources:
+            listener=resources.enter_context(socket.socket())
+            listener.bind(("127.0.0.1",0));listener.listen(128)
+            api_port=await resources.enter_async_context(delayed_port(listener.getsockname()[1],rtt,jitter))
+            api_origin=f"http://127.0.0.1:{api_port}"
+            server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
+            server.install_signal_handlers=lambda:None
+            loop=asyncio.create_task(server.serve(sockets=[listener]))
+            async def close_server():
+                server.should_exit=True
+                await asyncio.wait_for(loop,10)
+            resources.push_async_callback(close_server)
+            with (tmp_path/"delayed-ordinary-vite.log").open("wb") as log:
+                vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
+                    "--host","127.0.0.1","--port",str(web_port),"--strictPort",cwd=ROOT,
+                    env={**os.environ,"VITE_LEKTRUS_BACKEND":"selfhost","VITE_LEKTRUS_API_ORIGIN":api_origin},
+                    stdout=log,stderr=asyncio.subprocess.STDOUT)
+                async def close_frontend():
+                    if vite.returncode is not None:return
+                    vite.terminate()
+                    try:await asyncio.wait_for(vite.wait(),5)
+                    except asyncio.TimeoutError:
+                        vite.kill();await vite.wait()
+                resources.push_async_callback(close_frontend)
+                async with httpx.AsyncClient(timeout=2) as http:
+                    for _ in range(150):
+                        assert not loop.done() and vite.returncode is None
+                        try:
+                            if server.started and (await http.get(origin)).status_code==200:break
+                        except httpx.HTTPError:pass
+                        await asyncio.sleep(.1)
+                    else:pytest.fail("delayed ordinary-editor stand startup failed")
+                    for method,headers in (("POST","authorization,content-type"),("GET","authorization")):
+                        answer=await http.options(api_origin+"/api/v1/boards",headers={
+                            "Origin":origin,"Access-Control-Request-Method":method,
+                            "Access-Control-Request-Headers":headers})
+                        assert (answer.status_code,answer.headers.get("access-control-allow-origin"))==(200,origin),answer.text
+                async with async_playwright() as pw:
+                    browser=await pw.chromium.launch(args=["--no-sandbox","--disable-dev-shm-usage",
+                        "--disable-background-timer-throttling","--disable-renderer-backgrounding",
+                        "--disable-backgrounding-occluded-windows"])
+                    try:
+                        async def ready(page):
+                            await page.wait_for_function(
+                                """()=>document.querySelector('[data-board-authority=vnext]')?.dataset.authorityEditReady==='true'
+                                    && !!document.querySelector('section.board')""",timeout=90000)
+                        await check_paired_fresh_ordinary_editors(client,monkeypatch,browser,origin,api_origin,
+                            teacher,student,owner,ready,evidence,("vnext","legacy"))
+                    finally:await browser.close()
+    finally:
+        app.state.ink_vnext_gateway=None
+        await gateway.aclose()
+
+
 @pytest.mark.asyncio
 async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypatch):
     """Actual create dialog, invite, ordinary toolbar, held rendered geometry,
@@ -3515,6 +3788,16 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     from ink_compare_browser import PROBE, SCREEN
     from uuid import UUID
     import time
+    # Optional existing-test profile, not a second default CI invocation.
+    # Both application writers traverse the very same relay and API origin.
+    native_rtt=int(os.environ.get("LEKTRUS_TEST_NATIVE_PAIR_RTT_MS","0"))
+    assert native_rtt in (0,150)
+    native_jitter=15 if native_rtt else 0
+    pair_order=os.environ.get("LEKTRUS_TEST_NATIVE_PAIR_ORDER","legacy-first")
+    assert pair_order in ("legacy-first","vnext-first")
+    pair_modes=("legacy","vnext") if pair_order=="legacy-first" else ("vnext","legacy")
+    echo_probe=await calibrate(native_rtt,native_jitter) if native_rtt else None
+    pair_network={"configured_rtt_ms":native_rtt,"one_way_jitter_ms":native_jitter,"echo_rtt_ms":echo_probe}
     monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"native-assets"))
     pool=app.state.pool
     teacher,owner=await sign_in(client,"teacher@example.test")
@@ -3606,7 +3889,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     monkeypatch.delenv("LEKTRUS_ADMIN_MIGRATION_ENABLED")
     await gateway.aclose()
     gateway=create_application_gateway(pool,set(),[origin],legacy_busy=lambda board:bool(_subscribers.get(board)),
-        new_boards=True,persistent_imports=True)
+        new_boards=True,persistent_imports=True,mixed_translation_test_scope=lambda key:key!=imported)
     app.state.ink_vnext_gateway=gateway
     assert not gateway.boards and await gateway.board_kind(imported)=="imported"
     entry=await client.get(f"/api/v1/boards/{imported}/ink-vnext/entry",headers=owner)
@@ -3627,10 +3910,13 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
     async with AsyncExitStack() as resources:
         listener=resources.enter_context(socket.socket())
         listener.bind(("127.0.0.1",0));listener.listen(128)
-        api_origin=f"http://127.0.0.1:{listener.getsockname()[1]}"
+        api_port=listener.getsockname()[1]
+        if native_rtt:
+            api_port=await resources.enter_async_context(delayed_port(api_port,native_rtt,native_jitter))
+        api_origin=f"http://127.0.0.1:{api_port}"
         server=uvicorn.Server(uvicorn.Config(isolated,log_level="error",lifespan="off"))
         server.install_signal_handlers=lambda:None
-        task=asyncio.create_task(server.serve(sockets=[listener]))
+        serve_task=asyncio.create_task(server.serve(sockets=[listener]))
         try:
             with (tmp_path/"native-vite.log").open("wb") as log:
                 vite=await asyncio.create_subprocess_exec("node","node_modules/vite/bin/vite.js",
@@ -3639,7 +3925,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                     stdout=log,stderr=asyncio.subprocess.STDOUT)
                 async with httpx.AsyncClient(timeout=2) as http:
                     for _ in range(150):
-                        assert not task.done() and vite.returncode is None
+                        assert not serve_task.done() and vite.returncode is None
                         try:
                             if server.started and (await http.get(origin)).status_code==200:break
                         except httpx.HTTPError:pass
@@ -3664,6 +3950,8 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         rollback_responses=[]
                         object_batches=[set(),set()]
                         order_pulls=[0,0]
+                        text_format_echoes={}
+                        terminal_sweep_replies=[]
                         def track_socket(ws,index):
                             sockets[index].append(ws.url)
                             if "/ink-vnext/events" not in ws.url:
@@ -3677,6 +3965,21 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                                         if op["type"] in ("object_set","object_translate"):
                                             object_batches[index].add((op["type"],op["op_id"].startswith("d2_")))
                             ws.on("framesent",on_send)
+                            if index==1:
+                                socket_number=len(sockets[index])
+                                def on_receive(data):
+                                    frame=json.loads(data)
+                                    if frame.get("type")=="rejected" and frame.get("terminal_sweep") is True:
+                                        terminal_sweep_replies.append((socket_number,frame["request_id"],
+                                            frame["reason"],frame["observed_head"]))
+                                    if not text_format_echoes or frame.get("type")!="operations":return
+                                    for batch in frame["batches"]:
+                                        for row in batch:
+                                            op=row["effect"]
+                                            target=(op.get("id"),op.get("generation"))
+                                            if op.get("type")=="object_pose" and target in text_format_echoes:
+                                                text_format_echoes[target].set()
+                                ws.on("framereceived",on_receive)
                         for index,(page,auth) in enumerate(zip(pages,(teacher,student))):
                             session=dict(access_token=auth["access_token"],refresh_token=auth["refresh_token"],
                                 expires_at=int(time.time())+int(auth.get("expires_in",900)),user=auth["user"])
@@ -3750,7 +4053,11 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         initial_pulls=order_pulls.copy()
                         assert all(initial_pulls)
                         for actor,peer,y,author in ((a,b,220,TEACHER),(b,a,340,STUDENT)):
+                            if author==TEACHER:
+                                await actor.locator(".welcome-card").wait_for(state="visible",timeout=5000)
                             await choose(actor,"pen")
+                            if author==TEACHER:
+                                assert not await actor.locator(".welcome-card").count()
                             before=set((await recover(pool,board))._strokes)
                             await drag(actor,(350,y),(440,y))
                             try:
@@ -3820,6 +4127,43 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await pixel(b,[check(430,260),check(430,284)]);await ready(a)
                         await a.locator('button[aria-label="Повторить"]:visible').first.click()
                         await pixel(b,[check(430,260),check(430,284,False)]);await ready(a)
+                        # Alt-copy on one already translated stroke is a
+                        # local ghost until release, not an original move.
+                        before_alt_ink=await recover(pool,board)
+                        source_ink=before_alt_ink.get(stroke_ids[0])
+                        at=await screen(a,430,260)
+                        for cancel in (True,False):
+                            await a.mouse.move(*at)
+                            await a.keyboard.down("Alt")
+                            try:
+                                await a.mouse.down()
+                                await a.mouse.move(at[0]+38,at[1]+56,steps=10)
+                                await a.locator("[data-native-copy-preview]").wait_for(timeout=7000)
+                                assert (await recover(pool,board)).snapshot()==before_alt_ink.snapshot()
+                                await pixel(b,[check(430,260),check(468,316,False)])
+                                if cancel:
+                                    await a.locator("section.board").dispatch_event("pointercancel",{
+                                        "pointerId":1,"pointerType":"mouse","bubbles":True})
+                            finally:
+                                await a.mouse.up()
+                                await a.keyboard.up("Alt")
+                            await a.locator("[data-native-copy-preview]").wait_for(state="detached",timeout=7000)
+                            if cancel:
+                                assert (await recover(pool,board)).snapshot()==before_alt_ink.snapshot()
+                        alt_ink=await wait_room(board,lambda v:len(v._strokes)==len(before_alt_ink._strokes)+1
+                            and all(s.finished for s in v._strokes.values()))
+                        copy_key,=set(alt_ink._strokes)-set(before_alt_ink._strokes)
+                        placed=alt_ink.get(copy_key)
+                        assert alt_ink.get(source_ink.stroke_id)==source_ink
+                        assert placed.author==str(TEACHER) and placed.style==source_ink.style
+                        assert len(placed.all_points())==len(source_ink.all_points())
+                        for (x,y),p in zip(source_ink.all_points(),placed.all_points()):
+                            assert p==pytest.approx((x+38,y+56),abs=.01)
+                        await pixel(b,[check(430,260),check(468,316)]);await ready(a)
+                        await a.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await pixel(b,[check(430,260),check(468,316,False)]);await ready(a)
+                        assert (await recover(pool,board)).get(source_ink.stroke_id)==source_ink
+                        print("Native single-stroke Alt-copy: exact translated points, Cancel, peer and one-step Undo PASS",flush=True)
                         # Both roles erase the other's unlocked ink, before mouseup.
                         for actor,peer,key,y in ((b,a,stroke_ids[0],260),(a,b,stroke_ids[1],380)):
                             await choose(actor,"eraser")
@@ -3839,6 +4183,182 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.locator('button[aria-label="Отменить"]:visible').first.click()
                         await pixel(b,[check(430,380),check(510,380)]);await ready(a)
                         await wait_room(board,lambda v:v.get(stroke_ids[1]) is not None and v.get(stroke_ids[0]) is None)
+                        # Both editors cut disjoint positions on the same initial
+                        # stroke, but the student's sweep also crosses a second
+                        # line. Delay one real atomic submit to make
+                        # the ordering deterministic; retain real socket, DB,
+                        # editor controls and durability on both sides.
+                        await choose(a,"pen")
+                        await drag(a,(350,470),(530,470));await a.mouse.up();await ready(a)
+                        await drag(a,(350,484),(530,484));await a.mouse.up();await ready(a)
+                        await pixel(b,[check(390,470),check(490,470),check(490,484)])
+                        await choose(b,"eraser")
+                        await b.locator('[data-eraser-mode="partial"]:visible').first.click()
+                        await b.get_by_role("button",name=re.compile(r": 16 пикселей$")).first.click()
+                        await b.evaluate("""board=>{
+                            const send=WebSocket.prototype.send;
+                            const race={hold:true,wire:null,socket:null,request:null,dropped:false,retried:[]};
+                            window.__sameStrokeCut=race;
+                            WebSocket.prototype.send=function(data){
+                                if(typeof data==='string'&&new URL(this.url).pathname.endsWith('/'+board+'/ink-vnext/events')){
+                                    const packet=JSON.parse(data);
+                                    if(race.hold&&packet.type==='submit'&&packet.operations.length===2&&
+                                        packet.operations.every(op=>op.type==='cut_sweep')){
+                                        if(race.wire)throw Error('same stroke fixture received an unexpected second sweep');
+                                        race.wire=data;race.socket=this;race.request=packet.request_id;return;
+                                    }
+                                    if(packet.type==='submit'&&packet.request_id===race.request){
+                                        race.retried.push({same:data===race.wire,newSocket:this!==race.socket});
+                                    }
+                                }
+                                return Reflect.apply(send,this,[data]);
+                            };
+                            race.release=()=>{
+                                const receive=race.socket.onmessage;
+                                if(typeof receive!=='function')throw Error('missing ink receive callback');
+                                race.socket.onmessage=function(event){
+                                    const frame=JSON.parse(event.data);
+                                    if(!race.dropped&&frame.type==='rejected'&&frame.terminal_sweep===true&&
+                                        frame.request_id===race.request){
+                                        race.dropped=true;
+                                        this.close(4001,'fixture: lost terminal reply');
+                                        return;
+                                    }
+                                    return Reflect.apply(receive,this,[event]);
+                                };
+                                race.hold=false;
+                                Reflect.apply(send,race.socket,[race.wire]);
+                            };
+                            race.restore=()=>{WebSocket.prototype.send=send};
+                        }""",str(board))
+                        await b.mouse.click(*(await screen(b,490,477)))
+                        await b.wait_for_function("!!window.__sameStrokeCut.wire",timeout=12000)
+                        await choose(a,"eraser")
+                        await a.locator('[data-eraser-mode="partial"]:visible').first.click()
+                        await a.get_by_role("button",name=re.compile(r": 16 пикселей$")).first.click()
+                        await a.mouse.click(*(await screen(a,390,470)))
+                        await asyncio.gather(*(pixel(view,[check(390,470,False),check(490,470),check(490,484)]) for view in (a,b)))
+                        await ready(a)
+                        await choose(a,"pen")
+                        await a.locator("section.board.board-tool-pen").wait_for(timeout=5000)
+                        await b.locator("section.board.board-tool-eraser").wait_for(timeout=5000)
+                        await drag(a,(464,477),(516,477));await a.mouse.up();await ready(a)
+                        await pixel(b,[check(490,477)])
+                        # Sample every rendered frame, not just the converged final
+                        # state: the first participant's erased gap must never flash
+                        # back when the second participant retries or uses Undo/Redo.
+                        start_watch=f"""checks=>{{
+                            const inspect={PROBE};
+                            const state={{frames:0,violations:0}};
+                            const watch=()=>{{
+                                state.frames++;
+                                if(!inspect({{mode:"legacy",start:false,checks,independent:true}}).initial)state.violations++;
+                                state.token=requestAnimationFrame(watch);
+                            }};
+                            window.__removedInkInvariant=state;watch();
+                        }}"""
+                        await asyncio.gather(*(view.evaluate(start_watch,[check(390,470,False)]) for view in (a,b)))
+                        await b.evaluate("window.__sameStrokeCut.release()")
+                        for view in (a,b):
+                            await pixel(view,[check(390,470,False),check(490,470,False),check(490,484,False),check(490,477),check(440,470)])
+                        await ready(b)
+                        await a.locator("section.board.board-tool-pen").wait_for(timeout=5000)
+                        await b.locator("section.board.board-tool-eraser").wait_for(timeout=5000)
+                        assert not await b.locator('.board-authority-error[role="alert"]').count()
+                        fault=await b.evaluate("""()=>{const r=window.__sameStrokeCut;r.restore();return {dropped:r.dropped,retried:r.retried,request:r.request}}""")
+                        rejected_request=fault.pop("request")
+                        assert fault=={"dropped":True,"retried":[{"same":True,"newSocket":True}]},fault
+                        # The server closes both sessions that emit a terminal
+                        # rejection: the dropped reply and the exact retry.
+                        # Only a third session can prove the rejected prefix
+                        # via catch-up and unblock the following edits.
+                        assert len(terminal_sweep_replies)==2, terminal_sweep_replies
+                        first,duplicate=terminal_sweep_replies
+                        assert first[0]<duplicate[0]
+                        assert first[1:]==duplicate[1:]==(rejected_request,"missing_or_stale_stroke",first[3])
+                        async with pool.acquire() as conn:
+                            assert await conn.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE board_id=$1 AND actor=$2 AND rejected_sweep",board,STUDENT)==1
+                        await b.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await pixel(a,[check(390,470,False),check(490,470),check(490,484),check(490,477)]);await ready(b)
+                        await b.locator('button[aria-label="Повторить"]:visible').first.click()
+                        await asyncio.gather(*(pixel(view,[check(390,470,False),check(490,470,False),
+                            check(490,484,False),check(490,477)]) for view in (a,b)))
+                        await ready(b)
+                        snapshots=await asyncio.gather(*(view.evaluate("""()=>{
+                            const state=window.__removedInkInvariant;
+                            cancelAnimationFrame(state.token);delete window.__removedInkInvariant;
+                            return {frames:state.frames,violations:state.violations};
+                        }""") for view in (a,b)))
+                        assert all(row["frames"]>1 and row["violations"]==0 for row in snapshots),snapshots
+                        await choose(b,"pen")
+                        await drag(b,(340,510),(420,510));await b.mouse.up()
+                        await pixel(a,[check(400,510)]);await ready(b)
+                        await b.reload();await ready(b)
+                        await pixel(b,[check(390,470,False),check(490,470,False),check(490,484,False),check(490,477),check(400,510)])
+                        print("Concurrent compound eraser: exact rejection, three gaps, protected new neighbor, personal undo/redo, fresh draw and reload PASS",flush=True)
+                        # Independent classroom gate: three real BoardApp sessions,
+                        # nobody releases a pointer until everybody sees both peers.
+                        [(third_id,third_email)]=await seed_browser_students(pool,board,TEACHER,STUDENT,3)
+                        third,_=await sign_in(client,third_email)
+                        third_ctx=await chromium.new_context(viewport={"width":1280,"height":900},service_workers="block")
+                        try:
+                            third_session=dict(access_token=third["access_token"],refresh_token=third["refresh_token"],
+                                expires_at=int(time.time())+int(third.get("expires_in",900)),user=third["user"])
+                            await third_ctx.add_init_script("if(!localStorage.getItem('lektrus.selfhost.session.v1'))"
+                                "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(third_session))+");")
+                            c=await third_ctx.new_page();await c.goto(origin+"/board/"+str(board));await ready(c)
+                            trio=(a,b,c);ys=(340,390,440)
+                            await asyncio.gather(*(view.wait_for_function(
+                                '''()=>document.querySelector('.presence-menu .presence-count')?.textContent==='3' ''',
+                                timeout=20000) for view in trio))
+                            menu=a.locator(".presence-menu")
+                            await menu.locator("summary").click()
+                            try:
+                                roster_entry=menu.locator(".presence-person").filter(
+                                    has_text="Load participant 0")
+                                await roster_entry.wait_for(timeout=5000)
+                                assert await roster_entry.count()==1
+                                assert await roster_entry.locator("small").text_content()=="Ученик"
+                            finally:await menu.locator("summary").click()
+                            await asyncio.gather(*(choose(view,"pen") for view in trio))
+                            baseline=(await recover(pool,board))._strokes
+                            starts=await asyncio.gather(*(screen(view,110,y) for view,y in zip(trio,ys)))
+                            await asyncio.gather(*(view.mouse.move(*start) for view,start in zip(trio,starts)))
+                            try:
+                                await asyncio.gather(*(view.mouse.down() for view in trio))
+                                for x in (145,195,245):
+                                    centers=await asyncio.gather(*(screen(view,x,y) for view,y in zip(trio,ys)))
+                                    await asyncio.gather(*(view.mouse.move(*center,steps=6) for view,center in zip(trio,centers)))
+                                await asyncio.gather(*(pixel(view,[check(222,y) for y in ys]) for view in trio))
+                                active=await wait_room(board,lambda v:len(set(v._strokes)-set(baseline))==3)
+                                trio_ids=set(active._strokes)-set(baseline)
+                                assert {active.get(key).author for key in trio_ids}=={str(TEACHER),str(STUDENT),str(third_id)}
+                                assert all(not active.get(key).finished for key in trio_ids)
+                            finally:await asyncio.gather(*(view.mouse.up() for view in trio))
+                            await wait_room(board,lambda v:all(v.get(key) and v.get(key).finished for key in trio_ids))
+                            await asyncio.gather(*(choose(view,"eraser") for view in trio))
+                            for view in trio:await view.locator('[data-eraser-mode="stroke"]:visible').first.click()
+                            peer_ys=(ys[1],ys[2],ys[0])
+                            centers=await asyncio.gather(*(screen(view,195,y) for view,y in zip(trio,peer_ys)))
+                            await asyncio.gather(*(view.mouse.move(*center) for view,center in zip(trio,centers)))
+                            try:
+                                await asyncio.gather(*(view.mouse.down() for view in trio))
+                                await wait_room(board,lambda v:all(v.get(key) is None for key in trio_ids))
+                                await asyncio.gather(*(pixel(view,[check(222,y,False) for y in ys]) for view in trio))
+                            finally:await asyncio.gather(*(view.mouse.up() for view in trio))
+                            for view, y in zip(trio,peer_ys):
+                                await ready(view);await view.locator('button[aria-label="Отменить"]:visible').first.click()
+                                await asyncio.gather(*(pixel(peer,[check(222,line,line==y) for line in ys]) for peer in trio))
+                                await ready(view);await view.locator('button[aria-label="Повторить"]:visible').first.click()
+                                await asyncio.gather(*(pixel(peer,[check(222,line,False) for line in ys]) for peer in trio))
+                            await asyncio.gather(*(view.reload() for view in trio))
+                            await asyncio.gather(*(ready(view) for view in trio))
+                            await asyncio.gather(*(pixel(view,[check(222,y,False) for y in ys]+[check(440,470),check(400,510)]) for view in trio))
+                            print("Three ordinary editors: held parallel ink and erases, personal history and reload agree PASS",flush=True)
+                        finally:await third_ctx.close()
+                        await asyncio.gather(*(view.wait_for_function(
+                            '''()=>document.querySelector('.presence-menu .presence-count')?.textContent==='2' ''',
+                            timeout=20000) for view in (a,b)))
                         # Exercise the normal editor, including insertion while ink survives.
                         await b.keyboard.press("t")
                         await b.mouse.click(*(await screen(b,720,200)))
@@ -3859,6 +4379,48 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.get_by_text("Урок 42",exact=True).first.wait_for(state="hidden",timeout=10000)
                         await history_click(b,"Повторить")
                         await a.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
+                        # The peer packet can beat React's view projection.
+                        # Coalesce disjoint changes without undoing the
+                        # teacher's already committed formatting.
+                        await asyncio.gather(ready(a),ready(b))
+                        restored_note=(await recover(pool,board)).object_poses[note.object_id]
+                        old_font=json.loads(restored_note.body).get("fontSize",20)
+                        key=(note.object_id,restored_note.generation+1)
+                        text_format_echoes[key]=asyncio.Event()
+                        for view in (a,b):
+                            await choose(view,"select")
+                            await view.locator(f'.board-object.object-text[data-object="{note.object_id}"]').click(timeout=8000)
+                        await b.get_by_role("button",name="Редактировать текст",exact=True).click(timeout=8000)
+                        edited_note_text="Урок 42, ответ ученика"
+                        await text.fill(edited_note_text)
+                        await b.evaluate("""()=>{
+                            const raf=window.requestAnimationFrame,cancel=window.cancelAnimationFrame;
+                            const scheduled=new Map();let ticket=0;
+                            window.requestAnimationFrame=cb=>{scheduled.set(--ticket,cb);return ticket;};
+                            window.cancelAnimationFrame=id=>id<0?scheduled.delete(id):cancel.call(window,id);
+                            window.releaseProjectionFixture=()=>{
+                                window.requestAnimationFrame=raf;window.cancelAnimationFrame=cancel;
+                                for(const cb of scheduled.values())raf.call(window,cb);
+                                delete window.releaseProjectionFixture;
+                            };
+                        }""")
+                        try:
+                            await a.get_by_role("button",name="Увеличить размер",exact=True).click(timeout=8000)
+                            await asyncio.wait_for(text_format_echoes[key].wait(),15)
+                            await b.evaluate("()=>new Promise(resolve=>setTimeout(resolve,0))")
+                            formatted=await wait_room(board,lambda v:v.object_poses[note.object_id].generation==key[1])
+                            want=json.loads(formatted.object_poses[note.object_id].body)
+                            assert want["fontSize"]==old_font+2 and want["text"]=="Урок 42"
+                            await b.keyboard.press("Control+Enter")
+                        finally:
+                            text_format_echoes.clear()
+                            await b.evaluate("()=>window.releaseProjectionFixture?.()")
+                        updated=await wait_room(board,lambda v:v.object_poses[note.object_id].generation>key[1])
+                        updated_note=updated.object_poses[note.object_id]
+                        assert updated.sequence==formatted.sequence+1
+                        assert updated_note.author==str(STUDENT)
+                        assert json.loads(updated_note.body)=={**want,"text":edited_note_text}
+                        await a.get_by_text(edited_note_text,exact=True).first.wait_for(timeout=10000)
                         await choose(b,"select")
                         await drag(b,(615,166),(655,206))
                         try:
@@ -3889,10 +4451,39 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await history_click(a,"Повторить")
                         await loaded(b)
                         await ready(a)
+                        # Redo reinstalls the image as a new generation; measure
+                        # the no-write interval against the post-redo pose.
+                        before_crop=await recover(pool,board)
                         await a.mouse.click(*(await screen(a,photo.x+photo.width/2,photo.y+photo.height/2)))
-                        await a.get_by_role("button",name="Обрезать изображение",exact=True).click(timeout=5000)
+                        # Hold the original fetch, not the already-painted preview.
+                        # The first crop gesture must not disappear into a loading
+                        # editor or acknowledge an operation that was never sent.
+                        original_fetch_started=asyncio.Event()
+                        release_original=asyncio.Event()
+                        async def hold_crop_original(route):
+                            if route.request.method=="GET":
+                                original_fetch_started.set()
+                                await release_original.wait()
+                            await route.continue_()
+                        original_url=api_origin+path
                         handle=a.locator(".inline-crop-handle.e")
-                        await handle.wait_for(timeout=5000)
+                        await a.route(original_url,hold_crop_original)
+                        try:
+                            await a.get_by_role("button",name="Обрезать изображение",exact=True).click(timeout=5000)
+                            await asyncio.wait_for(original_fetch_started.wait(),8)
+                            await a.get_by_text("Загрузка оригинала…",exact=True).wait_for(timeout=5000)
+                            assert await handle.count()==0
+                            await a.mouse.click(*(await screen(a,245,600)))
+                            assert await a.locator(".inline-image-crop").is_visible()
+                            still_waiting=await recover(pool,board)
+                            assert still_waiting.sequence==before_crop.sequence
+                            assert still_waiting.object_poses[photo.object_id]==before_crop.object_poses[photo.object_id]
+                        finally:
+                            release_original.set()
+                        # The request still belongs to the page route until it
+                        # has continued and the decoded original is visible.
+                        await handle.wait_for(timeout=8000)
+                        await a.unroute(original_url,hold_crop_original)
                         rect=await handle.bounding_box()
                         await a.mouse.move(rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2)
                         await a.mouse.down()
@@ -3942,6 +4533,68 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await a.locator(".object-color-square").first.click(timeout=5000)
                         await wait_room(board,lambda v:any(p.kind=="shape" and json.loads(p.body)["color"]=="#202124" for p in v.object_poses.values()))
                         await ready(a)
+                        # Mixed gesture through the real application route, not a component mount.
+                        mixed_shape=next(p for p in (await recover(pool,board)).object_poses.values() if p.kind=="shape")
+                        mx,my=mixed_shape.x+15,mixed_shape.y-45
+                        await choose(a,"pen")
+                        before_mixed=set((await recover(pool,board))._strokes)
+                        await drag(a,(mx,my),(mx+72,my));await a.mouse.up()
+                        drawn=await wait_room(board,lambda v:len(set(v._strokes)-before_mixed)==1 and
+                            v.get(next(iter(set(v._strokes)-before_mixed))).finished)
+                        mixed_key=next(iter(set(drawn._strokes)-before_mixed))
+                        await ready(a)
+                        async with pool.acquire() as conn:
+                            assert await conn.execute("UPDATE board_members SET role='viewer',participant_role='observer' WHERE board_id=$1 AND user_id=$2",board,third_id)=="UPDATE 1"
+                        observer_ctx=await chromium.new_context(viewport={"width":1280,"height":900},service_workers="block")
+                        try:
+                            await observer_ctx.add_init_script(
+                                "if(!localStorage.getItem('lektrus.selfhost.session.v1'))"
+                                "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps(third_session))+");")
+                            observer=await observer_ctx.new_page()
+                            await observer.goto(origin+"/board/"+str(board));await ready(observer,editing=False)
+                            await pixel(observer,[check(mx+45,my)])
+                            await choose(a,"select")
+                            await a.mouse.click(*(await screen(a,mixed_shape.x+mixed_shape.width/2,mixed_shape.y+mixed_shape.height/2)))
+                            await a.keyboard.down("Shift")
+                            try:await a.mouse.click(*(await screen(a,mx+45,my)))
+                            finally:await a.keyboard.up("Shift")
+                            grip=a.locator("[data-group-selection-drag]:visible").first
+                            await grip.wait_for(timeout=10000)
+                            rect=await grip.bounding_box()
+                            x,y=rect["x"]+rect["width"]/2,rect["y"]+rect["height"]/2
+                            await a.mouse.move(x,y);await a.mouse.down()
+                            try:
+                                await a.mouse.move(x+24,y+31,steps=12)
+                                await asyncio.gather(*(pixel(peer,[check(mx+69,my+31),check(mx+45,my,False)]) for peer in (b,observer)))
+                                await wait_room(board,lambda v:v.get(mixed_key).translation==(24,31) and
+                                    v.object_poses[mixed_shape.object_id].x==mixed_shape.x+24 and
+                                    v.object_poses[mixed_shape.object_id].y==mixed_shape.y+31)
+                                for peer in (b,observer):
+                                    await peer.wait_for_function("""({id,x,y})=>{
+                                      const node=[...document.querySelectorAll('.world [data-object]')].find(el=>el.dataset.object===id);
+                                      return !!node&&Math.abs(parseFloat(node.style.left)-x)<.1&&Math.abs(parseFloat(node.style.top)-y)<.1;
+                                    }""",arg={"id":mixed_shape.object_id,"x":mixed_shape.x+24,"y":mixed_shape.y+31},timeout=10000)
+                            finally:await a.mouse.up()
+                            await ready(a)
+                            stable=(await recover(pool,board)).sequence
+                            assert await observer.locator('[data-interface-control="pen"]:visible,[data-group-selection-drag]:visible').count()==0
+                            await drag(observer,(mx+69,my+31),(mx+110,my+50));await observer.mouse.up()
+                            await observer.keyboard.press("Control+z")
+                            assert (await recover(pool,board)).sequence==stable
+                            await history_click(a,"Отменить")
+                            await wait_room(board,lambda v:v.get(mixed_key).translation==(0,0) and
+                                v.object_poses[mixed_shape.object_id].x==mixed_shape.x and
+                                v.object_poses[mixed_shape.object_id].y==mixed_shape.y)
+                            await history_click(a,"Повторить")
+                            await wait_room(board,lambda v:v.get(mixed_key).translation==(24,31) and
+                                v.object_poses[mixed_shape.object_id].x==mixed_shape.x+24)
+                            await history_click(a,"Отменить")
+                            await wait_room(board,lambda v:v.get(mixed_key).translation==(0,0))
+                            await history_click(a,"Отменить")
+                            await wait_room(board,lambda v:v.get(mixed_key) is None)
+                            await ready(a)
+                            print("Native mixed group: peer and viewer delivery before release, one Undo/Redo, viewer cannot write PASS",flush=True)
+                        finally:await observer_ctx.close()
                         # Native resize stays private until pointer release.
                         shape=next(p for p in (await recover(pool,board)).object_poses.values() if p.kind=="shape")
                         await choose(a,"select")
@@ -4004,6 +4657,41 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         await history_click(a,"Отменить")
                         await b.wait_for_function("()=>document.querySelectorAll('.object-shape').length===1",timeout=8000)
                         await ready(a)
+                        # Alt-drag reuses one copy transaction, not a live move
+                        # of the original followed by a second write.
+                        await choose(a,"select")
+                        alt_base=await recover(pool,board)
+                        alt_pose=alt_base.object_poses[shape.object_id]
+                        start_alt=await screen(a,alt_pose.x+alt_pose.width/2,alt_pose.y+alt_pose.height/2)
+                        for cancel in (True,False):
+                            await a.mouse.move(*start_alt)
+                            await a.keyboard.down("Alt")
+                            try:
+                                await a.mouse.down()
+                                await a.mouse.move(start_alt[0]-36,start_alt[1]-32,steps=8)
+                                await a.locator("[data-native-copy-preview]").wait_for(timeout=7000)
+                                assert (await recover(pool,board)).sequence==alt_base.sequence
+                                assert await b.locator(".object-shape").count()==1
+                                if cancel:
+                                    await a.locator("section.board").dispatch_event("pointercancel",{
+                                        "pointerId":1,"pointerType":"mouse","bubbles":True})
+                                    await a.locator("[data-native-copy-preview]").wait_for(state="detached",timeout=7000)
+                            finally:
+                                await a.mouse.up()
+                                await a.keyboard.up("Alt")
+                            if cancel:assert (await recover(pool,board)).sequence==alt_base.sequence
+                        copied=await wait_room(board,lambda v:len(v.object_poses)==len(alt_base.object_poses)+1)
+                        created,=set(copied.object_poses)-set(alt_base.object_poses)
+                        duplicate=copied.object_poses[created]
+                        assert copied.sequence==alt_base.sequence+1 and copied.object_poses[shape.object_id]==alt_pose
+                        assert duplicate.author==str(TEACHER) and duplicate.body==alt_pose.body
+                        assert abs(duplicate.x-alt_pose.x+36)<.01 and abs(duplicate.y-alt_pose.y+32)<.01
+                        await b.locator(f'.object-shape[data-object="{created}"]').wait_for(timeout=8000)
+                        await ready(a)
+                        await history_click(a,"Отменить")
+                        await b.locator(f'.object-shape[data-object="{created}"]').wait_for(state="detached",timeout=8000)
+                        await ready(a)
+                        print("Native Alt-drag copy: private preview, Cancel and single placement, original unchanged, peer and Undo PASS",flush=True)
                         await a.keyboard.press("x")
                         await a.mouse.click(*(await screen(a,320,570)))
                         formula=a.get_by_role("dialog",name="Редактор формулы")
@@ -4086,6 +4774,15 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         linked=next(p for p in (await recover(pool,board)).object_poses.values() if p.kind=="connector")
                         assert json.loads(linked.body)["connectorStartBinding"]["itemId"]==note.object_id
                         await choose(b,"select")
+                        # A real DOM text selection left by a previous
+                        # gesture must not start a browser drag in place of
+                        # the board gesture. Only the target may be written.
+                        selected_text=b.locator(f'.object-text[data-object="{note.object_id}"] .text-display')
+                        await selected_text.evaluate("""el=>{
+                            const selection=window.getSelection(), range=document.createRange();
+                            range.selectNodeContents(el);selection.removeAllRanges();selection.addRange(range);
+                        }""")
+                        assert await b.evaluate("window.getSelection().toString()")
                         await drag(b,(anchor.x+15,anchor.y+15),(anchor.x+45,anchor.y+15))
                         try:
                             await wait_room(board,lambda v:abs(v.object_poses[note.object_id].x-anchor.x-30)<.1)
@@ -4210,6 +4907,58 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert all(("object_set",True) in kinds for kinds in object_batches)
                         assert ("object_translate",True) in object_batches[1]
                         assert all(bound for kinds in object_batches for _,bound in kinds)
+                        # Native application BoardApp is not the public
+                        # demo, despite its legacy-writer isolation flag.
+                        subject_trigger=a.get_by_role("button",name="Предметные инструменты",exact=True)
+                        await subject_trigger.click()
+                        subjects=a.get_by_role("dialog",name="Предметные инструменты",exact=True)
+                        subject=subjects.get_by_label("Предмет доски для набора инструментов")
+                        previous_subject=await subject.input_value()
+                        await subject.select_option(label="Математика")
+                        await subjects.get_by_role("button",name="Координатная плоскость",exact=True).wait_for(timeout=10000)
+                        await subjects.get_by_role("button",name="Дроби",exact=True).click()
+                        fractions=a.get_by_role("dialog",name="Редактор дробей",exact=True)
+                        await fractions.get_by_role("button",name="Отмена",exact=True).click()
+                        assert not await b.get_by_role("button",name="Предметные инструменты",exact=True).count()
+                        await subject_trigger.click()
+                        await subject.select_option(value=previous_subject)
+                        await subjects.get_by_role("button",name="Закрыть предметные инструменты",exact=True).click()
+                        # Native curriculum assistance uses the same durable
+                        # write path and never exposes the unported generic agent.
+                        prior=await recover(pool,board)
+                        await a.get_by_role("button",name="AI-помощник по доске",exact=True).click()
+                        ai=a.get_by_role("dialog",name="AI-помощник по доске",exact=True)
+                        await ai.wait_for(timeout=10000)
+                        assert not await ai.get_by_role("button",name="Работа с доской",exact=True).count()
+                        assert not await b.get_by_role("button",name="AI-помощник по доске",exact=True).count()
+                        await ai.get_by_label("Предмет",exact=True).select_option(label="Математика")
+                        await ai.get_by_label("Тема",exact=True).fill("Обыкновенные дроби")
+                        await ai.get_by_label("Количество",exact=True).select_option(label="15")
+                        await ai.get_by_role("button",name="Сгенерировать",exact=True).click()
+                        preview=ai.locator(".board-ai-preview li")
+                        await preview.first.wait_for(timeout=10000)
+                        exercises=await preview.all_text_contents()
+                        assert len(exercises)==15 and len(set(exercises))==15
+                        await ai.get_by_role("button",name="Добавить на доску",exact=True).click()
+                        await ai.wait_for(state="hidden",timeout=10000)
+                        inserted=await wait_room(board,lambda v:len(v.object_poses)==len(prior.object_poses)+1)
+                        assert inserted.sequence==prior.sequence+1
+                        new_id,=set(inserted.object_poses)-set(prior.object_poses)
+                        exercise_checklist_pose=inserted.object_poses[new_id]
+                        assert exercise_checklist_pose.author==str(TEACHER)
+                        assert json.loads(exercise_checklist_pose.body)["checklistItems"]==exercises
+                        await b.locator(f'[data-object="{new_id}"].object-checklist').wait_for(timeout=10000)
+                        await a.get_by_role("button",name="AI-помощник по доске",exact=True).click()
+                        await ai.get_by_role("button",name="Поиск и сводка",exact=True).click()
+                        await ai.get_by_role("button",name="Сводка доски",exact=True).click()
+                        log=ai.get_by_role("log")
+                        await log.get_by_text("Видимых объектов:",exact=False).wait_for(timeout=10000)
+                        await ai.get_by_label("Команда для помощника",exact=True).fill("Удали все элементы")
+                        await ai.get_by_label("Команда для помощника",exact=True).press("Enter")
+                        await log.get_by_text("здесь доступны только поиск и сводка",exact=False).wait_for(timeout=10000)
+                        assert (await recover(pool,board)).sequence==inserted.sequence
+                        assert (await recover(pool,board)).object_poses==inserted.object_poses
+                        await ai.get_by_role("button",name="Закрыть",exact=True).click()
                         final=(await recover(pool,board)).snapshot()
                         final_poses=(await recover(pool,board)).object_poses
                         assert await compact(pool,board)
@@ -4230,12 +4979,18 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await page.locator(".object-flashcard").get_by_text("Back vNext",exact=True).wait_for(timeout=10000)
                             await page.locator(".object-graph").wait_for(timeout=10000)
                             await page.locator(".object-shape").wait_for(timeout=8000)
-                            await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=10000)
+                            await page.get_by_text(edited_note_text,exact=True).first.wait_for(timeout=10000)
                         assert (await recover(pool,board)).snapshot()==final
                         assert (await recover(pool,board)).object_poses==final_poses
                         assert not writes,writes
-                        assert all(len([url for url in row if "/ink-vnext/events" in url])==2 and
-                            not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
+                        native_path=f"/api/v1/boards/{board}/ink-vnext/events"
+                        board_sockets=[[url.split("?",1)[0] for url in row if "/boards/" in url] for row in sockets]
+                        # Both editors reload with the trio and after compaction.
+                        # The student additionally reconnects twice to prove
+                        # the one terminal rejection, then explicitly reloads.
+                        # Still reject even one additional socket or Legacy lane.
+                        assert tuple(map(len,board_sockets))==(3,6),tuple(map(len,board_sockets))
+                        assert all(url.endswith(native_path) for row in board_sockets for url in row)
                         await audit_index(pool,board)
                         print("Native objects: student text edit and live move, teacher shape and image crop, student image move, ACL, history, compact + reload PASS",flush=True)
                         print("Fresh board normal App: UI create, UI student invite, two roles held draw/move/erase, personal undo/redo, reload and one writer protocol PASS",flush=True)
@@ -4301,12 +5056,26 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert all(not any("/boards/" in url and "/ink-vnext/events" not in url for url in row) for row in sockets),sockets
                         await audit_index(pool,board)
                         print("Native objects D2: student sticky, teacher formula, copy/paste, PDF group undo/redo, asset ACL, compact + reload PASS",flush=True)
+                        await a.evaluate("""()=>{
+                          window.__nativeApprovalNotices=0;
+                          new MutationObserver(list=>{
+                            for(const row of list)for(const node of row.addedNodes)
+                              if(node instanceof HTMLElement&&node.matches(".board-system-notice")&&node.textContent.includes("Новое вложение от"))window.__nativeApprovalNotices++;
+                          }).observe(document.body,{subtree:true,childList:true});
+                        }""")
                         await ready(b)
                         await b.get_by_label("Добавить фото или PDF",exact=True).set_input_files(
                             {"name":"student.png","mimeType":"image/png","buffer":png.getvalue()})
                         await b.locator(".student-media-pending").wait_for(timeout=15000)
                         await a.locator(".teacher-media-request").get_by_text("student.png",exact=False).first.wait_for(timeout=15000)
                         await a.locator('.teacher-media-request-preview img[alt="student.png"]').wait_for(timeout=10000)
+                        # A repeated ledger response must not re-announce a
+                        # request, regardless of the natural toast timeout.
+                        async with a.expect_response(lambda response:response.ok and response.url.endswith("/attachment-requests"),timeout=10000):
+                            pass
+                        await a.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+                        assert await a.evaluate("window.__nativeApprovalNotices")==1
+                        assert await a.locator(".teacher-media-request").count()==1
                         assert not await a.locator('img.media-image[alt="student.png"]').count()
                         assert not await b.locator('img.media-image[alt="student.png"]').count()
                         await ready(a)
@@ -4353,6 +5122,8 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert any(e["operation_counts"].get("object_set",0) for e in commits)
                         print("Native technical journal: both authenticated authors, committed operation counts and current watermark PASS",flush=True)
                         print("Native student attachments: durable request, preview, atomic teacher approval, undo/redo, rejection, reload and one writer PASS",flush=True)
+                        await check_paired_fresh_ordinary_editors(client,monkeypatch,chromium,origin,api_origin,
+                            teacher,student,owner,ready,pair_network,pair_modes)
                         # An unconverted twin with the exact source and raster
                         # bytes provides an independent Legacy rendering oracle.
                         twin=f"/api/v1/boards/{paused_id}"
@@ -4677,7 +5448,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         async def rollback_ready(page):
                             await page.locator('[data-board-authority="legacy-rollback"] section.board').wait_for(timeout=90000)
                             assert not await page.locator('[data-board-authority="vnext"]').count()
-                            await page.get_by_text("Урок 42",exact=True).first.wait_for(timeout=15000)
+                            await page.get_by_text(edited_note_text,exact=True).first.wait_for(timeout=15000)
                             await loaded(page)
                             await approved_visible(page)
                             await pdf_visible(page,2)
@@ -4786,7 +5557,7 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
             app.state.ink_vnext_gateway=None
             await gateway.aclose()
             server.should_exit=True
-            await asyncio.wait_for(task,10)
+            await asyncio.wait_for(serve_task,10)
             if vite is not None and vite.returncode is None:
                 vite.terminate()
                 try:await asyncio.wait_for(vite.wait(),5)

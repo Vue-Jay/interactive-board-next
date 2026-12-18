@@ -65,6 +65,33 @@ try{
   edits.close();edits=await openInkOutbox(editActor,editBoard,"edit-writer");
   const proof=await edits.retiredPrefix();
   check(proof.requestId===dd.requestId&&proof.receiptThrough===10,"group proof survives reopen");
+  const staleSweep=await edits.enqueueEdit([editIntent[1]]);
+  const nextDraw=await edits.enqueueDraw([{type:"begin",stroke_id:"next-draw",generation:1,kind:"pen",color:"#112233",weight:3,points:[[3,5]]}]);
+  let staleChanged=false;
+  try{await edits.settleRejectedSweep({batch:{...staleSweep,intentIds:["not-the-intent"]},observedHead:11})}
+  catch(e){staleChanged=e.message==="terminal_sweep_not_exact_head"}
+  check(staleChanged&&(await edits.first()).wire===staleSweep.wire,"negative retirement must match exact FIFO bytes and intent");
+  let rejectedAborted=false;
+  try{
+    IDBObjectStore.prototype.put=function(...args){
+      const req=originalPut.apply(this,args);
+      if(this.name==="meta")this.transaction.abort();
+      return req;
+    };
+    await edits.settleRejectedSweep({batch:staleSweep,observedHead:11});
+  }catch{rejectedAborted=true}finally{IDBObjectStore.prototype.put=originalPut}
+  check(rejectedAborted&&(await edits.peek(2)).map(x=>x.wire).join()=== [staleSweep.wire,nextDraw.wire].join(),"negative head and suffix survive an IDB abort");
+  await edits.settleRejectedSweep({batch:staleSweep,observedHead:11});
+  edits.close();edits=await openInkOutbox(editActor,editBoard,"edit-writer");
+  await edits.settleRejectedSweep({batch:staleSweep,observedHead:11});
+  const rejectedRecovery=await edits.readCurrent();
+  check(rejectedRecovery.rejectedSweeps[0].batch.wire===staleSweep.wire&&rejectedRecovery.rejectedSweeps[0].observedHead===11,"negative evidence and bytes survive separate from the send queue");
+  check(rejectedRecovery.batches.length===1&&rejectedRecovery.batches[0].wire===nextDraw.wire,"suffix survives with the same wire and identity");
+  await edits.remove(nextDraw,12);
+  check((await edits.retiredPrefix()).requestId===nextDraw.requestId,"later true receipt remains a valid prefix candidate");
+  const lastSweep=await edits.enqueueEdit([editIntent[1]]);
+  await edits.settleRejectedSweep({batch:lastSweep,observedHead:14});
+  check(!await edits.first()&&!await edits.retiredPrefix(),"negative head never becomes an ACK watermark");
   edits.close();
   // Exercise actual browser storage across close/reopen and independent scopes.
   const first=await openInkOutbox("teacher","board","writer");

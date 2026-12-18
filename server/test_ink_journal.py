@@ -4060,3 +4060,315 @@ async def test_single_append_combined_writes_rollback_at_queue_witness(client,mo
     restored=await recover(pool,target)
     assert restored.sequence==3 and restored.get("a").all_points()==[(0,0),(-3,7),(9,-4)]
     await journal.audit_index(pool,target)
+
+
+@pytest.mark.asyncio
+async def test_exact_terminal_sweep_has_no_receipt_but_preserves_q1_prefix(client, monkeypatch):
+    import ink_journal as journal
+    from ink_draw_receipts import draw_ids
+    from ink_journal import InkRejectedSweep
+    from ink_queue_prefix import read_processed_prefix
+    from test_ink_operations import cut_sweep
+
+    board = await fixture(client)
+    pool = app.state.pool
+    writer = uuid4()
+    req1, req2, unknown = [f"q1_{writer}_{i}_{uuid4()}" for i in range(1,4)]
+    lose_id = draw_ids(board, STUDENT, None, req1, 1)[0]
+    follow_id = draw_ids(board, STUDENT, None, req2, 1)[0]
+    await append_batch(pool, board, TEACHER, [begin(points=[[-90,0],[90,0]]), finish()], authorize=authorize)
+    loser = cut_sweep(op=lose_id, children=["o1","o2"], x=40, end_x=40)
+    await append_batch(pool, board, TEACHER, [cut_sweep(op="winner", children=["w1","w2"], x=-40,end_x=-40)], authorize=authorize)
+    before = (await recover(pool, board)).snapshot()
+    with pytest.raises(InvalidInkOperation, match="missing_or_stale_stroke"):
+        await append_batch(pool, board, STUDENT, [loser], authorize=authorize, request_id=req1)
+    with pytest.raises(InvalidInkOperation, match="missing_or_stale_stroke"):
+        await append_batch(pool,board,STUDENT,[loser],authorize=authorize,request_id=req1,
+            terminal_sweep=True,record_terminal_sweeps=False)
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_queue_batches WHERE request_id=$1)",req1)
+    save_rejection = journal.record_rejected_sweep
+    async def fail_before_commit(conn,*args,**kwargs):
+        assert await save_rejection(conn,*args,**kwargs)
+        assert await conn.fetchval("SELECT rejected_sweep FROM ink_vnext_queue_batches WHERE request_id=$1",req1)
+        raise RuntimeError("abort_after_negative_durable_write")
+    with monkeypatch.context() as patch:
+        patch.setattr(journal,"record_rejected_sweep",fail_before_commit)
+        with pytest.raises(RuntimeError,match="abort_after_negative_durable_write"):
+            await append_batch(pool, board, STUDENT, [loser], authorize=authorize, request_id=req1, terminal_sweep=True)
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_queue_batches WHERE request_id=$1)",req1)
+    assert (await recover(pool, board)).snapshot()==before
+    dropped = await append_batch(pool, board, STUDENT, [loser], authorize=authorize, request_id=req1, terminal_sweep=True)
+    assert dropped == InkRejectedSweep(before["sequence"])
+    assert (await recover(pool, board)).snapshot() == before
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND op_id=$2", board, lose_id) == 0
+        rejected_row=await conn.fetchrow("""SELECT receipt_through,rejected_observed_head
+            FROM ink_vnext_queue_batches WHERE request_id=$1 AND rejected_sweep""",req1)
+        assert tuple(rejected_row.values())==(0,dropped.observed_head)
+        # Some rollback clients may not know the rejection column. Even
+        # their positive-only watermark domain excludes the stored zero.
+        assert await conn.fetchval("""SELECT count(*) FROM ink_vnext_queue_batches
+            WHERE request_id=$1 AND receipt_through BETWEEN 1 AND 9007199254740991""",req1)==0
+        assert await read_processed_prefix(conn, board, STUDENT, None, req1, dropped.observed_head) is None
+    drawn = await append_batch(pool, board, STUDENT, [begin("new-stroke", follow_id, [[2,12]])], authorize=authorize, request_id=req2)
+    assert not drawn[0].duplicate
+    async with pool.acquire() as conn:
+        assert await read_processed_prefix(conn, board, STUDENT, None, req2, drawn[0].sequence) == drawn[0].sequence
+    await compact(pool, board)
+    assert await append_batch(pool, board, STUDENT, [loser], authorize=authorize, request_id=req1, terminal_sweep=True) == dropped
+    assert await append_batch(pool,board,STUDENT,[loser],authorize=authorize,request_id=req1,
+        terminal_sweep=True,record_terminal_sweeps=False)==dropped
+    with pytest.raises(InkJournalError, match="operation_id_conflict"):
+        await append_batch(pool, board, STUDENT, [{**loser,"x":35}], authorize=authorize, request_id=req1, terminal_sweep=True)
+    bad = cut_sweep(stroke="never-existed", op=draw_ids(board, STUDENT, None, unknown, 1)[0],children=["x1","x2"])
+    with pytest.raises(InvalidInkOperation, match="missing_or_stale_stroke"):
+        await append_batch(pool, board, STUDENT, [bad], authorize=authorize, request_id=unknown, terminal_sweep=True)
+    fork=f"q1_{writer}_1_{uuid4()}"
+    fork_op=draw_ids(board,STUDENT,None,fork,1)[0]
+    forked=await append_batch(pool,board,STUDENT,[begin("forked-profile",fork_op,[[12,21]])],
+        authorize=authorize,request_id=fork)
+    assert not forked[0].duplicate
+    assert await append_batch(pool,board,STUDENT,[loser],authorize=authorize,request_id=req1,terminal_sweep=True)==dropped
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_queue_batches WHERE request_id=$1)", unknown)
+        assert not await read_processed_prefix(conn,board,STUDENT,None,req2,drawn[0].sequence)
+        assert not await read_processed_prefix(conn,board,STUDENT,None,fork,forked[0].sequence)
+        assert await conn.fetchval("SELECT conflicted FROM ink_vnext_queue_batches WHERE request_id=$1",req1)
+        await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2", board, STUDENT)
+    with pytest.raises(PermissionError):
+        await append_batch(pool, board, STUDENT, [loser], authorize=authorize, request_id=req1, terminal_sweep=True)
+
+
+@pytest.mark.asyncio
+async def test_two_terminal_sweeps_roll_back_live_first_target_and_check_fresh_acl(client):
+    from ink_draw_receipts import draw_ids
+    from ink_journal import InkRejectedSweep
+    from test_ink_operations import cut_sweep
+
+    board=await fixture(client)
+    pool=app.state.pool
+    request=f"q1_{uuid4()}_1_{uuid4()}"
+    first,second=draw_ids(board,STUDENT,None,request,2)
+    for key,y in (("live-first",0),("lost-second",20)):
+        await append_batch(pool,board,TEACHER,[begin(key,"start-"+key,[[-90,y],[90,y]]),
+            finish(stroke=key,op="finish-"+key)],authorize=authorize)
+    winner=cut_sweep(stroke="lost-second",op="winner-two-sweeps",children=["peerL","peerR"],x=-40,y=20,end_x=-40,end_y=20)
+    await append_batch(pool,board,TEACHER,[winner],authorize=authorize)
+    frame=[cut_sweep(stroke="live-first",op=first,children=["firstL","firstR"],x=5,end_x=5),
+           cut_sweep(stroke="lost-second",op=second,children=["secondL","secondR"],x=35,y=20,end_x=35,end_y=20)]
+    before=(await recover(pool,board)).snapshot()
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        await append_batch(pool,board,STUDENT,frame,authorize=authorize,request_id=request)
+    with pytest.raises(InvalidInkOperation,match="missing_or_stale_stroke"):
+        await append_batch(pool,board,STUDENT,frame,authorize=authorize,request_id=request,
+            terminal_sweep=True,record_terminal_sweeps=False)
+    assert (await recover(pool,board)).snapshot()==before
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_queue_batches WHERE request_id=$1)",request)
+    result=await append_batch(pool,board,STUDENT,frame,authorize=authorize,request_id=request,terminal_sweep=True)
+    assert result==InkRejectedSweep(before["sequence"])
+    assert (await recover(pool,board)).snapshot()==before
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1 AND op_id=ANY($2::text[])",board,[first,second])==0
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_queue_batches WHERE request_id=$1 AND rejected_sweep",request)==1
+    assert await compact(pool,board)
+    assert await append_batch(pool,board,STUDENT,frame,authorize=authorize,request_id=request,terminal_sweep=True)==result
+    assert await append_batch(pool,board,STUDENT,frame,authorize=authorize,request_id=request,
+        terminal_sweep=True,record_terminal_sweeps=False)==result
+    with pytest.raises(InkJournalError,match="operation_id_conflict"):
+        await append_batch(pool,board,STUDENT,[frame[0],{**frame[1],"x":30}],
+            authorize=authorize,request_id=request,terminal_sweep=True)
+    async def authorize_both(conn,b,a,op,current,duplicate):
+        await authorize(conn,b,a,op,current,duplicate)
+        if op.stroke_id=="lost-second":
+            raise PermissionError("second_permission_revoked")
+    with pytest.raises(PermissionError,match="second_permission_revoked"):
+        await append_batch(pool,board,STUDENT,frame,authorize=authorize_both,request_id=request,terminal_sweep=True)
+    assert (await recover(pool,board)).snapshot()==before
+
+
+@pytest.mark.asyncio
+async def test_mixed_translation_on_opt_in_uses_one_atomic_receipted_group(client):
+    from ink_draw_receipts import draw_ids
+    from ink_journal import confirm_queue_prefix, read_page
+    from ink_public_wire import public_page
+
+    board=await fixture(client)
+    pool=app.state.pool
+    writer=uuid4()
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+        await conn.execute("UPDATE boards SET ink_vnext_native=true,ink_vnext_legacy_frozen=true,ink_vnext_pilot_epoch=1 WHERE id=$1",board)
+        await conn.execute("""UPDATE ink_vnext_streams SET head=1,membership_head=1,checkpoint_sequence=1,
+            checkpoint='{"sequence":1,"strokes":[],"tombstones":{}}',object_pose_checkpoint='[]',
+            requires_pilot_epoch=true,mixed_order_auto=true,pilot_reserved_objects=0,
+            pilot_reserved_points=0,pilot_reserved_bytes=128 WHERE board_id=$1""",board)
+        await conn.execute("""INSERT INTO ink_vnext_imports(board_id,source_version,source_digest,object_order,object_pose_index_ready)
+            VALUES($1,1,repeat('0',64),'[]',true)""",board)
+        await conn.execute("""INSERT INTO ink_vnext_mixed_orders(board_id,revision,ink_head,legacy_version,object_order,membership_head,order_slots)
+            VALUES($1,1,1,1,'[]',1,'[]')""",board)
+
+    calls=[]
+    may_move=True
+    async def may_write(conn,target,actor,operation,current,duplicate):
+        assert (target,actor)==(board,TEACHER)
+        calls.append(("ink",duplicate))
+    async def may_move_shape(conn,target,actor):
+        assert (target,actor)==(board,TEACHER)
+        calls.append(("shape",None))
+        if not may_move:
+            raise PermissionError("test_shape_access_revoked")
+        return "owner","owner"
+    async def read(conn,target,actor):
+        assert target==board and actor in (TEACHER,STUDENT)
+
+    async def submit(frames,request=None,*,allow=True):
+        return await append_batch(pool,board,TEACHER,frames,authorize=may_write,authorize_object_motion=may_move_shape,
+            pilot_epoch=1,request_id=request,allow_mixed_translation=allow)
+
+    await submit([begin("ink","ink-start",[[0,0],[10,0]]),finish("ink","ink-end")])
+    await submit([{"type":"object_set","op_id":"shape-start","object_id":"shape","generation":0,"x":10,"y":20,
+        "body":{"kind":"shape","createdBy":str(TEACHER),"width":100,"height":40,
+                "shapeType":"rectangle","text":"","color":"#123456"}}])
+
+    def motion(ordinal,stroke_generation=1,shape_generation=1,*,reverse=False):
+        request=f"q1_{writer}_{ordinal}_{uuid4()}"
+        operations=[{"type":"translate","stroke_id":"ink","generation":stroke_generation,"dx":36,"dy":72},
+            {"type":"object_translate","object_id":"shape","generation":shape_generation,"x":46,"y":92}]
+        if reverse: operations.reverse()
+        return request,[{**op,"op_id":key} for op,key in zip(operations,draw_ids(board,TEACHER,1,request,2))]
+    async def state():
+        room=await recover(pool,board)
+        stroke,pose=room.get("ink"),room.object_poses["shape"]
+        return room.sequence,stroke.generation,stroke.translation,pose.generation,(pose.x,pose.y)
+    original=await state()
+    request,pair=motion(1)
+    with pytest.raises(InkJournalError,match="mixed_translation_not_enabled"):
+        await submit(pair,request,allow=False)
+    with pytest.raises(InkJournalError,match="mixed_translation_requires_bound_request"):
+        await submit([{**op,"op_id":f"old-{i}"} for i,op in enumerate(pair)])
+    with pytest.raises(InkJournalError,match="duplicate_object_motion_target"):
+        await submit([pair[0],{**pair[1],"object_id":"ink"}],request)
+    for reverse in (False,True):
+        # The first member can write before the second fails, in either order.
+        stale_q,stale_ops=motion(1,stroke_generation=2 if reverse else 1,
+                                 shape_generation=1 if reverse else 2,reverse=reverse)
+        with pytest.raises((InkJournalError,InvalidInkOperation),match="stale"):
+            await submit(stale_ops,stale_q)
+        assert await state()==original
+    may_move=False
+    with pytest.raises(PermissionError,match="test_shape_access_revoked"):
+        await submit(pair,request)
+    assert await state()==original
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_queue_batches WHERE board_id=$1)",board)
+        assert not await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM ink_vnext_receipts
+            WHERE board_id=$1 AND queue_bound)""",board)
+    may_move=True
+    receipts=await submit(pair,request)
+    assert [(r.sequence,r.duplicate) for r in receipts]==[(original[0]+1,False),(original[0]+2,False)]
+    final=(original[0]+2,2,(36,72),2,(46,92))
+    assert await state()==final
+    page=await read_page(pool,board,STUDENT,original[0],authorize=read,max_records=1)
+    effects=public_page(page,STUDENT,object_motion=True)["batches"]
+    assert [[op["effect"]["type"] for op in batch] for batch in effects]==[["transform_stroke","object_pose"]]
+    assert all("own_op_id" not in op["effect"] for op in effects[0])
+    calls.clear()
+    assert [r.duplicate for r in (await submit(pair,request))]==[True,True]
+    assert calls==[("ink",True),("shape",None)]
+    assert await compact(pool,board)
+    async with pool.acquire() as conn:
+        assert await confirm_queue_prefix(conn,board,TEACHER,request,final[0],authorize=read,
+            pilot_epoch=1,observe=True,authorize_writer=read)==final[0]
+        assert await conn.fetchval("SELECT packed FROM ink_vnext_queue_batches WHERE board_id=$1",board)
+    assert [r.duplicate for r in (await submit(pair,request))]==[True,True]
+    may_move=False
+    with pytest.raises(PermissionError,match="test_shape_access_revoked"):
+        await submit(pair,request)
+    assert await state()==final
+
+    # Same immutable group on the socket adapter: a server without opt-in
+    # declines without affecting the FIFO; an opted-in server echoes both
+    # effects together and ACKs exactly the two bound IDs.
+    from contextlib import asynccontextmanager
+    from fastapi import WebSocketDisconnect
+    from ink_room import InkRoom
+    from ink_socket import SocketIdentity,_serve_ink_socket
+    may_move=True
+    next_request,next_pair=motion(2,stroke_generation=2,shape_generation=2)
+    next_pair[1].update(x=82,y=164)
+    class Socket:
+        headers={"origin":"fixture://mixed-translation"}
+        def __init__(self):
+            self.inbox=asyncio.Queue()
+            self.outbox=asyncio.Queue()
+        async def accept(self):
+            pass
+        async def receive_text(self):
+            packet=await self.inbox.get()
+            if packet is None:
+                raise WebSocketDisconnect()
+            return json.dumps(packet)
+        async def send_text(self,text):
+            await self.outbox.put(json.loads(text))
+        async def close(self,code):
+            await self.outbox.put({"type":"close","code":code})
+
+    async def socket_attempt(enabled):
+        room=InkRoom(pool,board,object_motion=True,poll_seconds=1)
+        @asynccontextmanager
+        async def lease():
+            yield room
+        async def authenticate(token):
+            assert token=="fixture"
+            return SocketIdentity(TEACHER,read,may_write,pilot_epoch=1,
+                authorize_object_motion=may_move_shape,authorize_retirement=read)
+        ws=Socket()
+        task=asyncio.create_task(_serve_ink_socket(ws,pool=pool,board_id=board,acquire_room=lease,
+            allowed_origins=frozenset({ws.headers["origin"]}),authenticate=authenticate,allow_mixed_translation=enabled))
+        async def receive():
+            frame=await asyncio.wait_for(ws.outbox.get(),5)
+            assert frame["type"]!="close",frame
+            return frame
+        try:
+            ws.inbox.put_nowait({"type":"hello","protocol":"lektrus-ink-v1","token":"fixture",
+                "board_id":str(board),"pilot_epoch":1,"after":final[0],"object_motion":True})
+            ready=await receive()
+            assert ready["type"]=="ready" and ready.get("mixed_translation") is (True if enabled else None),ready
+            assert await receive()=={"type":"caught_up","sequence":final[0]}
+            ws.inbox.put_nowait({"type":"submit","request_id":next_request,"operations":next_pair})
+            if not enabled:
+                assert await receive()=={"type":"rejected","request_id":next_request,"reason":"mixed_translation_not_enabled"}
+                assert await state()==final
+            else:
+                responses={packet["type"]:packet for packet in [await receive(),await receive()]}
+                assert [r["op_id"] for r in responses["ack"]["receipts"]]==[op["op_id"] for op in next_pair]
+                assert [[op["effect"]["type"] for op in batch] for batch in responses["operations"]["batches"]]==[
+                    ["transform_stroke","object_pose"]]
+                assert await state()==(final[0]+2,3,(72,144),3,(82,164))
+        finally:
+            ws.inbox.put_nowait(None)
+            await asyncio.wait_for(task,5)
+            await room.aclose()
+
+    await socket_attempt(False)
+    await socket_attempt(True)
+
+    # The shape can become locked after both clients selected it. A write to
+    # the ink member preceding that rejection must leave no durable suffix.
+    latest=await recover(pool,board)
+    shape=latest.object_poses["shape"]
+    await submit([{"type":"object_set","op_id":"shape-lock","object_id":"shape","generation":shape.generation,
+        "x":shape.x,"y":shape.y,"body":{**json.loads(shape.body),"locked":True}}])
+    locked_state=await state()
+    lock_request,lock_pair=motion(3,stroke_generation=3,shape_generation=4)
+    lock_pair[1].update(x=118,y=236)
+    with pytest.raises(PermissionError,match="protected_object"):
+        await submit(lock_pair,lock_request)
+    assert await state()==locked_state
+    async with pool.acquire() as conn:
+        assert not await conn.fetchval("SELECT EXISTS(SELECT 1 FROM ink_vnext_queue_batches WHERE board_id=$1 AND ordinal=3)",board)
+        assert not await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM ink_vnext_receipts
+            WHERE board_id=$1 AND op_id=ANY($2::text[]))""",board,[op["op_id"] for op in lock_pair])

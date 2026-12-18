@@ -23,6 +23,21 @@ async def apply_schema(conn):
             await conn.execute("INSERT INTO lektrus_schema_versions(filename) VALUES($1)", sql_file.name)
 
 
+async def terminal_sweep_schema_available(conn):
+    return await conn.fetchval("""SELECT count(*)=2 FROM pg_attribute
+        WHERE attrelid=to_regclass('ink_vnext_queue_batches') AND NOT attisdropped
+          AND ((attname='rejected_sweep' AND atttypid='boolean'::regtype AND attnotnull)
+            OR (attname='rejected_observed_head' AND atttypid='bigint'::regtype))""")
+
+
+async def require_native_terminal_sweep_schema(conn):
+    # A configured gateway must not pass startup and then fail bound D2
+    # operation replay against the previous ink schema. This is read-only
+    # whether the deployment installed the schema itself or ahead of time.
+    if not await terminal_sweep_schema_available(conn):
+        raise RuntimeError("native_release_terminal_sweep_schema_required")
+
+
 async def apply_native_release_schema(conn):
     """Explicit, versioned installation on a stopped/starting single-writer service.
 
@@ -46,7 +61,7 @@ async def apply_native_release_schema(conn):
         if installed is not None:
             # Upgrade only the exact prior release. Never replay the full
             # installation scripts on an existing board inventory.
-            if (installed in ("fc32cc8590baf454b9034caf28de5e857dc19d52cd0d7d6a153c7693590b3e6f",
+            older = installed in ("fc32cc8590baf454b9034caf28de5e857dc19d52cd0d7d6a153c7693590b3e6f",
                               "14cc8f37ad974e3b17716270c90c882e3f735d36b076d05e453d92124de3068f",
                               "8eb4fbd11447b7326b11d708545bcc2af583b29b0f248a677f451c9595b41844",
                               "ef80918afdd1c491dc9e35c182ea0bfa572f653d5b14d95bad9bc5741aea4109",
@@ -56,7 +71,8 @@ async def apply_native_release_schema(conn):
                               "88f193742b5eb2226f355a128abb45b796d20920497feb9a2792dd2c72005087",
                               "6b85c20afe5f4735b8eabd7eafbbc4f32fa8fa056349c8e59b35e26c332504b0",
                               "1789b043c8eb4b847fd984f3c59b9e4872ba294a640608c61e56e8c9125e5e33")
-                    and digest == "2c99630f1f209d519b2cf8fd5f82a070143c347dd4c45897656fb0375c0921ed"):
+            can_upgrade = digest == "d1414d0ad59da44c945c5d73c5e3d1e9dbd822b4bfacc8ed6330ee72c22d131a"
+            if older and can_upgrade:
                 await conn.execute("""ALTER TABLE ink_vnext_object_poses
                     DROP CONSTRAINT ink_vnext_object_poses_kind_check,
                     ADD CONSTRAINT ink_vnext_object_poses_kind_check
@@ -65,6 +81,11 @@ async def apply_native_release_schema(conn):
                 # existing rows, triggers and rollback grants in place.
                 fence = scripts[1][1].decode("utf-8")
                 await conn.execute(fence[fence.rindex("CREATE OR REPLACE FUNCTION ink_vnext_fence_legacy_row()"):])
+            if (older or installed == "2c99630f1f209d519b2cf8fd5f82a070143c347dd4c45897656fb0375c0921ed") and can_upgrade:
+                journal = scripts[0][1].decode("utf-8")
+                start = journal.index("-- A negatively settled sweep")
+                end = journal.index("CREATE INDEX IF NOT EXISTS ink_vnext_draw_to_pack",start)
+                await conn.execute(journal[start:end])
                 await conn.execute("UPDATE lektrus_native_schema_versions SET digest=$1,applied_at=now() WHERE version=1",digest)
                 return True
             if installed != digest:

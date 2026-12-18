@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 
 const source=readFileSync("src/BoardApp.tsx","utf8");
-const fragment=(from,to)=>{
- const start=source.indexOf(from);
- const end=source.indexOf(to,start+from.length);
+const connectors=readFileSync("src/boardConnectorProjection.ts","utf8");
+const fragment=(from,to,code=source)=>{
+ const start=code.indexOf(from);
+ const end=code.indexOf(to,start+from.length);
  assert.ok(start>=0&&end>start,"Missing source block: "+from);
- return source.slice(start,end);
+ return code.slice(start,end);
 };
 
 // The prior compositor optimization was accidentally undone because a fresh
@@ -31,16 +32,16 @@ assert.match(moves,/cache\.selected\.has\(item\.id\)/);
 // Attached arrows used to perform two O(board-size) linear searches per
 // connector during EVERY object-move preview. A single indexed lookup keeps
 // interactive movement linear even with many diagram connections.
-const anchors=fragment("const bindingPoint =","const connectorAnchor =");
+const anchors=fragment("const bindingPoint =","export const syncBoundConnectors =",connectors);
 assert.match(anchors,/byId\.get\(binding\.itemId\)/);
 assert.doesNotMatch(anchors,/items\.find\(/);
-const synced=fragment("const syncBoundConnectors =","function Connector(");
+const synced=fragment("export const syncBoundConnectors =","export function rebuildBoardConnector",connectors);
 assert.match(synced,/if\(!source\.some\(item=>item\.kind==="connector"&&/);
 assert.match(synced,/return changed\?next:source;/,
  "Unchanged connectors must keep their original references during transforms");
-assert.match(synced,/const byId=new Map\(source\.map\(/);
-assert.match(synced,/bindingPoint\(item\.connectorStartBinding, byId\)/);
-assert.match(synced,/bindingPoint\(item\.connectorEndBinding, byId\)/);
+assert.match(synced,/const byId=new Map\(source\.(?:filter\([^\n]*?\)\.)?map\(/);
+assert.match(synced,/bindingPoint\(item\.connectorStartBinding, byId,preserveNativeBindings\)/);
+assert.match(synced,/bindingPoint\(item\.connectorEndBinding, byId,preserveNativeBindings\)/);
 
 // The desktop wheel/trackpad path must use the same cheap compositor as
 // touch/hand, rather than scheduling a React update per wheel event.
@@ -54,9 +55,9 @@ assert.match(source,/if \(viewerWheelTimer\.current !== null\) clearTimeout\(vie
 
 // Skip expensive viewport math and cursor broadcasts while moving the board.
 // The final viewport still goes through a regular state commit on release.
-const pointer=fragment("onPointerMove={(e) => {","onContextMenu={(e) => {");
+const pointer=fragment("onPointerMove={(e) => {\n            if(inertSurfaceDragPointer","onContextMenu={(e) => {");
 assert.match(pointer,/activeGesture\?\.mode==="pan"/);
-assert.match(pointer,/if\(activeGesture\?\.mode==="pan"[\s\S]*?move\(e\);\s*return;/);
+assert.match(pointer,/if\(activeGesture\?\.mode==="pan"[^\n]*\{\s*move\(e\);\s*return;/);
 assert.match(pointer,/cursorChannel\.current\?\.sendCursor/);
 assert.match(source,/const diagnosticFps = useRef<HTMLSpanElement>\(null\)/);
 assert.match(source,/rAF FPS: <span ref=\{diagnosticFps\}>/);

@@ -17,7 +17,8 @@ from uuid import UUID
 
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
-from ink_journal import (Authorize, AuthorizeRead, InkJournalError,
+from board_presence_policy import background_deadline
+from ink_journal import (Authorize, AuthorizeRead, InkJournalError, InkRejectedSweep,
                          MAX_BATCH_BYTES, recover, confirm_queue_prefix)
 from ink_queue_prefix import parse_queue_request
 from ink_batch_limits import valid_batch_shape
@@ -28,8 +29,9 @@ from ink_room import InkRoom
 from ink_write_diagnostics import write_phase
 from ink_room_registry import InkRoomRegistry
 from ink_socket_scope import scoped_hello
+from schema import terminal_sweep_schema_available
 from ink_snapshot_cache import finish_started, pack_snapshot
-from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, encoded_public_page, public_object_pose
+from ink_public_wire import MAX_WIRE_BYTES, Resnapshot, encode, public_page, public_object_pose
 
 PROTOCOL="lektrus-ink-v1"
 MAX_INPUT_BYTES=MAX_BATCH_BYTES+4096
@@ -53,6 +55,10 @@ class SocketIdentity:
     read_fenced: Callable | None = None
     authorize_retirement: Callable | None = None
     presence_meta: dict | None = None  # server-authenticated display data, never wire input
+
+
+class BackgroundIdleExpired(Exception):
+    pass
 
 
 class BadFrame(ValueError):
@@ -311,7 +317,7 @@ async def serve_ink_socket(ws: WebSocket, room: InkRoom, *,
 
 
 async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
-                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None,on_presence=None,on_cursor=None,on_focus=None,on_cursor_admitted=None):
+                            authenticate,on_admitted=lambda:None,participant_seats=None,journal=None,on_presence=None,on_cursor=None,on_focus=None,on_cursor_admitted=None,record_terminal_sweeps=True,allow_mixed_translation=False,allow_background_idle=False):
     if ws.headers.get("origin") not in allowed_origins:
         await ws.close(code=4403)
         return
@@ -366,6 +372,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         AND attname='packed' AND NOT attisdropped) AND EXISTS(
                         SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('ink_vnext_receipts')
                         AND conname='ink_vnext_bound_draw')""")
+                # Negotiation covers replay, even while operators pause new settlements.
+                sweep_terminal_available = draw_bound and identity.pilot_epoch is not None and await terminal_sweep_schema_available(conn)
+        mixed_translation_available=allow_mixed_translation and draw_bound and requested_motion
         room=await leases.enter_async_context(acquire_room())
         if room.object_motion != requested_motion:
             raise PermissionError("object_motion_room_mismatch")
@@ -426,9 +435,12 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 room._observe("snapshot_total",clock()-started,error=failure)
 
         await send({"type":"ready","protocol":PROTOCOL,"queue_retirement_observation":True,
+                    **({"background_idle":True} if allow_background_idle else {}),
                     **({"cursor_exchange":True,"focus_view":True} if cursor_enabled and on_focus is not None else {"cursor_exchange":True} if cursor_enabled else {}),
                     **({"draw_receipts":2,"edit_receipts":2} if draw_bound else {}),
+                    **({"terminal_sweep_rejection":True} if sweep_terminal_available else {}),
                     **({"object_receipts":2} if draw_bound and requested_motion else {}),
+                    **({"mixed_translation":True} if mixed_translation_available else {}),
                     **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
                     **({"board_id":str(board_id)} if board_bound else {}),
                     **({"object_motion":True} if requested_motion else {})})
@@ -438,7 +450,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
         async def deliver_loop(cursor,state):
             while True:
                 async def forward(page):
-                    await send_encoded(encoded_public_page(page,actor,object_motion=requested_motion))
+                    await send_encoded(room.peer_page_encoder.encode(page,actor,object_motion=requested_motion))
                 try:
                     async def caught_up(sequence):
                         await send({"type":"caught_up","sequence":sequence})
@@ -459,8 +471,38 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
 
         async def read_loop():
             last_cursor_query=last_focus_query=-1.0
+            sweep_terminal_enabled=False
+            idle_until=None
+            clock=asyncio.get_running_loop().time
             while True:
-                frame=await receive_frame(ws)
+                if idle_until is None:
+                    frame=await receive_frame(ws)
+                else:
+                    # Only wait on input with the deadline. Do not cancel a
+                    # started journal write or its durable receipt.
+                    if clock()>=idle_until:
+                        raise BackgroundIdleExpired
+                    try:
+                        async with asyncio.timeout_at(idle_until):
+                            frame=await receive_frame(ws)
+                    except asyncio.TimeoutError:
+                        raise BackgroundIdleExpired from None
+                    if clock()>=idle_until:
+                        raise BackgroundIdleExpired
+                if frame.get("type")=="board_background" and allow_background_idle:
+                    if set(frame)!={"type","hidden","age_ms"}:
+                        raise BadFrame("invalid_board_background")
+                    try:
+                        deadline=background_deadline(frame["hidden"],frame["age_ms"],clock())
+                    except ValueError:
+                        raise BadFrame("invalid_board_background") from None
+                    # Repeated background reports, pings or cursor reads
+                    # must not extend a continuously hidden lease.
+                    idle_until=min(idle_until,deadline) if idle_until is not None and deadline is not None else deadline
+                    continue
+                if frame=={"type":"enable_terminal_sweep_rejection"} and sweep_terminal_available:
+                    sweep_terminal_enabled=True
+                    continue
                 if frame=={"type":"ping"}:
                     await send({"type":"pong"})
                     continue
@@ -585,7 +627,10 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}),
                         **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
                         **({"authorize_object_motion":identity.authorize_object_motion} if requested_motion else {}),
-                        **({"request_id":request} if parse_queue_request(request) is not None else {}))
+                        **({"request_id":request} if parse_queue_request(request) is not None else {}),
+                        **({"terminal_sweep":True} if sweep_terminal_enabled else {}),
+                        **({"allow_mixed_translation":True} if mixed_translation_available else {}),
+                        **({"record_terminal_sweeps":False} if sweep_terminal_enabled and not record_terminal_sweeps else {}))
                 except (InvalidInkOperation,InkJournalError) as exc:
                     log("vnext_submit_rejected", status=409)
                     await send({"type":"rejected","request_id":request,"reason":str(exc)})
@@ -595,6 +640,11 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 except PermissionError:
                     log("vnext_submit_rejected", status=403)
                     await send({"type":"rejected","request_id":request,"reason":"forbidden"})
+                    return
+                if isinstance(receipts,InkRejectedSweep):
+                    await send({"type":"rejected","request_id":request,"reason":"missing_or_stale_stroke",
+                                "terminal_sweep":True,"observed_head":receipts.observed_head})
+                    # No buffered suffix can be submitted around the failed head.
                     return
                 if journal is not None:
                     journal.record_vnext_batch(board_id,actor,identity.pilot_epoch,frame["operations"],receipts,
@@ -615,6 +665,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
         diagnostic.shutdown.reason="complete"
     except WebSocketDisconnect:
         if diagnostic is not None:diagnostic.shutdown.reason="peer_disconnect"
+    except BackgroundIdleExpired:
+        if diagnostic is not None:diagnostic.shutdown.reason="deadline"
+        close_code=4410
     except (BadFrame,InvalidInkOperation):
         if diagnostic is not None:diagnostic.shutdown.reason="error"
         close_code=4400

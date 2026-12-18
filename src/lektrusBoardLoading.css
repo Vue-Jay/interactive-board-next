@@ -66,3 +66,7 @@ html body .board-recovery-card{justify-items:center;text-align:center;gap:8px}
 
 /* A vNext diagnostic is an overlay, never a sibling that offsets the editor. */
 .board-authority-error{position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:1100;max-width:min(90vw,540px);max-height:30vh;overflow:auto;overflow-wrap:anywhere;padding:10px 14px;border:1px solid var(--lt-line,#d9e4f3);border-radius:10px;background:var(--lt-surface,#fff);color:var(--lt-text,#173252);box-shadow:0 6px 20px #203d7126;font-size:13px}
+
+/* Reconnect feedback floats above a mounted board; it never intercepts input. */
+.board-authority-reconnect{top:68px;bottom:auto;pointer-events:none}
+@media(max-width:700px){.board-authority-reconnect{top:56px}}

@@ -1669,7 +1669,7 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         ready=await recv(ws)
         assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
                        **({"cursor_exchange":True,"focus_view":True} if cursors else {}),
-                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2}
+                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"background_idle":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2}
         header=await recv(ws)
         assert header["type"]=="snapshot_begin" and header["object_count"]==2
         sequence=header["sequence"]
@@ -1737,6 +1737,30 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
                     await asyncio.sleep(.2)
                     await pupil.send(json.dumps({"type":"cursor_exchange","position":None}))
                     assert "focus" not in await until(pupil,"cursor_exchange")
+            # Exercise the actual application adapter without waiting ten
+            # minutes: the elapsed age models time already spent hidden.
+            async with websockets.connect(uri,origin="https://lektrus.example") as foreground:
+                await initial(foreground,teacher)
+                async with websockets.connect(uri,origin="https://lektrus.example") as background:
+                    await initial(background,student)
+                    async def visibility(hidden,age):
+                        await background.send(json.dumps({"type":"board_background","hidden":hidden,"age_ms":age}))
+                    await visibility(True,599000)
+                    await visibility(False,0)
+                    await asyncio.sleep(1.05)
+                    await background.send(json.dumps({"type":"ping"}))
+                    await until(background,"pong")
+                    await visibility(True,599000)
+                    await visibility(True,0)  # hidden reports cannot extend the lease
+                    await background.send(json.dumps({"type":"ping"}))
+                    await until(background,"pong")
+                    with pytest.raises(websockets.exceptions.ConnectionClosed) as idle:
+                        await until(background,"pong")
+                    assert idle.value.code==4410
+                    await foreground.send(json.dumps({"type":"ping"}))
+                    await until(foreground,"pong")
+                async with websockets.connect(uri,origin="https://lektrus.example") as fresh_student:
+                    assert (await initial(fresh_student,student))[1]==1
             async with websockets.connect(uri,origin="https://lektrus.example") as writer:
                 start,seq=await initial(writer,student)
                 assert seq==1 and start["motion-note"]=={"id":"motion-note","generation":1,"x":10,"y":20}
@@ -2453,6 +2477,9 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
             await conn.execute("""CREATE TEMP TABLE ink_vnext_object_poses (
                 kind text NOT NULL CONSTRAINT ink_vnext_object_poses_kind_check
                 CHECK(kind IN ('text','shape','image','pdf')))""")
+            await conn.execute("""CREATE TEMP TABLE ink_vnext_queue_batches (
+                receipt_through bigint NOT NULL CHECK(receipt_through BETWEEN 1 AND 9007199254740991),
+                draw_count smallint,packed boolean NOT NULL DEFAULT false)""")
             await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('pdf')")
             await conn.execute("INSERT INTO lektrus_native_schema_versions VALUES(1,repeat('0',64),now())")
             with pytest.raises(RuntimeError, match="requires_explicit_upgrade"):
@@ -2479,6 +2506,50 @@ async def test_native_pose_kind_upgrade_is_exact_and_repeatable(client,prior_dig
             assert await conn.fetchval("SELECT count(*) FROM ink_vnext_object_poses")==15
             with pytest.raises(asyncpg.CheckViolationError):
                 await conn.execute("INSERT INTO ink_vnext_object_poses VALUES('unknown')")
+        finally:
+            await txn.rollback()
+
+
+@pytest.mark.asyncio
+async def test_terminal_sweep_startup_requires_exact_additive_upgrade(client):
+    from schema import apply_native_release_schema, require_native_terminal_sweep_schema
+
+    async with app.state.pool.acquire() as conn:
+        txn=conn.transaction()
+        await txn.start()
+        try:
+            await conn.execute("CREATE TEMP TABLE lektrus_native_schema_versions (version integer PRIMARY KEY,digest text,applied_at timestamptz)")
+            await conn.execute("""CREATE TEMP TABLE ink_vnext_queue_batches (
+                receipt_through bigint,draw_count smallint,packed boolean NOT NULL DEFAULT false)""")
+            await conn.execute("INSERT INTO ink_vnext_queue_batches VALUES(20,2,false)")
+            previous="2c99630f1f209d519b2cf8fd5f82a070143c347dd4c45897656fb0375c0921ed"
+            await conn.execute("INSERT INTO lektrus_native_schema_versions VALUES(1,$1,now())",previous)
+            with pytest.raises(RuntimeError,match="native_release_terminal_sweep_schema_required"):
+                await require_native_terminal_sweep_schema(conn)
+
+            class StopBeforeDigest:
+                def __getattr__(self,key):
+                    return getattr(conn,key)
+
+                async def execute(self,statement,*args):
+                    if statement.startswith("UPDATE lektrus_native_schema_versions SET digest"):
+                        await require_native_terminal_sweep_schema(conn)
+                        raise RuntimeError("interrupted_after_schema_ddl")
+                    return await conn.execute(statement,*args)
+
+            # An interrupted upgrade leaves the old schema and durable
+            # receipt together. This does not undo a successful upgrade.
+            with pytest.raises(RuntimeError,match="interrupted_after_schema_ddl"):
+                await apply_native_release_schema(StopBeforeDigest())
+            assert await conn.fetchval("SELECT digest FROM lektrus_native_schema_versions WHERE version=1")==previous
+            assert await conn.fetchval("SELECT receipt_through FROM ink_vnext_queue_batches")==20
+            with pytest.raises(RuntimeError,match="native_release_terminal_sweep_schema_required"):
+                await require_native_terminal_sweep_schema(conn)
+            assert await apply_native_release_schema(conn)
+            await require_native_terminal_sweep_schema(conn)
+            row=await conn.fetchrow("SELECT receipt_through,draw_count,rejected_sweep FROM ink_vnext_queue_batches")
+            assert tuple(row.values())==(20,2,False)
+            assert not await apply_native_release_schema(conn)
         finally:
             await txn.rollback()
 
@@ -2614,3 +2685,213 @@ async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch,histo
         assert (await client.get(old_url,headers=owner)).content==old.getvalue()
     assert restored==expected
     assert (await client.get(media,headers=owner)).content==png.getvalue()
+
+@pytest.mark.asyncio
+async def test_native_geography_only_allows_student_responses(client, monkeypatch, tmp_path):
+    from ink_application_gateway import create_application_gateway
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
+    pool=app.state.pool
+    _,owner=await sign_in(client,"teacher@example.test")
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+    gateway=create_application_gateway(pool,[],["http://127.0.0.1:5173"],legacy_busy=lambda board:False,new_boards=True)
+    prior=app.state.ink_vnext_gateway
+    app.state.ink_vnext_gateway=gateway
+    try:
+        reply=await client.post("/api/v1/boards",headers=owner,json={"title":"Matching permissions"})
+        assert reply.status_code==201
+        board=UUID(reply.json()["id"])
+        async with pool.acquire() as conn:
+            await conn.execute("INSERT INTO board_members(board_id,user_id,role,participant_role) VALUES($1,$2,'editor','student')",board,STUDENT)
+        async def edit(conn,target,actor):
+            _,role=await board_access(conn,target,actor,lock=True)
+            participant=await conn.fetchval("SELECT participant_role FROM board_members WHERE board_id=$1 AND user_id=$2",target,actor)
+            return role,participant
+        async def submit(frame,actor=STUDENT):
+            return (await append_batch(pool,board,actor,[frame],authorize=authorize,
+                authorize_object_motion=edit,pilot_epoch=1))[0]
+        diagram=dict(kind="geo-training",title="Match",exercise="matching",relation="country-capital",
+                     reverse=False,countryCodes=["RU","AU"])
+        body=dict(kind="graph",graphFigureId="geo-matching",createdBy=str(TEACHER),width=650,height=440,
+                  text="Match",color="#437483",schoolDiagram=diagram)
+        create=dict(type="object_set",object_id="matching",op_id="matching-add",generation=0,x=130,y=200,body=body)
+        with pytest.raises(PermissionError,match="protected_object"):
+            await submit(dict(create,body=dict(body,createdBy=str(STUDENT))))
+        assert (await submit(create,TEACHER)).sequence==2
+        practice=dict(order=["AU","RU"],matched=["RU"],wrong=0,index=0,revealed=False,known=[],selected=None,feedback="correct")
+        response=dict(create,op_id="matching-answer",generation=1,body=dict(body,schoolDiagram=dict(diagram,practice=practice)))
+        for patch in (dict(response,x=170),dict(response,body=dict(body,text="Other")),
+                      dict(response,body=dict(body,schoolDiagram=dict(diagram,practice=practice,reverse=True))),
+                      dict(response,body=dict(body,schoolDiagram=dict(diagram,practice=practice,countryCodes=["AU","RU"])))):
+            with pytest.raises(PermissionError,match="protected_object"):
+                await submit(patch)
+        assert (await submit(response)).sequence==3
+        assert (await submit(response)).duplicate
+        assert await compact(pool,board)
+        snapshot=await recover(pool,board)
+        assert snapshot.sequence==3 and json.loads(snapshot.object_poses["matching"].body)==response["body"]
+        assert snapshot.object_poses["matching"].author==str(TEACHER)
+        await audit_index(pool,board)
+    finally:
+        app.state.ink_vnext_gateway=prior
+        await gateway.aclose()
+
+@pytest.mark.asyncio
+async def test_geography_native_cutover_and_rollback_preserve_work(client, monkeypatch, tmp_path):
+    from ink_application_gateway import create_application_gateway
+    from admin_migration_clearance import PENDING_POLICY as CUTOVER_POLICY
+    from ink_legacy_writer_release import HISTORY_POLICY, PENDING_POLICY
+    from test_api import OUTSIDER
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
+    pool=app.state.pool
+    async with pool.acquire() as conn:
+        for name in ("ink_journal.sql","ink_protocol_fence.sql"):
+            await conn.execute((Path(__file__).with_name("experimental_sql")/name).read_text())
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",OUTSIDER)
+    _,owner=await sign_in(client,"teacher@example.test")
+    _,student=await sign_in(client,"student@example.test")
+    _,admin=await sign_in(client,"outsider@example.test")
+    gateway=create_application_gateway(pool,[],["http://127.0.0.1:5173"],legacy_busy=lambda board:False,
+                                       new_boards=True,persistent_imports=True)
+    prior=app.state.ink_vnext_gateway
+    prior_pause=getattr(app.state,"ink_vnext_creation_paused",False)
+    app.state.ink_vnext_gateway=gateway
+    app.state.ink_vnext_creation_paused=True
+    def ok(reply):
+        assert reply.status_code in (200,201),reply.text
+        return reply.json()
+    try:
+        board=UUID(ok(await client.post("/api/v1/boards",headers=owner,json={"title":"Disposable geography rehearsal"}))["id"])
+        async with pool.acquire() as conn:
+            await conn.execute("INSERT INTO board_members(board_id,user_id,role,participant_role) VALUES($1,$2,'editor','student')",board,STUDENT)
+        common={"kind":"graph","createdBy":str(TEACHER),"x":240,"y":110,"width":810,"height":450,
+                "graphPurpose":"geometry","graphAxisMode":"none","graphGrid":False,"graphSnap":False,
+                "graphPoints":[],"graphSegments":[]}
+        matching={"kind":"geo-training","exercise":"matching","title":"Match","relation":"country-capital",
+                  "reverse":False,"countryCodes":["RU","AU"]}
+        atlas={"kind":"atlas","scope":"history","title":"Atlas","mode":"historical","year":1914,
+               "showLabels":True,"showGrid":False,"showEvents":False,
+               "markers":[{"id":"fixture-marker","title":"Reference","lat":56,"lon":58,"year":1914,"description":"Teacher note"}]}
+        items=[dict(common,id="matching",graphFigureId="geo-matching",text=matching["title"],schoolDiagram=matching),
+               dict(common,id="history",graphFigureId="history-atlas",text=atlas["title"],schoolDiagram=atlas)]
+        from ink_native_equation import DEFAULTS
+        items.append(dict(DEFAULTS,id="equation",kind="graph",graphFigureId="chem-formula-free",
+            createdBy=str(TEACHER),text="Equation",x=242,y=121,width=590,height=240,graphExpression="H2O"))
+        url=f"/api/v1/boards/{board}"
+        migration=f"/api/v1/admin/boards/{board}/migration-"
+        ok(await client.put(url+"/document",headers=owner,json={"expected_version":0,"document":{
+            "version":1,"title":"Geography","view":{"x":0,"y":0,"zoom":1},"items":items}}))
+        source=ok(await client.get(url+"/document",headers=owner))["document"]
+        check=ok(await client.get(migration+"preflight",headers=admin))
+        assert check["status"]=="candidate",check
+        plan={"expected_version":1,"expected_digest":check["source_digest"],
+              "expected_attachment_digest":check.get("attachment_digest")}
+        assert ok(await client.post(migration+"prepare",headers=admin,json=plan))["status"]=="prepared"
+        clear=ok(await client.post(migration+"confirm",headers=admin,json={**plan,"pending_policy":CUTOVER_POLICY}))
+        assert ok(await client.post(migration+"activate",headers=admin,json={**plan,"clearance_id":clear["clearance_id"]}))["status"]=="activated"
+        assert ok(await client.get(url+"/ink-vnext/entry",headers=owner))["editableImport"]
+        async def edit(conn,target,actor):
+            _,role=await board_access(conn,target,actor,lock=True)
+            participant=await conn.fetchval("SELECT participant_role FROM board_members WHERE board_id=$1 AND user_id=$2",target,actor)
+            return role,participant
+        practice={"order":["AU","RU"],"matched":["RU"],"wrong":0,"index":0,"revealed":False,
+                  "known":[],"selected":None,"feedback":"correct"}
+        after={"matching":dict(matching,practice=practice),"history":dict(atlas,year=1945)}
+        recovered=await recover(pool,board)
+        for key,actor in (("matching",STUDENT),("history",TEACHER)):
+            pose=recovered.object_poses[key]
+            await append_batch(pool,board,actor,[{"type":"object_set","op_id":"fixture-edit-"+key,
+                "object_id":key,"generation":pose.generation,"x":pose.x,"y":pose.y,
+                "body":dict(json.loads(pose.body),schoolDiagram=after[key])}],
+                authorize=authorize,authorize_object_motion=edit,pilot_epoch=1)
+        pose=recovered.object_poses["equation"]
+        equation_patch={"scienceReactionConditions":"Class notes","scienceReactionDomain":"inorganic",
+                        "scienceReactionSteps":[{"expression":"H2O","conditions":"Class notes"}]}
+        equation_body=dict(json.loads(pose.body),**equation_patch)
+        for actor in (STUDENT,TEACHER):
+            command={"type":"object_set","op_id":"fixture-edit-equation","object_id":"equation",
+                     "generation":pose.generation,"x":pose.x,"y":pose.y,"body":equation_body}
+            if actor==STUDENT:
+                with pytest.raises(PermissionError,match="protected_object"):
+                    await append_batch(pool,board,actor,[command],
+                        authorize=authorize,authorize_object_motion=edit,pilot_epoch=1)
+            else:
+                await append_batch(pool,board,actor,[command],
+                    authorize=authorize,authorize_object_motion=edit,pilot_epoch=1)
+        assert ok(await client.get(url+"/document",headers=owner))["document"]==source
+        assert (await client.get(migration+"rollback-preflight",headers=student)).status_code==403
+        review=ok(await client.get(migration+"rollback-preflight",headers=admin))
+        assert review["status"]=="candidate",review
+        request={"expected_epoch":review["epoch"],"expected_head":review["head"],"expected_version":review["version"],
+                 "expected_document_digest":review["document_digest"],"expected_participant_digest":review["participant_digest"],
+                 "history_policy":HISTORY_POLICY,"pending_policy":PENDING_POLICY}
+        assert ok(await client.post(migration+"rollback",headers=admin,json=request))["status"]=="restored"
+        result=ok(await client.post(url+"/legacy-rollback/entry",headers=student))["document"]
+        expected={i["id"]:(dict(i,**equation_patch) if i["id"]=="equation"
+                            else dict(i,schoolDiagram=after[i["id"]])) for i in source["items"]}
+        assert {i["id"]:i for i in result["items"]}==expected
+        assert (await client.get(url+"/ink-vnext/entry",headers=owner)).status_code!=200
+        await audit_index(pool,board)
+    finally:
+        app.state.ink_vnext_creation_paused=prior_pause
+        app.state.ink_vnext_gateway=prior
+        await gateway.aclose()
+
+
+@pytest.mark.asyncio
+async def test_backup_creation_isolated_from_native_default(client, monkeypatch, tmp_path):
+    from ink_application_gateway import create_application_gateway
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
+    pool=app.state.pool
+    async with pool.acquire() as conn:
+        for name in ("ink_journal.sql","ink_protocol_fence.sql"):
+            await conn.execute((Path(__file__).with_name("experimental_sql")/name).read_text())
+    _,owner=await sign_in(client,"teacher@example.test")
+    _,other=await sign_in(client,"student@example.test")
+    gateway=create_application_gateway(pool,[],["http://127.0.0.1:5173"],legacy_busy=lambda board:False,
+                                       new_boards=True,persistent_imports=True)
+    prior=app.state.ink_vnext_gateway
+    pause=getattr(app.state,"ink_vnext_creation_paused",False)
+    app.state.ink_vnext_gateway=gateway
+    app.state.ink_vnext_creation_paused=False
+    def board_id(result):
+        assert result.status_code==201,result.text
+        return UUID(result.json()["id"])
+    try:
+        regular=board_id(await client.post("/api/v1/boards",headers=owner,json={"title":"Fresh native"}))
+        assert (await client.post("/api/v1/boards/import",json={"title":"No owner"})).status_code==401
+        copied=board_id(await client.post("/api/v1/boards/import",headers=owner,json={"title":"From private backup"}))
+        assert regular!=copied
+        assert await gateway.allows_board(regular) and not await gateway.allows_board(copied)
+        native_before=(await recover(pool,regular)).snapshot()
+        data={"expected_version":0,"document":{"version":1,"title":"From private backup",
+                   "view":{"x":0,"y":0,"zoom":1},"items":[]}}
+        assert (await client.put(f"/api/v1/boards/{regular}/document",headers=owner,json=data)).status_code==409
+        assert (await client.put(f"/api/v1/boards/{copied}/document",headers=other,json=data)).status_code in (403,404)
+        saved=await client.put(f"/api/v1/boards/{copied}/document",headers=owner,json=data)
+        assert saved.status_code==200,saved.text
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT version FROM board_documents WHERE board_id=$1",copied)==1
+            assert not await conn.fetchval("SELECT is_pilot FROM boards WHERE id=$1",copied)
+        assert (await recover(pool,regular)).snapshot()==native_before
+
+        # A fresh native board and a backup copy compete for the same last
+        # Free slot. The isolated import must not bypass the owner's quota.
+        for i in range(2):
+            board_id(await client.post("/api/v1/boards/import",headers=owner,json={"title":f"Disposable copy {i}"}))
+        competed=await asyncio.gather(
+            client.post("/api/v1/boards",headers=owner,json={"title":"Last native slot"}),
+            client.post("/api/v1/boards/import",headers=owner,json={"title":"Last backup slot"}))
+        assert sorted(response.status_code for response in competed)==[201,409]
+        winner=next(index for index,response in enumerate(competed) if response.status_code==201)
+        assert await gateway.allows_board(board_id(competed[winner])) is (winner==0)
+        denied=await client.post("/api/v1/boards/import",headers=owner,json={"title":"Must not be admitted"})
+        assert denied.status_code==409 and denied.json()["detail"]["resource"]=="boards"
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM boards WHERE owner_id=$1 AND deleted_at IS NULL",TEACHER)==5
+            assert await conn.fetchval("SELECT version FROM board_documents WHERE board_id=$1",copied)==1
+        assert (await recover(pool,regular)).snapshot()==native_before
+    finally:
+        app.state.ink_vnext_gateway=prior
+        app.state.ink_vnext_creation_paused=pause
+        await gateway.aclose()
