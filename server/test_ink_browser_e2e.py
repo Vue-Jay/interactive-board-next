@@ -2633,8 +2633,10 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                         # The pilot has an explicit pen style; match it in the
                                         # ordinary editor before the account preferences hydrate.
                                         brush={"pen":{"color":"#123456","size":4},"marker":{"color":"#123456","size":12}}
+                                        key=json.dumps("lectris.ink-preferences.v1."+str(actor))
                                         await page.context.add_init_script(
-                                            "localStorage.setItem('lectris.ink-preferences.v1."+str(actor)+"',"+json.dumps(json.dumps(brush))+");")
+                                            "if(!localStorage.getItem("+key+"))"
+                                            "localStorage.setItem("+key+","+json.dumps(json.dumps(brush))+");")
                                     if sustained:
                                         # Standard production App route with real authenticated session.
                                         # No fixture BoardApp mount or synthetic pilot config.

@@ -1669,7 +1669,8 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         ready=await recv(ws)
         assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
                        **({"cursor_exchange":True,"focus_view":True} if cursors else {}),
-                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"background_idle":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2}
+                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"background_idle":True,
+                       "terminal_sweep_rejection":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2}
         header=await recv(ws)
         assert header["type"]=="snapshot_begin" and header["object_count"]==2
         sequence=header["sequence"]
@@ -2743,6 +2744,7 @@ async def test_geography_native_cutover_and_rollback_preserve_work(client, monke
     from ink_legacy_writer_release import HISTORY_POLICY, PENDING_POLICY
     from test_api import OUTSIDER
     monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path))
+    monkeypatch.setenv("LEKTRUS_ADMIN_MIGRATION_ENABLED","true")
     pool=app.state.pool
     async with pool.acquire() as conn:
         for name in ("ink_journal.sql","ink_protocol_fence.sql"):
@@ -2788,7 +2790,8 @@ async def test_geography_native_cutover_and_rollback_preserve_work(client, monke
               "expected_attachment_digest":check.get("attachment_digest")}
         assert ok(await client.post(migration+"prepare",headers=admin,json=plan))["status"]=="prepared"
         clear=ok(await client.post(migration+"confirm",headers=admin,json={**plan,"pending_policy":CUTOVER_POLICY}))
-        assert ok(await client.post(migration+"activate",headers=admin,json={**plan,"clearance_id":clear["clearance_id"]}))["status"]=="activated"
+        activated=ok(await client.post(migration+"activate",headers=admin,json={**plan,"clearance_id":clear["clearance_id"]}))
+        assert activated["status"]=="activated",activated
         assert ok(await client.get(url+"/ink-vnext/entry",headers=owner))["editableImport"]
         async def edit(conn,target,actor):
             _,role=await board_access(conn,target,actor,lock=True)

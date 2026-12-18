@@ -4137,8 +4137,10 @@ async def test_exact_terminal_sweep_has_no_receipt_but_preserves_q1_prefix(clien
         assert not await read_processed_prefix(conn,board,STUDENT,None,fork,forked[0].sequence)
         assert await conn.fetchval("SELECT conflicted FROM ink_vnext_queue_batches WHERE request_id=$1",req1)
         await conn.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2", board, STUDENT)
-    with pytest.raises(PermissionError):
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as revoked:
         await append_batch(pool, board, STUDENT, [loser], authorize=authorize, request_id=req1, terminal_sweep=True)
+    assert revoked.value.status_code==404
 
 
 @pytest.mark.asyncio
