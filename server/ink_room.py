@@ -15,7 +15,7 @@ import logging
 import sys
 from uuid import UUID
 
-from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
+from ink_journal import (Authorize, AuthorizeRead, InkJournalError, InkRejectedSweep, JournalPage,
                          MAX_TAIL, append_batch, compact, read_page)
 from ink_operations import MAX_SEQUENCE
 from ink_diagnostics import InkDiagnostics
@@ -23,6 +23,7 @@ from ink_write_diagnostics import InkWriteDiagnostics,write_context,write_phase
 from ink_wakeup_watermark import CommitWakeupWatermark
 from ink_pool_admission import InkPoolAdmission
 from ink_snapshot_cache import InkSnapshotCache
+from ink_public_wire import SharedPeerPageEncoder
 
 log=logging.getLogger("lektrus.ink_room")
 # A room is a trusted internal reader. This callback is never reachable from
@@ -75,6 +76,7 @@ class InkRoom:
         self._checkpoint_slots=checkpoint_slots if checkpoint_slots is not None else asyncio.Semaphore(1)
         self._snapshot_slots=snapshot_slots if snapshot_slots is not None else asyncio.Semaphore(1)
         self._snapshot_cache=InkSnapshotCache()
+        self.peer_page_encoder=SharedPeerPageEncoder()
         self._checked_head=0
         self._maintenance: asyncio.Task | None=None
         self._maintenance_requested=False
@@ -165,6 +167,7 @@ class InkRoom:
             # prefix boundary. Do not retain or reinsert in-flight pages.
             self._cache_epoch+=1
             self._pages.clear()
+            self.peer_page_encoder.clear()
         # A known append only extends the immutable journal. Each reader
         # still checks fresh actor authorization and the MVCC watermark.
         # A page with an older head cannot satisfy a newer watermark.
@@ -304,7 +307,8 @@ class InkRoom:
             self._maintenance=None
 
     async def submit(self,actor: UUID,frames,*,authorize: Authorize,authorize_batch=None,pilot_epoch=None,
-                     authorize_object_motion=None,request_id=None):
+                     authorize_object_motion=None,request_id=None,terminal_sweep=False,record_terminal_sweeps=True,
+                     allow_mixed_translation=False):
         if authorize_object_motion is not None and not self.object_motion:
             raise InkJournalError("object_motion_not_enabled")
         if self._closed:
@@ -323,11 +327,16 @@ class InkRoom:
                                 **({"authorize_batch":authorize_batch} if authorize_batch is not None else {}),
                                 **({"pilot_epoch":pilot_epoch} if pilot_epoch is not None else {}),
                                 **({"authorize_object_motion":authorize_object_motion} if authorize_object_motion is not None else {}),
-                                **({"request_id":request_id} if request_id is not None else {}))
+                                **({"request_id":request_id} if request_id is not None else {}),
+                                **({"terminal_sweep":True} if terminal_sweep else {}),
+                                **({"allow_mixed_translation":True} if allow_mixed_translation else {}),
+                                **({"record_terminal_sweeps":False} if terminal_sweep and not record_terminal_sweeps else {}))
                     except InkJournalError as exc:
                         if str(exc)=="checkpoint_required":
                             self._request_maintenance(urgent=True)
                         raise
+                    if isinstance(receipts, InkRejectedSweep):
+                        return receipts  # no geometry, receipt or wake-up to publish
                     if any(not receipt.duplicate for receipt in receipts):
                         self._invalidate(max(receipt.sequence for receipt in receipts if not receipt.duplicate))
                     self._request_maintenance(max(r.sequence for r in receipts))
@@ -386,6 +395,7 @@ class InkRoom:
     async def aclose(self):
         self._closed=True
         self._snapshot_cache.close()
+        self.peer_page_encoder.clear()
         self._invalidate()
         # Wait for the active writer and let a running compaction finish.
         # Cancelling asyncio.to_thread cannot stop its underlying CPU work,

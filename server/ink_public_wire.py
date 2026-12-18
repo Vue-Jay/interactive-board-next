@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 from uuid import UUID
+from weakref import ref
 
 from ink_diagnostics import SnapshotRequested
 
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
     from ink_journal import JournalPage
 
 MAX_WIRE_BYTES=1024*1024
+PEER_PAGE_CACHE_BYTES=256*1024
 
 
 RESNAPSHOT_REASONS=frozenset({"unspecified","page_requires_snapshot","missing_effect",
@@ -29,7 +31,7 @@ def encode(value):
     return json.dumps(value,ensure_ascii=False,separators=(",",":"),allow_nan=False)
 
 
-def _public_page(page: JournalPage, actor: UUID, *, object_motion=False):
+def _public_page(page: JournalPage, actor: UUID | None, *, object_motion=False):
     if page.snapshot_required:
         raise Resnapshot("page_requires_snapshot")
     batches=[]
@@ -89,7 +91,7 @@ def _public_page(page: JournalPage, actor: UUID, *, object_motion=False):
                             effect["orderTail"]=[tail["revision"],tail["legacyVersion"]]
             else:
                 raise Resnapshot("unsupported_operation")
-            if record.actor==actor:
+            if actor is not None and record.actor==actor:
                 effect["own_op_id"]=payload["op_id"]
             effects.append({"sequence":record.sequence,"effect":effect})
         batches.append(effects)
@@ -108,6 +110,42 @@ def public_page(page: JournalPage, actor: UUID, *, object_motion=False):
 def encoded_public_page(page: JournalPage, actor: UUID, *, object_motion=False):
     """Send the exact string that passed the size check; do not encode again."""
     return _public_page(page,actor,object_motion=object_motion)[1]
+
+
+class SharedPeerPageEncoder:
+    """Cache only the actor-neutral variant of a single immutable room page.
+
+    Neither access nor a cursor is cached. The room still obtains an
+    authorized page and the socket checks authorization again before send.
+    Authors always go through the private receipt path.
+    """
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self._page=None
+        self._authors=frozenset()
+        self._variants={}
+        self._bytes=0
+
+    def encode(self,page:JournalPage,actor:UUID,*,object_motion:bool=False):
+        if self._page is None or self._page() is not page:
+            self.clear()
+            self._page=ref(page)
+            self._authors=frozenset(record.actor for group in page.batches for record in group)
+        if actor in self._authors:
+            return encoded_public_page(page,actor,object_motion=object_motion)
+        cached=self._variants.get(object_motion)
+        if cached is not None:
+            return cached
+        _,encoded=_public_page(page,None,object_motion=object_motion)
+        left=PEER_PAGE_CACHE_BYTES-self._bytes
+        if len(encoded)<=left:
+            size=len(encoded.encode("utf-8"))
+            if size<=left:
+                self._variants[object_motion]=encoded
+                self._bytes+=size
+        return encoded
 
 
 def public_object_pose(pose):

@@ -4,6 +4,39 @@
 const CACHE = "lektrus-shell-20261204-v15";
 const SHELL = ["/", "/manifest.webmanifest", "/lektrus-icon-192.png", "/lektrus-icon-512.png", "/lektrus-pwa-icon-192.png", "/lektrus-pwa-icon-512.png", "/lektrus-pwa-maskable-512.png", "/service-unavailable.html"];
 
+const CURRICULUM_MANIFEST="/ai-offline-assets.json";
+const CURRICULUM_CHUNK=/^assets\/[A-Za-z0-9._-]+\.(?:js|css)$/;
+let warmingCurriculum=null,warmedBoard=null;
+
+// Cache the optional local generator and school views without importing or
+// evaluating them in the editor. This does not delay the BoardApp response.
+function warmCurriculum(boardAsset){
+  if(warmedBoard===boardAsset)return Promise.resolve();
+  if(warmingCurriculum)return warmingCurriculum;
+  warmingCurriculum=(async()=>{
+    const listed=await fetch(CURRICULUM_MANIFEST,{cache:"no-store",redirect:"error",credentials:"omit",priority:"low"});
+    if(!listed.ok)return;
+    const manifest=await listed.text();
+    if(manifest.length>8192)return;
+    const release=JSON.parse(manifest);
+    if(!release||release.board!==boardAsset.slice(1))return; // newer deploy than the open editor
+    const paths=release.assets;
+    if(!Array.isArray(paths)||!paths.length||paths.length>40||
+        new Set(paths).size!==paths.length||
+        paths.some(path=>typeof path!=="string"||!CURRICULUM_CHUNK.test(path)))return;
+    const cache=await caches.open(CACHE);
+    for(let i=0;i<paths.length;i+=4)await Promise.all(paths.slice(i,i+4).map(async path=>{
+      const url="/"+path;
+      if(await cache.match(url))return;
+      const response=await fetch(url,{redirect:"error",credentials:"omit",priority:"low"});
+      if(!response.ok||response.type!=="basic")throw Error("curriculum_cache_unavailable");
+      await cache.put(url,response);
+    }));
+    warmedBoard=boardAsset;
+  })().catch(()=>{}).finally(()=>{warmingCurriculum=null});
+  return warmingCurriculum;
+}
+
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
 });
@@ -65,7 +98,7 @@ self.addEventListener("fetch", event => {
   if (!url.pathname.startsWith("/assets/") && !SHELL.includes(url.pathname)) return;
   // Recovery probes intentionally verify the network, not an old cached shell.
   if(request.cache==="no-store")return;
-  event.respondWith((async () => {
+  const assetResponse=(async () => {
     const cache = await caches.open(CACHE);
     const cached = await cache.match(request);
     if (cached) return cached;
@@ -74,5 +107,8 @@ self.addEventListener("fetch", event => {
       await cache.put(request, response.clone());
     }
     return response;
-  })());
+  })();
+  event.respondWith(assetResponse);
+  if(/^\/assets\/BoardApp-[A-Za-z0-9_-]+\.js$/.test(url.pathname))
+    event.waitUntil(assetResponse.then(response=>response.ok?warmCurriculum(url.pathname):undefined,()=>undefined));
 });

@@ -2,13 +2,15 @@ import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
 import {useAdminInvisiblePreference} from "./adminInvisiblePreference";
 import type {ApplicationInkEntry} from "./applicationInkEntry";
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
-import {selfhostDownloadAsset,selfhostUploadAsset} from "./selfhostApi";
+import {selfhostDownloadAsset,selfhostUploadAsset,trackSelfhostNativeInkActivity} from "./selfhostApi";
 import {getCurrentUser} from "./authStore";
 import {getAccountAccess} from "./accountRoleStore";
 import {getBoardForUser} from "./boardStore";
 import {parseDocument,type Item} from "./boardModel";
-import {EraserLimit} from "./inkVNextStreamErase";
+import {EraserLimit,EraserInterruption} from "./inkVNextStreamErase";
+import {BoardMotionInterruption} from "./inkVNextMotionNotice";
 import {openOwnedInkSession,createInkSession} from "./inkVNextSession";
+import {isOutboxQuotaError} from "./inkVNextOutbox";
 import {classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
 import {createMixedLiveOrder,type MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import {previewCuts,splitLiveFrame} from "./boardLiveInkFrame";
@@ -23,13 +25,25 @@ type Config=BoardInkPilotProps & Pick<ApplicationInkEntry,"applicationOrigin"|"n
 type Owned=Awaited<ReturnType<typeof openOwnedInkSession>>;
 type Session=ReturnType<typeof createInkSession>;
 function canonical(v:unknown){return JSON.stringify(v,(_key,value)=>value&&typeof value==="object"&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value)}
-function eraserNotice(error:EraserLimit){
+function gestureNotice(error:EraserLimit|EraserInterruption|BoardMotionInterruption){
+  if(error instanceof EraserInterruption||error instanceof BoardMotionInterruption)return error.message;
   switch(error.message){
     case "cut_fragment_capacity":return "Штрих делится на слишком много частей. Уменьшите ластик или выберите режим «Штрих».";
     case "cut_history_gesture_capacity":return "Достигнут предел отмены. Продолжите стирание новым движением.";
     case "erase_pending_limit":return "Ластик не успевает за движением. Завершите жест и повторите оставшуюся часть.";
     default:return "Слишком много штрихов под ластиком. Уменьшите его размер или сотрите рисунок по частям.";
   }
+}
+function BoardReconnectNotice(){
+  const [visible,setVisible]=useState(false);
+  useEffect(()=>{
+    // Short credential refreshes are common and should not flash a banner.
+    const timer=window.setTimeout(()=>setVisible(true),350);
+    return()=>window.clearTimeout(timer);
+  },[]);
+  return visible?<div className="board-authority-error board-authority-reconnect" role="status">
+    Восстанавливаем связь с доской…
+  </div>:null;
 }
 export default function NativeAuthorityBoard({config}:{config:Config}){
   const [props,setProps]=useState<AuthorityEditorProps|null>(null);
@@ -39,18 +53,25 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
   useEffect(()=>presenceSession.current?.setPresenceVisible(),[adminInvisible]);
   const [status,setStatus]=useState("connecting");
   const [ready,setReady]=useState(false),[editReady,setEditReady]=useState(false);
+  const readyScope=useRef<Config|null>(null);
   const [error,setError]=useState("");
-  const [limit,setLimit]=useState<EraserLimit|null>(null);
+  const [quotaScope,setQuotaScope]=useState<Config|null>(null);
+  const quotaFull=quotaScope===config;
+  const [limit,setLimit]=useState<EraserLimit|EraserInterruption|BoardMotionInterruption|null>(null);
   useEffect(()=>{
     if(!limit)return;
     const timeout=window.setTimeout(()=>setLimit(null),5000);
     return ()=>window.clearTimeout(timeout);
   },[limit]);
   const [recover,setRecover]=useState<(()=>Promise<void>)|null>(null);
+  const [retainedText,setRetainedText]=useState<{scope:Config;value:string}|null>(null);
+  const rejectedDraft=retainedText?.scope===config?retainedText.value:null;
   useEffect(()=>{
-    setProps(null);setRecover(null);setStatus("connecting");setError("");setLimit(null);setReady(false);setEditReady(false);
+    setProps(null);setRecover(null);setRetainedText(null);setStatus("connecting");setError("");setQuotaScope(null);setLimit(null);setReady(false);setEditReady(false);
     let cancelled=false,session:Session|Owned|undefined,admitted=false,frameId=0;
     let stop=()=>{};
+    let stopVisibility=()=>{};
+    let stopActivity=()=>{};
     const listeners=new Set<()=>void>();
     const native=config.nativeBoard===true;
     const editable=native||config.editableImport===true;
@@ -70,7 +91,10 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       if(cancelled||!session)return;
       const state=session.status();
       setStatus(state.state);
-      setReady(admitted&&state.state==="online"&&state.recovered&&(!config.canWrite||state.writable));
+      if(state.state==="blocked"&&state.blockedReason==="outbox_quota_exceeded")setQuotaScope(config);
+      const admittedReady=admitted&&state.state==="online"&&state.recovered&&(!config.canWrite||state.writable);
+      if(admittedReady)readyScope.current=config;
+      setReady(admittedReady);
       setEditReady(admitted&&config.canWrite&&session.canStartGesture("move"));
       if(!admitted||!accepted||state.state==="blocked"||state.state==="closed"||state.state!=="online"){
         current=null;publish();return;
@@ -96,7 +120,11 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     }
     const report=(e:unknown)=>{
       if(cancelled)return;
-      if(e instanceof EraserLimit)setLimit(e);
+      if(e instanceof EraserLimit||e instanceof EraserInterruption||e instanceof BoardMotionInterruption)setLimit(e);
+      else if(isOutboxQuotaError(e)){
+        if(!session||session.status().state==="blocked")setQuotaScope(config);
+        setError("В браузере нет места для локального журнала доски.");
+      }
       else setError(String(e));
     };
     void (async()=>{try{
@@ -169,6 +197,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
         objectMotion:true,nativeObjects:editable,
         presenceVisibility:access.isAdmin?()=>!invisibleRef.current:undefined,cursorExchange:true,
+        pageHidden:()=>document.hidden,
         objectBounds:(id:string)=>{
           const body=session?.getConfirmedObjectPose(id)?.body??frozenItems.get(id);
           return body?{width:Number(body.width),height:Number(body.height),locked:body.locked===true}:undefined;
@@ -207,6 +236,10 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       if(cancelled){await opened.close(true);return}
       session=opened;presenceSession.current=opened;
       if(config.canWrite){
+        stopActivity=trackSelfhostNativeInkActivity(config.author,()=>{
+          const current=opened.status();
+          return current.state==="online"&&(current.pointer!==null||current.inFlight>0);
+        });
         const active=opened as Owned;
         setRecover(()=>async()=>{
           const data=await active.exportBlockedRecovery();
@@ -247,6 +280,10 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       const authorityEditor:AuthorityEditorProps["authorityEditor"]={
         board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:editable,imported:!native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
+        retainRejectedTextDraft(value){
+          if(!cancelled&&config.canWrite&&opened.status().blockedReason==="stale_native_generation")
+            setRetainedText({scope:config,value});
+        },
         liveInk:{get:opened.get,subscribeChanges:opened.subscribeChanges},
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
@@ -270,9 +307,18 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       setProps({authorityEditor,editor:{authUser:user,boardSummary:board,accountRole:access.role,
         onBackToBoards:config.onExit,onLogout:config.onExit,onBoardChanged:()=>{},
         onAdminInvisibleChange:access.isAdmin?changeAdminInvisible:undefined}});
+      const visibility=opened.updatePageVisibility;
+      document.addEventListener("visibilitychange",visibility);
+      window.addEventListener("focus",visibility);
+      window.addEventListener("pageshow",visibility);
+      stopVisibility=()=>{
+        document.removeEventListener("visibilitychange",visibility);
+        window.removeEventListener("focus",visibility);
+        window.removeEventListener("pageshow",visibility);
+      };
       opened.start();schedule();
     }catch(e){report(e);setStatus("blocked")}})();
-    return()=>{cancelled=true;if(presenceSession.current===session)presenceSession.current=undefined;disposeAssets();if(frameId)cancelAnimationFrame(frameId);stop();listeners.clear();void session?.close(true).catch(()=>{})};
+    return()=>{cancelled=true;if(presenceSession.current===session)presenceSession.current=undefined;disposeAssets();if(frameId)cancelAnimationFrame(frameId);stopVisibility();stopActivity();stop();listeners.clear();void session?.close(true).catch(()=>{})};
   },[config]);
   // Session readiness changes on every pen down/up. Keep that status local
   // to the host. BoardApp subscribes to document and command changes itself.
@@ -283,17 +329,28 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     {/* Only the normal board loader before the editor mounts. Reconnection
         and diagnostics must not insert boxes ahead of the full-screen app. */}
     {status!=="blocked"&&!props&&<BoardLoadingScreen/>}
-    {limit&&!error&&status!=="blocked"&&<div className="board-authority-error" role="status" style={{pointerEvents:"none"}}>{eraserNotice(limit)}</div>}
+    {props&&readyScope.current===config&&!ready&&!error&&status!=="blocked"&&status!=="closed"&&<BoardReconnectNotice/>}
+    {limit&&!error&&status!=="blocked"&&<div className="board-authority-error" role="status" style={{pointerEvents:"none"}}>{gestureNotice(limit)}</div>}
     {error&&status!=="blocked"&&<div className="board-authority-error" role="alert">{error}</div>}
-    {status==="blocked"&&<div className="board-server-overlay board-recovery-overlay"><section className="board-server-card board-recovery-card" role="alertdialog" aria-modal="true" aria-label="Не удалось подключиться к доске">
-      <h1>Не удалось подключиться к доске</h1>
-      <p>{error||"Соединение недоступно. Ваши неподтверждённые операции сохраняются отдельно."}</p>
+    {status==="blocked"&&<div className="board-server-overlay board-recovery-overlay"><section className="board-server-card board-recovery-card" role="alertdialog" aria-modal="true" aria-labelledby="vnext-recovery-heading">
+      <h1 id="vnext-recovery-heading">{quotaFull?"В браузере закончилось место":rejectedDraft===null?"Не удалось подключиться к доске":"Текст уже изменил другой участник"}</h1>
+      {quotaFull&&<p>{recover?"Последнее действие могло остаться только в этой вкладке. Выгрузите несохранённые операции, прежде чем закрывать доску или очищать данные сайта.":"Не удалось открыть локальный журнал. Не очищайте данные сайта, если на устройстве остались несохранённые правки."}</p>}
+      {rejectedDraft===null?!quotaFull&&<p>{error||"Соединение недоступно. Ваши неподтверждённые операции сохраняются отдельно."}</p>:<>
+        <p>Ваш вариант не перезаписал чужие изменения. Скопируйте свой текст перед выходом.</p>
+        <textarea readOnly aria-label="Ваш несохранённый текст" value={rejectedDraft} rows={3}
+          style={{boxSizing:"border-box",width:"100%",font:"inherit",resize:"vertical"}}/>
+      </>}
       <div className="board-recovery-actions">
       {recover&&<button onClick={()=>void recover().catch(e=>setError(String(e)))}>Выгрузить несохранённые операции</button>}
       {config.importedEditor&&!props&&<Suspense fallback={null}><LegacyRecovery key={config.board+":"+config.author} board={config.board} account={config.author} migration/></Suspense>}
-      <button onClick={()=>{if(!config.canWrite||window.confirm("Выйти? Неподтверждённые операции останутся в локальном журнале."))config.onExit()}}>К доскам</button>
+      <button onClick={()=>{if(!config.canWrite||window.confirm(quotaFull
+        ?"Выйти? Изменения, которые не попали в локальный журнал, могут пропасть. Если ещё не выгрузили их, сначала вернитесь к выгрузке."
+        :"Выйти? Неподтверждённые операции останутся в локальном журнале."))config.onExit()}}>К доскам</button>
       </div>
     </section></div>}
-    {editor&&<Suspense fallback={status==="blocked"?null:<BoardLoadingScreen/>}>{editor}</Suspense>}
+    {/* A terminal refusal is not a transient reconnect. The owning session
+        and its recovery export stay mounted; stale editor controls and their
+        global handlers must not remain behind the recovery dialog. */}
+    {editor&&status!=="blocked"&&status!=="closed"&&<Suspense fallback={<BoardLoadingScreen/>}>{editor}</Suspense>}
   </div>;
 }

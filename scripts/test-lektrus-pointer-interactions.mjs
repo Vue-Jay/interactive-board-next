@@ -24,8 +24,10 @@ assert.deepEqual(itemsInsideRect([a,b,stroke,nearMiss,groupA,groupB],{x:100,y:70
  ["inside","ink","groupA","groupB"].sort());
 assert.deepEqual(itemsInsideRect([a],{x:10,y:10},{x:10,y:10}),[]);
 const app=read("src/BoardApp.tsx");
+assert.match(app,/if\(persistSessionTool\)writeBoardSessionTool\(boardSummary\.id,authUser\.id,chosen,toolSessionEpoch\);\s*setToolState\(chosen\)/,
+ "The per-viewer and per-epoch tool must persist before a possible remote-triggered remount");
 const css=read("src/lektrusBoardInteraction.css");
-assert.match(app,/useState<Tool>\(\(\)=>readBoardSessionTool\(boardSummary\.id,authUser\.id\)\)/,
+assert.match(app,/useState<Tool>\(\(\)=>persistSessionTool\?readBoardSessionTool\(boardSummary\.id,authUser\.id,toolSessionEpoch\):"select"\)/,
  "Each viewer restores their own active tool instead of inheriting remote changes");
 assert.match(read("src/boardToolSession.ts"),/:"select"/,
  "New viewers with no saved choice still start in selection mode");

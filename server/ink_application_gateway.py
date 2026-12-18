@@ -68,7 +68,7 @@ async def require_application_motion_state(conn, board, enabled):
         raise PermissionError("object_motion_delivery_not_enabled")
 
 
-def create_application_gateway(pool, boards, origins, *, legacy_busy, object_motion=False, object_motion_boards=None,new_boards=False,persistent_imports=False):
+def create_application_gateway(pool, boards, origins, *, legacy_busy, object_motion=False, object_motion_boards=None,new_boards=False,persistent_imports=False,record_terminal_sweeps=True,mixed_translation_test_scope=None):
     if not callable(legacy_busy) or type(object_motion) is not bool:
         raise ValueError("legacy_socket_policy_required")
     boards=frozenset(boards)
@@ -82,6 +82,8 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
     # expand a previously ink-only allowlist.
     if new_boards and motion!=boards:
         raise ValueError("mixed_gateway_requires_imported_motion")
+    if mixed_translation_test_scope is not None and (not new_boards or not callable(mixed_translation_test_scope)):
+        raise ValueError("invalid_mixed_translation_test_scope")
     if not boards and not new_boards:
         return None
     # Active resources are bounded, not the number of registered boards.
@@ -142,4 +144,6 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
     return InkPilotGateway(registry, boards=boards, allowed_origins=frozenset(origins),
                            authenticate=bound_authenticate, require_frozen_legacy=True,object_motion_boards=motion,
                            native_board_admission=native_admission if new_boards else None,
-                           imported_board_admission=imported_admission if persistent_imports else None)
+                           imported_board_admission=imported_admission if persistent_imports else None,
+                           record_terminal_sweeps=record_terminal_sweeps,mixed_translation_test_scope=mixed_translation_test_scope,
+                           allow_background_idle=True)

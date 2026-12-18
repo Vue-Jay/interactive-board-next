@@ -14,15 +14,21 @@ assert.doesNotMatch(demo,/localStorage|sessionStorage|URLSearchParams/,"No seede
 assert.match(demo,/clearDemoBoardAssets\(session\.board\.id\)/);
 assert.match(board,/if \(!canEdit \|\| layoutEditing \|\| demoMode\) return;/,"No demo autosave");
 assert.match(board,/if \(!canEdit\|\|demoMode\) return;/,"No demo save scheduling");
-assert.match(board,/!demoMode\|\|id!=="linkmedia"/,"Video unavailable in demo");
-assert.match(board,/!demoMode\|\|entry\.id\.startsWith\("subject-task-"\)/,"Only subject board tasks are offered");
+assert.match(board,/realBoardUI\|\|entry\.id\.startsWith\("subject-task-"\)/,
+ "Standalone demo keeps subject tasks while real native boards can offer implemented subject tools");
+assert.match(board,/if\(!realBoardUI&&!id\.startsWith\("subject-task-"\)\)return;/,
+ "visible native subject tools also pass the action gate");
 for(const connection of ["connectAttachmentApprovalChannel","subscribeBoardDocument","connectBoardCursorChannel","connectBoardViewControl","connectBoardWorkChannel"]){
  const call=board.lastIndexOf(connection+"(");
  const effect=board.lastIndexOf("useEffect(",call);
- assert.ok(call>effect&&board.slice(effect,call).includes("if(demoMode||layoutEditing||!boardRealtimeAwake)return;"),connection+" must never start in demo");
+ const guard=board.slice(effect,call);
+ const expected=connection==="connectAttachmentApprovalChannel"
+  ? /if\(rollbackEditor\|\|demoMode&&!authorityEditor\|\|authorityEditor\?\.nativeObjects===false\|\|layoutEditing\|\|!boardRealtimeAwake\)return;[\s\S]*?const channel=authorityEditor\s*\?connectNativeAttachmentApprovalChannel[\s\S]*?:$/
+  : /if\((?:rollbackEditor\|\|)?demoMode\|\|layoutEditing\|\|!boardRealtimeAwake\)return;/;
+ assert.ok(call>effect&&expected.test(guard),connection+" must never start in demo");
 }
-assert.match(board,/demoMode\|\|layoutEditing\|\|!boardRealtimeAwake\?\(\)=>\{\}:subscribeBoardPresence/);
-assert.match(board,/if\(!demoMode\)queueLectrisBoardOrganization/);
+assert.match(board,/rollbackEditor\|\|demoMode\|\|layoutEditing\|\|!boardRealtimeAwake\?\(\)=>\{\}:subscribeBoardPresence/);
+assert.match(board,/if\(!demoMode&&!selfhostMode\)queueLectrisBoardOrganization/);
 assert.match(assets,/if\(isDemoBoard\(boardId\)\)return demoAssets\.get\(path\)\?\?null/);
 assert.match(assets,/if\(isDemoBoard\(boardId\)\)return;\s*const selfhost/);
 assert.match(themes,/textarea,select\):focus\s*\{\s*outline:none!important;\s*box-shadow:none!important;/,"Focused fields must not have a duplicate outer ring");

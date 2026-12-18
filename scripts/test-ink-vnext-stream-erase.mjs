@@ -12,7 +12,7 @@ function load(name){
   return exports;
 }
 const {createConfirmedInkStore}=load("inkVNextStore");
-const {createStreamingInkErase,EraserLimit}=load("inkVNextStreamErase");
+const {createStreamingInkErase,EraserLimit,EraserInterruption}=load("inkVNextStreamErase");
 const {clipInkSweep,hitsInkSweep}=load("inkVNextClipping");
 const {makeInkBatch}=load("inkVNextOutbox");
 const fixtures=JSON.parse(readFileSync(new URL("../tests/fixtures/ink-vnext-clipping.json",import.meta.url),"utf8"));
@@ -123,8 +123,41 @@ limited.appliedBatch(heldBatch);await tick();
 assert.equal(limited.isBusy(),false);
 assert.equal(predictedScene(),true,"an identical echo can retire a queued click");
 assert.equal(sameScene(),false,"a different editable scene cannot receive a stale click");
+assert.equal(sameScene({points:[[0,0],[20,5]],radius:2}),true,"distant deletion must not cancel a pending erase");
+assert.equal(sameScene({points:[[90,100],[110,100]],radius:2}),false,"deleted target inside sweep");
 assert.equal(completed.length,1);assert.equal(completed[0].length,1);
 limited.dispose();
+
+// Two users finish different lines before their pending erasers start.
+// Check both sides of edits against the complete path, caps and transforms.
+{
+  const scene=new Map();
+  const view={get:key=>scene.get(key),getIds:()=>[...scene.keys()],subscribeChanges:()=>()=>{}};
+  let allowed=true;
+  const pending=createStreamingInkErase({confirmed:store,base:view,canEdit:()=>allowed,enqueue:async()=>assert.fail()});
+  const path={points:[[0,0],[0,20],[10,20]],radius:2};
+  const empty=pending.captureFence();
+  const far={...b,translation:[0,0]};
+  scene.set("b",far);
+  assert.equal(empty(path),true,"peer finished a line elsewhere");
+  const after=pending.captureFence();
+  const near={...b,translation:[-87,-80]};
+  scene.set("b",near);
+  assert.equal(after(path),false,"move into the last cap including half the stroke width");
+  assert.equal(empty(path),false,"a new editable stroke in range must not be erased");
+  const touching=pending.captureFence();
+  scene.set("b",far);
+  assert.equal(touching(path),false,"move out of the sweep");
+  scene.set("b",{...b,rotation:180000,translation:[100,110]});
+  assert.equal(empty(path),false,"rotation into the path");
+  const locked=pending.captureFence();
+  allowed=false;assert.equal(locked(path),false,"lost edit permission");
+  const unlocked=pending.captureFence();
+  allowed=true;assert.equal(unlocked(path),false,"newly editable target");
+  scene.set("b",{...b,count:2,tail:{previous:null,points:[[-30,10],[30,10]]}});
+  assert.equal(empty(path),false,"crossing segment with both endpoints far away");
+  pending.dispose();
+}
 
 // A selected deletion must not include other strokes at the same position.
 const targets=store.getIds().slice(0,2);
@@ -226,3 +259,177 @@ for(const paths of [[zigzag],Array.from({length:257},()=>[[0,0]]),Array.from({le
   assert.equal(tool.isBusy(),false);tool.dispose();
 }
 console.log("Ink vNext eraser: batched independent turns, dependent child barrier and recovery from dense regions PASS");
+
+// Rebuild the losing sweep from the winner's committed fragments, not from
+// the spatial index: an independent new line in that same area must survive.
+{
+  const {planRebasedInkSweep}=load("inkVNextRebaseCut");
+  const s=createConfirmedInkStore();
+  const attrs={generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,finished:true};
+  const b=(id,y)=>({...attrs,stroke_id:id,type:"begin",points:[[-60,y],[60,y]]});
+  const end=id=>({type:"finish",stroke_id:id,generation:1,offset:2});
+  const applyAt=(seq,...fx)=>s.apply({type:"operations",head:seq+fx.length-1,through:seq+fx.length-1,
+    batches:[fx.map((effect,i)=>({sequence:seq+i,effect}))]});
+  s.apply({type:"snapshot_begin",sequence:0,stroke_count:0});s.apply({type:"snapshot_end",sequence:0});
+  applyAt(1,b("origin",0),end("origin"));
+  const w=s.watchCutLineage([s.get("origin")]);assert.ok(w);
+  applyAt(3,{type:"replace_fragments",stroke_id:"origin",children:[
+    {...attrs,id:"left",points:[[-60,0],[-26,0]]},{...attrs,id:"right",points:[[-14,0],[60,0]]}]},b("nearby",1),end("nearby"));
+  const stale={type:"cut_sweep",op_id:"old-intent",stroke_id:"origin",generation:1,offset:2,
+    x:20,y:-10,end_x:20,end_y:10,radius:5,children:["old-a","old-b"]};
+  let id=0;
+  const ctx={leaves:w.leaves,read:s.get,idInUse:()=>false,canEdit:()=>true,newId:()=>"fresh-"+(++id)};
+  const plan=planRebasedInkSweep([stale],ctx);assert.ok(plan);
+  assert.deepEqual(clone(plan.map(x=>x.operation.stroke_id)),["right"]);
+  assert.deepEqual(clone(plan[0].runs),[[[-14,0],[14,0]],[[26,0],[60,0]]]);
+  assert.notEqual(plan[0].operation.op_id,stale.op_id);assert.ok(s.get("nearby"));
+  assert.equal(stale.stroke_id,"origin");assert.deepEqual(stale.children,["old-a","old-b"]);
+  assert.equal(planRebasedInkSweep([stale],{...ctx,canEdit:x=>x.id!=="right"}),null);
+  assert.equal(planRebasedInkSweep([stale],{...ctx,newId:()=>"old-a"}),null);
+  assert.equal(planRebasedInkSweep([{...stale,type:"cut_whole"}],ctx),null);
+  assert.equal(planRebasedInkSweep([{...stale,x:90,end_x:90}],ctx).length,0);
+  w.close();assert.equal(planRebasedInkSweep([stale],ctx),null);
+}
+console.log("Rebased eraser intent: lineage-only targeting, fresh IDs, unchanged wire, no-op and permission fences PASS");
+
+for(const withUnsent of [false,true]){
+  const s=createConfirmedInkStore(),queued=[],history2=[],notices=[];
+  const attrs={generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,finished:true};
+  const row=(id,points)=>({...attrs,id,points});
+  const feed=(start,...f)=>s.apply({type:"operations",head:start+f.length-1,through:start+f.length-1,
+    batches:[f.map((effect,i)=>({sequence:start+i,effect}))]});
+  s.apply({type:"snapshot_begin",sequence:0,stroke_count:1});
+  s.apply({type:"snapshot_part",sequence:0,records:[{id:"parent",offset:0,points:[[-60,0],[60,0]],
+    stroke:{...attrs,count:2,translation:[0,0],rotation:0}}]});
+  s.apply({type:"snapshot_end",sequence:0});let key=0;
+  const tool=createStreamingInkErase({confirmed:s,base:s,canEdit:()=>true,newId:()=>"live-"+(++key),
+    enqueue:async ops=>{const b={...makeInkBatch("scope","live-request-"+key,ops),key};queued.push(b);return b},
+    canSettleRejectedSweep:()=>true,onCompleted:x=>history2.push(x),onError:e=>notices.push(e.message)});
+  tool.begin([20,0],5);await tick();
+  if(withUnsent)tool.update([20,30]);
+  tool.finish();
+  assert.equal(queued.length,1);const original=queued[0],wire=original.wire;
+  feed(1,{type:"replace_fragments",stroke_id:"parent",children:[row("left",[[-60,0],[-26,0]]),row("right",[[-14,0],[60,0]])]},
+    {...attrs,type:"begin",stroke_id:"neighbor",points:[[11,1],[29,1]]},
+    {type:"finish",stroke_id:"neighbor",generation:1,offset:2});
+  assert.equal(tool.isInvalid(),false);assert.equal(queued.length,1,"confirmed peer split alone is not refusal");
+  assert.ok(tool.get("right"));assert.equal(tool.getCutPreview("parent"),undefined);
+  assert.ok(tool.rejectedSweep(original));await tick();assert.equal(queued.length,2);
+  assert.equal(original.wire,wire);const retry=JSON.parse(queued[1].wire).operations[0];
+  assert.equal(retry.stroke_id,"right");assert.ok(tool.get("neighbor"));
+  feed(4,{type:"replace_fragments",stroke_id:"right",children:[row(retry.children[0],[[-14,0],[14,0]]),row(retry.children[1],[[26,0],[60,0]])]});
+  tool.appliedBatch(queued[1]);await tick();assert.equal(tool.isBusy(),false);
+  assert.equal(history2.length,1);assert.deepEqual(clone(history2[0].map(x=>x.source.id)),["right"]);
+  assert.ok(s.get("neighbor"));
+  if(withUnsent)assert.deepEqual(notices,["Штрих изменился во время стирания. Оставшуюся часть движения можно повторить."]);
+  else assert.deepEqual(notices,[]);
+  tool.dispose();
+}
+console.log("Active eraser continues after explicit rejection; only acknowledged rebased operation enters history PASS");
+
+for(const splitPages of [false,true]){
+  const s=createConfirmedInkStore(),out=[],undo=[],messages=[];let serial=0;
+  const style={generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,finished:true};
+  const part=(id,points)=>({id,...style,points});
+  s.apply({type:"snapshot_begin",sequence:0,stroke_count:1});
+  s.apply({type:"snapshot_part",sequence:0,records:[{id:"race",offset:0,points:[[-60,0],[60,0]],
+    stroke:{...style,count:2,translation:[0,0],rotation:0}}]});
+  s.apply({type:"snapshot_end",sequence:0});
+  const tool=createStreamingInkErase({confirmed:s,base:s,canEdit:()=>true,newId:()=>"ack-"+(++serial),
+    enqueue:async ops=>{const b={...makeInkBatch("scope","ack-request-"+serial,ops),key:serial};out.push(b);return b},
+    canSettleRejectedSweep:()=>true,onCompleted:x=>undo.push(x),onError:e=>messages.push(e)});
+  tool.begin([0,0],4);await tick();tool.finish();const own=JSON.parse(out[0].wire).operations[0];
+  const [left,right]=own.children;
+  const ownEcho=[{sequence:1,effect:{type:"replace_fragments",stroke_id:"race",own_op_id:own.op_id,
+    children:[part(left,[[-60,0],[-5,0]]),part(right,[[5,0],[60,0]])]}}];
+  const laterPeer=[{sequence:2,effect:{type:"replace_fragments",stroke_id:right,
+    children:[part("peer-out",[[25,0],[60,0]])]}}];
+  if(splitPages){
+    s.apply({type:"operations",head:2,through:1,batches:[ownEcho]});
+    assert.ok(tool.get(right),"own echo is visible before a separate peer page arrives");
+    s.apply({type:"operations",head:2,through:2,batches:[laterPeer]});
+  }else s.apply({type:"operations",head:2,through:2,batches:[ownEcho,laterPeer]});
+  tool.appliedBatch(out[0]);await tick();
+  assert.equal(undo.length,0,"superseded child must not become an unsafe undo target");
+  assert.equal(tool.isBusy(),false);assert.equal(tool.isInvalid(),false);
+  assert.ok(tool.get("peer-out")&&!tool.get(right));assert.equal(messages.length,1);
+  assert.ok(messages[0] instanceof EraserInterruption,"ordinary notice, not a blocking edit conflict");
+  tool.begin([45,0],3);await tick();assert.equal(out.length,2,"independent next gesture can start");tool.dispose();
+}
+console.log("Positive ACK overtaken by a peer cut does not block the next gesture or fabricate undo PASS");
+
+{
+  const s=createConfirmedInkStore(),out=[],undo=[];let serial=0;
+  const style={generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,finished:true};
+  const part=(id,points)=>({id,...style,points});
+  s.apply({type:"snapshot_begin",sequence:0,stroke_count:2});
+  s.apply({type:"snapshot_part",sequence:0,records:["affected","independent"].map((id,i)=>({
+    id,offset:0,points:[[-60,i*4],[60,i*4]],stroke:{...style,count:2,translation:[0,0],rotation:0}
+  }))});
+  s.apply({type:"snapshot_end",sequence:0});
+  const tool=createStreamingInkErase({confirmed:s,base:s,canEdit:()=>true,newId:()=>"trees-"+(++serial),
+    enqueue:async ops=>{const b={...makeInkBatch("scope","trees-request-"+serial,ops),key:serial};out.push(b);return b},
+    onCompleted:x=>undo.push(x)});
+  tool.begin([0,2],5);await tick();
+  const ops=JSON.parse(out[0].wire).operations;
+  assert.equal(ops.length,2);
+  s.apply({type:"operations",head:2,through:2,batches:[ops.map((op,i)=>{
+    const y=op.stroke_id==="affected"?0:4;
+    return {sequence:i+1,effect:{type:"replace_fragments",stroke_id:op.stroke_id,own_op_id:op.op_id,
+      children:[part(op.children[0],[[-60,y],[-5,y]]),part(op.children[1],[[5,y],[60,y]])]}};
+  })]});
+  tool.appliedBatch(out[0]);await tick();
+  const changed=ops.find(op=>op.stroke_id==="affected").children[1];
+  s.apply({type:"operations",head:3,through:3,batches:[[
+    {sequence:3,effect:{type:"replace_fragments",stroke_id:changed,children:[part("peer-child",[[30,0],[60,0]])]}}
+  ]]});
+  tool.finish();await tick();
+  assert.equal(undo.length,1);
+  assert.deepEqual(clone(undo[0].map(x=>x.source.id)),["independent"]);
+  assert.ok(s.get("peer-child"));assert.equal(tool.isBusy(),false);tool.dispose();
+}
+console.log("Undo from a multi-root gesture preserves independent roots without reviving peer edits PASS");
+
+{
+  const s=createConfirmedInkStore(),out=[],undo=[],issues=[];let serial=0;
+  const style={generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,finished:true};
+  const child=(id,points)=>({id,...style,points});
+  const baseline=[["plain",0],["split",4]];
+  s.apply({type:"snapshot_begin",sequence:0,stroke_count:2});
+  s.apply({type:"snapshot_part",sequence:0,records:baseline.map(([id,y])=>({
+    id,offset:0,points:[[-60,y],[60,y]],stroke:{...style,count:2,translation:[0,0],rotation:0}
+  }))});
+  s.apply({type:"snapshot_end",sequence:0});
+  const tool=createStreamingInkErase({confirmed:s,base:s,canEdit:()=>true,newId:()=>"multi-"+(++serial),
+    enqueue:async ops=>{const b={...makeInkBatch("scope","multi-request-"+serial,ops),key:serial};out.push(b);return b},
+    canSettleRejectedSweep:()=>true,onCompleted:x=>undo.push(x),onError:e=>issues.push(e.message)});
+  tool.begin([15,2],5);await tick();tool.finish();
+  assert.equal(out.length,1);
+  const original=JSON.parse(out[0].wire).operations;
+  assert.equal(original.length,2);
+  assert.deepEqual(original.map(x=>x.stroke_id).sort(),["plain","split"]);
+  s.apply({type:"operations",head:1,through:1,batches:[[{sequence:1,effect:{
+    type:"replace_fragments",stroke_id:"split",children:[
+      child("peer-left",[[-60,4],[-25,4]]),child("peer-right",[[-15,4],[60,4]])]
+  }}]]});
+  assert.ok(tool.get("plain")&&tool.get("peer-right"),"a refused prediction must be withdrawn for every target");
+  assert.equal(out.length,1);assert.equal(tool.isInvalid(),false);
+  assert.ok(tool.rejectedSweep(out[0]));await tick();
+  assert.equal(out.length,2);
+  const retry=JSON.parse(out[1].wire).operations;
+  assert.deepEqual(retry.map(x=>x.stroke_id).sort(),["peer-right","plain"]);
+  assert.ok(retry.every(x=>!original.some(y=>x.op_id===y.op_id)));
+  s.apply({type:"operations",head:3,through:3,batches:[retry.map((op,i)=>{
+    const y=op.stroke_id==="plain"?0:4;
+    return {sequence:i+2,effect:{type:"replace_fragments",stroke_id:op.stroke_id,own_op_id:op.op_id,
+      children:[child(op.children[0],[[op.stroke_id==="plain"?-60:-15,y],[9,y]]),
+                child(op.children[1],[[21,y],[60,y]])]}};
+  })]});
+  tool.appliedBatch(out[1]);await tick();
+  assert.ok(s.get("peer-left"));
+  assert.equal(tool.isBusy(),false);
+  assert.equal(undo.length,1);
+  assert.deepEqual(clone(undo[0].map(x=>x.source.id).sort()),["peer-right","plain"]);
+  assert.deepEqual(issues,[]);tool.dispose();
+}
+console.log("An atomic multi-sweep follows confirmed descendants and keeps independent targets PASS");

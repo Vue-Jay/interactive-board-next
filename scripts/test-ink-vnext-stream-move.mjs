@@ -160,3 +160,80 @@ console.log("Ink vNext streaming group: peer movement before release, coalescing
   controller.dispose();
   console.log("Ordinary object streaming: group pre-release peer delivery, bounded coalescing, retirement and conflict retention PASS");
 }
+
+// Mixed selection coalesces one group and never emits a separate writer.
+{
+  const {createStreamingMixedTranslation,mixedTranslationPosition}=load("inkVNextMixedTranslation");
+  const owner=createConfirmedInkStore(undefined,true),other=createConfirmedInkStore(undefined,true);
+  for(const view of [owner,other]){
+    view.apply({type:"snapshot_begin",sequence:3,stroke_count:1,object_count:1});
+    view.apply({type:"snapshot_part",sequence:3,records:[
+      {id:"ink",offset:0,points:[[0,0],[10,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,finished:true,translation:[0,0],rotation:0}}
+    ]});
+    view.apply({type:"object_pose_part",sequence:3,records:[{id:"shape",generation:1,x:10.1,y:20}]});
+    view.apply({type:"snapshot_end",sequence:3});
+  }
+  timers.clear();now=0;
+  let poseAllowed=false,head=3,key=0;
+  const mixedErrors=[],mixedBatches=[],done=[];
+  const mixed=createStreamingMixedTranslation({store:owner,clock,newId:()=>"mix"+(++n),
+    canMoveInk:()=>true,canMoveObject:()=>poseAllowed,bounds:()=>({width:100,height:40,locked:false}),
+    enqueue:async ops=>{const batch={...makeInkBatch("test","m"+(++key),ops),key};mixedBatches.push(batch);return batch},
+    onChange:()=>{},onError:e=>mixedErrors.push(String(e)),onCompleted:(a,b)=>done.push([a,b])});
+  const selection={ink:["ink"],objects:["shape"]};
+  function deliver(batch){
+    const ops=JSON.parse(batch.wire).operations;
+    assert.deepEqual(ops.map(op=>op.type),["translate","object_translate"]);
+    const data=page(head+1,...ops.map(op=>{
+      if(op.type==="object_translate")return {type:"object_pose",id:op.object_id,generation:op.generation+1,x:op.x,y:op.y};
+      const current=owner.get(op.stroke_id);
+      return {type:"transform_stroke",stroke_id:op.stroke_id,generation:op.generation,
+        translation:[current.translation[0]+op.dx,current.translation[1]+op.dy],rotation:0};
+    }));
+    head+=2;owner.apply(data);other.apply(data);
+  }
+  assert.throws(()=>mixed.begin(selection),/mixed_translation_target/);
+  assert.equal(mixed.isBusy(),false);
+  poseAllowed=true;
+  assert.throws(()=>mixed.begin({ink:["ink"],objects:["ink"]}),/mixed_translation_unavailable/);
+  assert.throws(()=>mixed.begin({ink:[],objects:["shape"]}),/mixed_translation_unavailable/);
+  mixed.begin(selection);mixed.update(0,0);
+  assert.equal(mixedBatches.length,0);
+  mixed.update(10.3,20);
+  await fire();
+  assert.equal(mixedBatches.length,1);
+  mixed.update(30,40);mixed.update(36,72);
+  for(const id of ["ink","shape"])assert.equal(mixedTranslationPosition(mixed.getProjected(id))[1],id==="ink"?72:92);
+  deliver(mixedBatches[0]);await tick();
+  assert.equal(mixedBatches.length,1,"peer delivery must not retire the in-flight group");
+  assert.equal(other.get("ink").translation[0],10.3);
+  assert.equal(other.getObjectPose("shape").y,40);
+  assert.equal(mixedTranslationPosition(mixed.getProjected("ink"))[0],36);
+  now+=150;mixed.appliedBatch(mixedBatches[0]);await tick();
+  assert.equal(mixedBatches.length,2);
+  assert.equal(done.length,0);
+  mixed.finish();deliver(mixedBatches[1]);mixed.appliedBatch(mixedBatches[1]);await tick();
+  assert.equal(done.length,1);
+  assert.equal(mixed.isBusy(),false);
+  assert.equal(owner.get("ink").translation[1],72);assert.equal(owner.getObjectPose("shape").x,46.1);
+  assert.equal(other.getObjectPose("shape").y,92);
+  assert.equal(mixedErrors.length,0);
+
+  // The committed group can be followed by a foreign edit in the same page
+  // before the exact retirement callback. No new delta or history is guessed.
+  mixed.begin(selection);mixed.update(2,2);
+  if(timers.size)await fire();
+  const last=mixedBatches.at(-1),serialized=last.wire;
+  deliver(last);
+  const foreign=page(++head,{type:"object_pose",id:"shape",generation:owner.getObjectPose("shape").generation+1,x:99,y:100});
+  owner.apply(foreign);other.apply(foreign);
+  mixed.appliedBatch(last);await tick();
+  assert.equal(mixedBatches.length,3);assert.equal(done.length,1);
+  assert.equal(mixed.isBusy(),false);
+  assert.equal(mixed.getProjected("ink"),undefined);
+  assert.ok(mixedErrors.at(-1).includes("mixed_translation_conflict"));
+  assert.equal(JSON.stringify(mixed.recovery().operations),JSON.stringify(JSON.parse(serialized).operations));
+  assert.equal(other.getObjectPose("shape").x,99);
+  mixed.dispose();assert.equal(timers.size,0);
+  console.log("Mixed streaming motion: one flight, early peer delivery, precise coalescing, own completion and foreign conflict PASS");
+}

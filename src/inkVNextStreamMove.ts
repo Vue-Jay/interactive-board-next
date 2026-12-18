@@ -7,6 +7,7 @@
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {matchesQueuedInkIntent} from "./inkVNextOutbox";
+import {BoardMotionInterruption} from "./inkVNextMotionNotice";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Clock={set:(fn:()=>void,ms:number)=>number;clear:(id:number)=>void;now?:()=>number};
@@ -33,6 +34,7 @@ type Options={
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   canEdit:(stroke:ConfirmedStroke)=>boolean;
   newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
+  onInterrupted?:(error:BoardMotionInterruption)=>void;
   onCompleted?:(before:ReadonlyMap<string,ConfirmedStroke>,after:ReadonlyMap<string,ConfirmedStroke>)=>void;
 };
 function sameEffect(a:ConfirmedStroke|undefined,b:ConfirmedStroke){
@@ -82,8 +84,11 @@ export function createStreamingInkMove(options:Options){
     const changed=new Set([...keys,...g.origin.keys()]);
     if(!compatible){
       clearTimer();g.invalid=true;
-      if(!g.flight)active=null;
-      report(new Error("stream_move_conflict"));
+      if(!g.flight){
+        active=null;
+        if(options.onInterrupted)options.onInterrupted(new BoardMotionInterruption(g.lastSentAt!==null));
+        else report(new Error("stream_move_conflict"));
+      }else report(new Error("stream_move_conflict"));
     }
     publish(changed,snapshot);
   });

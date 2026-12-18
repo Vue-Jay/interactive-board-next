@@ -472,6 +472,40 @@ const kindNames: Record<string, string> = {
   quiz: "тесты", flashcard: "карточки", cover: "обложки", linkmedia: "видео и ссылки", instrument: "инструменты",
 };
 
+// A native board's auxiliary assistant is deliberately a reader. No commit,
+// history endpoint, write command, or nested/hidden payload is exposed here.
+export function readNativeBoardAssistant(prompt: string, projection: readonly Item[] | null): {text: string; matches?: Item[]} {
+  if (projection === null) return {text: "Дождитесь подключения к доске."};
+  const command = parseBoardAssistantCommand(prompt.slice(0, 400));
+  if (command.kind === "help") return {text: "Могу показать сводку и найти видимый объект по названию или тексту. Чтобы подготовить упражнения, откройте вкладку «Подготовить задание»."};
+  if (command.kind !== "analyze" && command.kind !== "find") {
+    return {text: "На новом движке здесь доступны только поиск и сводка. Изменяйте объекты инструментами доски."};
+  }
+  const visible = projection.filter(item => !item.hidden);
+  if (command.kind === "analyze") {
+    if (!visible.length) return {text: "На доске пока нет видимых объектов."};
+    const counts = new Map<string, number>();
+    for (const item of visible) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
+    const countsText = [...counts].sort((a, b) => b[1] - a[1])
+      .map(([kind, count]) => `${kindNames[kind] ?? kind}: ${count}`).join(" · ");
+    return {text: `Видимых объектов: ${visible.length}.
+${countsText}`};
+  }
+  const query = normalizeSearch(command.query);
+  const terms = query.match(/[а-яa-z0-9]+/giu)?.filter(term => !ignoredQueryWords.has(term)).slice(0, 12) ?? [];
+  if (!terms.length) return {text: "Напишите название или часть видимого текста."};
+  const label = (item: Item) => (item.name || item.text || "").slice(0, 4000);
+  const found = visible.filter(item => {
+    const text = normalizeSearch([label(item), kindNames[item.kind] ?? "", itemKindSearchAliases[item.kind] ?? ""].join(" "));
+    return terms.every(term => text.includes(term));
+  });
+  const matches = found.slice(0, 8);
+  if (!matches.length) return {text: "Среди видимых объектов ничего не нашлось."};
+  const lines = matches.map(item => `${kindNames[item.kind] ?? item.kind}: ${label(item).replace(/\s+/gu, " ").trim().slice(0, 90) || "без подписи"}`);
+  return {text: `Найдено: ${found.length}.${found.length > matches.length ? " Показываю первые восемь." : ""}
+${lines.join("\n")}`, matches};
+}
+
 export function summarizeBoard(items: Item[]): string {
   if (!items.length) return "Доска пока пустая.";
   const counts = new Map<string, number>();

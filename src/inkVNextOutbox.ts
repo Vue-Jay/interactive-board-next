@@ -7,6 +7,7 @@ export type QueuedInkBatch=Readonly<{key:number;scope:string;requestId:string;wi
   intentIds?:readonly string[]}>;
 export type RetiredInkPrefix=Readonly<{requestId:string;receiptThrough:number}>;
 export type AppliedBatch=Readonly<{batch:QueuedInkBatch;receiptThrough:number}>;
+export type TerminalSweepRejection=Readonly<{batch:QueuedInkBatch;observedHead:number}>;
 export interface InkOutbox {
   enqueueDraw?(drafts:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
   enqueueEdit?(operations:readonly Record<string,unknown>[]):Promise<QueuedInkBatch>;
@@ -16,6 +17,7 @@ export interface InkOutbox {
   remove(batch:QueuedInkBatch,receiptThrough:number):Promise<void>;
   removePrefix?(entries:readonly AppliedBatch[]):Promise<void>;
   retiredPrefix?():Promise<RetiredInkPrefix|null>;
+  settleRejectedSweep?(evidence:TerminalSweepRejection):Promise<void>;
 }
 export const OUTBOX_MAX_BYTES=32*1024*1024;
 export const OUTBOX_MAX_BATCHES=2048;
@@ -23,8 +25,21 @@ const MAX_BATCH_BYTES=512*1024;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const BOUND=/^d2_[A-Za-z0-9_-]{110}$/;
 const EDIT_KINDS=new Set(["translate","erase","restore","cut_sweep","cut_whole","undo_cut","undo_cut_tree"]);
-export function canBindInkEdit(ops:readonly Record<string,unknown>[],objects=false){
+export function isOutboxQuotaError(error:unknown):boolean{
+  return typeof error==="object"&&error!==null&&"name" in error&&error.name==="QuotaExceededError";
+}
+export function isMixedInkTranslation(ops:readonly Record<string,unknown>[]){
+  let ink=false,object=false;
+  for(const op of ops){
+    if(op?.type==="translate")ink=true;
+    else if(op?.type==="object_translate")object=true;
+    else return false;
+  }
+  return ink&&object;
+}
+export function canBindInkEdit(ops:readonly Record<string,unknown>[],objects=false,mixedTranslation=false){
   if(!ops.length||ops.length>INK_BATCH_MAX)return false;
+  if(objects&&mixedTranslation&&isMixedInkTranslation(ops))return true;
   const kind=ops[0]?.type;
   if(kind==="object_set"||kind==="object_translate")return objects&&ops.every(op=>op?.type===kind);
   return ops.every(op=>EDIT_KINDS.has(String(op?.type)));
@@ -39,7 +54,7 @@ export function matchesQueuedInkIntent(batch:QueuedInkBatch,intent:readonly Reco
   const ids=batch.intentIds;
   if(ids===undefined)return ops.every((op,i)=>op.op_id===intent[i].op_id);
   if(!Array.isArray(ids)||ids.length!==ops.length||new Set(ids).size!==ids.length||
-    !ids.every(id=>typeof id==="string"&&IDENT.test(id))||!canBindInkEdit(ops,true))return false;
+    !ids.every(id=>typeof id==="string"&&IDENT.test(id))||!canBindInkEdit(ops,true,true))return false;
   return ops.every((op,i)=>typeof op.op_id==="string"&&BOUND.test(op.op_id)&&
     ids[i]===intent[i].op_id&&JSON.stringify({...op,op_id:ids[i]})===JSON.stringify(intent[i]));
 }
@@ -64,6 +79,14 @@ function serializeOperations(operations:readonly Record<string,unknown>[]){
   if(encoder.encode(body).length>MAX_BATCH_BYTES)throw new Error("outbox_batch_too_large");
   return body;
 }
+export function isBoundInkSweep(batch:QueuedInkBatch){
+  const parsed=JSON.parse(batch.wire) as {type?:unknown;request_id?:unknown;operations?:Record<string,unknown>[]};
+  return parsed.type==="submit"&&parsed.request_id===batch.requestId&&Array.isArray(parsed.operations)&&
+    parsed.operations.length>0&&parsed.operations.length<=INK_BATCH_MAX&&
+    parsed.operations.every(op=>op?.type==="cut_sweep"&&typeof op.op_id==="string"&&BOUND.test(op.op_id))&&
+    new Set(parsed.operations.map(op=>op.stroke_id)).size===parsed.operations.length&&
+    !!batch.intentIds&&batch.intentIds.length===parsed.operations.length;
+}
 function serializeBatch(scope:string,requestId:string,body:string){
   if(!IDENT.test(requestId))throw new Error("invalid_outbox_batch");
   const encoder=new TextEncoder();
@@ -73,8 +96,8 @@ function serializeBatch(scope:string,requestId:string,body:string){
 // Writer names are shared across installations. Allocate a random incarnation
 // per empty scope, independently of IDB's non-contiguous global primary key.
 // The final nonce distinguishes divergent batches from a restored profile.
-type Prefix={writer:string;issued:number;retired:number;lastRequest:string|null;receiptThrough:number};
-type Meta={scope:string;count:number;bytes:number;prefix?:Prefix};
+type Prefix={writer:string;issued:number;retired:number;lastRequest:string|null;receiptThrough:number;lastRejected?:true};
+type Meta={scope:string;count:number;bytes:number;prefix?:Prefix;rejectedSweeps?:readonly TerminalSweepRejection[]};
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 function matchesOrdinal(id:string,writer:string,n:number){
   const start="q1_"+writer+"_"+n+"_";
@@ -85,8 +108,8 @@ function checkedPrefix(meta:Meta){
   if(p===undefined)return; // v1 rows, including writes by a downgraded client
   if(!p||!UUID4.test(p.writer)||!Number.isSafeInteger(p.issued)||!Number.isSafeInteger(p.retired)||
     p.retired<0||p.issued<p.retired||p.issued-p.retired!==meta.count||
-    !Number.isSafeInteger(p.receiptThrough)||(p.retired===0?
-      p.lastRequest!==null||p.receiptThrough!==0:
+    !Number.isSafeInteger(p.receiptThrough)||(p.lastRejected!==undefined&&p.lastRejected!==true)||(p.retired===0?
+      p.lastRejected!==undefined||p.lastRequest!==null||p.receiptThrough!==0:
       p.receiptThrough<1||typeof p.lastRequest!=="string"||!matchesOrdinal(p.lastRequest,p.writer,p.retired)))
     throw Error("outbox_corrupt_prefix");
   return p;
@@ -168,7 +191,7 @@ function scopedRecoveryReads(db:IDBDatabase,account:string,board:string,writer:s
         !Number.isSafeInteger(row.bytes)||row.bytes<1||row.bytes>OUTBOX_MAX_BYTES)||
       (meta!==undefined&&meta.scope!==target)||
       (meta?.count??0)!==batches.length||(meta?.bytes??0)!==bytes)throw Error("outbox_corrupt_meta");
-    return {account,board,writer,epoch:old,batches};
+    return {account,board,writer,epoch:old,batches,...(meta?.rejectedSweeps?.length?{rejectedSweeps:meta.rejectedSweeps}:{})};
   }
   return {listScopes,readScope};
 }
@@ -270,7 +293,7 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       if(meta.count>=OUTBOX_MAX_BATCHES||meta.bytes+batch.bytes>OUTBOX_MAX_BYTES)
         throw new Error("outbox_capacity");
       const key=Number(await request(q.add(batch)));
-      await request(m.put({scope,count:meta.count+1,bytes:meta.bytes+batch.bytes,prefix}));
+      await request(m.put({...meta,scope,count:meta.count+1,bytes:meta.bytes+batch.bytes,prefix}));
       return Object.freeze({...batch,key});
     });
   }
@@ -308,11 +331,36 @@ export async function openInkOutbox(account:string,board:string,writer:string,
           if(!matchesOrdinal(row.requestId,prefix.writer,prefix.retired+1))throw Error("outbox_prefix_gap");
           prefix.retired++;
           prefix.lastRequest=row.requestId;
-          prefix.receiptThrough=receiptThrough;
+          prefix.receiptThrough=receiptThrough;delete prefix.lastRejected;
         }
       }
       await Promise.all([...rows.map(row=>request(q.delete(row.key))),
-        request(m.put({scope,count:meta.count-ready.length,bytes,prefix}))]);
+        request(m.put({...meta,scope,count:meta.count-ready.length,bytes,prefix}))]);
+    });
+  }
+  async function settleRejectedSweep({batch,observedHead}:TerminalSweepRejection){
+    if(batch.scope!==scope||!Number.isSafeInteger(observedHead)||observedHead<1||!isBoundInkSweep(batch))
+      throw Error("invalid_terminal_sweep");
+    await write(async(q,m)=>{
+      const [rows,meta]=await Promise.all([
+        request<QueuedInkBatch[]>(q.index("scope").getAll(IDBKeyRange.only(scope),1)),
+        request<Meta|undefined>(m.get(scope)),
+      ]);
+      if(!meta)throw Error("outbox_corrupt_meta");
+      const row=rows[0],prefix=checkedPrefix(meta);
+      const equal=(a:QueuedInkBatch,b:QueuedInkBatch)=>a.key===b.key&&a.scope===b.scope&&a.wire===b.wire&&
+        a.requestId===b.requestId&&a.bytes===b.bytes&&JSON.stringify(a.intentIds)===JSON.stringify(b.intentIds);
+      const previous=meta.rejectedSweeps??[];
+      if(previous.some(x=>x.observedHead===observedHead&&equal(x.batch,batch)))return;
+      if(!row||!equal(row,batch)||!prefix||!matchesOrdinal(row.requestId,prefix.writer,prefix.retired+1))
+        throw Error("terminal_sweep_not_exact_head");
+      const bytes=meta.bytes-row.bytes;
+      if(!Number.isSafeInteger(bytes)||bytes<0)throw Error("outbox_corrupt_meta");
+      prefix.retired++;prefix.lastRequest=row.requestId;prefix.receiptThrough=observedHead;prefix.lastRejected=true;
+      // A bounded audit history of already proven non-commits, never a
+      // second sendable queue and never included in the live capacity.
+      const rejectedSweeps=Object.freeze([...previous.slice(-7),{batch:row,observedHead}]);
+      await Promise.all([request(q.delete(row.key)),request(m.put({...meta,count:meta.count-1,bytes,prefix,rejectedSweeps}))]);
     });
   }
   return {
@@ -321,7 +369,7 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       return persist(serializeOperations(operations));
     },
     async enqueueEdit(operations:readonly Record<string,unknown>[]){
-      if(!canBindInkEdit(operations,true))throw Error("invalid_bound_edit");
+      if(!canBindInkEdit(operations,true,true))throw Error("invalid_bound_edit");
       return persist(serializeOperations(operations),true);
     },
     async enqueueDraw(drafts:readonly Record<string,unknown>[]){
@@ -338,9 +386,9 @@ export async function openInkOutbox(account:string,board:string,writer:string,
       // Deliver retained work first, including its explicit permission failure.
       if(!meta||meta.count)return null;
       const prefix=checkedPrefix(meta);
-      return prefix?.lastRequest?Object.freeze({requestId:prefix.lastRequest,receiptThrough:prefix.receiptThrough}):null;
+      return prefix?.lastRequest&&!prefix.lastRejected?Object.freeze({requestId:prefix.lastRequest,receiptThrough:prefix.receiptThrough}):null;
     },
-    removePrefix,
+    removePrefix,settleRejectedSweep,
     remove:(batch:QueuedInkBatch,receiptThrough:number)=>removePrefix([{batch,receiptThrough}]),
     close:()=>db.close(),
   };

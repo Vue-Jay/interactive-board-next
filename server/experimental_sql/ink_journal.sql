@@ -251,6 +251,21 @@ ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS draw_count smallint
     CHECK (draw_count BETWEEN 1 AND 32 AND receipt_through>=draw_count);
 ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS packed boolean NOT NULL DEFAULT false
     CHECK (NOT packed OR draw_count IS NOT NULL);
+-- A negatively settled sweep has a durable identity and observed stream
+-- head, but no operation receipts, packed range or retirement watermark.
+-- Zero is not a valid queue confirmation even in older binaries that do
+-- not know the rejection flag. Never store the observed head as a receipt.
+ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS rejected_sweep boolean NOT NULL DEFAULT false
+    CHECK (NOT rejected_sweep OR (draw_count IS NULL AND NOT packed));
+ALTER TABLE ink_vnext_queue_batches ADD COLUMN IF NOT EXISTS rejected_observed_head bigint;
+ALTER TABLE ink_vnext_queue_batches
+    DROP CONSTRAINT IF EXISTS ink_vnext_queue_batches_receipt_through_check,
+    DROP CONSTRAINT IF EXISTS ink_vnext_queue_batches_settlement,
+    ADD CONSTRAINT ink_vnext_queue_batches_settlement CHECK (
+        (rejected_sweep AND receipt_through=0 AND rejected_observed_head IS NOT NULL
+            AND rejected_observed_head BETWEEN 1 AND 9007199254740991)
+        OR (NOT rejected_sweep AND receipt_through BETWEEN 1 AND 9007199254740991
+            AND rejected_observed_head IS NULL));
 CREATE INDEX IF NOT EXISTS ink_vnext_draw_to_pack ON ink_vnext_queue_batches
     (board_id,actor,epoch,writer,ordinal) WHERE draw_count IS NOT NULL AND NOT packed AND NOT conflicted;
 

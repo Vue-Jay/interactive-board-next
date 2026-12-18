@@ -11,12 +11,14 @@ import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {clipInkSweep,hitsInkSweep} from "./inkVNextClipping";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
 import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
+import {planRebasedInkSweep} from "./inkVNextRebaseCut";
 import {cutHistoryFits} from "./inkVNextCutLimits";
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 // Local resource limits are recoverable. Keep stable diagnostic codes
 // separate from both UI text and failures of an uncertain journal write.
 export class EraserLimit extends Error{}
+export class EraserInterruption extends Error{}
 export type StreamingEraserMode="partial"|"stroke";
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
 type Flight={
@@ -25,15 +27,18 @@ type Flight={
   operations:readonly InkCutCommand[];
   queued:boolean;
   echoed:boolean;
+  witness?:NonNullable<ReturnType<ConfirmedInkStore["watchCutLineage"]>>;
+  awaitingRefusal?:true;
 };
 type Gesture={last:InkPoint;radius:number;mode:StreamingEraserMode;pending:Sweep[];flight:Flight|null;ending:boolean;invalid:boolean;
-  history:RetiredInkCut[];limited:boolean};
+  history:RetiredInkCut[];limited:boolean;didRebase?:true};
 type Options={
   confirmed:ConfirmedInkStore;base:View;
   candidates?:(sweep:Sweep)=>readonly string[];
   canEdit:(stroke:ConfirmedStroke)=>boolean;
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   newId?:()=>string;onError?:(error:unknown)=>void;
+  canSettleRejectedSweep?:()=>boolean;
   onCompleted?:(steps:readonly RetiredInkCut[])=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
@@ -69,9 +74,10 @@ export function createStreamingInkErase(options:Options){
     for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
   }
   function keys(f:Flight){return new Set([...f.sources.keys(),...f.children.keys()])}
+  function closeWitness(f:Flight|undefined|null){f?.witness?.close();if(f)delete f.witness}
   function invalidate(g:Gesture,error:unknown){
     if(g.invalid)return;
-    g.invalid=true;
+    g.invalid=true;closeWitness(g.flight);
     // Keep unsent trajectory available for explicit recovery; never replay
     // stale coordinates automatically against changed generations.
     if(g.flight)publish(keys(g.flight));
@@ -101,14 +107,18 @@ export function createStreamingInkErase(options:Options){
     }
     const all=new Set([...changed,...keys(f)]);
     if(!compatible(f)){
-      g.invalid=true;
-      report(new Error("stream_erase_conflict"));
+      if(f.witness){
+        // Hide speculative fragments immediately, but wait for the durable
+        // outcome. A peer can also overtake an already visible own echo
+        // in a later event page before its ACK or prefix confirmation.
+        f.awaitingRefusal=true;
+      }else invalidate(g,new Error("stream_erase_conflict"));
     }
     publish(all,snapshot);
   });
   function get(id:string){
     const g=active,f=g?.flight;
-    if(g&&!g.invalid&&f&&!f.echoed){
+    if(g&&!g.invalid&&f&&!f.echoed&&!f.awaitingRefusal){
       if(f.sources.has(id))return undefined;
       if(f.children.has(id))return f.children.get(id);
     }
@@ -116,7 +126,7 @@ export function createStreamingInkErase(options:Options){
   }
   function getIds(){
     const ids=base.getIds(),g=active,f=g?.flight;
-    if(!g||g.invalid||!f||f.echoed)return ids;
+    if(!g||g.invalid||!f||f.echoed||f.awaitingRefusal)return ids;
     return [...ids.filter(id=>!f.sources.has(id)),...f.children.keys()];
   }
   function prepare(sweep:Sweep,mode:StreamingEraserMode,used:Set<string>,prior:Flight|null):Flight|null|"dependent"{
@@ -162,6 +172,8 @@ export function createStreamingInkErase(options:Options){
     return operations.length?{sources,children,operations:Object.freeze(operations),queued:false,echoed:false}:null;
   }
   async function submit(g:Gesture,flight:Flight){
+    if(options.canSettleRejectedSweep?.()&&flight.operations.length>0&&flight.operations.every(op=>op.type==="cut_sweep"))
+      flight.witness=confirmed.watchCutLineage([...flight.sources.values()])??undefined;
     g.flight=flight;
     publish(keys(flight));
     await options.enqueue(flight.operations);
@@ -248,8 +260,9 @@ export function createStreamingInkErase(options:Options){
       if(repump){repump=false;void pump()}
     }
   }
-  // A quick click may be released while the previous draw is retiring.
-  // Never apply it to a changed scene or a different set of editable IDs.
+  // A quick erase may be released while the previous draw is retiring.
+  // Reject changed targets in the buffered sweep, including strokes that
+  // appeared, disappeared, moved or changed permissions while waiting.
   // Immutable strokes usually compare by reference. A local draw and its
   // echo may use different chunks, so check exact geometry in that case.
   function captureFence(){
@@ -258,17 +271,44 @@ export function createStreamingInkErase(options:Options){
       const s=get(id);
       if(s?.finished&&options.canEdit(s))scene.set(id,s);
     }
-    return ()=>{
+    return (path?:{points:readonly InkPoint[];radius:number})=>{
       if(disposed||blocked||active)return false;
-      let count=0;
+      let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+      if(path)for(const [x,y] of path.points){
+        left=Math.min(left,x);right=Math.max(right,x);
+        top=Math.min(top,y);bottom=Math.max(bottom,y);
+      }
+      // Conservative world bounds include connecting segments and round
+      // caps. Only skip a change if separation is certain on one axis.
+      let budget=MAX_POINTS;
+      function outside(s:ConfirmedStroke){
+        if(!path?.points.length||!Number.isFinite(path.radius)||path.radius<=0||(budget-=s.count)<0)return false;
+        const pad=path.radius+s.weight/2+1e-7;
+        let west=true,east=true,north=true,south=true;
+        for(let chunk:ConfirmedStroke["tail"]|null=s.tail;chunk;chunk=chunk.previous){
+          for(const p of chunk.points){
+            const [x,y]=worldInkPoint(s,p);
+            west&&=x<left-pad;east&&=x>right+pad;
+            north&&=y<top-pad;south&&=y>bottom+pad;
+            if(!(west||east||north||south))return false;
+          }
+        }
+        return true;
+      }
+      let matched=0;
       for(const id of getIds()){
         const s=get(id);
         if(!s?.finished||!options.canEdit(s))continue;
         const old=scene.get(id);
-        if(!old||old!==s&&!sameSource(s,old))return false;
-        count++;
+        if(old)matched++;
+        if(old===s||old&&sameSource(s,old))continue;
+        if(!outside(s)||old&&!outside(old))return false;
       }
-      return count===scene.size;
+      if(matched!==scene.size)for(const [id,old] of scene){
+        const s=get(id);
+        if((!s?.finished||!options.canEdit(s))&&!outside(old))return false;
+      }
+      return true;
     };
   }
   function begin(at:InkPoint,radius:number,mode:StreamingEraserMode="partial"){
@@ -284,7 +324,7 @@ export function createStreamingInkErase(options:Options){
     const g=active;
     if(!g||g.invalid||g.ending||disposed||blocked)throw new Error("stream_erase_not_active");
     const p=point(at);
-    if(g.limited)return; // explicit limit notification already sent; finish on release
+    if(g.limited||g.flight?.awaitingRefusal)return; // do not aim new segments at a changing scene
     if(p[0]===g.last[0]&&p[1]===g.last[1])return;
     // A chain of co-directed, exactly collinear capsules covers exactly
     // the same area as one long capsule. Collapse only unsent segments.
@@ -315,13 +355,42 @@ export function createStreamingInkErase(options:Options){
   }
   function complete(g:Gesture){
     active=null;
-    if(g.history.length)try{options.onCompleted?.(Object.freeze(g.history.slice()))}catch(error){report(error)}
+    if(!g.history.length)return;
+    // Keep only whole independent trees. A peer can replace an earlier
+    // confirmed leaf during this same gesture; undoing its root would
+    // erase the peer's edit. Other roots in the gesture still belong to us.
+    const roots=new Map<string,string>(),removed=new Map<string,string>();
+    const leaves=new Map<string,ConfirmedStroke>(),invalidRoots=new Set<string>();
+    const owners=g.history.map(({source,children})=>{
+      const root=roots.get(source.id)??source.id;
+      const previous=leaves.get(source.id);
+      if(previous&&previous!==source)invalidRoots.add(root);
+      leaves.delete(source.id);removed.set(source.id,root);
+      for(const child of children){roots.set(child.id,root);leaves.set(child.id,child)}
+      return root;
+    });
+    for(const [id,root] of removed)if(confirmed.get(id))invalidRoots.add(root);
+    for(const [id,leaf] of leaves)if(confirmed.get(id)!==leaf)invalidRoots.add(roots.get(id)!);
+    const safe=g.history.filter((_,i)=>!invalidRoots.has(owners[i]));
+    if(safe.length)try{options.onCompleted?.(Object.freeze(safe))}catch(error){report(error)}
   }
   function appliedBatch(batch:QueuedInkBatch){
     const g=active,f=g?.flight;
     if(!g||!f)return;
     if(!matchesQueuedInkIntent(batch,f.operations))return;
-    const valid=!g.invalid&&compatible(f)&&f.echoed;
+    const valid=!g.invalid&&!f.awaitingRefusal&&compatible(f)&&f.echoed;
+    const confirmedButOvertaken=!valid&&!g.invalid&&!!f.witness;
+    closeWitness(f);
+    if(confirmedButOvertaken){
+      // A genuine receipt plus sequence coverage proves this was applied.
+      // Its preview or undo targets may already be gone after a newer
+      // peer edit. Stop this gesture without restoring stale geometry or
+      // blocking later independent gestures; never synthesize history.
+      g.flight=null;g.limited=true;g.pending.length=0;publish(keys(f));
+      report(new EraserInterruption("Штрих уже изменил другой участник. Можно продолжить новым движением."));
+      if(g.ending)complete(g);
+      return;
+    }
     if(valid&&options.onCompleted){
       for(const operation of f.operations){
         g.history.push(Object.freeze({operation,source:f.sources.get(operation.stroke_id)!,
@@ -332,6 +401,35 @@ export function createStreamingInkErase(options:Options){
     if(!valid&&!g.invalid)invalidate(g,new Error("stream_erase_conflict"));
     publish(keys(f));
     if(valid)void pump();
+  }
+  function rejectedSweep(batch:QueuedInkBatch){
+    const g=active,f=g?.flight;
+    if(!g||!f||!matchesQueuedInkIntent(batch,f.operations))return false;
+    if(g.invalid||disposed||blocked){closeWitness(f);return false}
+    const plan=g.didRebase||!f.witness?null:planRebasedInkSweep(f.operations,{
+      leaves:f.witness.leaves,read:confirmed.get,canEdit:s=>base.get(s.id)===s&&options.canEdit(s),
+      idInUse:id=>!!base.get(id),newId:uid,
+    });
+    // The verified retry is for the dispatched sweep, not unsent samples
+    // over a now different scene. Don't lose that distinction in the UI.
+    const interrupted=g.pending.length>0||!g.ending;
+    closeWitness(f);g.flight=null;g.limited=true;g.pending.length=0;g.didRebase=true;
+    publish(keys(f));
+    if(interrupted)report(new EraserInterruption("Штрих изменился во время стирания. Оставшуюся часть движения можно повторить."));
+    if(plan?.length&&cutHistoryFits([...g.history.map(step=>step.operation),...plan.map(step=>step.operation)])){
+      const sources=new Map<string,ConfirmedStroke>(),children=new Map<string,ConfirmedStroke>();
+      const operations=Object.freeze(plan.map(step=>{
+        sources.set(step.source.id,step.source);
+        step.runs.forEach((run,i)=>{const key=step.operation.children[i];children.set(key,fragment(step.source,key,[...run]))});
+        return step.operation;
+      }));
+      void submit(g,{sources,children,operations,queued:false,echoed:false})
+        .catch(error=>{blocked=true;invalidate(g,error)});
+      return true;
+    }
+    if(!interrupted&&(!plan||plan.length))report(new EraserInterruption("Штрих изменился. Если часть линии осталась, её можно стереть новым движением."));
+    if(g.ending)complete(g);
+    return true;
   }
   function onBlocked(reason:string){blocked=true;if(active)invalidate(active,new Error(reason))}
   function cancel(){
@@ -344,15 +442,15 @@ export function createStreamingInkErase(options:Options){
   return {get,getIds,
     getCutPreview(id:string):readonly ConfirmedStroke[]|undefined{
       const g=active,f=g?.flight;
-      if(!g||g.invalid||!f||!f.sources.has(id))return undefined;
+      if(!g||g.invalid||!f||f.awaitingRefusal||!f.sources.has(id))return undefined;
       const op=f.operations.find(operation=>operation.stroke_id===id)!;
       return op.children.map(key=>f.echoed?confirmed.get(key)!:f.children.get(key)!);
     },
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
-    begin,update,finish,captureFence,removeSelection,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isInvalid:()=>!!active?.invalid,isBlocked:()=>blocked,
+    begin,update,finish,captureFence,removeSelection,appliedBatch,rejectedSweep,onBlocked,cancel,isBusy:()=>!!active,isInvalid:()=>!!active?.invalid,isBlocked:()=>blocked,
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!active?.flight&&[...keys(active.flight)].some(locked),
     recovery:()=>active?{mode:active.mode,pending:active.pending.slice(),flight:active.flight?.operations??null,
       queued:active.flight?.queued??false,invalid:active.invalid,limited:active.limited}:null,
-    dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();active=null},
+    dispose(){disposed=true;closeWitness(active?.flight);unsubscribe();index?.dispose();listeners.clear();active=null},
   };
 }

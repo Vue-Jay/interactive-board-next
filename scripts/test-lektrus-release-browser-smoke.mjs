@@ -960,9 +960,27 @@ try{
   }
   const motion=await evaluate(`(()=>{const text=document.querySelector('.lektrus-recent-board-title .is-scrolling'),a=text.getAnimations()[0];if(!a)return null;a.pause();const d=a.effect.getTiming().duration;a.currentTime=0;const start=new DOMMatrixReadOnly(getComputedStyle(text).transform).m41;a.currentTime=d*.55;const end=new DOMMatrixReadOnly(getComputedStyle(text).transform).m41;a.currentTime=d*.99;const back=new DOMMatrixReadOnly(getComputedStyle(text).transform).m41;a.play();return {start,end,back,travel:parseFloat(text.style.getPropertyValue('--title-travel'))}})()`);
   assert.ok(motion&&Math.abs(motion.start)<1&&Math.abs(motion.end-motion.travel)<1&&Math.abs(motion.back)<2,'Title must travel to its end and back: '+JSON.stringify(motion));
+  // The keyframe probe above manually paused, moved and restarted a CSS
+  // animation through Web Animations. Check the user-accessibility preference
+  // on a fresh CSS-owned animation rather than on the sort of animation a
+  // real title never creates through script.
+  const previousDocument=await evaluate('performance.timeOrigin');
+  await call('Page.reload');
+  await wait(`(()=>{if(performance.timeOrigin===${JSON.stringify(previousDocument)})return false;
+   const t=document.querySelector('.lektrus-recent-board-title .is-scrolling');return !!t&&t.getAnimations().length>0})()`,
+   'Long title did not start a new natural animation after reload',10000);
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-  await delay(120);
-  assert.ok(await evaluate(`(()=>{const e=document.querySelector('.lektrus-recent-board-title'),t=e.firstElementChild;return t.getAnimations().length===0&&getComputedStyle(t).whiteSpace==='normal'&&t.scrollWidth<=e.clientWidth+1&&t.scrollHeight<=e.clientHeight+1})()`),'Reduced-motion title should wrap rather than clip');
+  const reducedTitleScript=`(()=>{const e=document.querySelector('.lektrus-recent-board-title'),t=e?.firstElementChild;
+   if(!t)return null;const s=getComputedStyle(t);
+   const whiteSpace=s.whiteSpace,name=s.animationName,transform=s.transform;
+   return {prefersReducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,animations:t.getAnimations().length,whiteSpace,name,transform,
+    title:{width:e.clientWidth,height:e.clientHeight},text:{width:t.scrollWidth,height:t.scrollHeight}}})()`;
+  const healthyReducedTitle=`(()=>{const r=${reducedTitleScript};return !!r&&r.prefersReducedMotion&&r.animations===0&&r.name==='none'&&r.transform==='none'&&r.whiteSpace==='normal'&&r.text.width<=r.title.width+1&&r.text.height<=r.title.height+1})()`;
+  try{
+   await wait(healthyReducedTitle,'Reduced-motion title should wrap rather than clip');
+  }catch(error){
+   throw new Error(error.message+': '+JSON.stringify(await evaluate(reducedTitleScript)));
+  }
   await call('Emulation.setEmulatedMedia',{features:[]});
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await click('.lektrus-recent-board .lectris-hub-board-edit');
@@ -1685,13 +1703,19 @@ try{
  const canvasPoint=await evaluate(`(() => {
   const b=document.querySelector("section.board")?.getBoundingClientRect();
   if(!b)return null;
-  const blocks=".board-object,button,input,select,textarea,[data-board-interactive],.toolbar,.board-controls,.selection-toolbar-screen";
+  // Measuring tools are rendered in a separate portal and own pointer
+  // capture. Find a genuinely clear route, including the later eraser hit.
+  const blocks=".board-object,button,input,select,textarea,[data-board-interactive],[data-shared-instrument],.toolbar,.board-controls,.selection-toolbar-screen";
+  const clear=(x,y)=>{
+   const hit=document.elementFromPoint(x,y);
+   return hit?.closest("section.board")&&!hit.closest(blocks);
+  };
   for(const fy of [0.81,0.72,0.91,0.58,0.25,0.13]){
    for(const fx of [0.38,0.55,0.78,0.21,0.67,0.89]){
     const x=Math.round(b.left+b.width*fx),y=Math.round(b.top+b.height*fy);
-    const hit=document.elementFromPoint(x,y);
-    if(hit?.closest("section.board")&&!hit.closest(blocks))
-     return {x,y,tag:hit.tagName};
+    const samples=[0,12,24,36,48,60,72,84,96];
+    if(samples.every(dx=>clear(x+dx,y+Math.sin(dx/30)*12))&&clear(x+100,y))
+     return {x,y,tag:document.elementFromPoint(x,y).tagName};
    }
   }
   return {error:"No unobstructed board point",rect:{left:b.left,top:b.top,width:b.width,height:b.height}};
@@ -1878,7 +1902,11 @@ try{
   return {count:labels.length,overlaps:labels.filter(t=>{
    const b=t.getBBox();
    return [[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height],[b.x+b.width/2,b.y+b.height/2]]
-    .some(([x,y])=>polygon.isPointInFill(new DOMPoint(x,y)));
+    .some(([x,y])=>{
+     const point=polygon.ownerSVGElement.createSVGPoint();
+     point.x=x;point.y=y;
+     return polygon.isPointInFill(point);
+    });
   }).map(t=>t.textContent)};
  })()`);
  assert.deepEqual(labelLayout,{count:3,overlaps:[]},"Triangle vertex text overlaps the shape");

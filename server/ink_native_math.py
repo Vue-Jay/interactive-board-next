@@ -44,6 +44,17 @@ def validate_math(body, extra):
         filtered["graphFigureId"]="free"
         validate_math(filtered,extra-{k for k in extra if k.startswith("science")})
         return
+    from ink_native_equation import EQUATION_IDS, validate_equation
+    if body.get("graphFigureId") in EQUATION_IDS:
+        validate_equation(body,extra)
+        return
+    from ink_native_geography import HISTORY_ID, MATCHING_ID, validate_history_atlas, validate_matching
+    if body.get("graphFigureId")==MATCHING_ID:
+        validate_matching(body,extra)
+        return
+    if body.get("graphFigureId")==HISTORY_ID:
+        validate_history_atlas(body,extra)
+        return
     if body.get("graphFigureId")=="lektrus-chart":
         entries=_array(body,"chartEntries",12)
         if (extra-{"color","graphFigureId","chartStyle","chartEntries"} or not entries

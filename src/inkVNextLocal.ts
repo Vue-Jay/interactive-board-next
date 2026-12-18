@@ -7,6 +7,9 @@
 import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 const LIMIT_POINTS=500_000, LIMIT_LOCAL_STROKES=2048, PACKET=200;
+const INSERT_OPERATION_LIMIT=32;
+export const fitsOneInkInsertion=(points:number)=>Number.isSafeInteger(points)&&points>0&&
+  Math.ceil(points/PACKET)+1<=INSERT_OPERATION_LIMIT;
 const DRAW_IDLE_MS=8, DRAW_CADENCE_MS=25, DRAW_PRESSURE_MS=64, DRAW_PRESSURE_FLIGHTS=2;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 type Style={id:string;kind:"pen"|"marker";color:string;weight:number};
@@ -46,7 +49,7 @@ export function createLocalInkProjection(options:Options){
   const dirty=new Set<string>();
   let total=0,timer:number|undefined,flushing:Promise<void>|null=null;
   let lastDispatch=-Infinity,deadline=0;
-  let disposed=false,failed=false;
+  let disposed=false,failed=false,drainRequested=false;
   function notify(keys:Set<string>,snapshot=false){
     for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
   }
@@ -117,7 +120,7 @@ export function createLocalInkProjection(options:Options){
   }
   function arm(delay:number){
     deadline=now()+delay;
-    timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
+    timer=clock.set(()=>{timer=undefined;void write().catch(()=>{})},delay);
   }
   // A full window or the first two sends can select the conservative
   // delay. Recheck once the transport has retired the entire ACK prefix.
@@ -133,6 +136,9 @@ export function createLocalInkProjection(options:Options){
   }
   function mark(key:string){
     dirty.add(key);notify(new Set([key]));
+    scheduleDraw(key);
+  }
+  function scheduleDraw(key:string){
     if(timer===undefined&&!flushing&&!failed&&!disposed){
       // Anchor dense samples to dispatch time. Two outstanding writes
       // can be normal even on a fast connection. Adapt to their actual
@@ -192,7 +198,7 @@ export function createLocalInkProjection(options:Options){
     for(const {style,points} of strokes){
       validateStart(style);
       operations+=Math.ceil(points.length/PACKET)+1;
-      if(operations>32)throw Error("Скопируйте меньше штрихов за один раз.");
+      if(operations>INSERT_OPERATION_LIMIT)throw Error("Скопируйте меньше штрихов за один раз.");
       if(!points.length||keys.has(style.id))throw Error("invalid_pasted_ink");
       keys.add(style.id);
       for(const p of points)point(p);
@@ -208,6 +214,12 @@ export function createLocalInkProjection(options:Options){
     const key=uid();if(!IDENT.test(key))throw new Error("invalid_local_operation_id");return key;
   }
   function flush():Promise<void>{
+    // Explicit flush, paste and pointer-up must also wake an in-progress
+    // timed write. Its promise covers the final samples and finish.
+    drainRequested=true;
+    return write();
+  }
+  function write():Promise<void>{
     if(flushing)return flushing;
     if(disposed||failed)return Promise.reject(new Error("local_flush_blocked"));
     if(timer!==undefined){clock.clear(timer);timer=undefined}
@@ -215,6 +227,7 @@ export function createLocalInkProjection(options:Options){
     // On IDB failure the in-memory samples are retained and explicitly blocked.
     const run=async()=>{
       while(dirty.size&&!disposed&&!failed){
+        drainRequested=false;
         // Draw reconciliation uses stroke_id. Only these new operations
         // can defer ID allocation until IDB assigns the queue position.
         const allocate=options.canBindDraw?.()?options.enqueueDraw:undefined;
@@ -249,15 +262,19 @@ export function createLocalInkProjection(options:Options){
           if(locals.get(a.key)!==a.entry)continue;
           a.entry.sent=a.sent;a.entry.finishSent=a.finished;a.entry.queuedBegin=a.begin;
           if(a.entry.hidden||a.sent===a.entry.stroke.count&&(!a.entry.stroke.finished||a.finished))dirty.delete(a.key);
-          // The local stroke may have grown while the durable write ran.
         }
+        // Samples arriving during IndexedDB belong to the next cadence
+        // window. Draining them in a tight loop publishes tiny batches
+        // faster than the four-flight transport can retire them.
+        if(!drainRequested&&ops.length<32)break;
       }
     };
     flushing=run().catch(error=>{failed=true;report(error);throw error}).finally(()=>{
       flushing=null;
-      // A microtask can supply another sample between the last drain and
-      // promise settlement. No second timer or parallel writer is needed.
-      if(dirty.size&&!failed&&!disposed)return flush();
+      if(dirty.size&&!failed&&!disposed){
+        if(drainRequested)return write();
+        for(const key of dirty){scheduleDraw(key);break}
+      }
     });
     return flushing;
   }

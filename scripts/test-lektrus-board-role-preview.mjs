@@ -291,8 +291,12 @@ assert.match(app,/\{canChangeBoardMetadata&&<LektrusSubjectPicker/);
 assert.match(app,/<div className="lektrus-board-identity">\s*<h1 className="lektrus-board-title-static"[^\n]+\n\s*<div className="lektrus-board-subject-static"/);
 assert.doesNotMatch(app,/readOnly=\{!canChangeBoardMetadata\}|disabled=\{!canChangeBoardMetadata\}/);
 assert.match(app,/canChangeSubject=\{canChangeBoardMetadata\}/);
-assert.match(app,/if\(!canCreateAssignments\)\{setNotice\("Создавать задания может только преподаватель/,
+assert.match(app,/if\(!canPrepareBoardAi\)\{setNotice\("Создавать задания может только преподаватель/,
  "students cannot generate assignments");
+assert.match(app,/const canPrepareBoardAi=realBoardUI&&canEdit&&canUseMathSubjects;/,
+ "AI preparation requires a real editable board and teacher assignment permission");
+assert.match(app,/if\(authorityEditor\)\{\s*const result=readNativeBoardAssistant\(prompt,authorityEditor.getItems\(\)\);[\s\S]*?respond\(result.text\);\s*return;\s*\}\s*const command=parseBoardAssistantCommand\(prompt\)/,
+ "unported generic assistant writes are bypassed in native mode");
 assert.match(app,/const canUseMathSubjects=canCreateAssignments\|\|!!authorityEditor\?\.nativeObjects&&canEdit&&roleCapabilities\.canCreateAssignments;/,"native subject tools require an editable teaching role");
 for(const trigger of ["lektrus-mobile-subject-trigger","lektrus-desktop-subject-trigger"]){
  assert.match(app,new RegExp('\\{canUseMathSubjects&&<button[^\\n]*'+trigger),

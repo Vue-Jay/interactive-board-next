@@ -13,9 +13,11 @@ def nodes():
 
 def test_exact_partition():
     actual = nodes()
-    assert len(actual) == 30
+    assert len(actual) == 31
     native = 'server/test_ink_browser_e2e.py::test_native_fresh_board_normal_editor_lesson'
     assert [shard for shard, entries in SHARDS.items() if any(node == native for node, _ in entries)] == ['capacity']
+    native_delayed = 'server/test_ink_browser_e2e.py::test_fresh_ordinary_editors_over_delayed_network'
+    assert [shard for shard, entries in SHARDS.items() if any(node == native_delayed for node, _ in entries)] == ['network']
     comparison = 'server/test_ink_browser_e2e.py::test_full_boardapp_paired_draw_comparison'
     for case, _, rtt, _ in COMPARISON_PROFILES:
         target = f'{comparison}[{case}]'
@@ -105,6 +107,33 @@ def test_routes_reject_bypass_or_wrong_writer(url, websocket):
     with pytest.raises(AssertionError, match="unexpected board transport") as exc:
         routes.verified()
     assert "secret" not in str(exc.value)
+
+
+@pytest.mark.parametrize("mode,path", [
+    ("legacy", "events"),
+    ("vnext", "ink-vnext/events"),
+])
+def test_ordinary_comparison_rejects_another_board_on_same_origin(mode, path):
+    origin = "http://127.0.0.1:8001"
+    socket = "ws://127.0.0.1:8001"
+    routes = ComparisonRoutes(mode, origin, paired_board="paired")
+    routes.observe(f"{socket}/api/v1/boards/paired/{path}", websocket=True)
+    if mode == "vnext":
+        with pytest.raises(AssertionError, match="no observed native board entry"):
+            routes.verified()
+        routes.observe(f"{origin}/api/v1/boards/paired/ink-vnext/entry")
+    else:
+        routes.observe(f"{origin}/api/v1/boards/paired/document")
+    assert routes.verified()["board_websockets"] == 1
+    for scheme, wrong_path, websocket in [
+        (socket, path, True), (origin, "document", False),
+    ]:
+        stale = ComparisonRoutes(mode, origin, paired_board="paired")
+        stale.observe(f"{scheme}/api/v1/boards/paired-stale/{wrong_path}?token=private",
+                      websocket=websocket)
+        with pytest.raises(AssertionError, match="unexpected board transport") as exc:
+            stale.verified()
+        assert "private" not in str(exc.value)
 
 
 @pytest.mark.asyncio

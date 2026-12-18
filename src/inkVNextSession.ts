@@ -12,14 +12,15 @@ import type {InkFocusCommand} from "./inkVNextTransport";
 import {createInkTransport} from "./inkVNextTransport";
 import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease} from "./inkVNextTransport";
 import {matchesQueuedInkIntent,openInkOutbox} from "./inkVNextOutbox";
-import type {AppliedBatch,InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
+import type {AppliedBatch,InkOutbox,QueuedInkBatch,TerminalSweepRejection} from "./inkVNextOutbox";
 import {createLocalInkProjection} from "./inkVNextLocal";
 import {createStreamingInkMove} from "./inkVNextStreamMove";
-import {createStreamingInkErase,type StreamingEraserMode} from "./inkVNextStreamErase";
+import {createStreamingMixedTranslation,type MixedTranslationSelection} from "./inkVNextMixedTranslation";
+import {createStreamingInkErase,EraserInterruption,type StreamingEraserMode} from "./inkVNextStreamErase";
 import {createInkUnifiedHistory} from "./inkVNextUnifiedHistory";
 import {flattenRecoveryDraw} from "./inkVNextRecoveryExport";
 type Kind="draw"|"move"|"cut";
-type GestureKind=Kind|"objectMove";
+type GestureKind=Kind|"objectMove"|"mixedMove";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={
   author:string;url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;nativeObjects?:boolean;
@@ -29,7 +30,7 @@ type Options={
   guardMetadata?:{refreshMs?:number};
   connectionAdmission?:InkConnectionAdmission;
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean};
-  newId?:()=>string;socket?:(url:string)=>WebSocket;presenceVisibility?:()=>boolean;cursorExchange?:boolean;
+  newId?:()=>string;socket?:(url:string)=>WebSocket;presenceVisibility?:()=>boolean;cursorExchange?:boolean;pageHidden?:()=>boolean;
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
   onChange?:()=>void;onError?:(error:unknown)=>void;
 };
@@ -46,6 +47,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   const listeners=new Set<Changes>(),storage=new Set<Promise<unknown>>();
   let state:InkConnectionState="offline",recovered=false,closed=false,blocked=false;
   let connectionEpoch=0;
+  let credentialRecoveryEpoch:number|null=null;
   let blockedReason:string|null=null;
   let pointer:{kind:GestureKind;id?:string}|null=null,closing:Promise<ReturnType<typeof recovery>>|null=null;
   function notify(){try{options.onChange?.()}catch{/* observer only */}}
@@ -65,6 +67,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     first:()=>tracked(()=>outbox.first()),
     peek:n=>tracked(()=>outbox.peek(n)),
     remove:(b,through)=>tracked(()=>outbox.remove(b,through)),
+    ...(outbox.settleRejectedSweep?{settleRejectedSweep:(e:TerminalSweepRejection)=>tracked(()=>outbox.settleRejectedSweep!(e))}:{}),
     ...(outbox.removePrefix?{removePrefix:(entries:readonly AppliedBatch[])=>tracked(()=>outbox.removePrefix!(entries))}:{}),
     ...(outbox.retiredPrefix?{retiredPrefix:()=>tracked(()=>outbox.retiredPrefix!())}:{}),
   }:undefined;
@@ -98,7 +101,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
       });
     });
   }
-  function idle(){return !setting&&!pointer&&!local.pendingCount()&&!move.isBusy()&&!erase.isBusy()&&!objectMove.isBusy()}
+  function idle(){return !setting&&!pointer&&!local.pendingCount()&&!move.isBusy()&&!erase.isBusy()&&!objectMove.isBusy()&&!mixedMove.isBusy()}
   function guardReady(){return !options.guardMetadata||transport.getGuardState()?.ready===true}
   function writable(){return !!trackedOutbox&&!closed&&!blocked&&state==="online"&&recovered&&guardReady()&&transport.isMixedAdmitted()}
   function canEdit(s:ConfirmedStroke,kind:Kind){
@@ -108,7 +111,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     if(closed||blocked)return;
     if(transport.getGuardState()?.ready){
       const locked=transport.isLockedInk;
-      if(local.hasLockedTarget(locked)||move.hasLockedTarget(locked)||erase.hasLockedTarget(locked)||history.hasLockedTarget(locked)){
+      if(local.hasLockedTarget(locked)||move.hasLockedTarget(locked)||erase.hasLockedTarget(locked)||mixedMove.recovery()?.selection.ink.some(locked)||history.hasLockedTarget(locked)){
         fail("protected_object");return;
       }
     }
@@ -122,7 +125,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     const visible=new Set(erase.getIds());
     blocked=true;blockedReason=reason;pointer=null;
     setting?.reject(Error(reason));setting=null;
-    local.onBlocked();move.onBlocked(reason);erase.onBlocked(reason);objectMove.onBlocked(reason);history.onBlocked(reason);
+    local.onBlocked();move.onBlocked(reason);erase.onBlocked(reason);objectMove.onBlocked(reason);mixedMove.onBlocked();history.onBlocked(reason);
     // Session boundary hides all private geometry, including optimistic
     // drawing. Keep pending samples/IDB for explicit recovery, not display.
     publish(visible,true);
@@ -130,7 +133,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   }
   function onApplied(batch:QueuedInkBatch){
     if(closed||blocked)return;
-    local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);objectMove.appliedBatch(batch);history.appliedBatch(batch);
+    local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);objectMove.appliedBatch(batch);mixedMove.appliedBatch(batch);history.appliedBatch(batch);
     if(setting){
       if(matchesQueuedInkIntent(batch,setting.ops)){
         const {before,resolve,reject}=setting;
@@ -153,12 +156,20 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   }
   const cursorListeners=new Set<(rows:RemoteCursor[])=>void>();
   const focusListeners=new Set<(command:InkFocusCommand)=>void>();
-  const transport=createInkTransport({url:options.url,token:options.token,credentialLease:options.credentialLease,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,presenceVisibility:options.presenceVisibility,cursorExchange:options.cursorExchange?rows=>{for(const fn of cursorListeners)try{fn(rows)}catch{/* observer only */}}:undefined,store,outbox:trackedOutbox,
+  const transport=createInkTransport({url:options.url,token:options.token,credentialLease:options.credentialLease,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,presenceVisibility:options.presenceVisibility,pageHidden:options.pageHidden,cursorExchange:options.cursorExchange?rows=>{for(const fn of cursorListeners)try{fn(rows)}catch{/* observer only */}}:undefined,store,outbox:trackedOutbox,
     onFocus:command=>{for(const fn of focusListeners)try{fn(command)}catch{/* observer only */}},
-    socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,connectionAdmission:options.connectionAdmission,
+    socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,gestureActive:()=>pointer!==null,
+    onRejectedSweep({batch}){
+      if(closed||blocked)return;
+      if(!erase.rejectedSweep(batch))report(new EraserInterruption("Часть движения ластика не сохранилась. Её можно повторить."));
+      void checkRecovered();notify();
+    },connectionAdmission:options.connectionAdmission,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
     onState(next,reason){
+      if(next==="offline")credentialRecoveryEpoch=reason==="credential_refresh_pending"||
+        reason==="credential_replaced"||reason==="credential_rotation"?connectionEpoch+1:null;
+      if(next==="blocked"||next==="closed")credentialRecoveryEpoch=null;
       if(next==="online"&&state!=="online")connectionEpoch++;
       state=next;
       if(next==="blocked"){fail(reason??"transport_blocked");return}
@@ -166,7 +177,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
       notify();
     }});
   const history=createInkUnifiedHistory({store,author:options.author,enqueue,newId:uid,
-    canEdit,canEditObject:()=>options.objectMotion===true&&options.canDraw(),
+    canEdit,canEditObject:()=>options.objectMotion===true&&options.canDraw(),canTranslateMixed:transport.canTranslateMixed,
     objectBounds:options.objectBounds,canRun:()=>writable()&&idle(),onChange:notify,onError:report,
     onObjectError:()=>fail("object_history_conflict")});
   const local=createLocalInkProjection({store,author:options.author,enqueue,newId:uid,clock,
@@ -175,8 +186,9 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     inFlightCount:()=>state==="online"?transport.getInFlightCount():0,
     onCompleted:history.recordDraw,onError:report});
   const move=createStreamingInkMove({confirmed:store,base:local,enqueue,newId:uid,clock,
-    canEdit:s=>canEdit(s,"move"),onCompleted:history.recordMove,onError:report});
+    canEdit:s=>canEdit(s,"move"),onCompleted:history.recordMove,onError:report,onInterrupted:report});
   const erase=createStreamingInkErase({confirmed:store,base:move,enqueue,newId:uid,
+    canSettleRejectedSweep:transport.canSettleRejectedSweep,
     canEdit:s=>canEdit(s,"cut"),onCompleted:history.recordCut,onError:error=>{
       report(error);
       // An invalidated cut owns unsent samples or an uncertain transaction.
@@ -186,8 +198,12 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     }});
   const objectMove=createStreamingObjectMove({store,enqueue,newId:uid,clock,bounds:id=>options.objectBounds?.(id),
     canEdit:()=>!closed&&!blocked&&options.objectMotion===true&&options.canDraw(),
-    onChange:notify,onError:error=>{report(error);fail("object_move_conflict")},
+    onChange:notify,onInterrupted:report,onError:error=>{report(error);fail("object_move_conflict")},
     onCompleted:history.recordObjectMove});
+  const mixedMove=createStreamingMixedTranslation({store,enqueue,newId:uid,clock,bounds:id=>options.objectBounds?.(id),
+    canMoveInk:s=>canEdit(s,"move"),canMoveObject:()=>!closed&&!blocked&&options.objectMotion===true&&options.canDraw(),
+    onChange:ids=>{if(!closed&&!blocked){publish(ids,false);notify()}},
+    onInterrupted:report,onError:error=>{report(error);fail("mixed_move_conflict")},onCompleted:history.recordMixedMove});
   const unbind=erase.subscribeChanges((keys,snapshot)=>{
     if(!closed&&!blocked)publish(keys,snapshot);
   });
@@ -195,10 +211,11 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   // A finished local draw can pipeline another draw, but move/cut must wait
   // for its durable retirement. Never infer admission from the online state.
   function admissionError(kind:GestureKind){
-    if(!writable()||setting||pointer||history.stats().pending||move.isBusy()||erase.isBusy()||objectMove.isBusy()||
+    if(!writable()||setting||pointer||history.stats().pending||move.isBusy()||erase.isBusy()||objectMove.isBusy()||mixedMove.isBusy()||
        (kind!=="draw"&&local.pendingCount()))return "ink_session_busy";
-    if((kind==="draw"||kind==="objectMove")&&!options.canDraw())return "ink_session_read_only";
-    if(kind==="objectMove"&&(!options.objectMotion||!options.objectBounds))return "object_motion_not_enabled";
+    if((kind==="draw"||kind==="objectMove"||kind==="mixedMove")&&!options.canDraw())return "ink_session_read_only";
+    if((kind==="objectMove"||kind==="mixedMove")&&(!options.objectMotion||!options.objectBounds))return "object_motion_not_enabled";
+    if(kind==="mixedMove"&&!transport.canTranslateMixed())return "mixed_translation_not_negotiated";
     return null;
   }
   function canStartGesture(kind:GestureKind){return admissionError(kind)===null}
@@ -236,16 +253,19 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   }
   function deleteInk(ids:readonly string[]){admit("cut");erase.removeSelection(ids);notify()}
   function beginMove(ids:readonly string[]){admit("move");move.begin(ids);pointer={kind:"move"};notify()}
-  function updateMove(dx:number,dy:number){requirePointer("move");move.update(dx,dy)}
-  function finishMove(){requirePointer("move");pointer=null;move.finish();notify()}
+  function updateMove(dx:number,dy:number){requirePointer("move");if(move.isBusy())move.update(dx,dy)}
+  function finishMove(){requirePointer("move");pointer=null;if(move.isBusy())move.finish();notify()}
   function beginObjectMove(ids:readonly string[]){admit("objectMove");objectMove.begin(ids);pointer={kind:"objectMove"};notify()}
-  function updateObjectMove(dx:number,dy:number){requirePointer("objectMove");objectMove.update(dx,dy)}
-  function finishObjectMove(){requirePointer("objectMove");pointer=null;objectMove.finish();notify()}
+  function updateObjectMove(dx:number,dy:number){requirePointer("objectMove");if(objectMove.isBusy())objectMove.update(dx,dy)}
+  function finishObjectMove(){requirePointer("objectMove");pointer=null;if(objectMove.isBusy())objectMove.finish();notify()}
+  function beginMixedMove(selection:MixedTranslationSelection){admit("mixedMove");mixedMove.begin(selection);pointer={kind:"mixedMove"};notify()}
+  function updateMixedMove(dx:number,dy:number){requirePointer("mixedMove");if(mixedMove.isBusy())mixedMove.update(dx,dy)}
+  function finishMixedMove(){requirePointer("mixedMove");pointer=null;if(mixedMove.isBusy())mixedMove.finish();notify()}
   function beginErase(p:InkPoint,radius:number,mode:StreamingEraserMode="partial"){admit("cut");erase.begin(p,radius,mode);pointer={kind:"cut"};notify()}
   function updateErase(p:InkPoint){requirePointer("cut");erase.update(p)}
   function finishErase(){requirePointer("cut");pointer=null;erase.finish();notify()}
   function recovery(){return {draw:local.recovery(),move:move.recovery(),moveIntent:move.recoveryIntent(),
-    erase:erase.recovery(),history:history.recovery(),objectMove:objectMove.recovery(),blockedReason}}
+    erase:erase.recovery(),history:history.recovery(),objectMove:objectMove.recovery(),mixedMove:mixedMove.recovery(),blockedReason}}
   async function readBlockedRecovery(){
     if(!blocked||closed)throw new Error("ink_recovery_requires_blocked_session");
     // All producers have been stopped by fail(). Wait for writes/removals
@@ -265,7 +285,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     // Stop timers first, then settle any already-started storage transactions
     // before an owner releases the exclusive browser lock.
     const snapshot=recovery();
-    erase.dispose();move.dispose();local.dispose();objectMove.dispose();history.dispose();
+    erase.dispose();move.dispose();local.dispose();objectMove.dispose();mixedMove.dispose();history.dispose();
     closing=(async()=>{
       while(storage.size)await Promise.allSettled([...storage]);
       return snapshot;
@@ -295,32 +315,41 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
       subscribeChanges:(fn:Changes)=>erase.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)})
     }:null,
     mixedObjectMove:()=>options.objectMotion&&!closed&&!blocked?{
-      getProjected:(id:string)=>closed||blocked?undefined:objectMove.getProjected(id),
+      getProjected:(id:string)=>{
+        if(closed||blocked)return undefined;
+        const target=mixedMove.getProjected(id);
+        return target?.kind==="object"?target.value:objectMove.getProjected(id);
+      },
       subscribeChanges:(fn:Changes)=>objectMove.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)})
     }:null,
     mixedLocalDraw:()=>options.mixedOrder&&!closed&&!blocked?{
       getPending:(id:string)=>closed||blocked?undefined:local.getPending(id),
       subscribeChanges:(fn:Changes)=>local.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)})
     }:null,
-    get:(id:string)=>closed||blocked?undefined:erase.get(id),
+    get:(id:string)=>{
+      if(closed||blocked)return undefined;
+      const target=mixedMove.getProjected(id);
+      return target?.kind==="ink"?target.value:erase.get(id);
+    },
     getIds:():readonly string[]=>closed||blocked?[]:erase.getIds(),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     start:()=>{if(!closed&&!blocked)transport.start()},
     setPresenceVisible:()=>{if(!closed&&!blocked)transport.setPresenceVisible()},
+    updatePageVisibility:()=>{if(!closed&&!blocked)transport.updatePageVisibility()},
     sendCursor:(x:number,y:number)=>{if(!closed&&!blocked)transport.setCursor(x,y)},
     subscribeCursors:(fn:(rows:RemoteCursor[])=>void)=>{cursorListeners.add(fn);return()=>{cursorListeners.delete(fn)}},
     canFocus:transport.canFocus,sendFocus:transport.sendFocus,
     subscribeFocus:(fn:(command:InkFocusCommand)=>void)=>{focusListeners.add(fn);return()=>{focusListeners.delete(fn)}},
     captureEraseFence:erase.captureFence,
-    setObjects,insertInk,deleteInk,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
+    setObjects,insertInk,deleteInk,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginMixedMove,updateMixedMove,finishMixedMove,beginErase,updateErase,finishErase,
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history
     // conflict. Conservatively disable discard while any lock is observed.
     discardHistoryConflict:(direction:"undo"|"redo")=>
       guardReady()&&!(transport.getGuardState()?.count)&&history.discardConflict(direction),
     isLockedInk:transport.isLockedInk,
-    status:()=>({connectionEpoch,state:closed?"closed":blocked?"blocked":state,recovered,sequence:store.getSequence(),
-      pointer:pointer?.kind??null,pendingDraw:local.pendingCount(),move:move.isBusy()||objectMove.isBusy(),erase:erase.isBusy(),
+    status:()=>({connectionEpoch,credentialRecoveryEpoch,state:closed?"closed":blocked?"blocked":state,recovered,sequence:store.getSequence(),
+      pointer:pointer?.kind??null,pendingDraw:local.pendingCount(),move:move.isBusy()||objectMove.isBusy()||mixedMove.isBusy(),erase:erase.isBusy(),
       history:history.stats(),inFlight:transport.getInFlightCount(),writable:writable(),
       guards:transport.getGuardState(),blockedReason}),
     recovery,readBlockedRecovery,close,

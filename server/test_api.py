@@ -1510,6 +1510,37 @@ async def test_profile_avatar_is_account_scoped_and_survives_settings(client):
 
 
 @pytest.mark.asyncio
+async def test_admin_journal_export_is_private_and_board_scoped(client):
+    _,owner=await sign_in(client,"teacher@example.test")
+    _,student=await sign_in(client,"student@example.test")
+    async with app.state.pool.acquire() as conn:
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1",OUTSIDER)
+    _,admin=await sign_in(client,"outsider@example.test")
+    paths=[]
+    for title in ("Journal private A","Journal private B"):
+        reply=await client.post("/api/v1/boards",headers=owner,json={"title":title})
+        assert reply.status_code==201
+        paths.append("/api/v1/boards/"+reply.json()["id"]+"/sync-journal")
+    assert (await client.get(paths[0])).status_code==401
+    assert (await client.get(paths[0],headers=student)).status_code==403
+    assert (await client.get(paths[0],headers=owner)).status_code==403
+    assert (await client.post(paths[0],headers=owner,json={"events":[
+        {"event":"session_start","role":"teacher","arbitrary":"not part of the journal"}]})).status_code in (200,422)
+    # Use accepted event fields; the resulting JSON records only this board.
+    assert (await client.post(paths[0],headers=owner,json={"events":[
+        {"event":"board_work_sample","version":5,"work_phase":"revision_receive","count":3,"max_ms":121,"elapsed_ms":200}]})).status_code==200
+    response=await client.get(paths[0],headers=admin)
+    assert response.status_code==200 and response.headers["cache-control"]=="no-store"
+    payload=response.json()
+    assert payload["board_id"]==paths[0].split("/")[-2]
+    assert any(row["event"]=="board_work_sample" and row["count"]==3 for row in payload["events"])
+    assert "not part of the journal" not in response.text
+    unrelated=await client.get(paths[1],headers=admin)
+    assert unrelated.status_code==200 and unrelated.headers["cache-control"]=="no-store"
+    assert not any(row["event"]=="board_work_sample" for row in unrelated.json()["events"])
+
+
+@pytest.mark.asyncio
 async def test_vnext_diagnostics_count_only_committed_receipts_and_flush_on_export(monkeypatch):
     from board_sync_journal import ServerSyncJournal, export_metadata
     import board_sync_journal as module

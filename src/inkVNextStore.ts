@@ -3,6 +3,9 @@
  * Not connected to BoardApp. No speculative overlay, TTL or full-map clone
  * on append. A renderer may subscribe to one stroke and to membership only.
  */
+import {validGeoTraining} from "./lektrusGeographyTrainingModel";
+import {isNativeEquation,validNativeEquation} from "./lektrusNativeEquation";
+import {createInkCutLineage,type InkLineageChange} from "./inkVNextCutLineage";
 import {pilotStickerPointCount} from "./inkPilotSourcePartition";
 import {validInkEffectBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 export const INK_PROTOCOL="lektrus-ink-v1";
@@ -137,6 +140,16 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
             figure==="physics-optics"?[["elements",80],["rays",160]] as const:[["components",120],["junctions",240],["wires",400]] as const;
           requireInk(doc.version===1&&limits.every(([k,max])=>{const values=doc[k];return Array.isArray(values)&&values.length<=max&&values.every(v=>v!==null&&typeof v==="object"&&!Array.isArray(v))}),"invalid_native_science");
         }
+      }else if(isNativeEquation(body.graphFigureId)){
+        requireInk(validNativeEquation(body),"invalid_native_equation");
+      }else if(body.graphFigureId==="history-atlas"){
+        const diagram=object(body.schoolDiagram);
+        requireInk(diagram.kind==="atlas"&&diagram.scope==="history"&&
+          ["historical","events"].includes(String(diagram.mode))&&safeInt(diagram.year,-123000,2026)&&
+          Array.isArray(diagram.markers)&&diagram.markers.length<=40,"invalid_native_geography");
+      }else if(body.graphFigureId==="geo-matching"){
+        const diagram=body.schoolDiagram;
+        requireInk(validGeoTraining(diagram)&&diagram.exercise==="matching","invalid_native_geography");
       }else if(body.graphFigureId==="lektrus-chart"){
         const entries=body.chartEntries;
         requireInk(["bar","line","pie"].includes(String(body.chartStyle))&&Array.isArray(entries)&&entries.length>=1&&entries.length<=12&&entries.every(v=>{
@@ -244,6 +257,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     for(const cb of [...poseChanges])try{cb(keys,snapshot)}catch(error){try{onListenerError(error)}catch{/* observer only */}}
   }
   let items=new Map<string,ConfirmedStroke>();
+  const lineage=createInkCutLineage(key=>items.get(key));
   let seq=0, total=0, nested=0, initialized=false;
   let stage:StagedSnapshot|null=null;
   let ids:readonly string[]=Object.freeze([]);
@@ -345,6 +359,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       const changedPoses=new Set([...poses.keys(),...current.poses.keys()]);
       poses=current.poses;poseIds=Object.freeze([...poses.keys()]);
       items=current.items;total=current.total;nested=current.nested;seq=current.sequence;initialized=true;
+      lineage.clear();
       publish(changed,true,true);
       if(objectMotion)publishPoses(changedPoses,true);
       return result([],true);
@@ -360,12 +375,14 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     let poseCount=poses.size;
     let count=total,attached=nested,size=items.size,cursor=seq,records=0;
     const own:string[]=[];
-    const put=(key:string,value:ConfirmedStroke|null)=>{
+    const lineageChanges:InkLineageChange[]|null=lineage.hasWatches()?[]:null;
+    const put=(key:string,value:ConfirmedStroke|null,isCut=false)=>{
       const old=get(key);
       count+=(value?.count??0)-(old?.count??0);
       size+=Number(!!value)-Number(!!old);
       requireInk(!poses.has(key)&&!poseWrites.has(key)&&count>=0&&count+attached<=MAX_POINTS&&size>=0&&size+poseCount<=MAX_STROKES,"ink_capacity");
       writes.set(key,value);
+      if(!isCut)lineageChanges?.push({type:"changed",id:key});
     };
     for(const batch of frame.batches){
       requireInk(Array.isArray(batch)&&batch.length>=1&&batch.length<=INK_CUT_HISTORY_MAX&&
@@ -421,14 +438,17 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
         requireInk(old,"missing_stroke");
         if(effect.type==="replace_fragments"){
           requireInk(Array.isArray(effect.children)&&effect.children.length<=32,"invalid_children");
-          put(key,null);
+          put(key,null,true);
+          const children:ConfirmedStroke[]|null=lineageChanges?[]:null;
           const seen=new Set<string>([key]);
           for(const value of effect.children){
             const child=object(value),childId=id(child.id);
             requireInk(!seen.has(childId)&&!get(childId)&&child.author===old.author&&child.generation===1&&child.finished===true,"fragment_conflict");
             seen.add(childId);
-            put(childId,stroke(child,childId,points(child.points,400),true));
+            const accepted=stroke(child,childId,points(child.points,400),true);
+            put(childId,accepted,true);children?.push(accepted);
           }
+          if(lineageChanges&&children)lineageChanges.push({type:"cut",source:old,children});
           continue;
         }
         requireInk(effect.generation===old.generation,"stale_generation");
@@ -472,13 +492,14 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     for(const [key,value] of poseWrites)poses.set(key,value);
     if(poseIds.length!==poses.size)poseIds=Object.freeze([...poses.keys()]);
     total=count;nested=attached;seq=cursor;
+    if(lineageChanges)lineage.apply(lineageChanges);
     publish(new Set(writes.keys()),membersChanged);
     if(objectMotion)publishPoses(new Set(poseWrites.keys()),false);
     return result(Object.freeze(own));
   }
   return {
     apply,get:(key:string)=>items.get(key),getIds:()=>ids,getSequence:()=>seq,
-    hasSnapshot:()=>initialized,getPointCount:()=>total,
+    hasSnapshot:()=>initialized,getPointCount:()=>total,watchCutLineage:lineage.watch,
     objectMotion:()=>objectMotion,getObjectPose:(key:string)=>poses.get(key),getObjectPoseIds:()=>poseIds,
     subscribeObjectPoses:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>{poseChanges.add(fn);return()=>poseChanges.delete(fn)},
     subscribe,subscribeMembership:(listener:Listener)=>{membership.add(listener);return()=>membership.delete(listener)},

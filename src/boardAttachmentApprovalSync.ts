@@ -158,35 +158,49 @@ export function connectNativeAttachmentApprovalChannel(
  onResult:(payload:AttachmentApprovalResult)=>void,
  onError:(error:unknown)=>void,
 ):AttachmentApprovalChannel {
- let stopped=false, polling=false;
+ let stopped=false, ledgerRead:AbortController|undefined;
  const abort=new AbortController();
  const registered=new Set<string>(), resolved=new Set<string>(), pending=new Set<string>();
+ const deliveredRequests=new Set<string>();
  const handle=(event:SelfhostLiveEvent)=>{
   if(stopped)return;
   if(event.type==="attachment_request"){
-   if(resolved.has(event.request_id))return;
+   if(resolved.has(event.request_id)||deliveredRequests.has(event.request_id))return;
+   // A registered request is immutable in the ledger. Repeated snapshots
+   // recover missed requests, not new notifications for an already seen ID.
    onRequest({requestId:event.request_id,studentId:event.user_id,studentName:event.name,
     assetId:event.asset_id,name:event.attachment_name,mime:event.mime,kind:event.kind,
     width:event.width,height:event.height,sentAt:event.sent_at,durable:true});
+   deliveredRequests.add(event.request_id);
+   if(deliveredRequests.size>400){
+    const first=deliveredRequests.values().next().value;
+    if(first!==undefined)deliveredRequests.delete(first);
+   }
   }else if(event.type==="attachment_result"&&!resolved.has(event.request_id)){
-   resolved.add(event.request_id);
+   resolved.add(event.request_id);deliveredRequests.delete(event.request_id);
    onResult({requestId:event.request_id,studentId:event.target_user_id,approved:event.approved,
     name:event.attachment_name,durable:true});
   }
  };
+ const cancelRead=()=>{
+  const read=ledgerRead;ledgerRead=undefined;read?.abort();
+ };
  const refresh=async()=>{
-  if(stopped||polling||document.visibilityState==="hidden")return;
-  polling=true;
+  if(stopped||ledgerRead||document.hidden)return;
+  const read=new AbortController();
+  ledgerRead=read;
+  const current=()=>!stopped&&!document.hidden&&ledgerRead===read&&!read.signal.aborted;
   try{
-   const snapshot=await selfhostListAttachmentApprovals(boardId,abort.signal);
-   if(stopped)return;
+   const snapshot=await selfhostListAttachmentApprovals(boardId,read.signal);
+   if(!current())return;
    for(const event of snapshot.results)handle(event);
    for(const event of snapshot.requests)handle(event);
-  }catch(error){if(!stopped)onError(error)}
-  finally{polling=false}
+  }catch(error){if(current())onError(error)}
+  finally{if(ledgerRead===read)ledgerRead=undefined}
  };
+ const onVisibility=()=>{if(document.hidden)cancelRead();else void refresh()};
  const timer=setInterval(()=>void refresh(),4000);
- document.addEventListener("visibilitychange",refresh);
+ document.addEventListener("visibilitychange",onVisibility);
  void refresh();
  return {
   request:p=>{
@@ -199,6 +213,6 @@ export function connectNativeAttachmentApprovalChannel(
   },
   // Decisions are confirmed by the server ledger, never by a client broadcast.
   result:()=>{void refresh()},
-  close:()=>{stopped=true;clearInterval(timer);document.removeEventListener("visibilitychange",refresh);abort.abort();registered.clear();resolved.clear();pending.clear()},
+  close:()=>{stopped=true;clearInterval(timer);document.removeEventListener("visibilitychange",onVisibility);cancelRead();abort.abort();registered.clear();resolved.clear();pending.clear();deliveredRequests.clear()},
  };
 }

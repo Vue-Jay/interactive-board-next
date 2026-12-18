@@ -2,10 +2,12 @@
 from types import SimpleNamespace
 from uuid import UUID
 import json
+from weakref import ref
 
 import pytest
 import ink_public_wire as wire
 from ink_diagnostics import SnapshotRequested
+from ink_journal import CommittedRecord, JournalPage
 
 A=UUID(int=1)
 B=UUID(int=2)
@@ -75,6 +77,79 @@ def test_exact_utf8_cap_and_oversize_resnapshot(monkeypatch):
     for convert in (wire.public_page,wire.encoded_public_page):
         with pytest.raises(SnapshotRequested):
             convert(data,B)
+
+
+def immutable_page(*rows,head=None):
+    head=len(rows) if head is None else head
+    records=tuple(CommittedRecord(r.sequence,r.actor,r.payload_json,r.public_effect_json) for r in rows)
+    return JournalPage(head,head,(records,),False)
+
+
+def test_shared_peer_encoding_never_reuses_a_writer_or_capability_variant(monkeypatch):
+    data=immutable_page(
+        record(1,A,{"type":"begin","stroke_id":"a","op_id":"private-a","points":[[0,0]]},
+            {"type":"ink_tail","revision":2,"legacyVersion":4}),
+        record(2,B,{"type":"discard_undo","stroke_id":"old","op_id":"private-b"}))
+    encoder=wire.SharedPeerPageEncoder()
+    viewer,other=UUID(int=3),UUID(int=4)
+    expected={
+        (actor,motion):wire.encoded_public_page(data,actor,object_motion=motion)
+        for actor in (viewer,other,A,B) for motion in (False,True)
+    }
+    real=wire.encode
+    calls=[]
+    def counted(packet):
+        calls.append(packet)
+        return real(packet)
+    monkeypatch.setattr(wire,"encode",counted)
+    for motion in (False,True):
+        prior=len(calls)
+        for actor in (viewer,A,other,B,viewer):
+            output=encoder.encode(data,actor,object_motion=motion)
+            assert output==expected[actor,motion]
+            assert ("orderTail" in output) is motion
+            assert ("private-a" in output) is (actor==A)
+            assert ("private-b" in output) is (actor==B)
+        assert len(calls)-prior==3  # neutral once, each author separately
+
+
+def test_shared_peer_cache_is_size_bounded_and_by_page_identity(monkeypatch):
+    make=lambda key:immutable_page(record(1,A,{"type":"begin","stroke_id":key,"op_id":"p","points":[[0,0]]}))
+    old,new=make("older"),make("newer")
+    one=wire.encoded_public_page(old,B)
+    monkeypatch.setattr(wire,"PEER_PAGE_CACHE_BYTES",len(one.encode("utf-8")))
+    encoder=wire.SharedPeerPageEncoder()
+    real=wire.encode
+    calls=0
+    def counted(packet):
+        nonlocal calls
+        calls+=1
+        return real(packet)
+    monkeypatch.setattr(wire,"encode",counted)
+    assert encoder.encode(old,B)==encoder.encode(old,UUID(int=3))==one and calls==1
+    # This capability has the same length but a distinct cache entry. The
+    # total budget must not let it cache after the older capability.
+    for _ in range(2):
+        assert encoder.encode(old,B,object_motion=True)==one
+    assert calls==3
+    assert "newer" in encoder.encode(new,B) and calls==4
+    assert "older" in encoder.encode(old,B) and calls==5
+    holder=ref(old)
+    del old
+    assert holder() is None  # the codec must not pin the journal page
+    encoder.clear()
+    assert "newer" in encoder.encode(new,B) and calls==6
+
+
+def test_shared_peer_encoding_preserves_resnapshot_on_oversize_for_each_actor(monkeypatch):
+    data=immutable_page(record(1,A,{"type":"cut_sweep","op_id":"p"},
+        {"type":"replace_fragments","label":"éёж"}))
+    peer=wire.encoded_public_page(data,B)
+    monkeypatch.setattr(wire,"MAX_WIRE_BYTES",len(peer.encode("utf-8")))
+    encoder=wire.SharedPeerPageEncoder()
+    assert encoder.encode(data,B)==peer
+    with pytest.raises(wire.Resnapshot,match="wire_limit"):
+        encoder.encode(data,A)
 
 
 @pytest.mark.parametrize("data",[

@@ -9,7 +9,8 @@ import ink_pilot_gateway
 @pytest.mark.asyncio
 @pytest.mark.parametrize('required,epoch,imported,allowed', [(False,None,False,True),(False,1,True,False),
     (True,1,True,True),(True,0,True,False),(True,None,True,False),(True,False,True,False)])
-async def test_frozen_legacy_admission(monkeypatch, required, epoch, imported, allowed):
+@pytest.mark.parametrize("record_sweeps",[True,False])
+async def test_frozen_legacy_admission(monkeypatch, required, epoch, imported, allowed, record_sweeps):
     board,actor=uuid4(),uuid4()
     events=[]
     current=epoch
@@ -44,6 +45,7 @@ async def test_frozen_legacy_admission(monkeypatch, required, epoch, imported, a
 
     async def serve(_ws,**kwargs):
         nonlocal current, imported
+        assert kwargs["record_terminal_sweeps"] is record_sweeps
         bound=await kwargs['authenticate']('test-token')
         kwargs['on_admitted']()
         events.append('admitted')
@@ -67,7 +69,8 @@ async def test_frozen_legacy_admission(monkeypatch, required, epoch, imported, a
     monkeypatch.setattr(ink_pilot_gateway,'_serve_ink_socket',serve)
     registry=SimpleNamespace(pool=SimpleNamespace(acquire=acquire),participant_seats=None,stats=lambda:{})
     gateway=ink_pilot_gateway.InkPilotGateway(registry,boards=frozenset({board}),
-        allowed_origins=frozenset({'http://localhost'}),authenticate=authenticate,require_frozen_legacy=required)
+        allowed_origins=frozenset({'http://localhost'}),authenticate=authenticate,require_frozen_legacy=required,
+        record_terminal_sweeps=record_sweeps)
     ws=SimpleNamespace(headers={'origin':'http://localhost'})
     if allowed:
         await gateway.serve(ws,board)
@@ -316,3 +319,27 @@ async def test_gateway_presence_lifetime_and_visibility(monkeypatch):
     gateway=ink_pilot_gateway.InkPilotGateway(registry,boards=frozenset({board}),allowed_origins=frozenset({"http://localhost"}),authenticate=authenticate)
     await gateway.serve(SimpleNamespace(headers={"origin":"http://localhost"}),board)
     assert gateway.presence_snapshot()=={}
+
+
+@pytest.mark.asyncio
+async def test_mixed_translation_acceptance_scope_excludes_imports_and_other_native_boards(monkeypatch):
+    admitted,unlisted,imported=uuid4(),uuid4(),uuid4()
+    async def native(key):return key in (admitted,unlisted)
+    async def access_import(key):return key==imported
+    async def authenticate(*_):raise AssertionError("this test only captures adapter flags")
+    seen={}
+    async def socket(_ws,**kwargs):seen[kwargs["board_id"]]=kwargs["allow_mixed_translation"]
+    monkeypatch.setattr(ink_pilot_gateway,"_serve_ink_socket",socket)
+    registry=SimpleNamespace(pool=None,participant_seats=None)
+    origin="http://localhost"
+    base=dict(boards=frozenset(),allowed_origins=frozenset({origin}),authenticate=authenticate,require_frozen_legacy=True)
+    with pytest.raises(ValueError,match="invalid_mixed_translation_test_scope"):
+        ink_pilot_gateway.InkPilotGateway(registry,**base,native_board_admission=native,mixed_translation_test_scope=True)
+    gateway=ink_pilot_gateway.InkPilotGateway(registry,**base,native_board_admission=native,
+        imported_board_admission=access_import,mixed_translation_test_scope=lambda key:key!=unlisted)
+    ws=SimpleNamespace(headers={"origin":origin})
+    for key in (admitted,unlisted,imported):await gateway.serve(ws,key)
+    assert seen=={admitted:True,unlisted:False,imported:False}
+    gateway=ink_pilot_gateway.InkPilotGateway(registry,**base,native_board_admission=native)
+    await gateway.serve(ws,admitted)
+    assert seen[admitted] is False

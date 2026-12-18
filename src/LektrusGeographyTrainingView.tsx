@@ -52,25 +52,36 @@ function initialPractice(d:GeoTrainingDiagram,shared:boolean):GeoPractice{
  const order=shared?[...d.countryCodes.slice(1),...d.countryCodes.slice(0,1)]:shuffled(d.countryCodes);
  return {order,matched:[],wrong:0,index:0,revealed:false,known:[],selected:null,feedback:""};
 }
-function useGeoPractice(d:GeoTrainingDiagram,onChange?: (next:GeoTrainingDiagram)=>void){
+function useGeoPractice(d:GeoTrainingDiagram,onChange?: (next:GeoTrainingDiagram)=>void|Promise<void>,requireAck=false){
  const codesKey=d.countryCodes.join("|");
  const shared=!!onChange;
  const savedKey=JSON.stringify(d.practice);
  const [state,setState]=useState(()=>d.practice??initialPractice(d,shared));
  const stateRef=useRef(state);
+ const committing=useRef(false),[busy,setBusy]=useState(false);
  useEffect(()=>{
   const next=d.practice??initialPractice(d,shared);
   stateRef.current=next;setState(next);
  },[codesKey,d.relation,d.reverse,d.exercise,savedKey,shared]);
  const update=(patch:Partial<GeoPractice>)=>{
+  if(committing.current)return;
   const next={...stateRef.current,...patch};
+  if(requireAck&&onChange){
+   const submitted=onChange({...d,practice:next});
+   if(!submitted)return;
+   committing.current=true;setBusy(true);
+   // The transport publishes the confirmed body. Do not advance to a second
+   // click against the old generation while the previous choice is pending.
+   void submitted.catch(()=>{}).finally(()=>{committing.current=false;setBusy(false)});
+   return;
+  }
   stateRef.current=next;setState(next);onChange?.({...d,practice:next});
  };
  const restart=()=>update(initialPractice(d,false));
- return {state,update,restart};
+ return {state,update,restart,busy};
 }
-function Matching({diagram:d,onMatchingSize,onChange}:{diagram:GeoTrainingDiagram;
- onMatchingSize?:(width:number,height:number)=>void;onChange?:(next:GeoTrainingDiagram)=>void}){
+function Matching({diagram:d,onMatchingSize,onChange,requireMatchingAck}:{diagram:GeoTrainingDiagram;
+ onMatchingSize?:(width:number,height:number)=>void;onChange?:(next:GeoTrainingDiagram)=>void|Promise<void>;requireMatchingAck?:boolean}){
  const gameRef=useRef<HTMLDivElement|null>(null);
  const preferredWidth=geoMatchingPreferredWidth(d);
  const sizeCallback=useRef(onMatchingSize);
@@ -88,7 +99,7 @@ function Matching({diagram:d,onMatchingSize,onChange}:{diagram:GeoTrainingDiagra
   observer?.observe(element);
   return()=>observer?.disconnect();
  },[preferredWidth,!!onMatchingSize]);
- const {state,update,restart}=useGeoPractice(d,onChange);
+ const {state,update,restart,busy}=useGeoPractice(d,onChange,requireMatchingAck);
  const {order:rightOrder,selected,matched,wrong,feedback}=state;
  const choose=(side:"left"|"right",code:string)=>{
   if(matched.includes(code))return;
@@ -102,7 +113,7 @@ function Matching({diagram:d,onMatchingSize,onChange}:{diagram:GeoTrainingDiagra
   const country=getGeoCountry(code);
   if(!country)return null;
   const solved=matched.includes(code),active=selected?.side===side&&selected.code===code;
-  return <button key={code} type="button" disabled={solved}
+  return <button key={code} type="button" disabled={solved||busy}
    className={"lektrus-geo-match-item"+(solved?" is-correct":"")+(active?" is-selected":"")}
    aria-pressed={active} aria-label={side==="left"?leftName+" "+(d.countryCodes.indexOf(code)+1):rightName+" "+(rightOrder.indexOf(code)+1)}
    onClick={()=>choose(side,code)}>
@@ -115,7 +126,7 @@ function Matching({diagram:d,onMatchingSize,onChange}:{diagram:GeoTrainingDiagra
   onClick={stopInteractive} onDoubleClick={stopInteractive}>
   <header className="lektrus-geo-game-header">
    <div><strong>{d.title}</strong><small>{geoRelationNames[d.relation]} · {d.reverse?"Обратный порядок":"Обычный порядок"}</small></div>
-   <button type="button" className="lektrus-geo-reset" onClick={restart}>↻ Заново</button>
+   <button type="button" className="lektrus-geo-reset" disabled={busy} onClick={restart}>↻ Заново</button>
   </header>
   <div className="lektrus-geo-game-progress">
    <span>Найдено пар: <b>{matched.length} / {d.countryCodes.length}</b></span>
@@ -176,11 +187,11 @@ function Flashcards({diagram:d,onChange}:{diagram:GeoTrainingDiagram;onChange?:(
   <p className="lektrus-geo-message" role="status">Ответы скрыты до переворота. Оценка «Знаю» сохраняется в ходе прохождения.</p>
  </div>;
 }
-export default function LektrusGeographyTrainingView({diagram,onMatchingSize,onChange}:{diagram:GeoTrainingDiagram;
- onMatchingSize?:(width:number,height:number)=>void;onChange?:(next:GeoTrainingDiagram)=>void}){
+export default function LektrusGeographyTrainingView({diagram,onMatchingSize,onChange,requireMatchingAck}:{diagram:GeoTrainingDiagram;
+ onMatchingSize?:(width:number,height:number)=>void;onChange?:(next:GeoTrainingDiagram)=>void|Promise<void>;requireMatchingAck?:boolean}){
  if(diagram.countryCodes.length<2)return <div className="lektrus-geo-game lektrus-geo-empty-preview" role="status">
   <strong>{diagram.title}</strong>
   <p>Задание пока пустое. Выберите страны вручную или сгенерируйте набор в редакторе.</p>
  </div>;
- return diagram.exercise==="matching"?<Matching diagram={diagram} onMatchingSize={onMatchingSize} onChange={onChange}/>:<Flashcards diagram={diagram} onChange={onChange}/>;
+ return diagram.exercise==="matching"?<Matching diagram={diagram} onMatchingSize={onMatchingSize} onChange={onChange} requireMatchingAck={requireMatchingAck}/>:<Flashcards diagram={diagram} onChange={onChange}/>;
 }

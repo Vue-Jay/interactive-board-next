@@ -8,7 +8,7 @@ function load(name){
   const exports={};modules.set(name,exports);
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/"+name+".ts",import.meta.url),"utf8"),
     {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
-    {exports,require:path=>load(path.slice(2)),TextEncoder,AbortController});
+    {exports,require:path=>load(path.slice(2)),TextEncoder,AbortController,atob});
   return exports;
 }
 const {createInkTransport}=load("inkVNextTransport"),{makeInkBatch}=load("inkVNextOutbox");
@@ -774,6 +774,86 @@ await import("./test-ink-pilot-camera.mjs");
   console.log("Object receipts require explicit capability and exact intent correlation PASS");
 }
 
+// A mixed gesture is one bound request. If the next instance cannot admit it,
+// preserve its bytes and all later requests until an explicit compatible retry.
+{
+  const {canBindInkEdit,matchesQueuedInkIntent}=load("inkVNextOutbox");
+  const board="a0000000-0000-4000-8000-000000000001";
+  const pair=[
+    {type:"translate",stroke_id:"ink",op_id:"local-stroke",generation:1,dx:36,dy:72},
+    {type:"object_translate",object_id:"shape",op_id:"local-shape",generation:1,x:46,y:92}
+  ];
+  assert.equal(canBindInkEdit(pair,true),false);
+  assert.equal(canBindInkEdit(pair,true,true),true);
+  assert.equal(canBindInkEdit([...pair,{type:"erase"}],true,true),false);
+  const admit=(ws,feature)=>{
+    ws.open();
+    ws.message({type:"ready",protocol:"lektrus-ink-v1",board_id:board,pilot_epoch:1,
+      object_motion:true,edit_receipts:2,object_receipts:2,...(feature?{mixed_translation:true}:{})});
+  };
+  const full=(ws)=>{
+    ws.message({type:"snapshot_begin",sequence:3,stroke_count:1,object_count:1});
+    ws.message({type:"snapshot_part",sequence:3,records:[
+      {id:"ink",offset:0,points:[[0,0],[10,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,finished:true,translation:[0,0],rotation:0}}
+    ]});
+    ws.message({type:"object_pose_part",sequence:3,records:[{id:"shape",generation:1,x:10,y:20}]});
+    ws.message({type:"snapshot_end",sequence:3});caught(ws,3);
+  };
+  queue.length=0;timers.clear();
+  const box={...outbox,async enqueueEdit(ops){
+    const row=await outbox.enqueue(ops.map((op,i)=>({...op,op_id:"d2_"+(i===0?"B":"C").repeat(110)})));
+    return Object.assign(row,{intentIds:ops.map(op=>op.op_id)});
+  }};
+  const applied=[],blocked=[];
+  const h=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:box,
+    expectedBoard:board,pilotEpoch:1,objectMotion:true,socket:()=>new FakeSocket(),
+    schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+    onAppliedBatch:batch=>applied.push(batch),onState:(state,reason)=>{if(state==="blocked")blocked.push(reason)}});
+  h.start();await tick();let ws=sockets.at(-1);admit(ws,false);full(ws);await tick();
+  assert.equal(h.canTranslateMixed(),false);
+  await assert.rejects(h.enqueue(pair),/mixed_translation_not_negotiated/);
+  assert.equal(queue.length,0);assert.equal(h.getState(),"online");
+  ws.disconnect();await tick();
+  const reconnect=()=>{
+    const [id,job]=[...timers].find(([,v])=>v.ms===250);
+    timers.delete(id);job.fn();
+  };
+  reconnect();await tick();ws=sockets.at(-1);admit(ws,true);caught(ws,3);await tick();
+  assert.equal(h.canTranslateMixed(),true);
+  const row=await h.enqueue(pair);await tick();
+  assert.equal(queue.length,1);assert.ok(ws.sent.includes(row.wire));
+  const durable=row.wire;
+  assert.ok(matchesQueuedInkIntent(row,pair));
+  assert.equal(matchesQueuedInkIntent(row,[pair[0],{...pair[1],y:999}]),false);
+  ws.disconnect();await tick();reconnect();await tick();ws=sockets.at(-1);admit(ws,false);caught(ws,3);await tick();
+  assert.equal(h.getState(),"blocked");
+  assert.deepEqual(blocked,["mixed_translation_not_negotiated"]);
+  assert.equal(queue[0].wire,durable);
+  assert.equal(ws.sent.filter(raw=>JSON.parse(raw).type==="submit").length,0);
+  h.retry();await tick();ws=sockets.at(-1);admit(ws,true);caught(ws,3);await tick();
+  assert.ok(ws.sent.includes(durable));
+  const ids=JSON.parse(durable).operations.map(op=>op.op_id);
+  ws.message({type:"ack",request_id:row.requestId,receipts:[
+    {op_id:ids[0],sequence:4,duplicate:true},{op_id:ids[1],sequence:6,duplicate:false}
+  ]});
+  await tick();
+  assert.equal(h.getState(),"offline");assert.equal(queue[0].wire,durable);
+  reconnect();await tick();ws=sockets.at(-1);admit(ws,true);caught(ws,3);await tick();
+  assert.ok(ws.sent.includes(durable));
+  ws.message({type:"ack",request_id:row.requestId,receipts:ids.map((op_id,i)=>({op_id,sequence:4+i,duplicate:true}))});
+  await tick();assert.equal(queue.length,1);assert.deepEqual(applied,[]);
+  ws.message({type:"operations",head:5,through:5,batches:[[
+    {sequence:4,effect:{type:"transform_stroke",stroke_id:"ink",generation:1,translation:[36,72],rotation:0,own_op_id:ids[0]}},
+    {sequence:5,effect:{type:"object_pose",id:"shape",generation:2,x:46,y:92,own_op_id:ids[1]}}
+  ]]});
+  await tick();
+  assert.equal(queue.length,0);assert.deepEqual(applied,[row]);
+  assert.equal(h.store.get("ink").translation[0],36);
+  assert.equal(h.store.getObjectPose("shape").y,92);
+  h.close();
+  console.log("Mixed translation transport: negotiated exact group, retained across downgrade, exact retry and one retirement PASS");
+}
+
 // Let multiple ACKs arrive before the corresponding projection. An outbox
 // with atomic removal should need just one strict commit for this prefix.
 {
@@ -837,3 +917,239 @@ await import("./test-ink-pilot-camera.mjs");
   assert.equal(focus.length,1);assert.equal(focus[0].centerX,50);assert.equal(focus[0].zoom,2);
   cursor.close();assert.equal(jobs.size,0);assert.equal(rows.at(-1).length,0);assert.equal(cursor.canFocus(),false);
 }
+
+// A server-certified stale sweep retires as rejected, only after catch-up
+// and FIFO coverage; its suffix is never sent around it on the old socket.
+for(const priorAckInFlight of [false,true])for(const loseFirstReply of [false,true]){
+  const board="37c33247-0c44-4bb7-ac51-2c8a47a823d1",scope="terminal";
+  const q=[],ignored=[],seen=[];let serial=0;
+  const ink=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",expectedBoard:board,pilotEpoch:1,
+    outbox:{
+      async enqueue(ops){const b={...makeInkBatch(scope,"plain-"+(++serial),ops),key:serial};q.push(b);return b},
+      async enqueueEdit(ops){const key=++serial,b={...makeInkBatch(scope,"cut-"+key,ops.map(o=>({...o,op_id:"d2_"+"a".repeat(110)}))),key,intentIds:ops.map(o=>o.op_id)};q.push(b);return b},
+      async first(){return q[0]},async peek(n){return q.slice(0,n)},
+      async remove(b){assert.equal(b,q.shift());seen.push(b)},
+      async settleRejectedSweep(e){assert.equal(e.batch,q.shift());ignored.push(e)},
+    },socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+    onRejectedSweep:e=>assert.equal(e,ignored.at(-1)),
+  });
+  const accepted=(s,n)=>{s.message({type:"ready",protocol:"lektrus-ink-v1",board_id:board,pilot_epoch:1,edit_receipts:2,terminal_sweep_rejection:true});
+    if(!ink.store.hasSnapshot())snapshot(s,n);caught(s,n)};
+  timers.clear();ink.start();await tick();let s=sockets.at(-1);s.open();accepted(s,3);await tick();
+  assert.ok(ink.canSettleRejectedSweep());assert.ok(s.sent.some(x=>x.includes('enable_terminal_sweep_rejection')));
+  const first=priorAckInFlight?await ink.enqueue([{...op,op_id:"before-cut",stroke_id:"prior"}]):null;
+  const cut=await ink.enqueue([{type:"cut_sweep",op_id:"original",stroke_id:"a",generation:1,offset:2,x:0,y:0,
+    end_x:1,end_y:2,radius:1,children:["left","right"]}]);
+  const later=await ink.enqueue([{...op,op_id:"after-cut",stroke_id:"later"}]);await tick();
+  assert.ok(s.sent.includes(cut.wire));assert.ok(s.sent.includes(later.wire));
+  const rejection={type:"rejected",request_id:cut.requestId,reason:"missing_or_stale_stroke",terminal_sweep:true,observed_head:4};
+  async function nextConnection(){
+    const retry=[...timers].find(([,v])=>v.ms===250);assert.ok(retry);timers.delete(retry[0]);retry[1].fn();await tick();
+    const ws=sockets.at(-1);ws.open();return ws;
+  }
+  if(first)ack(s,first,4); // no local sequence coverage yet
+  if(loseFirstReply){
+    // Commit at the authority, lose the terminal notification before the
+    // client's receipt callback. No local proof yet: preserve all bytes.
+    const originalSocket=s;
+    s.disconnect();await tick();
+    assert.equal(q[0],first??cut);
+    assert.deepEqual(ignored,[]);
+    s=await nextConnection();assert.notEqual(s,originalSocket);accepted(s,3);await tick();
+    assert.equal(s.sent.filter(w=>w===cut.wire).length,1,"resend the exact original rejection candidate");
+    assert.ok(s.sent.includes(later.wire),"resend the unchanged suffix in original order");
+    assert.ok(s.sent.indexOf(cut.wire)<s.sent.indexOf(later.wire));
+    if(first)ack(s,first,4);
+  }
+  s.message(rejection);
+  await tick();assert.equal(ink.getState(),"offline");assert.equal(q[0],first??cut);assert.equal(seen.length,0);
+  s=await nextConnection();s.message({type:"ready",protocol:"lektrus-ink-v1",board_id:board,pilot_epoch:1,edit_receipts:2,terminal_sweep_rejection:true});
+  assert.equal(ignored.length,0);s.message({type:"operations",head:4,through:4,batches:[[{sequence:4,effect:{type:"noop"}}]]});
+  caught(s,4);await tick();
+  if(first){
+    assert.ok(s.sent.includes(first.wire));
+    assert.deepEqual(q,[first,cut,later]);
+    assert.equal(ignored.length,0,"a negative must not bypass an unretired previous batch");
+    assert.ok(!s.sent.includes(later.wire),"hold the suffix until the rejected head can be settled");
+    ack(s,first,4);await tick();
+  }
+  assert.equal(ignored.length,1);assert.equal(ignored[0].observedHead,4);
+  assert.equal(q[0],later);assert.deepEqual(seen,first?[first]:[]);
+  assert.ok(!s.sent.includes(cut.wire));assert.ok(s.sent.includes(later.wire));
+  ink.close();
+}
+console.log("Terminal sweep: explicit non-commit, socket rotation, catch-up, exact negative retirement and immutable suffix PASS");
+
+/* Board visibility is separate from invisible admin presence. The negotiated
+ * background deadline closes only this transport, preserving unacknowledged
+ * bytes and allowing an immediate, newly authorized foreground dial. */
+queue.length=0;timers.clear();
+{
+  let pageHidden=false,now=1000,grants=0;
+  const connectionAdmission={prepare:async()=>{grants++},revoke:()=>{}};
+  const idle=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox,socket:()=>new FakeSocket(),
+    pageHidden:()=>pageHidden,idleNow:()=>now,connectionAdmission,
+    schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+  const connectIdle=(s,capable=true)=>{s.open();s.message({type:"ready",protocol:"lektrus-ink-v1",...(capable?{background_idle:true}:{})})};
+  const background=(s)=>s.sent.map(raw=>JSON.parse(raw)).filter(v=>v.type==="board_background");
+  idle.start();await tick();let s=sockets.at(-1);connectIdle(s);snapshot(s,0);caught(s,0);
+  assert.equal(grants,1);
+  assert.deepEqual(background(s),[]);
+  pageHidden=true;idle.updatePageVisibility();
+  now+=1200;idle.updatePageVisibility();
+  pageHidden=false;idle.updatePageVisibility();
+  assert.deepEqual(background(s),[{type:"board_background",hidden:true,age_ms:0},{type:"board_background",hidden:false,age_ms:0}]);
+  assert.equal(idle.getState(),"online","brief background does not rotate");
+  const pending=await idle.enqueue([{type:"begin",op_id:"idle-unacked",stroke_id:"idle-line",generation:1,kind:"pen",color:"#123456",weight:3,points:[[3,5]]}]);
+  await tick();assert.ok(s.sent.includes(pending.wire));
+  pageHidden=true;idle.updatePageVisibility();s.onclose?.({code:4410});await tick();
+  assert.equal(idle.getState(),"offline");assert.equal(queue[0].wire,pending.wire);
+  assert.equal(timers.size,0,"idle close must not reconnect in the background");
+  pageHidden=false;idle.updatePageVisibility();idle.updatePageVisibility();await tick();
+  let n=sockets.at(-1);assert.notEqual(s,n);assert.equal(grants,2);
+  connectIdle(n);caught(n,0);await tick();assert.ok(n.sent.includes(pending.wire));
+  pageHidden=true;idle.updatePageVisibility();now+=601000;
+  pageHidden=false;idle.updatePageVisibility();idle.updatePageVisibility();await tick();
+  assert.equal(n.readyState,3,"resuming a frozen client expires its previous socket");
+  assert.equal(grants,3);s=sockets.at(-1);
+  connectIdle(s,false);caught(s,0);await tick();
+  pageHidden=true;idle.updatePageVisibility();pageHidden=false;idle.updatePageVisibility();
+  assert.deepEqual(background(s),[],"no unrecognized frame reaches old servers");
+  assert.equal(queue[0].wire,pending.wire);
+  idle.close();assert.equal(timers.size,0);
+}
+console.log("Ink vNext background lease: quick foreground, idle close, frozen resume, compatible old server and exact FIFO verified");
+
+// A quota failure while retiring a confirmed batch is still a storage
+// refusal, not a network retry. Never publish retirement for it.
+for(const [error,expected] of [
+  [new DOMException("fixture write refused","QuotaExceededError"),"outbox_quota_exceeded"],
+  [new Error("fixture storage failed"),"outbox_storage_error"],
+]){
+  const states=[],applied=[],persisted=[];
+  const one=makeInkBatch("test","quota-retire",[{...op,op_id:"quota-retire",stroke_id:"quota-retire"}]);
+  persisted.push({...one,key:1});
+  const transport=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",socket:()=>new FakeSocket(),
+    outbox:{async enqueue(){throw new Error("not used")},async first(){return persisted[0]},
+      async peek(n){return persisted.slice(0,n)},async remove(){throw error}},
+    onState:(state,reason)=>states.push([state,reason]),onAppliedBatch:batch=>applied.push(batch),
+    schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+  transport.start();await tick();
+  const socket=sockets.at(-1);socket.open();ready(socket);snapshot(socket,0);caught(socket,0);await tick();
+  const original=persisted[0];
+  assert.equal(socket.sent[1],original.wire);
+  ack(socket,original,1);apply(socket,1,[original]);await tick();
+  assert.equal(transport.getState(),"blocked");
+  assert.deepEqual(states.at(-1),["blocked",expected]);
+  assert.deepEqual(applied,[]);
+  assert.deepEqual(persisted,[original]);
+  transport.close();
+}
+console.log("Ink vNext retirement quota: dedicated refusal, unchanged durable prefix and no false applied callback PASS");
+
+// A known refresh must settle before a refused socket may reconnect.
+// Denial, timeout and missing evidence never create another connection.
+for(const outcome of ["replaced","wrong-successor","denied","timeout","not-started"]){
+  timers.clear();
+  const before=sockets.length, states=[], reads=[], admission=[];
+  let settle, token="old", release;
+  const refresh=new Promise(resolve=>{settle=resolve});
+  const t=createInkTransport({url:"wss://example.test/ink",token:async()=>token,socket:()=>new FakeSocket(),
+    credentialLease:{read:async()=>{reads.push(token);return {token,expiresAt:Date.now()+900000}},
+      replaced:old=>old!==token,pendingReplacement:old=>old==="old"&&outcome!=="not-started"?refresh:null},
+    connectionAdmission:{prepare:async bearer=>{admission.push(bearer)},revoke:()=>{}},
+    onState:(state,reason)=>states.push([state,reason]),schedule:(fn,ms)=>{const id=++timer;timers.set(id,{fn,ms});if(ms===2500)release=id;return id},
+    cancel:id=>timers.delete(id)});
+  t.start();await tick();
+  const socket=sockets.at(-1);socket.open();ready(socket);snapshot(socket,0);caught(socket,0);await tick();
+  socket.onclose({code:4403});await tick();
+  if(outcome==="not-started"){
+    assert.deepEqual(states.at(-1),["blocked","session_or_protocol_rejected"]);
+  }else{
+    assert.deepEqual(states.at(-1),["offline","credential_refresh_pending"]);
+    assert.equal(sockets.length,before+1);
+    if(outcome==="timeout"){timers.get(release).fn();settle("fresh");await tick()}
+    else {
+      if(outcome==="replaced"||outcome==="wrong-successor")token=outcome==="replaced"?"fresh":"new-login";
+      settle(outcome==="replaced"||outcome==="wrong-successor"?"fresh":null);await tick();
+    }
+    if(outcome==="replaced"||outcome==="wrong-successor"){
+      const retry=[...timers].find(([,entry])=>entry.ms===250);
+      assert.ok(retry);timers.delete(retry[0]);retry[1].fn();await tick();
+      if(outcome==="wrong-successor"){
+        assert.deepEqual(reads,["old","new-login"]);
+        assert.deepEqual(admission,["old"]);
+        assert.equal(sockets.length,before+1);
+        assert.deepEqual(states.at(-1),["blocked","credential_scope_changed"]);
+        t.close();continue;
+      }
+      assert.deepEqual(reads,["old","fresh"]);
+      assert.deepEqual(admission,["old","fresh"]);
+      assert.equal(sockets.length,before+2);
+      const fresh=sockets.at(-1);fresh.open();fresh.onclose({code:4403});await tick();
+      assert.deepEqual(states.at(-1),["blocked","session_or_protocol_rejected"],"fresh grant cannot bypass a refusal");
+    }else{
+      assert.deepEqual(states.at(-1),["blocked","session_or_protocol_rejected"]);
+      assert.deepEqual(reads,["old"]);
+      assert.equal(sockets.length,before+1);
+    }
+  }
+  t.close();
+}
+console.log("Ink vNext refresh race: one known renewal may replace expired credentials; no retry on failed, timed-out, or absent renewal PASS");
+
+// No unacknowledged envelope is required to keep an active pointer open.
+// The credential deadline still bounds the deferral.
+for(const forceDeadline of [false,true]){
+  timers.clear();
+  let time=0,active=true;
+  const t=createInkTransport({url:"wss://example.test/ink",token:async()=>"live",socket:()=>new FakeSocket(),
+    credentialLease:{now:()=>time,read:async()=>({token:"live",expiresAt:99000}),replaced:()=>false},
+    gestureActive:()=>active,schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
+  t.start();await tick();
+  const socket=sockets.at(-1);socket.open();ready(socket);snapshot(socket,0);caught(socket,0);await tick();
+  const scheduled=[...timers].find(([,e])=>e.ms===44000);assert.ok(scheduled);
+  time=44000;timers.delete(scheduled[0]);scheduled[1].fn();await tick();
+  assert.equal(t.getState(),"online");
+  assert.equal(socket.readyState,1);
+  const deferred=[...timers].find(([,e])=>e.ms===250);assert.ok(deferred);
+  if(forceDeadline)time=79000;
+  else active=false;
+  timers.delete(deferred[0]);deferred[1].fn();await tick();
+  assert.equal(t.getState(),"offline");
+  assert.equal(socket.readyState,3);
+  t.close();
+}
+console.log("Ink vNext renewal respects a held gesture, with a firm upper bound PASS");
+
+
+// Same-origin lock observation cannot mistake relogin for the actual successor.
+const cred=load("selfhostCredentialContinuity");
+const oldId="00000000-0000-4000-8000-000000000001";
+const freshId="00000000-0000-4000-8000-000000000002";
+const signFixture=(sid,sub="author")=>"test."+Buffer.from(JSON.stringify({sid,sub})).toString("base64url")+".test";
+const before={user:{id:"author"},access_token:signFixture(oldId),refresh_token:"before"};
+const after={user:{id:"author"},access_token:signFixture(freshId),refresh_token:"new",refreshed_from_session:oldId};
+assert.equal(cred.confirmedCredentialSuccessor(before,after),after.access_token);
+for(const value of [null,before,{...after,refreshed_from_session:undefined},{...after,refresh_token:"before"},
+    {...after,refreshed_from_session:"not-earlier"}, {...after,access_token:signFixture(freshId,"wrong-account")}])
+  assert.equal(cred.confirmedCredentialSuccessor(before,value),null);
+let expired,cleared=0,requestCount=0,replacement=null,admit;
+const clock={set(fn,ms){assert.equal(ms,1900);expired=fn;return 3},clear(i){assert.equal(i,3);cleared++}};
+const locks={async query(){return {held:[{name:cred.SELFHOST_REFRESH_LOCK}]}},
+  request(name,{signal},callback){
+    assert.equal(name,cred.SELFHOST_REFRESH_LOCK);
+    assert.ok(!signal.aborted);requestCount++;
+    return new Promise(resolve=>{admit=()=>resolve(callback());});
+  }};
+const observing=cred.observeLockedCredentialRotation(locks,()=>replacement,clock);
+await tick();assert.equal(requestCount,1);
+replacement=after.access_token;admit();assert.equal(await observing,after.access_token);
+const noHolder={...locks,async query(){return {held:[{name:"other"}]}}};
+assert.equal(await cred.observeLockedCredentialRotation(noHolder,()=>null,clock),null);
+assert.equal(requestCount,1);
+const hungQuery={...locks,query(){return new Promise(()=>{});}};
+const timed=cred.observeLockedCredentialRotation(hungQuery,()=>after.access_token,clock);
+expired();assert.equal(await timed,null);
+assert.equal(cleared,3);
+console.log("Shared credential rotation: exact signed-token continuity hint, no unmatched login, bounded even when lock inspection stalls PASS");

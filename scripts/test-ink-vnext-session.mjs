@@ -343,3 +343,248 @@ console.log("Ink vNext recovery export: blocked-only, original samples, immutabl
   await s.close();assert.equal(timers.size,0);
   console.log("Negotiated object gesture and personal Undo/Redo use session admission, durable queue and applied watermark PASS");
 }
+
+// Keep a mixed selection atomic without a negotiated operation for
+// both kinds. Two individually allowed gestures are not a group movement.
+{
+  queue.length=0;timers.clear();
+  const board="00000000-0000-0000-0000-000000000001";
+  const s=createInkSession({author:"teacher",url:"ws://localhost/ink",token:async()=>"token",pilotEpoch:1,expectedBoard:board,
+    objectMotion:true,objectBounds:()=>({width:100,height:40,locked:false}),
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:i=>timers.delete(i),
+    newId:()=>"mixed"+(++id),canDraw:()=>true,canEdit:()=>true},outbox);
+  s.start();await tick();const socket=sockets.at(-1);socket.open();
+  socket.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:1,board_id:board,object_motion:true});
+  socket.message({type:"snapshot_begin",sequence:3,stroke_count:1,object_count:1});
+  socket.message({type:"snapshot_part",sequence:3,records:[
+    {id:"ink",offset:0,points:[[0,0],[10,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,finished:true,translation:[0,0],rotation:0}}
+  ]});
+  socket.message({type:"object_pose_part",sequence:3,records:[{id:"shape",generation:1,x:10,y:20}]});
+  socket.message({type:"snapshot_end",sequence:3});socket.message({type:"caught_up",sequence:3});
+  await tick();
+  assert.equal(s.canStartGesture("move"),true);
+  assert.equal(s.canStartGesture("objectMove"),true);
+  const stroke=s.getConfirmedInk("ink"),pose=s.getConfirmedObjectPose("shape");
+  assert.ok(stroke?.finished);assert.equal(pose?.generation,1);
+  const {beginBoardAppAuthorityMove}=load("boardAppAuthorityMove");
+  const {projectAuthorityStroke}=load("boardAppAuthorityProjection");
+  const {canBindInkEdit}=load("inkVNextOutbox");
+  const items=[projectAuthorityStroke(stroke),{id:"shape",kind:"shape",x:10,y:20,width:100,height:40,text:""}];
+  for(const ids of [["ink","shape"],["shape","ink"]]){
+    assert.throws(()=>beginBoardAppAuthorityMove(s,items,ids,()=>true),/boardapp_authority_move_unavailable/);
+    await tick();
+    assert.equal(s.getConfirmedInk("ink"),stroke);
+    assert.equal(s.getConfirmedObjectPose("shape"),pose);
+    assert.equal(s.status().pointer,null);assert.equal(s.status().history.undo,0);
+    assert.equal(queue.length,0);
+  }
+  const a={type:"translate",stroke_id:"ink",op_id:"move-ink",generation:1,dx:36,dy:72};
+  const b={type:"object_translate",object_id:"shape",op_id:"move-shape",generation:1,x:46,y:92};
+  assert.equal(canBindInkEdit([a],true),true);
+  assert.equal(canBindInkEdit([b],true),true);
+  assert.equal(canBindInkEdit([a,b],true),false);
+  assert.equal(canBindInkEdit([b,a],true),false);
+  await s.close();
+  console.log("Without negotiation the mixed selection sends no partial movement and leaves history intact");
+}
+
+// BoardApp's selected IDs, local projections and one personal history entry
+// all use the same composed session when the server offers mixed movement.
+{
+  queue.length=0;timers.clear();
+  const board="00000000-0000-0000-0000-000000000001";
+  const interrupted=[];
+  const storage={...outbox,async enqueueEdit(ops){
+    const row=await outbox.enqueue(ops.map((op,i)=>({...op,op_id:"d2_"+(i===0?"Y":"Z").repeat(110)})));
+    return Object.assign(row,{intentIds:ops.map(o=>o.op_id)});
+  }};
+  const s=createInkSession({author:"teacher",url:"ws://localhost/ink",token:async()=>"token",pilotEpoch:1,expectedBoard:board,
+    objectMotion:true,objectBounds:()=>({width:100,height:40,locked:false}),
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:i=>timers.delete(i),
+    newId:()=>"mixUI"+(++id),canDraw:()=>true,canEdit:()=>true,onError:error=>interrupted.push(error)},storage);
+  s.start();await tick();const socket=sockets.at(-1);socket.open();
+  socket.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:1,board_id:board,object_motion:true,
+    edit_receipts:2,object_receipts:2,mixed_translation:true});
+  socket.message({type:"snapshot_begin",sequence:3,stroke_count:1,object_count:1});
+  socket.message({type:"snapshot_part",sequence:3,records:[
+    {id:"ink",offset:0,points:[[0,0],[10,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,finished:true,translation:[0,0],rotation:0}}
+  ]});
+  socket.message({type:"object_pose_part",sequence:3,records:[{id:"shape",generation:1,x:10,y:20}]});
+  socket.message({type:"snapshot_end",sequence:3});socket.message({type:"caught_up",sequence:3});
+  await tick();assert.equal(s.canStartGesture("mixedMove"),true);
+  const {beginBoardAppAuthorityMove}=load("boardAppAuthorityMove");
+  const {projectAuthorityStroke}=load("boardAppAuthorityProjection");
+  const items=[projectAuthorityStroke(s.getConfirmedInk("ink")),{id:"shape",kind:"shape",x:10,y:20,width:100,height:40,text:""}];
+  assert.throws(()=>beginBoardAppAuthorityMove(s,items,["ink","shape"],it=>it.id!=="shape"),/boardapp_authority_move_target/);
+  const drag=beginBoardAppAuthorityMove(s,items,["ink","shape"],()=>true);
+  assert.equal(s.canStartGesture("draw"),false);
+  drag.update(36,72);
+  assert.equal(s.get("ink").translation[0],36);
+  assert.equal(s.mixedObjectMove().getProjected("shape").y,92);
+  assert.equal(s.getConfirmedInk("ink").translation[0],0);
+  assert.equal(s.getConfirmedObjectPose("shape").y,20);
+  fireTimer(40);await tick();
+  assert.equal(queue.length,1);
+  let head=3;
+  const settle=async(inkX,inkY,shapeX,shapeY)=>{
+    const row=queue[0],ops=JSON.parse(row.wire).operations;
+    assert.deepEqual(ops.map(op=>op.type),["translate","object_translate"]);
+    socket.message({type:"operations",head:head+2,through:head+2,batches:[[
+      {sequence:head+1,effect:{type:"transform_stroke",stroke_id:"ink",generation:ops[0].generation,translation:[inkX,inkY],rotation:0,own_op_id:ops[0].op_id}},
+      {sequence:head+2,effect:{type:"object_pose",id:"shape",generation:ops[1].generation+1,x:shapeX,y:shapeY,own_op_id:ops[1].op_id}}
+    ]]});await tick();assert.equal(queue.length,1);
+    socket.message({type:"ack",request_id:row.requestId,receipts:ops.map((op,i)=>({op_id:op.op_id,sequence:head+i+1,duplicate:false}))});
+    head+=2;await tick();assert.equal(queue.length,0);
+  };
+  await settle(36,72,46,92);
+  assert.equal(s.status().pointer,"mixedMove");assert.equal(s.status().history.undo,0);
+  drag.finish();drag.finish();
+  assert.equal(s.status().history.undo,1);
+  assert.equal(s.canStartGesture("draw"),true);
+  await s.undo();await tick();await settle(0,0,10,20);
+  assert.equal(s.status().history.undo,0);
+  await s.redo();await tick();await settle(36,72,46,92);
+  assert.equal(s.status().history.undo,1);
+  assert.equal(s.getConfirmedObjectPose("shape").x,46);
+  const movedItems=[projectAuthorityStroke(s.getConfirmedInk("ink")),{...items[1],x:46,y:92}];
+  const pendingGesture=beginBoardAppAuthorityMove(s,movedItems,["ink","shape"],()=>true);
+  pendingGesture.update(5,5);
+  assert.equal(queue.length,0);
+  socket.message({type:"operations",head:head+1,through:head+1,batches:[[
+    {sequence:head+1,effect:{type:"object_pose",id:"shape",generation:s.getConfirmedObjectPose("shape").generation+1,x:92,y:124}}
+  ]]});
+  await tick();
+  assert.equal(queue.length,0);
+  assert.equal(s.get("ink").translation[0],36);
+  assert.equal(s.mixedObjectMove().getProjected("shape"),undefined);
+  assert.equal(s.status().state,"online");assert.equal(s.status().writable,true);
+  assert.equal(interrupted.at(-1)?.constructor.name,"MixedTranslationInterruption");
+  pendingGesture.update(10,10);pendingGesture.finish();
+  assert.equal(queue.length,0);
+  assert.equal(s.canStartGesture("draw"),true);
+  assert.equal(s.canUndo(),false,"Never undo the foreign figure move");
+  assert.equal(interrupted.at(-1)?.hasCommittedStep,false);
+  head++;
+  const refreshed=[projectAuthorityStroke(s.getConfirmedInk("ink")),{...items[1],x:92,y:124}];
+  const next=beginBoardAppAuthorityMove(s,refreshed,["ink","shape"],()=>true);
+  next.update(20,25);fireTimer(40);await tick();
+  await settle(56,97,112,149);
+  assert.equal(s.status().pointer,"mixedMove");
+  assert.equal(queue.length,0);
+  socket.message({type:"operations",head:head+1,through:head+1,batches:[[
+    {sequence:head+1,effect:{type:"object_pose",id:"shape",generation:s.getConfirmedObjectPose("shape").generation+1,x:111,y:135}}
+  ]]});await tick();head++;
+  assert.equal(interrupted.at(-1)?.hasCommittedStep,true);
+  assert.equal(s.getConfirmedInk("ink").translation[0],56);
+  assert.equal(s.getConfirmedObjectPose("shape").x,111);
+  assert.equal(s.status().history.undo,1,"Do not invent an undo for the overwritten group");
+  assert.equal(s.canUndo(),false);
+  next.finish();
+  assert.equal(s.canStartGesture("draw"),true);
+  assert.equal(s.status().state,"online");assert.equal(queue.length,0);
+  s.beginMove(["ink"]);s.updateMove(8,8);
+  assert.equal(queue.length,0);
+  socket.message({type:"operations",head:head+1,through:head+1,batches:[[
+    {sequence:head+1,effect:{type:"transform_stroke",stroke_id:"ink",generation:s.getConfirmedInk("ink").generation,
+      translation:[90,130],rotation:0}}
+  ]]});await tick();head++;
+  assert.equal(interrupted.at(-1)?.constructor.name,"BoardMotionInterruption");
+  assert.equal(interrupted.at(-1)?.hasCommittedStep,false);
+  s.updateMove(10,10);s.finishMove();
+  assert.equal(s.get("ink").translation[0],90);
+  assert.equal(s.status().state,"online");assert.equal(s.canStartGesture("draw"),true);
+  assert.equal(queue.length,0);
+  await s.close();
+  assert.equal(timers.size,0);
+  console.log("Composed session: negotiated BoardApp mixed movement, local ink and pose projection, one exact undo/redo PASS");
+}
+
+// A new JS session can recover exact durable bytes, not a pre-reload
+// geometric witness. A terminal refusal retires the row with a notice;
+// it must not regenerate an eraser gesture from a newer snapshot.
+{
+  timers.clear();
+  const board="37c33247-0c44-4bb7-ac51-2c8a47a823d1",notices=[];
+  const persisted={...makeInkBatch("test","reopened-cut",[
+    {type:"cut_sweep",op_id:"d2_"+"a".repeat(110),stroke_id:"original",generation:1,
+      offset:2,x:10,y:2,end_x:10,end_y:2,radius:4,children:["local-left","local-right"]}
+  ]),key:++key,intentIds:["old-cut"]};
+  const rows=[persisted],retained=[];
+  const recovered=createInkSession({
+    author:"teacher",expectedBoard:board,pilotEpoch:1,url:"wss://example.test/ink",token:async()=>"token",
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:i=>timers.delete(i),
+    newId:()=>"reload"+(++id),canDraw:()=>true,canEdit:()=>true,onError:e=>notices.push(e.message),
+  },{
+    ...outbox,async enqueueEdit(){throw Error("never synthesize an edit on reload")},
+    async first(){return rows[0]},async peek(n){return rows.slice(0,n)},
+    async remove(){throw Error("a refusal is not an ACK")},
+    async settleRejectedSweep(proof){assert.equal(proof.batch,rows.shift());retained.push(proof.batch.wire)},
+  });
+  const welcome={
+    type:"ready",protocol:"lektrus-ink-v1",board_id:board,pilot_epoch:1,edit_receipts:2,terminal_sweep_rejection:true,
+  };
+  recovered.start();await tick();
+  let ws=sockets.at(-1);ws.open();ws.message(welcome);
+  const stroke={generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,
+    finished:true,translation:[0,0],rotation:0};
+  ws.message({type:"snapshot_begin",sequence:8,stroke_count:2});
+  ws.message({type:"snapshot_part",sequence:8,records:[
+    {id:"remote-descendant",offset:0,points:[[15,0],[30,0]],stroke},
+    {id:"new-neighbor",offset:0,points:[[15,3],[30,3]],stroke},
+  ]});
+  ws.message({type:"snapshot_end",sequence:8});ws.message({type:"caught_up",sequence:8});
+  await tick();
+  assert.equal(recovered.status().writable,false);
+  assert.ok(ws.sent.includes(persisted.wire));
+  ws.message({type:"rejected",request_id:persisted.requestId,
+    reason:"missing_or_stale_stroke",terminal_sweep:true,observed_head:8});
+  await tick();assert.deepEqual(rows,[persisted]);assert.deepEqual(retained,[]);
+  fireTimer(250);await tick();ws=sockets.at(-1);ws.open();ws.message(welcome);
+  ws.message({type:"caught_up",sequence:8});await tick();
+  assert.deepEqual(retained,[persisted.wire]);assert.equal(rows.length,0);
+  assert.ok(!ws.sent.some(raw=>JSON.parse(raw).type==="submit"));
+  assert.deepEqual(JSON.parse(JSON.stringify(recovered.getIds())),["remote-descendant","new-neighbor"]);
+  assert.equal(recovered.canUndo(),false);assert.equal(recovered.canStartGesture("draw"),true);
+  assert.equal(notices.length,1);assert.match(notices[0],/не сохранилась.*повторить/);
+  await recovered.close();
+  assert.equal(timers.size,0);
+  console.log("Reload after an unsolved sweep: no guessed rebase, no fabricated history, local notice and editing available PASS");
+}
+
+{
+  const {waitForCredentialPen}=load("boardPendingCredentialPen");
+  let time=0,frameId=0,frames=new Map(),seen=[],notices=[],active=true;
+  const faked={connectionEpoch:6,credentialRecoveryEpoch:7,state:"offline",writable:false};
+  const clock={now:()=>time,frame(f){frames.set(++frameId,f);return frameId},cancel:i=>frames.delete(i)};
+  const step=(ms=16)=>{
+    time+=ms;
+    const queue=[...frames.values()];frames.clear();
+    for(const f of queue)f();
+  };
+  const writer={
+    status:()=>faked,canStartGesture:()=>faked.writable,
+    startDraw:(s,p)=>seen.push(["begin",s,p]),
+    appendDraw:points=>seen.push(["append",JSON.stringify(points)]),
+    async finishDraw(){seen.push(["finish"])}
+  };
+  const start=()=>waitForCredentialPen(writer,style,[3,7],msg=>notices.push(msg),()=>active,clock);
+  const admit=()=>Object.assign(faked,{connectionEpoch:7,writable:true,state:"online"});
+  const pending=start();assert.ok(pending);
+  pending.append([[4,8],[5,9]]);pending.release();step();
+  assert.deepEqual(seen,[]);admit();step();
+  assert.deepEqual(seen,[["begin",style,[3,7]],["append","[[4,8],[5,9]]"],["finish"]]);
+  step();assert.equal(seen.length,3);
+  const reset=()=>{
+    Object.assign(faked,{connectionEpoch:6,writable:false,state:"offline",credentialRecoveryEpoch:7});
+    seen=[];notices=[];active=true;
+  };
+  reset();start().release();step(1900);admit();step();assert.equal(seen.length,0);assert.match(notices[0],/не сохранён/);
+  reset();start().release();faked.credentialRecoveryEpoch=null;step();admit();step();assert.equal(seen.length,0);
+  reset();start().release();active=false;admit();step();assert.equal(seen.length,0);
+  reset();start().cancel();admit();step();assert.equal(seen.length,0);
+  reset();start().append(Array.from({length:128},()=>[7,8]));admit();step();assert.equal(seen.length,0);
+  reset();const stillHeld=start();stillHeld.append([[4,8]]);admit();step();
+  assert.deepEqual(seen,[["begin",style,[3,7]],["append","[[4,8]]"]]);
+  reset();faked.credentialRecoveryEpoch=null;assert.equal(start(),null);
+  console.log("Credential pen: after fresh scope only, exact points; timeout, nonrenewal, navigation and cancel never write PASS");
+}

@@ -15,7 +15,8 @@ import {createPilotRasterConnection} from "./inkPilotRasterConnection";
 import {mountInkPilotCamera,readInkPilotControls} from "./inkPilotCamera";
 import {inkPilotMountKey} from "./inkPilotBoardScope";
 import type {InkSurfaceTool} from "./inkVNextSurface";
-import type {StreamingEraserMode} from "./inkVNextStreamErase";
+import {EraserInterruption,type StreamingEraserMode} from "./inkVNextStreamErase";
+import {BoardMotionInterruption} from "./inkVNextMotionNotice";
 import type {RetainedInkOutbox} from "./inkVNextOutbox";
 import {inkStrokeStyle,readInkPreferences,withInkSetting,writeInkPreferences,type InkTool,type InkToolSettings,
   DEFAULT_ERASER_DIAMETER,PILOT_ERASER_DIAMETERS,eraserWorldRadius} from "./inkPreferences";
@@ -55,12 +56,23 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
   const [readiness,setReadiness]=useState({draw:false,edit:false,active:false});
   const [retained,setRetained]=useState<readonly RetainedInkOutbox[]>([]);
   const [error,setError]=useState(""),[history,setHistory]=useState({undo:false,redo:false}),[exitReady,setExitReady]=useState(false);
+  const [interruption,setInterruption]=useState<EraserInterruption|BoardMotionInterruption|null>(null);
+  useEffect(()=>{
+    if(!interruption)return;
+    const timeout=window.setTimeout(()=>setInterruption(null),5000);
+    return ()=>window.clearTimeout(timeout);
+  },[interruption]);
   useEffect(()=>{
     let cancelled=false,session:Owned|null=null,host:Host|null=null;
     let camera:ReturnType<typeof mountInkPilotCamera>|null=null;
     let raster:ReturnType<typeof createPilotRasterConnection>|ReturnType<typeof createPilotPdfConnection>;
     function disposeSurface(){camera?.dispose();camera=null;host?.dispose();host=null;raster?.revoke();raster=undefined}
-    const report=(reason:unknown)=>{if(!cancelled)setError(String(reason))};
+    setInterruption(null);
+    const report=(reason:unknown)=>{
+      if(cancelled)return;
+      if(reason instanceof EraserInterruption||reason instanceof BoardMotionInterruption)setInterruption(reason);
+      else setError(String(reason));
+    };
     const update=()=>{
       if(cancelled||!session)return;
       const s=session.status();
@@ -273,6 +285,7 @@ function BoardInkPilotWriter({config}:{config:BoardInkPilotProps}){
       <button type="button" disabled={!exitReady&&!(config.applicationOrigin&&status==="blocked"&&!sessionRef.current)} onClick={config.onExit}>Выйти</button>
       {status==="blocked"&&sessionRef.current&&<button type="button" onClick={()=>void exportBlocked()}>Выгрузить несохранённые операции</button>}
       {retained.map(row=><span key={row.epoch??"unversioned"}>Сохранены операции другой версии: {row.count}. <button type="button" onClick={()=>void exportRetained(row.epoch)}>Выгрузить JSON</button></span>)}
+      {interruption&&!error&&status!=="blocked"&&<span aria-live="polite">{interruption.message}</span>}
       {error&&<span role="alert">{error}</span>}
     </header>
     {tool==="move"&&<style>{`[data-board-ink-pilot] [data-mixed-layer="ink"] > [data-ink-id] { pointer-events: visibleStroke; }

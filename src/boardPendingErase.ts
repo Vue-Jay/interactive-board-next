@@ -4,8 +4,8 @@ import type {InkPoint} from "./inkVNextStore";
 type Session=Pick<BoardAppAuthorityEditor["session"],"captureEraseFence"|"status"|"canStartGesture"|"beginErase"|"updateErase"|"finishErase">;
 type Mode=Parameters<Session["beginErase"]>[2];
 
-// Keep a completed click only across the preceding ACK and only if the
-// exact editable geometry, admission and connection are still current.
+// Wait only across the preceding ACK and only while the editable
+// geometry along the buffered path, admission and connection stay current.
 export function waitForErase(session:Session,point:InkPoint,radius:number,mode:Mode,
   done:(error?:string)=>void){
   const points:InkPoint[]=[point];
@@ -29,7 +29,7 @@ export function waitForErase(session:Session,point:InkPoint,radius:number,mode:M
       frame=requestAnimationFrame(check);return;
     }
     cancel();
-    if(!unchanged()){
+    if(!unchanged({points,radius})){
       done("За время ожидания штрихи изменились. Повторите стирание.");return;
     }
     try{session.beginErase(points[0],radius,mode)}

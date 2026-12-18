@@ -33,11 +33,11 @@ from ink_cut_compute import compute_cut
 from ink_object_motion_replay import decode_poses, encode_poses, replay_translation
 from ink_object_pose_index import audit_initial_pose_index, read_object_poses, apply_indexed_translation
 from ink_native_objects import parse_set, prepare_set, write_set
-from ink_object_motion import parse_object_translation, prepare_object_translations
+from ink_object_motion import ObjectTranslation, parse_object_translation, prepare_object_translations
 from ink_role_policy import ink_participant_capabilities
 from ink_draw_receipts import (resolve_draw, pack_draws, has_draws_awaiting_checkpoint,
                                pack_observed_fork_draws)
-from ink_queue_prefix import (record_processed_batch, read_processed_prefix, observe_retirement,
+from ink_queue_prefix import (record_processed_batch, record_rejected_sweep, read_processed_prefix, observe_retirement,
                               prune_observed_fork_suffix)
 
 MAX_TAIL = 8192
@@ -60,6 +60,11 @@ class InkReceipt:
     op_id: str
     sequence: int
     duplicate: bool
+
+
+@dataclass(frozen=True, slots=True)
+class InkRejectedSweep:
+    observed_head: int
 
 
 def _encode(value: Any) -> str:
@@ -107,7 +112,89 @@ def _calculate_cut(raw,translation,rotation,style,op):
 
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize, authorize_batch=None, pilot_epoch=None,
-                       authorize_object_motion=None, request_id=None) -> list[InkReceipt]:
+                       authorize_object_motion=None, request_id=None, terminal_sweep=False,
+                       record_terminal_sweeps=True,allow_mixed_translation=False) -> list[InkReceipt] | InkRejectedSweep:
+    try:
+        return await _append_batch(pool,board_id,actor,frames,authorize=authorize,authorize_batch=authorize_batch,
+            pilot_epoch=pilot_epoch,authorize_object_motion=authorize_object_motion,request_id=request_id,
+            terminal_sweep=terminal_sweep,record_terminal_sweeps=record_terminal_sweeps,
+            allow_mixed_translation=allow_mixed_translation)
+    except InvalidInkOperation as error:
+        # The write transaction has fully rolled back here, even if a live
+        # first target had already been cut before a later stale target.
+        if (not terminal_sweep or not record_terminal_sweeps or str(error)!="missing_or_stale_stroke" or not 1<len(frames)<=MAX_BATCH
+                or any(frame.get("type")!="cut_sweep" for frame in frames)):
+            raise
+        proof=await _settle_rolled_back_sweeps(pool,board_id,actor,frames,authorize=authorize,
+            authorize_batch=authorize_batch,pilot_epoch=pilot_epoch,request_id=request_id)
+        if proof is not None:
+            return proof
+        raise
+
+
+async def _settle_rolled_back_sweeps(pool, board, actor, frames, *, authorize, authorize_batch, pilot_epoch, request_id):
+    """Prove non-commit of a whole D2 sweep batch without touching geometry.
+
+    The first transaction already rolled back. Acquire a new stream lock
+    and check for a concurrent committed retry, exact finished sources and
+    fresh permissions. Only split-derived staleness can settle a batch.
+    """
+    operations=[parse_ink_operation(frame) for frame in frames]
+    if len({op.stroke_id for op in operations})!=len(operations):
+        return None
+    prepared=[]
+    for op,frame in zip(operations,frames):
+        payload=_encode(frame)
+        prepared.append((op,payload,hashlib.sha256(payload.encode("utf-8")).hexdigest()))
+    async with pool.acquire() as conn, conn.transaction():
+        stream=await conn.fetchrow("""SELECT writer_mode,requires_pilot_epoch,guard_count,head
+            FROM ink_vnext_streams WHERE board_id=$1 FOR UPDATE""",board)
+        if not stream:
+            return None
+        try:
+            require_experimental_writer(stream["writer_mode"])
+        except ValueError:
+            return None
+        await require_stream_epoch(conn,board,stream["requires_pilot_epoch"],pilot_epoch)
+        if authorize_batch is not None:
+            await authorize_batch(conn,board,actor)
+        try:
+            bound,packed,rejected=await resolve_draw(conn,board,actor,pilot_epoch,request_id,prepared)
+        except ValueError:
+            return None
+        if not bound or packed is not None:
+            return None
+        if await conn.fetchval("""SELECT EXISTS(SELECT 1 FROM ink_vnext_receipts
+            WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[]))""",board,actor,[op.op_id for op in operations]):
+            return None
+        stale=False
+        for op in operations:
+            current=await conn.fetchrow("""SELECT generation,author,point_count,finished,erased
+                FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",board,op.stroke_id)
+            await authorize(conn,board,actor,op,current,False)
+            if stream["guard_count"]:
+                await require_unprotected(conn,board,affected_ink_ids(op))
+            if rejected is not None:
+                continue
+            if (not current or not current["finished"] or current["generation"]!=op.generation
+                    or current["point_count"]!=op.offset):
+                return None
+            if current["erased"]:
+                if not await conn.fetchval("""SELECT cut_children IS NOT NULL FROM ink_vnext_geometry
+                    WHERE board_id=$1 AND stroke_id=$2""",board,op.stroke_id):
+                    return None
+                stale=True
+        if rejected is not None:
+            return InkRejectedSweep(rejected)
+        if stale and await record_rejected_sweep(conn,board,actor,pilot_epoch,request_id,prepared,stream["head"]):
+            return InkRejectedSweep(stream["head"])
+        return None
+
+
+async def _append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
+                        *, authorize: Authorize, authorize_batch=None, pilot_epoch=None,
+                        authorize_object_motion=None, request_id=None, terminal_sweep=False,
+                       record_terminal_sweeps=True,allow_mixed_translation=False) -> list[InkReceipt] | InkRejectedSweep:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
 
     No operation replays a board or scans its other strokes. Translation
@@ -120,15 +207,21 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         raise InkJournalError("missing_trusted_context")
     if not valid_batch_shape(frames):
         raise InkJournalError("invalid_batch")
-    # A homogeneous native edit has one durable commit and one history entry.
-    native_set=all(isinstance(frame,dict) and frame.get("type")=="object_set" for frame in frames)
-    object_motion=native_set or all(isinstance(frame,dict) and frame.get("type")=="object_translate" for frame in frames)
+    # Mixed translation is an explicit capability, not a way to combine
+    # arbitrary edits. Existing callers retain the homogeneous contract.
+    kinds={frame.get("type") if isinstance(frame,dict) and isinstance(frame.get("type"),str) else None
+           for frame in frames}
+    native_set=kinds=={"object_set"}
+    mixed_translation=kinds=={"translate","object_translate"}
+    if mixed_translation and not allow_mixed_translation:
+        raise InkJournalError("mixed_translation_not_enabled")
+    object_motion=native_set or mixed_translation or kinds=={"object_translate"}
     if object_motion and (not callable(authorize_object_motion) or len(frames)>MAX_BATCH):
         raise InkJournalError("object_motion_not_enabled")
     prepared = []
     total_bytes = 0
     for frame in frames:
-        if object_motion:
+        if native_set or isinstance(frame,dict) and frame.get("type")=="object_translate" and object_motion:
             try:
                 op=parse_set(frame) if native_set else parse_object_translation(frame)
             except ValueError as exc:
@@ -142,7 +235,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             raise InkJournalError("batch_too_large")
         prepared.append((op, encoded, hashlib.sha256(raw).hexdigest()))
     if object_motion and (len({op.op_id for op,_,_ in prepared})!=len(prepared)
-            or len({op.object_id for op,_,_ in prepared})!=len(prepared)):
+            or len({op.object_id if isinstance(op,ObjectTranslation) else op.stroke_id for op,_,_ in prepared})!=len(prepared)):
         raise InkJournalError("duplicate_object_motion_target")
     receipts = []
     committed = []
@@ -193,7 +286,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        FROM ink_vnext_imports i JOIN ink_vnext_streams s USING(board_id)
                        WHERE i.board_id=$1""", board_id):
                 raise InkJournalError("object_pose_checkpoint_required")
-            ids=[op.object_id for op,_,_ in prepared]
+            ids=[op.object_id for op,_,_ in prepared if isinstance(op,ObjectTranslation)]
             poses=await read_object_poses(conn,board_id,ids)
             if native_set:
                 from admin_migration_admission import persistent_import_on_connection
@@ -204,11 +297,17 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             reserved_ids={row["object_id"] for row in reserved}
         scope_error = None
         try:
-            bound, packed_start = await resolve_draw(conn,board_id,actor,pilot_epoch,request_id,prepared)
+            bound, packed_start, rejected_head = await resolve_draw(conn,board_id,actor,pilot_epoch,request_id,prepared)
         except ValueError as exc:
             # Reject only after fresh authorization, including digest mismatches.
-            bound, packed_start, scope_error = False, None, exc
+            bound, packed_start, rejected_head, scope_error = False, None, None, exc
+        if mixed_translation and not bound and scope_error is None:
+            # One request binds the whole ordered group to the board, epoch
+            # and actor. Old opaque operation IDs cannot form a new group.
+            scope_error=ValueError("mixed_translation_requires_bound_request")
+        mixed_duplicate=None
         for index, (op, encoded, digest) in enumerate(prepared):
+            ordinary=isinstance(op,ObjectTranslation)
             with write_phase("receipt_lookup"):
                 # Packed receipts still traverse all fresh per-object checks.
                 receipt = ({"sequence":packed_start+len(receipts),"digest":digest}
@@ -216,7 +315,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     """SELECT sequence,digest FROM ink_vnext_receipts
                        WHERE board_id=$1 AND actor=$2 AND op_id=$3""",
                     board_id, actor, op.op_id))
-            if object_motion:
+            if ordinary:
                 # The embedding callback must authenticate the session and
                 # seat under the board lock, including for duplicate receipts.
                 with write_phase("authorize"):
@@ -233,9 +332,15 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                                       "flashcard":{"flashcardFlipped","flashcardMastery"}}
                         from ink_native_math import STUDENT_GRAPH_FIELDS, MOTION_IDS
                         from ink_native_science import SCIENCE_IDS
+                        from ink_native_equation import EQUATION_IDS
+                        from ink_native_geography import HISTORY_ID, MATCHING_ID, matching_assignment
+                        matching=False
                         if incoming.get("kind")=="graph" and current and current.body:
                             previous=_decode(current.body)
-                            if previous.get("graphFigureId") not in ["lektrus-chart",*SCIENCE_IDS,*MOTION_IDS]:
+                            if previous.get("graphFigureId")==MATCHING_ID:
+                                matching=True
+                                study_fields["graph"]={"schoolDiagram"}
+                            elif previous.get("graphFigureId") not in ["lektrus-chart",HISTORY_ID,*EQUATION_IDS,*SCIENCE_IDS,*MOTION_IDS]:
                                 study_fields["graph"]=STUDENT_GRAPH_FIELDS
                         fields=study_fields.get(incoming.get("kind"))
                         if fields is not None:
@@ -245,8 +350,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                             if previous.get("hidden") or incoming.get("hidden") or incoming.get("locked"):
                                 raise PermissionError("protected_object")
                             if receipt is None and (
-                                    {k:v for k,v in previous.items() if k not in fields} !=
-                                    {k:v for k,v in incoming.items() if k not in fields}
+                                    ((incoming.get("graphFigureId")!=MATCHING_ID or not isinstance(incoming.get("schoolDiagram"),dict)
+                                         or matching_assignment(previous)!=matching_assignment(incoming)) if matching
+                                        else {k:v for k,v in previous.items() if k not in fields} !=
+                                             {k:v for k,v in incoming.items() if k not in fields})
                                     or (op.x,op.y)!=(current.x,current.y)):
                                 raise PermissionError("protected_object")
                         elif (incoming.get("kind") in ("image","pdf","formula","table","frame","cover","graph","fraction","linkmedia","comment")
@@ -273,6 +380,19 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         await require_unprotected(conn,board_id,affected_ink_ids(op))
             if scope_error is not None:
                 raise InkJournalError(str(scope_error)) from scope_error
+            if rejected_head is not None:
+                if receipt is not None:
+                    raise InkJournalError("operation_id_conflict")
+                if terminal_sweep:
+                    # Revalidate every target in a previously rejected
+                    # multi-sweep. No operation in this branch can mutate.
+                    continue
+                raise InvalidInkOperation("missing_or_stale_stroke")
+            if mixed_translation:
+                duplicate=receipt is not None
+                if mixed_duplicate is not None and mixed_duplicate!=duplicate:
+                    raise InkJournalError("mixed_translation_partial_replay")
+                mixed_duplicate=duplicate
             if receipt is not None:
                 if receipt["digest"] != digest:
                     raise InkJournalError("operation_id_conflict")
@@ -292,7 +412,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if creating:
                     stroke_limit-=1
                     order_changes.append(("begin",op.object_id,[]))
-            elif object_motion:
+            elif ordinary:
                 try:
                     updated=prepare_object_translations(poses,[_decode(encoded)],
                         role=role,participant=participant)[op.object_id]
@@ -394,6 +514,15 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 archived -= current["point_count"]
             else:
                 if current is None or current["erased"] or current["generation"] != op.generation:
+                    # No earlier operation can have changed state: this is
+                    # a single bound sweep with no receipt, and ACL ran above.
+                    if (terminal_sweep and record_terminal_sweeps and bound and len(prepared) == 1 and op.kind == "cut_sweep"
+                            and current is not None and current["erased"] and current["finished"]
+                            and current["generation"] == op.generation and current["point_count"] == op.offset
+                            and await conn.fetchval("""SELECT cut_children IS NOT NULL FROM ink_vnext_geometry
+                                WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id)
+                            and await record_rejected_sweep(conn,board_id,actor,pilot_epoch,request_id,prepared,head)):
+                        return InkRejectedSweep(head)
                     raise InvalidInkOperation("missing_or_stale_stroke")
                 if op.kind in ("append", "finish"):
                     if current["author"] != actor:
@@ -503,7 +632,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             # over-budget operation rolls back the complete batch.
             if managed_pilot and pilot_encoded_upper_bound(reserved_bytes,strokes,points)>MAX_DOCUMENT_BYTES:
                 raise InvalidInkOperation("pilot_encoded_capacity")
-            if automatic_order and not object_motion:
+            if automatic_order and not ordinary:
                 if op.kind in ("begin", "erase"):
                     order_changes.append((op.kind, op.stroke_id, []))
                 elif op.kind == "discard_undo":
@@ -515,7 +644,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 elif op.kind in ("restore", "undo_cut", "undo_cut_tree"):
                     order_changes.append(("restore", op.stroke_id, [key for key, _ in children + consumed]))
             head += 1
-            membership_head = membership_head_after(membership_head, head, "begin" if creating else "object_translate" if object_motion else op.kind)
+            membership_head = membership_head_after(membership_head, head, "begin" if creating else "object_translate" if ordinary else op.kind)
             # Unnegotiated clients may still use the pre-D2 schema.
             insert_receipt=(
                 """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest,queue_bound)
@@ -584,6 +713,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 await conn.execute(
                     """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5,membership_head=$6
                        WHERE board_id=$1""", board_id, head, points, strokes, archived, membership_head)
+        if rejected_head is not None:
+            return InkRejectedSweep(rejected_head)
         # The evidence and the exact operation receipts have the same commit
         # outcome. Old opaque request IDs do not acquire a numbered history.
         if request_id is not None:
@@ -793,7 +924,7 @@ class CommittedRecord:
     public_effect_json: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class JournalPage:
     head: int
     next_sequence: int

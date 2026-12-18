@@ -16,6 +16,15 @@ _DEFAULTS = {
 }
 _BINDINGS = ("connectorStartBinding", "connectorEndBinding")
 
+def _defaults_for(body):
+    from ink_native_equation import EQUATION_IDS
+    if body.get("kind")=="graph" and body.get("graphFigureId") in EQUATION_IDS:
+        return {"color":"#4267ce"}
+    if body.get("kind")=="graph" and body.get("graphFigureId") in ("geo-matching","history-atlas"):
+        return {"color":"#437483"}
+    return _DEFAULTS.get(body["kind"], {})
+
+
 
 def editable_poses(document, manifest):
     """Use exactly the live schema. Never discard unknown fields or invent authors."""
@@ -31,7 +40,7 @@ def editable_poses(document, manifest):
         if key not in reserved:
             continue
         body = {k: v for k, v in item.items() if k not in ("id", "x", "y")}
-        for name, value in _DEFAULTS.get(body["kind"], {}).items():
+        for name, value in _defaults_for(body).items():
             body.setdefault(name, value)
         if body["kind"] == "sticky" and body.get("stickerInk") == []:
             del body["stickerInk"]
@@ -99,7 +108,7 @@ def project_editable_bodies(document, manifest, poses, live_ink=()):
             raise ValueError("immutable_native_identity")
     for item in document["items"]:
         key = item["id"]
-        for name, value in _DEFAULTS.get(item["kind"], {}).items():
+        for name, value in _defaults_for(item).items():
             if name not in item and bodies[key].get(name) == value:
                 del bodies[key][name]
         if item["kind"] == "connector" and poses[key].generation == 1:

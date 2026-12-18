@@ -433,6 +433,8 @@ for(const [filename,source,kind] of [
 assert.match(data,/ne_50m_geography_marine_polys/);
 const reg=fs.readFileSync(new URL("../src/lektrusSubjectToolRegistry.ts",import.meta.url),"utf8");
 assert.match(map,/loadHistoricalSnapshot/);
+assert.match(map,/const main=modernBorders\?\(needsPoliticalGeometry\?loadAtlasLayer\("countries-russian"\):Promise\.resolve\(null\)\):\s*loadHistoricalSnapshot\(snapshot\.year\)/,
+ "Past map loads must not start an unused modern layer promise");
 assert.match(map,/input aria-label="Исторический период"/);
 assert.match(map,/summariseNamedChanges/);
 assert.match(map,/Исторические справки/);

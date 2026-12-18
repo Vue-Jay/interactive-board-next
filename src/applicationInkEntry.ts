@@ -1,6 +1,6 @@
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {applicationSocketUrl,classifyApplicationEntry,controlledAdmissionUrl} from "./controlledWriterEntry";
-import {cachedSelfhostSession,selfhostSession,selfhostOrigin,SelfhostHttpError} from "./selfhostApi";
+import {cachedSelfhostSession,pendingSelfhostCredentialReplacement,selfhostSession,selfhostOrigin,SelfhostHttpError} from "./selfhostApi";
 
 import type {InkCredentialLease} from "./inkVNextTransport";
 
@@ -25,7 +25,8 @@ export function applicationInkCredentialLease(author:string):InkCredentialLease{
     replaced(token){
       const current=cachedSelfhostSession();
       return !!current&&current.user.id===author&&current.access_token!==token;
-    }
+    },
+    pendingReplacement:token=>pendingSelfhostCredentialReplacement(author,token)
   };
 }
 export async function readApplicationInkEntry(board:string,author:string,signal:AbortSignal):Promise<ApplicationInkEntry>{
