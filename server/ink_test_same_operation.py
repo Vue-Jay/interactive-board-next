@@ -5,6 +5,7 @@ observations by operation internally and emits bounded anonymous stage times.
 ASGI text return is an application receipt, not a TCP arrival timestamp.
 """
 import asyncio
+from contextlib import contextmanager
 from contextvars import ContextVar
 import heapq
 import threading
@@ -20,10 +21,20 @@ def same_operation_trace(monkeypatch,request):
     from starlette.websockets import WebSocket
     from uvicorn.protocols.websockets.websockets_impl import WebSocketProtocol
     from ink_test_phase_trace import PhaseTrace
+    from ink_diagnostics import InkDiagnostics
     import ink_socket, ink_room, ink_journal
     clock=lambda:perf_counter()*1000
     trace=[]
     received=ContextVar("qa_ws_text_received",default=None)
+    # Separate time before this connection calls receive again from time
+    # waiting inside receive. Keep only fixed frame/phase labels and clocks.
+    previous_frame=ContextVar("qa_ws_previous_frame",default=None)
+    read_begin=ContextVar("qa_ws_read_begin",default=None)
+    known_frame_types=frozenset({"submit","ping","cursor_exchange","focus_view","mixed_order",
+                                  "queue_confirm","queue_retire","guard_page","board_background",
+                                  "presence_visibility","enable_terminal_sweep_rejection","hello"})
+    diagnostic_phase=InkDiagnostics.phase
+    confirm_prefix=ink_socket.confirm_queue_prefix
     inflight=ContextVar("qa_write_current",default=())
     spans={}
     frame_arrivals={}
@@ -34,7 +45,7 @@ def same_operation_trace(monkeypatch,request):
     thread_late=[]
     interval_ms=20
     install,summary=PhaseTrace.install,PhaseTrace.summarize
-    read_text,read_frame=WebSocket.receive_text,ink_socket.receive_frame
+    read_text,read_frame,send_text=WebSocket.receive_text,ink_socket.receive_frame,WebSocket.send_text
 
     def active():
         return bool(trace and trace[0].active)
@@ -99,6 +110,7 @@ def same_operation_trace(monkeypatch,request):
         return raw
 
     async def text(ws,*args,**kw):
+        read_begin.set(clock() if active() else None)
         raw=await read_text(ws,*args,**kw)
         at=frame_arrivals.pop(id(raw),None)
         if active():received.set((at,clock()))
@@ -106,15 +118,58 @@ def same_operation_trace(monkeypatch,request):
 
     async def frame(ws,*args,**kw):
         message=await read_frame(ws,*args,**kw)
-        if active() and message.get("type")=="submit":
+        if not active():
+            return message
+        kind=message.get("type")
+        current=(kind if isinstance(kind,str) and kind in known_frame_types else "other",clock(),[])
+        prior=previous_frame.get()
+        previous_frame.set(current)
+        if kind=="submit":
             stamp=received.get()
             assert stamp is not None
             for op in message.get("operations",()):
                 assert len(spans)<4096
                 key=op["op_id"]
                 assert key not in spans
-                spans[key]={"ws_protocol_frame":stamp[0],"ws_received":stamp[1],"ws_decoded":clock()}
+                spans[key]={"ws_protocol_frame":stamp[0],"ws_received":stamp[1],"ws_decoded":clock(),
+                            "read_begin":read_begin.get(),"previous_frame":prior}
         return message
+
+    async def write(ws,payload,*args,**kw):
+        span=previous_frame.get()
+        if not active() or span is None:
+            return await send_text(ws,payload,*args,**kw)
+        started=clock()
+        label="ack" if payload.startswith('{"type":"ack",') else "other"
+        try:
+            return await send_text(ws,payload,*args,**kw)
+        finally:
+            span[2].append((label,started,clock()))
+
+    @contextmanager
+    def phase(diagnostics,name):
+        span=previous_frame.get()
+        if span is None or not active():
+            with diagnostic_phase(diagnostics,name):
+                yield
+            return
+        started=clock()
+        try:
+            with diagnostic_phase(diagnostics,name):
+                yield
+        finally:
+            ended=clock()
+            if ended-started>=1 and len(span[2])<12:
+                span[2].append((name,started,ended))
+
+    async def confirm(*args,**kw):
+        span=previous_frame.get()
+        started=clock()
+        try:
+            return await confirm_prefix(*args,**kw)
+        finally:
+            if span is not None and active():
+                span[2].append(("confirm_prefix",started,clock()))
 
     def start(t,mp,module):
         install(t,mp,module)
@@ -184,9 +239,17 @@ def same_operation_trace(monkeypatch,request):
                     peers.append((b_frame-pointer,peer,start_send,end_send,b_received,b_store,b_frame))
                 total,peer,send,send_end,b_received,b_store,b_frame=max(peers)
                 relative=lambda ts:round(ts-pointer,2)
+                prior=extra["previous_frame"]
                 if key not in unique or unique[key]["total_ms"]<round(total,2):
                     unique[key]={"writer":writer,"offset":offset,"peer":peer,"total_ms":round(total,2),
-                         "receipt_peers":len(peers),"scheduler_overlap":{
+                         "receipt_peers":len(peers),"reader": {
+                             "receive_wait_enter_ms_since_pointer":None if extra["read_begin"] is None else relative(extra["read_begin"]),
+                             "previous_frame": None if prior is None else {
+                                 "type":prior[0],"parsed_ms_since_pointer":relative(prior[1]),
+                                 "phases":[{"kind":label,"start_ms_since_pointer":relative(a),
+                                           "end_ms_since_pointer":relative(b)}
+                                          for label,a,b in prior[2]]}},
+                         "scheduler_overlap":{
                             "shared_event_loop":overlaps(loop_late,pointer,b_frame),
                             "observer_thread":overlaps(thread_late,pointer,b_frame)},"times_ms_since_pointer":{
                          "browser_send":relative(wire),"WS_protocol_frame_decoded":relative(protocol),
@@ -212,7 +275,10 @@ def same_operation_trace(monkeypatch,request):
 
     monkeypatch.setattr(WebSocketProtocol,"read_message",read_message)
     monkeypatch.setattr(WebSocket,"receive_text",text)
+    monkeypatch.setattr(WebSocket,"send_text",write)
     monkeypatch.setattr(ink_socket,"receive_frame",frame)
+    monkeypatch.setattr(ink_socket,"confirm_queue_prefix",confirm)
+    monkeypatch.setattr(InkDiagnostics,"phase",phase)
     monkeypatch.setattr(PhaseTrace,"install",start)
     monkeypatch.setattr(PhaseTrace,"summarize",finish)
     monkeypatch.setattr(ink_room,"write_context",wrap(ink_room.write_context))
