@@ -964,15 +964,18 @@ try{
   // animation through Web Animations. Check the user-accessibility preference
   // on a fresh CSS-owned animation rather than on the sort of animation a
   // real title never creates through script.
+  const previousDocument=await evaluate('performance.timeOrigin');
   await call('Page.reload');
-  await wait(`(()=>{const t=document.querySelector('.lektrus-recent-board-title .is-scrolling');return !!t&&t.getAnimations().length>0})()`,
-   'Long title did not start a new natural animation',10000);
+  await wait(`(()=>{if(performance.timeOrigin===${JSON.stringify(previousDocument)})return false;
+   const t=document.querySelector('.lektrus-recent-board-title .is-scrolling');return !!t&&t.getAnimations().length>0})()`,
+   'Long title did not start a new natural animation after reload',10000);
   await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-  const reducedTitleScript=`(()=>{const e=document.querySelector('.lektrus-recent-board-title'),t=e.firstElementChild,s=getComputedStyle(t);
+  const reducedTitleScript=`(()=>{const e=document.querySelector('.lektrus-recent-board-title'),t=e?.firstElementChild;
+   if(!t)return null;const s=getComputedStyle(t);
    const whiteSpace=s.whiteSpace,name=s.animationName,transform=s.transform;
    return {prefersReducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,animations:t.getAnimations().length,whiteSpace,name,transform,
     title:{width:e.clientWidth,height:e.clientHeight},text:{width:t.scrollWidth,height:t.scrollHeight}}})()`;
-  const healthyReducedTitle=`(()=>{const r=${reducedTitleScript};return r.prefersReducedMotion&&r.animations===0&&r.name==='none'&&r.transform==='none'&&r.whiteSpace==='normal'&&r.text.width<=r.title.width+1&&r.text.height<=r.title.height+1})()`;
+  const healthyReducedTitle=`(()=>{const r=${reducedTitleScript};return !!r&&r.prefersReducedMotion&&r.animations===0&&r.name==='none'&&r.transform==='none'&&r.whiteSpace==='normal'&&r.text.width<=r.title.width+1&&r.text.height<=r.title.height+1})()`;
   try{
    await wait(healthyReducedTitle,'Reduced-motion title should wrap rather than clip');
   }catch(error){
