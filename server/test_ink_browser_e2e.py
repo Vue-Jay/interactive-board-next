@@ -30,6 +30,7 @@ from ink_test_network import calibrate, delayed_port
 from ink_test_netem import kernel_netem
 from ink_compare_profiles import COMPARISON_PROFILES, SUSTAINED_PROFILE, ComparisonRoutes
 from ink_test_phase_trace import PhaseTrace, calibrate_clock
+from ink_test_same_operation import same_operation_trace
 from ink_test_cpu_layout import H5CpuLayout
 from ink_test_classroom import seed_browser_students
 from ink_test_guard_browser import GuardWireMetrics, guard_window, guarded_gestures
@@ -93,7 +94,7 @@ async def assert_blocked_boardapp_download(page, config, rows, expected_head):
                               "loaded-2700-erase-five-5min","guarded-2700-thirty-1min",
                               "loaded-2700-two-1min","loaded-2700-two-rtt80-1min","mixed-1k-two"])
 async def test_two_real_ink_browser_sessions(client,tmp_path,monkeypatch,background_count,participant_count,sustain_seconds,
-                                             rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded,mixed):
+                                             rtt_ms,jitter_ms,loss_percent,erase_seconds,guarded,mixed,same_operation_trace):
     from fastapi import FastAPI, WebSocket
     from playwright.async_api import async_playwright
 
