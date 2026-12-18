@@ -11,6 +11,7 @@ import heapq
 import threading
 from time import perf_counter, process_time, thread_time
 import json
+import os
 import pytest
 
 @pytest.fixture
@@ -24,6 +25,10 @@ def same_operation_trace(monkeypatch,request):
     from ink_diagnostics import InkDiagnostics
     import ink_socket, ink_room, ink_journal
     clock=lambda:perf_counter()*1000
+    commit_observer=None
+    if os.getenv("LEKTRUS_QA_PG_COMMIT_OBS")=="1":
+        from ink_test_pg_waits import CommitObserver
+        commit_observer=CommitObserver(os.environ["DATABASE_URL"])
     trace=[]
     received=ContextVar("qa_ws_text_received",default=None)
     # Separate time before this connection calls receive again from time
@@ -175,6 +180,8 @@ def same_operation_trace(monkeypatch,request):
         install(t,mp,module)
         trace.append(t)
         start_sampler()
+        if commit_observer is not None:
+            commit_observer.start()
         traced=module.InkRoom.submit
         async def submit(room,actor,frames,**kw):
             keys=tuple(o["op_id"] for o in frames if o["op_id"] in spans) if active() else ()
@@ -200,7 +207,13 @@ def same_operation_trace(monkeypatch,request):
                     return value
                 async def __aexit__(self,*exc):
                     a=clock()
-                    result=await underlying.__aexit__(*exc)
+                    if commit_observer is not None and exit=="transaction_end" and exc[0] is None:
+                        with commit_observer.track(manager._connection.get_server_pid()) as samples:
+                            result=await underlying.__aexit__(*exc)
+                            for key in targets:
+                                spans[key]["commit_backend_samples"]=samples
+                    else:
+                        result=await underlying.__aexit__(*exc)
                     b=clock()
                     for key in targets:
                         spans[key][exit+"_start"]=a
@@ -211,6 +224,11 @@ def same_operation_trace(monkeypatch,request):
 
     def finish(t,ids,actors,offsets,captures,before,after):
         stop_sampler()
+        if commit_observer is not None:
+            commit_observer.stop()
+            assert commit_observer.error is None, commit_observer.error
+            assert commit_observer.coverage["tracked"]>0
+            print("H5 COMMIT BACKEND OBSERVER COVERAGE",json.dumps(commit_observer.coverage),flush=True)
         report=summary(t,ids,actors,offsets,captures,before,after)
         unique={}
         for offset in offsets:
@@ -249,6 +267,8 @@ def same_operation_trace(monkeypatch,request):
                                  "phases":[{"kind":label,"start_ms_since_pointer":relative(a),
                                            "end_ms_since_pointer":relative(b)}
                                           for label,a,b in prior[2]]}},
+                         **({"commit_backend_samples":extra.get("commit_backend_samples",[])}
+                            if commit_observer is not None else {}),
                          "scheduler_overlap":{
                             "shared_event_loop":overlaps(loop_late,pointer,b_frame),
                             "observer_thread":overlaps(thread_late,pointer,b_frame)},"times_ms_since_pointer":{
@@ -288,3 +308,5 @@ def same_operation_trace(monkeypatch,request):
         yield
     finally:
         stop_sampler()
+        if commit_observer is not None:
+            commit_observer.stop()
