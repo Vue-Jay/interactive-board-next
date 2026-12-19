@@ -304,12 +304,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     raise InvalidInkOperation("stroke_identity_conflict")
                 if strokes >= stroke_limit or points + len(op.points) > point_limit:
                     raise InvalidInkOperation("ink_capacity")
-                await conn.execute(
-                    """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count)
-                       VALUES($1,$2,$3,$4,$5)""",
-                    board_id, op.stroke_id, op.generation, actor, len(op.points))
-                assert op.style is not None
-                await geometry.create_geometry(conn,board_id,op.stroke_id,op.style,op.points)
+                await geometry.begin_stroke(conn, board_id, actor, op)
                 points += len(op.points)
                 strokes += 1
             elif op.kind == "discard_undo":
@@ -407,10 +402,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                             await geometry.append_geometry(conn,board_id,op.stroke_id,op.offset,op.points)
                         points += len(op.points)
                     else:
-                        await geometry.geometry_row(conn,board_id,op.stroke_id)
-                        await conn.execute(
-                            """UPDATE ink_vnext_strokes SET finished=true
-                               WHERE board_id=$1 AND stroke_id=$2""", board_id, op.stroke_id)
+                        await geometry.finish_stroke(conn, board_id, op.stroke_id, op.offset)
                 elif op.kind in ("translate","rotate"):
                     if not current["finished"] or current["generation"] >= MAX_SEQUENCE or op.shift is None:
                         raise InvalidInkOperation("translation_not_allowed")
@@ -623,6 +615,16 @@ async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authoriz
 
 
 def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_checkpoint=None):
+    room = replay_prefix(checkpoint, checkpoint_sequence, pose_checkpoint, rows, head)
+    if room.point_count != points or len(room._strokes) != strokes:
+        raise InkJournalError("inconsistent_journal")
+    return room
+
+
+def replay_prefix(checkpoint, checkpoint_sequence, pose_checkpoint, rows, head):
+    """Replay a retained prefix. Current stream counters only describe the full tail."""
+    if not 0 <= head - checkpoint_sequence <= MAX_TAIL:
+        raise InkJournalError("inconsistent_journal")
     snapshot=_decode(checkpoint)
     if snapshot.get("sequence")!=checkpoint_sequence:
         raise InkJournalError("inconsistent_checkpoint_watermark")
@@ -643,7 +645,7 @@ def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_ch
             room.sequence=row["sequence"]
         else:
             room.apply_confirmed(row["sequence"],str(row["actor"]),parse_ink_operation(payload))
-    if room.sequence != head or room.point_count != points or len(room._strokes) != strokes:
+    if room.sequence != head:
         raise InkJournalError("inconsistent_journal")
     return room
 

@@ -376,12 +376,34 @@ def make_history_router(current_user, board_access):
         # This is a bounded activity summary, not a document snapshot or the
         # private technical journal. No client events or retry-only batches.
         async with request.app.state.pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
-            await board_access(conn, board_id, user["id"])
+            board, role = await board_access(conn, board_id, user["id"], entry_protocol=True)
             try:
                 epoch = await read_pilot_epoch(conn, board_id)
             except PermissionError:
                 raise HTTPException(409, "Новый режим синхронизации недоступен.")
-            rows = await conn.fetch("""SELECT j.id,j.created_at,COALESCE(u.display_name,'Участник') AS author,
+            rows = await recent_commits(conn, board_id, epoch, limit)
+            checkpoint = None
+            if can_create_snapshot(request) and role == "owner" and board["native_ink"]:
+                checkpoint = await conn.fetchval(
+                    "SELECT checkpoint_sequence FROM ink_vnext_streams WHERE board_id=$1", board_id)
+        entries=[]
+        for row in rows:
+            count,first,last=(decode(row[key]) for key in ("count","first_sequence","last_sequence"))
+            if not all(type(v) is int for v in (count,first,last)) or not 1<=first<=last<=2**53-1 or not 1<=count<=last-first+1:
+                continue
+            entries.append({"id":row["id"],"recorded_at":row["created_at"].isoformat(),"author":row["author"],
+                "operation_count":count,"first_sequence":first,"last_sequence":last})
+        response = {"entries":entries,"retention_days":7,"complete":False}
+        if checkpoint is not None:
+            response["snapshot"] = {"epoch":epoch, "checkpoint":checkpoint}
+        return JSONResponse(response,headers={"Cache-Control":"no-store"})
+
+    def can_create_snapshot(request):
+        gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+        return gateway is not None and gateway.new_boards and not request.app.state.ink_vnext_creation_paused
+
+    async def recent_commits(conn, board_id, epoch, limit):
+        return await conn.fetch("""SELECT j.id,j.created_at,COALESCE(u.display_name,'Участник') AS author,
                     j.event->'count' AS count,j.event->'first_ink_sequence' AS first_sequence,
                     j.event->'last_ink_sequence' AS last_sequence
                 FROM board_sync_journal j LEFT JOIN account_users u ON u.id=j.actor_id
@@ -390,14 +412,42 @@ def make_history_router(current_user, board_access):
                     AND jsonb_typeof(j.event->'count')='number' AND j.event->'count'>'0'::jsonb
                 ORDER BY j.id DESC LIMIT LEAST($3,CASE WHEN billing_unlimited((SELECT owner_id FROM boards WHERE id=$1)) THEN 100 ELSE 25 END)""",
                 board_id, epoch, limit)
-        entries=[]
-        for row in rows:
-            count,first,last=(decode(row[key]) for key in ("count","first_sequence","last_sequence"))
-            if not all(type(v) is int for v in (count,first,last)) or not 1<=first<=last<=2**53-1 or not 1<=count<=last-first+1:
-                continue
-            entries.append({"id":row["id"],"recorded_at":row["created_at"].isoformat(),"author":row["author"],
-                "operation_count":count,"first_sequence":first,"last_sequence":last})
-        return JSONResponse({"entries":entries,"retention_days":7,"complete":False},headers={"Cache-Control":"no-store"})
+
+    @router.post("/boards/{board_id}/ink-vnext/snapshot", status_code=201)
+    async def copy_vnext_snapshot(board_id: UUID, request: Request, epoch: int = Query(ge=1,le=2**53-1),
+                                  entry: int | None = Query(None,ge=1,le=2**53-1), user=Depends(current_user)):
+        from ink_native_snapshot import create_snapshot
+        files = []
+        committed = False
+        try:
+            async with request.app.state.pool.acquire() as conn, conn.transaction(isolation="repeatable_read"):
+                board, role = await board_access(conn, board_id, user["id"], entry_protocol=True)
+                if role != "owner":
+                    raise HTTPException(403, "Восстанавливать доску может только владелец.")
+                if not board["native_ink"] or not can_create_snapshot(request):
+                    raise HTTPException(409, "Создание копии в новом режиме недоступно.")
+                # Limit memory use on small instances. No lock on the live source stream.
+                if not await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext('lektrus.native.snapshot'))"):
+                    raise HTTPException(409, "Уже создаётся копия. Повторите через минуту.")
+                sequence = None
+                if entry is not None:
+                    rows = await recent_commits(conn, board_id, epoch, 100)
+                    selected = next((r for r in rows if r["id"] == entry), None)
+                    if selected is None:
+                        raise HTTPException(409, "Запись уже недоступна. Обновите историю.")
+                    sequence = decode(selected["last_sequence"])
+                    if type(sequence) is not int or not 1 <= sequence <= 2**53-1:
+                        raise HTTPException(409, "Версия недоступна.")
+                result = await create_snapshot(conn, board_id, user["id"], epoch, sequence, files)
+            committed = True
+            return result
+        except (ValueError, KeyError, OSError) as exc:
+            logging.getLogger(__name__).exception("Native snapshot refused for board %s", board_id)
+            raise HTTPException(409, "Не удалось проверить все данные версии. Копия не создана.") from exc
+        finally:
+            if not committed:
+                for path in files:
+                    path.unlink(missing_ok=True)
 
     @router.get("/boards/{board_id}/history/{version}")
     async def get_version(board_id: UUID, version: int, request: Request, user=Depends(current_user)):

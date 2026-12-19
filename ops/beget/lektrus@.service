@@ -1,0 +1,12 @@
+[Unit]
+Description=Lektrus private VPS %i
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/var/lib/lektrus
+EnvironmentFile=/etc/lektrus/restic.env
+ExecStart=/usr/bin/python3 /opt/lektrus/ops/beget/manage.py %i
+UMask=0077
+TimeoutStartSec=45min

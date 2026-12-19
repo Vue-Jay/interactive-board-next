@@ -8,6 +8,10 @@ on:
       - 'release/**'
   workflow_dispatch:
 
+concurrency:
+  group: verify-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-geometry:
     runs-on: ubuntu-latest
@@ -19,7 +23,7 @@ jobs:
           node-version: '22'
           cache: npm
       - name: Install locked dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
       - name: Verify repository agent and CI trigger policies
         run: |
           node scripts/test-github-agent-guard.mjs
@@ -27,39 +31,6 @@ jobs:
           node scripts/test-lektrus-independent-ink-tools.mjs
           node scripts/test-lektrus-ink-raster-budget.mjs
           node scripts/test-selfhost-client.mjs
-      - name: Focused board collaboration, erasing, idle and real Chromium rendering
-        run: |
-          npm run test:eraser
-          npm run test:realtime
-          node scripts/test-lektrus-board-three-way-merge.mjs
-          node scripts/test-lektrus-collaborative-editors.mjs
-          node scripts/test-lektrus-attachment-delivery.mjs
-          node scripts/test-lektrus-student-undo-idle.mjs
-          node scripts/test-lektrus-runtime-hotpaths.mjs
-          node scripts/test-lektrus-board-background.mjs
-          node scripts/test-ink-vnext-store.mjs
-          node scripts/test-ink-vnext-renderer-snapshot.mjs
-          node scripts/test-ink-vnext-mixed-order.mjs
-          node scripts/test-ink-vnext-mixed-live-order.mjs
-          node scripts/test-ink-vnext-retry-budget.mjs
-          node scripts/test-ink-vnext-transport.mjs
-          node scripts/test-ink-vnext-guards.mjs
-          node scripts/test-ink-vnext-guard-admission.mjs
-          node scripts/test-ink-vnext-local.mjs
-          node scripts/test-ink-vnext-gestures.mjs
-          node scripts/test-ink-vnext-stream-move.mjs
-          node scripts/test-ink-vnext-stream-erase.mjs
-          node scripts/test-ink-vnext-spatial.mjs
-          node scripts/test-ink-vnext-history.mjs
-          node scripts/test-ink-vnext-cut-history.mjs
-          node scripts/test-ink-vnext-unified-history.mjs
-          node scripts/test-ink-vnext-session.mjs
-          node scripts/test-controlled-writer-entry.mjs
-          node scripts/test-legacy-retained-recovery.mjs
-          node scripts/test-ink-pilot-raster-assets.mjs
-          node scripts/test-ink-pilot-raster-connection.mjs
-          node scripts/test-ink-vnext-browser.mjs
-          node scripts/test-lektrus-peer-ink-browser.mjs
       - name: Typecheck and build
         run: |
           npm run build
@@ -93,3 +64,49 @@ jobs:
           node scripts/test-lektrus-board-role-preview.mjs
       - name: Check school geometry constructions
         run: node scripts/test-school-geometry.mjs
+
+  collaboration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Focused board collaboration, erasing, idle and real Chromium rendering
+        run: |
+          npm run test:eraser
+          npm run test:realtime
+          node --test tests/board-pair.test.mjs
+          node scripts/test-lektrus-board-three-way-merge.mjs
+          node scripts/test-lektrus-collaborative-editors.mjs
+          node scripts/test-lektrus-attachment-delivery.mjs
+          node scripts/test-lektrus-student-undo-idle.mjs
+          node scripts/test-lektrus-runtime-hotpaths.mjs
+          node scripts/test-lektrus-board-background.mjs
+          node scripts/test-ink-vnext-store.mjs
+          node scripts/test-ink-vnext-renderer-snapshot.mjs
+          node scripts/test-ink-vnext-mixed-order.mjs
+          node scripts/test-ink-vnext-mixed-live-order.mjs
+          node scripts/test-ink-vnext-retry-budget.mjs
+          node scripts/test-ink-vnext-transport.mjs
+          node scripts/test-ink-vnext-guards.mjs
+          node scripts/test-ink-vnext-guard-admission.mjs
+          node scripts/test-ink-vnext-local.mjs
+          node scripts/test-ink-vnext-gestures.mjs
+          node scripts/test-ink-vnext-stream-move.mjs
+          node scripts/test-ink-vnext-stream-erase.mjs
+          node scripts/test-ink-vnext-spatial.mjs
+          node scripts/test-ink-vnext-history.mjs
+          node scripts/test-ink-vnext-cut-history.mjs
+          node scripts/test-ink-vnext-unified-history.mjs
+          node scripts/test-ink-vnext-session.mjs
+          node scripts/test-controlled-writer-entry.mjs
+          node scripts/test-legacy-retained-recovery.mjs
+          node scripts/test-ink-pilot-raster-assets.mjs
+          node scripts/test-ink-pilot-raster-connection.mjs
+          node scripts/test-ink-vnext-browser.mjs
+          node scripts/test-lektrus-peer-ink-browser.mjs

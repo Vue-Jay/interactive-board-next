@@ -2685,6 +2685,14 @@ async def test_full_boardapp_paired_draw_comparison(client,tmp_path,monkeypatch,
                                         await asyncio.sleep(.05)
                                     pytest.fail(f"{mode}: both authors' strokes did not converge after round {round_number}")
                                 result=await paired_draws(mode,pages,counters,settled)
+                                # Sustained evidence may truncate pytest's result repr.
+                                # Preserve all six observations before the longer edit phase.
+                                if mode=="vnext":
+                                    print("Paired held samples:",json.dumps([{
+                                        "dispatch_ms":row["dispatch_ms"],"held":row["held"],
+                                        "first_ms":[p["first"] for p in row["peers"]],
+                                        "frame_ms":[p["frameOpportunity"] for p in row["peers"]]
+                                    } for row in result["samples"]]),flush=True)
                                 async def read_geometry(*,include_finished=False):
                                     if mode=="legacy":
                                         assert not include_finished
