@@ -1,3 +1,4 @@
+import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
 import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
@@ -5620,7 +5621,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(p.x===active.last.x&&p.y===active.last.y)continue;
       active.last=p;points.push([p.x,p.y]);
     }
-    if((points.length||e.type==="pointerup")&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
+    if((points.length||e.type==="pointerup")&&!adminHidden){
+      const mode=active.kind==="cut"?3:tool==="marker"?2:1;
+      if(motion.online)for(const [x,y] of points.slice(0,-1))motion.send({x,y},mode);
+      if(!motion.send(active.last,mode))
+        authorityEditor.cursors?.send(active.last.x,active.last.y);
+    }
     if(active.sticker){
       try{
         active.sticker.append(points);
@@ -6776,6 +6782,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const previous=g.path[g.path.length-1];
           if(Math.hypot(candidate.x-previous.x,candidate.y-previous.y)*g.view.zoom<.35)return;
           g.path.push(candidate);added=true;
+          if(motion.online&&!adminHidden)motion.send(candidate,g.ink?.kind==="marker"?2:1);
         };
         if(rect)for(const sample of samples)append(world({x:sample.clientX-rect.left,y:sample.clientY-rect.top}));
         append(point);
@@ -9873,6 +9880,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);
 
+  const motionAvailable=(applicationServices||selfhostMode)&&!authUser.isGuest&&!rollbackEditor&&!adminHidden&&canEdit;
+  const motion=useBoardMotion(boardSummary.id,authUser.id,
+    motionAvailable&&boardRealtimeAwake&&!layoutEditing&&realtimeStatus==="online",
+    presenceUsers,remoteCursorStore,view,presenceColors);
+
   useEffect(()=>{
     if(!applicationServices||!authorityEditor)return;
     let active=true,timer:ReturnType<typeof setTimeout>|undefined;
@@ -9907,7 +9919,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const cursors=authorityEditor.cursors;
       const stop=cursors.subscribe(rows=>{
         const peers=rows.filter(row=>row.userId!==authUser.id);
-        remoteCursorStore.retainOnline(new Set(peers.map(row=>row.userId)));
+        // The authenticated roster owns expiry. Direct peers may have
+        // no WS cursor row while they keep moving on the data channel.
         for(const row of peers)remoteCursorStore.push(row);
       });
       cursorChannel.current={sendCursor:cursors.send,sendInk:()=>{},close:stop};
@@ -10596,9 +10609,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               <small>{snapEnabled?"Включена для текущего сеанса доски":"Выключена — объекты перемещаются свободно"}</small></span>
             </label>
            </section>
+           {motionAvailable&&<section className="lektrus-controls-section">
+            <label className="lektrus-controls-check"><input type="checkbox" checked={motion.allowed}
+              onChange={e=>motion.setAllowed(e.target.checked)}/>
+              <span><b>Прямое соединение на этом занятии · {motion.online?"WebRTC":"WebSocket"}</b>
+               <small>Для двух участников с правом редактирования. Включите у обоих для ускорения курсора и следа пера. Участники могут видеть IP-адреса друг друга. Используется Google STUN. Изменения сохраняются на сервере.</small></span>
+            </label>
+           </section>}
            <p className="lektrus-controls-note">На сенсорном экране жест двумя пальцами продолжает работать независимо. Настройки применяются сразу и сохраняются автоматически.</p>
           </div>
-          <footer><button type="button" onClick={()=>setControlSettings({...defaultControlSettings})}>По умолчанию</button><button type="button" className="primary"
+          <footer><button type="button" onClick={()=>{motion.setAllowed(false);setControlSettings({...defaultControlSettings})}}>По умолчанию</button><button type="button" className="primary"
            onClick={()=>setControlSettingsOpen(false)}>Готово</button></footer>
          </section></div>}
         {lectrisPanelSettingsOpen&&<LectrisPanelSettings value={lectrisPanelLayout} onChange={setLectrisPanelLayout} onClose={()=>setLectrisPanelSettingsOpen(false)}/>}
@@ -11636,6 +11656,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             backgroundImage:"none",
           } as CSSProperties}
           onPointerDownCapture={(e) => {
+            motion.begin();
             const target=e.target as HTMLElement;
             if(authorityEditor&&["pen","marker","eraser"].includes(tool)&&!space&&!presentation&&e.button===0&&
                 !target.closest("button,input,textarea,select,[data-board-interactive]")){
@@ -11934,6 +11955,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             const samples=e.nativeEvent.getCoalescedEvents?.()??[];
             const rect=board.current?.getBoundingClientRect();
             if(rect)for(const sample of samples)recordEraserPoint(world({x:sample.clientX-rect.left,y:sample.clientY-rect.top}));
+            if(!adminHidden)motion.send(p,3);
             recordEraserPoint(p);
             setLiveEraserCursor(screen.x,screen.y,e.pointerType,true);
           }}
@@ -12070,7 +12092,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             if(tool==="eraser")return; // hover/erase presence is handled in capture
             const localPoint=local(e.clientX,e.clientY);
             const worldPoint=world(localPoint);
-            if(!adminHidden&&activeGesture?.mode!=="draw")cursorChannel.current?.sendCursor(worldPoint.x,worldPoint.y);
+            if(!adminHidden&&activeGesture?.mode!=="draw"&&!motion.send(worldPoint))cursorChannel.current?.sendCursor(worldPoint.x,worldPoint.y);
             if(presentation){if(presentationLaser)setPresentationLaserPos(localPoint);if(presentationSpotlight)setPresentationSpotlightPos(localPoint);}
             moveObjectFrame(e);
             if(tool==="select")syncSelectionCursor(e.target,e.pointerType);
@@ -12154,6 +12176,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div ref={setInstrumentViewportHost}
             className="geometry-instrument-viewport-layer" aria-label="Измерительные инструменты" />
           <div ref={fastPanOverlay} className="remote-cursors-layer" aria-hidden="true" style={{transformOrigin:"0 0"}}>
+            {motion.online&&<canvas ref={motion.canvas} width={256} height={256} style={{position:"absolute",left:0,top:0,pointerEvents:"none"}}/>}
             <RemoteCursorOverlay store={remoteCursorStore} x={view.x} y={view.y} zoom={view.zoom} colors={presenceColors} ownerId={boardSummary.ownerId}/>
           </div>
           <div

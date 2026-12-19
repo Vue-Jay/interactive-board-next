@@ -75,6 +75,7 @@ try{
   }
   assert.ok(result,'Browser regression did not finish');
   assert.ok(!result.error,result.error);
+  if(process.env.GITHUB_ACTIONS==='true')assert.equal(result.transport,'direct');
   assert.equal(result.packets,2400);
   assert.equal(result.publicationsBeforeChecks,20);
   assert.equal(result.parentRendersDuringInk,0);

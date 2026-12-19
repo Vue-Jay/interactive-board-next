@@ -24,6 +24,7 @@ import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from board_pair import PairRegistry, PairRequest
 from realtime_events import EventRateLimit, InvalidLiveEvent, LiveFrameReader, validate_live_event
 from document_delta import (
     DeltaHistory, MAX_DELTA_BYTES, apply_delta, item_map, encode as encode_delta,
@@ -1004,6 +1005,29 @@ async def patch_ink_metadata(board_id: UUID, changes: dict, request: Request, ep
         except PermissionError: error(409,"Режим доски изменился.")
         value=await save_vnext_metadata(conn,board_id,changes,can_background=role=="owner")
     return JSONResponse(value,headers={"Cache-Control":"no-store"})
+
+_board_pairs = PairRegistry()
+
+
+@app.post("/api/v1/boards/{board_id}/pair")
+async def exchange_board_pair(board_id: UUID, body: PairRequest, request: Request, user=Depends(current_user)):
+    from ink_role_policy import ink_participant_capabilities
+    async with request.app.state.pool.acquire() as conn:
+        _, role = await board_access(conn, board_id, user["id"])
+        participant = await board_participant(conn, board_id, user, role)
+        if not ink_participant_capabilities(role, participant)[1]:
+            error(403, "Нет доступа к прямому соединению.")
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    roster = _unique_presence(board_id)
+    if gateway is not None:
+        roster = roster + gateway.board_presence(board_id)
+    # No viewer, hidden admin, group, or caller-supplied identity can join.
+    members = [UUID(str(row["user_id"])) for row in roster]
+    if len(roster) != 2 or any(not ink_participant_capabilities(row["role"], row.get("participant_role"))[1] for row in roster):
+        members = []
+    result = _board_pairs.exchange(board_id, UUID(str(user["id"])), members, body)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
 
 @app.get("/api/v1/boards/{board_id}/ink-vnext/presence")
 async def application_ink_presence(board_id: UUID, request: Request, user=Depends(current_user)):

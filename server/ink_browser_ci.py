@@ -18,21 +18,22 @@ def ink(case):
 
 # Every browser case is assigned exactly once. Each worker has its own DB.
 SHARDS = {
-    'legacy': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke', '18m'),
-               (LEGACY + '::test_thirty_socket_sustained_classroom_load', '8m')],
-    'capacity': [(INK+'::test_native_fresh_board_normal_editor_lesson','5m')] + [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-2700-two-1min', 'loaded-1k-five-1min',
-                                              'loaded-5k-five-1min', 'loaded-10k-total-five-1min')]
-                + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-local', 'vnext-first-local')],
-    'sustained': [(ink('loaded-five-5min'), '15m'),
-                  (ink('loaded-2700-thirty-1min'), '15m'),
-                  (ink('guarded-2700-thirty-1min'), '10m'),
-                  (f'{COMPARISON}[vnext-sustained-rtt150-jitter15]', '12m')],
-    'erase': [(ink('loaded-2700-erase-five-5min'), '15m'),
-              (INK + '::test_real_browser_recovers_after_gateway_process_death[gateway]', '5m'),
+    'legacy': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke', '18m')],
+    'classroom': [(LEGACY + '::test_thirty_socket_sustained_classroom_load', '8m')],
+    'capacity': [(INK+'::test_native_fresh_board_normal_editor_lesson','5m')] + [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-2700-two-1min')],
+    'large': [(ink(case), '10m') for case in ('loaded-1k-five-1min',
+                                              'loaded-5k-five-1min', 'loaded-10k-total-five-1min')],
+    'compare': [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-local', 'vnext-first-local')],
+    'sustained': [(ink('loaded-five-5min'), '15m')],
+    'group': [(ink('loaded-2700-thirty-1min'), '15m'),
+                  (ink('guarded-2700-thirty-1min'), '10m')],
+    'jitter': [(f'{COMPARISON}[vnext-sustained-rtt150-jitter15]', '12m')],
+    'erase': [(ink('loaded-2700-erase-five-5min'), '15m')],
+    'recovery': [(INK + '::test_real_browser_recovers_after_gateway_process_death[gateway]', '5m'),
               (INK + '::test_real_browser_recovers_after_gateway_process_death[browser]', '5m')],
     'network': [(ink(case), '10m') for case in ('loaded-2700-rtt80', 'loaded-2700-two-rtt80-1min', 'loaded-2700-rtt150-jitter15',
-                                                'loaded-2700-kernel-rtt80-loss1')]
-               + [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-rtt150-jitter15', 'vnext-first-rtt150-jitter15')],
+                                                'loaded-2700-kernel-rtt80-loss1')],
+    'compare-network': [(f'{COMPARISON}[{case}]', '8m') for case in ('legacy-first-rtt150-jitter15', 'vnext-first-rtt150-jitter15')],
 }
 
 
