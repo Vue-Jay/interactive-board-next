@@ -572,7 +572,11 @@ await import("./test-ink-vnext-live.mjs");
   const note={id:"a",kind:"sticky",x:4,y:9},pen={id:"b",kind:"pen",x:2,y:5};
   const capture=(items,native=true)=>captureAuthorityCopy(session,items,items.map(x=>x.id),native,()=>true);
   const clone=items=>items.map(item=>({...item,id:"copy"}));
-  assert.throws(()=>capture([note,pen]),/отдельно/);
+  const mixed=capture([note,pen]);
+  mixed.preview(10,20);
+  assert.deepEqual(clonePair(mixed.finish([note,pen],items=>items)),[[14,29],[12,25]]);
+  function clonePair(items){return Array.from(items,i=>[i.x,i.y])}
+  assert.throws(()=>capture([note,pen],false),/перенесённой/);
   assert.throws(()=>capture([note],false),/перенесённой/);
   assert.throws(()=>capture([{...note,locked:true}]),/Защищённые/);
   assert.equal(capture([note]).finish([note],clone).length,0);

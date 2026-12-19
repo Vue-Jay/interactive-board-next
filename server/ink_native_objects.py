@@ -345,8 +345,8 @@ async def write_set(conn, board, actor, old, frame, *, role, participant, editab
         await approvals.resolve(conn,pending,teacher,role,True,native=True)
     # Keep hidden identities in the same slot for late retries and redo.
     delta = reserve_bytes(new) - (reserve_bytes(old) if old else 0)
-    # This batch contains only ordinary object writes. The stream row is
-    # already locked and standalone point_count cannot change underneath it.
+    # The stream is locked. The journal also checks pending freehand
+    # points in mixed batches before publishing the new counters.
     delta_points = nested_point_count(new) - nested_point_count(old)
     if delta_points:
         from ink_operations import MAX_BOARD_POINTS

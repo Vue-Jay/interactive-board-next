@@ -1,0 +1,93 @@
+/** Ink side of a selection in the ordinary-object history. A revision is
+ * rebound only after the whole transaction has retired from the outbox. */
+import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
+
+export type StrokeChange={id:string;before?:ConfirmedStroke;after?:ConfirmedStroke};
+export type SelectionEdit={id:string;generation:number;kind:"pen"|"marker";color:string;weight:number;points:InkPoint[]};
+type Side={translation:InkPoint;token:object};
+type RecordItem={id:string;before?:Side;after?:Side;generation:number;
+  author:string|null;kind:string;color:string;weight:number;count:number;rotation:number};
+type Target={item:RecordItem;generation:number;side?:Side};
+type Direction="undo"|"redo";
+type Operation=Record<string,unknown>;
+
+export function selectionPackets(edit:SelectionEdit,uid:()=>string):Operation[]{
+  const {id:stroke_id,generation,kind,color,weight,points}=edit;
+  if(generation)return [{type:"erase",stroke_id,generation,op_id:uid()}];
+  if(!points.length||points.length>6200||!/^#[0-9a-f]{6}$/i.test(color)||!(weight>0&&weight<=100)||
+    points.some(p=>p.some(v=>!Number.isFinite(v)||Math.abs(v)>1e7)))throw Error("Проверьте размер и параметры штриха.");
+  const operations:Operation[]=[];
+  for(let offset=0;offset<points.length;offset+=200){
+    operations.push({...(offset?{type:"append",offset}:{type:"begin",kind,color,weight}),
+      stroke_id,generation:1,op_id:uid(),points:points.slice(offset,offset+200)});
+  }
+  operations.push({type:"finish",stroke_id,generation:1,op_id:uid(),offset:points.length});
+  return operations;
+}
+
+export function selectionHistory(store:ConfirmedInkStore,revisions:WeakMap<ConfirmedStroke,object>,
+  canEdit:(stroke:ConfirmedStroke,kind:"cut"|"move")=>boolean,uid:()=>string){
+  function side(s?:ConfirmedStroke){
+    if(!s)return;
+    const token=revisions.get(s)??{};
+    revisions.set(s,token);
+    return {token,translation:s.translation};
+  }
+  function record(changes:readonly StrokeChange[]):RecordItem[]{
+    const entries:RecordItem[]=[];
+    for(const {id,before,after} of changes){
+      const s=after??before;
+      if(!s?.finished||s.id!==id||store.get(id)!==after||
+          (before&&after&&(before.tail!==after.tail||before.rotation!==after.rotation)))
+        throw Error("selection_record_conflict");
+      if(before&&after&&before.translation.every((v,i)=>v===after.translation[i])){
+        revisions.set(after,side(before)!.token);continue;
+      }
+      const {generation,author,kind,color,weight,count,rotation}=s;
+      entries.push({id,generation,author,kind,color,weight,count,rotation,before:side(before),after:side(after)});
+    }
+    return entries;
+  }
+  function available(items:RecordItem[],direction:Direction){
+    return items.every(item=>{
+      const current=store.get(item.id);
+      const source=direction==="undo"?item.after:item.before;
+      const target=direction==="undo"?item.before:item.after;
+      if(!source)return !current&&item.generation<Number.MAX_SAFE_INTEGER;
+      return !!current&&revisions.get(current)===source.token&&current.generation<Number.MAX_SAFE_INTEGER&&
+        canEdit(current,target?"move":"cut")&&(!target||target.translation.every((v,i)=>Math.abs(v-current.translation[i])<=1e7));
+    });
+  }
+  function prepare(items:RecordItem[],direction:Direction,operations:Operation[]):Target[]{
+    return items.map(item=>{
+      const s=store.get(item.id),side=direction==="undo"?item.before:item.after;
+      const op={stroke_id:item.id,op_id:uid()};
+      if(!s){
+        operations.push({...op,type:"restore",erased_generation:item.generation,generation:item.generation+1});
+        return {item,side,generation:item.generation+1};
+      }
+      if(!side){
+        operations.push({...op,type:"erase",generation:s.generation});
+        return {item,generation:s.generation};
+      }
+      operations.push({...op,type:"translate",generation:s.generation,
+        dx:side.translation[0]-s.translation[0],dy:side.translation[1]-s.translation[1]});
+      return {item,side,generation:s.generation+1};
+    });
+  }
+  function confirm(targets:Target[]){
+    for(const {item,side,generation} of targets){
+      const s=store.get(item.id);
+      if(!side){if(s)return false;continue}
+      if(!s?.finished||s.generation!==generation||s.author!==item.author||s.kind!==item.kind||
+        s.color!==item.color||s.weight!==item.weight||s.count!==item.count||s.rotation!==item.rotation||
+        !s.translation.every((v,i)=>Math.abs(v-side.translation[i])<=1e-7))return false;
+    }
+    for(const {item,side,generation} of targets){
+      item.generation=generation;
+      if(side)revisions.set(store.get(item.id)!,side.token);
+    }
+    return true;
+  }
+  return {record,available,prepare,confirm};
+}

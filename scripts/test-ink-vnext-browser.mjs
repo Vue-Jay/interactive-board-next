@@ -253,9 +253,18 @@ try{
       access_token:"fixture",refresh_token:"fixture",user:{id:"test"},expires_at:Date.now()/1000+3600
     }));
     window.snapshotRequests=[];
+    window.imports=[];
+    const metadata={revision:2,title:"Тест",subject:"Математика",background:{mode:"dots",color:"#fbfcfe",opacity:100},backgroundShared:true};
     window.confirm=()=>false;
     window.fetch=async (input,init)=>{
       const url=new URL(input,location.href);
+      if(url.pathname.endsWith("/ink-vnext/metadata")){window.metadataLoaded=true;return Response.json(metadata)}
+      if(url.pathname.endsWith("/ink-vnext/replace")){
+        const data=JSON.parse(init.body);
+        imports.push([init.method,url.search,data.items.map(item=>item.kind)]);
+        metadata.title=data.title;metadata.revision++;
+        return Response.json({backup:{title:"Старый урок",id:"backup"},sequence:10,metadata});
+      }
       if(url.pathname.endsWith("/ink-vnext/history"))return Response.json({
         complete:false,snapshot:{epoch:1,checkpoint:4},entries:[3,7].map(n=>({
           id:100+n,last_sequence:n,first_sequence:n,recorded_at:"2026-01-01",author:"Учитель",operation_count:1
@@ -278,6 +287,43 @@ try{
   assert.deepEqual(await evaluate("snapshotRequests"),[["POST","?epoch=1&entry=107"]]);
   assert.equal(await evaluate("writes.length"),3);
   console.log("Native version copy honours compaction, cancellation and source isolation");
+  await until("window.metadataLoaded===true","metadata loaded");
+  await evaluate(`(()=>{
+    const input=document.querySelector('[aria-label="Файл резервной копии"]');
+    window.chooseBackup=()=>{
+      const doc={version:1,title:"Другой урок",view:{x:0,y:0,zoom:1},items:[
+        {kind:"text",text:"A",x:2,y:3,width:100,height:40,id:"t"},
+        {kind:"pen",text:"",x:5,y:6,width:20,height:30,id:"p",color:"#123456",weight:3,points:[{x:0,y:0},{x:20,y:30}]}]};
+      const files=new DataTransfer();
+      files.items.add(new File([JSON.stringify(doc)],"backup.json",{type:"application/json"}));
+      input.files=files.files;input.dispatchEvent(new Event("change",{bubbles:true}));
+    };
+    window.confirm=()=>{window.cancelledImport=true;return false};
+    chooseBackup();
+  })()`);
+  await until("window.cancelledImport===true","confirmation requested");
+  assert.deepEqual(await evaluate("imports"),[]);
+  await evaluate("window.confirm=()=>true;chooseBackup()");
+  await until("imports.length===1","import request");
+  assert.deepEqual(await evaluate("imports"),[["POST","?epoch=1&head=7&revision=2",["text","pen"]]]);
+  assert.equal(await evaluate("writes.length"),3);
+  console.log("Owner file import, cancellation, mixed content and version fence PASS");
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html?mixed',url).href});
+  await until("location.search==='?mixed'&&!!document.querySelector('[data-object=source]')","mixed board");
+  for(const key of ["a","d"]){
+    for(const type of ["keyDown","keyUp"])
+      await call("Input.dispatchKeyEvent",{type,modifiers:2,code:"Key"+key.toUpperCase(),key});
+    await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+  }
+  const mixed=await until("window.mixedRequest","mixed duplication");
+  assert.equal(mixed.batch.length,1);
+  assert.equal(mixed.ink.length,1);
+  assert.equal(mixed.batch[0].body.kind,"sticky");
+  assert.deepEqual(mixed.ink[0].points,[[64,49],[84,79]]);
+  assert.deepEqual(mixed.order,[mixed.ink[0].id,mixed.batch[0].id]);
+  console.log("BoardApp Ctrl+A and Ctrl+D preserve mixed order and copy world coordinates in one command PASS");
+
+
 
 
 

@@ -343,3 +343,70 @@ console.log("Ink vNext recovery export: blocked-only, original samples, immutabl
   await s.close();assert.equal(timers.size,0);
   console.log("Negotiated object gesture and personal Undo/Redo use session admission, durable queue and applied watermark PASS");
 }
+
+{
+  queue.length=0;timers.clear();
+  const board="00000000-0000-0000-0000-000000000001";
+  const s=createInkSession({author:"teacher",url:"ws://localhost/ink",token:async()=>"token",pilotEpoch:1,expectedBoard:board,
+    objectMotion:true,nativeObjects:true,objectBounds:id=>id==="note"?{width:100,height:40,locked:false}:undefined,
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:i=>timers.delete(i),
+    newId:()=>"mixed"+(++id),canDraw:()=>true,canEdit:()=>true},outbox);
+  s.start();await tick();const socket=sockets.at(-1);socket.open();
+  socket.message({type:"ready",protocol:"lektrus-ink-v1",pilot_epoch:1,board_id:board,object_motion:true});
+  socket.message({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:0});
+  socket.message({type:"snapshot_end",sequence:1});socket.message({type:"caught_up",sequence:1});
+  await tick();
+  const body={kind:"text",createdBy:"teacher",width:100,height:40,text:"Test",color:"#123456"};
+  const note={id:"note",generation:0,x:10,y:20,body};
+  const ink={...style,id:"line",generation:0,points:[[3,5],[8,9]]};
+  let head=1,shift=[0,0];
+  async function retire(kinds){
+    await tick();assert.equal(queue.length,1);
+    const batch=queue[0],ops=JSON.parse(batch.wire).operations;
+    assert.deepEqual(ops.map(op=>op.type),kinds);
+    const rows=ops.map(op=>{
+      let effect={...op};
+      if(op.object_id)effect={type:"object_pose",id:op.object_id,generation:op.generation+1,x:op.x,y:op.y,body:op.body};
+      if(op.type==="begin")effect.author="teacher";
+      if(op.type==="translate"){
+        shift=[shift[0]+op.dx,shift[1]+op.dy];
+        effect={type:"transform_stroke",generation:op.generation,stroke_id:"line",translation:shift,rotation:0};
+      }
+      if(op.type==="restore")effect={type:"restore_stroke",stroke_id:"line",removed:[],
+        stroke:{...ink,generation:op.generation,author:"teacher",translation:shift,rotation:0,finished:true}};
+      return {sequence:++head,effect:{...effect,own_op_id:op.op_id}};
+    });
+    socket.message({type:"operations",head,through:head,batches:[rows]});
+    assert.equal(s.canStartGesture("objectMove"),false);
+    socket.message({type:"ack",request_id:batch.requestId,receipts:ops.map((op,i)=>({op_id:op.op_id,sequence:rows[i].sequence,duplicate:false}))});
+    await tick();assert.equal(s.status().state,"online");assert.ok(!queue.includes(batch));
+  }
+  await assert.rejects(s.setObjects([note],[{...ink,points:Array(6001).fill([0,0])}]),/выделение/);
+  assert.equal(queue.length,0);
+  const created=s.setObjects([note],[ink],["line","note"]);
+  await retire(["begin","finish","object_set"]);await created;
+  const {beginBoardAppAuthorityMove}=load("boardAppAuthorityMove");
+  const mixed=beginBoardAppAuthorityMove(s,[{...note,...body},ink],["line","note"],()=>true);
+  mixed.update(4,6);
+  for(const [key,t] of timers)if(t.ms===40){timers.delete(key);t.fn();break}
+  mixed.update(9,12);mixed.finish();
+  assert.deepEqual([...s.get("line").translation],[9,12]);assert.equal(s.mixedObjectMove().getProjected("note").x,19);
+  await retire(["translate","object_translate"]);await retire(["translate","object_translate"]);
+  assert.equal(s.status().history.undo,2);
+  const deleted=s.setObjects([{...s.getConfirmedObjectPose("note"),body:{...body,hidden:true}}],[{...ink,generation:3}]);
+  await retire(["object_set","erase"]);await deleted;
+  assert.equal(s.status().history.undo,3);assert.equal(s.get("line"),undefined);
+  for(const [direction,command] of [["undo","restore"],["undo","translate"],["undo","erase"],["redo","restore"],["redo","translate"],["redo","erase"]]){
+    assert.equal(direction==="undo"?s.canUndo():s.canRedo(),true);
+    await s[direction]();await retire([command==="translate"?"object_translate":"object_set",command]);
+    assert.equal(!!s.getConfirmedObjectPose("note").body.hidden,command==="erase");
+    assert.equal(!!s.get("line"),command!=="erase");
+  }
+  await s.undo();await retire(["object_set","restore"]);
+  const generation=s.get("line").generation;
+  socket.message({type:"operations",head:++head,through:head,batches:[[{sequence:head,effect:
+    {type:"transform_stroke",stroke_id:"line",generation,translation:[42,50],rotation:0}}]]});
+  assert.equal(s.canUndo(),false);assert.equal(s.canRedo(),false);
+  await s.close();
+  console.log("Mixed selection copy, streaming move, delete, three undo/redo pairs and foreign edit isolation PASS");
+}

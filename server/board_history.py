@@ -413,6 +413,43 @@ def make_history_router(current_user, board_access):
                 ORDER BY j.id DESC LIMIT LEAST($3,CASE WHEN billing_unlimited((SELECT owner_id FROM boards WHERE id=$1)) THEN 100 ELSE 25 END)""",
                 board_id, epoch, limit)
 
+    @router.post("/boards/{board_id}/ink-vnext/replace")
+    async def replace_vnext_board(board_id: UUID, request: Request,
+                                  epoch: int = Query(ge=1,le=2**53-1), head: int = Query(ge=1,le=2**53-1),
+                                  revision: int = Query(ge=0,le=2**53-1), initial: bool = False, user=Depends(current_user)):
+        from ink_native_replace import replace_document, MAX_DOCUMENT_BYTES
+        import asyncpg
+        if not can_create_snapshot(request):
+            raise HTTPException(409,"Импорт временно недоступен.")
+        async with request.app.state.pool.acquire() as conn:
+            board,role = await board_access(conn,board_id,user["id"],entry_protocol=True)
+            if role!="owner":
+                raise HTTPException(403,"Импорт доступен только владельцу.")
+            if not board["native_ink"]:
+                raise HTTPException(409,"Для этой доски импорт недоступен.")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw)+len(chunk)>MAX_DOCUMENT_BYTES:
+                raise HTTPException(413,"Документ превышает допустимый размер.")
+            raw.extend(chunk)
+        files = []
+        committed = False
+        try:
+            async with request.app.state.pool.acquire() as conn, conn.transaction():
+                result = await replace_document(conn,board_id,user["id"],epoch,head,revision,raw,files,board_access,
+                                                initial=initial,admin=user["is_admin"])
+            committed = True
+            return result
+        except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError) as exc:
+            raise HTTPException(409,"Доска занята. Повторите импорт.") from exc
+        except (ValueError, KeyError, TypeError, RecursionError, OverflowError, PermissionError, OSError) as exc:
+            logging.getLogger(__name__).info("Native import refused for board %s (%s)",board_id,type(exc).__name__)
+            raise HTTPException(409,"Не удалось проверить документ, права или вложения. Доска сохранена без изменений.") from exc
+        finally:
+            if not committed:
+                for path in files:
+                    path.unlink(missing_ok=True)
+
     @router.post("/boards/{board_id}/ink-vnext/snapshot", status_code=201)
     async def copy_vnext_snapshot(board_id: UUID, request: Request, epoch: int = Query(ge=1,le=2**53-1),
                                   entry: int | None = Query(None,ge=1,le=2**53-1), user=Depends(current_user)):

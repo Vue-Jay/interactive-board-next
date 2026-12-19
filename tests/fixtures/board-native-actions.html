@@ -8,16 +8,20 @@ import BoardApp from "/src/BoardApp.tsx";
 import "/src/index.css";
 const board=crypto.randomUUID(),author=crypto.randomUUID();
 const original={id:"source",kind:"sticky",createdBy:author,x:250,y:150,width:150,height:120,color:"#ffee00",text:"Образец"};
-let items=[original];
+const line={id:"line",kind:"pen",createdBy:author,x:40,y:25,width:20,height:30,text:"",
+  weight:3,color:"#123456",points:[{x:0,y:0},{x:20,y:30}]};
+let items=location.search==="?mixed"?[line,original]:[original];
 const listeners=new Set();
 const calls=window.writes=[];
 const session={
-  status:()=>({state:"online",writable:true}),canUndo:()=>false,canRedo:()=>false,
+  status:()=>({state:"online",writable:true,sequence:7,inFlight:0}),canUndo:()=>false,canRedo:()=>false,
   canStartGesture:()=>true,getConfirmedObjectPose:id=>{
     const item=items.find(row=>row.id===id);
     return item&&{id,x:item.x,y:item.y,body:item,generation:1};
   },
-  async setObjects(batch){
+  isLockedInk:()=>false,getConfirmedInk:id=>id==="line"?{finished:true,generation:1}:undefined,
+  async setObjects(batch,ink,order){
+    if(ink?.length)window.mixedRequest={batch,ink,order};
     calls.push(batch);
     if(window.rejectWrite)throw Error("Проверка отказа");
     items=items.concat(batch.map(({id,x,y,body})=>({id,x,y,...body})));

@@ -26,7 +26,7 @@ import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} 
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {prepareLegacyRollback,RollbackVersionConflict,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 import {applicationInkToken} from "./applicationInkEntry";
-import {selfhostOrigin,cachedSelfhostSession,selfhostVNextMetadata,type VNextBoardMetadata,type VNextMetadataPatch} from "./selfhostApi";
+import {selfhostOrigin,cachedSelfhostSession,selfhostVNextMetadata,replaceNativeDocument,type VNextBoardMetadata,type VNextMetadataPatch} from "./selfhostApi";
 import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
 const ControlledWriterEntry=lazy(()=>import("./ControlledWriterScreen"));
@@ -2165,6 +2165,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canEditFrame=canEdit&&(!authorityEditor||!!authorityEditor.nativeObjects&&roleCapabilities.canCreateAssignments);
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
   const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
+  const metadataRevision=useRef(0);
+  const [importBusy,setImportBusy]=useState(false);
   const metadataWrite=useRef(false),metadataQueue=useRef<VNextMetadataPatch|null>(null),metadataSerial=useRef(0),metadataTitleEditing=useRef(false);
   const canChangeBoardMetadata=canChangeSharedBoardMetadata({
     boardRole:boardSummary.role,participantRole:boardSummary.participantRole,planReadOnly:boardSummary.planReadOnly,
@@ -2172,7 +2174,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     canEdit,isStudent,isGuest:authUser.isGuest===true,showAdminControls,adminMaintenance
   });
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
-  const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
+  const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && (!demoMode||applicationServices&&!!authorityEditor?.nativeObjects&&canEdit) && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
   const toolAllowedForRole = (id:Tool) => (!authorityEditor||canUseAuthoritySessionTool(id,authorityEditor.nativeObjects!==false,isStudent))&&
     id!=="comment"&&(!demoMode||id!=="linkmedia"||applicationServices)&&canUseBoardCreationTool(id,roleCapabilities);
@@ -2807,6 +2809,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
   };
   function applyVNextMetadata(value:VNextBoardMetadata){
+    if(value.revision<metadataRevision.current)return;
+    metadataRevision.current=value.revision;
     if(!metadataTitleEditing.current)setTitle(value.title);
     setLectrisBoardOrganization(current=>current.subject===value.subject?current:{...current,subject:normalizeLektrusSubject(value.subject)});
     setBoardBackground(current=>{const next=normalizeBoardBackground(value.background);return current.mode===next.mode&&current.color===next.color&&current.opacity===next.opacity?current:next});
@@ -4256,7 +4260,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       version: 1,
       title,
       view,
-      background:boardBackground,
+      background:boardBackground,backgroundShared:backgroundIsShared,subject:lectrisBoardOrganization.subject,
       items: editing
         ? itemsRef.current.map((i) =>
             i.id === editing ? { ...i, text: draft } : i,
@@ -4463,10 +4467,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setSaveBlocked(false);
     if (!fromRemote) flushSave();
   };
+  const nativeImport=applicationServices&&!!authorityEditor?.nativeObjects&&!authorityEditor.imported&&
+    canEdit&&isBoardOwner&&!isStudent&&!authUser.isGuest;
   const importBoard = async (file: File) => {
-    if (demoMode) return;
+    if (importBusy||demoMode&&!nativeImport) return;
     if (!canEdit) { setNotice("У вас доступ только для просмотра"); return; }
     if (isStudent&&!isBoardOwner) { setNotice("Импорт с заменой доски доступен только владельцу или преподавателю"); return; }
+    setImportBusy(true);
+    const expected=authorityEditor?{epoch:authorityEditor.epoch,head:authorityEditor.session.status().sequence,
+      revision:metadataRevision.current}:undefined;
     try {
       if (file.size > 120 * 1024 * 1024) throw new Error("Файл больше 120 МБ");
       const raw = await file.text();
@@ -4490,6 +4499,39 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
       } catch {
         data = parseDocument(raw);
+      }
+      if(authorityEditor&&expected){
+        const ready=()=>boardMounted.current&&nativeImport&&authorityMetadataReady&&!metadataWrite.current&&
+          !metadataQueue.current&&!editing&&!gesture.current&&metadataRevision.current===expected.revision&&
+          authorityEditor.session.canStartGesture("objectMove")&&authorityEditor.session.status().inFlight===0&&
+          authorityEditor.session.status().sequence===expected.head;
+        if(!ready())throw Error("Дождитесь сохранения изменений и повторите импорт.");
+        const assets=new Map(bundledAssets.map(asset=>[asset.id,asset]));
+        const media=new Map<string,Item>();
+        for(const item of data.items){
+          if(item.kind!=="pdf"&&item.kind!=="image")continue;
+          if(!item.assetId||!assets.get(item.assetId)?.data.startsWith("data:")||
+             media.has(item.assetId)&&media.get(item.assetId)?.kind!==item.kind)
+            throw Error("В копии отсутствует вложение или не совпадает его тип.");
+          media.set(item.assetId,item);
+        }
+        if(!window.confirm(`Заменить содержимое доски файлом «${data.title}»? Участники увидят изменения. Предыдущая версия сохранится в ваших досках как личная копия и займёт место на тарифе.`))return;
+        setNotice("Проверяем вложения и сохраняем предыдущую версию…");
+        const refs=new Map<string,StoredAttachment>();
+        for(const [key,item] of media){
+          const blob=await fetch(assets.get(key)!.data).then(r=>r.blob());
+          if(!ready()||!blob.size)throw Error("Вложение пустое или доска изменилась.");
+          const id=createId(),file=new File([blob],item.name||key,{type:item.kind==="pdf"?"application/pdf":blob.type});
+          const mime=await authorityEditor.uploadAsset(id,file);
+          refs.set(key,{assetId:id,mime});
+        }
+        if(!ready())throw Error("Доска изменилась. Проверьте её и повторите импорт.");
+        const result=await replaceNativeDocument(boardSummary.id,withStoredAttachments(data,refs),expected);
+        if(!boardMounted.current)return;
+        applyVNextMetadata(result.metadata);
+        setSelected([]);setView(data.view);
+        setNotice(`Доска импортирована. Предыдущая версия — «${result.backup?.title}» в ваших досках.`);
+        return;
       }
       if (
         !window.confirm(
@@ -4537,7 +4579,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             ? error.message
             : "не удалось прочитать файл"),
       );
-    }
+    }finally{setImportBusy(false)}
   };
   const commit = (next: Item[], options?:{labSimulation?:boolean;immediatePaint?:boolean;previousItems?:Item[];objectBaseline?:Item[];historyBaseline?:Item[];publishLiveEdits?:boolean}) => {
     if (!canEdit) { setNotice("У вас доступ только для просмотра"); return; }
@@ -4571,9 +4613,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         return a!==b&&JSON.stringify(a)!==JSON.stringify(b);
       });
       if(!changes.length)return;
-      const edits=[];
+      const edits=[],strokes:import("./inkVNextSelection").SelectionEdit[]=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
+        const candidate=(item??old)!;
+        if(isInkItem(candidate)){
+          const stroke=session.getConfirmedInk(id);
+          if(old&&item||old&&(!stroke?.finished||old.locked)||!old&&stroke||session.isLockedInk(id)){
+            setNotice("Штрих изменился или защищён.");return;
+          }
+          strokes.push({id,generation:stroke?.generation??0,kind:candidate.kind==="marker"?"marker":"pen",
+            color:candidate.color??"#000000",weight:candidate.weight??3,
+            points:(item?.points??[]).map(p=>[p.x+candidate.x,p.y+candidate.y] as const)});
+          continue;
+        }
         if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
           (isStudent&&(["image","pdf","formula","table","frame","cover","fraction","linkmedia","comment"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
@@ -4633,7 +4686,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
         edits.push({id:key,generation:pose?.generation??0,x,y,body});
       }
-      const retired=session.setObjects(edits);
+      const retired=session.setObjects(edits,strokes,changes);
       void retired.catch(error=>setNotice(String(error)));
       return retired;
     }
@@ -7549,10 +7602,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const placeCopies=(copies:Item[])=>{
     if(!copies.length||!canEdit)return;
-    if(authorityEditor&&copies.some(isInkItem)){
-      if(!copies.every(isInkItem)){
-        setNotice("Копируйте штрихи отдельно от других объектов.");return;
-      }
+    if(authorityEditor&&copies.every(isInkItem)){
       try{
         const ids=authorityEditor.session.insertInk(copies.map(item=>({
           kind:item.kind==="marker"?"marker":"pen",color:item.color??"#000000",weight:item.weight??3,
@@ -7600,8 +7650,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     if(authorityEditor){
       const ink=deletable.filter(id=>{const item=itemById.get(id);return item&&isInkItem(item)});
-      if(ink.length){
-        if(ink.length!==deletable.length){setNotice("Удаляйте штрихи отдельно от других объектов.");return}
+      if(ink.length===deletable.length){
         try{authorityEditor.session.deleteInk(ink)}
         catch(error){setNotice(error instanceof Error?error.message:"Не удалось удалить штрихи.");return}
         setSelected(selected.filter(id=>!ink.includes(id)));return;
@@ -8951,6 +9000,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canSaveTemplate||templateBusy||!templateTitle.trim())return;
     setTemplateBusy(true);setTemplateError("");
     try{
+      if(authorityEditor&&(!authorityEditor.session.canStartGesture("objectMove")||authorityEditor.session.status().inFlight))
+        throw Error("Дождитесь сохранения изменений.");
       await savePersonalBoardTemplate(authUser.id,boardSummary.id,templateTitle,templateDescription,templateCategory,currentDocument());
       setTemplatesOpen(false);setNotice("Шаблон сохранён в разделе «Шаблоны»");
     }catch(error){setTemplateError(error instanceof Error?error.message:"Не удалось сохранить шаблон")}
@@ -10576,7 +10627,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               <div className="topbar-menu-section">
                 {importedAuthority&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id} migration inline/>}
-                {canEdit&&!demoMode&&<button onClick={()=>{finishEdit();fileInput.current?.click()}}><Icon name="open" size={16}/><span>Импорт доски</span></button>}
+                {(canEdit&&!demoMode||nativeImport)&&<button disabled={importBusy} onClick={()=>{finishEdit();fileInput.current?.click()}}><Icon name="open" size={16}/><span>Импорт доски</span></button>}
                 {canEdit&&previous&&<button onClick={()=>{if(window.confirm("Вернуть доску, сохранённую перед последним импортом? Текущие изменения заменятся.")){applyDocument(previous);setNotice("Доска до импорта восстановлена")}}}><Icon name="undo" size={16}/><span>Вернуть до импорта</span></button>}
                 <button onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportBoard()}}><Icon name="download" size={16}/><span>Скачать копию</span></button>
               </div>

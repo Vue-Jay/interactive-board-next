@@ -2,7 +2,7 @@
  * Logical revisions may be rebound only after validated own retirement.
  * Incompatible older cut trees (e.g. recreated descendants) fail closed.
  */
-import type {ConfirmedInkStore,ConfirmedStroke,ConfirmedObjectPose} from "./inkVNextStore";
+import type {ConfirmedInkStore,ConfirmedStroke} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {createInkMoveHistory} from "./inkVNextHistory";
@@ -47,7 +47,7 @@ export function createInkUnifiedHistory(options:Options){
     canRun:()=>!disposed&&!blocked&&options.canRun?.()!==false};
   const move=createInkMoveHistory({...common,canEdit:s=>options.canEdit(s,"move"),onRecorded:()=>recorded("move")});
   const cut=createInkCutHistory({...common,canEdit:s=>options.canEdit(s,"cut"),onRecorded:()=>recorded("cut")});
-  const ordinary=createObjectMoveHistory({store,enqueue:options.enqueue,newId:uid,limit,
+  const ordinary=createObjectMoveHistory({store,revisions,canEditInk:options.canEdit,enqueue:options.enqueue,newId:uid,limit,
     bounds:id=>options.objectBounds?.(id),canEdit:()=>options.canEditObject?.()===true,
     canRun:common.canRun,onChange:notify,onError:error=>{report(error);options.onObjectError?.(error)},onRecorded:()=>recorded("objectMove")});
   function assertRecord(){
@@ -138,8 +138,8 @@ export function createInkUnifiedHistory(options:Options){
   }
   return {
     recordDraw,
-    recordObjectMove(before:ReadonlyMap<string,ConfirmedObjectPose>,after:ReadonlyMap<string,ConfirmedObjectPose>){
-      assertRecord();ordinary.recordMove(before,after);
+    recordObjectMove(...args:Parameters<typeof ordinary.recordMove>){
+      assertRecord();ordinary.recordMove(...args);
     },
     recordMove(...args:Parameters<typeof move.recordMove>){assertRecord();move.recordMove(...args)},
     recordCut(...args:Parameters<typeof cut.recordCut>){assertRecord();cut.recordCut(...args)},
@@ -147,7 +147,7 @@ export function createInkUnifiedHistory(options:Options){
     canUndo:()=>available("undo"),canRedo:()=>available("redo"),
     stats:()=>({undo:undo.length,redo:redo.length,pending:!!active,blocked}),
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!drawFlight&&locked(drawFlight.entry.id)||
-      move.hasLockedTarget(locked)||cut.hasLockedTarget(locked),
+      move.hasLockedTarget(locked)||cut.hasLockedTarget(locked)||ordinary.hasLockedTarget(locked),
     recovery:()=>drawFlight?{operations:[drawFlight.operation],queued:drawFlight.queued,direction:drawFlight.direction}:
       active?.kind==="move"?move.recovery():active?.kind==="cut"?cut.recovery():active?.kind==="objectMove"?ordinary.recovery():null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},

@@ -1,6 +1,6 @@
 import { isRemoteBackendEnabled,remoteRequest,remoteStorageRequest } from "./backend";
 import type { DocumentData } from "./boardModel";
-import { SELFHOST_BACKEND_ENABLED, selfhostRequest } from "./selfhostApi";
+import { SELFHOST_BACKEND_ENABLED, selfhostRequest, replaceNativeDocument } from "./selfhostApi";
 import { ensureBoardAssets, getAsset, putAsset } from "./assetStore";
 export type BoardTemplate={id:string;ownerId:string;title:string;description:string;category:string;document:DocumentData;createdAt:string;updatedAt:string;useCount:number};
 const KEY="onlinerepetitor.templates.v46";
@@ -41,4 +41,17 @@ export async function copyTemplateAssets(template:BoardTemplate,boardId:string){
   if(!blob)throw new Error("Вложение шаблона не найдено.");
   await putAsset(id,blob,boardId);
  }
+}
+
+export async function initializeTemplate(template:BoardTemplate,board:import("./boardStore").BoardSummary,subject?:string){
+ await copyTemplateAssets(template,board.id);
+ const document={...template.document,title:board.title,...(subject?{subject}:{})};
+ if(board.nativeCreated){
+  await replaceNativeDocument(board.id,document,{epoch:1,head:1,revision:0,initial:true});
+ }else{
+  const {boardStorageKey}=await import("./boardStore");
+  sessionStorage.setItem("onlinerepetitor.template.apply",JSON.stringify({boardId:board.id,templateId:template.id,document}));
+  localStorage.setItem(boardStorageKey(board.id),JSON.stringify(document));
+ }
+ void markTemplateUsed(template.id).catch(()=>{});
 }

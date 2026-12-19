@@ -23,9 +23,8 @@ export type BoardAppAuthorityEditor={
   uploadAsset:(id:string,file:File)=>Promise<string>;
   readAsset:(id:string,signal?:AbortSignal)=>Promise<Blob>;
 };
-/** Only the existing negotiated ordinary-object translation contract is
- * admitted here. Mixed ink/ordinary groups and other commands must fail
- * closed until they have an equivalent journal operation. */
+/** Pure ink uses its streaming gesture. Mixed selections share the
+ * ordinary gesture's coalescing, acknowledgement and history entry. */
 export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[],ids:readonly string[],
   canTransform:(item:Item)=>boolean):Move{
   if(!session.status().writable||
@@ -37,9 +36,10 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
   const moving:string[]=[];
   for(const id of ids){
     const item=byId.get(id),pose=session.getConfirmedObjectPose(id);
-    if(ink){
-      if(!item||item.hidden||item.locked||item.groupId||!canTransform(item)||session.isLockedInk(id)||!session.getConfirmedInk(id)?.finished)
+    if(item?.kind==="pen"||item?.kind==="marker"){
+      if(item.hidden||item.locked||item.groupId||!canTransform(item)||session.isLockedInk(id)||!session.getConfirmedInk(id)?.finished)
         throw Error("boardapp_authority_move_target");
+      moving.push(id);
       continue;
     }
     if(!item||!pose||item.hidden||item.locked||item.groupId||
@@ -186,15 +186,13 @@ export function captureAuthorityCopy(session:Session,items:readonly Item[],ids:r
   if(!sources.length||sources.length!==ids.length||wanted.size!==ids.length||ids.length>32)
     throw Error("Выберите от 1 до 32 объектов.");
   const ink=sources.every(item=>item.kind==="pen"||item.kind==="marker");
-  if(!ink&&sources.some(item=>item.kind==="pen"||item.kind==="marker"))
-    throw Error("Копируйте штрихи отдельно от других объектов.");
   if(!ink&&!nativeObjects)throw Error("На перенесённой доске можно копировать только штрихи.");
   const validate=(item:Item)=>{
     if(!session.status().writable||!session.canStartGesture(ink?"draw":"objectMove"))
       throw Error("Дождитесь сохранения предыдущего изменения.");
     if(item.hidden||item.locked||item.groupId||!canTransform(item))
       throw Error("Защищённые объекты нельзя копировать перетаскиванием.");
-    if(ink){
+    if(item.kind==="pen"||item.kind==="marker"){
       const stroke=session.getConfirmedInk(item.id);
       if(!stroke?.finished||session.isLockedInk(item.id))throw Error("Штрих недоступен.");
       return stroke.generation;
