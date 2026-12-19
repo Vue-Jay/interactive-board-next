@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from urllib.request import urlopen
 
-from files import copy_tree, digest, inventory, regular
+from files import copy_tree, digest, inventory, regular, verify_refs
 
 HERE = Path(__file__).resolve().parent
 STATE = Path.cwd()
@@ -105,6 +105,27 @@ def source_sql(query, env):
                stdout=subprocess.PIPE, env=env).stdout.decode().strip()
 
 
+def source_env():
+    require(os.environ.get("PGSERVICE"), "Use a dedicated read-only PGSERVICE")
+    return {**os.environ, "PGOPTIONS": "-c default_transaction_read_only=on"}
+
+
+def preflight(assets):
+    """Output aggregates only. The optional assets directory must be a private copy."""
+    env = source_env()
+    meta = source_sql("""SELECT current_setting('transaction_read_only'),
+        current_setting('server_version_num'), pg_database_size(current_database())""", env)
+    readonly, version, database_bytes = meta.split("|")
+    require(readonly == "on", "Source connection is not read-only")
+    result = {"postgres_version_num": int(version), "database_bytes": int(database_bytes),
+              "newer_than_target": int(version) >= 180000}
+    if assets is not None:
+        rows = [json.loads(row) for row in source_sql(REFS, env).splitlines()]
+        result.update(verify_refs(assets, rows))
+    print(json.dumps(result, sort_keys=True))
+    require(not result["newer_than_target"], "Source is newer than the target PostgreSQL 17")
+
+
 def pack(directory, source=None):
     directory = directory.resolve()
     require(not directory.exists(), "Use a new bundle directory")
@@ -115,8 +136,7 @@ def pack(directory, source=None):
         stage.mkdir()
         with (stage / "db.dump").open("xb") as output:
             if source:
-                require(os.environ.get("PGSERVICE"), "Use a dedicated read-only PGSERVICE")
-                env = {**os.environ, "PGOPTIONS": "-c default_transaction_read_only=on"}
+                env = source_env()
                 require(int(source_sql("SHOW server_version_num", env)) < 180000,
                         "Source is newer than the target PostgreSQL 17")
                 counts = source_sql(COUNTS, env)
@@ -222,6 +242,7 @@ def main():
     setup.add_argument("image")
     setup.add_argument("port", type=int)
     setup.add_argument("origin")
+    commands.add_parser("preflight").add_argument("--assets", type=Path)
     for name in ("export", "pack", "restore"):
         cmd = commands.add_parser(name)
         cmd.add_argument("directory", type=Path)
@@ -236,6 +257,8 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.action == "init":
             init(args.image, args.port, args.origin)
+        elif args.action == "preflight":
+            preflight(args.assets)
         elif args.action == "export":
             pack(args.directory, args.assets)
         elif args.action == "pack":

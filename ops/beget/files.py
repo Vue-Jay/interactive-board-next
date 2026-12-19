@@ -55,7 +55,13 @@ def verify_refs(root, rows):
         # learning_materials has no stored digest. Its bundle hash is still mandatory.
         if not item or item[0] != size or (sha is not None and sha != item[1]):
             raise ValueError("Missing or damaged attachment")
-    print(f"Checked {len(rows)} database references and {len(actual)} files")
+    return {"references": len(rows), "files": len(actual),
+            "asset_bytes": sum(item[0] for item in actual.values())}
+
+
+def check(root, rows):
+    info = verify_refs(root, rows)
+    print(f"Checked {info['references']} database references and {info['files']} files")
 
 
 def main(action):
@@ -67,17 +73,17 @@ def main(action):
     elif action == "export":
         dest = BUNDLE.stat()
         copy_tree(ASSETS, payload, dest.st_uid, dest.st_gid)
-        verify_refs(payload, json.load(sys.stdin))
+        check(payload, json.load(sys.stdin))
     elif action == "import":
         main("empty")
-        verify_refs(payload, json.load(sys.stdin))
+        check(payload, json.load(sys.stdin))
         stage = ASSETS.with_name(".pending-import")
         copy_tree(payload, stage, 10001, 10001)
         if inventory(stage) != inventory(payload):
             raise ValueError("Copy verification failed")
         stage.replace(ASSETS)
     elif action == "audit":
-        verify_refs(ASSETS, json.load(sys.stdin))
+        check(ASSETS, json.load(sys.stdin))
     else:
         raise ValueError("Unknown operation")
 

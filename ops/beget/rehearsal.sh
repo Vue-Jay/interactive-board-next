@@ -68,6 +68,14 @@ exec docker exec -e PGOPTIONS -e PGSERVICE -e PGSERVICEFILE=/tmp/pg_service.conf
 CLIENT
 chmod 700 "$root/bin/pg_dump"
 ln -s pg_dump "$root/bin/psql"
+PATH="$root/bin:$PATH" PGSERVICE=synthetic manage preflight --assets "$bundle/assets" > "$root/size.json"
+python3 - "$root/size.json" <<'CHECK'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["references"] == data["files"] == 3 and data["asset_bytes"] == 9
+assert data["database_bytes"] > 0 and not data["newer_than_target"]
+print("Source inventory:", data)
+CHECK
 PATH="$root/bin:$PATH" PGSERVICE=synthetic manage export "$root/amvera" "$bundle/assets"
 test -s "$root/amvera/source.counts"
 dc --profile "*" down -v
