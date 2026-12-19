@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import secrets
+import shutil
 import statistics
 import subprocess
 import tempfile
@@ -51,6 +52,7 @@ class Trial:
     def __init__(self, path, image, cores):
         self.path = path
         self.cores = cores
+        self.image = image
         self.project = "lesson-" + secrets.token_hex(8)
         self.port = 18474
         self.base = f"127.0.0.1:{self.port}"
@@ -115,6 +117,7 @@ class Trial:
             (id,email,password_hash,account_role,teacher_status,email_confirmed_at)
             VALUES ('{uid}','{uid}@example.test','{hashed}','{'student' if i else 'teacher'}',
             '{'none' if i else 'approved'}',now());""" for room in users for i, uid in enumerate(room)))
+        self.actors = [list(map(str, room)) for room in users]
         boards = []
         grants = []
         for room in users:
@@ -150,7 +153,31 @@ def percentile(samples):
                 p95=round(ordered[math.ceil(.95 * len(ordered)) - 1], 2), max=round(ordered[-1], 2))
 
 
-async def exercise(trial, lesson, expected):
+async def hybrid(trial, expected):
+    # Reuse the production TS transport with local ICE, the real /pair endpoint
+    # and the very same accounts that hold the durable sockets open.
+    from playwright.async_api import async_playwright
+
+    source = command("node", "--input-type=module", "-e",
+        "import {stripTypeScriptTypes} from 'node:module';"
+        "import {readFileSync} from 'node:fs';"
+        "console.log(stripTypeScriptTypes(readFileSync(process.argv[1], 'utf8')))",
+        HERE.parents[1] / "src/boardPair.ts")
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            executable_path=shutil.which("google-chrome") or shutil.which("chromium"),
+            args=["--no-proxy-server"])
+        try:
+            page = await browser.new_page()
+            await page.goto(f"http://{trial.base}/api/v1/health")
+            await page.add_script_tag(type="module", content=source + "\nwindow.startBoardPair=startBoardPair;")
+            await page.wait_for_function("typeof window.startBoardPair === 'function'")
+            await exercise(trial, Lesson("hybrid", 2, 12, .900, 8), expected, page)
+        finally:
+            await browser.close()
+
+
+async def exercise(trial, lesson, expected, preview=None):
     boards = trial.rooms(lesson)
     started, peer, ack = {}, [], []
     ready = asyncio.Barrier(ROOMS * lesson.members)
@@ -170,6 +197,12 @@ async def exercise(trial, lesson, expected):
             while (await recv())["type"] != "caught_up":
                 pass
             await ready.wait()
+            if preview:
+                if n == side == 0:
+                    await preview.evaluate((HERE / "preview.js").read_text(), [
+                        dict(board=str(b), actors=actors, tokens=tokens)
+                        for (b, tokens), actors in zip(boards, trial.actors, strict=True)])
+                await ready.wait()
             if t0 is None:
                 t0 = perf_counter()
             # Two active pens in every room, including groups of four.
@@ -237,6 +270,13 @@ async def exercise(trial, lesson, expected):
                 tasks.create_task(read())
             await ready.wait()
 
+            if preview:
+                if n == side == 0:
+                    report = await preview.evaluate("window.finishPreview()")
+                    print("WEBRTC", json.dumps(dict(cores=trial.cores, stats=report["stats"], frames=report["frames"],
+                          received=report["received"], latest_ms=percentile(report["times"]))), flush=True)
+                await ready.wait()
+
     before = trial.sample()
     async with asyncio.timeout(45 + lesson.interval * lesson.rounds):
         async with asyncio.TaskGroup() as tasks:
@@ -253,13 +293,13 @@ async def exercise(trial, lesson, expected):
         resources[service] = dict(mean_cores=round((cpu-usage)/1e6/(t-start), 3),
                                   peak_mib=round(peak/1024**2, 1))
     delivery = percentile(peer)
-    print("LESSONS", json.dumps(dict(case=lesson.name, cores=trial.cores or "unlimited",
+    print("LESSONS", json.dumps(dict(image=trial.image, case=lesson.name, cores=trial.cores or "unlimited",
           clients=ROOMS*lesson.members, peer_ms=delivery, ack_ms=percentile(ack),
           services=resources)), flush=True)
     if resources and os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             if lesson == CASES[0]:
-                print(f"\n### {trial.cores} CPU shared by PostgreSQL and Lektrus\n", file=summary)
+                print(f"\n### {trial.image} · {trial.cores} CPU shared by PostgreSQL and Lektrus\n", file=summary)
                 print("| Scenario | Peer deliveries | Median ms | P95 ms | Max ms | Mean cores | App peak MiB | DB peak MiB |",
                       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |", sep="\n", file=summary)
             total = sum(v["mean_cores"] for v in resources.values())
@@ -272,6 +312,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("image")
     parser.add_argument("--cores", type=int, choices=[1, 2])
+    parser.add_argument("--hybrid", action="store_true", help="Also test direct motion during drawing")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         trial = Trial(Path(tmp), args.image, args.cores)
@@ -281,7 +322,9 @@ def main():
             expected = {}
             for lesson in CASES:
                 asyncio.run(exercise(trial, lesson, expected))
-            print(f"Verified {len(expected)} persisted strokes in {ROOMS*len(CASES)} rooms")
+            if args.hybrid:
+                asyncio.run(hybrid(trial, expected))
+            print(f"Verified {len(expected)} persisted strokes in {ROOMS*(len(CASES)+args.hybrid)} rooms")
         finally:
             trial.dc("--profile", "*", "down", "-v")
 

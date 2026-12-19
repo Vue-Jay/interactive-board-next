@@ -86,12 +86,21 @@ reject 'Use a new isolated project' restore "$bundle"
 manage start
 [[ "$(sql -c 'select email from account_users')" == demo@example.invalid ]]
 dc exec -T --user lektrus app python -c "from pathlib import Path; assert [p.read_bytes() for p in Path('/data/assets').rglob('a'*32)]==[b'abc']*3"
-# Same software with a new image ID, as for a verified repackaged release.
-printf 'FROM %s\nLABEL lektrus.rehearsal=next\n' "$image" | docker build -t "lektrus-test:next-${DB_TEST_CONTAINER:0:12}" -
-docker image inspect "lektrus-test:next-${DB_TEST_CONTAINER:0:12}" --format '{{.Id}}' > approved-image
+next_image=${2:-}
+if [[ -z "$next_image" ]]; then
+  # A single-image smoke run still exercises replacement by immutable ID.
+  next_image="lektrus-test:next-${DB_TEST_CONTAINER:0:12}"
+  printf 'FROM %s\nLABEL lektrus.rehearsal=next\n' "$image" | docker build -t "$next_image" -
+fi
+migration="SELECT count(*) FROM lektrus_schema_versions WHERE filename='214_board_access_plans.sql'"
+echo "Access plans before update: $(sql -c "$migration")"
+docker image inspect "$next_image" --format '{{.Id}}' > approved-image
 manage update
 test ! -e pending-update
+[[ "$(sql -c "$migration")" == 1 ]]
+echo "Access plans after update: $(sql -c "$migration")"
 [[ "$(sql -c 'select email from account_users')" == demo@example.invalid ]]
+dc exec -T --user lektrus app python -c "from pathlib import Path; assert [p.read_bytes() for p in Path('/data/assets').rglob('a'*32)]==[b'abc']*3"
 dc --profile "*" down -v
 cd "$root/damaged"
 manage init "$image" 18473 https://damaged.invalid

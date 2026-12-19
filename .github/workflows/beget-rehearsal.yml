@@ -22,22 +22,36 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install backup client and build the same application as Amvera
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || 'main' }}
+          path: .trial-base
+          persist-credentials: false
+      - name: Build both versions on the same runner
         run: |
           sudo systemd-analyze verify ops/beget/lektrus*
           client=$(docker create restic/restic:0.18.0 version)
           docker cp "$client:/usr/bin/restic" "$RUNNER_TEMP/restic"
           docker rm "$client"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          docker build -f deploy/amvera/Dockerfile -t lektrus-rehearsal:base .
-      - name: Verify database, attachments, encrypted recovery and update
-        run: bash ops/beget/rehearsal.sh lektrus-rehearsal:base
+          git -C .trial-base rev-parse HEAD
+          docker build -f .trial-base/deploy/amvera/Dockerfile -t lektrus-rehearsal:base .trial-base
+          docker build -f deploy/amvera/Dockerfile -t lektrus-rehearsal:candidate .
+      - name: Restore the base data and upgrade to the candidate image
+        run: bash ops/beget/rehearsal.sh lektrus-rehearsal:base lektrus-rehearsal:candidate
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Compare one and two shared logical CPUs with five concurrent lessons
         run: |
-          python -m pip install --disable-pip-version-check websockets==13.1
-          for cores in 1 2; do
-            python ops/beget/capacity.py lektrus-rehearsal:base --cores "$cores"
-          done
+          python -m pip install --disable-pip-version-check websockets==13.1 playwright==1.55.0
+          # Each invocation uses a fresh database. Reverse order for the second CPU budget.
+          status=0
+          python ops/beget/capacity.py lektrus-rehearsal:base --cores 1 || status=1
+          python ops/beget/capacity.py lektrus-rehearsal:candidate --cores 1 --hybrid || status=1
+          python ops/beget/capacity.py lektrus-rehearsal:candidate --cores 2 --hybrid || status=1
+          python ops/beget/capacity.py lektrus-rehearsal:base --cores 2 || status=1
+          exit "$status"
