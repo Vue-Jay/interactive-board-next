@@ -5,12 +5,12 @@ import {canEditBoardMetadata} from "./lektrusBoardRolePreview";
 import LektrusCreateBoardDialog, {type NewBoardOptions} from "./LektrusCreateBoardDialog";
 import ShareDialog from "./ShareDialog";
 import {inviteToBoard} from "./boardStore";
-import {copyTemplateAssets,markTemplateUsed} from "./templatesStore";
+import {initializeTemplate} from "./templatesStore";
 import { flushLectrisOrganization, queueLectrisBoardOrganization } from "./lectrisOrganizationStore";
 import { cachedBoardPreview, loadBoardPreviews, backfillCachedBoardPreviews } from "./boardPreview";
 import { BOARD_ROLE_LABELS, PARTICIPANT_ROLE_LABELS, participantRoleFor, isRemoteBackendEnabled, type AuthUser } from "./authStore";
 import { isSelfhostBackendEnabled } from "./selfhostApi";
-import { boardStorageKey, createBoard, deleteBoard, deleteBoardForever, getCachedUserBoards, getTrashedBoards, getUserBoards, restoreBoard, renameBoard, type BoardSummary } from "./boardStore";
+import {  createBoard, deleteBoard, deleteBoardForever, getCachedUserBoards, getTrashedBoards, getUserBoards, restoreBoard, renameBoard, type BoardSummary } from "./boardStore";
 import { clearPendingShareToken, pendingShareToken, shareLinksEnabled } from "./shareLinks";
 
 type Props={user:AuthUser;accountRole:AccountRole;workspaceMode?:"teaching"|"learning";isAppAdmin:boolean;onOpenBoard:(b:BoardSummary)=>void;onLogout:()=>void};
@@ -133,10 +133,7 @@ export default function BoardsScreen({user,accountRole,workspaceMode,isAppAdmin,
        void flushLectrisOrganization(user.id).catch(()=>{});
      }
      if(options.template){
-       await copyTemplateAssets(options.template,b.id);
-       sessionStorage.setItem("onlinerepetitor.template.apply",JSON.stringify({boardId:b.id,templateId:options.template.id,document:options.template.document}));
-       localStorage.setItem(boardStorageKey(b.id),JSON.stringify({...options.template.document,title:b.title}));
-       void markTemplateUsed(options.template.id).catch(()=>{});
+       await initializeTemplate(options.template,b,options.subject);
      }
      if(options.studentEmail.trim()){
        try{await inviteToBoard(user.id,b.id,options.studentEmail.trim(),"editor")}

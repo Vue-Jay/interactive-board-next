@@ -24,6 +24,7 @@ import jwt
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from board_pair import PairRegistry, PairRequest
 from realtime_events import EventRateLimit, InvalidLiveEvent, LiveFrameReader, validate_live_event
 from document_delta import (
     DeltaHistory, MAX_DELTA_BYTES, apply_delta, item_map, encode as encode_delta,
@@ -120,6 +121,12 @@ def allowed_origins() -> list[str]:
     ) for x in os.getenv(setting_name, "").split(",") if x.strip())
     return list(dict.fromkeys([*configured, "https://localhost", "capacitor://localhost"]))
 
+from board_engine import unified_only, require_unified
+
+# Route registration and startup must agree for the entire process lifetime.
+UNIFIED_ONLY = unified_only()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     jwt_secret()
@@ -166,6 +173,8 @@ async def lifespan(app: FastAPI):
                 await apply_native_release_schema(conn)
         if motion_setting.strip() and not ink_setting.strip():
             raise ValueError("object_motion_board_not_allowlisted")
+        if UNIFIED_ONLY and (not native_boards or ink_setting.strip() or motion_setting.strip() or pause_creation=="true"):
+            raise ValueError("unified_board_requires_native_creation")
         if ink_setting.strip() or native_boards:
             from ink_application_gateway import parse_application_boards, create_application_gateway
             ink_boards = parse_application_boards(ink_setting)
@@ -183,6 +192,8 @@ async def lifespan(app: FastAPI):
                 if native_boards:
                     await conn.fetchval("SELECT ink_vnext_native FROM boards LIMIT 1")
                     await conn.fetchval("SELECT count(*) FROM board_migration_admissions WHERE FALSE")
+                if UNIFIED_ONLY:
+                    await require_unified(conn)
             app.state.ink_vnext_gateway = create_application_gateway(
                 app.state.pool, ink_boards, allowed_origins(),
                 legacy_busy=lambda board: bool(_subscribers.get(board)),object_motion_boards=motion_boards,
@@ -242,6 +253,12 @@ app = FastAPI(
     lifespan=lifespan
 )
 app.include_router(android_updates_router)
+
+
+def legacy_route(register):
+    # No route for old writes, events or rollback grants after cutover.
+    return (lambda handler: handler) if UNIFIED_ONLY else register
+
 
 @app.exception_handler(asyncpg.PostgresError)
 async def handle_database_error(request: Request, exc: asyncpg.PostgresError):
@@ -648,6 +665,8 @@ async def list_boards(request: Request, user=Depends(current_user)):
 async def create_board(data: NewBoardInput, request: Request,
                        user=Depends(current_user)):
     gateway=getattr(request.app.state,"ink_vnext_gateway",None)
+    if UNIFIED_ONLY and (data.is_pilot or gateway is None or not gateway.new_boards or request.app.state.ink_vnext_creation_paused):
+        error(409,"Нельзя создать доску без единого журнала.")
     async with request.app.state.pool.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
             """INSERT INTO boards(id,owner_id,title,is_pilot) VALUES($1,$2,$3,$4)
@@ -658,6 +677,7 @@ async def create_board(data: NewBoardInput, request: Request,
                 and not request.app.state.ink_vnext_creation_paused):
             from ink_native_creation import initialize_native_board
             await initialize_native_board(conn,row["id"],user["id"],row["title"])
+            return dict(board_view(row, "owner"),native_created=True)
     return board_view(row, "owner")
 
 @app.get("/api/v1/boards/trash")
@@ -812,6 +832,11 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
     ):
         board, role = (await board_access(conn, board_id, user["id"], entry_protocol=True)
                        if entry_protocol else await board_access(conn, board_id, user["id"]))
+        if UNIFIED_ONLY:
+            # Existing clients discover the authority through this response.
+            # Do not expose a stale source document, even on an old client.
+            raise HTTPException(409,detail={"code":"ink_writer_admission_required",
+                "message":"Откройте доску через единый журнал."},headers={"Cache-Control":"no-store"})
         admission = None
         if entry_protocol:
             # One snapshot for authorization, exclusive writer state, and
@@ -883,7 +908,7 @@ async def get_document(board_id: UUID, request: Request, version_only: bool = Fa
             **entry_state(row["version"] if row is not None else 0),
             **({"ink_point_deltas": True} if ink_point_deltas else {})})
 
-@app.post("/api/v1/boards/{board_id}/legacy-rollback/entry")
+@legacy_route(app.post("/api/v1/boards/{board_id}/legacy-rollback/entry"))
 async def application_native_rollback_entry(board_id: UUID, request: Request,
                                             authorization: str | None = Header(None)):
     """Fresh, scoped admission only AFTER owner suspension, stage and release.
@@ -1004,6 +1029,29 @@ async def patch_ink_metadata(board_id: UUID, changes: dict, request: Request, ep
         except PermissionError: error(409,"Режим доски изменился.")
         value=await save_vnext_metadata(conn,board_id,changes,can_background=role=="owner")
     return JSONResponse(value,headers={"Cache-Control":"no-store"})
+
+_board_pairs = PairRegistry()
+
+
+@app.post("/api/v1/boards/{board_id}/pair")
+async def exchange_board_pair(board_id: UUID, body: PairRequest, request: Request, user=Depends(current_user)):
+    from ink_role_policy import ink_participant_capabilities
+    async with request.app.state.pool.acquire() as conn:
+        _, role = await board_access(conn, board_id, user["id"])
+        participant = await board_participant(conn, board_id, user, role)
+        if not ink_participant_capabilities(role, participant)[1]:
+            error(403, "Нет доступа к прямому соединению.")
+    gateway = getattr(request.app.state, "ink_vnext_gateway", None)
+    roster = _unique_presence(board_id)
+    if gateway is not None:
+        roster = roster + gateway.board_presence(board_id)
+    # No viewer, hidden admin, group, or caller-supplied identity can join.
+    members = [UUID(str(row["user_id"])) for row in roster]
+    if len(roster) != 2 or any(not ink_participant_capabilities(row["role"], row.get("participant_role"))[1] for row in roster):
+        members = []
+    result = _board_pairs.exchange(board_id, UUID(str(user["id"])), members, body)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
 
 @app.get("/api/v1/boards/{board_id}/ink-vnext/presence")
 async def application_ink_presence(board_id: UUID, request: Request, user=Depends(current_user)):
@@ -1862,7 +1910,7 @@ async def get_board_sync_journal(board_id: UUID, request: Request, user=Depends(
     return {"board_id":str(board_id),**export_metadata(rows,version,writer),"vnext_state":vnext_state,"events":rows}
 
 
-@app.put("/api/v1/boards/{board_id}/document")
+@legacy_route(app.put("/api/v1/boards/{board_id}/document"))
 async def save_document(board_id: UUID, data: SaveDocumentInput, request: Request,
                         version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128), user=Depends(current_user)):
     return await persist_document(board_id, data.expected_version, request, user, version_only,
@@ -1871,7 +1919,7 @@ async def save_document(board_id: UUID, data: SaveDocumentInput, request: Reques
                                   rollback_token=request.headers.get("Authorization","")[7:])
 
 
-@app.patch("/api/v1/boards/{board_id}/document")
+@legacy_route(app.patch("/api/v1/boards/{board_id}/document"))
 async def patch_document(board_id: UUID, data: PatchDocumentInput, request: Request,
                          version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128),
                          disjoint_ink_rebase: bool = False, user=Depends(current_user)):
@@ -2002,7 +2050,7 @@ async def decide_attachment_request(board_id: UUID, request_id: str, data: Attac
     error(409, "Доска изменилась. Повторите согласование.")
 
 
-@app.websocket("/api/v1/boards/{board_id}/events")
+@legacy_route(app.websocket("/api/v1/boards/{board_id}/events"))
 async def board_events(websocket: WebSocket, board_id: UUID):
     origin = websocket.headers.get("origin")
     if not origin or origin.rstrip("/") not in allowed_origins():
@@ -2607,10 +2655,11 @@ from invitations import make_invitation_router
 app.include_router(make_invitation_router(current_user, board_access))
 from registration import make_registration_router
 app.include_router(make_registration_router())
-from pilot_operations import make_pilot_operations_router
-app.include_router(make_pilot_operations_router(current_user, board_access, announce))
-from pilot_objects import make_pilot_objects_router
-app.include_router(make_pilot_objects_router(current_user, board_access, announce))
+if not UNIFIED_ONLY:
+    from pilot_operations import make_pilot_operations_router
+    app.include_router(make_pilot_operations_router(current_user, board_access, announce))
+    from pilot_objects import make_pilot_objects_router
+    app.include_router(make_pilot_objects_router(current_user, board_access, announce))
 
 from education import make_education_router
 app.include_router(make_education_router(current_user, board_access))

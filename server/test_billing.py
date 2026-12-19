@@ -103,3 +103,29 @@ async def test_pro_storage_limit(client):
             await conn.execute("""INSERT INTO board_assets(board_id,asset_id,storage_name,content_type,size_bytes,sha256,created_by)
                 VALUES($1,'extra',$2,'application/pdf',1,$3,$4)""",UUID(board),uuid4(),"0"*64,TEACHER)
     assert (await client.get("/api/v1/billing",headers=owner)).json()["usage"]["storage_bytes"]==5368709120
+
+
+@pytest.mark.asyncio
+async def test_live_access_plan_never_caches_permissions(client):
+    # Reuse the same prepared query and connection through multiple plan changes.
+    async with app.state.pool.acquire() as conn:
+        await conn.execute("""UPDATE account_users SET subscription_plan='pro',
+            subscription_until=now()+interval '1 day' WHERE id=$1""", TEACHER)
+        keys = [uuid4() for _ in range(6)]
+        await conn.executemany("""INSERT INTO boards(id,owner_id,title,created_at)
+            VALUES($1,$2,'Lesson',now()-$3::int*interval '1 day')""",
+            [(key,TEACHER,i) for i,key in enumerate(keys)])
+        check = await conn.prepare("SELECT billing_unlimited($1),billing_readonly($2)")
+        for _ in range(8):
+            assert tuple(await check.fetchrow(TEACHER,keys[-1])) == (True,False)
+        await conn.execute("UPDATE account_users SET subscription_until=now()-interval '1 second' WHERE id=$1", TEACHER)
+        assert tuple(await check.fetchrow(TEACHER,keys[-1])) == (False,True)
+        await conn.execute("UPDATE boards SET billing_preferred=true WHERE id=$1", keys[-1])
+        assert tuple(await check.fetchrow(TEACHER,keys[-1])) == (False,False)
+        assert tuple(await check.fetchrow(TEACHER,keys[-2])) == (False,True)
+        await conn.execute("UPDATE account_users SET is_admin=true WHERE id=$1", TEACHER)
+        assert tuple(await check.fetchrow(TEACHER,keys[-2])) == (True,False)
+        await conn.execute("UPDATE account_users SET is_admin=false WHERE id=$1", TEACHER)
+        await conn.execute("UPDATE boards SET deleted_at=now() WHERE id=$1", keys[0])
+        assert tuple(await check.fetchrow(TEACHER,keys[-2])) == (False,False)
+        assert tuple(await check.fetchrow(None,None)) == (False,False)

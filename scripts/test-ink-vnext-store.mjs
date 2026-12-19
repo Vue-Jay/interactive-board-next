@@ -563,3 +563,38 @@ await import("./test-ink-vnext-live.mjs");
   assert.equal(s.getObjectPose("paper").body.stickerInk[0].id,"paint");
   console.log("Nested annotation, immutable snapshot, malformed update isolation, erase and restore PASS");
 }
+
+{
+  const {captureAuthorityCopy}=load("boardAppAuthorityMove");
+  let generation=1,locked=false,writable=true;
+  const session={status:()=>({writable}),canStartGesture:()=>true,isLockedInk:()=>locked,
+    getConfirmedInk:()=>({generation,finished:true}),getConfirmedObjectPose:()=>({generation,body:{}})};
+  const note={id:"a",kind:"sticky",x:4,y:9},pen={id:"b",kind:"pen",x:2,y:5};
+  const capture=(items,native=true)=>captureAuthorityCopy(session,items,items.map(x=>x.id),native,()=>true);
+  const clone=items=>items.map(item=>({...item,id:"copy"}));
+  const mixed=capture([note,pen]);
+  mixed.preview(10,20);
+  assert.deepEqual(clonePair(mixed.finish([note,pen],items=>items)),[[14,29],[12,25]]);
+  function clonePair(items){return Array.from(items,i=>[i.x,i.y])}
+  assert.throws(()=>capture([note,pen],false),/перенесённой/);
+  assert.throws(()=>capture([note],false),/перенесённой/);
+  assert.throws(()=>capture([{...note,locked:true}]),/Защищённые/);
+  assert.equal(capture([note]).finish([note],clone).length,0);
+  const gesture=capture([note]);
+  gesture.preview(3,5);
+  gesture.preview(8,10);
+  assert.deepEqual({...gesture.finish([note],clone)[0]},{...note,id:"copy",x:12,y:19});
+  assert.equal(gesture.finish([note],clone).length,0);
+  const stale=capture([note]);
+  stale.preview(1,1);generation++;
+  assert.throws(()=>stale.finish([note],clone),/изменилось/);
+  const missing=capture([note]);
+  missing.preview(1,1);
+  assert.throws(()=>missing.finish([],clone),/изменилось/);
+  const protectedPen=capture([pen],false);
+  protectedPen.preview(1,1);locked=true;
+  assert.throws(()=>protectedPen.finish([pen],clone),/недоступен/);
+  const revoked=capture([note]);
+  revoked.preview(1,1);writable=false;
+  assert.throws(()=>revoked.finish([note],clone),/Дождитесь/);
+}

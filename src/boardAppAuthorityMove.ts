@@ -23,9 +23,8 @@ export type BoardAppAuthorityEditor={
   uploadAsset:(id:string,file:File)=>Promise<string>;
   readAsset:(id:string,signal?:AbortSignal)=>Promise<Blob>;
 };
-/** Only the existing negotiated ordinary-object translation contract is
- * admitted here. Mixed ink/ordinary groups and other commands must fail
- * closed until they have an equivalent journal operation. */
+/** Pure ink uses its streaming gesture. Mixed selections share the
+ * ordinary gesture's coalescing, acknowledgement and history entry. */
 export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[],ids:readonly string[],
   canTransform:(item:Item)=>boolean):Move{
   if(!session.status().writable||
@@ -37,9 +36,10 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
   const moving:string[]=[];
   for(const id of ids){
     const item=byId.get(id),pose=session.getConfirmedObjectPose(id);
-    if(ink){
-      if(!item||item.hidden||item.locked||item.groupId||!canTransform(item)||session.isLockedInk(id)||!session.getConfirmedInk(id)?.finished)
+    if(item?.kind==="pen"||item?.kind==="marker"){
+      if(item.hidden||item.locked||item.groupId||!canTransform(item)||session.isLockedInk(id)||!session.getConfirmedInk(id)?.finished)
         throw Error("boardapp_authority_move_target");
+      moving.push(id);
       continue;
     }
     if(!item||!pose||item.hidden||item.locked||item.groupId||
@@ -175,4 +175,48 @@ export function nativeBoardLockEdits(session:Session,items:readonly Item[],ids:r
     edits.push({id,generation:pose.generation,x:pose.x,y:pose.y,body:{...pose.body,locked}});
   }
   return edits;
+}
+
+/** Alt-drag owns only a preview until release. A copy must never start a move
+ * on its source or submit a stale selection after a concurrent edit. */
+export function captureAuthorityCopy(session:Session,items:readonly Item[],ids:readonly string[],
+  nativeObjects:boolean,canTransform:(item:Item)=>boolean){
+  const wanted=new Set(ids);
+  const sources=items.filter(item=>wanted.has(item.id));
+  if(!sources.length||sources.length!==ids.length||wanted.size!==ids.length||ids.length>32)
+    throw Error("Выберите от 1 до 32 объектов.");
+  const ink=sources.every(item=>item.kind==="pen"||item.kind==="marker");
+  if(!ink&&!nativeObjects)throw Error("На перенесённой доске можно копировать только штрихи.");
+  const validate=(item:Item)=>{
+    if(!session.status().writable||!session.canStartGesture(ink?"draw":"objectMove"))
+      throw Error("Дождитесь сохранения предыдущего изменения.");
+    if(item.hidden||item.locked||item.groupId||!canTransform(item))
+      throw Error("Защищённые объекты нельзя копировать перетаскиванием.");
+    if(item.kind==="pen"||item.kind==="marker"){
+      const stroke=session.getConfirmedInk(item.id);
+      if(!stroke?.finished||session.isLockedInk(item.id))throw Error("Штрих недоступен.");
+      return stroke.generation;
+    }
+    const pose=session.getConfirmedObjectPose(item.id);
+    if(!pose?.body)throw Error("Объект недоступен.");
+    return pose.generation;
+  };
+  const generations=sources.map(validate);
+  let offset:{dx:number;dy:number}|undefined;
+  return {
+    preview(dx:number,dy:number){
+      offset={dx,dy};
+      return sources.map(item=>({...item,x:item.x+dx,y:item.y+dy}));
+    },
+    finish(latest:readonly Item[],clone:(items:Item[],offset:number)=>Item[]){
+      const delta=offset;
+      offset=undefined;
+      if(!delta||!Number.isFinite(delta.dx)||!Number.isFinite(delta.dy))return [];
+      const current=latest.filter(item=>wanted.has(item.id));
+      if(current.length!==sources.length||current.some((item,i)=>item.id!==sources[i].id||
+        validate(item)!==generations[i]||item.x!==sources[i].x||item.y!==sources[i].y))
+        throw Error("Выделение изменилось. Повторите копирование.");
+      return clone(current,0).map(item=>({...item,x:item.x+delta.dx,y:item.y+delta.dy}));
+    },
+  };
 }

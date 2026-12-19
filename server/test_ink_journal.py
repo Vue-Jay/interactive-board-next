@@ -4060,3 +4060,24 @@ async def test_single_append_combined_writes_rollback_at_queue_witness(client,mo
     restored=await recover(pool,target)
     assert restored.sequence==3 and restored.get("a").all_points()==[(0,0),(-3,7),(9,-4)]
     await journal.audit_index(pool,target)
+
+
+@pytest.mark.asyncio
+async def test_begin_and_finish_require_complete_geometry(client):
+    from ink_geometry import InkGeometryError
+    from ink_journal import audit_index
+    pool = app.state.pool
+    target = await fixture(client)
+    points = [[i - 50, 100 - i] for i in range(200)]
+    await append_batch(pool, target, STUDENT, [begin(points=points)], authorize=authorize)
+    await audit_index(pool, target)
+    async with pool.acquire() as conn:
+        assert json.loads(await conn.fetchval("""SELECT points FROM ink_vnext_chunks
+            WHERE board_id=$1 AND stroke_id='a' AND start_offset=0""", target)) == points
+        await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id='a'", target)
+    with pytest.raises(InkGeometryError, match="missing_indexed_geometry"):
+        await append_batch(pool, target, STUDENT, [finish(offset=len(points))], authorize=authorize)
+    async with pool.acquire() as conn:
+        assert await conn.fetchval("SELECT finished FROM ink_vnext_strokes WHERE board_id=$1", target) is False
+        assert await conn.fetchval("SELECT head FROM ink_vnext_streams WHERE board_id=$1", target) == 1
+        assert await conn.fetchval("SELECT count(*) FROM ink_vnext_receipts WHERE board_id=$1", target) == 1

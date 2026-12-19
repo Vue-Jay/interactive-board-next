@@ -1,5 +1,6 @@
+import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
-import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
+import {captureAuthorityCopy,beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -25,7 +26,7 @@ import {Shape,BoardTextDisplay,BoardStickyText,BoardFrameTitle,BoardStickerInk} 
 import type {BoardInkPilotProps} from "./BoardInkPilotApp";
 import {prepareLegacyRollback,RollbackVersionConflict,type LegacyRollbackEditor,type LegacyRollbackGrant} from "./legacyRollbackEditor";
 import {applicationInkToken} from "./applicationInkEntry";
-import {selfhostOrigin,cachedSelfhostSession,selfhostVNextMetadata,type VNextBoardMetadata,type VNextMetadataPatch} from "./selfhostApi";
+import {selfhostOrigin,cachedSelfhostSession,selfhostVNextMetadata,replaceNativeDocument,type VNextBoardMetadata,type VNextMetadataPatch} from "./selfhostApi";
 import InkRetainedRecoveryMenu from "./InkRetainedRecoveryMenu";
 const BoardInkPilotApp=lazy(()=>import("./BoardInkPilotApp"));
 const ControlledWriterEntry=lazy(()=>import("./ControlledWriterScreen"));
@@ -162,7 +163,7 @@ import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset, retainAssetObje
 import { readInkPreferences, writeInkPreferences, withInkSetting } from "./inkPreferences";
 import { canUseAuthoritySessionTool, readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
 import { cachedBoardPreview, scheduleBackgroundBoardPreview } from "./boardPreview";
-import { getBoardHistoryVersion, listBoardActivity, listBoardHistory, listVNextHistory, type BoardHistoryEntry, type VNextHistoryEntry } from "./historyStore";
+import { getBoardHistoryVersion, listBoardActivity, listBoardHistory, listVNextHistory, copyVNextSnapshot, type VNextHistory, type BoardHistoryEntry, type VNextHistoryEntry } from "./historyStore";
 import { changesSinceLastVisit, recentBoardHistory } from "./boardHistoryUtils";
 import { createBoardComment, listBoardComments, listBoardCommentParticipants, setBoardCommentResolved, type BoardCommentParticipant, type BoardCommentThread } from "./commentThreadsStore";
 import { subscribeBoardComments } from "./commentRealtime";
@@ -412,6 +413,7 @@ type Gesture = {
   handle?: string;
   transformItem?: Item;
   authorityGeneration?: number;
+  copyDrag?:ReturnType<typeof captureAuthorityCopy>;
   authorityResizePreview?: Item;
   authorityGroupGenerations?: Map<string,number>;
   authorityGroupPreview?: Item[];
@@ -2155,10 +2157,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditChecklist=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
+  // Native boards persist teacher-generated checklists through object_set.
+  // Free-form assistant commands still require the document editor.
+  const nativeAssignments=applicationServices&&!!authorityEditor?.nativeObjects&&canEditChecklist;
+  const showBoardAi=canEdit&&(!demoMode||nativeAssignments);
   const canUseMathSubjects=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditFrame=canEdit&&(!authorityEditor||!!authorityEditor.nativeObjects&&roleCapabilities.canCreateAssignments);
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
   const [authorityMetadataReady,setAuthorityMetadataReady]=useState(false);
+  const metadataRevision=useRef(0);
+  const [importBusy,setImportBusy]=useState(false);
   const metadataWrite=useRef(false),metadataQueue=useRef<VNextMetadataPatch|null>(null),metadataSerial=useRef(0),metadataTitleEditing=useRef(false);
   const canChangeBoardMetadata=canChangeSharedBoardMetadata({
     boardRole:boardSummary.role,participantRole:boardSummary.participantRole,planReadOnly:boardSummary.planReadOnly,
@@ -2166,7 +2174,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     canEdit,isStudent,isGuest:authUser.isGuest===true,showAdminControls,adminMaintenance
   });
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
-  const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && !demoMode && !layoutEditing;
+  const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && (!demoMode||applicationServices&&!!authorityEditor?.nativeObjects&&canEdit) && !layoutEditing;
   const adminHidden = showAdminControls && adminInvisible;
   const toolAllowedForRole = (id:Tool) => (!authorityEditor||canUseAuthoritySessionTool(id,authorityEditor.nativeObjects!==false,isStudent))&&
     id!=="comment"&&(!demoMode||id!=="linkmedia"||applicationServices)&&canUseBoardCreationTool(id,roleCapabilities);
@@ -2266,7 +2274,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [sharing, setSharing] = useState(false);
   const [historyOpen,setHistoryOpen]=useState(false);
   const [historyRows,setHistoryRows]=useState<BoardHistoryEntry[]>([]);
-  const [vnextHistoryRows,setVnextHistoryRows]=useState<VNextHistoryEntry[]>([]);
+  const [vnextHistory,setVnextHistory]=useState<VNextHistory>({entries:[]});
+  const [snapshotNotice,setSnapshotNotice]=useState("");
+  const [copyingSnapshot,setCopyingSnapshot]=useState(false);
+  const snapshotAccess=isBoardOwner&&!isStudent&&authorityEditor&&!authorityEditor.imported&&
+    vnextHistory.snapshot?.epoch===authorityEditor.epoch?vnextHistory.snapshot:undefined;
   const [historyBusy,setHistoryBusy]=useState(false);
   const [historyError,setHistoryError]=useState("");
   const [recentChanges,setRecentChanges]=useState<BoardHistoryEntry[]>([]);
@@ -2797,6 +2809,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
   };
   function applyVNextMetadata(value:VNextBoardMetadata){
+    if(value.revision<metadataRevision.current)return;
+    metadataRevision.current=value.revision;
     if(!metadataTitleEditing.current)setTitle(value.title);
     setLectrisBoardOrganization(current=>current.subject===value.subject?current:{...current,subject:normalizeLektrusSubject(value.subject)});
     setBoardBackground(current=>{const next=normalizeBoardBackground(value.background);return current.mode===next.mode&&current.color===next.color&&current.opacity===next.opacity?current:next});
@@ -4202,13 +4216,32 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openHistory=async()=>{
     if(!historyEnabled){setNotice("История версий доступна зарегистрированным участникам при серверной синхронизации");return}
     setHistoryOpen(true);setHistoryBusy(true);setHistoryError("");
-    try{if(applicationServices)setVnextHistoryRows(await listVNextHistory(boardSummary.id,100));
+    setSnapshotNotice("");
+    try{if(applicationServices)setVnextHistory(await listVNextHistory(boardSummary.id,100));
       else setHistoryRows(await listBoardHistory(boardSummary.id,100))}
     catch(error){setHistoryError(error instanceof Error?error.message:"Не удалось загрузить историю")}
     finally{setHistoryBusy(false)}
   };
+  const copySnapshot=async(entry?:VNextHistoryEntry)=>{
+    if(!authorityEditor||!snapshotAccess||historyBusy)return;
+    setSnapshotNotice("");
+    if(!entry&&(editing||metadataWrite.current||metadataQueue.current||releasedErase.current||
+        !authorityEditor.session.canStartGesture("objectMove")||authorityEditor.session.status().inFlight)){
+      setSnapshotNotice("Завершите редактирование и дождитесь подтверждения изменений.");
+      return;
+    }
+    const label=entry?`версию №${entry.last_sequence}`:"текущее подтверждённое состояние";
+    if(!window.confirm(`Сохранить ${label} в отдельную личную доску? Копия займёт место в вашем тарифе. Исходная доска останется без изменений.`))return;
+    setHistoryBusy(true);setCopyingSnapshot(true);
+    try{
+      const result=await copyVNextSnapshot(boardSummary.id,snapshotAccess.epoch,entry?.id);
+      setSnapshotNotice(`В списке досок появилась «${result.title}». Доступ есть только у вас.`);
+    }catch(error){
+      setSnapshotNotice(error instanceof Error?error.message:"Не удалось создать копию. Проверьте список досок.");
+    }finally{setHistoryBusy(false);setCopyingSnapshot(false)}
+  };
   const restoreHistoryVersion=async(entry:BoardHistoryEntry)=>{
-    if(authorityEditor){setNotice("Восстановление снимков нового движка пока недоступно");return}
+    if(authorityEditor)return;
     if(!canEdit){setNotice("У вас доступ только для просмотра");return}
     if(isStudent&&!isBoardOwner){setNotice("Восстановление всей доски доступно только владельцу или преподавателю");return}
     if(!window.confirm(`Восстановить версию №${entry.version}? Текущее состояние останется в истории после следующего сохранения.`))return;
@@ -4227,7 +4260,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       version: 1,
       title,
       view,
-      background:boardBackground,
+      background:boardBackground,backgroundShared:backgroundIsShared,subject:lectrisBoardOrganization.subject,
       items: editing
         ? itemsRef.current.map((i) =>
             i.id === editing ? { ...i, text: draft } : i,
@@ -4434,10 +4467,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setSaveBlocked(false);
     if (!fromRemote) flushSave();
   };
+  const nativeImport=applicationServices&&!!authorityEditor?.nativeObjects&&!authorityEditor.imported&&
+    canEdit&&isBoardOwner&&!isStudent&&!authUser.isGuest;
   const importBoard = async (file: File) => {
-    if (demoMode) return;
+    if (importBusy||demoMode&&!nativeImport) return;
     if (!canEdit) { setNotice("У вас доступ только для просмотра"); return; }
     if (isStudent&&!isBoardOwner) { setNotice("Импорт с заменой доски доступен только владельцу или преподавателю"); return; }
+    setImportBusy(true);
+    const expected=authorityEditor?{epoch:authorityEditor.epoch,head:authorityEditor.session.status().sequence,
+      revision:metadataRevision.current}:undefined;
     try {
       if (file.size > 120 * 1024 * 1024) throw new Error("Файл больше 120 МБ");
       const raw = await file.text();
@@ -4461,6 +4499,39 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
       } catch {
         data = parseDocument(raw);
+      }
+      if(authorityEditor&&expected){
+        const ready=()=>boardMounted.current&&nativeImport&&authorityMetadataReady&&!metadataWrite.current&&
+          !metadataQueue.current&&!editing&&!gesture.current&&metadataRevision.current===expected.revision&&
+          authorityEditor.session.canStartGesture("objectMove")&&authorityEditor.session.status().inFlight===0&&
+          authorityEditor.session.status().sequence===expected.head;
+        if(!ready())throw Error("Дождитесь сохранения изменений и повторите импорт.");
+        const assets=new Map(bundledAssets.map(asset=>[asset.id,asset]));
+        const media=new Map<string,Item>();
+        for(const item of data.items){
+          if(item.kind!=="pdf"&&item.kind!=="image")continue;
+          if(!item.assetId||!assets.get(item.assetId)?.data.startsWith("data:")||
+             media.has(item.assetId)&&media.get(item.assetId)?.kind!==item.kind)
+            throw Error("В копии отсутствует вложение или не совпадает его тип.");
+          media.set(item.assetId,item);
+        }
+        if(!window.confirm(`Заменить содержимое доски файлом «${data.title}»? Участники увидят изменения. Предыдущая версия сохранится в ваших досках как личная копия и займёт место на тарифе.`))return;
+        setNotice("Проверяем вложения и сохраняем предыдущую версию…");
+        const refs=new Map<string,StoredAttachment>();
+        for(const [key,item] of media){
+          const blob=await fetch(assets.get(key)!.data).then(r=>r.blob());
+          if(!ready()||!blob.size)throw Error("Вложение пустое или доска изменилась.");
+          const id=createId(),file=new File([blob],item.name||key,{type:item.kind==="pdf"?"application/pdf":blob.type});
+          const mime=await authorityEditor.uploadAsset(id,file);
+          refs.set(key,{assetId:id,mime});
+        }
+        if(!ready())throw Error("Доска изменилась. Проверьте её и повторите импорт.");
+        const result=await replaceNativeDocument(boardSummary.id,withStoredAttachments(data,refs),expected);
+        if(!boardMounted.current)return;
+        applyVNextMetadata(result.metadata);
+        setSelected([]);setView(data.view);
+        setNotice(`Доска импортирована. Предыдущая версия — «${result.backup?.title}» в ваших досках.`);
+        return;
       }
       if (
         !window.confirm(
@@ -4508,7 +4579,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             ? error.message
             : "не удалось прочитать файл"),
       );
-    }
+    }finally{setImportBusy(false)}
   };
   const commit = (next: Item[], options?:{labSimulation?:boolean;immediatePaint?:boolean;previousItems?:Item[];objectBaseline?:Item[];historyBaseline?:Item[];publishLiveEdits?:boolean}) => {
     if (!canEdit) { setNotice("У вас доступ только для просмотра"); return; }
@@ -4542,9 +4613,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         return a!==b&&JSON.stringify(a)!==JSON.stringify(b);
       });
       if(!changes.length)return;
-      const edits=[];
+      const edits=[],strokes:import("./inkVNextSelection").SelectionEdit[]=[];
       for(const id of changes){
         const old=before.get(id),item=after.get(id),pose=session.getConfirmedObjectPose(id);
+        const candidate=(item??old)!;
+        if(isInkItem(candidate)){
+          const stroke=session.getConfirmedInk(id);
+          if(old&&item||old&&(!stroke?.finished||old.locked)||!old&&stroke||session.isLockedInk(id)){
+            setNotice("Штрих изменился или защищён.");return;
+          }
+          strokes.push({id,generation:stroke?.generation??0,kind:candidate.kind==="marker"?"marker":"pen",
+            color:candidate.color??"#000000",weight:candidate.weight??3,
+            points:(item?.points??[]).map(p=>[p.x+candidate.x,p.y+candidate.y] as const)});
+          continue;
+        }
         if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
           (isStudent&&(["image","pdf","formula","table","frame","cover","fraction","linkmedia","comment"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
@@ -4604,7 +4686,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
         edits.push({id:key,generation:pose?.generation??0,x,y,body});
       }
-      const retired=session.setObjects(edits);
+      const retired=session.setObjects(edits,strokes,changes);
       void retired.catch(error=>setNotice(String(error)));
       return retired;
     }
@@ -4886,7 +4968,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     y: (p.y - view.y) / view.zoom,
   });
   const generateBoardAi=async()=>{
-    if(!canCreateAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
+    if(!canCreateAssignments&&!nativeAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
     setBoardAiGenerating(true);
     try{
       await loadCurriculumSubjectModel();
@@ -4897,8 +4979,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice(error instanceof Error?error.message:"Не удалось создать задания");
     }finally{setBoardAiGenerating(false)}
   };
-  const insertBoardAi=()=>{
-    if(!canCreateAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
+  const insertBoardAi=async()=>{
+    if(!canCreateAssignments&&!nativeAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
     if(!canEdit||!boardAiPreview.length)return;
     const rect=board.current?.getBoundingClientRect();if(!rect)return;
     const center=world({x:rect.width/2,y:rect.height/2});
@@ -4909,7 +4991,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       text:title,checklistItems:boardAiPreview,checklistDone:Array(boardAiPreview.length).fill(false),
       fontSize:16,color:"#5355c9"
     };
-    commit([...itemsRef.current,item]);
+    if(authorityEditor){
+      if(!nativeAssignments||boardAiGenerating)return;
+      if(title.length>200||boardAiPreview.length>40||boardAiPreview.some(row=>row.length>2000)){
+        setNotice("Сократите заголовок или разделите задания на части.");return;
+      }
+      setBoardAiGenerating(true);
+      try{
+        const saved=commit([...itemsRef.current,item]);
+        if(!saved)return;
+        await saved;
+        if(!boardMounted.current)return;
+      }catch{return} // commit reports the rejection and retains the preview
+      finally{if(boardMounted.current)setBoardAiGenerating(false)}
+    }else commit([...itemsRef.current,item]);
     fitToBounds(boardItemBounds([item]),120);
     setSelected([item.id]);setTool("select");setBoardAiOpen(false);setBoardAiPreview([]);
     setNotice(`AI добавил задания на доску · ${boardAiPreview.length}`);
@@ -5620,7 +5715,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(p.x===active.last.x&&p.y===active.last.y)continue;
       active.last=p;points.push([p.x,p.y]);
     }
-    if((points.length||e.type==="pointerup")&&!adminHidden)authorityEditor.cursors?.send(active.last.x,active.last.y);
+    if((points.length||e.type==="pointerup")&&!adminHidden){
+      const mode=active.kind==="cut"?3:tool==="marker"?2:1;
+      if(motion.online)for(const [x,y] of points.slice(0,-1))motion.send({x,y},mode);
+      if(!motion.send(active.last,mode))
+        authorityEditor.cursors?.send(active.last.x,active.last.y);
+    }
     if(active.sticker){
       try{
         active.sticker.append(points);
@@ -5703,7 +5803,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(authorityEditor&&(g.mode==="drag"||g.mode==="hand-smart"&&g.handMoveSelection&&g.dragging||
       !["pan","hand-smart","marquee","lasso"].includes(g.mode))){
       const active=authorityGesture.current;authorityGesture.current=null;gesture.current=null;
-      try{if(active?.gesture===g)active.move?.finish()}catch(error){setNotice(String(error))}
+      if(g.copyDrag){
+        setAuthorityGroupPreview([]);
+        if(!cancel&&canEdit&&g.dragging){
+          try{placeCopies(g.copyDrag.finish(itemsRef.current,cloneItems))}
+          catch(error){setNotice(String(error))}
+        }
+      }else try{if(active?.gesture===g)active.move?.finish()}catch(error){setNotice(String(error))}
       setPath([]);setMarqueeRect(null);setPreview(null);setPanning(false);clearGuides();
       if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
       return;
@@ -6322,8 +6428,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     let gestureBefore = itemsRef.current;
     let restoreBefore: Item[] | undefined;
-    if (mode === "drag" && e.altKey && ids.length) {
-      if(authorityEditor){setNotice("Копирование пока не подключено к новому движку.");return;}
+    let copyDrag:Gesture["copyDrag"];
+    if(mode==="drag"&&e.altKey&&ids.length&&authorityEditor){
+      try{
+        copyDrag=captureAuthorityCopy(authorityEditor.session,gestureBefore,ids,
+          !!authorityEditor.nativeObjects,item=>canTransformBoardObject(item)&&!structurallyLockedForStudent(item));
+      }catch(error){setNotice(String(error));return}
+    }else if (mode === "drag" && e.altKey && ids.length) {
       if(isStudent && ids.some(member=>structurallyLockedForStudent(itemsRef.current.find(item=>item.id===member)))) return;
       const original = itemsRef.current;
       const copies = cloneItems(original.filter((item) => ids.includes(item.id)), 0);
@@ -6351,6 +6462,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       view,
       before: gestureBefore,
       restore: restoreBefore,
+      copyDrag,
       ids,
       path: [gesturePoint],
       additive: e.shiftKey,
@@ -6569,6 +6681,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const dispatchAuthorityDrag=(g:Gesture,dx:number,dy:number):boolean=>{
     if(!authorityEditor)return false;
+    if(g.copyDrag){
+      setAuthorityGroupPreview(g.copyDrag.preview(dx,dy));
+      return true;
+    }
     let active=authorityGesture.current;
     if(active?.gesture!==g){
       active={gesture:g,move:null};authorityGesture.current=active;
@@ -6776,6 +6892,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const previous=g.path[g.path.length-1];
           if(Math.hypot(candidate.x-previous.x,candidate.y-previous.y)*g.view.zoom<.35)return;
           g.path.push(candidate);added=true;
+          if(motion.online&&!adminHidden)motion.send(candidate,g.ink?.kind==="marker"?2:1);
         };
         if(rect)for(const sample of samples)append(world({x:sample.clientX-rect.left,y:sample.clientY-rect.top}));
         append(point);
@@ -7485,10 +7602,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const placeCopies=(copies:Item[])=>{
     if(!copies.length||!canEdit)return;
-    if(authorityEditor&&copies.some(isInkItem)){
-      if(!copies.every(isInkItem)){
-        setNotice("Копируйте штрихи отдельно от других объектов.");return;
-      }
+    if(authorityEditor&&copies.every(isInkItem)){
       try{
         const ids=authorityEditor.session.insertInk(copies.map(item=>({
           kind:item.kind==="marker"?"marker":"pen",color:item.color??"#000000",weight:item.weight??3,
@@ -7536,8 +7650,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     if(authorityEditor){
       const ink=deletable.filter(id=>{const item=itemById.get(id);return item&&isInkItem(item)});
-      if(ink.length){
-        if(ink.length!==deletable.length){setNotice("Удаляйте штрихи отдельно от других объектов.");return}
+      if(ink.length===deletable.length){
         try{authorityEditor.session.deleteInk(ink)}
         catch(error){setNotice(error instanceof Error?error.message:"Не удалось удалить штрихи.");return}
         setSelected(selected.filter(id=>!ink.includes(id)));return;
@@ -8887,6 +9000,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!canSaveTemplate||templateBusy||!templateTitle.trim())return;
     setTemplateBusy(true);setTemplateError("");
     try{
+      if(authorityEditor&&(!authorityEditor.session.canStartGesture("objectMove")||authorityEditor.session.status().inFlight))
+        throw Error("Дождитесь сохранения изменений.");
       await savePersonalBoardTemplate(authUser.id,boardSummary.id,templateTitle,templateDescription,templateCategory,currentDocument());
       setTemplatesOpen(false);setNotice("Шаблон сохранён в разделе «Шаблоны»");
     }catch(error){setTemplateError(error instanceof Error?error.message:"Не удалось сохранить шаблон")}
@@ -9873,6 +9988,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     return()=>{active=false;clearTimeout(timer);committedInkHint.current=null;channel();};
   },[selfhostMode,boardSummary.id,authUser.id,demoMode,layoutEditing,boardRealtimeAwake]);
 
+  const motionAvailable=(applicationServices||selfhostMode)&&!authUser.isGuest&&!rollbackEditor&&!adminHidden&&canEdit;
+  const motion=useBoardMotion(boardSummary.id,authUser.id,
+    motionAvailable&&boardRealtimeAwake&&!layoutEditing&&realtimeStatus==="online",
+    presenceUsers,remoteCursorStore,view,presenceColors);
+
   useEffect(()=>{
     if(!applicationServices||!authorityEditor)return;
     let active=true,timer:ReturnType<typeof setTimeout>|undefined;
@@ -9907,7 +10027,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const cursors=authorityEditor.cursors;
       const stop=cursors.subscribe(rows=>{
         const peers=rows.filter(row=>row.userId!==authUser.id);
-        remoteCursorStore.retainOnline(new Set(peers.map(row=>row.userId)));
+        // The authenticated roster owns expiry. Direct peers may have
+        // no WS cursor row while they keep moving on the data channel.
         for(const row of peers)remoteCursorStore.push(row);
       });
       cursorChannel.current={sendCursor:cursors.send,sendInk:()=>{},close:stop};
@@ -10278,7 +10399,36 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       </div>}
       {studyOpen&&<div className="access-backdrop study-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setStudyOpen(false)}}><section className="access-modal study-modal" role="dialog" aria-modal="true" aria-label="Учебный режим"><div className="access-head"><div><h2>Учебный режим</h2><p>Пройдите мини-тесты и повторите карточки прямо на текущей доске</p></div><button onClick={()=>setStudyOpen(false)} aria-label="Закрыть">×</button></div><div className="study-tabs"><button className={studyTab==="quiz"?"active":""} onClick={()=>setStudyTab("quiz")}>Мини-тесты <b>{quizItems.length}</b></button><button className={studyTab==="flashcards"?"active":""} onClick={()=>setStudyTab("flashcards")}>Карточки <b>{flashcardItems.length}</b></button></div>{studyTab==="quiz"?<div className="study-quiz"><div className="study-summary"><article><b>{quizItems.length}</b><span>вопросов</span></article><article><b>{answeredQuizItems.length}</b><span>отвечено</span></article><article><b>{checkedQuizItems.length?`${correctQuizItems.length}/${checkedQuizItems.length}`:"—"}</b><span>результат</span></article><article><b>{checkedQuizItems.length?`${Math.round(correctQuizItems.length/checkedQuizItems.length*100)}%`:"—"}</b><span>точность</span></article></div>{quizItems.length===0?<div className="history-empty">На доске пока нет мини-тестов.</div>:<div className="study-question-list">{quizItems.map((item,index)=><article key={item.id} className={`study-question ${item.quizRevealed?"checked":""}`}><div><span>Вопрос {index+1}</span><strong>{item.text||"Вопрос"}</strong><small>{item.quizSelected==null?"Нет ответа":item.quizRevealed?(item.quizSelected===item.quizCorrect?"✓ Верно":"× Ошибка"):`Выбран ${String.fromCharCode(65+(item.quizSelected??0))}`}</small></div><button onClick={()=>{setStudyOpen(false);setSelected([item.id]);setView(v=>({...v,x:-(item.x+item.width/2)*v.zoom+window.innerWidth/2,y:-(item.y+item.height/2)*v.zoom+window.innerHeight/2}))}}>Показать</button></article>)}</div>}<div className="study-actions"><button className="primary" disabled={!answeredQuizItems.length} onClick={checkQuizResults}>Проверить ответы</button><button className="secondary" disabled={!answeredQuizItems.length&&!checkedQuizItems.length} onClick={resetAllQuizAnswers}>Пройти заново</button></div></div>:<div className="study-flashcards"><div className="study-summary"><article><b>{flashcardItems.length}</b><span>карточек</span></article><article><b>{knownFlashcards}</b><span>знаю</span></article><article><b>{againFlashcards}</b><span>повторить</span></article><article><b>{flashcardItems.length?`${Math.round(knownFlashcards/flashcardItems.length*100)}%`:"—"}</b><span>освоено</span></article></div>{currentStudyCard?<div className="study-card-stage"><div className="study-card-counter">{Math.min(studyCardIndex+1,flashcardItems.length)} / {flashcardItems.length}</div><div className="study-card-wrap"><FlashcardView item={currentStudyCard} onFlip={()=>flipFlashcard(currentStudyCard)}/></div><div className="study-card-grade"><button className="again" onClick={()=>markStudyCard("again")}>Повторить</button><button className="known" onClick={()=>markStudyCard("known")}>Знаю</button></div><div className="study-card-nav"><button onClick={()=>setStudyCardIndex(i=>(i-1+flashcardItems.length)%flashcardItems.length)}>← Предыдущая</button><button onClick={()=>setStudyCardIndex(i=>(i+1)%flashcardItems.length)}>Следующая →</button></div></div>:<div className="history-empty">На доске пока нет карточек.</div>}<div className="study-actions"><button className="secondary" disabled={!knownFlashcards&&!againFlashcards} onClick={resetFlashcardProgress}>Сбросить прогресс</button></div></div>}</section></div>}
       {discussionOpen&&<aside className="board-chat-drawer" role="complementary" aria-label="Чат доски"><div className="board-chat-head"><div><h2>Чат доски</h2><p>{title}</p></div><button className="board-chat-minimize" disabled={discussionBusy} onClick={()=>{setDiscussionOpen(false);setChatOpen(false)}} title="Свернуть чат" aria-label="Свернуть чат">−</button></div>{discussionError&&<div className="access-notice">{discussionError}</div>}<div className="discussions-list">{discussionBusy&&discussionRows.length===0&&<div className="history-empty">Загружаем…</div>}{!discussionBusy&&discussionRows.length===0&&<div className="history-empty">Сообщений пока нет. Напишите первое ниже.</div>}{discussionRows.filter(x=>!x.parent_id).map(row=>{const focused=discussionFocusId===row.id||discussionRows.some(x=>x.id===discussionFocusId&&x.parent_id===row.id);return <div id={`discussion-${row.id}`} className={`discussion-thread ${row.resolved?"resolved":""} ${focused?"focused":""}`} key={row.id}><article className="discussion-card"><div className="discussion-meta"><strong>{row.author_name}</strong><span>{new Date(row.created_at).toLocaleString("ru-RU")}{row.resolved?" · решено":""}</span></div><div className="discussion-body">{row.body}</div><div className="discussion-actions"><button onClick={()=>setDiscussionReplyTo(row.id)}>Ответить</button>{canEdit&&<button disabled={discussionBusy} onClick={()=>void toggleDiscussionResolved(row)}>{row.resolved?"Открыть снова":"Решено"}</button>}</div></article>{discussionRows.filter(x=>x.parent_id===row.id).map(reply=><article className={`discussion-card discussion-reply ${discussionFocusId===reply.id?"focused-reply":""}`} key={reply.id}><div className="discussion-meta"><strong>{reply.author_name}</strong><span>{new Date(reply.created_at).toLocaleString("ru-RU")}</span></div><div className="discussion-body">{reply.body}</div></article>)}</div>})}</div><div className="discussion-compose">{discussionReplyTo&&<div className="discussion-replying">Ответ на сообщение <button onClick={()=>setDiscussionReplyTo(null)}>отменить</button></div>}{discussionParticipants.length>0&&<div className="discussion-mentions"><span>Упомянуть:</span>{discussionParticipants.filter(x=>x.user_id!==authUser.id).slice(0,8).map(person=><button type="button" key={person.user_id} onClick={()=>insertDiscussionMention(person)}>@{person.display_name}</button>)}</div>}<textarea value={discussionDraft} onChange={e=>setDiscussionDraft(e.target.value)} maxLength={4000} placeholder={discussionReplyTo?"Напишите ответ…":"Сообщение в чат…"} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();void sendDiscussion()}}}/><button disabled={discussionBusy||!discussionDraft.trim()} onClick={()=>void sendDiscussion()}>Отправить</button><small>Ctrl+Enter · сообщения относятся только к этой доске</small></div></aside>}
-      {historyOpen&&applicationServices&&<div className="access-backdrop history-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}><section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История действий"><div className="access-head"><div><h2>История изменений</h2><p>Подтверждённые действия участников нового движка</p></div><button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button></div><button type="button" disabled={historyBusy} onClick={()=>void openHistory()}>Обновить</button>{historyBusy&&<div className="history-empty">Загружаем…</div>}{historyError&&<div className="access-notice">{historyError}</div>}{!historyBusy&&!historyError&&!vnextHistoryRows.length&&<div className="history-empty">В доступном журнале пока нет записей. Новые действия могут появиться с задержкой.</div>}{!historyError&&<div className="history-list">{vnextHistoryRows.map(entry=><div className="history-row history-rich-row" key={entry.id}><div className="history-main"><div className="history-title-line"><strong>{entry.author}</strong><span className="history-author">Операций: {entry.operation_count}</span></div><span>{new Date(entry.recorded_at).toLocaleString("ru-RU")} · диапазон №{entry.first_sequence}–{entry.last_sequence}</span></div></div>)}</div>}<p className="share-note">Доступна сводка зарегистрированных сервером действий за последние 7 дней текущего режима. Записи сгруппированы, могут появляться с задержкой или быть неполными. Это не снимки доски. Восстановление версии пока недоступно.</p></section></div>}
+      {historyOpen&&applicationServices&&<div className="access-backdrop history-backdrop"
+        onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}>
+        <section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История действий">
+          <div className="access-head">
+            <div><h2>История изменений</h2><p>Подтверждённые действия участников за последние 7 дней</p></div>
+            <button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button>
+          </div>
+          <div className="history-title-line">
+            <button type="button" disabled={historyBusy} onClick={()=>void openHistory()}>Обновить</button>
+            {snapshotAccess&&!historyError&&<button type="button" disabled={historyBusy}
+              onClick={()=>void copySnapshot()}>Создать копию текущей доски</button>}
+          </div>
+          {snapshotAccess&&<p className="share-note">Копия сохранит видимые объекты и вложения с текущим фоном.
+            Участники и их права доступа останутся на исходной доске. У старых записей может быть доступна только сводка.</p>}
+          {historyBusy&&<div className="history-empty" role="status">{copyingSnapshot?"Создаём отдельную доску…":"Загружаем…"}</div>}
+          {snapshotNotice&&<div className="access-notice" role="status">{snapshotNotice}</div>}
+          {historyError&&<div className="access-notice">{historyError}</div>}
+          {!historyBusy&&!historyError&&!vnextHistory.entries.length&&<div className="history-empty">В доступном журнале пока нет записей.</div>}
+          {!historyError&&<div className="history-list">{vnextHistory.entries.map(entry=>
+            <div className="history-row history-rich-row" key={entry.id}>
+              <div className="history-main">
+                <div className="history-title-line"><strong>{entry.author}</strong><span className="history-author">Операций: {entry.operation_count}</span></div>
+                <span>{new Date(entry.recorded_at).toLocaleString("ru-RU")} · диапазон №{entry.first_sequence}–{entry.last_sequence}</span>
+                {snapshotAccess&&entry.last_sequence>=snapshotAccess.checkpoint&&<button type="button" disabled={historyBusy}
+                  onClick={()=>void copySnapshot(entry)}>Восстановить №{entry.last_sequence} в копии</button>}
+              </div>
+            </div>)}</div>}
+          <p className="share-note">Действия сгруппированы по участникам. Сводка может быть неполной и обновляется с задержкой.</p>
+        </section>
+      </div>}
       {historyOpen&&!applicationServices&&<div className="access-backdrop history-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}><section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История версий"><div className="access-head"><div><h2>История изменений</h2><p>Кто и что менял между серверными сохранениями</p></div><button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button></div>{historyBusy&&<div className="history-empty">Загружаем…</div>}{historyError&&<div className="access-notice">{historyError}</div>}{!historyBusy&&!historyError&&historyRows.length===0&&<div className="history-empty">История пока пуста. Изменения появятся после серверного сохранения доски.</div>}<div className="history-list">{historyRows.map((entry,index)=>{const changes=entry.added_count+entry.removed_count+entry.changed_count;return <div className="history-row history-rich-row" key={entry.id}><div className="history-main"><div className="history-title-line"><strong>{index===0?"Текущая сохранённая":`Версия №${entry.version}`}</strong><span className="history-author">{entry.saved_by_name||"Участник"}</span></div><span>{new Date(entry.saved_at).toLocaleString("ru-RU")} · объектов: {entry.item_count}{entry.ink_count ? " · штрихов: "+entry.ink_count : ""}</span><div className="history-delta" aria-label="Изменения версии">{entry.added_count>0&&<b className="history-added">+{entry.added_count} добавлено</b>}{entry.changed_count>0&&<b className="history-changed">~{entry.changed_count} изменено</b>}{entry.removed_count>0&&<b className="history-removed">−{entry.removed_count} удалено</b>}{changes===0&&<b className="history-unchanged">Без изменений объектов</b>}</div></div>{canEdit&&(!isStudent||isBoardOwner)&&<button disabled={historyBusy||index===0} onClick={()=>void restoreHistoryVersion(entry)}>{index===0?"Текущая":"Восстановить"}</button>}</div>})}</div><p className="share-note">Хранятся последние 100 серверных снимков. Сводка сравнивает объекты с предыдущей версией. Восстановление создаёт новое состояние и не удаляет историю.</p></section></div>}
       {recentChangesOpen&&recentChanges.length>0&&!publicPresentation&&
          <aside className="board-recent-changes" aria-label="Последние изменения доски">
@@ -10477,7 +10627,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </div>
               <div className="topbar-menu-section">
                 {importedAuthority&&<LegacyRetainedRecoveryMenu key={boardSummary.id+":"+authUser.id} board={boardSummary.id} account={authUser.id} migration inline/>}
-                {canEdit&&!demoMode&&<button onClick={()=>{finishEdit();fileInput.current?.click()}}><Icon name="open" size={16}/><span>Импорт доски</span></button>}
+                {(canEdit&&!demoMode||nativeImport)&&<button disabled={importBusy} onClick={()=>{finishEdit();fileInput.current?.click()}}><Icon name="open" size={16}/><span>Импорт доски</span></button>}
                 {canEdit&&previous&&<button onClick={()=>{if(window.confirm("Вернуть доску, сохранённую перед последним импортом? Текущие изменения заменятся.")){applyDocument(previous);setNotice("Доска до импорта восстановлена")}}}><Icon name="undo" size={16}/><span>Вернуть до импорта</span></button>}
                 <button onClick={e=>{e.currentTarget.closest("details")?.removeAttribute("open");void exportBoard()}}><Icon name="download" size={16}/><span>Скачать копию</span></button>
               </div>
@@ -10596,9 +10746,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               <small>{snapEnabled?"Включена для текущего сеанса доски":"Выключена — объекты перемещаются свободно"}</small></span>
             </label>
            </section>
+           {motionAvailable&&<section className="lektrus-controls-section">
+            <label className="lektrus-controls-check"><input type="checkbox" checked={motion.allowed}
+              onChange={e=>motion.setAllowed(e.target.checked)}/>
+              <span><b>Прямое соединение на этом занятии · {motion.online?"WebRTC":"WebSocket"}</b>
+               <small>Для двух участников с правом редактирования. Включите у обоих для ускорения курсора и следа пера. Участники могут видеть IP-адреса друг друга. Используется Google STUN. Изменения сохраняются на сервере.</small></span>
+            </label>
+           </section>}
            <p className="lektrus-controls-note">На сенсорном экране жест двумя пальцами продолжает работать независимо. Настройки применяются сразу и сохраняются автоматически.</p>
           </div>
-          <footer><button type="button" onClick={()=>setControlSettings({...defaultControlSettings})}>По умолчанию</button><button type="button" className="primary"
+          <footer><button type="button" onClick={()=>{motion.setAllowed(false);setControlSettings({...defaultControlSettings})}}>По умолчанию</button><button type="button" className="primary"
            onClick={()=>setControlSettingsOpen(false)}>Готово</button></footer>
          </section></div>}
         {lectrisPanelSettingsOpen&&<LectrisPanelSettings value={lectrisPanelLayout} onChange={setLectrisPanelLayout} onClose={()=>setLectrisPanelSettingsOpen(false)}/>}
@@ -11435,7 +11592,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className={`mobile-tools-more ${mobileToolsOpen?"active":""}`} aria-label="Все инструменты" title="Все инструменты" aria-expanded={mobileToolsOpen} onClick={()=>setMobileToolsOpen(v=>!v)}><Icon name={mobileToolsOpen?"chevron-left":"plus"} size={20}/></button>
         </nav>}
         {canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet" aria-label="Все инструменты">
-          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{!demoMode&&canEdit&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode("assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
+          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{showBoardAi&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(nativeAssignments?"assignment":"assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
           <div className="mobile-tools-groups">
             {mobileToolGroups.map(group=>({...group,label:!realBoardUI&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
           </div>
@@ -11459,7 +11616,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className="toolbar-more" aria-label={desktopToolsExpanded?"Закрыть меню инструментов":"Открыть все инструменты"} title={desktopToolsExpanded?"Закрыть меню инструментов":"Ещё инструменты"} aria-controls="lektrus-tool-overflow" aria-haspopup="dialog" onClick={()=>setDesktopToolsExpanded(v=>!v)} aria-expanded={desktopToolsExpanded}>
             <Icon name={desktopToolsExpanded?"chevron-left":"plus"} size={16}/><span className="tool-tooltip">{desktopToolsExpanded?"Свернуть":"Ещё инструменты"}</span>
           </button>
-          {!demoMode&&canEdit&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode("assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}}>
+          {showBoardAi&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(nativeAssignments?"assignment":"assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}}>
             <Icon name="robot" size={18}/><span className="tool-tooltip">AI-помощник</span>
           </button>}
           <button type="button" className="toolbar-command-search" title="Найти инструмент · Ctrl+K" aria-label="Найти инструмент" onClick={()=>{setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}}>
@@ -11589,12 +11746,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div><Icon name="media" size={17}/><span><b>На согласовании</b><small>{pendingAttachmentRequests.length===1?pendingAttachmentRequests[0].name:`Вложений: ${pendingAttachmentRequests.length}`}</small></span></div>
           <button onClick={()=>{for(const request of pendingAttachmentRequests)sendAttachmentRequest(request);setNotice("Запрос повторно отправлен преподавателю")}}>Отправить снова</button>
         </aside>}
-        {!demoMode&&boardAiOpen&&canEdit&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)setBoardAiOpen(false)}}>
+        {showBoardAi&&boardAiOpen&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)setBoardAiOpen(false)}}>
           <section className={`board-ai-panel ${boardAiMode==="assistant"?"has-assistant":""}`} role="dialog" aria-modal="true" aria-label="AI-помощник по доске">
-            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, поиск, анализ и учебные материалы</span></div></div><button type="button" onClick={()=>setBoardAiOpen(false)} aria-label="Закрыть">×</button></header>
+            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>{nativeAssignments?"Создайте задание и добавьте его на доску":"Команды, поиск, анализ и учебные материалы"}</span></div></div><button type="button" onClick={()=>setBoardAiOpen(false)} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
-              <button type="button" className={boardAiMode==="assistant"?"active":""} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
-              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
+              {!nativeAssignments&&<button type="button" className={boardAiMode==="assistant"?"active":""} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>}
+              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments&&!nativeAssignments} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
               <div className="board-ai-chat-log" role="log" aria-live="polite">
@@ -11611,7 +11768,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </form>
               <small className="board-ai-local-note">Работает локально. Изменения можно отменить; помощник пока понимает поддерживаемые команды, а не произвольный разговор.</small>
             </div>:<>
-            {canCreateAssignments&&<>
+            {(canCreateAssignments||nativeAssignments)&&<>
             <label className="board-ai-field"><span>Предмет</span><select value={boardAiSubject} onChange={e=>{setBoardAiSubject(e.target.value);setBoardAiPreview([]);setBoardAiDetected("")}}><option value="">Определить по теме</option>{LEKTRUS_SCHOOL_SUBJECTS.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
             <label className="board-ai-field"><span>Тема</span><input value={boardAiTopic} onChange={e=>{setBoardAiTopic(e.target.value);setBoardAiPreview([]);setBoardAiDetected("")}} placeholder={aiTopicPlaceholder(boardAiSubject)}/></label>
             <div className="board-ai-options"><label><span>Уровень</span><select value={boardAiLevel} onChange={e=>{setBoardAiLevel(e.target.value as CurriculumAiLevel);setBoardAiPreview([])}}><option value="easy">Базовый</option><option value="medium">Средний</option><option value="hard">Углублённый</option></select></label><label><span>Количество</span><select value={boardAiCount} onChange={e=>{setBoardAiCount(Number(e.target.value));setBoardAiPreview([])}}><option value={3}>3</option><option value={5}>5</option><option value={6}>6</option><option value={8}>8</option><option value={10}>10</option><option value={15}>15</option></select></label></div>
@@ -11636,6 +11793,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             backgroundImage:"none",
           } as CSSProperties}
           onPointerDownCapture={(e) => {
+            motion.begin();
             const target=e.target as HTMLElement;
             if(authorityEditor&&["pen","marker","eraser"].includes(tool)&&!space&&!presentation&&e.button===0&&
                 !target.closest("button,input,textarea,select,[data-board-interactive]")){
@@ -11934,6 +12092,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             const samples=e.nativeEvent.getCoalescedEvents?.()??[];
             const rect=board.current?.getBoundingClientRect();
             if(rect)for(const sample of samples)recordEraserPoint(world({x:sample.clientX-rect.left,y:sample.clientY-rect.top}));
+            if(!adminHidden)motion.send(p,3);
             recordEraserPoint(p);
             setLiveEraserCursor(screen.x,screen.y,e.pointerType,true);
           }}
@@ -12070,7 +12229,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             if(tool==="eraser")return; // hover/erase presence is handled in capture
             const localPoint=local(e.clientX,e.clientY);
             const worldPoint=world(localPoint);
-            if(!adminHidden&&activeGesture?.mode!=="draw")cursorChannel.current?.sendCursor(worldPoint.x,worldPoint.y);
+            if(!adminHidden&&activeGesture?.mode!=="draw"&&!motion.send(worldPoint))cursorChannel.current?.sendCursor(worldPoint.x,worldPoint.y);
             if(presentation){if(presentationLaser)setPresentationLaserPos(localPoint);if(presentationSpotlight)setPresentationSpotlightPos(localPoint);}
             moveObjectFrame(e);
             if(tool==="select")syncSelectionCursor(e.target,e.pointerType);
@@ -12154,6 +12313,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div ref={setInstrumentViewportHost}
             className="geometry-instrument-viewport-layer" aria-label="Измерительные инструменты" />
           <div ref={fastPanOverlay} className="remote-cursors-layer" aria-hidden="true" style={{transformOrigin:"0 0"}}>
+            {motion.online&&<canvas ref={motion.canvas} width={256} height={256} style={{position:"absolute",left:0,top:0,pointerEvents:"none"}}/>}
             <RemoteCursorOverlay store={remoteCursorStore} x={view.x} y={view.y} zoom={view.zoom} colors={presenceColors} ownerId={boardSummary.ownerId}/>
           </div>
           <div

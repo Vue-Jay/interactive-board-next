@@ -1,3 +1,4 @@
+import {selectionPackets,type SelectionEdit,type StrokeChange} from "./inkVNextSelection";
 import {createStreamingObjectMove} from "./inkVNextObjectMove";
 /**
  * Isolated ink-only session. The embedding application must enforce exclusive
@@ -78,19 +79,34 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   function enqueue(ops:readonly Record<string,unknown>[]){return transport.enqueue(ops)}
   type Pose=NonNullable<ReturnType<typeof store.getObjectPose>>;
   type ObjectEdit=Required<Pose>;
-  let setting:{ops:readonly Record<string,unknown>[];before:Map<string,Pose>;resolve:()=>void;reject:(error:unknown)=>void}|null=null;
-  async function setObjects(changes:readonly ObjectEdit[]){
+  let setting:{ops:readonly Record<string,unknown>[];before:Map<string,Pose>;ink:StrokeChange[];resolve:()=>void;reject:(error:unknown)=>void}|null=null;
+  async function setObjects(changes:readonly ObjectEdit[],strokes:readonly SelectionEdit[]=[],order?:readonly string[]){
     if(!options.nativeObjects||!canStartGesture("objectMove"))throw Error("Дождитесь подтверждения предыдущего изменения.");
     if(!changes.length||changes.length>32)throw Error("За одно действие можно изменить до 32 объектов.");
     const before=new Map<string,Pose>();
-    const operations=changes.map(({id,generation,x,y,body})=>{
+    const operations:Record<string,unknown>[]=changes.map(({id,generation,x,y,body})=>{
       const old=store.getObjectPose(id);
       if(before.has(id)||(old?.generation??0)!==generation)throw Error("Объект изменился. Повторите действие.");
       before.set(id,old??{id,x,y,generation:0});
       return {type:"object_set",op_id:uid(),object_id:id,generation,x,y,body};
     });
+    const ink:StrokeChange[]=[];
+    for(const edit of strokes){
+      const {id,generation}=edit,old=store.get(id);
+      if(!IDENT.test(id)||before.has(id)||ink.some(c=>c.id===id)||store.getObjectPose(id)||
+         transport.isLockedInk(id)||(old?.generation??0)!==generation||old&&(!old.finished||!canEdit(old,"cut")))
+        throw Error("Штрих изменился или защищён.");
+      ink.push({id,before:old});
+      operations.push(...selectionPackets(edit,uid));
+      if(operations.length>32)throw Error("Слишком большое выделение. Разделите его на части.");
+    }
+    if(order&&ink.length){
+      const slots=new Map(order.map((id,i)=>[id,i]));
+      const rank=(op:Record<string,unknown>)=>slots.get(String(op.object_id??op.stroke_id))??-1;
+      operations.sort((a,b)=>rank(a)-rank(b));
+    }
     return new Promise<void>((resolve,reject)=>{
-      setting={ops:operations,before,resolve,reject};
+      setting={ops:operations,before,ink,resolve,reject};
       notify();
       void enqueue(operations).catch(error=>{
         if(setting?.before===before){setting=null;notify()}
@@ -108,7 +124,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     if(closed||blocked)return;
     if(transport.getGuardState()?.ready){
       const locked=transport.isLockedInk;
-      if(local.hasLockedTarget(locked)||move.hasLockedTarget(locked)||erase.hasLockedTarget(locked)||history.hasLockedTarget(locked)){
+      if(setting?.ink.some(c=>locked(c.id))||objectMove.hasLockedTarget(locked)||local.hasLockedTarget(locked)||move.hasLockedTarget(locked)||erase.hasLockedTarget(locked)||history.hasLockedTarget(locked)){
         fail("protected_object");return;
       }
     }
@@ -133,7 +149,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);objectMove.appliedBatch(batch);history.appliedBatch(batch);
     if(setting){
       if(matchesQueuedInkIntent(batch,setting.ops)){
-        const {before,resolve,reject}=setting;
+        const {before,ink,resolve,reject}=setting;
         setting=null;
         const after=new Map<string,Pose>();
         for(const [id,old] of before){
@@ -142,9 +158,11 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
           if(!old.generation)before.set(id,{...old,body:Object.freeze({...current.body,hidden:true})});
           after.set(id,current);
         }
-        if(after.size!==before.size)reject(Error("Объект изменился у другого участника."));
+        for(const c of ink)c.after=store.get(c.id);
+        const conflict=ink.some(c=>c.before?!!c.after:!c.after?.finished||c.after.author!==options.author||c.after.generation!==1);
+        if(conflict||after.size!==before.size)reject(Error("Объект изменился у другого участника."));
         else{
-          history.recordObjectMove(before,after);
+          history.recordObjectMove(before,after,ink);
           resolve();
         }
       }
@@ -187,7 +205,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   const objectMove=createStreamingObjectMove({store,enqueue,newId:uid,clock,bounds:id=>options.objectBounds?.(id),
     canEdit:()=>!closed&&!blocked&&options.objectMotion===true&&options.canDraw(),
     onChange:notify,onError:error=>{report(error);fail("object_move_conflict")},
-    onCompleted:history.recordObjectMove});
+    canMoveInk:s=>canEdit(s,"move"),onCompleted:history.recordObjectMove});
   const unbind=erase.subscribeChanges((keys,snapshot)=>{
     if(!closed&&!blocked)publish(keys,snapshot);
   });
@@ -290,7 +308,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     getConfirmedObjectPose:(id:string)=>confirmedView.getObjectPose(id),
     getConfirmedInk:(id:string)=>confirmedView.get(id),
     mixedLocalGestures:()=>options.mixedOrder&&!closed&&!blocked?{
-      getMove:(id:string)=>closed||blocked?undefined:move.getProjected(id),
+      getMove:(id:string)=>closed||blocked?undefined:objectMove.getProjectedInk(id)??move.getProjected(id),
       getCut:(id:string)=>closed||blocked?undefined:erase.getCutPreview(id),
       subscribeChanges:(fn:Changes)=>erase.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)})
     }:null,
@@ -302,7 +320,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
       getPending:(id:string)=>closed||blocked?undefined:local.getPending(id),
       subscribeChanges:(fn:Changes)=>local.subscribeChanges((keys,snapshot)=>{if(!closed&&!blocked)fn(keys,snapshot)})
     }:null,
-    get:(id:string)=>closed||blocked?undefined:erase.get(id),
+    get:(id:string)=>closed||blocked?undefined:objectMove.getProjectedInk(id)??erase.get(id),
     getIds:():readonly string[]=>closed||blocked?[]:erase.getIds(),
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
     start:()=>{if(!closed&&!blocked)transport.start()},
