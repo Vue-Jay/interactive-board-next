@@ -1,0 +1,9 @@
+[Unit]
+Description=Install a locally approved Lektrus image when staged
+
+[Path]
+PathChanged=/var/lib/lektrus/approved-image
+Unit=lektrus@update.service
+
+[Install]
+WantedBy=multi-user.target
