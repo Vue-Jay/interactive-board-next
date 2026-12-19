@@ -46,3 +46,16 @@ for(const file of ["src/BoardApp.tsx","src/boardDurableInk.ts","src/inkEraser.ts
 for(const name of selected)assert.ok(scoped[name].workflow_dispatch,name+" lost manual coverage");
 assert.match(readFileSync(directory+"/native-build.yml","utf8"),/inputs\.publish_android == true/);
 console.log("CI routing: math PR 1 + main 1; full manual coverage retained.");
+
+// The named round checks are only green after all UI and collaboration
+// scenarios have run once per round on separate disposable databases.
+const roles=readFileSync(directory+"/participant-roles.yml","utf8");
+const acceptance=roles.slice(roles.indexOf("\n  acceptance:"),roles.indexOf("\n  browser:"));
+const required=roles.slice(roles.indexOf("\n  browser:"),roles.indexOf("\n  production-browser:"));
+for(const job of [acceptance,required])assert.match(job,/round: \[1, 2, 3\]/);
+assert.match(acceptance,/scenario: \[eraser, ui, undo\]/);
+assert.match(acceptance,/ui\) python tests\/participant-roles-browser\.py --roles-ui/);
+assert.match(acceptance,/eraser\|undo\) python tests\/participant-roles-browser\.py --sync-only/);
+assert.match(required,/needs: acceptance/);
+assert.match(required,/needs\.acceptance\.result/);
+assert.match(required,/test "\$ACCEPTANCE_RESULT" = success/);
