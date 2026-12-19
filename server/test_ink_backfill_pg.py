@@ -2614,3 +2614,121 @@ async def test_editable_admin_import_roundtrip(client,tmp_path,monkeypatch,histo
         assert (await client.get(old_url,headers=owner)).content==old.getvalue()
     assert restored==expected
     assert (await client.get(media,headers=owner)).content==png.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_native_snapshot_private_history_copy(client, monkeypatch, tmp_path):
+    import io
+    from PIL import Image
+    from ink_application_gateway import create_application_gateway
+    from test_ink_operations import finish, erase
+    import ink_native_snapshot
+
+    monkeypatch.setenv("LEKTRUS_ASSETS_DIR", str(tmp_path))
+    pool = app.state.pool
+    teacher, owner = await sign_in(client,"teacher@example.test")
+    _, student = await sign_in(client,"student@example.test")
+    prior = await fixture(client, writer_mode=None)
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+    gateway = create_application_gateway(pool,[],["http://127.0.0.1:5173"],legacy_busy=lambda _:False,new_boards=True)
+    monkeypatch.setattr(app.state, "ink_vnext_gateway", gateway)
+    try:
+        board = UUID((await client.post("/api/v1/boards",headers=owner,json={"title":"Lesson"})).json()["id"])
+        url = f"/api/v1/boards/{board}"
+        copy = url+"/ink-vnext/snapshot?epoch=1"
+        history = url+"/ink-vnext/history"
+        async with pool.acquire() as conn:
+            await conn.execute("INSERT INTO board_members(board_id,user_id,role,participant_role) VALUES($1,$2,'editor','student')",board,STUDENT)
+        assert (await client.post(copy,headers=student)).status_code == 403
+        assert (await client.post(copy.replace(str(board),str(prior)),headers=owner)).status_code == 409
+        assert (await client.post(copy[:-1]+"2",headers=owner)).status_code == 409
+        assert "snapshot" not in (await client.get(history,headers=student)).json()
+        with monkeypatch.context() as patch:
+            patch.setattr(app.state,"ink_vnext_creation_paused",True)
+            assert (await client.post(copy,headers=owner)).status_code == 409
+
+        async def edit(conn,target,actor):
+            return "owner","owner"
+
+        async def submit(*frames):
+            await append_batch(pool,board,TEACHER,list(frames),authorize=authorize,
+                               authorize_object_motion=edit,pilot_epoch=1)
+
+        async def event(first,last):
+            data = dict(event="vnext_commit_batch",engine="vnext",epoch=1,count=last-first+1,
+                        first_ink_sequence=first,last_ink_sequence=last)
+            async with pool.acquire() as conn:
+                return await conn.fetchval("""INSERT INTO board_sync_journal(board_id,actor_id,source,event)
+                    VALUES($1,$2,'server',$3::jsonb) RETURNING id""",board,TEACHER,json.dumps(data))
+
+        body = dict(kind="shape",shapeType="rectangle",createdBy=str(TEACHER),width=130,height=75,text="",color="#6064d4")
+        shape = dict(type="object_set",object_id="square",op_id="create",generation=0,x=130,y=200,body=body)
+        await submit(shape)
+        await submit(begin(points=[[1,2],[5,7]]), finish())
+        partial, good = await event(3,3), await event(3,4)
+        await submit(erase())
+        await submit(dict(shape,op_id="hide",generation=1,body=dict(body,hidden=True)))
+        summary = (await client.get(history,headers=owner)).json()
+        assert summary["snapshot"] == {"epoch":1,"checkpoint":1}
+        assert (await client.post(copy+f"&entry={partial}",headers=owner)).status_code == 409
+        assert (await client.post(copy+"&entry=9999999",headers=owner)).status_code == 409
+        result = await client.post(copy+f"&entry={good}",headers=owner)
+        assert result.status_code == 201, result.text
+        target = UUID(result.json()["id"])
+        assert result.json()["sequence"] == 4 and target != board
+        entry = f"/api/v1/boards/{target}/ink-vnext/entry"
+        assert (await client.get(entry,headers=student)).status_code == 404
+        assert (await client.get(entry,headers=owner)).json()["nativeBoard"]
+        await audit_index(pool,target)
+        room = await recover(pool,target)
+        assert room.sequence == 1 and room.get("a").finished
+        assert room.get("a").raw_points() == [(1,2),(5,7)]
+        assert json.loads(room.object_poses["square"].body) == body
+        async with pool.acquire() as conn:
+            assert json.loads(await conn.fetchval("SELECT object_order FROM ink_vnext_mixed_orders WHERE board_id=$1",target)) == ["square","a"]
+        await append_batch(pool,target,TEACHER,[dict(shape,op_id="new",generation=1,x=900)],
+                           authorize=authorize,authorize_object_motion=edit,pilot_epoch=1)
+        assert (await recover(pool,target)).object_poses["square"].x == 900
+        original = await recover(pool,board)
+        assert original.sequence == 6 and not original.get("a") and original.object_poses["square"].x == 130
+        assert await compact(pool,board)
+        assert (await client.post(copy+f"&entry={good}",headers=owner)).status_code == 409
+        await submit(begin("b","b1"))
+        assert (await client.post(copy,headers=owner)).status_code == 409
+        await submit(finish("b","b2",1))
+        from ink_object_guards import set_object_guard
+        assert await set_object_guard(pool,board,teacher["access_token"],"b","lock_ink")
+
+        png = io.BytesIO()
+        Image.new("RGB",(20,10),"#4c42dc").save(png,format="PNG")
+        upload = await client.post(url+"/assets/pic",headers={**student,"content-type":"image/png"},content=png.getvalue())
+        assert upload.status_code == 201, upload.text
+        request = dict(type="attachment_request",request_id="student-request",asset_id="pic",
+                       name="student.png",mime="image/png",kind="image",width=100,height=50)
+        assert (await client.post(url+"/attachment-requests",headers=student,json=request)).status_code == 201
+        image = dict(kind="image",createdBy=str(TEACHER),width=100,height=50,text="",assetId="pic",
+                     name="student.png",mime="image/png",imageSourceAspect=2)
+        await submit(dict(shape,object_id="approved-media-student-request",op_id="approve",body=image))
+        files = {f for f in tmp_path.rglob("*") if f.is_file()}
+        with monkeypatch.context() as patch:
+            original_copy = ink_native_snapshot.copy_file
+            def reject(*args):
+                original_copy(*args)
+                raise OSError("test read error")
+            patch.setattr(ink_native_snapshot, "copy_file", reject)
+            assert (await client.post(copy,headers=owner)).status_code == 409
+        assert {f for f in tmp_path.rglob("*") if f.is_file()} == files
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT count(*) FROM boards WHERE owner_id=$1",TEACHER) == 3
+        latest = await client.post(copy,headers=owner)
+        assert latest.status_code == 201, latest.text
+        current = UUID(latest.json()["id"])
+        await audit_index(pool,current)
+        async with pool.acquire() as conn:
+            assert await conn.fetchval("SELECT guard_type FROM ink_vnext_object_guards WHERE board_id=$1 AND object_id='b'",current) == "locked_ink"
+        assert set((await recover(pool,current)).object_poses) == {"approved-media-student-request"}
+        assert (await client.get(f"/api/v1/boards/{current}/assets/pic",headers=owner)).content == png.getvalue()
+        assert (await client.get(f"/api/v1/boards/{current}/assets/pic",headers=student)).status_code == 404
+    finally:
+        await gateway.aclose()

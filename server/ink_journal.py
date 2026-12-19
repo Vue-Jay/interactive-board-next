@@ -623,6 +623,16 @@ async def confirm_queue_prefix(conn,board_id,actor,request_id,claimed,*,authoriz
 
 
 def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_checkpoint=None):
+    room = replay_prefix(checkpoint, checkpoint_sequence, pose_checkpoint, rows, head)
+    if room.point_count != points or len(room._strokes) != strokes:
+        raise InkJournalError("inconsistent_journal")
+    return room
+
+
+def replay_prefix(checkpoint, checkpoint_sequence, pose_checkpoint, rows, head):
+    """Replay a retained prefix. Current stream counters only describe the full tail."""
+    if not 0 <= head - checkpoint_sequence <= MAX_TAIL:
+        raise InkJournalError("inconsistent_journal")
     snapshot=_decode(checkpoint)
     if snapshot.get("sequence")!=checkpoint_sequence:
         raise InkJournalError("inconsistent_checkpoint_watermark")
@@ -643,7 +653,7 @@ def _replay(checkpoint, head, rows, points, strokes,checkpoint_sequence, pose_ch
             room.sequence=row["sequence"]
         else:
             room.apply_confirmed(row["sequence"],str(row["actor"]),parse_ink_operation(payload))
-    if room.sequence != head or room.point_count != points or len(room._strokes) != strokes:
+    if room.sequence != head:
         raise InkJournalError("inconsistent_journal")
     return room
 

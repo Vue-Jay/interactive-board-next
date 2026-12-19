@@ -10,7 +10,8 @@ import {createServer} from 'vite';
 
 const chromePath=process.env.CHROME_PATH||['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(existsSync);
 assert.ok(chromePath,'Chromium is required for this browser regression');
-const server=await createServer({server:{host:'127.0.0.1',port:0}});
+const server=await createServer({define:{"import.meta.env.VITE_LEKTRUS_BACKEND":JSON.stringify("selfhost"),
+  "import.meta.env.VITE_LEKTRUS_API_ORIGIN":JSON.stringify("")},server:{host:'127.0.0.1',port:0}});
 const profile=await mkdtemp(path.join(tmpdir(),'lektrus-vnext-renderer-'));
 let chrome,ws;
 try{
@@ -247,6 +248,37 @@ try{
   assert.ok(checklist.checklistItems.length>0);
   assert.deepEqual(checklist.checklistDone,checklist.checklistItems.map(()=>false));
   console.log("Native Alt-drag and teacher assignment with rejected write and retry passed");
+  await evaluate(`(()=>{
+    localStorage.setItem("lektrus.selfhost.session.v1",JSON.stringify({
+      access_token:"fixture",refresh_token:"fixture",user:{id:"test"},expires_at:Date.now()/1000+3600
+    }));
+    window.snapshotRequests=[];
+    window.confirm=()=>false;
+    window.fetch=async (input,init)=>{
+      const url=new URL(input,location.href);
+      if(url.pathname.endsWith("/ink-vnext/history"))return Response.json({
+        complete:false,snapshot:{epoch:1,checkpoint:4},entries:[3,7].map(n=>({
+          id:100+n,last_sequence:n,first_sequence:n,recorded_at:"2026-01-01",author:"Учитель",operation_count:1
+        }))
+      });
+      if(url.pathname.endsWith("/ink-vnext/snapshot")){
+        snapshotRequests.push([init.method,url.search]);
+        return Response.json({title:"Копия урока",sequence:7,id:"copy"},{status:201});
+      }
+      return Response.json({},{status:404});
+    };
+    document.querySelector('[title="Журнал подтверждённых действий"]').click();
+  })()`);
+  await until("document.querySelectorAll('.history-list .history-row').length===2","server history");
+  assert.equal(await evaluate("document.querySelectorAll('.history-list button').length"),1);
+  await evaluate("document.querySelector('.history-list button').click()");
+  assert.deepEqual(await evaluate("snapshotRequests"),[]);
+  await evaluate("window.confirm=()=>true;document.querySelector('.history-list button').click()");
+  await until("document.querySelector('.history-modal [role=status]')?.textContent.includes('Копия урока')","snapshot copied");
+  assert.deepEqual(await evaluate("snapshotRequests"),[["POST","?epoch=1&entry=107"]]);
+  assert.equal(await evaluate("writes.length"),3);
+  console.log("Native version copy honours compaction, cancellation and source isolation");
+
 
 
 }finally{

@@ -163,7 +163,7 @@ import { ensureBoardAssets, getAsset, getDisplayAsset, putAsset, retainAssetObje
 import { readInkPreferences, writeInkPreferences, withInkSetting } from "./inkPreferences";
 import { canUseAuthoritySessionTool, readBoardSessionTool, writeBoardSessionTool } from "./boardToolSession";
 import { cachedBoardPreview, scheduleBackgroundBoardPreview } from "./boardPreview";
-import { getBoardHistoryVersion, listBoardActivity, listBoardHistory, listVNextHistory, type BoardHistoryEntry, type VNextHistoryEntry } from "./historyStore";
+import { getBoardHistoryVersion, listBoardActivity, listBoardHistory, listVNextHistory, copyVNextSnapshot, type VNextHistory, type BoardHistoryEntry, type VNextHistoryEntry } from "./historyStore";
 import { changesSinceLastVisit, recentBoardHistory } from "./boardHistoryUtils";
 import { createBoardComment, listBoardComments, listBoardCommentParticipants, setBoardCommentResolved, type BoardCommentParticipant, type BoardCommentThread } from "./commentThreadsStore";
 import { subscribeBoardComments } from "./commentRealtime";
@@ -2272,7 +2272,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const [sharing, setSharing] = useState(false);
   const [historyOpen,setHistoryOpen]=useState(false);
   const [historyRows,setHistoryRows]=useState<BoardHistoryEntry[]>([]);
-  const [vnextHistoryRows,setVnextHistoryRows]=useState<VNextHistoryEntry[]>([]);
+  const [vnextHistory,setVnextHistory]=useState<VNextHistory>({entries:[]});
+  const [snapshotNotice,setSnapshotNotice]=useState("");
+  const [copyingSnapshot,setCopyingSnapshot]=useState(false);
+  const snapshotAccess=isBoardOwner&&!isStudent&&authorityEditor&&!authorityEditor.imported&&
+    vnextHistory.snapshot?.epoch===authorityEditor.epoch?vnextHistory.snapshot:undefined;
   const [historyBusy,setHistoryBusy]=useState(false);
   const [historyError,setHistoryError]=useState("");
   const [recentChanges,setRecentChanges]=useState<BoardHistoryEntry[]>([]);
@@ -4208,13 +4212,32 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const openHistory=async()=>{
     if(!historyEnabled){setNotice("История версий доступна зарегистрированным участникам при серверной синхронизации");return}
     setHistoryOpen(true);setHistoryBusy(true);setHistoryError("");
-    try{if(applicationServices)setVnextHistoryRows(await listVNextHistory(boardSummary.id,100));
+    setSnapshotNotice("");
+    try{if(applicationServices)setVnextHistory(await listVNextHistory(boardSummary.id,100));
       else setHistoryRows(await listBoardHistory(boardSummary.id,100))}
     catch(error){setHistoryError(error instanceof Error?error.message:"Не удалось загрузить историю")}
     finally{setHistoryBusy(false)}
   };
+  const copySnapshot=async(entry?:VNextHistoryEntry)=>{
+    if(!authorityEditor||!snapshotAccess||historyBusy)return;
+    setSnapshotNotice("");
+    if(!entry&&(editing||metadataWrite.current||metadataQueue.current||releasedErase.current||
+        !authorityEditor.session.canStartGesture("objectMove")||authorityEditor.session.status().inFlight)){
+      setSnapshotNotice("Завершите редактирование и дождитесь подтверждения изменений.");
+      return;
+    }
+    const label=entry?`версию №${entry.last_sequence}`:"текущее подтверждённое состояние";
+    if(!window.confirm(`Сохранить ${label} в отдельную личную доску? Копия займёт место в вашем тарифе. Исходная доска останется без изменений.`))return;
+    setHistoryBusy(true);setCopyingSnapshot(true);
+    try{
+      const result=await copyVNextSnapshot(boardSummary.id,snapshotAccess.epoch,entry?.id);
+      setSnapshotNotice(`В списке досок появилась «${result.title}». Доступ есть только у вас.`);
+    }catch(error){
+      setSnapshotNotice(error instanceof Error?error.message:"Не удалось создать копию. Проверьте список досок.");
+    }finally{setHistoryBusy(false);setCopyingSnapshot(false)}
+  };
   const restoreHistoryVersion=async(entry:BoardHistoryEntry)=>{
-    if(authorityEditor){setNotice("Восстановление снимков нового движка пока недоступно");return}
+    if(authorityEditor)return;
     if(!canEdit){setNotice("У вас доступ только для просмотра");return}
     if(isStudent&&!isBoardOwner){setNotice("Восстановление всей доски доступно только владельцу или преподавателю");return}
     if(!window.confirm(`Восстановить версию №${entry.version}? Текущее состояние останется в истории после следующего сохранения.`))return;
@@ -10325,7 +10348,36 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       </div>}
       {studyOpen&&<div className="access-backdrop study-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setStudyOpen(false)}}><section className="access-modal study-modal" role="dialog" aria-modal="true" aria-label="Учебный режим"><div className="access-head"><div><h2>Учебный режим</h2><p>Пройдите мини-тесты и повторите карточки прямо на текущей доске</p></div><button onClick={()=>setStudyOpen(false)} aria-label="Закрыть">×</button></div><div className="study-tabs"><button className={studyTab==="quiz"?"active":""} onClick={()=>setStudyTab("quiz")}>Мини-тесты <b>{quizItems.length}</b></button><button className={studyTab==="flashcards"?"active":""} onClick={()=>setStudyTab("flashcards")}>Карточки <b>{flashcardItems.length}</b></button></div>{studyTab==="quiz"?<div className="study-quiz"><div className="study-summary"><article><b>{quizItems.length}</b><span>вопросов</span></article><article><b>{answeredQuizItems.length}</b><span>отвечено</span></article><article><b>{checkedQuizItems.length?`${correctQuizItems.length}/${checkedQuizItems.length}`:"—"}</b><span>результат</span></article><article><b>{checkedQuizItems.length?`${Math.round(correctQuizItems.length/checkedQuizItems.length*100)}%`:"—"}</b><span>точность</span></article></div>{quizItems.length===0?<div className="history-empty">На доске пока нет мини-тестов.</div>:<div className="study-question-list">{quizItems.map((item,index)=><article key={item.id} className={`study-question ${item.quizRevealed?"checked":""}`}><div><span>Вопрос {index+1}</span><strong>{item.text||"Вопрос"}</strong><small>{item.quizSelected==null?"Нет ответа":item.quizRevealed?(item.quizSelected===item.quizCorrect?"✓ Верно":"× Ошибка"):`Выбран ${String.fromCharCode(65+(item.quizSelected??0))}`}</small></div><button onClick={()=>{setStudyOpen(false);setSelected([item.id]);setView(v=>({...v,x:-(item.x+item.width/2)*v.zoom+window.innerWidth/2,y:-(item.y+item.height/2)*v.zoom+window.innerHeight/2}))}}>Показать</button></article>)}</div>}<div className="study-actions"><button className="primary" disabled={!answeredQuizItems.length} onClick={checkQuizResults}>Проверить ответы</button><button className="secondary" disabled={!answeredQuizItems.length&&!checkedQuizItems.length} onClick={resetAllQuizAnswers}>Пройти заново</button></div></div>:<div className="study-flashcards"><div className="study-summary"><article><b>{flashcardItems.length}</b><span>карточек</span></article><article><b>{knownFlashcards}</b><span>знаю</span></article><article><b>{againFlashcards}</b><span>повторить</span></article><article><b>{flashcardItems.length?`${Math.round(knownFlashcards/flashcardItems.length*100)}%`:"—"}</b><span>освоено</span></article></div>{currentStudyCard?<div className="study-card-stage"><div className="study-card-counter">{Math.min(studyCardIndex+1,flashcardItems.length)} / {flashcardItems.length}</div><div className="study-card-wrap"><FlashcardView item={currentStudyCard} onFlip={()=>flipFlashcard(currentStudyCard)}/></div><div className="study-card-grade"><button className="again" onClick={()=>markStudyCard("again")}>Повторить</button><button className="known" onClick={()=>markStudyCard("known")}>Знаю</button></div><div className="study-card-nav"><button onClick={()=>setStudyCardIndex(i=>(i-1+flashcardItems.length)%flashcardItems.length)}>← Предыдущая</button><button onClick={()=>setStudyCardIndex(i=>(i+1)%flashcardItems.length)}>Следующая →</button></div></div>:<div className="history-empty">На доске пока нет карточек.</div>}<div className="study-actions"><button className="secondary" disabled={!knownFlashcards&&!againFlashcards} onClick={resetFlashcardProgress}>Сбросить прогресс</button></div></div>}</section></div>}
       {discussionOpen&&<aside className="board-chat-drawer" role="complementary" aria-label="Чат доски"><div className="board-chat-head"><div><h2>Чат доски</h2><p>{title}</p></div><button className="board-chat-minimize" disabled={discussionBusy} onClick={()=>{setDiscussionOpen(false);setChatOpen(false)}} title="Свернуть чат" aria-label="Свернуть чат">−</button></div>{discussionError&&<div className="access-notice">{discussionError}</div>}<div className="discussions-list">{discussionBusy&&discussionRows.length===0&&<div className="history-empty">Загружаем…</div>}{!discussionBusy&&discussionRows.length===0&&<div className="history-empty">Сообщений пока нет. Напишите первое ниже.</div>}{discussionRows.filter(x=>!x.parent_id).map(row=>{const focused=discussionFocusId===row.id||discussionRows.some(x=>x.id===discussionFocusId&&x.parent_id===row.id);return <div id={`discussion-${row.id}`} className={`discussion-thread ${row.resolved?"resolved":""} ${focused?"focused":""}`} key={row.id}><article className="discussion-card"><div className="discussion-meta"><strong>{row.author_name}</strong><span>{new Date(row.created_at).toLocaleString("ru-RU")}{row.resolved?" · решено":""}</span></div><div className="discussion-body">{row.body}</div><div className="discussion-actions"><button onClick={()=>setDiscussionReplyTo(row.id)}>Ответить</button>{canEdit&&<button disabled={discussionBusy} onClick={()=>void toggleDiscussionResolved(row)}>{row.resolved?"Открыть снова":"Решено"}</button>}</div></article>{discussionRows.filter(x=>x.parent_id===row.id).map(reply=><article className={`discussion-card discussion-reply ${discussionFocusId===reply.id?"focused-reply":""}`} key={reply.id}><div className="discussion-meta"><strong>{reply.author_name}</strong><span>{new Date(reply.created_at).toLocaleString("ru-RU")}</span></div><div className="discussion-body">{reply.body}</div></article>)}</div>})}</div><div className="discussion-compose">{discussionReplyTo&&<div className="discussion-replying">Ответ на сообщение <button onClick={()=>setDiscussionReplyTo(null)}>отменить</button></div>}{discussionParticipants.length>0&&<div className="discussion-mentions"><span>Упомянуть:</span>{discussionParticipants.filter(x=>x.user_id!==authUser.id).slice(0,8).map(person=><button type="button" key={person.user_id} onClick={()=>insertDiscussionMention(person)}>@{person.display_name}</button>)}</div>}<textarea value={discussionDraft} onChange={e=>setDiscussionDraft(e.target.value)} maxLength={4000} placeholder={discussionReplyTo?"Напишите ответ…":"Сообщение в чат…"} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();void sendDiscussion()}}}/><button disabled={discussionBusy||!discussionDraft.trim()} onClick={()=>void sendDiscussion()}>Отправить</button><small>Ctrl+Enter · сообщения относятся только к этой доске</small></div></aside>}
-      {historyOpen&&applicationServices&&<div className="access-backdrop history-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}><section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История действий"><div className="access-head"><div><h2>История изменений</h2><p>Подтверждённые действия участников нового движка</p></div><button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button></div><button type="button" disabled={historyBusy} onClick={()=>void openHistory()}>Обновить</button>{historyBusy&&<div className="history-empty">Загружаем…</div>}{historyError&&<div className="access-notice">{historyError}</div>}{!historyBusy&&!historyError&&!vnextHistoryRows.length&&<div className="history-empty">В доступном журнале пока нет записей. Новые действия могут появиться с задержкой.</div>}{!historyError&&<div className="history-list">{vnextHistoryRows.map(entry=><div className="history-row history-rich-row" key={entry.id}><div className="history-main"><div className="history-title-line"><strong>{entry.author}</strong><span className="history-author">Операций: {entry.operation_count}</span></div><span>{new Date(entry.recorded_at).toLocaleString("ru-RU")} · диапазон №{entry.first_sequence}–{entry.last_sequence}</span></div></div>)}</div>}<p className="share-note">Доступна сводка зарегистрированных сервером действий за последние 7 дней текущего режима. Записи сгруппированы, могут появляться с задержкой или быть неполными. Это не снимки доски. Восстановление версии пока недоступно.</p></section></div>}
+      {historyOpen&&applicationServices&&<div className="access-backdrop history-backdrop"
+        onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}>
+        <section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История действий">
+          <div className="access-head">
+            <div><h2>История изменений</h2><p>Подтверждённые действия участников за последние 7 дней</p></div>
+            <button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button>
+          </div>
+          <div className="history-title-line">
+            <button type="button" disabled={historyBusy} onClick={()=>void openHistory()}>Обновить</button>
+            {snapshotAccess&&!historyError&&<button type="button" disabled={historyBusy}
+              onClick={()=>void copySnapshot()}>Создать копию текущей доски</button>}
+          </div>
+          {snapshotAccess&&<p className="share-note">Копия сохранит видимые объекты и вложения с текущим фоном.
+            Участники и их права доступа останутся на исходной доске. У старых записей может быть доступна только сводка.</p>}
+          {historyBusy&&<div className="history-empty" role="status">{copyingSnapshot?"Создаём отдельную доску…":"Загружаем…"}</div>}
+          {snapshotNotice&&<div className="access-notice" role="status">{snapshotNotice}</div>}
+          {historyError&&<div className="access-notice">{historyError}</div>}
+          {!historyBusy&&!historyError&&!vnextHistory.entries.length&&<div className="history-empty">В доступном журнале пока нет записей.</div>}
+          {!historyError&&<div className="history-list">{vnextHistory.entries.map(entry=>
+            <div className="history-row history-rich-row" key={entry.id}>
+              <div className="history-main">
+                <div className="history-title-line"><strong>{entry.author}</strong><span className="history-author">Операций: {entry.operation_count}</span></div>
+                <span>{new Date(entry.recorded_at).toLocaleString("ru-RU")} · диапазон №{entry.first_sequence}–{entry.last_sequence}</span>
+                {snapshotAccess&&entry.last_sequence>=snapshotAccess.checkpoint&&<button type="button" disabled={historyBusy}
+                  onClick={()=>void copySnapshot(entry)}>Восстановить №{entry.last_sequence} в копии</button>}
+              </div>
+            </div>)}</div>}
+          <p className="share-note">Действия сгруппированы по участникам. Сводка может быть неполной и обновляется с задержкой.</p>
+        </section>
+      </div>}
       {historyOpen&&!applicationServices&&<div className="access-backdrop history-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!historyBusy)setHistoryOpen(false)}}><section className="access-modal history-modal" role="dialog" aria-modal="true" aria-label="История версий"><div className="access-head"><div><h2>История изменений</h2><p>Кто и что менял между серверными сохранениями</p></div><button disabled={historyBusy} onClick={()=>setHistoryOpen(false)} aria-label="Закрыть">×</button></div>{historyBusy&&<div className="history-empty">Загружаем…</div>}{historyError&&<div className="access-notice">{historyError}</div>}{!historyBusy&&!historyError&&historyRows.length===0&&<div className="history-empty">История пока пуста. Изменения появятся после серверного сохранения доски.</div>}<div className="history-list">{historyRows.map((entry,index)=>{const changes=entry.added_count+entry.removed_count+entry.changed_count;return <div className="history-row history-rich-row" key={entry.id}><div className="history-main"><div className="history-title-line"><strong>{index===0?"Текущая сохранённая":`Версия №${entry.version}`}</strong><span className="history-author">{entry.saved_by_name||"Участник"}</span></div><span>{new Date(entry.saved_at).toLocaleString("ru-RU")} · объектов: {entry.item_count}{entry.ink_count ? " · штрихов: "+entry.ink_count : ""}</span><div className="history-delta" aria-label="Изменения версии">{entry.added_count>0&&<b className="history-added">+{entry.added_count} добавлено</b>}{entry.changed_count>0&&<b className="history-changed">~{entry.changed_count} изменено</b>}{entry.removed_count>0&&<b className="history-removed">−{entry.removed_count} удалено</b>}{changes===0&&<b className="history-unchanged">Без изменений объектов</b>}</div></div>{canEdit&&(!isStudent||isBoardOwner)&&<button disabled={historyBusy||index===0} onClick={()=>void restoreHistoryVersion(entry)}>{index===0?"Текущая":"Восстановить"}</button>}</div>})}</div><p className="share-note">Хранятся последние 100 серверных снимков. Сводка сравнивает объекты с предыдущей версией. Восстановление создаёт новое состояние и не удаляет историю.</p></section></div>}
       {recentChangesOpen&&recentChanges.length>0&&!publicPresentation&&
          <aside className="board-recent-changes" aria-label="Последние изменения доски">

@@ -28,8 +28,19 @@ export async function listBoardActivity(boardId:string,limit=100):Promise<BoardA
 }
 
 export type VNextHistoryEntry={id:number;recorded_at:string;author:string;operation_count:number;first_sequence:number;last_sequence:number};
-export async function listVNextHistory(boardId:string,limit=100):Promise<VNextHistoryEntry[]>{
- const result=await selfhostRequest<{entries:VNextHistoryEntry[];retention_days:number;complete:false}>(`/api/v1/boards/${encodeURIComponent(boardId)}/ink-vnext/history?limit=${Math.max(1,Math.min(100,limit))}`);
+export type VNextHistory={
+ entries:VNextHistoryEntry[];
+ snapshot?:{epoch:number;checkpoint:number};
+};
+export async function listVNextHistory(boardId:string,limit=100):Promise<VNextHistory>{
+ const result=await selfhostRequest<VNextHistory & {retention_days:number;complete:false}>(`/api/v1/boards/${encodeURIComponent(boardId)}/ink-vnext/history?limit=${Math.max(1,Math.min(100,limit))}`);
  if(!Array.isArray(result.entries)||result.complete!==false)throw Error("Не удалось получить журнал действий");
- return result.entries;
+ return result;
+}
+
+export async function copyVNextSnapshot(boardId:string,epoch:number,entry?:number){
+ const params=new URLSearchParams({epoch:String(epoch)});
+ if(entry!==undefined)params.set("entry",String(entry));
+ return selfhostRequest<{id:string;title:string;sequence:number}>(
+   `/api/v1/boards/${encodeURIComponent(boardId)}/ink-vnext/snapshot?${params}`,{method:"POST"},120000);
 }
