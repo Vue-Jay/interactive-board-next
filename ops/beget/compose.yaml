@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?}
+      APP_PASSWORD: ${DB_APP_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sh:/docker-entrypoint-initdb.d/10-lektrus.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", 'PGPASSWORD="$$APP_PASSWORD" psql -h 127.0.0.1 -U lektrus -d lektrus -Atqc "SELECT 1"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [private]
+  app:
+    profiles: [site]
+    image: ${LEKTRUS_IMAGE:?}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    ports: ["127.0.0.1:${LEKTRUS_PORT:?}:8080"]
+    volumes: [data:/data]
+    environment:
+      DATABASE_URL: postgresql://lektrus:${DB_APP_PASSWORD:?}@db:5432/lektrus
+      LEKTRUS_JWT_SECRET: ${LEKTRUS_JWT_SECRET:?}
+      LEKTRUS_DEPLOYMENT_ORIGINS: ${LEKTRUS_ORIGIN:?}
+      LEKTRUS_PUBLIC_ORIGIN: ${LEKTRUS_ORIGIN:?}
+      LEKTRUS_ALLOWED_ORIGINS: ${LEKTRUS_ORIGIN:?}
+      LEKTRUS_ENABLE_REGISTRATION: "false"
+      LEKTRUS_ADMIN_MIGRATION_ENABLED: "false"
+      LEKTRUS_ANDROID_RELEASE_DIR: ""
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request as u; assert json.load(u.urlopen('http://127.0.0.1:8080/api/v1/ready',timeout=3))['ok'] is True"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    networks: [private, outbound]
+  files:
+    profiles: [maintenance]
+    image: ${LEKTRUS_IMAGE:?}
+    pull_policy: never
+    network_mode: none
+    entrypoint: ["python", "/files.py"]
+    volumes:
+      - data:/data
+      - ./files.py:/files.py:ro
+networks:
+  private: {internal: true}
+  outbound:
+volumes:
+  pgdata:
+  data:

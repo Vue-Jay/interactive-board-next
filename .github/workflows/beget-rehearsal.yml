@@ -1,0 +1,34 @@
+name: Beget offline migration rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ops/beget/**'
+      - '.github/workflows/beget-rehearsal.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beget-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  restore-and-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install backup client and build the same application as Amvera
+        run: |
+          sudo systemd-analyze verify ops/beget/lektrus*
+          client=$(docker create restic/restic:0.18.0 version)
+          docker cp "$client:/usr/bin/restic" "$RUNNER_TEMP/restic"
+          docker rm "$client"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          docker build -f deploy/amvera/Dockerfile -t lektrus-rehearsal:base .
+      - name: Verify database, attachments, encrypted recovery and update
+        run: bash ops/beget/rehearsal.sh lektrus-rehearsal:base
