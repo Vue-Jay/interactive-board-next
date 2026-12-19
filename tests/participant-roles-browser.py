@@ -3103,13 +3103,23 @@ def main():
             finally:browser.close()
         return
     if "--sync-only" in sys.argv:
+        # Each CI group has a private API and Postgres. Standalone --sync-only
+        # keeps the complete original sequence for local reproduction.
+        args=sys.argv[sys.argv.index("--sync-only")+1:]
+        group=args[0] if args else "all"
+        if len(args)>1 or group not in ("all","guest-subject","eraser","undo"):
+            raise ValueError(f"Unknown sync group: {args}")
         with sync_playwright() as p:
             browser=p.chromium.launch(headless=True)
             try:
-                check_dense_guest_sync(browser)
-                check_shared_eraser_sync(browser)
-                check_undo_reconnect_sync(browser)
-                check_final_subject_gestures(browser,seed_owner)
+                if group in ("all","guest-subject"):
+                    check_dense_guest_sync(browser)
+                if group in ("all","eraser"):
+                    check_shared_eraser_sync(browser)
+                if group in ("all","undo"):
+                    check_undo_reconnect_sync(browser)
+                if group in ("all","guest-subject"):
+                    check_final_subject_gestures(browser,seed_owner)
             finally:
                 browser.close()
         return

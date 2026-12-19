@@ -26,7 +26,9 @@ from test_api import TEACHER, STUDENT, PASSWORD
 
 
 @pytest.mark.asyncio
-async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_path):
+@pytest.mark.parametrize("browser_group", ["undo", "eraser", "guest-subject"]
+                         if os.getenv("LEKTRUS_RUN_BROWSER_SYNC") == "1" else ["all"])
+async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_path,browser_group):
     monkeypatch.setenv("LEKTRUS_ASSETS_DIR",str(tmp_path/"private-assets"))
     monkeypatch.setenv("LEKTRUS_DEPLOYMENT_ORIGINS","https://lektrus.ru,https://lectrus.ru,http://127.0.0.1:5173")
     _login_attempts.clear()
@@ -453,7 +455,7 @@ async def test_two_live_sockets_receive_revision_then_revoke(monkeypatch,tmp_pat
                         else:raise AssertionError("Vite did not start")
                         print("legacy Chromium sync acceptance starting",flush=True)
                         browser=await asyncio.create_subprocess_exec(
-                            sys.executable,"tests/participant-roles-browser.py","--sync-only",cwd=root,env=env,
+                            sys.executable,"tests/participant-roles-browser.py","--sync-only",browser_group,cwd=root,env=env,
                             stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT,start_new_session=True)
                         try:
                             output,_=await asyncio.wait_for(browser.communicate(),timeout=900)

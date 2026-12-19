@@ -206,6 +206,47 @@ try{
     assert.deepEqual(vnext,legacy,"vNext wrapper must preserve the identical fixed surface");
   }
   console.log("Native board shell: Legacy and vNext geometry identical in Chromium",JSON.stringify(layout));
+  // Mount the production editor against a controlled authoritative session.
+  await call('Emulation.setDeviceMetricsOverride',{width:1280,height:840,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html',url).href});
+  const source=await until(`(()=>{const el=document.querySelector('[data-object="source"]');if(!el)return;
+    const r=el.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`,"native selection");
+  const alt=(type,dx,dy)=>call('Input.dispatchMouseEvent',{type,modifiers:1,
+    x:source[0]+dx,y:source[1]+dy,button:type==='mouseMoved'?'none':'left',
+    buttons:type==='mouseReleased'?0:1,clickCount:1});
+  await alt("mousePressed",0,0);
+  await alt("mouseMoved",50,25);
+  await until("document.querySelector('[data-native-group-preview]')!==null","Alt drag preview");
+  assert.equal(await evaluate("writes.length"),0);
+  await call("Input.dispatchKeyEvent",{type:"keyDown",code:"Escape",key:"Escape"});
+  await call("Input.dispatchKeyEvent",{type:"keyUp",code:"Escape",key:"Escape"});
+  await alt("mouseReleased",50,25);
+  await until("!document.querySelector('[data-native-group-preview]')","cancel Alt drag");
+  assert.equal(await evaluate("writes.length"),0);
+  await alt("mousePressed",0,0);
+  await alt("mouseMoved",50,25);
+  await alt("mouseReleased",80,40);
+  await until("writes.length===1","Alt drag copy");
+  const copy=await evaluate("writes[0][0]");
+  assert.notEqual(copy.id,"source");
+  assert.deepEqual([copy.generation,copy.body.text,copy.x,copy.y],[0,"Образец",330,190]);
+  await evaluate("document.querySelector('.toolbar-ai-button').click()");
+  await until("!!document.querySelector('.board-ai-field input')","assignment editor");
+  await evaluate(`(()=>{const input=document.querySelector('.board-ai-field input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"Сложение чисел");
+    input.dispatchEvent(new Event("input",{bubbles:true}))})()`);
+  await until("document.querySelector('.board-ai-panel footer .secondary')?.disabled===false","generate enabled");
+  await evaluate("document.querySelector('.board-ai-panel footer .secondary').click()");
+  await until("!!document.querySelector('.board-ai-preview li')","generated exercises");
+  await evaluate("window.rejectWrite=true;document.querySelector('.board-ai-panel footer .primary').click()");
+  await until("writes.length===2&&!document.querySelector('.board-ai-panel footer .primary').disabled","rejected assignment retained");
+  await evaluate("window.rejectWrite=false;document.querySelector('.board-ai-panel footer .primary').click()");
+  await until("writes.length===3&&!document.querySelector('.board-ai-panel')","assignment accepted");
+  const checklist=await evaluate("writes[2][0].body");
+  assert.equal(checklist.kind,"checklist");
+  assert.ok(checklist.checklistItems.length>0);
+  assert.deepEqual(checklist.checklistDone,checklist.checklistItems.map(()=>false));
+  console.log("Native Alt-drag and teacher assignment with rejected write and retry passed");
 
 
 }finally{

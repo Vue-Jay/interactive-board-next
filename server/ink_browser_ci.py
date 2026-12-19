@@ -18,7 +18,9 @@ def ink(case):
 
 # Every browser case is assigned exactly once. Each worker has its own DB.
 SHARDS = {
-    'legacy': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke', '18m')],
+    'legacy': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke[undo]', '18m')],
+    'legacy-eraser': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke[eraser]', '18m')],
+    'legacy-guest': [(LEGACY + '::test_two_live_sockets_receive_revision_then_revoke[guest-subject]', '18m')],
     'classroom': [(LEGACY + '::test_thirty_socket_sustained_classroom_load', '8m')],
     'capacity': [(INK+'::test_native_fresh_board_normal_editor_lesson','5m')] + [(ink(case), '10m') for case in ('empty-two', 'mixed-1k-two', 'loaded-2700-two-1min')],
     'large': [(ink(case), '10m') for case in ('loaded-1k-five-1min',

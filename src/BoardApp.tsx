@@ -1,6 +1,6 @@
 import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
-import {beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
+import {captureAuthorityCopy,beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
 import UserAvatar from "./UserAvatar";
@@ -413,6 +413,7 @@ type Gesture = {
   handle?: string;
   transformItem?: Item;
   authorityGeneration?: number;
+  copyDrag?:ReturnType<typeof captureAuthorityCopy>;
   authorityResizePreview?: Item;
   authorityGroupGenerations?: Map<string,number>;
   authorityGroupPreview?: Item[];
@@ -2156,6 +2157,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditChecklist=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
+  // Native boards persist teacher-generated checklists through object_set.
+  // Free-form assistant commands still require the document editor.
+  const nativeAssignments=applicationServices&&!!authorityEditor?.nativeObjects&&canEditChecklist;
+  const showBoardAi=canEdit&&(!demoMode||nativeAssignments);
   const canUseMathSubjects=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditFrame=canEdit&&(!authorityEditor||!!authorityEditor.nativeObjects&&roleCapabilities.canCreateAssignments);
   const showAdminControls=(isAppAdmin||applicationServices&&!!onAdminInvisibleChange)&&rolePreview==="actual";
@@ -4887,7 +4892,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     y: (p.y - view.y) / view.zoom,
   });
   const generateBoardAi=async()=>{
-    if(!canCreateAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
+    if(!canCreateAssignments&&!nativeAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
     setBoardAiGenerating(true);
     try{
       await loadCurriculumSubjectModel();
@@ -4898,8 +4903,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       setNotice(error instanceof Error?error.message:"Не удалось создать задания");
     }finally{setBoardAiGenerating(false)}
   };
-  const insertBoardAi=()=>{
-    if(!canCreateAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
+  const insertBoardAi=async()=>{
+    if(!canCreateAssignments&&!nativeAssignments){setNotice("Создавать задания может только преподаватель с правом редактирования");return}
     if(!canEdit||!boardAiPreview.length)return;
     const rect=board.current?.getBoundingClientRect();if(!rect)return;
     const center=world({x:rect.width/2,y:rect.height/2});
@@ -4910,7 +4915,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       text:title,checklistItems:boardAiPreview,checklistDone:Array(boardAiPreview.length).fill(false),
       fontSize:16,color:"#5355c9"
     };
-    commit([...itemsRef.current,item]);
+    if(authorityEditor){
+      if(!nativeAssignments||boardAiGenerating)return;
+      if(title.length>200||boardAiPreview.length>40||boardAiPreview.some(row=>row.length>2000)){
+        setNotice("Сократите заголовок или разделите задания на части.");return;
+      }
+      setBoardAiGenerating(true);
+      try{
+        const saved=commit([...itemsRef.current,item]);
+        if(!saved)return;
+        await saved;
+        if(!boardMounted.current)return;
+      }catch{return} // commit reports the rejection and retains the preview
+      finally{if(boardMounted.current)setBoardAiGenerating(false)}
+    }else commit([...itemsRef.current,item]);
     fitToBounds(boardItemBounds([item]),120);
     setSelected([item.id]);setTool("select");setBoardAiOpen(false);setBoardAiPreview([]);
     setNotice(`AI добавил задания на доску · ${boardAiPreview.length}`);
@@ -5709,7 +5727,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(authorityEditor&&(g.mode==="drag"||g.mode==="hand-smart"&&g.handMoveSelection&&g.dragging||
       !["pan","hand-smart","marquee","lasso"].includes(g.mode))){
       const active=authorityGesture.current;authorityGesture.current=null;gesture.current=null;
-      try{if(active?.gesture===g)active.move?.finish()}catch(error){setNotice(String(error))}
+      if(g.copyDrag){
+        setAuthorityGroupPreview([]);
+        if(!cancel&&canEdit&&g.dragging){
+          try{placeCopies(g.copyDrag.finish(itemsRef.current,cloneItems))}
+          catch(error){setNotice(String(error))}
+        }
+      }else try{if(active?.gesture===g)active.move?.finish()}catch(error){setNotice(String(error))}
       setPath([]);setMarqueeRect(null);setPreview(null);setPanning(false);clearGuides();
       if(board.current?.hasPointerCapture(g.pointer))board.current.releasePointerCapture(g.pointer);
       return;
@@ -6328,8 +6352,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     let gestureBefore = itemsRef.current;
     let restoreBefore: Item[] | undefined;
-    if (mode === "drag" && e.altKey && ids.length) {
-      if(authorityEditor){setNotice("Копирование пока не подключено к новому движку.");return;}
+    let copyDrag:Gesture["copyDrag"];
+    if(mode==="drag"&&e.altKey&&ids.length&&authorityEditor){
+      try{
+        copyDrag=captureAuthorityCopy(authorityEditor.session,gestureBefore,ids,
+          !!authorityEditor.nativeObjects,item=>canTransformBoardObject(item)&&!structurallyLockedForStudent(item));
+      }catch(error){setNotice(String(error));return}
+    }else if (mode === "drag" && e.altKey && ids.length) {
       if(isStudent && ids.some(member=>structurallyLockedForStudent(itemsRef.current.find(item=>item.id===member)))) return;
       const original = itemsRef.current;
       const copies = cloneItems(original.filter((item) => ids.includes(item.id)), 0);
@@ -6357,6 +6386,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       view,
       before: gestureBefore,
       restore: restoreBefore,
+      copyDrag,
       ids,
       path: [gesturePoint],
       additive: e.shiftKey,
@@ -6575,6 +6605,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
   const dispatchAuthorityDrag=(g:Gesture,dx:number,dy:number):boolean=>{
     if(!authorityEditor)return false;
+    if(g.copyDrag){
+      setAuthorityGroupPreview(g.copyDrag.preview(dx,dy));
+      return true;
+    }
     let active=authorityGesture.current;
     if(active?.gesture!==g){
       active={gesture:g,move:null};authorityGesture.current=active;
@@ -11455,7 +11489,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className={`mobile-tools-more ${mobileToolsOpen?"active":""}`} aria-label="Все инструменты" title="Все инструменты" aria-expanded={mobileToolsOpen} onClick={()=>setMobileToolsOpen(v=>!v)}><Icon name={mobileToolsOpen?"chevron-left":"plus"} size={20}/></button>
         </nav>}
         {canEdit&&mobileToolsOpen&&<section className="mobile-tools-sheet" aria-label="Все инструменты">
-          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{!demoMode&&canEdit&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode("assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
+          <div className="mobile-tools-sheet-head"><strong>Инструменты</strong><div className="mobile-tools-sheet-head-actions"><button type="button" title="Настроить основные инструменты" aria-label="Настроить основные инструменты" onClick={()=>{setMobileToolsOpen(false);setLectrisCustomizeOpen(true)}}><Icon name="settings" size={18}/></button>{showBoardAi&&<button type="button" onClick={()=>{setMobileToolsOpen(false);setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(nativeAssignments?"assignment":"assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}} aria-label="AI-помощник" title="AI-помощник"><Icon name="robot" size={18}/></button>}<button type="button" className="mobile-command-search" onClick={()=>{setMobileToolsOpen(false);setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}} aria-label="Найти инструмент" title="Найти инструмент"><Icon name="search" size={18}/></button><button type="button" onClick={()=>setMobileToolsOpen(false)} aria-label="Закрыть">×</button></div></div>
           <div className="mobile-tools-groups">
             {mobileToolGroups.map(group=>({...group,label:!realBoardUI&&group.tools.includes("linkmedia")?"Фото / PDF":group.label,tools:group.tools.filter(id=>id!=="formula"&&toolAllowedForRole(id))})).filter(group=>group.tools.length>0).map(group=><div className="mobile-tools-group" key={group.label}><span>{group.label}</span>{["Текст","Фигуры","Таблицы и диаграммы"].includes(group.label)?<div className="lektrus-mobile-elements-catalogue"><LektrusElementsCatalogue {...elementCatalogueProps} mode={group.label==="Текст"?"text":group.label==="Фигуры"?"shapes":"data"}/></div>:<div>{group.tools.map(id=>{const t=tools.find(x=>x.id===id)!;return <button key={id} type="button" className={tool===id?"active":""} title={id==="linkmedia"?"Видео прикрепляется по ссылке":t.label} aria-label={id==="linkmedia"?"Видео":t.label} onClick={()=>{finishEdit();if(id==="eraser")setSpace(false);setTool(id);setMobileToolsOpen(false)}}><Icon name={t.icon} size={19}/><small>{toolShortLabel[id]}</small></button>})}</div>}</div>)}
           </div>
@@ -11479,7 +11513,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <button type="button" className="toolbar-more" aria-label={desktopToolsExpanded?"Закрыть меню инструментов":"Открыть все инструменты"} title={desktopToolsExpanded?"Закрыть меню инструментов":"Ещё инструменты"} aria-controls="lektrus-tool-overflow" aria-haspopup="dialog" onClick={()=>setDesktopToolsExpanded(v=>!v)} aria-expanded={desktopToolsExpanded}>
             <Icon name={desktopToolsExpanded?"chevron-left":"plus"} size={16}/><span className="tool-tooltip">{desktopToolsExpanded?"Свернуть":"Ещё инструменты"}</span>
           </button>
-          {!demoMode&&canEdit&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode("assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}}>
+          {showBoardAi&&<button type="button" className="toolbar-ai-button" title="AI-помощник по доске" aria-label="AI-помощник по доске" onClick={()=>{finishEdit();setBoardAiSubject(lectrisBoardOrganization.subject);setBoardAiMode(nativeAssignments?"assignment":"assistant");setBoardAiOpen(true);setBoardAiPreview([]);setBoardAiDetected("")}}>
             <Icon name="robot" size={18}/><span className="tool-tooltip">AI-помощник</span>
           </button>}
           <button type="button" className="toolbar-command-search" title="Найти инструмент · Ctrl+K" aria-label="Найти инструмент" onClick={()=>{setCommandPaletteQuery("");setCommandPaletteIndex(0);setCommandPaletteOpen(true)}}>
@@ -11609,12 +11643,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           <div><Icon name="media" size={17}/><span><b>На согласовании</b><small>{pendingAttachmentRequests.length===1?pendingAttachmentRequests[0].name:`Вложений: ${pendingAttachmentRequests.length}`}</small></span></div>
           <button onClick={()=>{for(const request of pendingAttachmentRequests)sendAttachmentRequest(request);setNotice("Запрос повторно отправлен преподавателю")}}>Отправить снова</button>
         </aside>}
-        {!demoMode&&boardAiOpen&&canEdit&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)setBoardAiOpen(false)}}>
+        {showBoardAi&&boardAiOpen&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)setBoardAiOpen(false)}}>
           <section className={`board-ai-panel ${boardAiMode==="assistant"?"has-assistant":""}`} role="dialog" aria-modal="true" aria-label="AI-помощник по доске">
-            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, поиск, анализ и учебные материалы</span></div></div><button type="button" onClick={()=>setBoardAiOpen(false)} aria-label="Закрыть">×</button></header>
+            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>{nativeAssignments?"Создайте задание и добавьте его на доску":"Команды, поиск, анализ и учебные материалы"}</span></div></div><button type="button" onClick={()=>setBoardAiOpen(false)} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
-              <button type="button" className={boardAiMode==="assistant"?"active":""} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
-              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
+              {!nativeAssignments&&<button type="button" className={boardAiMode==="assistant"?"active":""} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>}
+              <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments&&!nativeAssignments} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
               <div className="board-ai-chat-log" role="log" aria-live="polite">
@@ -11631,7 +11665,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               </form>
               <small className="board-ai-local-note">Работает локально. Изменения можно отменить; помощник пока понимает поддерживаемые команды, а не произвольный разговор.</small>
             </div>:<>
-            {canCreateAssignments&&<>
+            {(canCreateAssignments||nativeAssignments)&&<>
             <label className="board-ai-field"><span>Предмет</span><select value={boardAiSubject} onChange={e=>{setBoardAiSubject(e.target.value);setBoardAiPreview([]);setBoardAiDetected("")}}><option value="">Определить по теме</option>{LEKTRUS_SCHOOL_SUBJECTS.map(name=><option key={name} value={name}>{name}</option>)}</select></label>
             <label className="board-ai-field"><span>Тема</span><input value={boardAiTopic} onChange={e=>{setBoardAiTopic(e.target.value);setBoardAiPreview([]);setBoardAiDetected("")}} placeholder={aiTopicPlaceholder(boardAiSubject)}/></label>
             <div className="board-ai-options"><label><span>Уровень</span><select value={boardAiLevel} onChange={e=>{setBoardAiLevel(e.target.value as CurriculumAiLevel);setBoardAiPreview([])}}><option value="easy">Базовый</option><option value="medium">Средний</option><option value="hard">Углублённый</option></select></label><label><span>Количество</span><select value={boardAiCount} onChange={e=>{setBoardAiCount(Number(e.target.value));setBoardAiPreview([])}}><option value={3}>3</option><option value={5}>5</option><option value={6}>6</option><option value={8}>8</option><option value={10}>10</option><option value={15}>15</option></select></label></div>

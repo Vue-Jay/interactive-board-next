@@ -13,7 +13,11 @@ def nodes():
 
 def test_exact_partition():
     actual = nodes()
-    assert len(actual) == 30
+    assert len(actual) == 32
+    legacy = 'server/test_ws_e2e.py::test_two_live_sockets_receive_revision_then_revoke'
+    assert sorted(node for node in actual if node.startswith(legacy)) == [
+        f'{legacy}[{group}]' for group in ('eraser','guest-subject','undo')
+    ]
     native = 'server/test_ink_browser_e2e.py::test_native_fresh_board_normal_editor_lesson'
     assert [shard for shard, entries in SHARDS.items() if any(node == native for node, _ in entries)] == ['capacity']
     comparison = 'server/test_ink_browser_e2e.py::test_full_boardapp_paired_draw_comparison'

@@ -471,7 +471,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [legacy, sustained, erase, network, large, group, jitter, capacity, classroom, recovery, compare, compare-network]
+        shard: [legacy, legacy-eraser, sustained, erase, network, large, group, jitter, capacity, classroom, recovery, compare, compare-network, legacy-guest]
     services:
       postgres:
         image: postgres:17.6-alpine
