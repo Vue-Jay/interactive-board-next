@@ -2732,3 +2732,11 @@ async def test_native_snapshot_private_history_copy(client, monkeypatch, tmp_pat
         assert (await client.get(f"/api/v1/boards/{current}/assets/pic",headers=student)).status_code == 404
     finally:
         await gateway.aclose()
+
+
+@pytest.mark.asyncio
+async def test_five_independent_native_lessons(client, monkeypatch):
+    from ink_test_five_pairs import run_five_pairs
+    stats = await run_five_pairs(client, monkeypatch, rounds=10, interval=.05)
+    assert stats["peer_ms"]["n"] == stats["ack_ms"]["n"] == 100
+    print("Five native lessons over loopback", stats)
