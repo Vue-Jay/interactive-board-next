@@ -118,8 +118,6 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
       operations.push(...selectionPackets(edit,uid));
       if(operations.length>32)throw Error("Слишком большое выделение. Разделите его на части.");
     }
-    if((ink.length||layers)&&new TextEncoder().encode(JSON.stringify(operations)).length>512*1024)
-      throw Error("Слишком большое выделение. Разделите его на части.");
     if(order&&ink.length){
       const slots=new Map(order.map((id,i)=>[id,i]));
       const rank=(op:Record<string,unknown>)=>slots.get(String(op.object_id??op.stroke_id))??-1;
@@ -128,13 +126,13 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     if(layers){
       const revision=store.getLayout().revision;
       operations.push({type:"layout",op_id:uid(),revision,layout:readLayout({revision,data:layers},store.getSequence()).data});
-      if(operations.length>32||new TextEncoder().encode(JSON.stringify(operations)).length>512*1024)
+      if(operations.length>32)
         throw Error("Слишком большое выделение. Разделите его на части.");
     }
     return new Promise<void>((resolve,reject)=>{
       setting={ops:operations,before,ink,resolve,reject};
       notify();
-      void enqueue(operations).catch(error=>{
+      void transport.enqueue(operations,false,{atomicSelection:true}).catch(error=>{
         if(setting?.before===before){setting=null;notify()}
         reject(error);
       });
@@ -143,8 +141,13 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   function idle(){return !setting&&!pointer&&!local.pendingCount()&&!move.isBusy()&&!erase.isBusy()&&!objectMove.isBusy()}
   function guardReady(){return !options.guardMetadata||transport.getGuardState()?.ready===true}
   function writable(){return !!trackedOutbox&&!closed&&!blocked&&state==="online"&&recovered&&guardReady()&&transport.isMixedAdmitted()}
+  let hiddenIds=store.getLayout().data.hidden;
+  let hidden=new Set(hiddenIds);
   function canEdit(s:ConfirmedStroke,kind:Kind){
-    return !transport.isLockedInk(s.id)&&!store.getLayout().data.hidden.includes(s.id)&&options.canEdit(s,kind);
+    // An eraser sweep can touch thousands of candidates in one frame.
+    const next=store.getLayout().data.hidden;
+    if(next!==hiddenIds){hiddenIds=next;hidden=new Set(next)}
+    return !transport.isLockedInk(s.id)&&!hidden.has(s.id)&&options.canEdit(s,kind);
   }
   function guardChanged(){
     if(closed||blocked)return;

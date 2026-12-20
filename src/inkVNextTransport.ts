@@ -99,6 +99,10 @@ export function createInkTransport(options:Options){
     sequence:()=>store.getSequence(),
     send:claim=>send(JSON.stringify({type:"queue_retire",request_id:claim.requestId,receipt_through:claim.receiptThrough})),
   });
+  // A short peek under the exclusive writer lease covers the entire FIFO.
+  // Removing its acknowledged prefix cannot expose any more unsent rows.
+  // If enqueue completes during peek, keep the newer notification pending.
+  let enqueueVersion=0,drainedVersion=-1;
   let pumping=false,repump=false,guardDeferred=false,bufferRetry:number|undefined,bufferDeadline:number|undefined;
   const setState=(next:InkConnectionState,reason?:string)=>{
     state=next;
@@ -114,7 +118,7 @@ export function createInkTransport(options:Options){
     ready=caught=drawBound=editBound=objectBound=false;guardDeferred=false;
     clearTimer(bufferRetry);clearTimer(bufferDeadline);bufferRetry=bufferDeadline=undefined;
     for(const entry of pending.values())clearTimer(entry.timeout);
-    pending.clear();retirementMs=undefined;store.abortSnapshot();
+    drainedVersion=-1;pending.clear();retirementMs=undefined;store.abortSnapshot();
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
     guard?.reset();mixed?.reset();confirmation.reset();
@@ -284,7 +288,8 @@ export function createInkTransport(options:Options){
       // metadata readiness. A deferred pump resumes once, not every poll.
       if(guard&&!guard.status().ready){guardDeferred=true;clearBufferWait();return}
       guardDeferred=false;
-      if(!mixedAdmitted){clearBufferWait();return}
+      if(!mixedAdmitted||drainedVersion===enqueueVersion){clearBufferWait();return}
+      const peekVersion=enqueueVersion;
       const batches=await outbox.peek(windowSize);
       if(generation!==epoch||!caught||!ready||!ws||stopped||blocked)return;
       if(guard&&!guard.status().ready){guardDeferred=true;clearBufferWait();return}
@@ -314,6 +319,8 @@ export function createInkTransport(options:Options){
         try{send(batch.wire)}catch{reconnect("send_failed");return}
         bytes+=batch.bytes;
       }
+      if(generation===epoch&&batches.length<windowSize&&batches.every(b=>pending.has(b.requestId)))
+        drainedVersion=peekVersion;
       clearBufferWait();
     }catch{if(generation===epoch)block("outbox_storage_error")}
     finally{
@@ -498,15 +505,22 @@ export function createInkTransport(options:Options){
     isLockedInk:(id:string)=>guard?.isLocked(id)??false,
     start:()=>{if(!stopped&&!blocked&&!ws&&retry===undefined&&state!=="connecting")void connect()},
     canBindDraw:()=>drawBound,
-    async enqueue(operations:readonly Record<string,unknown>[],bindDraw=false){
+    async enqueue(operations:readonly Record<string,unknown>[],bindDraw=false,policy?:{atomicSelection:true}){
       if(!outbox)throw new Error("transport_read_only");
       if(stopped||blocked)throw new Error("transport_not_writable");
       try{
         if(bindDraw&&(!drawBound||!outbox.enqueueDraw))throw Error("draw_binding_not_negotiated");
         const batch=await (bindDraw?outbox.enqueueDraw!(operations):
           editBound&&canBindInkEdit(operations,objectBound)?outbox.enqueueEdit!(operations):outbox.enqueue(operations));
-        void pump();return batch;
-      }catch(error){block("outbox_storage_error");throw error}
+        enqueueVersion++;void pump();return batch;
+      }catch(error){
+        // The outbox checks the final UTF-8 size, including bound IDs,
+        // before adding a row. A rejected atomic selection has no unsent
+        // samples or committed prefix. Keep streaming failures fail-closed.
+        if(policy?.atomicSelection&&error instanceof Error&&error.message==="outbox_batch_too_large")
+          throw Error("Слишком большое выделение. Разделите его на части.");
+        block("outbox_storage_error");throw error;
+      }
     },
     // Explicit recovery after credentials/permissions are fixed; no implicit
     // deletion or rewrite of a rejected operation.

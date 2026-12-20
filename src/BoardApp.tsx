@@ -2159,8 +2159,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const canEdit=roleCapabilities.canEdit&&!rollbackDenied&&(!authorityEditor||authorityEditor.canWrite);
   const canEditTable=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
   const canEditChecklist=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
-  // Native boards persist teacher-generated checklists through object_set.
-  // Free-form assistant commands still require the document editor.
+  // Assistant mutations use the same permission and receipt gates as toolbar actions.
   const nativeAssignments=applicationServices&&!!authorityEditor?.nativeObjects&&canEditChecklist;
   const showBoardAi=canEdit&&(!demoMode||nativeAssignments);
   const canUseMathSubjects=canCreateAssignments||!!authorityEditor?.nativeObjects&&canEdit&&roleCapabilities.canCreateAssignments;
@@ -4692,6 +4691,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         // Lock mutation on an existing object still requires its own policy.
         if(!old&&body.locked===false)delete body.locked;
         if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
+        if(!old&&body.kind==="connector"){
+          body.arrowHeadStyle??="triangle";
+          body.arrowHeadSize??=8;
+        }
+        if(body.kind==="quiz"&&body.quizSelected===-1)delete body.quizSelected;
         if(body.kind==="graph"){
           body.color??="#4267ce";
           if(body.schoolDiagram||body.subjectBoardEntries||body.graphFigureId?.startsWith("chem-")){
@@ -4715,7 +4719,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               "scienceReactionSteps","graphFigureId","graphExpression","graphTriangleVertex","graphFreePathStart","graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea","graphRotationX","graphRotationY","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphPurpose","graphAxisMode","graphType","graphTriangleInputMode","graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints","graphParallelMarks","graphTriangleLines","graphGivenSides","graphGivenAngles","chartStyle","chartEntries","scienceMechanics","scienceOptics","scienceCircuit","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]:
             body.kind==="fraction"?["color","fractionMode","fractionNumerator","fractionDenominator"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
-            body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
+            body.kind==="table"?["color","name","tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
             ["color","shapeType","fontSize","lineHeight","fontWeight","fontStyle","textAlign","textDecoration","textList",
               ...(body.kind==="sticky"?["stickerInk"]:[])])]);
         if(Object.entries(body).some(([field,value])=>value!==undefined&&!allowed.has(field))||
@@ -5062,8 +5066,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   };
 
   const aiTransferHandledRef = useRef<string|null>(null);
+  const transferReady=authorityEditor
+    ?nativeAssignments&&authorityEditor.getItems()!=null&&authorityEditor.session.canStartGesture("objectMove")
+    :!demoMode&&canCreateAssignments;
   useEffect(()=>{
-    if(demoMode||!canCreateAssignments)return;
+    if(!transferReady)return;
     const transfer=peekAiBoardTransfer();
     if(!transfer||aiTransferHandledRef.current===transfer.queuedAt)return;
     const rect=board.current?.getBoundingClientRect();
@@ -5072,12 +5079,18 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const center=world({x:rect.width/2,y:rect.height/2});
     const created=createAiBoardItems(transfer.draft,center,createId);
     if(!created.length){aiTransferHandledRef.current=null;setNotice("Не удалось разобрать AI-черновик");return}
-    commit([...itemsRef.current,...created]);
-    setSelected(created.map(x=>x.id));
-    setTool("select");
-    clearAiBoardTransfer();
-    setNotice(created.length===1?"AI-материал добавлен на доску":`AI-материалы добавлены на доску · ${created.length}`);
-  },[boardSummary.id,canCreateAssignments,demoMode]);
+    const saved=commit([...itemsRef.current,...created]);
+    // Never consume a rejected draft or a newer transfer from another tab.
+    if(authorityEditor&&!saved)return;
+    const complete=()=>{
+      if(peekAiBoardTransfer()?.queuedAt===transfer.queuedAt)clearAiBoardTransfer();
+      if(!boardMounted.current)return;
+      setSelected(created.map(x=>x.id));setTool("select");
+      setNotice(created.length===1?"AI-материал добавлен на доску":`AI-материалы добавлены на доску · ${created.length}`);
+    };
+    if(saved)void saved.then(complete).catch(()=>{/* commit retains the draft and reports errors */});
+    else complete();
+  },[boardSummary.id,transferReady]);
 
   const zoom = (factor: number, anchor?: Point) => {
     if (gesture.current) return;
@@ -5112,6 +5125,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setBoardAssistantMessages(current=>[...current,{id:createId(),role:"user" as const,text:prompt}].slice(-30));
     setBoardAssistantBusy(true);
     const respond=(text:string)=>setBoardAssistantMessages(current=>[...current,{id:createId(),role:"assistant" as const,text}].slice(-30));
+    async function applyItems(next:Item[]){
+      if(!boardMounted.current)throw Error("Доска закрыта.");
+      const saved=commit(next);
+      if(authorityEditor&&!saved)throw Error("Изменения не внесены. Проверьте права и состояние доски.");
+      await saved;
+    }
     try{
       const command=parseBoardAssistantCommand(prompt);
       const assistantItems=itemsRef.current.filter(item=>!item.hidden);
@@ -5136,7 +5155,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         else if(!canEdit)respond("У вас доступ только для просмотра.");
         else if(isStudent&&mutation.matches.some(item=>structurallyLockedForStudent(item)))respond("Ученик может выполнять задание, но не изменять его конструкцию.");
         else{
-          commit(mutation.items);
+          await applyItems(mutation.items);
           setSelected(mutation.selectedIds);
           if(command.kind!=="hide")fitToBounds(mutation.bounds,110);
           const messages:Partial<Record<typeof command.kind,string>>={
@@ -5156,7 +5175,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="unsupported")respond("Объект заблокирован или не поддерживает это изменение. Сначала разблокируйте его.");
         else{
-          commit(mutation.items);
+          await applyItems(mutation.items);
           setSelected(mutation.selectedIds);respond(`Обновил название или текст у ${mutation.matches.length} ${mutation.matches.length===1?"объекта":"объектов"}.`);
         }
       }else if(command.kind==="duplicate"){
@@ -5164,7 +5183,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="unsupported")respond("Объект заблокирован и не может быть скопирован. Сначала разблокируйте его.");
         else{
-          commit(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
+          await applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
           respond(`Создал ${mutation.selectedIds.length} ${russianCountWord(mutation.selectedIds.length,"копию","копии","копий")} найденных объектов и выделил их. Исходное содержимое и тип объектов сохранены.`);
         }
       }else if(command.kind==="resize"){
@@ -5172,7 +5191,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="unsupported")respond("Объект заблокирован и не может изменить размер. Сначала разблокируйте его.");
         else{
-          commit(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
+          await applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
           const label={larger:"больше",smaller:"меньше",wider:"шире",narrower:"уже",taller:"выше",shorter:"ниже"}[command.direction];
           respond(`Изменил размер у ${mutation.matches.length} ${mutation.matches.length===1?"объекта":"объектов"}: ${label} на ${command.percent}%. Центр объекта сохранён.`);
         }
@@ -5184,7 +5203,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(mutation.status==="not-found")respond(`Не нашёл объект «${command.query}».`);
         else if(mutation.status==="unsupported")respond("Объект заблокирован и не может быть перемещён. Сначала разблокируйте его.");
         else{
-          commit(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
+          await applyItems(mutation.items);setSelected(mutation.selectedIds);fitToBounds(mutation.bounds,110);
           respond(`Переместил ${mutation.matches.length} ${mutation.matches.length===1?"объект":"объекта"} ${command.direction==="left"?"влево":command.direction==="right"?"вправо":command.direction==="up"?"вверх":command.direction==="down"?"вниз":"в центр доски"}.`);
         }
       }else if(command.kind==="delete"){
@@ -5195,10 +5214,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         else{
           const mutation=applyBoardAssistantMutation(itemsRef.current,command,{confirmed:true});
           if(mutation.status==="unsupported")respond("Объект заблокирован и не может быть удалён. Сначала разблокируйте его.");
-          else{commit(mutation.items);setSelected([]);respond(`Удалил ${mutation.matches.length} ${mutation.matches.length===1?"элемент":"элементов"}.`);}
+          else{await applyItems(mutation.items);setSelected([]);respond(`Удалил ${mutation.matches.length} ${mutation.matches.length===1?"элемент":"элементов"}.`);}
         }
       }else if(command.kind==="history"){
-        if(remoteEnabled){
+        if(applicationServices){
+          const {entries}=await listVNextHistory(boardSummary.id,40);
+          respond(entries.length?entries.map(e=>`${e.author} · №${e.first_sequence}–${e.last_sequence} · операций ${e.operation_count}`).join("\n"):"В журнале пока нет записей.");
+        }else if(remoteEnabled){
           try{respond(summarizeBoardActivity(await listBoardActivity(boardSummary.id,40)))}
           catch{respond("Не удалось получить серверную историю изменений. Проверьте соединение или откройте историю доски вручную.")}
         }else{
@@ -5215,6 +5237,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           respond(`Серверная история недоступна офлайн. В локальной истории отмены ${localSteps} шагов. Последний шаг: добавлено ${added}, изменено ${changed}, удалено ${removed}; сейчас на доске ${itemsRef.current.length} элементов.`);
         }
       }else if(command.kind==="undo"||command.kind==="redo"){
+        if(authorityEditor){
+          const session=authorityEditor.session,back=command.kind==="undo";
+          if(gesture.current||!canEdit||boardResumePendingRef.current||!(back?session.canUndo():session.canRedo())){
+            respond("Сейчас это действие недоступно.");return;
+          }
+          await (back?session.undo():session.redo());
+          respond(back?"Отправил отмену действия.":"Отправил повтор действия.");return;
+        }
         const before=usePersonalUndo?personalHistory.current.cursor:index.current;
         undo(command.kind==="undo"?-1:1);
         respond((usePersonalUndo?personalHistory.current.cursor:index.current)===before?"Дальше в этом направлении действий нет.":command.kind==="undo"?"Последнее действие отменено.":"Действие повторено.");
@@ -5236,11 +5266,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(!created)respond(command.kind==="create-chart"?"Не получилось разобрать данные диаграммы. Запишите пары через точку с запятой: «создай столбчатую диаграмму Продажи: Январь | 12; Февраль | 18».":command.kind==="create-quiz"?"Не получилось собрать викторину. Укажите вопрос, от двух до шести вариантов и правильный ответ, например: «создай викторину: Сколько будет 2 + 2?; 3; 4; ответ: 2».":command.kind==="create-flashcard"?"Укажите обе стороны карточки через вертикальную черту: «создай карточку для повторения: Вопрос | Ответ».":command.kind==="create-fraction"?"Укажите дробь с числителем не больше знаменателя, например: «создай дробь: 3/4».":command.kind==="create-linkmedia"?"Нужна корректная ссылка http/https. Например: «добавь видео: Название | https://example.com/урок».":"Напишите содержание нового объекта после двоеточия. Например: «создай заметку: повторить урок».");
         else{
           if(created.kind==="frame")created.presentationOrder=Math.max(-1,...itemsRef.current.filter(item=>item.kind==="frame").map((item,indexValue)=>item.presentationOrder??indexValue))+1;
-          commit([...itemsRef.current,created]);setSelected([created.id]);setTool("select");
+          await applyItems([...itemsRef.current,created]);setSelected([created.id]);setTool("select");
           respond(`Создал ${created.graphFigureId==="lektrus-chart"?"диаграмму":created.kind==="sticky"?"заметку":created.kind==="shape"?"фигуру":created.kind==="checklist"?"список":created.kind==="formula"?"формулу":created.kind==="table"?"таблицу":created.kind==="quiz"?"викторину":created.kind==="flashcard"?"карточку для повторения":created.kind==="comment"?"комментарий":created.kind==="fraction"?"дробную модель":created.kind==="linkmedia"?"медиа-ссылку":created.kind==="frame"?"фрейм":created.kind==="graph"?"график функции":created.kind==="instrument"?"измерительный инструмент":created.kind==="cover"?"шторку":created.kind==="connector"?"стрелку":created.kind==="pen"?"линию карандашом":created.kind==="marker"?"линию маркером":"текстовый объект"} и выделил его.`);
         }
       }else if(/задач|упражнен|задани|тест|карточ/i.test(prompt)){
-        if(!canCreateAssignments){respond("Генерировать учебные материалы может только преподаватель с правом создавать задания.");return}
+        if(!canCreateAssignments&&!nativeAssignments){respond("Генерировать учебные материалы может только преподаватель с правом создавать задания.");return}
         const request=parseCurriculumRequest(prompt,boardAiSubject,boardAiCount,boardAiLevel,"assignment");
         if(!request.subject){respond("Не понял, по какому предмету создать материал. Уточните предмет или назовите тему точнее.");return}
         setBoardAssistantBusy(true);
@@ -5251,7 +5281,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const center=world({x:rect.width/2,y:rect.height/2});
         const created=createAiBoardItems({id:createId(),tool:request.tool,topic:request.topic,subject:generated.subject,title:generated.title,body:generated.items.join("\n\n"),answers:generated.answers,createdAt:new Date().toISOString()},center,createId);
         if(!created.length)throw new Error("Не удалось перенести материал на доску");
-        recordLocalAiGeneration();commit([...itemsRef.current,...created]);setSelected(created.map(item=>item.id));setTool("select");
+        await applyItems([...itemsRef.current,...created]);recordLocalAiGeneration();setSelected(created.map(item=>item.id));setTool("select");
         fitToBounds(boardItemBounds(created),120);
         respond(`Создал на доске ${request.count} ${request.tool==="flashcards"?"карточек":request.tool==="quiz"?"заданий для теста":"заданий"} по теме «${request.topic}» (${generated.subject}).`);
       }else{
@@ -5768,7 +5798,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     if((points.length||e.type==="pointerup")&&!adminHidden){
       const mode=active.kind==="cut"?3:tool==="marker"?2:1;
-      if(motion.online)for(const [x,y] of points.slice(0,-1))motion.send({x,y},mode);
+      // The direct channel keeps the last 32 points per frame. The journal
+      // below still receives every sample, including longer coalesced runs.
+      if(motion.online)for(let i=Math.max(0,points.length-32);i<points.length-1;i++){
+        const [x,y]=points[i];
+        if(!motion.send({x,y},mode))break;
+      }
       if(!motion.send(active.last,mode))
         authorityEditor.cursors?.send(active.last.x,active.last.y);
     }
@@ -6764,6 +6799,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const p = local(e.clientX, e.clientY);
     const dx = p.x - g.start.x,
       dy = p.y - g.start.y;
+    // Pointer-up samples the position once more. A tap or a return to
+    // the origin must not resize a thin stroke to the minimum box, consume
+    // a journal generation or block the next keyboard command.
+    if(authorityEditor&&(g.mode==="resize"||g.mode==="rotate")&&Math.hypot(dx,dy)<2){
+      g.authorityResizePreview=undefined;
+      g.authorityGroupPreview=undefined;
+      setPreview(null);setAuthorityGroupPreview([]);
+      return;
+    }
     if(g.mode==="marquee"){
       const now=world(p);
       g.path=[now];
@@ -7300,6 +7344,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     width: selectionBounds.width * view.zoom,
     height: selectionBounds.height * view.zoom,
   } : null;
+  // Keep the handle hit targets outside the centre of thin selections.
+  // Only the screen overlay expands. Geometry still uses the real bounds.
+  const transformOverlay=authorityEditor&&selectionScreenBounds&&selectedItems.some(isInkItem)
+    ?{
+      left:selectionScreenBounds.left-Math.max(0,48-selectionScreenBounds.width)/2,
+      top:selectionScreenBounds.top-Math.max(0,48-selectionScreenBounds.height)/2,
+      width:Math.max(48,selectionScreenBounds.width),height:Math.max(48,selectionScreenBounds.height),
+    }:selectionScreenBounds;
   useLayoutEffect(()=>{
     const toolbar=selectionToolbarRef.current, host=board.current;
     if(!toolbar||!host)return;
@@ -11811,9 +11863,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         </aside>}
         {showBoardAi&&boardAiOpen&&<div className="board-ai-overlay" onPointerDown={e=>{if(e.target===e.currentTarget)setBoardAiOpen(false)}}>
           <section className={`board-ai-panel ${boardAiMode==="assistant"?"has-assistant":""}`} role="dialog" aria-modal="true" aria-label="AI-помощник по доске">
-            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>{nativeAssignments?"Создайте задание и добавьте его на доску":"Команды, поиск, анализ и учебные материалы"}</span></div></div><button type="button" onClick={()=>setBoardAiOpen(false)} aria-label="Закрыть">×</button></header>
+            <header><div className="board-ai-title"><Icon name="robot" size={22}/><div><strong>AI-помощник по доске</strong><span>Команды, поиск, анализ и учебные материалы</span></div></div><button type="button" onClick={()=>setBoardAiOpen(false)} aria-label="Закрыть">×</button></header>
             <nav className="board-ai-mode-tabs" aria-label="Режим помощника">
-              {!nativeAssignments&&<button type="button" className={boardAiMode==="assistant"?"active":""} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>}
+              <button type="button" className={boardAiMode==="assistant"?"active":""} onClick={()=>setBoardAiMode("assistant")}>Работа с доской</button>
               <button type="button" className={boardAiMode==="assignment"?"active":""} disabled={!canCreateAssignments&&!nativeAssignments} onClick={()=>setBoardAiMode("assignment")}>Подготовить задание</button>
             </nav>
             {boardAiMode==="assistant"?<div className="board-ai-assistant">
@@ -11899,7 +11951,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   else s.startDraw(style,[p.x,p.y]);
                 }
                 authorityInkPointer.current={sticker,id:pointerId,kind,last:p,touch:e.pointerType==="touch",waiting};
-                if(!adminHidden)authorityEditor.cursors?.send(p.x,p.y);
+                if(!adminHidden&&!motion.send(p,kind==="cut"?3:style.kind==="marker"?2:1))
+                  authorityEditor.cursors?.send(p.x,p.y);
                 if(kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);
                 else {const at=local(e.clientX,e.clientY);setLiveEraserCursor(at.x,at.y,e.pointerType,true)}
                 if(selected.length)setSelected([]);
@@ -12857,10 +12910,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               className="screen-transform-overlay"
               data-object={singleSelected.id}
               style={{
-                left: selectionScreenBounds.left,
-                top: selectionScreenBounds.top,
-                width: selectionScreenBounds.width,
-                height: selectionScreenBounds.height,
+                ...transformOverlay,
                 transform: singleSelected.rotation ? `rotate(${singleSelected.rotation}deg)` : undefined,
               }}
             >
@@ -12898,10 +12948,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             <div
               className="screen-transform-overlay screen-transform-group"
               style={{
-                left: selectionScreenBounds.left,
-                top: selectionScreenBounds.top,
-                width: selectionScreenBounds.width,
-                height: selectionScreenBounds.height,
+                ...transformOverlay,
               }}
             >
               <div className="screen-selection-frame" />

@@ -159,7 +159,9 @@ def native_pose(key, x, y, body, generation, *, legacy_author=False):
             raise ValueError("invalid_native_frame")
     elif body.get("kind") == "table":
         rows, cols, cells = (body.get(k) for k in ("tableRows", "tableCols", "tableCells"))
-        if (extra - {"tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"}
+        if (extra - {"name","color","tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"}
+                or not isinstance(body.get("name",""),str) or len(body.get("name",""))>500
+                or ("color" in body and (not isinstance(body["color"],str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])))
                 or not _integer(rows, 1, 20) or not _integer(cols, 1, 12)
                 or not isinstance(cells, list) or len(cells) != rows * cols
                 or any(not isinstance(cell, str) or len(cell) > 2000 for cell in cells)

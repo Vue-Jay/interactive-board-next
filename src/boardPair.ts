@@ -119,7 +119,8 @@ export function startBoardPair(me:string,peer:string,exchange:Exchange,
   }
   void poll();
   return {stop,send(point:Motion){
-    if(stopped||channel?.readyState!=="open"||!valid(point.x)||!valid(point.y))return false;
+    // Let the existing server cursor take over while the direct lane is congested.
+    if(stopped||channel?.readyState!=="open"||channel.bufferedAmount>4096||!valid(point.x)||!valid(point.y))return false;
     if(!point.mode||pending?.stroke!==point.stroke||pending.mode!==point.mode)
       pending={...point,points:[]};
     if(pending.points.length===32)pending.points.shift();

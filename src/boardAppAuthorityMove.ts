@@ -34,11 +34,14 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
   if(!session.canStartGesture(ink?"move":"objectMove"))throw Error("boardapp_authority_move_unavailable");
   const selected=new Set(ids);
   // A stale local group must never move only part of its current family.
+  const layout=session.getLayout?.().data;
   const groups=new Set(ids.map(id=>byId.get(id)?.groupId).filter(Boolean));
-  if(groups.size){
-    const members=new Map(session.getLayout().data.groups);
-    if(items.some(item=>item.groupId&&groups.has(item.groupId)&&
-      (!selected.has(item.id)||members.get(item.id)!==item.groupId)))
+  if(layout?.hidden.some(id=>selected.has(id)))throw Error("boardapp_authority_move_target");
+  if(groups.size||layout?.groups.length){
+    const members=new Map(layout?.groups??[]);
+    if(ids.some(id=>members.get(id)!==byId.get(id)?.groupId)||
+      layout?.groups.some(([id,group])=>groups.has(group)&&byId.has(id)&&!selected.has(id))||
+      items.some(item=>item.groupId&&groups.has(item.groupId)&&!selected.has(item.id)))
       throw Error("boardapp_authority_move_target");
   }
   const moving:string[]=[];

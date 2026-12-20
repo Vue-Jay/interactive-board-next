@@ -75,18 +75,30 @@ export function createObjectMoveHistory(options:Options){
     if(undo.length>options.limit)undo.shift();
     redo.length=0;options.onRecorded();options.onChange();
   }
+  // A toolbar refresh can run every frame. Compare immutable layer
+  // snapshots once per pair, even while the pen keeps advancing the head.
+  const comparedLayers=new WeakMap<LayerData,{expected:LayerData;equal:boolean}>();
+  function matchesLayout(expected:LayerData){
+    const live=store.getLayout().data;
+    if(live===expected)return true;
+    const cached=comparedLayers.get(live);
+    if(cached?.expected===expected)return cached.equal;
+    const equal=JSON.stringify(live)===JSON.stringify(expected);
+    comparedLayers.set(live,{expected,equal});
+    return equal;
+  }
   function available(direction:Direction){
     if(disposed||blocked||pending||!store.objectMotion()||!store.hasSnapshot()||!options.canRun()||!options.canEdit())return false;
     const entry=(direction==="undo"?undo:redo).at(-1);
-    if(entry?.layout)return JSON.stringify(store.getLayout().data)===
-      JSON.stringify(direction==="undo"?entry.layout.after:entry.layout.before);
+    if(entry?.layout)return matchesLayout(direction==="undo"?entry.layout.after:entry.layout.before);
     return !!entry&&selection.available(entry.ink,direction)&&entry.objects.every(item=>{
       const p=store.getObjectPose(item.id),bounds=options.bounds(item.id);
       const target=direction==="undo"?item.before:item.after;
-      return !!p&&!!bounds&&p.generation<Number.MAX_SAFE_INTEGER&&
-        token(p)===(direction==="undo"?item.afterToken:item.beforeToken)&&
-        validObjectMovePosition({...p,...target,body:pureLockChange(p,target)?{...target.body,locked:false}:target.body},pureLockChange(p,target)?{...bounds,locked:false}:bounds)&&
-        (p.body?.locked!==true||pureLockChange(p,target));
+      if(!p||!bounds||p.generation>=Number.MAX_SAFE_INTEGER||
+        token(p)!==(direction==="undo"?item.afterToken:item.beforeToken))return false;
+      const lockOnly=pureLockChange(p,target);
+      return (p.body?.locked!==true||lockOnly)&&validObjectMovePosition(
+        {...p,...target,body:lockOnly?{...target.body,locked:false}:target.body},lockOnly?{...bounds,locked:false}:bounds);
     });
   }
   async function run(direction:Direction){
@@ -127,7 +139,7 @@ export function createObjectMoveHistory(options:Options){
     for(const [id,e] of f.expected)if(!exact(store.getObjectPose(id),e.pose)){
       blocked=true;options.onError(Error("object_history_applied_conflict"));options.onChange();return;
     }
-    if(f.entry.layout&&JSON.stringify(store.getLayout().data)!==JSON.stringify(f.operations[0].layout)){
+    if(f.entry.layout&&!matchesLayout(f.direction==="undo"?f.entry.layout.before:f.entry.layout.after)){
       blocked=true;options.onError(Error("layout_history_applied_conflict"));options.onChange();return;
     }
     if(!selection.confirm(f.targets)){

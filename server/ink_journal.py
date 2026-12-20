@@ -106,6 +106,31 @@ def _calculate_cut(raw,translation,rotation,style,op):
     return circle_children(world_points(raw,translation,rotation),style,op)
 
 
+async def _draw_state(conn, board, actor, op, guarded):
+    """Read the three indexed keys under the existing stream lock.
+
+    Look up each operation at its turn so an append sees a begin from
+    the very same batch. Only simple pen operations touch exactly one ID.
+    No authorization or receipt is cached across participants or writes.
+    """
+    row = await conn.fetchrow("""
+        SELECT s.generation, s.author, s.point_count, s.finished, s.erased,
+               r.sequence, r.digest,
+               ($5::boolean AND EXISTS (
+                   SELECT 1 FROM ink_vnext_object_guards
+                   WHERE board_id=$1 AND object_id=$2
+               )) AS protected
+        FROM (VALUES (1)) AS anchor(n)
+        LEFT JOIN ink_vnext_strokes s ON s.board_id=$1 AND s.stroke_id=$2
+        LEFT JOIN ink_vnext_receipts r ON r.board_id=$1 AND r.actor=$3 AND r.op_id=$4
+    """, board, op.stroke_id, actor, op.op_id, guarded)
+    stroke = None if row["generation"] is None else {
+        k: row[k] for k in ("generation", "author", "point_count", "finished", "erased")
+    }
+    receipt = None if row["sequence"] is None else {"sequence":row["sequence"], "digest":row["digest"]}
+    return stroke, receipt, row["protected"]
+
+
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize, authorize_batch=None, pilot_epoch=None,
                        authorize_object_motion=None, request_id=None) -> list[InkReceipt]:
@@ -235,13 +260,19 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             layout = index==layout_index
             object_motion = index in object_indexes
             native_set = object_motion and object_kind=="object_set"
-            with write_phase("receipt_lookup"):
-                # Packed receipts still traverse all fresh per-object checks.
-                receipt = ({"sequence":packed_start+len(receipts),"digest":digest}
-                           if packed_start is not None else await conn.fetchrow(
-                    """SELECT sequence,digest FROM ink_vnext_receipts
-                       WHERE board_id=$1 AND actor=$2 AND op_id=$3""",
-                    board_id, actor, op.op_id))
+            simple_draw = (managed_pilot and packed_start is None and not object_motion
+                           and not layout and op.kind in ("begin", "append", "finish"))
+            if simple_draw:
+                with write_phase("stroke_lookup"):
+                    current, receipt, protected = await _draw_state(conn,board_id,actor,op,guarded)
+            else:
+                with write_phase("receipt_lookup"):
+                    # Packed receipts still traverse all fresh per-object checks.
+                    receipt = ({"sequence":packed_start+len(receipts),"digest":digest}
+                               if packed_start is not None else await conn.fetchrow(
+                        """SELECT sequence,digest FROM ink_vnext_receipts
+                           WHERE board_id=$1 AND actor=$2 AND op_id=$3""",
+                        board_id, actor, op.op_id))
             if layout:
                 if not managed_pilot or not automatic_order:
                     raise InkJournalError("object_pose_checkpoint_required")
@@ -310,16 +341,20 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if current and current.locked and not native_set:
                     raise PermissionError("protected_object")
             else:
-                with write_phase("stroke_lookup"):
-                    current = await conn.fetchrow(
-                        """SELECT generation,author,point_count,finished,erased
-                           FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",
-                        board_id, op.stroke_id)
+                if not simple_draw:
+                    with write_phase("stroke_lookup"):
+                        current = await conn.fetchrow(
+                            """SELECT generation,author,point_count,finished,erased
+                               FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",
+                            board_id, op.stroke_id)
                 # Authorization is not bypassed by idempotence; an old receipt
                 # must not reveal a board to a revoked participant.
                 with write_phase("authorize"):
                     await authorize(conn, board_id, actor, op, current, receipt is not None)
-                if guarded:
+                if simple_draw:
+                    if protected:
+                        raise PermissionError("protected_object")
+                elif guarded:
                     with write_phase("guards"):
                         await require_unprotected(conn,board_id,affected_ink_ids(op))
             if scope_error is not None:

@@ -46,18 +46,19 @@ export function createLocalInkProjection(options:Options){
   const dirty=new Set<string>();
   let total=0,timer:number|undefined,flushing:Promise<void>|null=null;
   let lastDispatch=-Infinity,deadline=0;
+  let membership:{base:readonly string[];ids:readonly string[]}|undefined;
   let disposed=false,failed=false;
   function notify(keys:Set<string>,snapshot=false){
     for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
   }
   function report(error:unknown){try{options.onError?.(error)}catch{/* UI cannot mutate state */}}
   function drop(key:string,entry:Local){
-    locals.delete(key);dirty.delete(key);total-=entry.points.length;
+    membership=undefined;locals.delete(key);dirty.delete(key);total-=entry.points.length;
   }
   function hide(key:string,entry:Local){
     // Retain original local samples for storage recovery; never paint them
     // above an authoritative delete/cut or overwrite the remote result.
-    entry.hidden=true;
+    membership=undefined;entry.hidden=true;
     // Once a peer wins, don't generate further stale operations.
     dirty.delete(key);
   }
@@ -113,11 +114,18 @@ export function createLocalInkProjection(options:Options){
   function getIds(){
     const keys=confirmed.getIds();
     if(!locals.size)return keys;
-    return [...keys,...[...locals].filter(([key,e])=>!e.hidden&&!confirmed.get(key)).map(([key])=>key)];
+    // Appending points does not change membership. Retain the array until
+    // a local member changes or the confirmed store publishes another list.
+    if(membership?.base===keys)return membership.ids;
+    const extra:string[]=[];
+    for(const [id,entry] of locals)if(!entry.hidden&&!confirmed.get(id))extra.push(id);
+    const ids=extra.length?Object.freeze([...keys,...extra]):keys;
+    membership={base:keys,ids};
+    return ids;
   }
   function arm(delay:number){
     deadline=now()+delay;
-    timer=clock.set(()=>{timer=undefined;void flush().catch(()=>{})},delay);
+    timer=clock.set(()=>{timer=undefined;void drain(false).catch(()=>{})},delay);
   }
   // A full window or the first two sends can select the conservative
   // delay. Recheck once the transport has retired the entire ACK prefix.
@@ -133,6 +141,9 @@ export function createLocalInkProjection(options:Options){
   }
   function mark(key:string){
     dirty.add(key);notify(new Set([key]));
+    scheduleDispatch(key);
+  }
+  function scheduleDispatch(key:string){
     if(timer===undefined&&!flushing&&!failed&&!disposed){
       // Anchor dense samples to dispatch time. Two outstanding writes
       // can be normal even on a fast connection. Adapt to their actual
@@ -158,6 +169,7 @@ export function createLocalInkProjection(options:Options){
     const p=point(raw);
     const stroke:ConfirmedStroke=Object.freeze({...style,author:options.author,generation:1,
       count:1,finished:false,translation:Object.freeze([0,0] as [number,number]),rotation:0,tail:chunk(null,[p])});
+    membership=undefined;
     locals.set(style.id,{stroke,points:[p],sent:0,finishSent:false,observed:false,
       verified:0,verifiedTail:null,beginApplied:false,hidden:false,queuedBegin:false});
     total++;mark(style.id);
@@ -207,9 +219,15 @@ export function createLocalInkProjection(options:Options){
   function opId(){
     const key=uid();if(!IDENT.test(key))throw new Error("invalid_local_operation_id");return key;
   }
-  function flush():Promise<void>{
-    if(flushing)return flushing;
+  let drainAll=false;
+  function flush(){return drain(true)}
+  function drain(force:boolean):Promise<void>{
+    if(flushing){
+      if(force)drainAll=true;
+      return flushing;
+    }
     if(disposed||failed)return Promise.reject(new Error("local_flush_blocked"));
+    drainAll=force;
     if(timer!==undefined){clock.clear(timer);timer=undefined}
     // One writer, FIFO, immutable batches; up to 32 operations per batch.
     // On IDB failure the in-memory samples are retained and explicitly blocked.
@@ -249,15 +267,19 @@ export function createLocalInkProjection(options:Options){
           if(locals.get(a.key)!==a.entry)continue;
           a.entry.sent=a.sent;a.entry.finishSent=a.finished;a.entry.queuedBegin=a.begin;
           if(a.entry.hidden||a.sent===a.entry.stroke.count&&(!a.entry.stroke.finished||a.finished))dirty.delete(a.key);
-          // The local stroke may have grown while the durable write ran.
         }
+        // New samples arriving during a strict IDB write must follow the
+        // same cadence as other pointer events. Finish, paste and explicit
+        // flush still drain immediately, including full 32-operation batches.
+        if(!drainAll&&ops.length<32)break;
       }
     };
     flushing=run().catch(error=>{failed=true;report(error);throw error}).finally(()=>{
       flushing=null;
-      // A microtask can supply another sample between the last drain and
-      // promise settlement. No second timer or parallel writer is needed.
-      if(dirty.size&&!failed&&!disposed)return flush();
+      if(!dirty.size||failed||disposed)return;
+      if(drainAll)return flush();
+      const first=dirty.values().next().value;
+      if(first!==undefined)scheduleDispatch(first);
     });
     return flushing;
   }

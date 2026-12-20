@@ -13,7 +13,12 @@ export function createSubjectEdits(){
     if(!draft)return items;
     const at=items.findIndex(i=>i.id===draft.id);
     if(at<0)return items;
-    const result=items.slice();result[at]=draft;return result;
+    // A concurrent layer change belongs to the confirmed projection.
+    const source=items[at];
+    if(source.locked||source.hidden)return items;
+    const result=items.slice();
+    result[at]=source.groupId===draft.groupId?draft:{...draft,groupId:source.groupId};
+    return result;
   }
   function submit(session:Session,item:Item,edit:Edit,publish:()=>void){
     if(current){
@@ -25,19 +30,25 @@ export function createSubjectEdits(){
     const job={session,item,next:undefined as Edit|undefined,done:Promise.resolve()};
     current=job;
     async function flush(){
-      let request=edit;
+      let request=edit,accepted=false;
       try{
         while(current===job){
           await session.setObjects([request]);
-          if(!job.next)return;
+          if(!job.next){accepted=true;return}
           const previous=session.getConfirmedObjectPose(item.id);
-          if(!previous||previous.generation!==request.generation+1||previous.body?.locked||previous.body?.hidden)
+          if(!previous||previous.generation!==request.generation+1||previous.body?.locked||previous.body?.hidden||
+             session.getLayout?.().data.hidden.includes(item.id))
             throw Error("Задание изменено другим участником. Проверьте последнюю правку.");
           request={...job.next,generation:previous.generation};
           job.next=undefined;
         }
       }finally{
-        if(current===job){current=undefined;publish()}
+        if(current===job){
+          current=undefined;
+          // The ACK may arrive before the next animation frame. Keep the
+          // accepted text visible until the host publishes its projection.
+          if(!accepted)publish();
+        }
       }
     }
     job.done=flush();publish();

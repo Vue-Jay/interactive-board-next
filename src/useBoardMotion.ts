@@ -77,6 +77,7 @@ export function useBoardMotion(board:string,me:string,enabled:boolean,users:Boar
         if(raf)cancelAnimationFrame(raf);
         paint(now);
       },setOnline);
+    pair.current=link;
     return ()=>{
       pair.current=undefined;link.stop();cancelAnimationFrame(raf);
       canvas.current?.getContext("2d")?.clearRect(0,0,256,256);

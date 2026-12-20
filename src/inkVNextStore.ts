@@ -64,12 +64,20 @@ export function rawInkPoints(s:ConfirmedStroke):InkPoint[]{
   for(let i=chunks.length-1;i>=0;i--)for(const p of chunks[i].points)out.push(p);
   return out;
 }
+const quarterTurns=[[1,0],[0,1],[-1,0],[0,-1]] as const;
+// Successive points of the same stroke share an angle. Keep one pair,
+// without retaining strokes or building an unbounded angle cache.
+let lastAngle=NaN,lastTrig:readonly [number,number]=quarterTurns[0];
 function trig(angle:number):readonly [number,number]{
-  if(angle%90000===0)return ([[1,0],[0,1],[-1,0],[0,-1]] as const)[((angle/90000)%4+4)%4];
+  if(angle%90000===0)return quarterTurns[((angle/90000)%4+4)%4];
+  if(angle===lastAngle)return lastTrig;
   const rad=angle*Math.PI/180000;
-  return [Math.cos(rad),Math.sin(rad)];
+  lastAngle=angle;
+  lastTrig=[Math.cos(rad),Math.sin(rad)];
+  return lastTrig;
 }
 export function worldInkPoint(s:ConfirmedStroke,p:InkPoint):InkPoint{
+  if(s.rotation===0)return [p[0]+s.translation[0],p[1]+s.translation[1]];
   const [c,n]=trig(s.rotation);
   return [c*p[0]-n*p[1]+s.translation[0],n*p[0]+c*p[1]+s.translation[1]];
 }
@@ -227,7 +235,9 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
     }
     if(body.kind==="table"){
       const rows=body.tableRows,cols=body.tableCols,cells=body.tableCells;
-      requireInk(typeof rows==="number"&&Number.isInteger(rows)&&rows>=1&&rows<=20&&
+      requireInk((body.name===undefined||typeof body.name==="string"&&body.name.length<=1000)&&
+        (body.color===undefined||typeof body.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(body.color))&&
+        typeof rows==="number"&&Number.isInteger(rows)&&rows>=1&&rows<=20&&
         typeof cols==="number"&&Number.isInteger(cols)&&cols>=1&&cols<=12&&Array.isArray(cells)&&
         cells.length===rows*cols&&cells.every(cell=>typeof cell==="string"&&cell.length<=4000)&&
         ["tableHeader","tableStripe","tableCompact"].every(key=>body[key]===undefined||typeof body[key]==="boolean")&&
