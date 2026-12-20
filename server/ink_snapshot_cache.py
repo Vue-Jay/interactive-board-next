@@ -14,6 +14,7 @@ class LiveView:
     sequence: int
     _strokes: MappingProxyType
     object_poses: MappingProxyType | None = None
+    layout: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +39,12 @@ def pack_snapshot(state, packets, *, max_bytes=MAX_CACHED_SNAPSHOT_BYTES, includ
         if poses is not None and any(p.generation>1 for p in poses.values()):
             raise ValueError("object_motion_delivery_not_enabled")
         poses=None
-    view = LiveView(state.sequence, MappingProxyType(dict(state._strokes)),poses)
+    layout = None
+    if include_object_poses and getattr(state,"layout",None):
+        from ink_layout import copy_layout
+        layout = copy_layout(state.layout,set(state._strokes)|set(poses))["layout"]
+        layout["revision"] = state.layout["revision"]
+    view = LiveView(state.sequence, MappingProxyType(dict(state._strokes)),poses,layout)
     frames = []
     used = 0
     for frame in packets(view):

@@ -27,8 +27,20 @@ def prepare_document(raw, actor):
     # Treat a file as an insertion by the owner. Never accept foreign author
     # claims, journal identities, approval IDs or references into the old board.
     items = list(document["items"]) + [entry["stroke"] for entry in document.get("ink", [])]
+    from ink_layout import valid_id
+    groups, hidden = {}, []
     for item in items:
         item["createdBy"] = str(actor)
+        if "groupId" in item:
+            group = item.pop("groupId")
+            if not valid_id(group):
+                raise ValueError("invalid_group")
+            groups[item["id"]] = group
+        if "hidden" in item:
+            if type(item["hidden"]) is not bool:
+                raise ValueError("invalid_visibility")
+            if item.pop("hidden"):
+                hidden.append(item["id"])
     manifest, replay, _ = legacy_checkpoint(document)
     ids = {obj.id:uuid4().hex for obj in manifest.objects}
     by_id = {i["id"]:i for i in items}
@@ -76,7 +88,10 @@ def prepare_document(raw, actor):
             frames.append(frame)
         if locked:
             locks.append(dict(frame,generation=generation,body=dict(body,locked=True)))
-    return changes, frames, bindings, locks
+    group_ids = {group:uuid4().hex for group in set(groups.values())}
+    layout = dict(order=[],hidden=[ids[key] for key in hidden],
+                  groups=[[ids[key],group_ids[group]] for key,group in groups.items()])
+    return changes, frames, bindings, locks, layout
 
 
 class _ImportTransaction:
@@ -108,7 +123,7 @@ def packets(frames):
 async def replace_document(conn, board, actor, epoch, head, revision, raw, files, board_access, *, initial, admin):
     if not await conn.fetchval("SELECT pg_try_advisory_xact_lock(hashtext('lektrus.native.snapshot'))"):
         raise HTTPException(409,"Уже создаётся копия. Повторите через минуту.")
-    metadata, additions, bindings, locks = await asyncio.to_thread(prepare_document,raw,actor)
+    metadata, additions, bindings, locks, layout = await asyncio.to_thread(prepare_document,raw,actor)
     del raw
     # Same lock order as socket writes. Recheck ownership, visible content
     # and shared metadata after upload, before touching any journal state.
@@ -144,7 +159,10 @@ async def replace_document(conn, board, actor, epoch, head, revision, raw, files
                             x=pose["x"],y=pose["y"],body=dict(body,hidden=True)))
     for stroke in await conn.fetch("SELECT stroke_id,generation FROM ink_vnext_strokes WHERE board_id=$1 AND NOT erased",board):
         removal.append(dict(type="erase",**stroke))
-    count = len(removal)+len(additions)+len(bindings)+len(locks)
+    from ink_layout import layout_revision
+    revision_before = await layout_revision(conn,board)
+    layers = [dict(type="layout",revision=revision_before,layout=layout)] if revision_before or any(layout.values()) else []
+    count = len(removal)+len(additions)+len(bindings)+len(locks)+len(layers)
     if head-stream["checkpoint_sequence"]+count>MAX_TAIL:
         raise HTTPException(409,"Недостаточно места в журнале. Повторите после уплотнения или импортируйте меньшую доску.")
 
@@ -158,7 +176,7 @@ async def replace_document(conn, board, actor, epoch, head, revision, raw, files
         await authorize_application_ink(conn,board,dict(role=role,participant_role="owner",id=actor),op,current,duplicate)
 
     transaction = _ImportTransaction(conn)
-    for group in (removal,additions,bindings,locks):
+    for group in (removal,additions,bindings,locks,layers):
         for batch in packets(group):
             await append_batch(transaction,board,actor,batch,authorize=ink,authorize_object_motion=objects,pilot_epoch=epoch)
     updated = await save_metadata(conn,board,metadata,can_background=True)

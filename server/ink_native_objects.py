@@ -194,7 +194,8 @@ def native_pose(key, x, y, body, generation, *, legacy_author=False):
             raise ValueError("migration_sticker_capacity")
         metadata = {k:v for k,v in body.items() if k != "stickerInk"}
         metadata_size = len(json.dumps(metadata, ensure_ascii=False, separators=(",",":")).encode())
-    if metadata_size > 8192 or "\\u0000" in encoded:
+    limit = MAX_STICKER_BYTES if body["kind"]=="graph" else 8192
+    if metadata_size > limit or "\\u0000" in encoded:
         raise ValueError("invalid_native_size")
     pose = seed_object_pose(dict(metadata, id=key, x=x, y=y, hidden=False), native=True)
     return replace(pose, body=encoded, generation=generation)

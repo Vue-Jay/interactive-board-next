@@ -50,6 +50,10 @@ async def authorize_application_ink(conn, board, identity, op, current, duplicat
     if op.kind in ("begin", "append", "finish"):
         if (op.kind != "begin" or duplicate) and (current is None or current["author"] != identity["id"]):
             raise PermissionError("wrong_stroke_author")
+    elif op.kind == "reshape":
+        participant = ink_participant_capabilities(identity["role"],identity["participant_role"])[0]
+        if current is None or (participant=="student" and current["author"]!=identity["id"]):
+            raise PermissionError("wrong_stroke_author")
     elif op.kind not in _SHARED_OPERATIONS | _PERSONAL_HISTORY:
         raise PermissionError("unsupported_application_ink_operation")
 

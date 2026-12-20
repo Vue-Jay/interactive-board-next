@@ -1,3 +1,4 @@
+import {readLayout,type LayerData} from "./inkVNextLayout";
 import {selectionPackets,type SelectionEdit,type StrokeChange} from "./inkVNextSelection";
 import {createStreamingObjectMove} from "./inkVNextObjectMove";
 /**
@@ -79,10 +80,25 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   function enqueue(ops:readonly Record<string,unknown>[]){return transport.enqueue(ops)}
   type Pose=NonNullable<ReturnType<typeof store.getObjectPose>>;
   type ObjectEdit=Required<Pose>;
-  let setting:{ops:readonly Record<string,unknown>[];before:Map<string,Pose>;ink:StrokeChange[];resolve:()=>void;reject:(error:unknown)=>void}|null=null;
-  async function setObjects(changes:readonly ObjectEdit[],strokes:readonly SelectionEdit[]=[],order?:readonly string[]){
+  let setting:{layout?:{before:LayerData;after:LayerData};ops:readonly Record<string,unknown>[];before:Map<string,Pose>;ink:StrokeChange[];resolve:()=>void;reject:(error:unknown)=>void}|null=null;
+  async function setLayout(data:LayerData){
+    if(!options.nativeObjects||!canStartGesture("objectMove"))throw Error("Дождитесь сохранения изменений.");
+    const {revision,data:before}=store.getLayout();
+    const after=readLayout({revision,data},store.getSequence()).data;
+    if(JSON.stringify(before)===JSON.stringify(after))return;
+    const ops=[{type:"layout",op_id:uid(),revision,layout:after}];
+    return new Promise<void>((resolve,reject)=>{
+      setting={ops,before:new Map(),ink:[],layout:{before,after},resolve,reject};
+      notify();
+      void enqueue(ops).catch(error=>{
+        if(setting?.ops===ops){setting=null;notify()}
+        reject(error);
+      });
+    });
+  }
+  async function setObjects(changes:readonly ObjectEdit[],strokes:readonly SelectionEdit[]=[],order?:readonly string[],layers?:LayerData){
     if(!options.nativeObjects||!canStartGesture("objectMove"))throw Error("Дождитесь подтверждения предыдущего изменения.");
-    if(!changes.length||changes.length>32)throw Error("За одно действие можно изменить до 32 объектов.");
+    if((!changes.length&&!strokes.length)||changes.length>32)throw Error("За одно действие можно изменить до 32 объектов.");
     const before=new Map<string,Pose>();
     const operations:Record<string,unknown>[]=changes.map(({id,generation,x,y,body})=>{
       const old=store.getObjectPose(id);
@@ -94,16 +110,26 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     for(const edit of strokes){
       const {id,generation}=edit,old=store.get(id);
       if(!IDENT.test(id)||before.has(id)||ink.some(c=>c.id===id)||store.getObjectPose(id)||
-         transport.isLockedInk(id)||(old?.generation??0)!==generation||old&&(!old.finished||!canEdit(old,"cut")))
+         transport.isLockedInk(id)||(old?.generation??0)!==generation||old&&(!old.finished||!canEdit(old,edit.reshape?"move":"cut")))
         throw Error("Штрих изменился или защищён.");
-      ink.push({id,before:old});
+      if(edit.reshape&&(!old||old.count!==edit.points.length||old.kind!==edit.kind))
+        throw Error("Геометрия штриха изменилась. Повторите действие.");
+      ink.push({id,before:old,reshape:edit.reshape});
       operations.push(...selectionPackets(edit,uid));
       if(operations.length>32)throw Error("Слишком большое выделение. Разделите его на части.");
     }
+    if((ink.length||layers)&&new TextEncoder().encode(JSON.stringify(operations)).length>512*1024)
+      throw Error("Слишком большое выделение. Разделите его на части.");
     if(order&&ink.length){
       const slots=new Map(order.map((id,i)=>[id,i]));
       const rank=(op:Record<string,unknown>)=>slots.get(String(op.object_id??op.stroke_id))??-1;
       operations.sort((a,b)=>rank(a)-rank(b));
+    }
+    if(layers){
+      const revision=store.getLayout().revision;
+      operations.push({type:"layout",op_id:uid(),revision,layout:readLayout({revision,data:layers},store.getSequence()).data});
+      if(operations.length>32||new TextEncoder().encode(JSON.stringify(operations)).length>512*1024)
+        throw Error("Слишком большое выделение. Разделите его на части.");
     }
     return new Promise<void>((resolve,reject)=>{
       setting={ops:operations,before,ink,resolve,reject};
@@ -118,7 +144,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   function guardReady(){return !options.guardMetadata||transport.getGuardState()?.ready===true}
   function writable(){return !!trackedOutbox&&!closed&&!blocked&&state==="online"&&recovered&&guardReady()&&transport.isMixedAdmitted()}
   function canEdit(s:ConfirmedStroke,kind:Kind){
-    return !transport.isLockedInk(s.id)&&options.canEdit(s,kind);
+    return !transport.isLockedInk(s.id)&&!store.getLayout().data.hidden.includes(s.id)&&options.canEdit(s,kind);
   }
   function guardChanged(){
     if(closed||blocked)return;
@@ -149,8 +175,13 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     local.appliedBatch(batch);move.appliedBatch(batch);erase.appliedBatch(batch);objectMove.appliedBatch(batch);history.appliedBatch(batch);
     if(setting){
       if(matchesQueuedInkIntent(batch,setting.ops)){
-        const {before,ink,resolve,reject}=setting;
+        const {before,ink,layout,resolve,reject}=setting;
         setting=null;
+        if(layout){
+          if(JSON.stringify(store.getLayout().data)!==JSON.stringify(layout.after))reject(Error("Слои изменились у другого участника."));
+          else{history.recordLayout(layout.before,layout.after);resolve()}
+          notify();return;
+        }
         const after=new Map<string,Pose>();
         for(const [id,old] of before){
           const current=store.getObjectPose(id);
@@ -159,7 +190,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
           after.set(id,current);
         }
         for(const c of ink)c.after=store.get(c.id);
-        const conflict=ink.some(c=>c.before?!!c.after:!c.after?.finished||c.after.author!==options.author||c.after.generation!==1);
+        const conflict=ink.some(c=>c.reshape?c.after?.generation!==c.before!.generation+1:c.before?!!c.after:!c.after?.finished||c.after.author!==options.author||c.after.generation!==1);
         if(conflict||after.size!==before.size)reject(Error("Объект изменился у другого участника."));
         else{
           history.recordObjectMove(before,after,ink);
@@ -330,7 +361,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     canFocus:transport.canFocus,sendFocus:transport.sendFocus,
     subscribeFocus:(fn:(command:InkFocusCommand)=>void)=>{focusListeners.add(fn);return()=>{focusListeners.delete(fn)}},
     captureEraseFence:erase.captureFence,
-    setObjects,insertInk,deleteInk,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
+    setLayout,getLayout:store.getLayout,setObjects,insertInk,deleteInk,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history
     // conflict. Conservatively disable discard while any lock is observed.

@@ -5,7 +5,7 @@ import type {createInkSession} from "./inkVNextSession";
 import type {RemoteCursor} from "./boardBroadcast";
 import type {InkFocusCommand} from "./inkVNextTransport";
 type Session=Pick<ReturnType<typeof createInkSession>,
-  "setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
+  "getLayout"|"setLayout"|"setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
   "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
   "captureEraseFence"|"insertInk"|"deleteInk"|"beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
 type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
@@ -33,16 +33,24 @@ export function beginBoardAppAuthorityMove(session:Session,items:readonly Item[]
   const ink=ids.every(id=>{const item=byId.get(id);return item?.kind==="pen"||item?.kind==="marker"});
   if(!session.canStartGesture(ink?"move":"objectMove"))throw Error("boardapp_authority_move_unavailable");
   const selected=new Set(ids);
+  // A stale local group must never move only part of its current family.
+  const groups=new Set(ids.map(id=>byId.get(id)?.groupId).filter(Boolean));
+  if(groups.size){
+    const members=new Map(session.getLayout().data.groups);
+    if(items.some(item=>item.groupId&&groups.has(item.groupId)&&
+      (!selected.has(item.id)||members.get(item.id)!==item.groupId)))
+      throw Error("boardapp_authority_move_target");
+  }
   const moving:string[]=[];
   for(const id of ids){
     const item=byId.get(id),pose=session.getConfirmedObjectPose(id);
     if(item?.kind==="pen"||item?.kind==="marker"){
-      if(item.hidden||item.locked||item.groupId||!canTransform(item)||session.isLockedInk(id)||!session.getConfirmedInk(id)?.finished)
+      if(item.hidden||item.locked||!canTransform(item)||session.isLockedInk(id)||!session.getConfirmedInk(id)?.finished)
         throw Error("boardapp_authority_move_target");
       moving.push(id);
       continue;
     }
-    if(!item||!pose||item.hidden||item.locked||item.groupId||
+    if(!item||!pose||item.hidden||item.locked||
       (!["text","shape","image"].includes(item.kind)&&
         (!pose.body||!["pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes(item.kind)))||
       !canTransform(item))throw Error("boardapp_authority_move_target");
@@ -93,15 +101,15 @@ export function nudgeBoardAppAuthoritySelection(session:Session,items:readonly I
 
 /** Resize is an existing native body edit, not a translation. */
 export function canResizeNativeBoardObject(item:Item,student:boolean,author:string):boolean{
-  return !item.hidden&&!item.locked&&!item.groupId&&
-    ["text","shape","sticky","image","pdf","formula","table","frame","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes(item.kind)&&
-    (!student||(item.createdBy===author&&["text","shape","sticky"].includes(item.kind)));
+  return !item.hidden&&!item.locked&&
+    ["pen","marker","text","shape","sticky","image","pdf","formula","table","frame","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes(item.kind)&&
+    (!student||(item.createdBy===author&&["pen","marker","text","shape","sticky"].includes(item.kind)));
 }
 export function finishNativeBoardResize(base:Item,latest:Item|undefined,candidate:Item|undefined,
   capturedGeneration:number|undefined,pose:ReturnType<Session["getConfirmedObjectPose"]>,
   student:boolean,author:string):Item|null{
   if(!latest||!candidate||!pose?.body||capturedGeneration===undefined||pose.generation!==capturedGeneration||
-    latest.id!==base.id||candidate.id!==base.id||pose.id!==base.id||latest.kind!==base.kind||
+    latest.id!==base.id||candidate.id!==base.id||pose.id!==base.id||latest.kind!==base.kind||latest.groupId!==base.groupId||
     !canResizeNativeBoardObject(latest,student,author)||latest.x!==pose.x||latest.y!==pose.y||
     (["x","y","width","height","rotation"] as const).some(key=>latest[key]!==base[key]))return null;
   const {x,y,width,height}=candidate;
@@ -115,7 +123,7 @@ export function finishNativeBoardRotation(base:Item,latest:Item|undefined,rotati
   capturedGeneration:number|undefined,pose:ReturnType<Session["getConfirmedObjectPose"]>,
   student:boolean,author:string):Item|null{
   if(!latest||!pose?.body||capturedGeneration===undefined||pose.generation!==capturedGeneration||
-    latest.id!==base.id||pose.id!==base.id||latest.kind!==base.kind||
+    latest.id!==base.id||pose.id!==base.id||latest.kind!==base.kind||latest.groupId!==base.groupId||
     !canResizeNativeBoardObject(latest,student,author)||latest.x!==pose.x||latest.y!==pose.y||
     (["x","y","width","height","rotation"] as const).some(key=>latest[key]!==base[key])||
     !Number.isFinite(rotation))return null;
@@ -129,6 +137,13 @@ export function captureNativeBoardGroup(session:Session,items:readonly Item[],st
   if(items.length<2||items.length>32||!session.canStartGesture("objectMove"))return null;
   const generations=new Map<string,number>();
   for(const item of items){
+    if(item.kind==="pen"||item.kind==="marker"){
+      const stroke=session.getConfirmedInk(item.id);
+      if(generations.has(item.id)||!canResizeNativeBoardObject(item,student,author)||!stroke?.finished||
+        session.isLockedInk(item.id)||item.points?.length!==stroke.count)return null;
+      generations.set(item.id,stroke.generation);
+      continue;
+    }
     const pose=session.getConfirmedObjectPose(item.id);
     if(generations.has(item.id)||!canResizeNativeBoardObject(item,student,author)||!pose?.body||
       pose.x!==item.x||pose.y!==item.y)return null;
@@ -145,7 +160,17 @@ export function finishNativeBoardGroup(session:Session,bases:readonly Item[],lat
   const seen=new Set<string>(),next:Item[]=[];
   for(const base of bases){
     const item=byId.get(base.id),candidate=proposed.get(base.id),pose=session.getConfirmedObjectPose(base.id);
-    if(seen.has(base.id)||!item||!candidate||candidate.kind!==base.kind||item.kind!==base.kind||
+    if(base.kind==="pen"||base.kind==="marker"){
+      const stroke=session.getConfirmedInk(base.id);
+      if(seen.has(base.id)||!item||!candidate||candidate.kind!==base.kind||item.kind!==base.kind||item.groupId!==base.groupId||
+        !stroke?.finished||stroke.generation!==generations.get(base.id)||session.isLockedInk(base.id)||
+        !canResizeNativeBoardObject(item,student,author)||candidate.points?.length!==stroke.count||
+        ![candidate.x,candidate.y,candidate.width,candidate.height,candidate.rotation??0].every(Number.isFinite))return null;
+      seen.add(base.id);
+      next.push(candidate);
+      continue;
+    }
+    if(seen.has(base.id)||!item||!candidate||candidate.kind!==base.kind||item.kind!==base.kind||item.groupId!==base.groupId||
       !pose?.body||pose.generation!==generations.get(base.id)||!canResizeNativeBoardObject(item,student,author)||
       item.x!==pose.x||item.y!==pose.y||
       (["x","y","width","height","rotation"] as const).some(key=>item[key]!==base[key]))return null;
@@ -190,7 +215,7 @@ export function captureAuthorityCopy(session:Session,items:readonly Item[],ids:r
   const validate=(item:Item)=>{
     if(!session.status().writable||!session.canStartGesture(ink?"draw":"objectMove"))
       throw Error("Дождитесь сохранения предыдущего изменения.");
-    if(item.hidden||item.locked||item.groupId||!canTransform(item))
+    if(item.hidden||item.locked||!canTransform(item))
       throw Error("Защищённые объекты нельзя копировать перетаскиванием.");
     if(item.kind==="pen"||item.kind==="marker"){
       const stroke=session.getConfirmedInk(item.id);

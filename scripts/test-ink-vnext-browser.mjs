@@ -16,6 +16,7 @@ const profile=await mkdtemp(path.join(tmpdir(),'lektrus-vnext-renderer-'));
 let chrome,ws;
 try{
   await server.listen();
+  await (await import("./test-ink-vnext-catalog.mjs")).testBoardCatalog(server);
   const url=`http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/ink-vnext-renderer.html`;
   const response=await fetch(url,{signal:AbortSignal.timeout(10000)});
   assert.equal(response.status,200,'Vite fixture must be reachable before launching Chrome');
@@ -322,6 +323,28 @@ try{
   assert.deepEqual(mixed.ink[0].points,[[64,49],[84,79]]);
   assert.deepEqual(mixed.order,[mixed.ink[0].id,mixed.batch[0].id]);
   console.log("BoardApp Ctrl+A and Ctrl+D preserve mixed order and copy world coordinates in one command PASS");
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html?worksheet',url).href});
+  await until("location.search==='?worksheet'&&!!document.querySelector('.lektrus-desktop-subject-trigger')","subject tools");
+  await evaluate("document.querySelector('.lektrus-desktop-subject-trigger').click()");
+  await until("!!document.querySelector('.is-subject-task')","worksheet tool");
+  await evaluate("document.querySelector('.is-subject-task').click()");
+  await until("!!document.querySelector('.lektrus-subject-task-prompt textarea')","worksheet editor");
+  await evaluate(`(()=>{
+    const input=document.querySelector('.lektrus-subject-task-prompt textarea');
+    input.focus();window.holdWrite=true;
+    for(const value of ["П","Пр","Пример"]){
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(input,value);
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+  })()`);
+  await until("typeof window.releaseWrite==='function'","first worksheet write");
+  assert.equal(await evaluate("writes.length"),2);
+  assert.equal(await evaluate("document.querySelector('.lektrus-subject-task-prompt textarea').value"),"Пример");
+  await evaluate("window.holdWrite=false;window.releaseWrite()");
+  await until("writes.length===3","queued worksheet write");
+  assert.deepEqual(await evaluate("writes.map(([e])=>[e.generation,e.body.subjectBoardEntries[0].prompt])"),
+    [[0,""],[1,"П"],[2,"Пример"]]);
+  console.log("BoardApp worksheet creation and typing through delayed confirmation PASS");
 
 
 

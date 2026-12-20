@@ -1,5 +1,7 @@
 import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
+import {createSubjectEdits} from "./boardSubjectEdits";
+import {layoutFor} from "./inkVNextLayout";
 import {captureAuthorityCopy,beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
 import {pwaInstall,usePwaInstall} from "./pwaInstall";
@@ -2847,7 +2849,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     document.addEventListener("visibilitychange",read);
     return()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",read)};
   },[applicationServices,authorityEditor,boardSummary.id]);
-  const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject).filter(entry=>(!demoMode||entry.id.startsWith("subject-task-"))&&(!authorityEditor||(entry.id.startsWith("math-")||["physics-mechanics","physics-optics","physics-circuits","physics-graphs","chem-atoms","chem-periodic-table"].includes(entry.id)))),[lectrisBoardOrganization.subject,demoMode,authorityEditor]);
+  const mathematicalSubjectTools=useMemo(()=>subjectToolsFor(lectrisBoardOrganization.subject)
+    .filter(entry=>realBoardUI||entry.id.startsWith("subject-task-")),[lectrisBoardOrganization.subject,realBoardUI]);
   const [view, setView] = useState<View>(() => {
     if (!realBoardUI) return initial.data.view;
     try {
@@ -3008,15 +3011,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   type StickerGesture=NonNullable<ReturnType<typeof beginStickerGesture>>;
   const pendingSticker=useRef<StickerGesture|null>(null);
   const authorityInkPointer=useRef<{sticker?:StickerGesture;id:number;kind:"draw"|"cut";last:Point;touch:boolean;waiting?:ReturnType<typeof waitForErase>}|null>(null);
+  const [subjectEdits]=useState(createSubjectEdits);
   const [,refreshAuthority]=useState(0);
   useLayoutEffect(()=>{
     if(!authorityEditor)return;
     const apply=()=>{
-      const next=authorityEditor.getItems()??[];
+      const next=subjectEdits.paint(authorityEditor.getItems()??[]);
       itemsRef.current=next;setItems(next);refreshAuthority(n=>n+1);
     };
     const unsubscribe=authorityEditor.subscribe(apply);apply();
-    return ()=>{unsubscribe();pendingSticker.current?.cancel();pendingSticker.current=null;releasedErase.current?.cancel();releasedErase.current=null;authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
+    return ()=>{unsubscribe();subjectEdits.dispose();pendingSticker.current?.cancel();pendingSticker.current=null;releasedErase.current?.cancel();releasedErase.current=null;authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
   },[authorityEditor]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
@@ -4612,6 +4616,19 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const a=before.get(key),b=after.get(key);
         return a!==b&&JSON.stringify(a)!==JSON.stringify(b);
       });
+      const sameIds=before.size===after.size&&[...before.keys()].every(id=>after.has(id));
+      const reordered=sameIds&&current.some((item,index)=>item.id!==normalized[index]?.id);
+      const layerOnly=sameIds&&changes.length>0&&changes.every(id=>{
+        const {groupId,hidden,...a}=before.get(id)!;
+        const {groupId:g,hidden:h,...b}=after.get(id)!;
+        return (groupId!==g||hidden!==h)&&JSON.stringify(a)===JSON.stringify(b);
+      });
+      if(layerOnly||reordered&&!changes.length){
+        if(isStudent){setNotice("Слоями управляет преподаватель.");return;}
+        const retired=session.setLayout(layoutFor(normalized));
+        void retired.catch(error=>setNotice(String(error)));
+        return retired;
+      }
       if(!changes.length)return;
       const edits=[],strokes:import("./inkVNextSelection").SelectionEdit[]=[];
       for(const id of changes){
@@ -4619,22 +4636,34 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const candidate=(item??old)!;
         if(isInkItem(candidate)){
           const stroke=session.getConfirmedInk(id);
-          if(old&&item||old&&(!stroke?.finished||old.locked)||!old&&stroke||session.isLockedInk(id)){
+          if(old&&(!stroke?.finished||old.locked)||!old&&stroke||session.isLockedInk(id)||
+             old&&item&&(old.kind!==item.kind||old.groupId!==item.groupId||old.hidden!==item.hidden||
+               old.locked!==item.locked||isStudent&&stroke?.author!==authUser.id)){
             setNotice("Штрих изменился или защищён.");return;
           }
-          strokes.push({id,generation:stroke?.generation??0,kind:candidate.kind==="marker"?"marker":"pen",
+          const angle=(candidate.rotation??0)*Math.PI/180;
+          const cx=candidate.width/2,cy=candidate.height/2,cos=Math.cos(angle),sin=Math.sin(angle);
+          strokes.push({id,generation:stroke?.generation??0,reshape:!!old&&!!item,kind:candidate.kind==="marker"?"marker":"pen",
             color:candidate.color??"#000000",weight:candidate.weight??3,
-            points:(item?.points??[]).map(p=>[p.x+candidate.x,p.y+candidate.y] as const)});
+            points:(item?.points??[]).map(p=>angle
+              ?[candidate.x+cx+(p.x-cx)*cos-(p.y-cy)*sin,candidate.y+cy+(p.x-cx)*sin+(p.y-cy)*cos] as const
+              :[p.x+candidate.x,p.y+candidate.y] as const)});
           continue;
         }
         if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes((item??old)!.kind)||
           (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
-          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction","linkmedia","comment"].includes((item??old)!.kind)||["physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
+          (isStudent&&(["image","pdf","formula","table","frame","cover","fraction","linkmedia","comment"].includes((item??old)!.kind)||["chem-atom","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
         const studyFields: string[]=(item??old)!.kind==="checklist"?["checklistDone"]:
           (item??old)!.kind==="quiz"?["quizSelected","quizRevealed"]:
           (item??old)!.kind==="flashcard"?["flashcardFlipped","flashcardMastery"]:
+          old?.graphFigureId==="physics-forces"?["scienceMechanics"]:
+          old?.graphFigureId==="physics-optics"?["scienceOptics"]:
+          old?.graphFigureId==="physics-circuit-free"?["scienceCircuit"]:
+          old?.graphFigureId==="chem-periodic"?["sciencePeriodicHighlights","sciencePeriodicLayout"]:
+          old?.graphFigureId==="chem-experiment-free"?["scienceLabBench"]:
+          old?.subjectBoardEntries?["subjectBoardEntries"]:old?.schoolDiagram?["schoolDiagram"]:
           (item??old)!.kind==="graph"&&!["lektrus-chart","physics-forces","physics-optics","physics-circuit-free","chem-atom","chem-periodic","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(old?.graphFigureId??"")?["graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphTriangleLines","graphTriangleVertex","graphMidpoints","graphConstraints","graphFreePathStart","graphGrid","graphSnap","graphMagneticSnap","graphAxisLabelScale","graphXMin","graphXMax","graphYMin","graphYMax","graphRotationX","graphRotationY"]:[];
         const studentStudy=isStudent&&studyFields.length>0&&!!old&&!!item&&old.kind===item.kind&&
           !old.locked&&!!pose?.body&&Object.keys({...old,...item}).every(field=>
@@ -4651,16 +4680,25 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
         if(studentStudy&&pose?.body&&item){
           const canonical={...pose.body,id,x:pose.x,y:pose.y} as Item;
-          if(Object.keys({...canonical,...old}).some(field=>JSON.stringify(old![field as keyof Item])!==JSON.stringify(canonical[field as keyof Item]))){
+          if(!subjectEdits.active(id)&&Object.keys({...canonical,...old}).some(field=>field!=="groupId"&&JSON.stringify(old![field as keyof Item])!==JSON.stringify(canonical[field as keyof Item]))){
             setNotice("Задание изменилось у другого участника. Повторите действие.");return;
           }
           durable={...canonical,...Object.fromEntries(studyFields.map(field=>[field,item[field as keyof Item]]))};
         }
-        const {id:key,x,y,...body}=durable;
+        const {id:key,x,y,groupId,...body}=durable;
+        // Layout owns groups and visibility. body.hidden is a deletion tombstone.
+        if(item)delete body.hidden;
         // Ordinary duplicate and clipboard commands explicitly clear locks.
         // Lock mutation on an existing object still requires its own policy.
         if(!old&&body.locked===false)delete body.locked;
         if(!old&&body.kind==="text"&&body.color===undefined)body.color="#202124";
+        if(body.kind==="graph"){
+          body.color??="#4267ce";
+          if(body.schoolDiagram||body.subjectBoardEntries||body.graphFigureId?.startsWith("chem-")){
+            try{parseDocument(JSON.stringify({version:1,title:"",view:{x:0,y:0,zoom:1},items:[{...body,id:key,x,y}]}))}
+            catch(error){setNotice(String(error));return;}
+          }
+        }
         const allowed=new Set(["kind","createdBy","width","height","rotation","text","hidden","locked",
           ...(body.kind==="pdf"?["assetId","name","mime","pdfPage"]:body.kind==="image"?["assetId","name","mime","imageSourceAspect","imageCrop"]:
             body.kind==="connector"?["color","weight","connectorStart","connectorEnd","connectorStartBinding","connectorEndBinding","connectorStyle","connectorRouting","arrowHeadStyle","arrowHeadSize"]:
@@ -4671,7 +4709,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             body.kind==="checklist"?["color","fontSize","checklistItems","checklistDone"]:
             body.kind==="quiz"?["color","fontSize","quizOptions","quizCorrect","quizSelected","quizRevealed","quizExplanation"]:
             body.kind==="flashcard"?["color","fontSize","flashcardBack","flashcardFlipped","flashcardMastery"]:
-            body.kind==="graph"?["color","graphFigureId","graphExpression","graphTriangleVertex","graphFreePathStart","graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea","graphRotationX","graphRotationY","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphPurpose","graphAxisMode","graphType","graphTriangleInputMode","graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints","graphParallelMarks","graphTriangleLines","graphGivenSides","graphGivenAngles","chartStyle","chartEntries","scienceMechanics","scienceOptics","scienceCircuit","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]:
+            body.kind==="graph"?["color","subjectBoardEntries","subjectBoardStandalone","schoolDiagram",
+              "scienceReagents","scienceEnvironment","scienceExperimentStage","scienceLabBench","scienceOrganicAnnotations",
+              "scienceOrganicShowSystematic","scienceOrganicShowTrivial","scienceReactionConditions","scienceReactionDomain",
+              "scienceReactionSteps","graphFigureId","graphExpression","graphTriangleVertex","graphFreePathStart","graphIntervalStartClosed","graphIntervalEndClosed","graphConnectPoints","graphGrid","graphShowLabels","graphSnap","graphMagneticSnap","graphAxisLabels","graphShowCurve","graphProjections","graphShowArea","graphRotationX","graphRotationY","graphA","graphB","graphC","graphXMin","graphXMax","graphYMin","graphYMax","graphAxisLabelScale","graphAxisLabelStep","graphGridStep","graphPurpose","graphAxisMode","graphType","graphTriangleInputMode","graphPoints","graphSegments","graphAngles","graphCircles","graphPolygons","graphMidpoints","graphConstraints","graphParallelMarks","graphTriangleLines","graphGivenSides","graphGivenAngles","chartStyle","chartEntries","scienceMechanics","scienceOptics","scienceCircuit","scienceAtomModel","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]:
             body.kind==="fraction"?["color","fractionMode","fractionNumerator","fractionDenominator"]:
             body.kind==="frame"?["color","presentationOrder","notes"]:
             body.kind==="table"?["tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"]:
@@ -4686,7 +4727,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
         edits.push({id:key,generation:pose?.generation??0,x,y,body});
       }
-      const retired=session.setObjects(edits,strokes,changes);
+      const groupedCopy=normalized.some(item=>!before.has(item.id)&&(item.groupId||item.hidden));
+      if(groupedCopy&&isStudent){setNotice("Копировать группы может преподаватель.");return;}
+      const draft=changes.length===1&&edits.length===1&&before.has(changes[0])?after.get(changes[0]):undefined;
+      const retired=draft?.kind==="graph"&&!draft.locked&&(draft.subjectBoardEntries||draft.schoolDiagram||
+        draft.graphFigureId==="chem-experiment-free")
+        ?subjectEdits.submit(session,draft,edits[0],()=>{
+          if(!boardMounted.current)return;
+          const shown=subjectEdits.paint(authorityEditor.getItems()??[]);
+          itemsRef.current=shown;setItems(shown);
+        })
+        :session.setObjects(edits,strokes,changes,groupedCopy?layoutFor(normalized):undefined);
       void retired.catch(error=>setNotice(String(error)));
       return retired;
     }
@@ -5762,6 +5813,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       }
       if(!g.transformItem||!g.authorityResizePreview)return;
       const base=g.transformItem,latest=itemsRef.current.find(item=>item.id===base.id);
+      if(isInkItem(base)){
+        const stroke=authorityEditor.session.getConfirmedInk(base.id);
+        if(!latest||!stroke?.finished||stroke.generation!==g.authorityGeneration||
+          !canResizeNativeBoardObject(latest,isStudent,authUser.id)){
+          setNotice("Штрих изменился. Повторите действие.");return;
+        }
+        commit(itemsRef.current.map(item=>item.id===base.id?g.authorityResizePreview!:item));
+        return;
+      }
       const pose=authorityEditor.session.getConfirmedObjectPose(base.id);
       const next=g.mode==="rotate"
         ?finishNativeBoardRotation(base,latest,g.authorityResizePreview.rotation??0,g.authorityGeneration,pose,isStudent,authUser.id)
@@ -6191,7 +6251,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const transformHandle = handleEl?.dataset.transformHandle;
     if ((tool === "select" || tool === "hand" || tool === "lasso") && transformHandle && hit && canEdit && !hit.locked && canTransformBoardObject(hit) && selected.length === 1 && selected[0] === hit.id) {
       const pose=authorityEditor?.session.getConfirmedObjectPose(hit.id);
-      if(authorityEditor&&(!authorityEditor.nativeObjects||!pose?.body||
+      const stroke=isInkItem(hit)?authorityEditor?.session.getConfirmedInk(hit.id):undefined;
+      if(authorityEditor&&(!authorityEditor.nativeObjects||(!pose?.body&&!stroke?.finished)||
         !authorityEditor.session.canStartGesture("objectMove")||!canResizeNativeBoardObject(hit,isStudent,authUser.id)))return;
       e.preventDefault();
       e.stopPropagation();
@@ -6200,7 +6261,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         mode: transformHandle === "rotate" ? "rotate" : "resize",
         handle: transformHandle,
         transformItem: { ...hit, points: hit.points?.map((p) => ({ ...p })) },
-        authorityGeneration:pose?.generation,
+        authorityGeneration:pose?.generation??stroke?.generation,
         imageAspect:hit.kind==="image"?imageAspect(hit):undefined,
         start,
         view,
@@ -6826,7 +6887,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           :resizedRect(base, g.handle, localWx, localWy, minW, minH, e.shiftKey);
         const rect = preserveRotatedAnchor(base,localRect,base.rotation??0);
         if(authorityEditor){
-          g.authorityResizePreview={...base,...rect};
+          g.authorityResizePreview=fitItemToRect(base,rect,true,g.handle);
           setPreview(g.authorityResizePreview);
           return;
         }
@@ -7602,7 +7663,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
 
   const placeCopies=(copies:Item[])=>{
     if(!copies.length||!canEdit)return;
-    if(authorityEditor&&copies.every(isInkItem)){
+    if(authorityEditor&&copies.every(item=>isInkItem(item)&&!item.groupId&&!item.hidden)){
       try{
         const ids=authorityEditor.session.insertInk(copies.map(item=>({
           kind:item.kind==="marker"?"marker":"pen",color:item.color??"#000000",weight:item.weight??3,
@@ -8182,7 +8243,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const liveGraphDraftRef=useRef<GraphDraft|null>(null);
   const graphLiveBaseRef=useRef<Item|null>(null);
   const openGraphEditor = (item: Item) => {
-    if(authorityEditor&&(!canUseMathSubjects||!canEdit))return;
+    if(authorityEditor&&(!canEdit||!canUseMathSubjects&&!(isStudent&&item.graphFigureId==="contour-atlas")))return;
     if(isSubjectBoard(item)){
       setSelected([item.id]);
       if(roleCapabilities.canUseTeacherTools)openSubjectBoardEntry(item,boardTone(item)==="chemistry"?"equation":"task");
@@ -8630,7 +8691,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const saveNativeScience=(next:Item,close:()=>void)=>{
     const origin=detachedEditorOrigin.current;
     if(!origin||origin.base.id!==next.id||!canUseMathSubjects||checklistSaving.current)return;
-    const {id:_id,x:_x,y:_y,createdBy:_author,kind:_kind,...patch}=next;
+    const {id:_id,x:_x,y:_y,createdBy:_author,kind:_kind,groupId:_group,...patch}=next;
     saveNativeStudy(next.id,origin.existing?null:origin.base,patch,close);
   };
   const saveNativeStudy=(id:string,original:Item|null,patch:Partial<Item>,close:()=>void)=>{
@@ -8643,7 +8704,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
     const target=original??latest!,updated={...target,...patch};
     const {id:_id,x:_x,y:_y,...body}=updated;
-    if(JSON.stringify(body).includes("\\u0000")||new TextEncoder().encode(JSON.stringify(body)).length>7900){
+    if(JSON.stringify(body).includes("\\u0000")||!fitsAuthorityObject(body)){
       setNotice("Задание слишком велико или содержит недопустимые символы.");return;
     }
     if(!original&&JSON.stringify(target)===JSON.stringify(updated)){close();return;}
@@ -11188,14 +11249,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             (remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem):
             scienceEditorItem}
           shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)}
-          onOrganicLiveChange={(before,next)=>liveOrganicEditorUpdate(before,next)}
-          onFormulaLiveChange={(before,next)=>liveChemicalEquationUpdate(before,next)}
-          onExperimentLiveChange={(before,next,simulationOnly)=>
-            liveChemistryBenchUpdate(before,next,simulationOnly)}
+          onOrganicLiveChange={(before,next)=>{if(!authorityEditor)liveOrganicEditorUpdate(before,next)}}
+          onFormulaLiveChange={(before,next)=>{if(!authorityEditor)liveChemicalEquationUpdate(before,next)}}
+          onExperimentLiveChange={(before,next,simulationOnly)=>{
+            if(!authorityEditor)liveChemistryBenchUpdate(before,next,simulationOnly)}}
           subject={scienceEditorItem.graphFigureId?.startsWith("chem-")?"chem":"physics"}
-          onCancel={()=>scienceEditorItem.graphFigureId?.startsWith("chem-formula-")?
+          onCancel={()=>!authorityEditor&&scienceEditorItem.graphFigureId?.startsWith("chem-formula-")?
             closeChemicalEquationEditor(false):setScienceEditorItem(null)}
           onClose={next=>{
+            if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}
             if(next.graphFigureId?.startsWith("chem-formula-")){closeChemicalEquationEditor(false);return;}
             if(itemsRef.current.some(i=>i.id===next.id)){
               if(next.graphFigureId?.startsWith("chem-organic-")||
@@ -11208,6 +11270,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setScienceEditorItem(null);
           }}
           onSave={next=>{
+            if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}
             if(next.graphFigureId?.startsWith("chem-formula-")){closeChemicalEquationEditor(true);return;}
             if(next.graphFigureId?.startsWith("chem-organic-")||
                next.graphFigureId==="chem-experiment-free"){
@@ -11656,7 +11719,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {canUseMathSubjects&&subjectToolsOpen&&<LektrusSubjectToolsPanel anchor={subjectToolsAnchor} subject={lectrisBoardOrganization.subject} canChangeSubject={canChangeBoardMetadata} subjects={subjectCategories.filter(Boolean)} tools={mathematicalSubjectTools.filter(entry=>canEdit&&toolAllowedForRole(entry.id==="math-formula"?"formula":"graph")).map(entry=>({id:entry.id,label:entry.label,description:entry.description,group:entry.group,icon:<LektrusSubjectToolIcon id={entry.id} size={24}/>}))} onClose={()=>setSubjectToolsOpen(false)} onSubjectChange={subject=>{if(canEdit)changeBoardSubject(subject)}} onChoose={id=>{
           finishEdit();
           if(mathematicalSubjectTools.some(entry=>entry.id===id)){
-            if(demoMode&&!id.startsWith("subject-task-"))return;
+            if(!realBoardUI&&!id.startsWith("subject-task-"))return;
             if(!canEdit||!toolAllowedForRole(id==="math-formula"?"formula":"graph")){setNotice("Недостаточно прав для создания предметного инструмента");return}
             const rect=board.current?.getBoundingClientRect();
             const centerX=((rect?.width||boardViewportSize.width||1000)/2-view.x)/view.zoom;
@@ -11712,7 +11775,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             }else if(isSchoolDiagramId(id)){
               setSchoolEditorItem(item);
             }else if(id.startsWith("physics-")||id.startsWith("chem-")){
-              if(item.graphFigureId?.startsWith("chem-formula-")){
+              if(!authorityEditor&&item.graphFigureId?.startsWith("chem-formula-")){
                 provisionalChemistryBoards.current.add(item.id);
                 commit([...itemsRef.current,item]);
                 setSelected([item.id]);

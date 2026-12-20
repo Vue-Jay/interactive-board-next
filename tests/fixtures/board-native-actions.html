@@ -11,20 +11,27 @@ const original={id:"source",kind:"sticky",createdBy:author,x:250,y:150,width:150
 const line={id:"line",kind:"pen",createdBy:author,x:40,y:25,width:20,height:30,text:"",
   weight:3,color:"#123456",points:[{x:0,y:0},{x:20,y:30}]};
 let items=location.search==="?mixed"?[line,original]:[original];
-const listeners=new Set();
+const listeners=new Set(),generations=new Map();
 const calls=window.writes=[];
 const session={
   status:()=>({state:"online",writable:true,sequence:7,inFlight:0}),canUndo:()=>false,canRedo:()=>false,
   canStartGesture:()=>true,getConfirmedObjectPose:id=>{
     const item=items.find(row=>row.id===id);
-    return item&&{id,x:item.x,y:item.y,body:item,generation:1};
+    if(!item)return;
+    const {id:key,x,y,...body}=item;
+    return {id:key,x,y,body,generation:generations.get(id)??1};
   },
   isLockedInk:()=>false,getConfirmedInk:id=>id==="line"?{finished:true,generation:1}:undefined,
   async setObjects(batch,ink,order){
     if(ink?.length)window.mixedRequest={batch,ink,order};
     calls.push(batch);
     if(window.rejectWrite)throw Error("Проверка отказа");
-    items=items.concat(batch.map(({id,x,y,body})=>({id,x,y,...body})));
+    if(window.holdWrite)await new Promise(resolve=>{window.releaseWrite=resolve});
+    for(const {id,x,y,body,generation} of batch){
+      generations.set(id,generation+1);
+      const next={id,x,y,...body};
+      items=items.some(v=>v.id===id)?items.map(v=>v.id===id?next:v):items.concat(next);
+    }
     for(const fn of listeners)fn();
   }
 };

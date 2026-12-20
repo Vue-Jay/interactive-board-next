@@ -139,6 +139,7 @@ def snapshot_packets(room, *, object_motion=False):
     if not object_motion and poses is not None and any(p.generation>1 or p.body for p in poses.values()):
         raise InkJournalError("object_motion_delivery_not_enabled")
     yield encode({"type":"snapshot_begin","sequence":seq,"stroke_count":len(room._strokes),
+                  **({"layout":room.layout} if object_motion and getattr(room,"layout",None) else {}),
                   **({"object_count":len(poses)} if object_motion else {})})
     prefix=encode({"type":"snapshot_part","sequence":seq})[:-1]+',"records":['
     suffix=']}'
@@ -179,7 +180,7 @@ def snapshot_packets(room, *, object_motion=False):
             encoded=encode(public_object_pose(pose))
             size=len(encoded.encode("utf-8"))
             if base+size>MAX_SNAPSHOT_FRAME:
-                if pose.kind != "sticky" or base+size>min(MAX_INPUT_BYTES,MAX_WIRE_BYTES):
+                if pose.kind not in ("sticky","graph") or base+size>min(MAX_INPUT_BYTES,MAX_WIRE_BYTES):
                     raise InkJournalError("oversized_snapshot_part")
                 if records:
                     yield prefix+','.join(records)+suffix

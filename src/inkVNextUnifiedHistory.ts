@@ -138,6 +138,7 @@ export function createInkUnifiedHistory(options:Options){
   }
   return {
     recordDraw,
+    recordLayout(...args:Parameters<typeof ordinary.recordLayout>){assertRecord();ordinary.recordLayout(...args)},
     recordObjectMove(...args:Parameters<typeof ordinary.recordMove>){
       assertRecord();ordinary.recordMove(...args);
     },

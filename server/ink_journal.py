@@ -19,6 +19,7 @@ from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperati
                             MAX_UNDO_TREE_NODES,
                             parse_ink_operation, circle_children, world_points)
 import ink_geometry as geometry
+from ink_layout import parse_layout, check_layout
 from ink_object_guards import affected_ink_ids, require_unprotected
 from ink_protocol_fence import require_experimental_writer, require_stream_epoch
 from ink_legacy_author import indexed_author
@@ -125,20 +126,31 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     # still goes through its own parser and transactional authorization.
     object_indexes = {i for i,f in enumerate(frames)
                       if isinstance(f,dict) and f.get("type") in ("object_set","object_translate")}
+    layout_index = len(frames)-1 if isinstance(frames[-1],dict) and frames[-1].get("type")=="layout" else -1
+    if layout_index>=0 and not callable(authorize_object_motion):
+        raise InkJournalError("object_motion_not_enabled")
     has_objects = bool(object_indexes)
-    mixed = has_objects and len(object_indexes) != len(frames)
+    if layout_index>0 and any(not isinstance(f,dict) or f.get("type") not in
+            ("begin","append","finish","object_set") for f in frames[:-1]):
+        raise InkJournalError("invalid_mixed_batch")
+    mixed = layout_index>0 or has_objects and len(object_indexes) != len(frames)
     if has_objects:
         if not callable(authorize_object_motion) or len(frames)>MAX_BATCH:
             raise InkJournalError("object_motion_not_enabled")
         object_kind = frames[min(object_indexes)]["type"]
-        ink_types = ("translate",) if object_kind=="object_translate" else ("begin","append","finish","erase","restore")
+        ink_types = ("translate","reshape") if object_kind=="object_translate" else ("begin","append","finish","erase","restore","reshape")
         if any(not isinstance(f,dict) or (f.get("type")!=object_kind and f.get("type") not in ink_types)
-               for f in frames):
+               for f in (frames[:-1] if layout_index>=0 else frames)):
             raise InkJournalError("invalid_mixed_batch")
     prepared = []
     total_bytes = 0
     for i,frame in enumerate(frames):
-        if i in object_indexes:
+        if i==layout_index:
+            try:
+                op = parse_layout(frame)
+            except ValueError as exc:
+                raise InkJournalError(str(exc)) from exc
+        elif i in object_indexes:
             try:
                 op=parse_set(frame) if object_kind=="object_set" else parse_object_translation(frame)
             except ValueError as exc:
@@ -151,10 +163,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         if total_bytes > MAX_BATCH_BYTES:
             raise InkJournalError("batch_too_large")
         prepared.append((op, encoded, hashlib.sha256(raw).hexdigest()))
-    if has_objects:
+    if has_objects or layout_index>=0:
         ids = [op.object_id for i,(op,_,_) in enumerate(prepared) if i in object_indexes]
         if (len({op.op_id for op,_,_ in prepared})!=len(prepared) or len(set(ids))!=len(ids)
-                or any(op.stroke_id in ids for i,(op,_,_) in enumerate(prepared) if i not in object_indexes)):
+                or any(op.stroke_id in ids for i,(op,_,_) in enumerate(prepared) if i not in object_indexes and i!=layout_index)):
             raise InkJournalError("duplicate_object_motion_target")
     receipts = []
     committed = []
@@ -220,6 +232,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             # Reject only after fresh authorization, including digest mismatches.
             bound, packed_start, scope_error = False, None, exc
         for index, (op, encoded, digest) in enumerate(prepared):
+            layout = index==layout_index
             object_motion = index in object_indexes
             native_set = object_motion and object_kind=="object_set"
             with write_phase("receipt_lookup"):
@@ -229,7 +242,18 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     """SELECT sequence,digest FROM ink_vnext_receipts
                        WHERE board_id=$1 AND actor=$2 AND op_id=$3""",
                     board_id, actor, op.op_id))
-            if object_motion:
+            if layout:
+                if not managed_pilot or not automatic_order:
+                    raise InkJournalError("object_pose_checkpoint_required")
+                role,participant = await authorize_object_motion(conn,board_id,actor)
+                seat,writable,_ = ink_participant_capabilities(role,participant)
+                if not writable or seat not in ("owner","co_teacher"):
+                    raise PermissionError("protected_object")
+                from admin_migration_admission import persistent_import_on_connection
+                if (not await conn.fetchval("SELECT ink_vnext_native FROM boards WHERE id=$1",board_id)
+                        and not await persistent_import_on_connection(conn,board_id,editable=True)):
+                    raise PermissionError("native_board_required")
+            elif object_motion:
                 # The embedding callback must authenticate the session and
                 # seat under the board lock, including for duplicate receipts.
                 with write_phase("authorize"):
@@ -245,10 +269,24 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         study_fields={"checklist":{"checklistDone"},"quiz":{"quizSelected","quizRevealed"},
                                       "flashcard":{"flashcardFlipped","flashcardMastery"}}
                         from ink_native_math import STUDENT_GRAPH_FIELDS, MOTION_IDS
-                        from ink_native_science import SCIENCE_IDS
+                        from ink_native_science import SCIENCE_IDS, MOVABLE_PARTS, student_movement
                         if incoming.get("kind")=="graph" and current and current.body:
                             previous=_decode(current.body)
-                            if previous.get("graphFigureId") not in ["lektrus-chart",*SCIENCE_IDS,*MOTION_IDS]:
+                            from ink_native_subject import SUBJECT_FIGURES,student_response
+                            target=previous.get("graphFigureId")
+                            if target in MOVABLE_PARTS:
+                                if receipt is None and not student_movement(previous,incoming):
+                                    raise PermissionError("protected_object")
+                                study_fields["graph"]={MOVABLE_PARTS[target][0]}
+                            elif target=="chem-periodic":
+                                study_fields["graph"]={"sciencePeriodicHighlights","sciencePeriodicLayout"}
+                            elif target=="chem-experiment-free":
+                                study_fields["graph"]={"scienceLabBench"}
+                            elif target in SUBJECT_FIGURES:
+                                if receipt is None and not student_response(previous,incoming):
+                                    raise PermissionError("protected_object")
+                                study_fields["graph"]={"subjectBoardEntries","schoolDiagram"}
+                            elif previous.get("graphFigureId") not in ["lektrus-chart",*SCIENCE_IDS,*MOTION_IDS]:
                                 study_fields["graph"]=STUDENT_GRAPH_FIELDS
                         fields=study_fields.get(incoming.get("kind"))
                         if fields is not None:
@@ -295,7 +333,12 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 raise InkJournalError("checkpoint_required")
             public_effect=None
             creating=native_set and current is None
-            if native_set:
+            if layout:
+                try:
+                    await check_layout(conn,board_id,op)
+                except ValueError as exc:
+                    raise InkJournalError(str(exc)) from exc
+            elif native_set:
                 if creating and strokes>=stroke_limit:
                     raise InkJournalError("pilot_resource_capacity")
                 try:
@@ -425,6 +468,13 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         points += len(op.points)
                     else:
                         await geometry.finish_stroke(conn, board_id, op.stroke_id, op.offset)
+                elif op.kind == "reshape":
+                    if (not current["finished"] or current["generation"] >= MAX_SEQUENCE
+                            or len(op.points)!=current["point_count"]):
+                        raise InvalidInkOperation("reshape_not_allowed")
+                    await geometry.reshape_geometry(conn,board_id,op)
+                    await conn.execute("""UPDATE ink_vnext_strokes SET generation=generation+1
+                        WHERE board_id=$1 AND stroke_id=$2""",board_id,op.stroke_id)
                 elif op.kind in ("translate","rotate"):
                     if not current["finished"] or current["generation"] >= MAX_SEQUENCE or op.shift is None:
                         raise InvalidInkOperation("translation_not_allowed")
@@ -656,7 +706,14 @@ def replay_prefix(checkpoint, checkpoint_sequence, pose_checkpoint, rows, head):
     room.object_poses=decode_poses(_decode(pose_checkpoint),checkpoint_sequence)
     for row in rows:
         payload=_decode(row["payload"])
-        if isinstance(payload,dict) and payload.get("type") in ("object_translate","object_set"):
+        if isinstance(payload,dict) and payload.get("type")=="layout":
+            change = parse_layout(payload)
+            if (row["sequence"]!=room.sequence+1 or room.object_poses is None
+                    or change.revision!=(room.layout["revision"] if room.layout else 0)):
+                raise InkJournalError("inconsistent_layout")
+            room.sequence=row["sequence"]
+            room.layout={"revision":room.sequence,"data":change.layout}
+        elif isinstance(payload,dict) and payload.get("type") in ("object_translate","object_set"):
             if row["sequence"]!=room.sequence+1 or row["sequence"]>MAX_SEQUENCE:
                 raise InkJournalError("inconsistent_journal")
             if payload["type"]=="object_set":

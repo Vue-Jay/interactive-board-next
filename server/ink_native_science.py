@@ -136,3 +136,26 @@ def validate_science(body,extra,graph_fields):
         require(all(_integer(n,1,118) for n in array(body.get("sciencePeriodicHighlights",[]),24)))
     require(all(body.get(k,[])==[] for k in ("graphPoints","graphSegments","graphAngles",
         "graphCircles","graphPolygons","graphMidpoints","graphConstraints")))
+
+# Mirror movePhysicalPart. A pupil can move an existing part but cannot
+# introduce a component, rewire a circuit or alter the teacher's parameters.
+MOVABLE_PARTS = {
+    "physics-forces": ("scienceMechanics", ("bodies", "supports", "forces")),
+    "physics-optics": ("scienceOptics", ("elements",)),
+    "physics-circuit-free": ("scienceCircuit", ("components", "junctions")),
+}
+
+
+def student_movement(previous, incoming):
+    from ink_native_subject import unchanged
+    field, parts = MOVABLE_PARTS[previous["graphFigureId"]]
+    old, new = previous[field], incoming.get(field)
+    if not isinstance(new, dict) or not unchanged(old, new, parts):
+        return False
+    for part in parts:
+        a, b = old[part], new.get(part)
+        editable = {"angle", "length"} if part == "forces" else {"x", "y"}
+        if (not isinstance(b, list) or len(a) != len(b)
+                or any(not isinstance(y, dict) or not unchanged(x, y, editable) for x, y in zip(a, b))):
+            return False
+    return True

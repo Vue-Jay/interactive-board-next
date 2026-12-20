@@ -2803,6 +2803,93 @@ async def test_mixed_selection_atomic_retry_and_history(client, monkeypatch):
         assert room.sequence==10 and room.object_poses["square"].x==135
         assert room._strokes["a"].generation==3
         await audit_index(pool,board)
+        reshaped=dict(type="reshape",stroke_id="a",generation=3,op_id="scale",kind="pen",color="#abcdef",
+                      points=[[11,12],[13,15]],weight=4,translation=[0,0],rotation=0)
+        square=dict(shape,generation=4,op_id="scale-note",body=dict(body,rotation=90),x=11,y=12)
+        for wrong in (dict(reshaped,points=[[10,20]]),dict(reshaped,kind="marker"),
+                      dict(reshaped,generation=1),dict(reshaped,translation=[10000000,0])):
+            with pytest.raises(ValueError):
+                await submit(square,wrong)
+        assert (await recover(pool,board)).sequence==10
+        assert [r.sequence for r in await submit(square,reshaped)]==[11,12]
+        assert all(r.duplicate for r in await submit(square,reshaped))
+        layers=dict(order=["square","a"],groups=[["square","pair"],["a","pair"]],hidden=["square"])
+        change=dict(type="layout",op_id="layer",revision=0,layout=layers)
+        async def pupil(*args):
+            return "editor","student"
+        with pytest.raises(PermissionError):
+            await submit(change,motion=pupil)
+        for order in (["missing"],["a","a"]):
+            with pytest.raises(InkJournalError):
+                await submit(dict(change,layout=dict(layers,order=order)))
+        assert (await submit(change))[0].sequence==13
+        assert (await submit(change))[0].duplicate
+        with pytest.raises(PermissionError):
+            await submit(change,motion=pupil)
+        with pytest.raises(InkJournalError,match="stale_layout"):
+            await submit(dict(change,op_id="stale"))
+        await audit_index(pool,board)
+        assert await compact(pool,board)
+        room=await recover(pool,board)
+        assert room.layout==dict(revision=13,data=layers)
+        from ink_snapshot_cache import pack_snapshot
+        from ink_socket import snapshot_packets
+        def packets(view):
+            return snapshot_packets(view,object_motion=True)
+        cached=pack_snapshot(room,packets,include_object_poses=True)
+        streamed=pack_snapshot(room,packets,include_object_poses=True,max_bytes=0)
+        assert json.loads(cached.frames[0])["layout"]==streamed.view.layout==room.layout
+        assert room.get("a").all_points()==[(11,12),(13,15)]
+        assert room.get("a").style.weight==4 and room.get("a").generation==4
+        assert json.loads(room.object_poses["square"].body)["rotation"]==90
+        copy=await client.post(f"/api/v1/boards/{board}/ink-vnext/snapshot?epoch=1",headers=owner)
+        assert copy.status_code==201,copy.text
+        other=UUID(copy.json()["id"])
+        assert (await recover(pool,other)).layout==dict(revision=1,data=layers)
+        await submit(dict(change,revision=13,op_id="show-layer",layout=dict(layers,hidden=[])))
+        assert (await recover(pool,board)).layout["data"]["hidden"]==[]
+        paired=dict(order=["square","a","copy","copyshape"],hidden=[],
+                    groups=layers["groups"]+[["copy","pair2"],["copyshape","pair2"]])
+        bundle=[begin("copy","a-copy",[[1,2],[5,7]]),finish("copy","finish-copy",2),
+                dict(shape,op_id="copyshape",object_id="copyshape"),
+                dict(change,op_id="copy-layout",revision=14,layout=paired)]
+        assert [r.sequence for r in await submit(*bundle)]==[15,16,17,18]
+        assert all(r.duplicate for r in await submit(*bundle))
+        assert (await recover(pool,board)).layout==dict(revision=18,data=paired)
+        entry=dict(id="task",kind="task",subject="physics",title="",prompt="2+2",answer="",solution="4",revealed=False)
+        worksheet=dict(kind="graph",createdBy=str(TEACHER),width=820,height=470,text="",color="#4267ce",
+                       graphFigureId="subject-board-physics",graphPurpose="geometry",graphAxisMode="none",
+                       graphGrid=False,graphSnap=False,graphPoints=[],graphSegments=[],subjectBoardEntries=[entry])
+        task=dict(shape,object_id="task",op_id="task-add",body=worksheet)
+        await submit(task)
+        async def answer(**fields):
+            changed=dict(worksheet,subjectBoardEntries=[dict(entry,**fields)])
+            op=dict(task,op_id="answer",generation=1,body=changed)
+            return await append_batch(pool,board,STUDENT,[op],authorize=authorize,
+                                      authorize_object_motion=pupil,pilot_epoch=1)
+        for invalid in [dict(prompt="0"),dict(solution="5"),dict(revealed=True),dict(id="new")]:
+            with pytest.raises(PermissionError,match="protected_object"):
+                await answer(**invalid)
+        assert (await answer(answer="4"))[0].sequence==20
+        assert (await answer(answer="4"))[0].duplicate
+        saved=json.loads((await recover(pool,board)).object_poses["task"].body)
+        assert saved["subjectBoardEntries"]==[dict(entry,answer="4")]
+        block=dict(id="b",kind="block",x=100,y=100,width=40,height=40,mass=2,label="Body")
+        model=dict(bodies=[block],supports=[],forces=[],version=1,grid=True,labels=True)
+        science=dict(worksheet,graphFigureId="physics-forces",scienceMechanics=model)
+        del science["subjectBoardEntries"]
+        physics=dict(shape,object_id="forces",op_id="new-model",body=science)
+        await submit(physics)
+        async def move_part(**fields):
+            changed=dict(science,scienceMechanics=dict(model,bodies=[dict(block,**fields)]))
+            op=dict(physics,op_id="drag-block",generation=1,body=changed)
+            return await append_batch(pool,board,STUDENT,[op],authorize=authorize,
+                                      authorize_object_motion=pupil,pilot_epoch=1)
+        for invalid in [dict(mass=4),dict(label="Other"),dict(id="new")]:
+            with pytest.raises(PermissionError,match="protected_object"):
+                await move_part(**invalid)
+        assert (await move_part(x=150,y=125))[0].sequence==22
+        await audit_index(pool,board)
     finally:
         await gateway.aclose()
 
@@ -2863,12 +2950,17 @@ async def test_native_replace_owner_backup_and_rollback(client,monkeypatch):
         arrow=dict(id="arrow",kind="connector",x=5,y=6,width=100,height=100,text="",locked=True,
                    connectorStart=dict(x=12,y=12),connectorEnd=dict(x=88,y=88),
                    connectorStartBinding=dict(itemId="note",nx=1,ny=.5))
-        seeded=await client.post(fresh_url,headers=owner,json=dict(doc,items=[arrow,pen,note]))
+        seeded=await client.post(fresh_url,headers=owner,json=dict(doc,items=[arrow,dict(pen,groupId="g"),dict(note,groupId="g",hidden=True)]))
         assert seeded.status_code==200,seeded.text
         assert seeded.json()["backup"] is None
-        poses=(await recover(pool,UUID(fresh.json()["id"]))).object_poses
+        imported=await recover(pool,UUID(fresh.json()["id"]))
+        poses=imported.object_poses
         line=next(v for v in poses.values() if v.kind=="connector")
         key=next(k for k,v in poses.items() if v.kind=="text")
+        layout=imported.layout["data"]
+        groups=dict(layout["groups"])
+        assert layout["hidden"]==[key] and groups[key]!="g"
+        assert groups[next(iter(imported._strokes))]==groups[key]
         assert line.locked and key!="note" and json.loads(line.body)["connectorStartBinding"]["itemId"]==key
         assert (await client.post(fresh_url,headers=owner,json=doc)).status_code==409
     finally:

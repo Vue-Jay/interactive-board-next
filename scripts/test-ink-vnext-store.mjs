@@ -598,3 +598,60 @@ await import("./test-ink-vnext-live.mjs");
   revoked.preview(1,1);writable=false;
   assert.throws(()=>revoked.finish([note],clone),/Дождитесь/);
 }
+
+{
+  const {createLayerProjection,readLayout,layoutFor}=load("inkVNextLayout");
+  const project=createLayerProjection();
+  const items=[{id:"a"},{id:"new"},{id:"b"}];
+  const data={order:["b","deleted","a"],groups:[["b","pair"],["a","pair"]],hidden:["a"]};
+  const layout=readLayout({revision:4,data},4);
+  const projected=project(items,layout);
+  assert.deepEqual(clone(layoutFor(projected)),{...data,order:["b","new","a"]});
+  assert.equal(projected[1],items[1]);
+  assert.equal(project(items,layout)[0],projected[0]);
+  assert.deepEqual(project(items,readLayout({revision:5,data:layoutFor(items)},5)),items);
+  assert.throws(()=>readLayout({revision:5,data},4));
+  assert.throws(()=>readLayout({revision:4,data:{...data,hidden:["a","a"]}},4));
+}
+for(const kind of ["pen","marker"]){
+  const s=createConfirmedInkStore();
+  s.apply({type:"snapshot_begin",sequence:0,stroke_count:0});
+  s.apply({type:"snapshot_end",sequence:0});
+  s.apply(page(1,{...begin(kind,[[0,0],[1,1]]),kind},{type:"finish",stroke_id:kind,generation:1,offset:2}));
+  const reshape={type:"reshape",stroke_id:kind,generation:1,kind,color:"#abcdef",weight:6,
+    translation:[10,4],rotation:90000,points:[[3,5],[6,9]]};
+  assert.throws(()=>s.apply(page(3,{...reshape,points:[[1,2]]})),/invalid_reshape/);
+  assert.equal(s.getSequence(),2);
+  s.apply(page(3,reshape));
+  assert.deepEqual(clone([...rawInkPoints(s.get(kind))]),reshape.points);
+  assert.equal(s.get(kind).generation,2);
+  assert.equal(s.get(kind).rotation,90000);
+  assert.equal(s.get(kind).weight,6);
+}
+{
+  const {createSubjectEdits}=load("boardSubjectEdits");
+  for(const conflict of [false,true]){
+    const edits=createSubjectEdits(),sent=[];
+    let release;
+    const session={
+      setObjects:([edit])=>{sent.push(edit);return sent.length===1?new Promise(r=>{release=r}):Promise.resolve()},
+      getConfirmedObjectPose:()=>({generation:conflict?3:2,body:{}}),
+    };
+    const source=[{id:"task",text:""}];
+    const type=text=>edits.submit(session,{id:"task",text},{id:"task",generation:1,body:{text}},()=>{});
+    const result=type("а");
+    type("аб");type("абв");
+    assert.equal(edits.paint(source)[0].text,"абв");
+    assert.equal(sent.length,1);
+    release();
+    if(conflict){
+      await assert.rejects(result,/другим участником/);
+      assert.equal(sent.length,1);
+    }else{
+      await result;
+      assert.deepEqual(sent.map(e=>[e.generation,e.body.text]),[[1,"а"],[2,"абв"]]);
+    }
+    assert.equal(edits.paint(source),source);
+  }
+}
+console.log("Board layers, pen/marker reshaping and rapid worksheet edits PASS");

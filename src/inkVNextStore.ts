@@ -3,6 +3,7 @@
  * Not connected to BoardApp. No speculative overlay, TTL or full-map clone
  * on append. A renderer may subscribe to one stroke and to membership only.
  */
+import {emptyLayout,readLayout,type BoardLayout} from "./inkVNextLayout";
 import {pilotStickerPointCount} from "./inkPilotSourcePartition";
 import {validInkEffectBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 export const INK_PROTOCOL="lektrus-ink-v1";
@@ -137,6 +138,24 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
             figure==="physics-optics"?[["elements",80],["rays",160]] as const:[["components",120],["junctions",240],["wires",400]] as const;
           requireInk(doc.version===1&&limits.every(([k,max])=>{const values=doc[k];return Array.isArray(values)&&values.length<=max&&values.every(v=>v!==null&&typeof v==="object"&&!Array.isArray(v))}),"invalid_native_science");
         }
+      }else if(typeof body.graphFigureId==="string"&&body.graphFigureId.startsWith("subject-board-")){
+        requireInk(body.graphPurpose==="geometry"&&Array.isArray(body.subjectBoardEntries)&&
+          body.subjectBoardEntries.length<=48&&body.subjectBoardEntries.every(value=>{
+            const entry=object(value);
+            return typeof entry.id==="string"&&["equation","task"].includes(String(entry.kind))&&
+              typeof entry.prompt==="string"&&typeof entry.answer==="string"&&typeof entry.solution==="string"&&
+              typeof entry.revealed==="boolean";
+          }),"invalid_worksheet");
+      }else if(body.schoolDiagram!==undefined){
+        const diagram=object(body.schoolDiagram);
+        requireInk(body.graphPurpose==="geometry"&&typeof diagram.title==="string"&&typeof diagram.kind==="string",
+          "invalid_school_diagram");
+      }else if(["chem-organic-free","chem-formula-free","chem-experiment-free"].includes(String(body.graphFigureId))){
+        requireInk(body.graphPurpose==="geometry"&&body.graphAxisMode==="none","invalid_chemistry");
+        if(body.graphFigureId==="chem-experiment-free"){
+          const lab=object(body.scienceLabBench);
+          requireInk(Array.isArray(lab.vessels)&&lab.vessels.length<=6,"invalid_lab");
+        }
       }else if(body.graphFigureId==="lektrus-chart"){
         const entries=body.chartEntries;
         requireInk(["bar","line","pie"].includes(String(body.chartStyle))&&Array.isArray(entries)&&entries.length>=1&&entries.length<=12&&entries.every(v=>{
@@ -232,7 +251,7 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
   return Object.freeze({...(body?{body}:{}),id:id(raw.id),generation:integer(raw.generation,1,sequence),
     x:number(raw.x,-MAX_COORD,MAX_COORD),y:number(raw.y,-MAX_COORD,MAX_COORD)});
 }
-type StagedSnapshot={sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>;
+type StagedSnapshot={layout:BoardLayout;sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>;
   expectedObjects:number;nested:number;poses:Map<string,ConfirmedObjectPose>};
 export type InkApplyResult=Readonly<{sequence:number;ownOperations:readonly string[];snapshotInstalled:boolean}>;
 export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()=>{},objectMotion=false,native=false){
@@ -245,6 +264,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
   }
   let items=new Map<string,ConfirmedStroke>();
   let seq=0, total=0, nested=0, initialized=false;
+  let layout=emptyLayout;
   let stage:StagedSnapshot|null=null;
   let ids:readonly string[]=Object.freeze([]);
   const membership=new Set<Listener>();
@@ -278,7 +298,8 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       const expected=integer(frame.stroke_count,0,MAX_STROKES);
       const expectedObjects=objectMotion?integer(frame.object_count,0,MAX_STROKES):0;
       requireInk(expected+expectedObjects<=MAX_STROKES,"snapshot_capacity");
-      stage={sequence,expected,total:0,nested:0,items:new Map(),counts:new Map(),expectedObjects,poses:new Map()};
+      requireInk(frame.layout===undefined||objectMotion&&native,"unexpected_layout");
+      stage={layout:frame.layout===undefined?emptyLayout:readLayout(frame.layout,sequence),sequence,expected,total:0,nested:0,items:new Map(),counts:new Map(),expectedObjects,poses:new Map()};
       return result();
     }
     if(frame.type==="snapshot_part"){
@@ -343,6 +364,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
         (!initialized||poseIds.every(key=>current.poses.has(key))),"incomplete_object_snapshot");
       const changed=new Set([...items.keys(),...current.items.keys()]);
       const changedPoses=new Set([...poses.keys(),...current.poses.keys()]);
+      layout=current.layout;
       poses=current.poses;poseIds=Object.freeze([...poses.keys()]);
       items=current.items;total=current.total;nested=current.nested;seq=current.sequence;initialized=true;
       publish(changed,true,true);
@@ -357,6 +379,7 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     const writes=new Map<string,ConfirmedStroke|null>();
     const poseWrites=new Map<string,ConfirmedObjectPose>();
     const get=(key:string)=>writes.has(key)?writes.get(key):items.get(key);
+    let nextLayout=layout;
     let poseCount=poses.size;
     let count=total,attached=nested,size=items.size,cursor=seq,records=0;
     const own:string[]=[];
@@ -379,6 +402,11 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
         cursor=sequence;
         if(effect.own_op_id!==undefined)own.push(effect.own_op_id as string);
         if(effect.type==="noop")continue;
+        if(effect.type==="layout"){
+          requireInk(objectMotion&&native&&effect.revision===nextLayout.revision,"stale_layout");
+          nextLayout=readLayout({revision:sequence,data:effect.layout},sequence);
+          continue;
+        }
         if(effect.type==="object_pose"){
           requireInk(objectMotion&&Object.keys(effect).length===(effect.own_op_id===undefined?5:6)+(effect.body?1:0),"invalid_object_pose_fields");
           const next=objectPose(effect,sequence,native);
@@ -440,6 +468,15 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
             put(key,Object.freeze({...old,count:old.count+p.length,tail:chunk(old.tail,p)}));
           }
         }else if(effect.type==="erase")put(key,null);
+        else if(effect.type==="reshape"){
+          const raw=points(effect.points,6200);
+          requireInk(old.finished&&old.generation<Number.MAX_SAFE_INTEGER&&raw.length===old.count&&
+            effect.kind===old.kind,"invalid_reshape");
+          let tail:InkChunk|null=null;
+          for(let i=0;i<raw.length;i+=MAX_CHUNK)tail=chunk(tail,Object.freeze(raw.slice(i,i+MAX_CHUNK)));
+          put(key,Object.freeze({...old,...style(effect),tail:tail!,generation:old.generation+1,
+            translation:pair(effect.translation,3*MAX_COORD),rotation:integer(effect.rotation,0,359999)}));
+        }
         else if(effect.type==="transform_stroke"){
           requireInk(old.finished&&old.generation<Number.MAX_SAFE_INTEGER,"invalid_transform");
           put(key,Object.freeze({...old,generation:old.generation+1,
@@ -471,13 +508,13 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
     }
     for(const [key,value] of poseWrites)poses.set(key,value);
     if(poseIds.length!==poses.size)poseIds=Object.freeze([...poses.keys()]);
-    total=count;nested=attached;seq=cursor;
+    total=count;nested=attached;seq=cursor;layout=nextLayout;
     publish(new Set(writes.keys()),membersChanged);
     if(objectMotion)publishPoses(new Set(poseWrites.keys()),false);
     return result(Object.freeze(own));
   }
   return {
-    apply,get:(key:string)=>items.get(key),getIds:()=>ids,getSequence:()=>seq,
+    apply,getLayout:()=>layout,get:(key:string)=>items.get(key),getIds:()=>ids,getSequence:()=>seq,
     hasSnapshot:()=>initialized,getPointCount:()=>total,
     objectMotion:()=>objectMotion,getObjectPose:(key:string)=>poses.get(key),getObjectPoseIds:()=>poseIds,
     subscribeObjectPoses:(fn:(keys:ReadonlySet<string>,snapshot:boolean)=>void)=>{poseChanges.add(fn);return()=>poseChanges.delete(fn)},

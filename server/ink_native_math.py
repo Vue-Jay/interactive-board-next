@@ -37,6 +37,21 @@ def validate_math(body, extra):
                 or not _integer(body.get("fractionNumerator"),0,den)):
             _fail()
         return
+    from ink_native_subject import SUBJECT_FIGURES, validate_subject
+    figure=body.get("graphFigureId","")
+    if not isinstance(figure,str):
+        _fail()
+    if figure in SUBJECT_FIGURES:
+        validate_subject(body,extra,GRAPH_FIELDS)
+        filtered={k:v for k,v in body.items() if k in GRAPH_FIELDS or k in ("kind","text")}
+        if figure=="chem-organic-free":
+            bonds=_array(body,"graphSegments",240)
+            if any(not isinstance(s,dict) or not _integer(s.get("bondOrder",1),1,3) for s in bonds):
+                _fail()
+            filtered["graphSegments"]=[{k:v for k,v in s.items() if k!="bondOrder"} for s in bonds]
+        filtered["graphFigureId"]="free"
+        validate_math(filtered,extra & GRAPH_FIELDS)
+        return
     from ink_native_science import SCIENCE_IDS, validate_science
     if body.get("graphFigureId") in SCIENCE_IDS:
         validate_science(body,extra,GRAPH_FIELDS)
