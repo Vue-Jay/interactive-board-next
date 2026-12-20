@@ -1,6 +1,6 @@
 import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
-import {createSubjectEdits} from "./boardSubjectEdits";
+import {createSubjectEdits,liveStudyEdit} from "./boardSubjectEdits";
 import {layoutFor} from "./inkVNextLayout";
 import {captureAuthorityCopy,beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
@@ -2173,10 +2173,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     boardRole:boardSummary.role,participantRole:boardSummary.participantRole,planReadOnly:boardSummary.planReadOnly,
     authority:!!authorityEditor,applicationServices,metadataReady:authorityMetadataReady,
     canEdit,isStudent,isGuest:authUser.isGuest===true,showAdminControls,adminMaintenance
-  });
+  })&&(!authorityEditor||rolePreview==="actual"||!isStudent&&canEdit);
   const isBoardOwner=boardSummary.role==="owner"&&boardSummary.ownerId===authUser.id;
   const canSaveTemplate=isBoardOwner && accountRole==="teacher" && !isStudent && !authUser.isGuest && (!demoMode||applicationServices&&!!authorityEditor?.nativeObjects&&canEdit) && !layoutEditing;
-  const adminHidden = showAdminControls && adminInvisible;
+  const adminHidden = (showAdminControls||applicationServices&&isAppAdmin) && adminInvisible;
   const toolAllowedForRole = (id:Tool) => (!authorityEditor||canUseAuthoritySessionTool(id,authorityEditor.nativeObjects!==false,isStudent))&&
     id!=="comment"&&(!demoMode||id!=="linkmedia"||applicationServices)&&canUseBoardCreationTool(id,roleCapabilities);
   const structurallyLockedForStudent = (item:Item|undefined|null) =>
@@ -2359,8 +2359,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   },[showAdminControls,showPerformanceDiagnostics]);
   const changeRolePreview=(next:BoardRolePreview)=>{
     if(!isAppAdmin)return;
+    if(authorityEditor){
+      const status=authorityEditor.session.status();
+      if(status.pointer||status.inFlight||checklistSaving.current||subjectEdits.busy()){
+        setNotice("Завершите действие и дождитесь подтверждения доски.");return;
+      }
+    }
     end(true);setEditing(null);
-    flushSave();
+    if(!authorityEditor)flushSave();
+    setDeveloperSettingsOpen(false);
     setRolePreview(next);
     if(next!=="guest")onGlobalRolePreviewChange?.(next);
     // Do not carry a privileged active tool/editor into a restricted preview.
@@ -2372,7 +2379,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     setTableEditorId(null);setFormulaEditorId(null);setFractionEditorId(null);
     setScienceEditorItem(null);setCircuitEditorItem(null);setAtomEditorItem(null);
     setPeriodicEditorItem(null);setChartEditorItem(null);setLinkMediaOpen(false);
-    setSubjectToolsOpen(false);
+    setSubjectToolsOpen(false);setSubjectBoardEditor(null);setPendingStudyItem(null);
     setNotice(next==="actual"?"Настоящая роль восстановлена":
       "Проверка роли: "+BOARD_ROLE_PREVIEW_LABELS[next]);
   };
@@ -4650,7 +4657,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           continue;
         }
         if(!["text","shape","image","pdf","formula","sticky","table","frame","connector","cover","checklist","quiz","flashcard","graph","fraction","instrument","comment","linkmedia"].includes((item??old)!.kind)||
-          (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text)):!!pose)||
+          (old?(!pose?.body||old.kind!=="connector"&&(old.x!==pose.x||old.y!==pose.y||old.text!==pose.body.text&&!subjectEdits.active(id))):!!pose)||
           (isStudent&&(["image","pdf","formula","table","frame","cover","fraction","linkmedia","comment"].includes((item??old)!.kind)||["chem-atom","physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes((item??old)!.graphFigureId??"")))){
           setNotice("Эта команда недоступна на новой доске.");return;
         }
@@ -4731,17 +4738,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         }
         edits.push({id:key,generation:pose?.generation??0,x,y,body});
       }
-      const groupedCopy=normalized.some(item=>!before.has(item.id)&&(item.groupId||item.hidden));
-      if(groupedCopy&&isStudent){setNotice("Копировать группы может преподаватель.");return;}
+      // New objects normally append. A frame wrapped around an existing
+      // selection must be inserted below it, in the same journal transaction.
+      const firstAdded=normalized.findIndex(item=>!before.has(item.id));
+      const needsLayout=firstAdded>=0&&normalized.some((item,index)=>index>=firstAdded&&
+        (before.has(item.id)||!!item.groupId||!!item.hidden));
+      if(needsLayout&&isStudent){setNotice("Слоями управляет преподаватель.");return;}
       const draft=changes.length===1&&edits.length===1&&before.has(changes[0])?after.get(changes[0]):undefined;
-      const retired=draft?.kind==="graph"&&!draft.locked&&(draft.subjectBoardEntries||draft.schoolDiagram||
-        draft.graphFigureId==="chem-experiment-free")
+      const retired=draft&&liveStudyEdit(before.get(draft.id),draft)
         ?subjectEdits.submit(session,draft,edits[0],()=>{
           if(!boardMounted.current)return;
           const shown=subjectEdits.paint(authorityEditor.getItems()??[]);
           itemsRef.current=shown;setItems(shown);
         })
-        :session.setObjects(edits,strokes,changes,groupedCopy?layoutFor(normalized):undefined);
+        :session.setObjects(edits,strokes,changes,needsLayout?layoutFor(normalized):undefined);
       void retired.catch(error=>setNotice(String(error)));
       return retired;
     }
@@ -8040,21 +8050,29 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     "physics-motion","physics-speed","physics-accelerated-speed",
     "physics-acceleration","physics-braking","physics-rest"
   ].includes(id??"");
+  // These callbacks replace one existing assignment. Run the same permission
+  // and wire checks without rebuilding maps of every stroke on each keystroke.
+  const commitSubjectChange=(latest:Item,updated:Item,options?:{immediatePaint?:boolean;labSimulation?:boolean})=>{
+    if(authorityEditor){
+      if(latest.id!==updated.id||latest.kind!==updated.kind||latest.hidden||latest.locked)return;
+      return commit([updated],{previousItems:[latest],publishLiveEdits:false});
+    }
+    if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
+    commit(itemsRef.current.map(item=>item.id===latest.id?updated:item),{...options,publishLiveEdits:false});
+  };
   const liveMotionGraphUpdate=(itemId:string,before:Item,next:Item)=>{
-    if(authorityEditor)return;
     const latest=itemsRef.current.find(item=>item.id===itemId);
-    if(!latest||!isMotionGraph(latest.graphFigureId)||latest.locked||
+    if(!latest||latest.hidden||!isMotionGraph(latest.graphFigureId)||latest.locked||
       !canEdit||structurallyLockedForStudent(latest))return;
     const updated=mergeEditedValue(before,next,withMotionPointIds(latest));
     if((updated.graphPoints?.length??0)>graphPointLimit(updated.graphFigureId))return;
     if(JSON.stringify(updated)===JSON.stringify(latest))return;
-    if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
-    commit(itemsRef.current.map(item=>item.id===latest.id?updated:item) ,{publishLiveEdits:false});
-    workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+    commitSubjectChange(latest,updated);
+    if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
   };
   const liveOrganicEditorUpdate=(before:Item,next:Item)=>{
      const latest=itemsRef.current.find(candidate=>candidate.id===next.id);
-     if(!latest||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
+     if(!latest||latest.hidden||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
      const fields=(item:Item)=>({graphPoints:item.graphPoints??[],graphSegments:item.graphSegments??[],
        scienceOrganicAnnotations:item.scienceOrganicAnnotations??[],
        scienceOrganicShowSystematic:item.scienceOrganicShowSystematic===true,
@@ -8062,14 +8080,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      const merged=mergeEditedValue(fields(before),fields(next),fields(latest));
      const updated={...latest,...merged};
      if(JSON.stringify(updated)===JSON.stringify(latest))return;
-     if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
-     commit(itemsRef.current.map(entry=>entry.id===latest.id?updated:entry) ,{publishLiveEdits:false});
-     workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+     commitSubjectChange(latest,updated);
+     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
    };
    const liveChemistryBenchUpdate=(before:Item,next:Item,simulationOnly=false)=>{
      const latest=itemsRef.current.find(v=>v.id===next.id);
      if(!latest||latest.graphFigureId!=="chem-experiment-free"||
-       latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
+       latest.hidden||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
      if(JSON.stringify(before.scienceLabBench)===JSON.stringify(next.scienceLabBench))return;
      // Thermal callbacks can be queued before a teacher clears or replaces
      // the table. Do not accept those callbacks into the new generation.
@@ -8078,15 +8095,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      const updated={...latest,scienceLabBench:merged,scienceReagents:undefined,
        scienceExperimentStage:undefined};
      if(JSON.stringify(updated.scienceLabBench)===JSON.stringify(latest.scienceLabBench))return;
-     if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
-     commit(itemsRef.current.map(v=>v.id===latest.id?updated:v),
-       {labSimulation:simulationOnly,publishLiveEdits:false});
-     workChannel.current?.publishEdit(latest.id,labLiveEditorDiff(latest,updated));
+     commitSubjectChange(latest,updated,{labSimulation:simulationOnly});
+     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,labLiveEditorDiff(latest,updated));
    };
    const liveChemicalEquationUpdate=(before:Item,next:Item)=>{
      const latest=itemsRef.current.find(candidate=>candidate.id===next.id);
      if(!latest||!latest.graphFigureId?.startsWith("chem-formula-")||
-        latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
+        latest.hidden||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
      const fields=(value:Item)=>({
        graphExpression:value.graphExpression??"",
        scienceReactionConditions:value.scienceReactionConditions??"",
@@ -8096,10 +8111,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      const merged=mergeEditedValue(fields(before),fields(next),fields(latest));
      const updated={...latest,...merged};
      if(JSON.stringify(fields(updated))===JSON.stringify(fields(latest)))return;
-     if(!pendingEditorBases.current.has(latest.id))
-       pendingEditorBases.current.set(latest.id,latest);
-     commit(itemsRef.current.map(entry=>entry.id===latest.id?updated:entry) ,{publishLiveEdits:false});
-     workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+     commitSubjectChange(latest,updated);
+     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
    };
    const patchSubjectBoardEntry=(boardId:string,entryId:string,changes:Partial<import("./boardModel").SubjectBoardEntry>,teacherOnly=false,base?:import("./boardModel").SubjectBoardEntry)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8119,13 +8132,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      const updated=mergeEditedValue(origin,{...origin,...changes,subject:tone},current,"subjectBoardEntries");
      if(JSON.stringify(updated)===JSON.stringify(current))return;
      const next={...latest,subjectBoardEntries:entries.map(entry=>entry.id===entryId?updated:entry)};
-     if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
      // Controlled worksheet inputs and editor buttons must observe the latest
      // entry before the next input event. Frame-batched painting is for
      // gestures; deferring these edits can overwrite a just-entered question
      // when the teacher immediately adds another row or marks punctuation.
-     commit(itemsRef.current.map(value=>value.id===latest.id?next:value),{immediatePaint:true,publishLiveEdits:false});
-     workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
+     commitSubjectChange(latest,next,{immediatePaint:true});
+     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
    };
    const growSubjectBoard=(boardId:string,neededHeight:number)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8133,9 +8145,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      const newHeight=Math.min(24000,Math.ceil(neededHeight/40)*40);
      if(newHeight<=latest.height)return;
      const updated={...latest,height:newHeight};
-     if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
-     commit(itemsRef.current.map(value=>value.id===latest.id?updated:value) ,{publishLiveEdits:false});
-     workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+     commitSubjectChange(latest,updated);
+     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
    };
    const removeSubjectBoardEntry=(boardId:string,entryId:string)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8150,9 +8161,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
        setSelected([]);return;
      }
      const next={...latest,subjectBoardEntries:remaining};
-     if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
-     commit(itemsRef.current.map(value=>value.id===latest.id?next:value) ,{publishLiveEdits:false});
-     workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
+     commitSubjectChange(latest,next);
+     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
    };
    const moveSubjectBoardEntry=(boardId:string,entryId:string,direction:-1|1)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8164,9 +8174,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
      const ordered=[...entries];
      [ordered[from],ordered[to]]=[ordered[to],ordered[from]];
      const next={...latest,subjectBoardEntries:ordered};
-     if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
-     commit(itemsRef.current.map(value=>value.id===boardId?next:value) ,{publishLiveEdits:false});
-     workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
+     commitSubjectChange(latest,next);
+     if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,next));
    };
    const openSubjectBoardSolution=(boardId:string,entryId:string)=>{
      const latest=itemsRef.current.find(value=>value.id===boardId);
@@ -8269,17 +8278,15 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
    };
    const livePhysicalEditorUpdate=(itemId:string,field:"scienceMechanics"|"scienceOptics"|"scienceCircuit",
     before:unknown,next:unknown)=>{
-    if(authorityEditor)return;
     const latest=itemsRef.current.find(candidate=>candidate.id===itemId);
-    if(!latest||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
+    if(!latest||latest.hidden||latest.locked||!canEdit||structurallyLockedForStudent(latest))return;
     const merged=mergeEditedValue(before,next,latest[field]??before);
     const valid=field==="scienceMechanics"?mechanicsValid(merged):
       field==="scienceOptics"?validOptics(merged):circuitIsDocument(merged);
     if(!valid||JSON.stringify(merged)===JSON.stringify(latest[field]))return;
     const updated={...latest,[field]:merged};
-    if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
-    commit(itemsRef.current.map(item=>item.id===latest.id?updated:item) ,{publishLiveEdits:false});
-    workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
+    commitSubjectChange(latest,updated);
+    if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,updated));
   };
   const graphDraftFromItem=(item:Item):GraphDraft=>({boardWidth:item.width,boardHeight:item.height,constraints:Array.isArray(item.graphConstraints)?item.graphConstraints.filter(c=>c&&typeof c==="object"&&Number.isInteger(c.a)&&Number.isInteger(c.b)):[],magneticSnap:item.graphMagneticSnap!==false,freePathStart:item.graphFreePathStart??0,figureId:item.graphFigureId??"",rotationX:item.graphRotationX??25,rotationY:item.graphRotationY??-35,parallelMarks:[...(item.graphParallelMarks??[])],title:item.text??"",intervalStartClosed:item.graphIntervalStartClosed!==false,intervalEndClosed:item.graphIntervalEndClosed!==false,purpose:item.graphPurpose??((item.graphCircles?.length??0)>0?"unit-circle":(item.graphPolygons?.length??0)>0?"geometry":item.graphExpression?"function":"coordinates"),axisMode:item.graphAxisMode??"both",type:item.graphType??"quadratic",expression:item.graphExpression??"",connectPoints:item.graphConnectPoints!==false,a:item.graphA??1,b:item.graphB??0,c:item.graphC??0,xMin:item.graphXMin??-10,xMax:item.graphXMax??10,yMin:item.graphYMin??-10,yMax:item.graphYMax??10,grid:item.graphGrid!==false,points:(item.graphPurpose==="geometry"||item.graphFigureId==="free"?repairGeometryPointLabels(Array.isArray(item.graphPoints)?item.graphPoints:[]):(Array.isArray(item.graphPoints)?item.graphPoints:[])).map(p=>({...p})),showLabels:item.graphShowLabels!==false,snap:graphPointSnapEnabled(item),axisLabels:item.graphAxisLabels!==false,axisLabelScale:item.graphAxisLabelScale,axisLabelStep:item.graphAxisLabelStep,gridStep:item.graphGridStep??1,showCurve:item.graphShowCurve!==false,projections:item.graphProjections===true,segments:(Array.isArray(item.graphSegments)?item.graphSegments:[]).map(s=>({...s})),angles:(Array.isArray(item.graphAngles)?item.graphAngles:[]).map(g=>({...g})),circles:(Array.isArray(item.graphCircles)?item.graphCircles:[]).map(g=>({...g})),polygons:(Array.isArray(item.graphPolygons)?item.graphPolygons:[]).map(g=>({...g,points:Array.isArray(g.points)?[...g.points]:[]})),midpoints:(Array.isArray(item.graphMidpoints)?item.graphMidpoints:[]).map(g=>({...g})),triangleLines:[...(Array.isArray(item.graphTriangleLines)?item.graphTriangleLines:[])],triangleVertex:item.graphTriangleVertex??0,showArea:false,givenSides:[...(Array.isArray(item.graphGivenSides)?item.graphGivenSides:[])],givenAngles:[...(Array.isArray(item.graphGivenAngles)?item.graphGivenAngles:[])],triangleInputMode:item.graphTriangleInputMode??"SSS"});
   const graphItemFromDraft=(item:Item,d:GraphDraft):Item=>({...item,...(d.purpose==="coordinates"?{width:d.boardWidth??item.width,height:d.boardHeight??item.height}:{}),text:d.title.slice(0,100),graphFigureId:d.figureId,graphRotationX:d.rotationX,graphRotationY:d.rotationY,graphParallelMarks:d.parallelMarks,graphIntervalStartClosed:d.intervalStartClosed,graphIntervalEndClosed:d.intervalEndClosed,graphPurpose:d.purpose,graphAxisMode:d.axisMode,graphType:d.type,graphExpression:d.purpose==="function"?d.expression:"",graphConnectPoints:d.connectPoints,graphA:d.a,graphB:d.b,graphC:d.c,graphXMin:d.xMin,graphXMax:d.xMax,graphYMin:d.yMin,graphYMax:d.yMax,graphGrid:d.grid,graphPoints:d.points,graphShowLabels:d.showLabels,graphSnap:d.snap,graphConstraints:d.constraints,graphMagneticSnap:d.magneticSnap,graphFreePathStart:d.freePathStart??0,graphAxisLabels:d.axisLabels,graphAxisLabelScale:d.purpose==="coordinates"?d.axisLabelScale:undefined,graphAxisLabelStep:d.purpose==="coordinates"?d.axisLabelStep:undefined,graphGridStep:d.gridStep,graphShowCurve:d.purpose==="function"&&d.showCurve,graphProjections:d.projections,graphSegments:d.segments,graphAngles:d.angles,graphCircles:d.circles,graphPolygons:d.polygons,graphMidpoints:d.midpoints,graphTriangleLines:d.triangleLines,graphTriangleVertex:d.triangleVertex,graphShowArea:false,graphGivenSides:d.givenSides,graphGivenAngles:d.givenAngles,graphTriangleInputMode:d.triangleInputMode});
@@ -8334,17 +8341,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!before)return;
     const proposed=typeof update==="function"?update(before):update;
     if(!proposed||JSON.stringify(before)===JSON.stringify(proposed))return;
-    if(authorityEditor){liveGraphDraftRef.current=proposed;setGraphDraft(proposed);return;}
-    const exists=!!graphEditorId&&itemsRef.current.some(item=>item.id===graphEditorId);
-    const latest=exists?itemsRef.current.find(item=>item.id===graphEditorId):null;
+    const latest=graphEditorId?getCurrentItemIndex(itemsRef.current).get(graphEditorId):undefined;
+    if(authorityEditor&&(!canUseMathSubjects||checklistSaving.current||latest?.hidden||latest?.locked||
+      !latest&&pendingMathItem?.id!==graphEditorId))return;
     const merged=latest?mergeEditedValue(before,proposed,graphDraftFromItem(latest)):proposed;
     liveGraphDraftRef.current=merged;setGraphDraft(merged);
     if(latest){
       if(!graphLiveBaseRef.current)graphLiveBaseRef.current=latest;
       const changedItem=graphItemFromDraft(latest,merged);
-      if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);
-      commit(itemsRef.current.map(item=>item.id===latest.id?changedItem:item) ,{publishLiveEdits:false});
-      workChannel.current?.publishEdit(latest.id,editorDiff(latest,changedItem));
+      commitSubjectChange(latest,changedItem);
+      if(!authorityEditor)workChannel.current?.publishEdit(latest.id,editorDiff(latest,changedItem));
     }
   };
   const saveGraphEditor=()=>{
@@ -8352,15 +8358,13 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const d=liveGraphDraftRef.current;
     if(authorityEditor){
       if(checklistSaving.current||!canUseMathSubjects)return;
-      const base=graphLiveBaseRef.current;
-      const latest=itemsRef.current.find(item=>item.id===graphEditorId);
       const pending=pendingMathItem?.id===graphEditorId?pendingMathItem:null;
-      if(!base||(!pending&&(!latest||latest.locked||Object.keys({...base,...latest}).some(key=>key!=="x"&&key!=="y"&&JSON.stringify(base[key as keyof Item])!==JSON.stringify(latest[key as keyof Item]))))){
-        setNotice("Чертёж изменён другим участником. Откройте его заново.");return;
+      if(!pending){
+        finishLiveSubject(graphEditorId,closeGraphEditor);
+        return;
       }
-      const updated=graphItemFromDraft(pending??latest!,d);
-      if(!pending&&JSON.stringify(updated)===JSON.stringify(latest)){closeGraphEditor();return;}
-      const submitted=commit(pending?[...itemsRef.current,updated]:itemsRef.current.map(item=>item.id===updated.id?updated:item));
+      const updated=graphItemFromDraft(pending,d);
+      const submitted=commit([...itemsRef.current,updated]);
       if(!submitted)return;
       checklistSaving.current=true;
       void submitted.then(()=>{checklistSaving.current=false;closeGraphEditor();setSelected([updated.id]);setNotice("Чертёж сохранён");})
@@ -8378,8 +8382,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   // already use the latest item synchronously and never overwrite the whole
   // previous draft when an unrelated point changes.
   useEffect(()=>{
-    if(!graphEditorId||authorityEditor)return;
-    const current=remoteLiveItems[graphEditorId]??items.find(item=>item.id===graphEditorId);
+    if(!graphEditorId)return;
+    const current=remoteLiveItems[graphEditorId]??getCurrentItemIndex(items).get(graphEditorId);
     if(!current)return;
     const updated=graphDraftFromItem(current);
     if(JSON.stringify(updated)!==JSON.stringify(liveGraphDraftRef.current)){
@@ -8740,9 +8744,40 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     });
   };
 
+  // Existing editors publish changes through object_set. Closing must
+  // await the last queued draft and never republish stale component lists.
+  const finishLiveSubject=(id:string,close:()=>void,submitted=subjectEdits.pending(id))=>{
+    if(checklistSaving.current)return;
+    if(!submitted){close();return;}
+    checklistSaving.current=true;
+    void submitted.then(()=>{
+      checklistSaving.current=false;
+      if(boardMounted.current)close();
+    }).catch(error=>{checklistSaving.current=false;setNotice(String(error))});
+  };
+  const closeNativeScience=(next:Item,close:()=>void)=>{
+    if(checklistSaving.current)return;
+    if(!detachedEditorOrigin.current?.existing){close();return;}
+    saveNativeScience(next,close);
+  };
   const saveNativeScience=(next:Item,close:()=>void)=>{
     const origin=detachedEditorOrigin.current;
     if(!origin||origin.base.id!==next.id||!canUseMathSubjects||checklistSaving.current)return;
+    if(origin.existing&&(origin.base.scienceMechanics||origin.base.scienceOptics||origin.base.scienceCircuit||
+      isMotionGraph(origin.base.graphFigureId)||["chem-formula-free","chem-experiment-free","chem-organic-free"].includes(origin.base.graphFigureId??""))){
+      const latest=getCurrentItemIndex(itemsRef.current).get(next.id);
+      if(!latest||latest.locked||latest.hidden){close();setNotice("Задание скрыто, удалено или заблокировано.");return;}
+      // Motion, organic structures and equations already submit title edits
+      // with the model. Other editors keep a separate title input.
+      if(next.text!==origin.base.text&&latest.text===origin.base.text&&!isMotionGraph(origin.base.graphFigureId)&&
+          !["chem-organic-free","chem-formula-free"].includes(origin.base.graphFigureId??"")){
+        const submitted=commitSubjectChange(latest,{...latest,text:next.text});
+        if(submitted)finishLiveSubject(next.id,close,submitted);
+        return;
+      }
+      finishLiveSubject(next.id,close);
+      return;
+    }
     const {id:_id,x:_x,y:_y,createdBy:_author,kind:_kind,groupId:_group,...patch}=next;
     saveNativeStudy(next.id,origin.existing?null:origin.base,patch,close);
   };
@@ -10483,7 +10518,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                   <button key={role} type="button"
                     className={(rolePreview as BoardRolePreview)===role?"active":""}
                     aria-pressed={(rolePreview as BoardRolePreview)===role}
-                    disabled={applicationServices} onClick={()=>changeRolePreview(role)}>
+                    onClick={()=>changeRolePreview(role)}>
                     {BOARD_ROLE_PREVIEW_LABELS[role]}
                   </button>)}
               </div>
@@ -10492,12 +10527,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 <button type="button" disabled={rolePreview==="actual"}
                   onClick={()=>changeRolePreview("actual")}>Вернуть настоящую роль</button>
               </div>
-              {applicationServices&&<small>Проверка ролей в vNext пока не подключена.</small>}<small>Режим имитирует права и инструменты выбранной роли только на этой доске. Гость и ученик имеют одинаковые функции доски при одинаковом доступе.</small>
+              <small>Режим имитирует права и инструменты выбранной роли только на этой доске. Гость и ученик имеют одинаковые функции доски при одинаковом доступе.</small>
               <small>Настоящие права аккаунта, членство в доске и ограничения Supabase не меняются. Если реальный доступ только на просмотр, тестовые роли не дадут право записи.</small>
               <div className="lektrus-developer-role-permissions">
                 <strong>Действующие разрешения</strong>
                 <span>Редактирование доски: {canEdit?"разрешено":"только просмотр"}</span>
-                <span>Создание и изменение заданий: {canCreateAssignments?"разрешено":"запрещено"}</span>
+                <span>Создание и изменение заданий: {canCreateAssignments||nativeAssignments?"разрешено":"запрещено"}</span>
                 <span>Выполнение контурной карты: {roleCapabilities.canAnswerContour?"разрешено":"только просмотр"}</span>
                 <span>Название и предмет: {canChangeBoardMetadata?"доступно":"недоступно"}</span><span>Управление участниками: {canManageBoard?"владелец":"недоступно"}</span>
               </div>
@@ -11136,7 +11171,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             item={pendingMathItem?.id===fractionEditorId?pendingMathItem:items.find(item=>item.id===fractionEditorId)!}
             onCancel={()=>{if(authorityEditor&&checklistSaving.current)return;setFractionEditorId(null);setPendingMathItem(null)}}
             onClose={draft=>{
-              if(authorityEditor){if(!checklistSaving.current){setFractionEditorId(null);setPendingMathItem(null)}return;}
+              if(authorityEditor){
+                if(checklistSaving.current)return;
+                const close=()=>{setFractionEditorId(null);setPendingMathItem(null)};
+                if(pendingMathItem?.id===fractionEditorId){close();return;}
+                saveNativeStudy(fractionEditorId,null,{text:draft.title.slice(0,100),fractionMode:draft.mode,
+                  fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},close);
+                return;
+              }
               if(pendingMathItem?.id===fractionEditorId){setFractionEditorId(null);setPendingMathItem(null);return;}
               const origin=detachedEditorOrigin.current;
               if(origin?.base.id===fractionEditorId)saveDetachedEditor(origin.base,{...origin.base,text:draft.title.slice(0,100),fractionMode:draft.mode,fractionNumerator:draft.numerator,fractionDenominator:draft.denominator},false,["text","fractionMode","fractionNumerator","fractionDenominator"]);
@@ -11159,7 +11201,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {atomEditorItem&&<LektrusAtomEditor key={atomEditorItem.id} item={atomEditorItem}
           onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setAtomEditorItem(null)}}
           onClose={next=>{
-            if(authorityEditor){if(!checklistSaving.current)setAtomEditorItem(null);return;}
+            if(authorityEditor){closeNativeScience(next,()=>setAtomEditorItem(null));return;}
             if(detachedEditorOrigin.current?.existing&&saveDetachedEditor(atomEditorItem,next,false,["text","scienceAtomModel","graphFigureId","graphPurpose","graphAxisMode","graphPoints","graphSegments","graphCircles","graphGrid"]))setNotice("Модель атома сохранена");
             setAtomEditorItem(null);
           }}
@@ -11172,7 +11214,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           item={periodicEditorItem}
           onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setPeriodicEditorItem(null)}}
           onClose={next=>{
-            if(authorityEditor){if(!checklistSaving.current)setPeriodicEditorItem(null);return;}
+            if(authorityEditor){closeNativeScience(next,()=>setPeriodicEditorItem(null));return;}
             if(detachedEditorOrigin.current?.existing&&saveDetachedEditor(periodicEditorItem,next,false,["text","sciencePeriodicHighlights","sciencePeriodicLayout","sciencePeriodicShowNames"]))setNotice("Периодическая таблица сохранена");
             setPeriodicEditorItem(null);
           }}
@@ -11182,11 +11224,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             setPeriodicEditorItem(null);
           }}/>}
         {circuitEditorItem&&<LektrusCircuitEditor key={circuitEditorItem.id}
-          shared={!authorityEditor&&items.some(x=>x.id===circuitEditorItem.id)}
-          item={authorityEditor?circuitEditorItem:remoteLiveItems[circuitEditorItem.id]??items.find(x=>x.id===circuitEditorItem.id)??circuitEditorItem}
+          shared={getCurrentItemIndex(items).has(circuitEditorItem.id)}
+          item={remoteLiveItems[circuitEditorItem.id]??getCurrentItemIndex(items).get(circuitEditorItem.id)??circuitEditorItem}
           onLiveChange={(before,next)=>livePhysicalEditorUpdate(circuitEditorItem.id,"scienceCircuit",before,next)}
           onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setCircuitEditorItem(null)}}
-          onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setCircuitEditorItem(null);return;}finalizePhysicalEditor(next,false);setCircuitEditorItem(null);}}
+          onClose={next=>{if(authorityEditor){closeNativeScience(next,()=>setCircuitEditorItem(null));return;}finalizePhysicalEditor(next,false);setCircuitEditorItem(null);}}
           onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setCircuitEditorItem(null));return;}finalizePhysicalEditor(next,true);setCircuitEditorItem(null);
             setNotice("Электрическая схема синхронизирована")}}/>}
         {schoolEditorItem&&<LektrusSchoolDiagramEditor key={schoolEditorItem.id}
@@ -11274,42 +11316,41 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             onClose={closeSubjectBoardEntry}/>;
         })()}
         {scienceEditorItem&&<>{scienceEditorItem.scienceMechanics?
-          <LektrusMechanicsEditor key={scienceEditorItem.id} shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)} item={authorityEditor?scienceEditorItem:remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
+          <LektrusMechanicsEditor key={scienceEditorItem.id} shared={getCurrentItemIndex(items).has(scienceEditorItem.id)} item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>livePhysicalEditorUpdate(scienceEditorItem.id,"scienceMechanics",before,next)}
             onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
-            onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onClose={next=>{if(authorityEditor){closeNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
             onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Механика синхронизирована")}}/>:
         (scienceEditorItem.scienceOptics||["physics-optics","physics-refraction","physics-lens","physics-diverging-lens","physics-plane-mirror","physics-total-reflection","physics-prism"].includes(scienceEditorItem.graphFigureId??""))?
-          <LektrusOpticsEditor key={scienceEditorItem.id} shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)} item={authorityEditor?scienceEditorItem:remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
+          <LektrusOpticsEditor key={scienceEditorItem.id} shared={getCurrentItemIndex(items).has(scienceEditorItem.id)} item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>livePhysicalEditorUpdate(scienceEditorItem.id,"scienceOptics",before,next)}
             onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
-            onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onClose={next=>{if(authorityEditor){closeNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
             onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Оптика синхронизирована")}}/>:
           ["physics-motion","physics-speed","physics-accelerated-speed","physics-acceleration","physics-braking","physics-rest"].includes(scienceEditorItem.graphFigureId??"")?
           <LektrusPhysicsGraphEditor key={scienceEditorItem.id}
-            shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)}
-            item={authorityEditor?scienceEditorItem:remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem}
+            shared={getCurrentItemIndex(items).has(scienceEditorItem.id)}
+            item={remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem}
             onLiveChange={(before,next)=>liveMotionGraphUpdate(scienceEditorItem.id,before,next)}
             onCancel={()=>{if(!authorityEditor||!checklistSaving.current)setScienceEditorItem(null)}}
-            onClose={next=>{if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
+            onClose={next=>{if(authorityEditor){closeNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,false);setScienceEditorItem(null)}}
             onSave={next=>{if(authorityEditor){saveNativeScience(next,()=>setScienceEditorItem(null));return;}finalizePhysicalEditor(next,true);setScienceEditorItem(null);setNotice("Физический график синхронизирован")}}/>:
           <Suspense fallback={<div className="board-server-overlay" role="status"><div className="board-server-card"><strong>Открываем предметный инструмент…</strong><span>Загружаем только необходимые модели.</span></div></div>}><LektrusScienceEditor key={scienceEditorItem.id}
           canTeach={roleCapabilities.canUseTeacherTools}
           item={scienceEditorItem.graphFigureId?.startsWith("chem-organic-")||
             scienceEditorItem.graphFigureId?.startsWith("chem-formula-")||
             scienceEditorItem.graphFigureId==="chem-experiment-free"?
-            (remoteLiveItems[scienceEditorItem.id]??items.find(x=>x.id===scienceEditorItem.id)??scienceEditorItem):
+            (remoteLiveItems[scienceEditorItem.id]??getCurrentItemIndex(items).get(scienceEditorItem.id)??scienceEditorItem):
             scienceEditorItem}
-          shared={!authorityEditor&&items.some(x=>x.id===scienceEditorItem.id)}
-          onOrganicLiveChange={(before,next)=>{if(!authorityEditor)liveOrganicEditorUpdate(before,next)}}
-          onFormulaLiveChange={(before,next)=>{if(!authorityEditor)liveChemicalEquationUpdate(before,next)}}
-          onExperimentLiveChange={(before,next,simulationOnly)=>{
-            if(!authorityEditor)liveChemistryBenchUpdate(before,next,simulationOnly)}}
+          shared={getCurrentItemIndex(items).has(scienceEditorItem.id)}
+          onOrganicLiveChange={(before,next)=>liveOrganicEditorUpdate(before,next)}
+          onFormulaLiveChange={(before,next)=>liveChemicalEquationUpdate(before,next)}
+          onExperimentLiveChange={liveChemistryBenchUpdate}
           subject={scienceEditorItem.graphFigureId?.startsWith("chem-")?"chem":"physics"}
           onCancel={()=>!authorityEditor&&scienceEditorItem.graphFigureId?.startsWith("chem-formula-")?
             closeChemicalEquationEditor(false):setScienceEditorItem(null)}
           onClose={next=>{
-            if(authorityEditor){if(!checklistSaving.current)setScienceEditorItem(null);return;}
+            if(authorityEditor){closeNativeScience(next,()=>setScienceEditorItem(null));return;}
             if(next.graphFigureId?.startsWith("chem-formula-")){closeChemicalEquationEditor(false);return;}
             if(itemsRef.current.some(i=>i.id===next.id)){
               if(next.graphFigureId?.startsWith("chem-organic-")||
@@ -11352,7 +11393,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         {graphEditorId && graphDraft && createPortal(
           <LektrusGraphEditor
             draft={graphDraft} userId={authUser.id} mode={graphDraft.purpose==="geometry"?"geometry":"coordinates"}
-            collaborative={!authorityEditor&&items.some(item=>item.id===graphEditorId)}
+            collaborative={getCurrentItemIndex(items).has(graphEditorId)}
             onChange={changeLiveGraphDraft} onCancel={closeGraphEditor} onSave={saveGraphEditor} onClose={closeGraphEditor}
             preview={<GraphView item={{
               id:"preview",kind:"graph",x:0,y:0,width:graphDraft.boardWidth??600,height:graphDraft.boardHeight??360,text:graphDraft.title,
@@ -13530,7 +13571,7 @@ function ControlledAuthorityBoard({authorityEditor,editor}:AuthorityEditorProps)
     throw Error("boardapp_authority_scope");
   const [document]=useState(()=>({...authorityEditor.initialDocument,items:authorityEditor.getItems()??[],ink:undefined}));
   return <LegacyBoardApp {...editor} initialPrepared={undefined} initialRemoteVersion={null} selfhostMode={false}
-    demoMode={true} demoInitialDocument={document} isAppAdmin={false} adminMaintenance={false}
+    demoMode={true} demoInitialDocument={document} isAppAdmin={authorityEditor.applicationServices===true&&editor.isAppAdmin===true} adminMaintenance={false}
     globalRolePreview="actual" onGlobalRolePreviewChange={undefined} authorityEditor={authorityEditor}/>;
 }
 type RollbackProps={rollbackGrant:LegacyRollbackGrant;editor:LegacyBoardProps;application?:true};

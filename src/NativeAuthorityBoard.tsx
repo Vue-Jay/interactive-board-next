@@ -273,7 +273,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
           return data;
         }
       };
-      setProps({authorityEditor,editor:{authUser:user,boardSummary:board,accountRole:access.role,
+      setProps({authorityEditor,editor:{authUser:user,boardSummary:board,accountRole:access.role,isAppAdmin:access.isAdmin,
         onBackToBoards:config.onExit,onLogout:config.onExit,onBoardChanged:()=>{},
         onAdminInvisibleChange:access.isAdmin?changeAdminInvisible:undefined}});
       opened.start();schedule();

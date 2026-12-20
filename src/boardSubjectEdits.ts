@@ -4,6 +4,15 @@ import type {BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 type Session=BoardAppAuthorityEditor["session"];
 type Edit=Parameters<Session["setObjects"]>[0][number];
 
+// Only coalesce full replacements of the same existing interactive item.
+// Creation, deletion, transformations and multi-object commands stay atomic.
+export function liveStudyEdit(before:Item|undefined,next:Item|undefined){
+  return !!before&&!!next&&before.kind===next.kind&&before.id===next.id&&
+    !before.locked&&!next.locked&&!next.hidden&&before.groupId===next.groupId&&
+    before.x===next.x&&before.y===next.y&&before.rotation===next.rotation&&
+    ["graph","checklist","quiz","flashcard","cover"].includes(next.kind);
+}
+
 // Controlled inputs must retain keystrokes while IndexedDB and a round trip
 // retire the previous write. Only consecutive changes to the same item merge.
 export function createSubjectEdits(){
@@ -54,5 +63,5 @@ export function createSubjectEdits(){
     job.done=flush();publish();
     return job.done;
   }
-  return {paint,submit,active:(id:string)=>current?.item.id===id,dispose(){current=undefined}};
+  return {paint,submit,busy:()=>!!current,pending:(id:string)=>current?.item.id===id?current.done:undefined,active:(id:string)=>current?.item.id===id,dispose(){current=undefined}};
 }

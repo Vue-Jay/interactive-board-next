@@ -638,7 +638,15 @@ for(const kind of ["pen","marker"]){
   assert.equal(s.get(kind).weight,6);
 }
 {
-  const {createSubjectEdits}=load("boardSubjectEdits");
+  const {createSubjectEdits,liveStudyEdit}=load("boardSubjectEdits");
+  for(const kind of ["graph","checklist","quiz","flashcard","cover"]){
+    const original={id:"task",kind,x:10,y:15,text:""};
+    assert.ok(liveStudyEdit(original,{...original,text:"Новый текст"}));
+    assert.equal(liveStudyEdit(undefined,original),false);
+    assert.equal(liveStudyEdit(original,undefined),false);
+    for(const patch of [{id:"other"},{x:11},{y:16},{rotation:90},{locked:true},{hidden:true},{groupId:"group"}])
+      assert.equal(liveStudyEdit(original,{...original,...patch}),false);
+  }
   for(const conflict of [false,true]){
     const edits=createSubjectEdits(),sent=[];
     let release;
@@ -650,6 +658,9 @@ for(const kind of ["pen","marker"]){
     const type=text=>edits.submit(session,{id:"task",text},{id:"task",generation:1,body:{text}},()=>{});
     const result=type("а");
     type("аб");type("абв");
+    assert.equal(edits.pending("task"),result);
+    assert.equal(edits.pending("other"),undefined);
+    assert.equal(edits.busy(),true);
     assert.equal(edits.paint(source)[0].text,"абв");
     assert.equal(sent.length,1);
     release();
@@ -660,6 +671,7 @@ for(const kind of ["pen","marker"]){
       await result;
       assert.deepEqual(sent.map(e=>[e.generation,e.body.text]),[[1,"а"],[2,"абв"]]);
     }
+    assert.equal(edits.busy(),false);
     assert.equal(edits.paint(source),source);
   }
 }

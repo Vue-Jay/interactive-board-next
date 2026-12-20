@@ -156,7 +156,8 @@ assert.match(app,/collectChemistryObject\(/,"Standalone tasks and reactions can 
 assert.match(board,/item\.subjectBoardStandalone/,"Standalone chemistry task has distinct board chrome");
 assert.ok(!app.includes("boards.find(value=>selected.includes(value.id))"),"Chemistry tools cannot silently append to an unrelated board");
 assert.match(app,/provisionalChemistryWorksheets/,"Empty provisional chemistry sheets can be cleaned up");
-assert.match(app,/patchSubjectBoardEntry\(item\.id,entryId,\{answer\}\)/);
+assert.match(app,/patchSubjectBoardEntry\(item\.id,entryId,\{answer\},false,item\.subjectBoardEntries\?\.find\(entry=>entry\.id===entryId\)\)/,
+ "Answer changes must merge against the displayed entry and remain available to students");
 assert.match(app,/workChannel\.current\?\.publishEdit\(latest\.id,editorDiff\(latest,next\)\)/);
 assert.match(app,/isSubjectBoard\(item\)&&<LektrusSubjectBoardView/);
 assert.match(styles,/var\(--subject-board-accent\)/);

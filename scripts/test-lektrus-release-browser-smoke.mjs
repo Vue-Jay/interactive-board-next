@@ -1418,7 +1418,7 @@ try{
  await evaluate(`(()=>{const input=document.querySelector('input[aria-label="Шаг подписей"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"3");input.dispatchEvent(new Event("input",{bubbles:true}));return true})()`);
  await click('.lektrus-coordinate-range-actions button.primary');
  await wait('Number(document.querySelector(".lektrus-graph-dialog [data-plane-label-step]")?.dataset.planeLabelStep)%3===0',"Manual interval not reflected in preview");
- await click('.lektrus-graph-dialog button[aria-label="Закрыть редактор без сохранения"]');
+ await click('.lektrus-graph-dialog button[aria-label="Закрыть редактор"]');
  await wait('!document.querySelector(".lektrus-graph-dialog")',"Graph settings did not close");
  console.log("✓ Coordinate plane shared adaptive ticks, aligned grid, manual range step and collision checks");
  await call("Page.navigate",{url});

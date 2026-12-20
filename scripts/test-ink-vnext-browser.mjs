@@ -1,6 +1,6 @@
 /** Real Chromium/React SVG regression; no production board or network traffic. */
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -345,6 +345,67 @@ try{
   assert.deepEqual(await evaluate("writes.map(([e])=>[e.generation,e.body.subjectBoardEntries[0].prompt])"),
     [[0,""],[1,"П"],[2,"Пример"]]);
   console.log("BoardApp worksheet creation and typing through delayed confirmation PASS");
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html?editors',url).href});
+  await until("location.search==='?editors'&&!!document.querySelector('[data-object=math-geometry]')","existing diagrams");
+  const openSubject=id=>evaluate(`document.querySelector('[data-object="${id}"]').dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))`);
+  await openSubject("math-geometry");
+  await until("!!document.querySelector('.lektrus-geometry-header-catalog button')","geometry editor");
+  await evaluate("document.querySelector('.lektrus-geometry-header-catalog button').click()");
+  const graphInput=`document.querySelector('.lektrus-math-presets input[maxlength="100"]')`;
+  await until("!!"+graphInput,"geometry title input");
+  await evaluate(`(()=>{
+    const input=${graphInput};
+    window.holdWrite=true;
+    for(const value of ["A","AB","ABC"]){
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+  })()`);
+  await until("writes.length===1&&typeof window.releaseWrite==='function'","pending geometry edit");
+  assert.equal(await evaluate(graphInput+".value"),"ABC");
+  await evaluate("window.holdWrite=false;window.releaseWrite()");
+  await until("writes.length===2","queued geometry edit");
+  assert.deepEqual(await evaluate("writes.map(([e])=>[e.generation,e.body.text])"),[[1,"A"],[2,"ABC"]]);
+  await evaluate("peerEdit('math-geometry',{text:'Изменено учеником',x:200})");
+  await until(graphInput+".value==='Изменено учеником'","incoming title change");
+  await evaluate("document.querySelector('.lektrus-geometry-modal-close').click()");
+  await until("!document.querySelector('.lektrus-graph-dialog')","geometry close");
+  assert.equal(await evaluate("writes.length"),2,"closing does not replay a stale draft");
+  await openSubject("physics-mechanics");
+  await until("!!document.querySelector('.lektrus-mechanics-check input')","mechanics editor");
+  const grid=await evaluate("document.querySelector('.lektrus-mechanics-check input').checked");
+  await evaluate("document.querySelector('.lektrus-mechanics-check input').click()");
+  await until("writes.length===3","live mechanics edit");
+  assert.equal(await evaluate("writes[2][0].body.scienceMechanics.grid"),!grid);
+  await evaluate("peerEdit('physics-mechanics',{scienceMechanics:{...writes[2][0].body.scienceMechanics,grid:"+grid+"}})");
+  await until("document.querySelector('.lektrus-mechanics-check input').checked==="+grid,"incoming grid change");
+  await evaluate(`document.querySelector('.lektrus-mechanics-header [aria-label="Закрыть редактор"]').click()`);
+  await until("!document.querySelector('.lektrus-mechanics-editor')","mechanics close");
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Настройки разработчика')).click()");
+  await until("!!document.querySelector('#lektrus-developer-role-preview')","owner preview");
+  await evaluate("document.querySelectorAll('#lektrus-developer-role-preview button')[1].click()");
+  await until("!!document.querySelector('.lektrus-developer-role-banner')&&!document.querySelector('.lektrus-desktop-subject-trigger')","student preview");
+  await evaluate("document.querySelector('.lektrus-developer-role-banner button').click()");
+  await until("!!document.querySelector('.lektrus-desktop-subject-trigger')","restore real role");
+  assert.equal(await evaluate("writes.length"),3,"incoming model, close and role preview do not write");
+  execFileSync("python3",["-B","-c",`
+import json,sys
+from ink_native_objects import native_pose
+for edit in json.load(sys.stdin):
+    native_pose(edit["id"],edit["x"],edit["y"],edit["body"],edit["generation"]+1)
+`],{cwd:"server",input:JSON.stringify(await evaluate("writes.flat()"))});
+  console.log("BoardApp live geometry, mechanics, incoming edits, role preview and restore PASS");
+  await evaluate("document.activeElement?.blur()");
+  for(const type of ["keyDown","keyUp"])
+    await call("Input.dispatchKeyEvent",{type,modifiers:2,code:"KeyA",key:"a"});
+  await until("!!document.querySelector('.selection-more summary')","selection menu");
+  await evaluate("document.querySelector('.selection-more summary').click()");
+  await evaluate("[...document.querySelectorAll('.selection-more button')].find(b=>b.textContent.includes('Фрейм вокруг выделения')).click()");
+  const order=await until("window.layerWrite?.order","frame layout");
+  assert.equal(await evaluate("writes[3][0].body.kind"),"frame");
+  assert.deepEqual(order,[await evaluate("writes[3][0].id"),"math-geometry","physics-mechanics"]);
+  console.log("BoardApp frame created behind its contents PASS");
+
 
 
 
