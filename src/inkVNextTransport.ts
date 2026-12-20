@@ -6,6 +6,7 @@ import {INK_PROTOCOL,createConfirmedInkStore} from "./inkVNextStore";
 import type {ConfirmedInkStore} from "./inkVNextStore";
 import type {RemoteCursor} from "./boardBroadcast";
 import type {InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
+import {isPhysicalSample,type PhysicalSample} from "./inkPhysicalPreview";
 import {canBindInkEdit} from "./inkVNextOutbox";
 import {createInkGuardSync} from "./inkVNextGuards";
 import {createInkMixedOrderSync} from "./inkVNextMixedWire";
@@ -31,6 +32,7 @@ type Options={
   windowSize?:number;
   presenceVisibility?:()=>boolean;
   cursorExchange?:(rows:RemoteCursor[])=>void;
+  onPhysical?:(sample:PhysicalSample|null)=>void;
   onFocus?:(command:InkFocusCommand)=>void;
   connectionAdmission?:InkConnectionAdmission;
   guardMetadata?:{refreshMs?:number;onChange?:()=>void};
@@ -72,6 +74,7 @@ export function createInkTransport(options:Options){
   const cancel=options.cancel??(id=>window.clearTimeout(id));
   let ws:WebSocket|null=null,epoch=0,stopped=false,blocked=false,ready=false,caught=false,forceSnapshot=false;
   let lastPresenceSent:boolean|undefined;
+  let physicalCapable=false;
   let cursorCapable=false,focusCapable=false,cursorTimer:number|undefined,cursorAwaiting=false,cursorSentAt=0;
   let cursorPosition:[number,number]|null=null;
   let attempt=0,state:InkConnectionState="offline",retry:number|undefined,watch:number|undefined,heartbeat:number|undefined;
@@ -92,7 +95,7 @@ export function createInkTransport(options:Options){
   type Flight={batch:QueuedInkBatch;ack?:number;timeout:number;sentAt:number};
   const pending=new Map<string,Flight>();
   const rejectionBudget=createInkRejectionBudget();
-  let drawBound=false,editBound=false,objectBound=false;
+  let drawBound=false,editBound=false,objectBound=false,layeredBound=false;
   const confirmation=createQueueConfirmation({
     read:outbox?.retiredPrefix?()=>outbox.retiredPrefix!():undefined,
     canSend:()=>!!ws&&ready&&caught&&!stopped&&!blocked&&pending.size===0&&ws.readyState===1&&ws.bufferedAmount<=MAX_BUFFER,
@@ -115,15 +118,16 @@ export function createInkTransport(options:Options){
     try{options.connectionAdmission?.revoke()}catch{/* continue closing the socket */}
     clearTimer(watch);clearTimer(heartbeat);clearTimer(retry);clearTimer(rotation);
     watch=heartbeat=retry=rotation=undefined;credential=undefined;
-    ready=caught=drawBound=editBound=objectBound=false;guardDeferred=false;
+    ready=caught=drawBound=editBound=objectBound=layeredBound=false;guardDeferred=false;
     clearTimer(bufferRetry);clearTimer(bufferDeadline);bufferRetry=bufferDeadline=undefined;
     for(const entry of pending.values())clearTimer(entry.timeout);
     drainedVersion=-1;pending.clear();retirementMs=undefined;store.abortSnapshot();
     const old=ws;ws=null;
     if(old){old.onopen=old.onmessage=old.onclose=old.onerror=null;try{old.close()}catch{/* already closed */}}
     guard?.reset();mixed?.reset();confirmation.reset();
+    physicalCapable=false;
     clearTimer(cursorTimer);cursorTimer=undefined;cursorCapable=focusCapable=cursorAwaiting=false;cursorPosition=null;cursorSentAt=0;
-    try{options.cursorExchange?.([])}catch{/* observer only */}
+    try{options.cursorExchange?.([]);options.onPhysical?.(null)}catch{/* observer only */}
   }
   function reconnect(reason:string,full=false,minimumDelay=0){
     if(stopped||blocked)return;
@@ -196,6 +200,11 @@ export function createInkTransport(options:Options){
   function setCursor(x:number,y:number){
     if(!options.cursorExchange||!caught||!cursorCapable||options.presenceVisibility?.()===false)return;
     if(Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x)<=1e8&&Math.abs(y)<=1e8)cursorPosition=[x,y];
+  }
+  function sendPhysical(sample:PhysicalSample){
+    if(!physicalCapable||!caught||!ready||stopped||blocked||ws?.readyState!==1||ws.bufferedAmount>=32768||
+        options.presenceVisibility?.()===false||!isPhysicalSample(sample))return;
+    try{send(JSON.stringify({...sample,type:"physical_preview"}))}catch{/* Ephemeral, never retry. */}
   }
   const canFocus=()=>focusCapable&&caught&&ready&&!stopped&&!blocked&&ws?.readyState===1&&ws.bufferedAmount<32768&&options.presenceVisibility?.()!==false;
   function sendFocus(targets:readonly string[],x:number,y:number,zoom:number):boolean{
@@ -347,8 +356,10 @@ export function createInkTransport(options:Options){
       drawBound=!!expectedBoard&&frame.draw_receipts===2&&!!outbox?.enqueueDraw;
       editBound=!!expectedBoard&&frame.edit_receipts===2&&!!outbox?.enqueueEdit;
       objectBound=objectMotion&&frame.object_receipts===2;
+      layeredBound=objectBound&&frame.layered_receipts===2;
       cursorCapable=frame.cursor_exchange===true&&!!options.cursorExchange;
       focusCapable=cursorCapable&&frame.focus_view===true;
+      physicalCapable=objectMotion&&cursorCapable&&frame.physical_previews===true&&!!options.onPhysical;
       ready=true;setState("syncing");arm();syncPresence();return;
     }
     if(!ready)throw new Error("missing_ready");
@@ -358,7 +369,15 @@ export function createInkTransport(options:Options){
       clearTimer(watch);watch=undefined;
       setState("online");
       if(caught&&ready&&ws&&!stopped&&!blocked){guard?.caughtUp();mixed?.caughtUp()}
+      if(physicalCapable)send(JSON.stringify({type:"watch_physics"}));
       void pump();void confirmation.poll();pollCursors();return;
+    }
+    if(frame.type==="physical_previews"){
+      if(physicalCapable&&caught&&Array.isArray(frame.samples)&&frame.samples.length<=64)
+        for(const sample of frame.samples)if(isPhysicalSample(sample)){
+          try{options.onPhysical?.(sample)}catch{/* observer only */}
+        }
+      return;
     }
     if(frame.type==="cursor_exchange"){
       if(!cursorCapable||!cursorAwaiting)return;
@@ -400,7 +419,7 @@ export function createInkTransport(options:Options){
     }
     if(frame.type==="snapshot_begin"){
       caught=false;clearTimer(cursorTimer);cursorTimer=undefined;cursorPosition=null;
-      try{options.cursorExchange?.([])}catch{/* observer only */}
+      try{options.cursorExchange?.([]);options.onPhysical?.(null)}catch{/* observer only */}
       guard?.suspend();mixed?.suspend();setState("syncing");arm();
     }
     if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="object_pose_part"||frame.type==="snapshot_end"||frame.type==="operations"){
@@ -499,7 +518,7 @@ export function createInkTransport(options:Options){
     // coalescing until ACKs drain. Reset the estimate on every new socket.
     getRetirementMs:()=>retirementMs,
     drawInterval:()=>retirementMs===undefined||pending.size>=windowSize?undefined:
-      Math.ceil(retirementMs/Math.max(1,windowSize-1)),setPresenceVisible:syncPresence,setCursor,canFocus,sendFocus,
+      Math.ceil(retirementMs/Math.max(1,windowSize-1)),setPresenceVisible:syncPresence,setCursor,canFocus,sendFocus,sendPhysical,
     getGuardState:()=>guard?.status()??null,
     refreshMixedOrder:()=>mixed?.request(),
     isMixedAdmitted:()=>mixedAdmitted,
@@ -512,7 +531,7 @@ export function createInkTransport(options:Options){
       try{
         if(bindDraw&&(!drawBound||!outbox.enqueueDraw))throw Error("draw_binding_not_negotiated");
         const batch=await (bindDraw?outbox.enqueueDraw!(operations):
-          editBound&&canBindInkEdit(operations,objectBound)?outbox.enqueueEdit!(operations):outbox.enqueue(operations));
+          editBound&&canBindInkEdit(operations,objectBound,layeredBound)?outbox.enqueueEdit!(operations):outbox.enqueue(operations));
         enqueueVersion++;void pump();return batch;
       }catch(error){
         // The outbox checks the final UTF-8 size, including bound IDs,

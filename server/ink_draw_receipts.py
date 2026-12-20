@@ -12,6 +12,7 @@ from uuid import UUID
 
 from ink_queue_prefix import parse_queue_request
 from ink_object_motion import ObjectTranslation
+from ink_layout import LayoutEdit
 
 _RESERVED = re.compile(r"d2_[A-Za-z0-9_-]{110}")
 _DRAW_KINDS = frozenset(("begin", "append", "finish"))
@@ -40,9 +41,14 @@ async def resolve_draw(conn, board, actor, epoch, request, prepared):
     if not any(_RESERVED.fullmatch(key) for key in ids):
         return False, None
     parsed = parse_queue_request(request)
+    # The journal admits a trailing layer edit after object creation. Bind
+    # every operation, including the layer revision, to the same queue entry.
+    layered = (len(ids) > 1 and isinstance(prepared[-1][0], LayoutEdit)
+               and all(isinstance(op, ObjectTranslation) for op, _, _ in prepared[:-1]))
     if (not parsed or len(ids) > 32
-            or any(not isinstance(op, ObjectTranslation) and getattr(op, "kind", None) not in _DRAW_KINDS | _EDIT_KINDS
-                   for op, _, _ in prepared)
+            or (not layered and any(not isinstance(op, ObjectTranslation)
+                    and getattr(op, "kind", None) not in _DRAW_KINDS | _EDIT_KINDS
+                    for op, _, _ in prepared))
             or ids != draw_ids(board, actor, epoch, request, len(ids))):
         # An arbitrary legacy ID could predate reservation. Only allow
         # exact, still-receipted old IDs; never create a new alias.

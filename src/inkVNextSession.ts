@@ -11,6 +11,7 @@ import type {ConfirmedStroke,InkPoint,ConfirmedInkStore} from "./inkVNextStore";
 import type {MixedOrderFrame} from "./inkVNextMixedLiveOrder";
 import type {RemoteCursor} from "./boardBroadcast";
 import type {InkFocusCommand} from "./inkVNextTransport";
+import {createPhysicalPreviews} from "./inkPhysicalPreview";
 import {createInkTransport} from "./inkVNextTransport";
 import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease} from "./inkVNextTransport";
 import {matchesQueuedInkIntent,openInkOutbox} from "./inkVNextOutbox";
@@ -203,9 +204,15 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     }
     void checkRecovered();notify();
   }
+  const physical=createPhysicalPreviews(id=>{
+    if(closed||blocked||!options.nativeObjects||state!=="online"||!transport.isMixedAdmitted())return;
+    const pose=store.getObjectPose(id);
+    return pose?.body?.kind==="graph"&&!pose.body.locked&&!pose.body.hidden?pose.generation:undefined;
+  },sample=>{if(writable())transport.sendPhysical(sample)});
   const cursorListeners=new Set<(rows:RemoteCursor[])=>void>();
   const focusListeners=new Set<(command:InkFocusCommand)=>void>();
   const transport=createInkTransport({url:options.url,token:options.token,credentialLease:options.credentialLease,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,presenceVisibility:options.presenceVisibility,cursorExchange:options.cursorExchange?rows=>{for(const fn of cursorListeners)try{fn(rows)}catch{/* observer only */}}:undefined,store,outbox:trackedOutbox,
+    onPhysical:options.nativeObjects?physical.receive:undefined,
     onFocus:command=>{for(const fn of focusListeners)try{fn(command)}catch{/* observer only */}},
     socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,connectionAdmission:options.connectionAdmission,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
@@ -362,6 +369,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     setPresenceVisible:()=>{if(!closed&&!blocked)transport.setPresenceVisible()},
     sendCursor:(x:number,y:number)=>{if(!closed&&!blocked)transport.setCursor(x,y)},
     subscribeCursors:(fn:(rows:RemoteCursor[])=>void)=>{cursorListeners.add(fn);return()=>{cursorListeners.delete(fn)}},
+    physicalPreviews:physical.channel,
     canFocus:transport.canFocus,sendFocus:transport.sendFocus,
     subscribeFocus:(fn:(command:InkFocusCommand)=>void)=>{focusListeners.add(fn);return()=>{focusListeners.delete(fn)}},
     captureEraseFence:erase.captureFence,

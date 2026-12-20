@@ -47,7 +47,7 @@ async def run_five_pairs(client, monkeypatch, *, rounds, interval):
 
     boards, started = [], {}
     barrier = asyncio.Barrier(10)
-    latencies, acknowledgments = [], []
+    latencies, acknowledgments, preview_times = [], [], []
 
     async def participant(port, n, side):
         board, sessions = boards[n]
@@ -57,10 +57,25 @@ async def run_five_pairs(client, monkeypatch, *, rounds, interval):
                 return json.loads(await asyncio.wait_for(ws.recv(), 10))
 
             await ws.send(json.dumps(dict(type="hello", protocol=PROTOCOL, token=sessions[side]["access_token"],
-                                          after=None, board_id=str(board), pilot_epoch=1, object_motion=True)))
-            assert (await recv())["type"] == "ready"
+                                          after=None, board_id=str(board), pilot_epoch=1, object_motion=True,
+                                          cursor_exchange=True)))
+            ready = await recv()
+            assert ready["type"] == "ready" and ready["physical_previews"]
             while (await recv())["type"] != "caught_up":
                 pass
+            # Ten live clients, one simultaneous movement per sender. The
+            # same diagram ID is reused in every room to detect cross-talk.
+            await ws.send(json.dumps(dict(type="watch_physics")))
+            await ws.send(json.dumps(dict(type="ping")))
+            assert (await recv())["type"] == "pong"
+            await barrier.wait()
+            sample = dict(type="physical_preview",id="diagram",kind="body",part="block",
+                          generation=1,position=[n*100,side*100])
+            started[n,side] = time.perf_counter()
+            await ws.send(json.dumps(sample))
+            packet = await recv()
+            assert packet == dict(type="physical_previews", samples=[dict(sample,position=[n*100,(1-side)*100])])
+            preview_times.append((time.perf_counter()-started[n,1-side])*1000)
             await barrier.wait()
             start = time.perf_counter()
 
@@ -144,11 +159,11 @@ async def run_five_pairs(client, monkeypatch, *, rounds, interval):
                     stroke = room.get(f"r{n}-{side}-{step}")
                     assert stroke.finished and stroke.raw_points() == [(step*10+i,side*100+n) for i in range(10)]
 
-        def measure(values):
-            assert len(values) == 10*rounds
+        def measure(values, expected=10*rounds):
+            assert len(values) == expected
             return dict(n=len(values), median=round(statistics.median(values),2),
                         p95=round(sorted(values)[int(len(values)*.95)-1],2), maximum=round(max(values),2))
 
-        return dict(ack_ms=measure(acknowledgments), peer_ms=measure(latencies))
+        return dict(ack_ms=measure(acknowledgments), peer_ms=measure(latencies), preview_ms=measure(preview_times,10))
     finally:
         await gateway.aclose()

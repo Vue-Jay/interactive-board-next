@@ -25,6 +25,7 @@ from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE,
 from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_guard_cursor
 from ink_mixed_order import read_mixed_wire_order
 from ink_room import InkRoom
+from ink_role_policy import ink_participant_capabilities
 from ink_write_diagnostics import write_phase
 from ink_room_registry import InkRoomRegistry
 from ink_socket_scope import scoped_hello
@@ -378,6 +379,29 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
             on_cursor_admitted()
         if on_presence is not None and meta is not None:
             on_presence(meta, visible or not meta["is_admin"])
+        physics_enabled = cursor_enabled and requested_motion
+        visible = visible or meta is None or not meta["is_admin"]
+        preview_ready = asyncio.Event()
+        previews = {}
+
+        async def deliver_previews():
+            # A slow client retains at most one position per active sender.
+            # Coalesce simultaneous drags into one authorized send per tick.
+            while True:
+                await preview_ready.wait()
+                preview_ready.clear()
+                now=asyncio.get_running_loop().time()
+                samples=[sample for stamp,sample in previews.values() if now-stamp<.4][:64]
+                previews.clear()
+                if samples and not send_lock.locked():
+                    await send({"type":"physical_previews","samples":samples})
+                await asyncio.sleep(.04)
+
+        def offer_preview(sender,stamp,sample):
+            if sender!=actor and (len(previews)<64 or sender in previews):
+                previews[sender]=(stamp,sample)
+                preview_ready.set()
+
         journal_actor, journal_epoch = actor, identity.pilot_epoch
         log("vnext_socket_online", resumed=after is not None)
 
@@ -428,8 +452,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
 
         await send({"type":"ready","protocol":PROTOCOL,"queue_retirement_observation":True,
                     **({"cursor_exchange":True,"focus_view":True} if cursor_enabled and on_focus is not None else {"cursor_exchange":True} if cursor_enabled else {}),
+                    **({"physical_previews":True} if physics_enabled else {}),
                     **({"draw_receipts":2,"edit_receipts":2} if draw_bound else {}),
-                    **({"object_receipts":2} if draw_bound and requested_motion else {}),
+                    **({"object_receipts":2,"layered_receipts":2} if draw_bound and requested_motion else {}),
                     **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
                     **({"board_id":str(board_id)} if board_bound else {}),
                     **({"object_motion":True} if requested_motion else {})})
@@ -459,7 +484,9 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 await deliver_loop(cursor,state)
 
         async def read_loop():
-            last_cursor_query=last_focus_query=-1.0
+            nonlocal visible
+            last_cursor_query=last_focus_query=last_preview=-1.0
+            preview_active=False
             while True:
                 frame=await receive_frame(ws)
                 if frame=={"type":"ping"}:
@@ -474,7 +501,39 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                         async with room._connection("read") as conn:
                             await identity.read(conn,board_id,actor)
                             is_admin=await conn.fetchval("SELECT is_admin FROM account_users WHERE id=$1",actor)
-                    on_presence(meta, frame["visible"] or not is_admin)
+                    visible=frame["visible"] or not is_admin
+                    on_presence(meta,visible)
+                    continue
+                if physics_enabled and frame=={"type":"watch_physics"}:
+                    # No unsolicited messages to an older cursor client.
+                    if preview_ready not in room.physical_previews:
+                        room.physical_previews[preview_ready]=(identity.pilot_epoch,offer_preview)
+                        leases.callback(room.physical_previews.pop,preview_ready,None)
+                    continue
+                if physics_enabled and frame.get("type")=="physical_preview":
+                    xy=frame.get("position")
+                    if (set(frame)!={"type","id","generation","kind","part","position"} or
+                        not _identifier(frame["id"]) or not _identifier(frame["part"]) or
+                        type(frame["generation"]) is not int or not 1<=frame["generation"]<=MAX_SEQUENCE or
+                        frame["kind"] not in ("body","support","force","optical","component","junction") or
+                        (xy is not None and (not isinstance(xy,list) or len(xy)!=2 or
+                            any(type(v) not in (int,float) or not -1e5<=v<=1e5 for v in xy)))):
+                        raise BadFrame("invalid_physical_preview")
+                    now=asyncio.get_running_loop().time()
+                    if (not visible or not ink_participant_capabilities(meta["role"],meta["participant_role"])[1]
+                            or (xy is not None and now-last_preview<.035)
+                            or preview_ready not in room.physical_previews or len(room.physical_previews)<2):
+                        continue
+                    if xy is None and not preview_active:
+                        continue
+                    async with room._diagnostics.budget("read",room.send_timeout):
+                        async with room._connection("read") as conn:
+                            await identity.read(conn,board_id,actor)
+                    last_preview=now
+                    preview_active=xy is not None
+                    for key,(epoch,offer) in room.physical_previews.items():
+                        if key is not preview_ready and epoch==identity.pilot_epoch:
+                            offer(actor,now,frame)
                     continue
                 if frame.get("type")=="focus_view" and cursor_enabled and on_focus is not None:
                     targets,center,zoom=frame.get("targets"),frame.get("center"),frame.get("zoom")
@@ -610,6 +669,8 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 await read_loop()
 
         tasks=[asyncio.create_task(reader()),asyncio.create_task(deliver(after))]
+        if physics_enabled:
+            tasks.append(asyncio.create_task(deliver_previews()))
         done,_=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()

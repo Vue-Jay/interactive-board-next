@@ -405,12 +405,39 @@ for edit in json.load(sys.stdin):
   assert.equal(await evaluate("writes[3][0].body.kind"),"frame");
   assert.deepEqual(order,[await evaluate("writes[3][0].id"),"math-geometry","physics-mechanics"]);
   console.log("BoardApp frame created behind its contents PASS");
-
-
-
-
-
-
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html?parts',url).href});
+  const bodyX="document.querySelector('.lektrus-mechanics-part circle')?.getAttribute('cx')";
+  await until("location.search==='?parts'&&"+bodyX+"==='450'","mechanics body");
+  await evaluate("incoming(1,[520,260])");
+  await until(bodyX+"==='520'","peer movement preview");
+  await evaluate("incoming(1,null)");
+  await until(bodyX+"==='450'","cancelled movement");
+  assert.equal(await evaluate("writes.length"),0);
+  const point=await evaluate(`(()=>{const box=document.querySelector('.lektrus-mechanics-part .mechanics-hit').getBoundingClientRect();
+    return [box.x+box.width/2,box.y+box.height/2]})()`);
+  await mouse("mousePressed",...point,1);
+  await mouse("mouseMoved",point[0]+45,point[1]+24,1);
+  await until("previews.length===1","outgoing preview");
+  assert.equal(await evaluate("writes.length"),0,"intermediate positions are disposable");
+  await mouse("mouseReleased",point[0]+45,point[1]+24,0);
+  const moved=await until("writes[0]?.[0].body.scienceMechanics.bodies[0].x","one final placement");
+  assert.notEqual(moved,450);
+  await evaluate("incoming(1,[200,300])");
+  await delay(110);
+  assert.equal(await evaluate(bodyX),String(moved),"ignore preview from old generation");
+  const photo=await until(`(()=>{const el=document.querySelector('.media-image');if(!el?.naturalWidth)return;
+    const r=el.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`,"image loading");
+  await evaluate("window.gestureBusy=true");
+  await mouse("mousePressed",...photo,1);await mouse("mouseReleased",...photo,0);
+  await delay(175);
+  assert.equal(await evaluate("writes.length"),1,"no image write during an active gesture");
+  await evaluate("window.gestureBusy=false");
+  const fitted=await until("writes[1]?.[0].body","image automatic crop");
+  assert.equal(fitted.assetId,"scan");
+  assert.equal(fitted.imageSourceAspect,2);
+  assert.ok(fitted.imageCrop.width<.55&&fitted.imageCrop.width>.39);
+  assert.equal(await evaluate("writes.length"),2);
+  console.log("BoardApp physics previews, generation fence and non-destructive image auto-fit PASS");
 }finally{
   ws?.close();
   if(chrome&&chrome.exitCode===null&&chrome.signalCode===null){

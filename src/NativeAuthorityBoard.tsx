@@ -254,6 +254,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:editable,imported:!native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
         liveInk:{get:opened.get,subscribeChanges:opened.subscribeChanges},
+        physicalPreviews:editable?opened.physicalPreviews:undefined,
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},

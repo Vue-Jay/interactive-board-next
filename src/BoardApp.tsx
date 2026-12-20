@@ -694,9 +694,10 @@ function AttachmentRequestPreview({request,boardId,native=false}:{request:Attach
  return <div className="teacher-media-request-preview">{request.kind==="image"?<img src={url} alt={request.name} loading="lazy" decoding="async"/>:(native||usesEmbeddedPdf())?<Suspense fallback={<span>Загрузка PDF…</span>}><PdfPageCanvas src={url} title={request.name} maxPixels={250000}/></Suspense>:<iframe src={`${url}#page=1&toolbar=0`} title={request.name}/>}</div>;
 }
 
-const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit, rollbackAsset }: {
+const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onAutoFit, canAutoFitNow, rollbackAsset }: {
   item: Item; boardId: string; selected: boolean; autoFitEnabled: boolean;
-  onAutoFit: (id:string,crop:Item["imageCrop"],sourceAspect:number)=>void;
+  onAutoFit: (id:string,crop:Item["imageCrop"],sourceAspect:number,assetId?:string)=>void;
+  canAutoFitNow?:()=>boolean;
   rollbackAsset?:LegacyRollbackEditor["readAsset"];
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -749,16 +750,23 @@ const Media = memo(function Media({ item, boardId, selected, autoFitEnabled, onA
     if(!image)return;
     const key=(item.assetId??item.id)+":"+src;
     if(measuredSource.current===key)return;
+    let retry=0,attempts=0;
     const measure=()=>{
       if(!image.complete||!image.naturalWidth||!image.naturalHeight)return;
+      // Selection may start a drag. Measure only after the gesture retires.
+      if(canAutoFitNow&&!canAutoFitNow()){
+        // Offline or long gesture: leave the image untouched until reselected.
+        if(++attempts<=20)retry=window.setTimeout(measure,150);
+        return;
+      }
       measuredSource.current=key;
       onAutoFit(item.id,detectImageContentCropFromElement(image)??undefined,
-        image.naturalWidth/image.naturalHeight);
+        image.naturalWidth/image.naturalHeight,item.assetId);
     };
     if(image.complete&&image.naturalWidth)measure();
     else image.addEventListener("load",measure,{once:true});
-    return()=>image.removeEventListener("load",measure);
-  },[selected,autoFitEnabled,item.id,item.assetId,item.kind,item.imageCrop,src,onAutoFit]);
+    return()=>{clearTimeout(retry);image.removeEventListener("load",measure)};
+  },[selected,autoFitEnabled,item.id,item.assetId,item.kind,item.imageCrop,src,onAutoFit,canAutoFitNow]);
 
   const crop=item.kind==="image"?item.imageCrop:undefined;
   const imageStyle:CSSProperties=crop?{
@@ -1047,7 +1055,8 @@ function prettyGraphEquation(expression:string):string{
     .replace(/\*/g,"·").replace(/\s*([+-])\s*/g," $1 ").replace(/\s+/g," ").trim();
 }
 
-function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint, onCreateAndPickPoint, pickedPoints, onCloseFreePolygon, onRemovePoint, onRotate, onRayChange, onGridChange, onSnapChange, onPlaneZoom, onPeriodicChange, onPeriodicLayoutChange, onSchoolDiagramChange, studentMode=false, onLabBenchChange, onMatchingSize, onOpenEditor, onToggleConstruction, constructionActive=false, suspendPeriodicWindows, onPhysicalPartMove, onPhysicalPartPreview }: {
+function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint, onCreateAndPickPoint, pickedPoints, onCloseFreePolygon, onRemovePoint, onRotate, onRayChange, onGridChange, onSnapChange, onPlaneZoom, onPeriodicChange, onPeriodicLayoutChange, onSchoolDiagramChange, studentMode=false, onLabBenchChange, onMatchingSize, onOpenEditor, onToggleConstruction, constructionActive=false, suspendPeriodicWindows, onPhysicalPartMove, onPhysicalPartPreview, physicalPreviews }: {
+  physicalPreviews?:import("./inkPhysicalPreview").PhysicalPreviews;
   item: Item;
   onPointMove?: (index:number,x:number,y:number)=>void;
   onPointMoveEnd?: (index:number,x:number,y:number)=>void;
@@ -1092,6 +1101,9 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
   const selectionContacts=useRef(new Set<number>());
   const pointDoubleTap=useRef<{index:number;at:number;x:number;y:number}|null>(null);
   const ignoreNativeDoubleClickUntil=useRef(0);
+  if(item.scienceMechanics||item.scienceOptics||item.scienceCircuit)
+    return <LektrusPhysicalBoardView item={item} physicalPreviews={physicalPreviews} editable={!!onPhysicalPartMove}
+      onOpenEditor={onOpenEditor} onMoveEnd={onPhysicalPartMove} onMovePreview={onPhysicalPartPreview}/>;
   const orbitX=liveSpin?.[0]??item.graphRotationX??25;
   const orbitY=liveSpin?.[1]??item.graphRotationY??-35;
   const solid=isSolidFigure(item.graphFigureId);
@@ -1118,9 +1130,6 @@ function GraphView({ item, onPointMove, onPointMoveEnd, onAddPoint, onPickPoint,
     },liveVertex.index,liveVertex.x,liveVertex.y);
     item={...item,graphPoints:moved.points};
   }
-  if(item.scienceMechanics||item.scienceOptics||item.scienceCircuit)
-    return <LektrusPhysicalBoardView item={item} editable={!!onPhysicalPartMove}
-      onOpenEditor={onOpenEditor} onMoveEnd={onPhysicalPartMove} onMovePreview={onPhysicalPartPreview}/>;
   if(item.graphFigureId==="lektrus-chart")return <LektrusDataChartView item={item}/>;
   if(isSchoolDiagramId(item.graphFigureId)&&isSchoolDiagram(item.schoolDiagram))
     return <div className="graph-view lektrus-school-on-board"><LektrusSchoolDiagramView diagram={item.schoolDiagram} onChange={onSchoolDiagramChange} studentMode={studentMode} onMatchingSize={onMatchingSize}/></div>;
@@ -4883,10 +4892,17 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     flushSync(()=>commit(next,{immediatePaint:true,previousItems:before}));
     updateInkSnapshot();flushSave();
   };
-  const autoFitExistingImage=(id:string,crop:Item["imageCrop"],sourceAspect:number)=>{
+  const autoFitExistingImage=(id:string,crop:Item["imageCrop"],sourceAspect:number,assetId?:string)=>{
     const current=itemsRef.current.find(item=>item.id===id&&item.kind==="image");
-    if(!current||current.imageCrop||!canCropImage(current)||
+    if(!current||current.imageCrop||current.hidden||current.assetId!==assetId||!canCropImage(current)||
        !Number.isFinite(sourceAspect)||sourceAspect<=0)return;
+    if(authorityEditor){
+      const pose=authorityEditor.session.getConfirmedObjectPose(id);
+      if(!authorityEditor.nativeObjects||isStudent||sourceAspect<1/8192||sourceAspect>8192||
+         !pose?.body||pose.body.assetId!==assetId||pose.body.locked||pose.body.hidden||pose.body.imageCrop||
+         pose.x!==current.x||pose.y!==current.y||pose.body.width!==current.width||pose.body.height!==current.height||
+         (pose.body.rotation??0)!==(current.rotation??0))return;
+    }
     const reframe=crop?placeImageCrop(current,crop):current;
     const visibleRatio=sourceAspect*(crop?.width??1)/(crop?.height??1);
     const fitted=fitImageFrameAspect(reframe,visibleRatio);
@@ -12616,7 +12632,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                 {(item.kind === "image" || item.kind === "pdf") && <Media
                   item={item} boardId={boardSummary.id} rollbackAsset={authorityEditor?.readAsset??rollbackEditor?.readAsset}
                   selected={selectedIds.has(item.id)}
-                  autoFitEnabled={!authorityEditor&&canCropImage(item)&&imageCropEditorId!==item.id}
+                  autoFitEnabled={canCropImage(item)&&imageCropEditorId!==item.id&&(!authorityEditor||
+                    !!authorityEditor.nativeObjects&&!isStudent&&selected.length===1&&!presentation)}
+                  canAutoFitNow={authorityEditor?()=>authorityEditor.session.canStartGesture("objectMove"):undefined}
                   onAutoFit={autoFitExistingImage}
                 />}
                 {item.kind === "image" && imageCropEditorId === item.id && canCropImage(item) && <InlineImageCrop
@@ -12694,6 +12712,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                         {labSimulation:simulationOnly,publishLiveEdits:false});
                       workChannel.current?.publishEdit(latest.id,labLiveEditorDiff(latest,updated));
                     }:undefined}
+                  physicalPreviews={authorityEditor?.physicalPreviews}
                   onPhysicalPartMove={!presentation&&!item.locked&&!space&&!selectionLocked&&
                    canEdit&&!structurallyLockedForStudent(item)&&tool==="select"&&
                    !!(item.scienceMechanics||item.scienceOptics||item.scienceCircuit)
@@ -12706,8 +12725,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
                        if(!authorityEditor.nativeObjects||JSON.stringify(latest)!==JSON.stringify(item)){
                          setNotice("Модель изменилась у другого участника. Повторите действие.");return;
                        }
-                       const submitted=commit(itemsRef.current.map(candidate=>candidate.id===latest.id?changed:candidate));
-                       if(submitted)void submitted.catch(error=>setNotice(String(error)));
+                       commitSubjectChange(latest,changed);
                        return;
                      }
                      if(!pendingEditorBases.current.has(latest.id))pendingEditorBases.current.set(latest.id,latest);

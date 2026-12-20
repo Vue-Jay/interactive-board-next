@@ -64,6 +64,8 @@ class InkRoom:
         self.send_timeout=send_timeout
         self._writers=0
         self._wakeups: set[asyncio.Event]=set()
+        # Active sockets only. Preview delivery never enters the journal.
+        self.physical_previews = {}
         self._commit_wakeup=CommitWakeupWatermark()
         self._write_lock=asyncio.Lock()
         self._read_lock=asyncio.Lock()

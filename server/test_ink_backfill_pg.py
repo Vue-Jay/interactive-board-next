@@ -1668,8 +1668,8 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
         else:await hello(ws,session)
         ready=await recv(ws)
         assert ready=={"type":"ready","protocol":PROTOCOL,"pilot_epoch":1,
-                       **({"cursor_exchange":True,"focus_view":True} if cursors else {}),
-                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2}
+                       **({"cursor_exchange":True,"focus_view":True,"physical_previews":True} if cursors else {}),
+                       "board_id":str(board),"object_motion":True,"queue_retirement_observation":True,"draw_receipts":2,"edit_receipts":2,"object_receipts":2,"layered_receipts":2}
         header=await recv(ws)
         assert header["type"]=="snapshot_begin" and header["object_count"]==2
         sequence=header["sequence"]
@@ -1723,6 +1723,17 @@ async def test_motion_capable_gateway_real_websocket_delivery_and_reconnect(clie
                 await initial(pupil,student,cursors=True)
                 async with websockets.connect(uri,origin="https://lektrus.example") as owner_ws:
                     await initial(owner_ws,teacher,cursors=True)
+                    for peer in (pupil,owner_ws):
+                        await peer.send(json.dumps({"type":"watch_physics"}))
+                        await peer.send(json.dumps({"type":"ping"}))
+                        await until(peer,"pong")
+                    preview=dict(type="physical_preview",id="forces",generation=2,part="block",
+                                 kind="body",position=[90,30])
+                    await pupil.send(json.dumps(preview))
+                    assert (await until(owner_ws,"physical_previews"))["samples"]==[preview]
+                    await pupil.send(json.dumps(dict(preview,position=None)))
+                    assert (await until(owner_ws,"physical_previews"))["samples"]==[dict(preview,position=None)]
+                    assert (await recover(pool,board)).sequence==1
                     target=str(student["user"]["id"])
                     owner_id=str(teacher["user"]["id"])
                     await pupil.send(json.dumps({"type":"focus_view","targets":[owner_id],"center":[10,20],"zoom":2}))
@@ -2889,6 +2900,23 @@ async def test_mixed_selection_atomic_retry_and_history(client, monkeypatch):
             with pytest.raises(PermissionError,match="protected_object"):
                 await move_part(**invalid)
         assert (await move_part(x=150,y=125))[0].sequence==22
+        from ink_draw_receipts import draw_ids
+        from uuid import uuid4
+        request=f"q1_{uuid4()}_1_{uuid4()}"
+        first,last=draw_ids(board,TEACHER,1,request,2)
+        frame=dict(shape,op_id=first,object_id="frame",body=dict(kind="frame",text="Frame",
+                   createdBy=str(TEACHER),width=500,height=500,presentationOrder=1,color="#6064d4"))
+        layer=dict(change,op_id=last,revision=18,layout=dict(paired,order=["frame",*paired["order"],"task","forces"]))
+        async def submit_frame(layout=layer,policy=edit):
+            return await append_batch(pool,board,TEACHER,[frame,layout],authorize=authorize,
+                                      authorize_object_motion=policy,pilot_epoch=1,request_id=request)
+        assert [r.sequence for r in await submit_frame()]==[23,24]
+        assert all(r.duplicate for r in await submit_frame())
+        with pytest.raises(PermissionError):
+            await submit_frame(policy=pupil)
+        with pytest.raises(InkJournalError,match="operation_id_conflict"):
+            await submit_frame(dict(layer,revision=24))
+        assert (await recover(pool,board)).layout==dict(revision=24,data=layer["layout"])
         await audit_index(pool,board)
     finally:
         await gateway.aclose()
