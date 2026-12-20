@@ -497,6 +497,7 @@ export function createInkTransport(options:Options){
     store,getState:()=>state,getInFlightCount:()=>pending.size,
     // Keep room for a finish or a burst. Full windows retain conservative
     // coalescing until ACKs drain. Reset the estimate on every new socket.
+    getRetirementMs:()=>retirementMs,
     drawInterval:()=>retirementMs===undefined||pending.size>=windowSize?undefined:
       Math.ceil(retirementMs/Math.max(1,windowSize-1)),setPresenceVisible:syncPresence,setCursor,canFocus,sendFocus,
     getGuardState:()=>guard?.status()??null,

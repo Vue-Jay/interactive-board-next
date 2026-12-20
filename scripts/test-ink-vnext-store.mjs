@@ -609,7 +609,16 @@ await import("./test-ink-vnext-live.mjs");
   assert.deepEqual(clone(layoutFor(projected)),{...data,order:["b","new","a"]});
   assert.equal(projected[1],items[1]);
   assert.equal(project(items,layout)[0],projected[0]);
-  assert.deepEqual(project(items,readLayout({revision:5,data:layoutFor(items)},5)),items);
+  const reset=readLayout({revision:5,data:layoutFor(items)},5);
+  assert.deepEqual(project(items,reset),items);
+  assert.equal(project(items,reset),items);
+  const moved=[{...items[0],x:17},...items.slice(1)];
+  assert.equal(project(moved,reset),moved);
+  const reversed=[...items].reverse();
+  assert.deepEqual(Array.from(project(reversed,reset)),items);
+  assert.equal(project(items,reset),items);
+  assert.deepEqual(clone(layoutFor(project(moved,layout))),{...data,order:["b","new","a"]});
+  assert.equal(project(moved,layout)[2].x,17);
   assert.throws(()=>readLayout({revision:5,data},4));
   assert.throws(()=>readLayout({revision:4,data:{...data,hidden:["a","a"]}},4));
 }

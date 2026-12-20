@@ -40,7 +40,7 @@ export function layoutFor(items:readonly Item[]):LayerData{
 export function createLayerProjection(){
   let current:BoardLayout|undefined;
   type Slot={id:string;destination:number;groupId?:string;hidden:boolean};
-  let slots:Slot[]=[];
+  let slots:Slot[]=[],identity=false;
   let decorated=new WeakMap<Item,Item>();
   return (items:Item[],layout:BoardLayout)=>{
     const {order,groups,hidden}=layout.data;
@@ -62,7 +62,11 @@ export function createLayerProjection(){
         const slot=byId.get(key);
         if(slot)slot.destination=positions[cursor++];
       }
+      identity=slots.every((slot,i)=>slot.destination===i&&!slot.groupId&&!slot.hidden);
     }
+    // Preserve the authority frame when no visible item changes. Its
+    // identity is also used to avoid rebuilding the live ink overlay.
+    if(identity)return items;
     const result=new Array<Item>(items.length);
     for(let i=0;i<items.length;i++){
       const {destination,groupId,hidden}=slots[i],source=items[i];

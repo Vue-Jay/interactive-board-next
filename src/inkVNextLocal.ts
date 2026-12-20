@@ -8,6 +8,10 @@ import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNe
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 const LIMIT_POINTS=500_000, LIMIT_LOCAL_STROKES=2048, PACKET=200;
 const DRAW_IDLE_MS=8, DRAW_CADENCE_MS=25, DRAW_PRESSURE_MS=64, DRAW_PRESSURE_FLIGHTS=2;
+// With a cold connection or slow commits, avoid filling the entire FIFO
+// with small appends before the first begin has even been acknowledged.
+// The deadline is a fallback. Retirement normally wakes the sender earlier.
+const DRAW_FEEDBACK_LIMIT_MS=4*DRAW_PRESSURE_MS;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 type Style={id:string;kind:"pen"|"marker";color:string;weight:number};
 type Local={
@@ -34,6 +38,7 @@ type Options={
   newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
   inFlightCount?:()=>number;
   drawInterval?:()=>number|undefined;
+  retirementMs?:()=>number|undefined;
   onCompleted?:(stroke:ConfirmedStroke)=>void;
 };
 export function createLocalInkProjection(options:Options){
@@ -127,11 +132,22 @@ export function createLocalInkProjection(options:Options){
     deadline=now()+delay;
     timer=clock.set(()=>{timer=undefined;void drain(false).catch(()=>{})},delay);
   }
+  function needsFeedback(entry:Local|undefined,pressured:boolean){
+    if(!entry?.queuedBegin||!options.retirementMs)return false;
+    const measured=options.retirementMs();
+    // Reserve the fourth slot for finish. If three normally paced packets
+    // cannot cover a round trip, collect points until the next receipt.
+    return (measured===undefined||measured>3*DRAW_PRESSURE_MS)&&
+      (!entry.beginApplied||pressured);
+  }
   // A full window or the first two sends can select the conservative
   // delay. Recheck once the transport has retired the entire ACK prefix.
   // Never postpone an existing timer or bypass a still-full window.
   function afterRetirement(){
     if(timer===undefined||!dirty.size||flushing||failed||disposed)return;
+    // A previous stroke may retire while this begin is still in flight.
+    const key=dirty.values().next().value;
+    if(key!==undefined&&needsFeedback(locals.get(key),(options.inFlightCount?.()??0)>=DRAW_PRESSURE_FLIGHTS))return;
     const interval=options.drawInterval?.();
     if(interval===undefined)return;
     const target=lastDispatch+Math.max(DRAW_CADENCE_MS,interval);
@@ -148,8 +164,12 @@ export function createLocalInkProjection(options:Options){
       // Anchor dense samples to dispatch time. Two outstanding writes
       // can be normal even on a fast connection. Adapt to their actual
       // retirement time instead of adding 64 ms to every pointer event.
-      const pressured=locals.get(key)?.queuedBegin&&
-        (options.inFlightCount?.()??0)>=DRAW_PRESSURE_FLIGHTS;
+      const entry=locals.get(key),flights=options.inFlightCount?.()??0;
+      const pressured=!!entry?.queuedBegin&&flights>=DRAW_PRESSURE_FLIGHTS;
+      if(needsFeedback(entry,pressured)){
+        arm(Math.max(DRAW_IDLE_MS,DRAW_FEEDBACK_LIMIT_MS-(now()-lastDispatch)));
+        return;
+      }
       const interval=pressured?options.drawInterval?.():DRAW_CADENCE_MS;
       // Cap the wait, not the dispatch spacing. A measured 65 ms
       // interval must not add 64 ms on top of time already elapsed.
