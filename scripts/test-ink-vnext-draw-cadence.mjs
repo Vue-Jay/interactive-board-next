@@ -242,3 +242,30 @@ for(const scenario of ["cold","slow","receipt","finish","fast"]){
   exact(h,points);h.local.dispose();
 }
 console.log("Ink vNext cold and slow writers coalesce until receipt, bounded timeout or finish PASS");
+
+// Pace a measured link from the first outstanding packet. A sudden stall
+// must leave the fourth transport slot free for all final points and finish.
+for(const ackMs of [150,360]){
+  let echoed;
+  const h=harness({pressure:true,ackMs,retirementMs:()=>150,drawInterval:()=>50,confirmed:()=>echoed});
+  const samples=[[0,0]];
+  h.local.start(style,samples[0]);
+  const begin=h.local.get(style.id);
+  for(let i=1;i<=12;i++){
+    await h.advance(i*16);samples.push([i,i]);h.local.append(style.id,[samples.at(-1)]);
+    assert.equal(h.local.get(style.id).count,samples.length);
+  }
+  // With no simulated callbacks, receipt retirement is explicitly driven
+  // below. Neither case should enqueue another packet on a still-full link.
+  assert.deepEqual(h.queue.map(b=>b.time),[8,58,108]);
+  if(ackMs===150){
+    echoed=begin;
+    h.local.appliedBatch({wire:JSON.stringify({operations:h.queue[0].ops})});
+    await settle();await h.advance(192);
+    assert.equal(h.queue.at(-1).time,192);
+  }
+  await h.advance(195);await h.local.finish(style.id);
+  assert.equal(h.flights.at(-1).sent,195);
+  assert.equal(h.timers.size,0);exact(h,samples);h.local.dispose();
+}
+console.log("Ink vNext measured pacing and reserved pen-up slot PASS");

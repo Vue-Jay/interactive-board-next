@@ -1,7 +1,7 @@
 /**
- * Experimental streaming translation of a confirmed selection. One atomic
- * durable batch in flight per gesture, newest absolute pointer position
- * coalesced while waiting for ACK + applied watermark. No peer overlay and
+ * Streaming translation of a confirmed selection. On delayed FIFO links
+ * allow one generation-checked successor to a durable group. Coalesce newer
+ * pointer targets until ACK + applied watermark. No peer overlay and
  * no transient server geometry. Compose above the freehand/gesture view.
  */
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
@@ -24,7 +24,7 @@ type Gesture={
   projected:Map<string,ConfirmedStroke>;
   target:InkPoint;
   lastSentAt:number|null;
-  flight:Flight|null;
+  flights:Flight[];
   ending:boolean;
   invalid:boolean;
 };
@@ -32,6 +32,8 @@ type Options={
   confirmed:ConfirmedInkStore;base:View;
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   canEdit:(stroke:ConfirmedStroke)=>boolean;
+  // Only a live, serial, stop-on-rejection transport may opt in.
+  retirementMs?:()=>number|undefined;
   newId?:()=>string;clock?:Clock;onError?:(error:unknown)=>void;
   onCompleted?:(before:ReadonlyMap<string,ConfirmedStroke>,after:ReadonlyMap<string,ConfirmedStroke>)=>void;
 };
@@ -60,32 +62,38 @@ export function createStreamingInkMove(options:Options){
   function invalidate(g:Gesture,error?:unknown){
     if(g.invalid)return;
     clearTimer();g.invalid=true;
-    if(!g.flight&&active===g)active=null;
+    if(!g.flights.length&&active===g)active=null;
     publish(new Set(g.origin.keys()));
     if(error)report(error);
+  }
+  // A single page can contain both translations before either receipt
+  // retires. Every member must match the SAME prefix, never a mixture.
+  function visiblePrefix(g:Gesture){
+    for(let i=g.flights.length;i>=0;i--){
+      const expected=i?g.flights[i-1].expected:g.current;
+      let matches=true;
+      for(const [key,stroke] of expected){
+        const live=confirmed.get(key);
+        if(base.get(key)!==live||(i?!sameEffect(live,stroke):live!==stroke)){
+          matches=false;break;
+        }
+      }
+      if(matches)return i;
+    }
+    return -1;
   }
   const unsubscribe=base.subscribeChanges((keys,snapshot)=>{
     const g=active;
     if(!g||g.invalid||(!snapshot&&![...keys].some(key=>g.origin.has(key)))){
       publish(keys,snapshot);return;
     }
-    // A snapshot replaces chunk identities. Never silently rebase a live
-    // gesture across it. A committed page may contain unrelated peer writes.
-    let compatible=!snapshot;
-    if(compatible)for(const [key,previous] of g.current){
-      const live=confirmed.get(key),expected=g.flight?.expected.get(key);
-      if(base.get(key)!==live||
-         (live!==previous&&(!expected||!sameEffect(live,expected)))){
-        compatible=false;break;
-      }
-    }
-    const changed=new Set([...keys,...g.origin.keys()]);
-    if(!compatible){
+    // Never rebase an active gesture across a replacement snapshot.
+    if(snapshot||visiblePrefix(g)<0){
       clearTimer();g.invalid=true;
-      if(!g.flight)active=null;
+      if(!g.flights.length)active=null;
       report(new Error("stream_move_conflict"));
     }
-    publish(changed,snapshot);
+    publish(new Set([...keys,...g.origin.keys()]),snapshot);
   });
   function get(key:string){
     const g=active;
@@ -102,21 +110,29 @@ export function createStreamingInkMove(options:Options){
       origin.set(key,s);
     }
     active={origin,current:new Map(origin),projected:new Map(origin),
-      target:[0,0],lastSentAt:null,flight:null,ending:false,invalid:false};
+      target:[0,0],lastSentAt:null,flights:[],ending:false,invalid:false};
+  }
+  function cadence(g:Gesture){
+    if(!g.flights.length)return INTERVAL;
+    if(g.flights.length!==1||!g.flights[0].queued)return;
+    const latency=options.retirementMs?.();
+    if(latency===undefined||latency<2*INTERVAL)return;
+    return Math.max(INTERVAL,Math.ceil(latency/2));
   }
   function schedule(g:Gesture){
-    if(disposed||blocked||g.invalid||g.flight||active!==g||timer!==undefined)return;
-    // No pending delta means no timer and no needless durable transaction.
-    const pending=[...g.current].some(([key,s])=>{
+    if(disposed||blocked||g.invalid||active!==g||timer!==undefined)return;
+    const interval=cadence(g);
+    if(interval===undefined)return;
+    // A return to the original position still needs a reverse delta if
+    // the outgoing group has not yet been echoed.
+    const pending=[...(g.flights[0]?.expected??g.current)].some(([key,s])=>{
       const target=g.projected.get(key)!;
       return target.translation[0]!==s.translation[0]||target.translation[1]!==s.translation[1];
     });
     if(!pending)return;
-    // The throttle is measured from the preceding send, not its retirement.
-    // A slow ACK already consumed the interval. Keep the one-flight gate and
-    // initial coalescing window; do not add another 40ms on a delayed link.
+    // Count time spent waiting for storage and network toward the interval.
     const elapsed=g.lastSentAt===null?0:Math.max(0,now()-g.lastSentAt);
-    const delay=Math.max(0,INTERVAL-elapsed);
+    const delay=Math.max(0,interval-elapsed);
     if(delay===0){void flush(g);return}
     timer=clock.set(()=>{timer=undefined;void flush(g)},delay);
   }
@@ -136,13 +152,15 @@ export function createStreamingInkMove(options:Options){
     schedule(g);
   }
   async function flush(g:Gesture){
-    if(disposed||blocked||g.invalid||g.flight||active!==g)return;
+    if(disposed||blocked||g.invalid||active!==g||cadence(g)===undefined)return;
     clearTimer();
     try{
       const operations:Record<string,unknown>[]=[];
-      const expected=new Map<string,ConfirmedStroke>(),ids=new Set<string>();
-      for(const [key,previous] of g.current){
-        if(confirmed.get(key)!==previous||base.get(key)!==previous||!options.canEdit(previous)||
+      if(visiblePrefix(g)<0)throw new Error("stream_move_conflict");
+      const from=g.flights[0]?.expected??g.current;
+      const expected=new Map(from),ids=new Set<string>();
+      for(const [key,previous] of from){
+        if(!options.canEdit(confirmed.get(key)!)||
            previous.generation>=Number.MAX_SAFE_INTEGER)throw new Error("stream_move_conflict");
         const target=g.projected.get(key)!;
         const dx=target.translation[0]-previous.translation[0],dy=target.translation[1]-previous.translation[1];
@@ -155,7 +173,7 @@ export function createStreamingInkMove(options:Options){
         expected.set(key,moved(previous,previous.translation[0]+dx,previous.translation[1]+dy,previous.generation+1));
       }
       if(!operations.length){
-        if(g.ending){
+        if(g.ending&&!g.flights.length){
           active=null;
           // All prior batches have durable retirement, and the final target
           // equals the confirmed state. One history entry for the gesture.
@@ -165,14 +183,15 @@ export function createStreamingInkMove(options:Options){
         return;
       }
       const flight:Flight={operations:Object.freeze(operations),expected,queued:false};
-      g.flight=flight; // register before asynchronous durable enqueue
+      g.flights.push(flight);
       g.lastSentAt=now();
       await options.enqueue(flight.operations);
       flight.queued=true;
+      if(!g.ending)schedule(g);
     }catch(error){
       // A stale intent or storage failure is not safe to silently retry.
       // Keep any serialized intent accessible, show confirmed geometry.
-      blocked=!!g.flight;
+      blocked=g.flights.length>0;
       invalidate(g,error);
     }
   }
@@ -181,27 +200,23 @@ export function createStreamingInkMove(options:Options){
     if(!g||g.invalid||g.ending||disposed||blocked)throw new Error("stream_move_not_active");
     g.ending=true;clearTimer();
     // If a group is in flight, its retirement will flush the newest target.
-    if(!g.flight)void flush(g);
+    if(!g.flights.length)void flush(g);
   }
   function appliedBatch(batch:QueuedInkBatch){
-    const g=active,flight=g?.flight;
-    if(!g||!flight)return;
-    if(!matchesQueuedInkIntent(batch,flight.operations))return;
-    // The transport must invoke this only after exact ACK and sequence
-    // coverage. A matching visual effect alone is never permission to send.
-    g.flight=null;
-    if(g.invalid){active=null;return}
-    const current=new Map<string,ConfirmedStroke>();
-    for(const [key,previous] of g.current){
-      const actual=confirmed.get(key),expected=flight.expected.get(key);
-      if(!actual||base.get(key)!==actual||(expected?!sameEffect(actual,expected):actual!==previous)){
-        invalidate(g,new Error("stream_move_conflict"));return;
-      }
-      current.set(key,actual);
-    }
-    g.current=current;
-    if(g.ending)void flush(g);
-    else schedule(g);
+    const g=active,flight=g?.flights[0];
+    if(!g||!flight||!matchesQueuedInkIntent(batch,flight.operations))return;
+    // Retire only the exact FIFO head, even when both effects are visible.
+    clearTimer();
+    const prefix=visiblePrefix(g);
+    g.flights.shift();
+    if(g.invalid){if(!g.flights.length)active=null;return}
+    if(prefix<1){invalidate(g,new Error("stream_move_conflict"));return}
+    // The first echo might already be superseded in the store. Retain its
+    // expected state until the successor's own durable receipt arrives.
+    g.current=prefix===1?new Map([...g.origin.keys()].map(key=>[key,confirmed.get(key)!])):flight.expected;
+    if(g.ending){
+      if(!g.flights.length)void flush(g);
+    }else schedule(g);
   }
   function cancel(){
     const g=active;
@@ -224,7 +239,11 @@ export function createStreamingInkMove(options:Options){
     isBusy:()=>!!active,isBlocked:()=>blocked,
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!active&&[...active.origin.keys()].some(locked),
     recoveryIntent:()=>blockedIntent,
-    recovery:()=>active?.flight?{operations:active.flight.operations,queued:active.flight.queued}:null,
+    recovery:()=>{
+      const [first,next]=active?.flights??[];
+      return first?{operations:first.operations,queued:first.queued,
+        ...(next?{following:{operations:next.operations,queued:next.queued}}:{})}:null;
+    },
     dispose(){disposed=true;clearTimer();unsubscribe();listeners.clear();active=null},
   };
 }

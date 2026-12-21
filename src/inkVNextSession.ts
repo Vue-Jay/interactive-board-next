@@ -235,6 +235,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     inFlightCount:()=>state==="online"?transport.getInFlightCount():0,
     onCompleted:history.recordDraw,onError:report});
   const move=createStreamingInkMove({confirmed:store,base:local,enqueue,newId:uid,clock,
+    retirementMs:()=>writable()?transport.getRetirementMs():undefined,
     canEdit:s=>canEdit(s,"move"),onCompleted:history.recordMove,onError:report});
   const erase=createStreamingInkErase({confirmed:store,base:move,enqueue,newId:uid,
     canEdit:s=>canEdit(s,"cut"),onCompleted:history.recordCut,onError:error=>{

@@ -109,6 +109,68 @@ fast.dispose();
 console.log("Ink vNext streaming group: peer movement before release, coalescing, ACK gate, remaining cadence, final flush and conflict protection");
 
 
+// On a delayed connection a second durable translate can follow the
+// first. Confirmed pages may cover both before the first ACK retires.
+for(const scenario of ["separate","combined","conflict","blocked","disconnected"]){
+  const view=createConfirmedInkStore(),sent=[],done=[],failures=[];
+  view.apply({type:"snapshot_begin",sequence:0,stroke_count:2});
+  view.apply({type:"snapshot_part",sequence:0,records:["p","q"].map((id,i)=>({
+    id,offset:0,points:[[i,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:1,finished:true,translation:[0,0],rotation:0}
+  }))});
+  view.apply({type:"snapshot_end",sequence:0});
+  let latency=160;
+  const drag=createStreamingInkMove({confirmed:view,base:view,clock,newId:()=>"m"+(++n),
+    canEdit:()=>true,retirementMs:()=>latency,onError:e=>failures.push(String(e)),
+    onCompleted:(before,after)=>done.push([before,after]),
+    enqueue:async ops=>{const batch={...makeInkBatch("test","req"+n,ops),key:n};sent.push(batch);return batch}});
+  drag.begin(["p","q"]);drag.update(10,0);await fire();
+  drag.update(16,0);drag.update(20,0);
+  assert.equal([...timers.values()][0].ms,80);
+  if(scenario==="disconnected")latency=undefined;
+  await fire();
+  if(scenario==="disconnected"){
+    assert.equal(sent.length,1);drag.dispose();continue;
+  }
+  assert.equal(sent.length,2);
+  assert.ok(JSON.parse(sent[1].wire).operations.every(op=>op.generation===2&&op.dx===10));
+  drag.update(23,0);drag.update(0,0);
+  assert.equal(timers.size,0,"no third batch can outrun the oldest ACK");
+  if(scenario==="blocked"){
+    drag.onBlocked("forbidden");
+    const saved=drag.recovery();
+    assert.equal(saved.operations[0].generation,1);
+    assert.equal(saved.following.operations[0].generation,2);
+    assert.equal(drag.recoveryIntent().target[0],0);
+    drag.dispose();continue;
+  }
+  const moved=(id,generation,x)=>({type:"transform_stroke",stroke_id:id,generation,translation:[x,0],rotation:0});
+  const first=page(1,moved("p",1,10),moved("q",1,10));
+  const second=page(3,moved("p",2,20),moved("q",2,20));
+  if(scenario==="conflict"){
+    view.apply(page(1,moved("p",1,10)));
+    assert.match(failures[0],/stream_move_conflict/);
+    assert.equal(drag.get("q"),view.get("q"));assert.equal(sent.length,2);
+    drag.dispose();continue;
+  }
+  drag.finish();
+  if(scenario==="combined")view.apply({...second,batches:[...first.batches,...second.batches]});
+  else view.apply(first);
+  assert.equal(drag.get("p").translation[0],0);
+  drag.appliedBatch(sent[1]);assert.equal(drag.recovery().operations[0].generation,1);
+  drag.appliedBatch(sent[0]);await tick();
+  assert.equal(done.length,0);assert.equal(sent.length,2);
+  if(scenario==="separate")view.apply(second);
+  drag.appliedBatch(sent[1]);await tick();
+  assert.equal(sent.length,3);
+  assert.ok(JSON.parse(sent[2].wire).operations.every(op=>op.generation===3&&op.dx===-20));
+  view.apply(page(5,moved("p",3,0),moved("q",3,0)));
+  drag.appliedBatch(sent[2]);await tick();
+  assert.equal(done.length,1);assert.equal(done[0][1].get("q"),view.get("q"));
+  assert.equal(drag.isBusy(),false);assert.equal(timers.size,0);assert.deepEqual(failures,[]);
+  drag.dispose();
+}
+console.log("Ink vNext delayed move: bounded successor, exact FIFO retirement, coalesced echoes and conflicts PASS");
+
 // Ordinary-object streaming uses the same durable retirement contract.
 {
   const {createStreamingObjectMove}=load("inkVNextObjectMove");

@@ -132,13 +132,13 @@ export function createLocalInkProjection(options:Options){
     deadline=now()+delay;
     timer=clock.set(()=>{timer=undefined;void drain(false).catch(()=>{})},delay);
   }
-  function needsFeedback(entry:Local|undefined,pressured:boolean){
+  function needsFeedback(entry:Local|undefined,flights:number){
     if(!entry?.queuedBegin||!options.retirementMs)return false;
+    // Keep a slot for pen-up even if a previously fast link just stalled.
+    // Once begin is confirmed we can pace up to three packets per RTT.
+    if(flights>=3)return true;
     const measured=options.retirementMs();
-    // Reserve the fourth slot for finish. If three normally paced packets
-    // cannot cover a round trip, collect points until the next receipt.
-    return (measured===undefined||measured>3*DRAW_PRESSURE_MS)&&
-      (!entry.beginApplied||pressured);
+    return !entry.beginApplied&&(measured===undefined||measured>3*DRAW_PRESSURE_MS);
   }
   // A full window or the first two sends can select the conservative
   // delay. Recheck once the transport has retired the entire ACK prefix.
@@ -147,7 +147,7 @@ export function createLocalInkProjection(options:Options){
     if(timer===undefined||!dirty.size||flushing||failed||disposed)return;
     // A previous stroke may retire while this begin is still in flight.
     const key=dirty.values().next().value;
-    if(key!==undefined&&needsFeedback(locals.get(key),(options.inFlightCount?.()??0)>=DRAW_PRESSURE_FLIGHTS))return;
+    if(key!==undefined&&needsFeedback(locals.get(key),options.inFlightCount?.()??0))return;
     const interval=options.drawInterval?.();
     if(interval===undefined)return;
     const target=lastDispatch+Math.max(DRAW_CADENCE_MS,interval);
@@ -165,17 +165,18 @@ export function createLocalInkProjection(options:Options){
       // can be normal even on a fast connection. Adapt to their actual
       // retirement time instead of adding 64 ms to every pointer event.
       const entry=locals.get(key),flights=options.inFlightCount?.()??0;
-      const pressured=!!entry?.queuedBegin&&flights>=DRAW_PRESSURE_FLIGHTS;
-      if(needsFeedback(entry,pressured)){
+      if(needsFeedback(entry,flights)){
         arm(Math.max(DRAW_IDLE_MS,DRAW_FEEDBACK_LIMIT_MS-(now()-lastDispatch)));
         return;
       }
-      const interval=pressured?options.drawInterval?.():DRAW_CADENCE_MS;
-      // Cap the wait, not the dispatch spacing. A measured 65 ms
-      // interval must not add 64 ms on top of time already elapsed.
+      // Start pacing at the first outstanding packet on a measured link.
+      // Otherwise two 25 ms sends race ahead of the first delayed ACK.
+      const paced=entry?.queuedBegin&&flights>0&&options.retirementMs!==undefined;
+      const pressured=entry?.queuedBegin&&flights>=DRAW_PRESSURE_FLIGHTS;
+      const interval=paced||pressured?options.drawInterval?.():DRAW_CADENCE_MS;
       const delay=interval===undefined?DRAW_PRESSURE_MS:
         Math.max(DRAW_IDLE_MS,Math.max(DRAW_CADENCE_MS,interval)-(now()-lastDispatch));
-      arm(Math.min(DRAW_PRESSURE_MS,delay));
+      arm(Math.min(paced?DRAW_FEEDBACK_LIMIT_MS:DRAW_PRESSURE_MS,delay));
     }
   }
   function validateStart(style:Style){
