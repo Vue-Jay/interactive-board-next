@@ -8,6 +8,7 @@ import json
 import socket
 import statistics
 import time
+from contextlib import AsyncExitStack
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -16,10 +17,10 @@ import websockets
 from fastapi import FastAPI, WebSocket
 
 from ink_application_gateway import create_application_gateway
-from ink_journal import audit_index, recover
+from ink_journal import audit_index, compact, recover
 from ink_socket import PROTOCOL
 from test_api import app, sign_in, TEACHER, STUDENT
-from test_ink_operations import begin, finish
+from test_ink_operations import begin, append, finish
 
 
 async def run_five_pairs(client, monkeypatch, *, rounds, interval):
@@ -45,7 +46,7 @@ async def run_five_pairs(client, monkeypatch, *, rounds, interval):
             FROM account_users WHERE id=$3""", uid, email, template)
         return uid, await sign_in(client, email)
 
-    boards, started = [], {}
+    boards, started, pupils = [], {}, []
     barrier = asyncio.Barrier(10)
     latencies, acknowledgments, preview_times = [], [], []
 
@@ -129,6 +130,7 @@ async def run_five_pairs(client, monkeypatch, *, rounds, interval):
             await pool.execute("""INSERT INTO board_members(board_id,user_id,role,participant_role)
                 VALUES($1,$2,'editor','student')""", board, pupil)
             boards.append((board, (teacher,student)))
+            pupils.append((pupil,student))
 
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0))
@@ -147,6 +149,9 @@ async def run_five_pairs(client, monkeypatch, *, rounds, interval):
                         for n in range(5):
                             for side in (0,1):
                                 clients.create_task(participant(port,n,side))
+                    # Reuse the signed-in test accounts and server after timing
+                    # the five independent rooms. No extra production seats.
+                    await group_reconnect(client, pool, origin, port, owner, teacher, pupils)
             finally:
                 server.should_exit = True
                 await task
@@ -167,3 +172,86 @@ async def run_five_pairs(client, monkeypatch, *, rounds, interval):
         return dict(ack_ms=measure(acknowledgments), peer_ms=measure(latencies), preview_ms=measure(preview_times,10))
     finally:
         await gateway.aclose()
+
+
+async def group_reconnect(client, pool, origin, port, owner, teacher, pupils):
+    """One teacher and five pupils. Resume through a partially drawn stroke."""
+    result = await client.post("/api/v1/boards",headers=owner,json={"title":"Group reconnect"})
+    assert result.status_code == 201, result.text
+    board = UUID(result.json()["id"])
+    await pool.executemany("""INSERT INTO board_members(board_id,user_id,role,participant_role)
+        VALUES($1,$2,'editor','student')""", [(board,uid) for uid,_ in pupils])
+    uri = f"ws://127.0.0.1:{port}/ink/{board}"
+
+    async def recv(ws):
+        return json.loads(await asyncio.wait_for(ws.recv(),5))
+
+    async with AsyncExitStack() as stack:
+        async def join(session, after=None):
+            ws = await stack.enter_async_context(websockets.connect(uri,origin=origin))
+            await ws.send(json.dumps(dict(type="hello",protocol=PROTOCOL,token=session["access_token"],
+                                          board_id=str(board),pilot_epoch=1,object_motion=True,after=after)))
+            assert (await recv(ws))["type"]=="ready"
+            return ws
+
+        async def submit(ws, key, ops):
+            await ws.send(json.dumps(dict(type="submit",request_id=key,operations=ops)))
+
+        async def collect(ws, start, end, *, own=None, resume=False, requests=()):
+            cursor=start
+            pending=set(requests)
+            caught=not resume
+            records=[]
+            while cursor<end or pending or not caught:
+                packet=await recv(ws)
+                if packet["type"]=="ack":
+                    pending.remove(packet["request_id"])
+                    assert all(not receipt["duplicate"] for receipt in packet["receipts"])
+                elif packet["type"]=="caught_up":
+                    assert not caught and packet["sequence"]==cursor==end
+                    caught=True
+                else:
+                    assert packet["type"]=="operations"
+                    for batch in packet["batches"]:
+                        for row in batch:
+                            cursor+=1
+                            assert row["sequence"]==cursor
+                            assert ("own_op_id" in row["effect"])==(row["effect"]["stroke_id"]==own)
+                            records.append(row["effect"]["type"])
+                    assert packet["through"]==cursor<=end
+            return records
+
+        sockets=[]
+        for session in [teacher,*(s for _,s in pupils)]:
+            ws=await join(session)
+            while True:
+                packet=await recv(ws)
+                if packet["type"]=="caught_up":
+                    assert packet["sequence"]==1
+                    break
+                assert packet["type"].startswith("snapshot_")
+            sockets.append(ws)
+        await submit(sockets[0],"start",[begin("line","line-begin")])
+        assert await collect(sockets[0],1,2,own="line",requests=("start",))==["begin"]
+        for ws in sockets[1:]:
+            assert await collect(ws,1,2)==["begin"]
+        await sockets.pop().close()
+        await submit(sockets[0],"line",[append("line","line-more")])
+        await submit(sockets[0],"end",[finish("line","line-end")])
+        # Receive both owner acknowledgements, with no ordering assumption
+        # between a journal echo and its own acknowledgement.
+        assert await collect(sockets[0],2,4,own="line",requests=("line","end"))==["append","finish"]
+        for ws in sockets[1:]:
+            assert await collect(ws,2,4)==["append","finish"]
+        last=await join(pupils[-1][1],after=2)
+        assert await collect(last,2,4,resume=True)==["append","finish"]
+        await submit(last,"reply",[begin("reply","reply-begin"),finish("reply","reply-end",1)])
+        assert await collect(last,4,6,own="reply",requests=("reply",))==["begin","finish"]
+        for ws in sockets:
+            assert await collect(ws,4,6)==["begin","finish"]
+        await audit_index(pool,board)
+        assert await compact(pool,board)
+        room=await recover(pool,board)
+        assert room.sequence==6 and room.get("line").finished and room.get("reply").finished
+        assert room.get("line").raw_points()==[(0,0),(2,3)]
+        assert room.get("reply").author==str(pupils[-1][0])

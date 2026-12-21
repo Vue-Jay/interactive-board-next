@@ -133,7 +133,8 @@ async def _draw_state(conn, board, actor, op, guarded):
 
 async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                        *, authorize: Authorize, authorize_batch=None, pilot_epoch=None,
-                       authorize_object_motion=None, request_id=None) -> list[InkReceipt]:
+                       authorize_object_motion=None, request_id=None,
+                       _draw_pages: list[JournalPage] | None = None) -> list[InkReceipt]:
     """Commit a bounded batch atomically; return receipts only after COMMIT.
 
     No operation replays a board or scans its other strokes. Translation
@@ -256,6 +257,18 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         except ValueError as exc:
             # Reject only after fresh authorization, including digest mismatches.
             bound, packed_start, scope_error = False, None, exc
+        # Unnegotiated clients may still use the pre-D2 schema.
+        insert_receipt=(
+            """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest,queue_bound)
+               VALUES($1,$2,$3,$4,$5,true)""" if bound else
+            """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
+               VALUES($1,$2,$3,$4,$5)""")
+        # Distinct draw IDs cannot depend on a receipt inserted earlier in
+        # this batch. Pipeline those inserts with their journal rows. Preserve
+        # immediate lookup semantics for repeated IDs and every other kind.
+        drawing=(managed_pilot and not has_objects and layout_index<0 and
+                 all(op.kind in ("begin","append","finish") for op,_,_ in prepared))
+        deferred={} if drawing and len(prepared)>1 and len({op.op_id for op,_,_ in prepared})==len(prepared) else None
         for index, (op, encoded, digest) in enumerate(prepared):
             layout = index==layout_index
             object_motion = index in object_indexes
@@ -615,12 +628,6 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     order_changes.append(("restore", op.stroke_id, [key for key, _ in children + consumed]))
             head += 1
             membership_head = membership_head_after(membership_head, head, "begin" if creating else "object_translate" if object_motion else op.kind)
-            # Unnegotiated clients may still use the pre-D2 schema.
-            insert_receipt=(
-                """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest,queue_bound)
-                   VALUES($1,$2,$3,$4,$5,true)""" if bound else
-                """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
-                   VALUES($1,$2,$3,$4,$5)""")
             if len(prepared)==1 and not object_motion and op.kind=="append":
                 # Single append cannot change membership, ordering or archive
                 # counters. Record all three writes in one round trip. The
@@ -643,8 +650,11 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if not object_motion and op.kind == "begin":
                     begin_sequences.add(head)
                 committed.append((head,encoded,public_effect))
-                with write_phase("receipt_insert"):
-                    await conn.execute(insert_receipt,board_id,actor,op.op_id,head,digest)
+                if deferred is not None:
+                    deferred[head]=(op.op_id,digest)
+                else:
+                    with write_phase("receipt_insert"):
+                        await conn.execute(insert_receipt,board_id,actor,op.op_id,head,digest)
             receipts.append(InkReceipt(op.op_id, head, False))
         if mixed and committed and len(committed)!=len(prepared):
             raise InkJournalError("partial_mixed_retry")
@@ -657,8 +667,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 # A draw-only batch extends the ordered tail exactly once.
                 # Persist the resulting fence in this same transaction. A
                 # stale order or object edit still requires a full pull.
-                if (order_fence and managed_pilot and not has_objects
-                        and all(op.kind in ("begin","append","finish") for op,_,_ in prepared)):
+                if order_fence and drawing:
                     revision, version = order_fence
                     proof = _encode({"type":"ink_tail","revision":revision,"legacyVersion":version})
                     committed = [(seq, payload, proof if seq in begin_sequences else effect)
@@ -677,10 +686,19 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     committed = [(seq, payload, fenced_cut(effect)) for seq, payload, effect in committed]
             first=committed[0][0]
             with write_phase("operations_insert"):
-                await conn.executemany(
-                    """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end,public_effect)
-                       VALUES($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb)""",
-                    [(board_id,sequence,actor,encoded,first,head,effect) for sequence,encoded,effect in committed])
+                if deferred is not None:
+                    await conn.executemany(
+                        "WITH receipt AS ("+insert_receipt+"""
+                           RETURNING board_id,sequence,actor)
+                           INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end,public_effect)
+                           SELECT board_id,sequence,actor,$6::jsonb,$7,$8,$9::jsonb FROM receipt""",
+                        [(board_id,actor,deferred[seq][0],seq,deferred[seq][1],payload,first,head,effect)
+                         for seq,payload,effect in committed])
+                else:
+                    await conn.executemany(
+                        """INSERT INTO ink_vnext_operations(board_id,sequence,actor,payload,batch_start,batch_end,public_effect)
+                           VALUES($1,$2,$3,$4::jsonb,$5,$6,$7::jsonb)""",
+                        [(board_id,sequence,actor,encoded,first,head,effect) for sequence,encoded,effect in committed])
             with write_phase("stream_update"):
                 await conn.execute(
                     """UPDATE ink_vnext_streams SET head=$2,point_count=$3,stroke_count=$4,archived_points=$5,membership_head=$6
@@ -690,6 +708,16 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         if request_id is not None:
             with write_phase("queue_prefix"):
                 await record_processed_batch(conn,board_id,actor,pilot_epoch,request_id,prepared,receipts,bound=bound)
+    # Only hand immutable data to the local delivery cache AFTER commit and
+    # pool release. Never expose a failed transaction, duplicate or partial
+    # replay. Include the same server-generated order proof as the SQL row.
+    if _draw_pages is not None and drawing and not any(r.duplicate for r in receipts):
+        if committed:
+            batch=tuple(CommittedRecord(seq,actor,payload,effect) for seq,payload,effect in committed)
+        else:
+            # The single-append CTE writes its own operation and stream head.
+            batch=(CommittedRecord(head,actor,prepared[0][1]),)
+        _draw_pages.append(JournalPage(head,head,(batch,)))
     return receipts
 
 

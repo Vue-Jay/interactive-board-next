@@ -2763,6 +2763,66 @@ async def test_five_independent_native_lessons(client, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_committed_ink_room_cache(client, monkeypatch):
+    from fastapi import HTTPException
+    from uuid import uuid4
+    from ink_application_gateway import create_application_gateway
+    from ink_draw_receipts import draw_ids
+    from ink_operations import InvalidInkOperation
+    from ink_public_wire import public_page
+    from ink_room import InkRoom
+    from test_ink_journal import authorize_read
+    from test_ink_operations import append, finish
+
+    pool = app.state.pool
+    _, owner = await sign_in(client,"teacher@example.test")
+    await fixture(client, writer_mode=None)
+    async with pool.acquire() as conn:
+        await conn.execute((Path(__file__).with_name("experimental_sql") / "ink_protocol_fence.sql").read_text())
+    gateway = create_application_gateway(pool,[],["http://127.0.0.1:5173"],legacy_busy=lambda _:False,new_boards=True)
+    monkeypatch.setattr(app.state, "ink_vnext_gateway", gateway)
+    room = None
+    try:
+        board = UUID((await client.post("/api/v1/boards",headers=owner,json={"title":"Draw cache"})).json()["id"])
+        await pool.execute("INSERT INTO board_members(board_id,user_id,role) VALUES($1,$2,'editor')",board,STUDENT)
+        room = InkRoom(pool,board,object_motion=True,poll_seconds=10)
+
+        async def submit(*frames, request=None):
+            return await room.submit(TEACHER,list(frames),authorize=authorize,pilot_epoch=1,request_id=request)
+
+        await submit(begin())
+        await submit(append())
+        await submit(finish())
+        with pytest.raises(InvalidInkOperation,match="stroke_offset_or_finished"):
+            await submit(begin("bad","bad-start"),finish("bad","bad-end",3))
+        assert not (await room._shared_page(STUDENT,4,authorize_read)).batches
+        request = f"q1_{uuid4()}_1_{uuid4()}"
+        first,last = draw_ids(board,TEACHER,1,request,2)
+        pair = [begin("b",first),finish("b",last,1)]
+        assert [r.sequence for r in await submit(*pair,request=request)] == [5,6]
+        assert all(r.duplicate for r in await submit(*pair,request=request))
+        with pytest.raises(InkJournalError,match="operation_id_conflict"):
+            await submit(begin("b",first,[[5,6]]),pair[1],request=request)
+
+        for actor in (TEACHER,STUDENT):
+            cached = await room._shared_page(actor,1,authorize_read)
+            stored = await read_page(pool,board,actor,1,authorize=authorize_read)
+            assert cached.next_sequence == stored.next_sequence == 6
+            assert public_page(cached,actor,object_motion=True) == public_page(stored,actor,object_motion=True)
+        assert room.metrics()["page_fetches"] == 0
+        await pool.execute("DELETE FROM board_members WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+        with pytest.raises(HTTPException) as denied:
+            await room._shared_page(STUDENT,1,authorize_read)
+        assert denied.value.status_code == 404
+        assert await compact(pool,board)
+        assert (await room._shared_page(TEACHER,1,authorize_read)).snapshot_required
+    finally:
+        if room is not None:
+            await room.aclose()
+        await gateway.aclose()
+
+
+@pytest.mark.asyncio
 async def test_mixed_selection_atomic_retry_and_history(client, monkeypatch):
     from ink_application_gateway import create_application_gateway
     from test_ink_operations import finish, erase

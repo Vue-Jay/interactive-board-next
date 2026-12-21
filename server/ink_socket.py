@@ -47,7 +47,7 @@ class SocketIdentity:
     pilot_epoch: int | None = None
     authorize_object_motion: Callable | None = None
     # Internal gateway callback: fresh identity and fence plus watermark
-    # in the room's existing repeatable-read transaction. Not wire input.
+    # in one MVCC snapshot. Not wire input.
     read_watermark: Callable | None = None
     # Optional identity-specific fresh session+fence+watermark statement.
     # Only the trusted gateway supplies the bound epoch to this callback.
