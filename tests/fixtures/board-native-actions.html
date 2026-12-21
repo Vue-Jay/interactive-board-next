@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><title>Native board commands</title></head><body>
+<div id="root"></div>
+<script type="module">
+import React from "react";
+import {createRoot} from "react-dom/client";
+import {createPhysicalPreviews} from "/src/inkPhysicalPreview.ts";
+import BoardApp from "/src/BoardApp.tsx";
+import {makeSubjectToolItem} from "/src/lektrusSubjectToolRegistry.ts";
+import "/src/index.css";
+const board=crypto.randomUUID(),author=crypto.randomUUID();
+const original={id:"source",kind:"sticky",createdBy:author,x:250,y:150,width:150,height:120,color:"#ffee00",text:"Образец"};
+const line={id:"line",kind:"pen",createdBy:author,x:40,y:25,width:20,height:30,text:"",
+  weight:3,color:"#123456",points:[{x:0,y:0},{x:20,y:30}]};
+let items=location.search==="?mixed"?[line,original]:[original];
+if(location.search==="?editors"){
+  items=["math-geometry","physics-mechanics"].map((id,i)=>({
+    color:"#4267ce",...makeSubjectToolItem(id,360,360,()=>id),id,createdBy:author,x:130+460*i,y:150,width:400,height:280
+  }));
+}
+if(location.search==="?parts"){
+  const model={...makeSubjectToolItem("physics-mechanics",350,350,()=>"model"),id:"model",
+    color:"#4267ce",createdBy:author,x:150,y:160,width:480,height:280};
+  model.scienceMechanics.bodies.push({id:"block",kind:"block",x:450,y:280,width:120,height:80,mass:2,label:"Body"});
+  items=[model,{kind:"image",id:"photo",assetId:"scan",mime:"image/png",text:"",name:"scan.png",createdBy:author,
+    x:700,y:160,width:230,height:230}];
+}
+const listeners=new Set(),generations=new Map();
+window.previews=[];
+const physics=createPhysicalPreviews(id=>generations.get(id)??1,sample=>window.previews.push(sample));
+window.incoming=(generation,position)=>physics.receive({id:"model",generation,kind:"body",part:"block",position});
+const calls=window.writes=[];
+const session={
+  status:()=>({state:"online",writable:true,sequence:7,inFlight:0}),canUndo:()=>false,canRedo:()=>false,
+  canStartGesture:()=>!window.gestureBusy,getConfirmedObjectPose:id=>{
+    const item=items.find(row=>row.id===id);
+    if(!item)return;
+    const {id:key,x,y,...body}=item;
+    return {id:key,x,y,body,generation:generations.get(id)??1};
+  },
+  isLockedInk:()=>false,getConfirmedInk:id=>id==="line"?{finished:true,generation:1}:undefined,
+  async setObjects(batch,ink,order,layout){
+    if(layout)window.layerWrite=layout;
+    if(ink?.length)window.mixedRequest={batch,ink,order};
+    calls.push(batch);
+    if(window.rejectWrite)throw Error("Проверка отказа");
+    if(window.holdWrite)await new Promise(resolve=>{window.releaseWrite=resolve});
+    for(const {id,x,y,body,generation} of batch){
+      generations.set(id,generation+1);
+      const next={id,x,y,...body};
+      items=items.some(v=>v.id===id)?items.map(v=>v.id===id?next:v):items.concat(next);
+    }
+    for(const fn of listeners)fn();
+  }
+};
+const authorityEditor={board,author,epoch:1,canWrite:true,nativeObjects:true,applicationServices:true,
+  physicalPreviews:physics.channel,
+  async readAsset(){
+    const canvas=document.createElement("canvas");
+    canvas.width=300;canvas.height=150;
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="white";ctx.fillRect(0,0,300,150);
+    ctx.fillStyle="black";ctx.fillRect(90,20,120,110);
+    return new Promise(resolve=>canvas.toBlob(resolve));
+  },
+  initialDocument:{version:1,title:"Тест",subject:"Математика",view:{x:0,y:0,zoom:1},items,background:{mode:"dots",color:"#fbfcfe",opacity:100}},
+  getItems:()=>items,subscribe:fn=>{listeners.add(fn);return ()=>listeners.delete(fn)},session};
+const editor={isAppAdmin:location.search==="?editors",authUser:{id:author,name:"Учитель",email:"",createdAt:new Date().toISOString()},
+  boardSummary:{id:board,ownerId:author,title:"Тест",role:"owner"},accountRole:"teacher",
+  onBackToBoards(){},onLogout(){},onBoardChanged(){}};
+window.peerEdit=(id,patch)=>{
+  generations.set(id,(generations.get(id)??1)+1);
+  items=items.map(v=>v.id===id?{...v,...patch}:v);
+  for(const fn of listeners)fn();
+};
+createRoot(document.getElementById("root"),{onUncaughtError:e=>window.fixtureError=String(e)})
+  .render(React.createElement(BoardApp,{authorityEditor,editor}));
+</script></body></html>

@@ -10,13 +10,13 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 import logging
 import sys
 from uuid import UUID
 
 from ink_journal import (Authorize, AuthorizeRead, InkJournalError, JournalPage,
-                         MAX_TAIL, append_batch, compact, read_page)
+                         MAX_TAIL, MAX_PAGE_RECORDS, MAX_PAGE_BYTES, append_batch, compact, read_page)
 from ink_operations import MAX_SEQUENCE
 from ink_diagnostics import InkDiagnostics
 from ink_write_diagnostics import InkWriteDiagnostics,write_context,write_phase
@@ -29,6 +29,15 @@ log=logging.getLogger("lektrus.ink_room")
 # the public API; deliver() independently requires the real actor policy.
 async def _trusted_read(conn,board_id,actor):
     pass
+
+
+class SingleStatementWatermark:
+    """Trusted callback reading session, fence and cursor in one SQL snapshot."""
+    def __init__(self, query):
+        self.query=query
+
+    def __call__(self, conn, board, actor):
+        return self.query(conn,board,actor)
 
 
 class InkRoom:
@@ -64,6 +73,8 @@ class InkRoom:
         self.send_timeout=send_timeout
         self._writers=0
         self._wakeups: set[asyncio.Event]=set()
+        # Active sockets only. Preview delivery never enters the journal.
+        self.physical_previews = {}
         self._commit_wakeup=CommitWakeupWatermark()
         self._write_lock=asyncio.Lock()
         self._read_lock=asyncio.Lock()
@@ -179,7 +190,12 @@ class InkRoom:
         # Read fresh authorization and the small stream watermark together.
         # Another process can compact without invalidating our local cache.
         # A cached pre-compaction page must never mask a stale cursor.
-        async with self._connection("read") as conn, conn.transaction(isolation="repeatable_read",readonly=True):
+        # A single SELECT already has one MVCC snapshot. Keep the explicit
+        # transaction for all policies that may execute multiple statements.
+        async with self._connection("read") as conn, (
+            nullcontext() if isinstance(read_watermark,SingleStatementWatermark)
+            else conn.transaction(isolation="repeatable_read",readonly=True)
+        ):
             if read_watermark is None:
                 with self._diagnostics.phase("read_authorize"):
                     await authorize(conn,self.board_id,actor)
@@ -211,6 +227,36 @@ class InkRoom:
         with self._diagnostics.phase("read_lock"):
             return await self._payload_page(actor,after,stream)
 
+    def _remember_page(self,after,page):
+        self._pages[after]=(asyncio.get_running_loop().time()+self.poll_seconds,page)
+        self._pages.move_to_end(after)
+        while len(self._pages)>self._cache_pages:
+            self._pages.popitem(last=False)
+
+    def _joined_page(self,after,head,now):
+        # A burst can commit several complete groups before a reader wakes.
+        # Only join a contiguous, unexpired prefix ending at its fresh head.
+        batches=[]
+        cursor=after
+        count=size=0
+        while cursor<head:
+            cached=self._pages.get(cursor)
+            if cached is None or cached[0]<=now:
+                return None
+            page=cached[1]
+            if not cursor<page.next_sequence<=head or page.snapshot_required:
+                return None
+            for batch in page.batches:
+                count+=len(batch)
+                # Conservative UTF-8 upper bound. Let the ordinary SQL reader
+                # handle large pages, including oversized atomic cut groups.
+                size+=sum(160+4*(len(r.payload_json)+len(r.public_effect_json or "")) for r in batch)
+                if count>MAX_PAGE_RECORDS or size>MAX_PAGE_BYTES:
+                    return None
+                batches.append(batch)
+            cursor=page.next_sequence
+        return JournalPage(head,cursor,tuple(batches))
+
     def _cached_payload(self,after,head):
         # Called only after the actor's fresh authorization and watermark.
         # No await: close/invalidation, expiry and the LRU update cannot
@@ -218,12 +264,14 @@ class InkRoom:
         if self._closed:
             raise InkJournalError("room_closed")
         cached=self._pages.get(after)
-        if (cached is not None and cached[0]>asyncio.get_running_loop().time()
-                and cached[1].head>=head):
+        now=asyncio.get_running_loop().time()
+        if cached is None or cached[0]<=now:
+            return None
+        page=cached[1] if cached[1].head>=head else self._joined_page(after,head,now)
+        if page is not None:
             self._pages.move_to_end(after)
             self._counters["cache_hits"]+=1
-            return cached[1]
-        return None
+        return page
 
     async def _payload_page(self,actor,after,stream):
         # Only misses need the shared fetch lock. An already authorized
@@ -248,10 +296,7 @@ class InkRoom:
             # reuse it; readers observing a newer head must fetch again.
             # Unknown invalidation/compaction still prevents reinsertion.
             if epoch==self._cache_epoch and not self._closed:
-                self._pages[after]=(asyncio.get_running_loop().time()+self.poll_seconds,page)
-                self._pages.move_to_end(after)
-                while len(self._pages)>self._cache_pages:
-                    self._pages.popitem(last=False)
+                self._remember_page(after,page)
             return page
 
     def _request_maintenance(self,head=None,*,urgent=False):
@@ -317,9 +362,12 @@ class InkRoom:
                 async with write_context(self._write_lock,"room_lock_wait","room_lock_release"):
                     if self._closed:
                         raise InkJournalError("room_closed")
+                    cache_epoch=self._cache_epoch
+                    draw_pages=[]
                     try:
                         with write_phase("append_total"):
                             receipts=await append_batch(self.pool,self.board_id,actor,frames,authorize=authorize,
+                                **({"_draw_pages":draw_pages} if self.object_motion and pilot_epoch is not None else {}),
                                 **({"authorize_batch":authorize_batch} if authorize_batch is not None else {}),
                                 **({"pilot_epoch":pilot_epoch} if pilot_epoch is not None else {}),
                                 **({"authorize_object_motion":authorize_object_motion} if authorize_object_motion is not None else {}),
@@ -328,6 +376,9 @@ class InkRoom:
                         if str(exc)=="checkpoint_required":
                             self._request_maintenance(urgent=True)
                         raise
+                    if draw_pages and not self._closed and cache_epoch==self._cache_epoch:
+                        page=draw_pages[0]
+                        self._remember_page(page.batches[0][0].sequence-1,page)
                     if any(not receipt.duplicate for receipt in receipts):
                         self._invalidate(max(receipt.sequence for receipt in receipts if not receipt.duplicate))
                     self._request_maintenance(max(r.sequence for r in receipts))

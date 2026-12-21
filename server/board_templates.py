@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from assets import assets_root, file_path
+from assets import assets_root, file_path, inspect_native_asset, reserve_native_asset
 
 
 class TemplateCreate(BaseModel):
@@ -136,6 +136,11 @@ def make_template_router(current_user, board_access, serialize_document):
                     _, role = await board_access(c, data.board_id, user["id"], lock=True)
                     if role != "owner":
                         raise HTTPException(403, "Можно использовать только свою доску.")
+                    gateway=getattr(request.app.state,"ink_vnext_gateway",None)
+                    native=getattr(gateway,"new_boards",False) and await c.fetchval(
+                        "SELECT ink_vnext_native FROM boards WHERE id=$1",data.board_id)
+                    if native and await c.fetchval("SELECT billing_readonly($1)",data.board_id):
+                        raise HTTPException(403,"Доска доступна только для просмотра.")
                     manifest = decode(row["assets"])
                     if manifest:
                         root = assets_root()
@@ -151,6 +156,14 @@ def make_template_router(current_user, board_access, serialize_document):
                             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                             paths.append(destination)
                             await asyncio.to_thread(retain_asset, template_path(root, ident, UUID(asset["storage"])), destination)
+                            if native:
+                                pixels,costs=await inspect_native_asset(destination,asset["mime"],asset["size"])
+                                await reserve_native_asset(c,data.board_id,asset["id"],asset["size"],pixels,costs)
+                                await c.execute("""INSERT INTO board_assets(board_id,asset_id,storage_name,content_type,
+                                    size_bytes,sha256,created_by,native_pixels,native_pdf_page_pixels,native_requires_approval)
+                                    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,false)""",data.board_id,asset["id"],storage,
+                                    asset["mime"],asset["size"],asset["sha"],user["id"],pixels,costs)
+                                continue
                             await c.execute("""insert into board_assets(board_id,asset_id,storage_name,content_type,size_bytes,sha256,created_by)
                                 values($1,$2,$3,$4,$5,$6,$7)""", data.board_id, asset["id"], storage,
                                 asset["mime"], asset["size"], asset["sha"], user["id"])

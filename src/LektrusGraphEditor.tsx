@@ -759,7 +759,7 @@ export default function LektrusGraphEditor({draft,userId,preview,mode,collaborat
           <LektrusGeometryToolIcon name="elements" size={17}/><span>Параметры</span>
         </button>}
         <button type="button" className={mode==="geometry"?"lektrus-geometry-modal-close":undefined}
-          aria-label="Закрыть редактор без сохранения" title="Закрыть без сохранения" onClick={onClose}>
+          aria-label={collaborative?"Закрыть редактор":"Закрыть редактор без сохранения"} title={collaborative?"Закрыть редактор":"Закрыть без сохранения"} onClick={onClose}>
           {mode==="geometry"?<LektrusGeometryToolIcon name="close" size={20}/>: "×"}
         </button>
       </header>

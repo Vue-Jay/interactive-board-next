@@ -8,14 +8,14 @@ vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/inkVNextLocal
 const {createLocalInkProjection}=exports;
 const style={id:"stroke",kind:"pen",color:"#123456",weight:3};
 async function settle(){for(let i=0;i<12;i++)await Promise.resolve()}
-function harness({hold=false,pressure=false,ackMs=200,drawInterval}={}){
+function harness({hold=false,pressure=false,ackMs=200,drawInterval,retirementMs,confirmed}={}){
   let time=0,id=0,timerId=0,release;
   const queue=[],timers=new Map(),flights=[];
   const inFlightCount=()=>flights.filter(f=>f.sent<=time&&f.ack>time).length;
   const clock={now:()=>time,set:(fn,ms)=>{timers.set(++timerId,{fn,at:time+ms});return timerId},clear:id=>timers.delete(id)};
-  const store={get:()=>undefined,getIds:()=>[],subscribeChanges:()=>()=>{}};
+  const store={get:confirmed??(()=>undefined),getIds:()=>[],subscribeChanges:()=>()=>{}};
   const local=createLocalInkProjection({store,author:"teacher",clock,newId:()=>"op"+(++id),
-    drawInterval,inFlightCount:pressure?inFlightCount:undefined,enqueue:async ops=>{
+    drawInterval,retirementMs,inFlightCount:pressure?inFlightCount:undefined,enqueue:async ops=>{
     const batch={wire:JSON.stringify({operations:ops})};
     queue.push({time,ops:JSON.parse(batch.wire).operations});
     // Simulate the unchanged four-batch FIFO window with a fixed retirement
@@ -200,3 +200,72 @@ await delayedLink.advance(105);
 assert.deepEqual(delayedLink.queue.map(b=>b.time),[8,40,105]);
 await delayedLink.local.finish(style.id);
 exact(delayedLink,[[0,0],[1,1],[2,2]]);delayedLink.local.dispose();
+
+// A cold writer must not stack tiny transactions behind a slow begin.
+// Each point is still painted immediately. A different stroke's retirement
+// cannot release this one. Test the fallback, the real receipt and pen-up.
+for(const scenario of ["cold","slow","receipt","finish","fast"]){
+  let measured=scenario==="slow"?360:scenario==="fast"?60:undefined;
+  let echoed;
+  const h=harness({pressure:true,ackMs:360,retirementMs:()=>measured,
+    drawInterval:()=>measured===undefined?undefined:Math.ceil(measured/3),confirmed:()=>echoed});
+  const points=[[0,0]];
+  h.local.start(style,points[0]);await h.advance(8);
+  const begin=h.local.get(style.id);
+  assert.equal(h.queue[0].time,8);
+  for(let i=1;i<=6;i++){
+    await h.advance(i*32);points.push([i,0]);h.local.append(style.id,[points.at(-1)]);
+    assert.equal(h.local.get(style.id).count,points.length);
+    if(i===2&&scenario==="slow"){
+      h.local.appliedBatch({wire:JSON.stringify({operations:[{type:"finish",stroke_id:"previous"}]})});
+      await settle();
+    }
+    if(i===2&&scenario==="receipt"){
+      measured=56;echoed=begin;
+      h.local.appliedBatch({wire:JSON.stringify({operations:h.queue[0].ops})});
+      await settle();
+    }
+  }
+  if(scenario==="receipt")assert.equal(h.queue[1].time,64);
+  else if(scenario==="fast")assert.equal(h.queue[1].time,40);
+  else{
+    assert.equal(h.queue.length,1);
+    if(scenario!=="finish"){
+      await h.advance(264);
+      assert.equal(h.queue.length,2);
+      assert.deepEqual(h.queue[1].ops[0].points,points.slice(1));
+    }
+  }
+  await h.local.finish(style.id);
+  if(scenario==="finish")assert.equal(h.queue[1].time,192);
+  assert.equal(h.timers.size,0);
+  exact(h,points);h.local.dispose();
+}
+console.log("Ink vNext cold and slow writers coalesce until receipt, bounded timeout or finish PASS");
+
+// Pace a measured link from the first outstanding packet. A sudden stall
+// must leave the fourth transport slot free for all final points and finish.
+for(const ackMs of [150,360]){
+  let echoed;
+  const h=harness({pressure:true,ackMs,retirementMs:()=>150,drawInterval:()=>50,confirmed:()=>echoed});
+  const samples=[[0,0]];
+  h.local.start(style,samples[0]);
+  const begin=h.local.get(style.id);
+  for(let i=1;i<=12;i++){
+    await h.advance(i*16);samples.push([i,i]);h.local.append(style.id,[samples.at(-1)]);
+    assert.equal(h.local.get(style.id).count,samples.length);
+  }
+  // With no simulated callbacks, receipt retirement is explicitly driven
+  // below. Neither case should enqueue another packet on a still-full link.
+  assert.deepEqual(h.queue.map(b=>b.time),[8,58,108]);
+  if(ackMs===150){
+    echoed=begin;
+    h.local.appliedBatch({wire:JSON.stringify({operations:h.queue[0].ops})});
+    await settle();await h.advance(192);
+    assert.equal(h.queue.at(-1).time,192);
+  }
+  await h.advance(195);await h.local.finish(style.id);
+  assert.equal(h.flights.at(-1).sent,195);
+  assert.equal(h.timers.size,0);exact(h,samples);h.local.dispose();
+}
+console.log("Ink vNext measured pacing and reserved pen-up slot PASS");

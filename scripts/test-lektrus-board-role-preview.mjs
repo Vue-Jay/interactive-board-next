@@ -291,8 +291,10 @@ assert.match(app,/\{canChangeBoardMetadata&&<LektrusSubjectPicker/);
 assert.match(app,/<div className="lektrus-board-identity">\s*<h1 className="lektrus-board-title-static"[^\n]+\n\s*<div className="lektrus-board-subject-static"/);
 assert.doesNotMatch(app,/readOnly=\{!canChangeBoardMetadata\}|disabled=\{!canChangeBoardMetadata\}/);
 assert.match(app,/canChangeSubject=\{canChangeBoardMetadata\}/);
-assert.match(app,/if\(!canCreateAssignments\)\{setNotice\("Создавать задания может только преподаватель/,
- "students cannot generate assignments");
+assert.match(app,/const nativeAssignments=applicationServices&&!!authorityEditor\?\.nativeObjects&&canEditChecklist;/);
+assert.match(app,/const canEditChecklist=canCreateAssignments\|\|!!authorityEditor\?\.nativeObjects&&canEdit&&roleCapabilities\.canCreateAssignments;/);
+assert.equal((app.match(/if\(!canCreateAssignments&&!nativeAssignments\)\{setNotice\("Создавать задания может только преподаватель/g)??[]).length,2,
+ "students cannot generate or insert assignments in either editor");
 assert.match(app,/const canUseMathSubjects=canCreateAssignments\|\|!!authorityEditor\?\.nativeObjects&&canEdit&&roleCapabilities\.canCreateAssignments;/,"native subject tools require an editable teaching role");
 for(const trigger of ["lektrus-mobile-subject-trigger","lektrus-desktop-subject-trigger"]){
  assert.match(app,new RegExp('\\{canUseMathSubjects&&<button[^\\n]*'+trigger),

@@ -159,7 +159,9 @@ def native_pose(key, x, y, body, generation, *, legacy_author=False):
             raise ValueError("invalid_native_frame")
     elif body.get("kind") == "table":
         rows, cols, cells = (body.get(k) for k in ("tableRows", "tableCols", "tableCells"))
-        if (extra - {"tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"}
+        if (extra - {"name","color","tableRows","tableCols","tableCells","tableHeader","tableAlign","tableStripe","tableCompact","fontSize"}
+                or not isinstance(body.get("name",""),str) or len(body.get("name",""))>500
+                or ("color" in body and (not isinstance(body["color"],str) or not re.fullmatch("#[0-9a-fA-F]{6}",body["color"])))
                 or not _integer(rows, 1, 20) or not _integer(cols, 1, 12)
                 or not isinstance(cells, list) or len(cells) != rows * cols
                 or any(not isinstance(cell, str) or len(cell) > 2000 for cell in cells)
@@ -194,7 +196,8 @@ def native_pose(key, x, y, body, generation, *, legacy_author=False):
             raise ValueError("migration_sticker_capacity")
         metadata = {k:v for k,v in body.items() if k != "stickerInk"}
         metadata_size = len(json.dumps(metadata, ensure_ascii=False, separators=(",",":")).encode())
-    if metadata_size > 8192 or "\\u0000" in encoded:
+    limit = MAX_STICKER_BYTES if body["kind"]=="graph" else 8192
+    if metadata_size > limit or "\\u0000" in encoded:
         raise ValueError("invalid_native_size")
     pose = seed_object_pose(dict(metadata, id=key, x=x, y=y, hidden=False), native=True)
     return replace(pose, body=encoded, generation=generation)
@@ -345,8 +348,8 @@ async def write_set(conn, board, actor, old, frame, *, role, participant, editab
         await approvals.resolve(conn,pending,teacher,role,True,native=True)
     # Keep hidden identities in the same slot for late retries and redo.
     delta = reserve_bytes(new) - (reserve_bytes(old) if old else 0)
-    # This batch contains only ordinary object writes. The stream row is
-    # already locked and standalone point_count cannot change underneath it.
+    # The stream is locked. The journal also checks pending freehand
+    # points in mixed batches before publishing the new counters.
     delta_points = nested_point_count(new) - nested_point_count(old)
     if delta_points:
         from ink_operations import MAX_BOARD_POINTS

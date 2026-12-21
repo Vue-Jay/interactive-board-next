@@ -18,6 +18,7 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
   // A slow presence response must not drag the pointer back along a live
   // stroke. Tips alone never create presence or extend a presence lease.
   const tips=new Map<string,{id:string;x:number;y:number;at:number}>();
+  const direct=new Map<string,number>();
   const pending=new Map<string,VisibleCursor>();
   const deadlines=new Map<string,number>();
   const subscribers=new Set<()=>void>();
@@ -34,7 +35,7 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
     const next=new Map(snapshot);
     for(const [id,cursor] of pending){
       const tip=tips.get(id);
-      next.set(id,tip&&scheduler.now()-tip.at<600?
+      next.set(id,scheduler.now()-(direct.get(id)??-Infinity)>=120&&tip&&scheduler.now()-tip.at<600?
         {...cursor,x:tip.x,y:tip.y,drawing:true}:cursor);
     }
     pending.clear();snapshot=next;publish();
@@ -42,7 +43,7 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
   const remove=(ids:Iterable<string>)=>{
     let next:Map<string,VisibleCursor>|undefined;
     for(const id of ids){
-      pending.delete(id);deadlines.delete(id);tips.delete(id);
+      pending.delete(id);direct.delete(id);deadlines.delete(id);tips.delete(id);
       if(snapshot.has(id)){next??=new Map(snapshot);next.delete(id)}
     }
     if(!pending.size)cancelFrame();
@@ -68,6 +69,7 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
     },
     followInk:(user:string,id:string,x:number,y:number)=>{
       tips.set(user,{id,x,y,at:scheduler.now()});
+      if(scheduler.now()-(direct.get(user)??-Infinity)<120)return;
       const cursor=pending.get(user)??snapshot.get(user);
       if(!cursor)return;
       pending.set(user,cursor);flush();
@@ -80,7 +82,14 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
         pending.set(user,{...old,drawing:false});flush();
       }
     },
+    pushDirect:(cursor:RemoteCursor)=>{
+      const now=scheduler.now();
+      deadlines.set(cursor.userId,now+CURSOR_TTL);scheduleExpiry();
+      direct.set(cursor.userId,now);
+      pending.set(cursor.userId,{...cursor,drawing:true});flush();
+    },
     push:(cursor:RemoteCursor,committed=false)=>{
+      if(scheduler.now()-(direct.get(cursor.userId)??-Infinity)<120)return;
       const old=pending.get(cursor.userId)??snapshot.get(cursor.userId);
       if(old&&old.updatedAt>cursor.updatedAt)return;
       deadlines.set(cursor.userId,scheduler.now()+CURSOR_TTL);scheduleExpiry();
@@ -96,7 +105,7 @@ export function createRemoteCursorStore(scheduler:RemoteInkScheduler=browserSche
     retainOnline:(online:ReadonlySet<string>)=>remove([...deadlines.keys()].filter(id=>!online.has(id))),
     reset:()=>{
       cancelFrame();if(expiry!==undefined)scheduler.clearTimer(expiry);expiry=undefined;
-      pending.clear();deadlines.clear();tips.clear();
+      direct.clear();pending.clear();deadlines.clear();tips.clear();
       if(snapshot.size){snapshot=new Map();publish()}
     },
   };

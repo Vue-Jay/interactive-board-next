@@ -20,17 +20,22 @@ on:
       - 'package-lock.json'
   workflow_dispatch:
 
+concurrency:
+  group: participant-roles-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 jobs:
-  browser:
-    name: Participant roles and touch UI — round ${{ matrix.round }}
+  acceptance:
+    name: Participant scenarios / ${{ matrix.scenario }} / round ${{ matrix.round }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         round: [1, 2, 3]
+        scenario: [eraser, ui, undo]
     services:
       postgres:
         image: postgres:17.6-alpine
@@ -59,9 +64,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: server/requirements-test.txt
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+        if: matrix.scenario == 'ui'
       - run: node scripts/test-lektrus-board-role-preview.mjs
+        if: matrix.scenario == 'ui'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24-1.64.1-chromium
       - run: python -m pip install -r server/requirements-test.txt playwright==1.64.1
       - run: python -m playwright install --with-deps chromium
       - name: Verify actual API and browser under all participant roles
@@ -78,13 +91,35 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8000/api/v1/health >/dev/null
           curl -fsS http://127.0.0.1:5173/app >/dev/null
-          python tests/participant-roles-browser.py
+          case '${{ matrix.scenario }}' in
+            ui) python tests/participant-roles-browser.py --roles-ui ;;
+            eraser|undo) python tests/participant-roles-browser.py --sync-only '${{ matrix.scenario }}' ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: participant-roles-browser-evidence-round-${{ matrix.round }}
+          name: participant-roles-browser-evidence-round-${{ matrix.round }}-${{ matrix.scenario }}
           path: artifacts/participant-roles
           if-no-files-found: warn
+
+  # Keep the three original required check names. Every round must pass
+  # all scenarios, including those on isolated databases.
+  browser:
+    name: Participant roles and touch UI — round ${{ matrix.round }}
+    needs: acceptance
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [1, 2, 3]
+    steps:
+      - name: Require all nine participant jobs
+        env:
+          ACCEPTANCE_RESULT: ${{ needs.acceptance.result }}
+        run: test "$ACCEPTANCE_RESULT" = success
 
   production-browser:
     name: Read-only live browser and API connectivity

@@ -24,6 +24,41 @@ def decode(value):
     return json.loads(value) if isinstance(value,str) else value
 
 
+async def begin_stroke(conn, board, actor, op):
+    """A validated begin always fits one chunk. Chain FK inserts in one round trip."""
+    if op.kind != "begin" or not op.style or not 1 <= len(op.points) <= MAX_PACKET_POINTS:
+        raise InkGeometryError("invalid_begin_projection")
+    style = op.style
+    await conn.execute(
+        """WITH stroke AS (
+               INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count)
+               VALUES($1,$2,$3,$4,$5) RETURNING board_id,stroke_id
+           ), geometry AS (
+               INSERT INTO ink_vnext_geometry(board_id,stroke_id,style,raw_bounds)
+               SELECT board_id,stroke_id,$6::jsonb,$7::jsonb FROM stroke
+               RETURNING board_id,stroke_id
+           )
+           INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
+           SELECT board_id,stroke_id,0,$8::jsonb FROM geometry""",
+        board, op.stroke_id, op.generation, actor, len(op.points),
+        encode({"kind":style.kind,"color":style.color,"weight":style.weight}),
+        encode(_bounds(op.points)), encode(op.points))
+
+
+async def finish_stroke(conn, board, stroke_id, offset):
+    # The caller already checked generation and author under the stream lock.
+    # Require the matching projection in the same statement as the update.
+    finished = await conn.fetchval(
+        """UPDATE ink_vnext_strokes s SET finished=true
+           FROM ink_vnext_geometry g
+           WHERE s.board_id=$1 AND s.stroke_id=$2 AND s.point_count=$3
+             AND NOT s.finished AND NOT s.erased
+             AND g.board_id=s.board_id AND g.stroke_id=s.stroke_id
+           RETURNING s.finished""", board, stroke_id, offset)
+    if finished is not True:
+        raise InkGeometryError("missing_indexed_geometry")
+
+
 async def create_geometry(conn,board_id,stroke_id,style: InkStyle,points):
     await conn.execute(
         """INSERT INTO ink_vnext_geometry(board_id,stroke_id,style,raw_bounds)
@@ -89,6 +124,21 @@ async def load_raw_points(conn,board_id,stroke_id,count,row):
     if tuple(decode(row["raw_bounds"]))!=_bounds(tuple(points)):
         raise InkGeometryError("geometry_bounds")
     return points
+
+
+async def reshape_geometry(conn,board,op):
+    # Keep identity, authorship, cut lineage, mixed slots and point budgets.
+    row = await geometry_row(conn,board,op.stroke_id)
+    if row["erased_by"] is not None or decode(row["style"])["kind"] != op.style.kind:
+        raise InvalidInkOperation("reshape_not_allowed")
+    await conn.execute("""UPDATE ink_vnext_geometry SET raw_bounds=$3,translation=$4,
+        rotation=$5,style=$6 WHERE board_id=$1 AND stroke_id=$2""",board,op.stroke_id,
+        encode(_bounds(op.points)),encode(op.shift),op.angle,
+        encode(dict(kind=op.style.kind,color=op.style.color,weight=op.style.weight)))
+    await conn.execute("DELETE FROM ink_vnext_chunks WHERE board_id=$1 AND stroke_id=$2",board,op.stroke_id)
+    await conn.executemany("""INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
+        VALUES($1,$2,$3,$4::jsonb)""",[(board,op.stroke_id,i,encode(op.points[i:i+MAX_PACKET_POINTS]))
+        for i in range(0,len(op.points),MAX_PACKET_POINTS)])
 
 
 async def transform_geometry(conn,board_id,stroke_id,op):

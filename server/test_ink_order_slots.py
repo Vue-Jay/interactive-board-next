@@ -87,3 +87,28 @@ def test_draw_tail_checks_archived_ids_and_all_new_slots():
     assert original == [["back", True], ["old", False]]
     with pytest.raises(OrderSlotsError, match="capacity"):
         apply_slots([[str(i), True] for i in range(9999)], [("begin", "x", []), ("begin", "y", [])])
+
+
+@pytest.mark.asyncio
+async def test_draw_update_sends_only_new_slots_after_full_validation():
+    import json
+    from ink_order_slots import advance_order
+
+    class Connection:
+        sent = []
+        async def fetchrow(self,*args):
+            return dict(revision=9,ink_head=8,membership_head=7,legacy_version=1,
+                        object_order=["note"],order_slots=[["old",False],["note",True]])
+
+        async def execute(self,query,board,revision,head,membership,order,slots):
+            self.sent.append((revision,json.loads(order),json.loads(slots)))
+
+    conn = Connection()
+    async def draw(*ids):
+        return await advance_order(conn,"board",old_head=10,old_membership=7,head=12,
+                                   membership=12,changes=[("begin",key,[]) for key in ids])
+
+    assert not await draw("x","old")
+    assert not await draw("x","x")
+    assert await draw("x","y") == (10,1)
+    assert conn.sent == [(10,["x","y"],[["x",True],["y",True]])]

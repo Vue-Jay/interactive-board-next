@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   share-dialog:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
@@ -24,9 +24,16 @@ jobs:
       - run: |
           python3 -m venv /tmp/lektrus-share-playwright
           /tmp/lektrus-share-playwright/bin/pip -q install playwright==1.64.1
-          /tmp/lektrus-share-playwright/bin/python -m playwright install --with-deps chromium
+          # Hosted Linux runners already ship Chrome and its libraries.
+          # Avoid apt downloads of unrelated font packs on every PR.
+          if chrome="$(command -v google-chrome || command -v chromium)"; then
+            "$chrome" --version
+            echo "LEKTRUS_CHROMIUM_EXECUTABLE=$chrome" >> "$GITHUB_ENV"
+          else
+            /tmp/lektrus-share-playwright/bin/python -m playwright install --only-shell chromium
+          fi
       - run: |
-          VITE_LEKTRUS_BACKEND=selfhost npm run dev -- --host 127.0.0.1 > /tmp/lektrus-share-vite.log 2>&1 &
+          VITE_LEKTRUS_BACKEND=selfhost npm run dev -- --host 127.0.0.1 --strictPort > /tmp/lektrus-share-vite.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" || true' EXIT
           for i in $(seq 1 30); do

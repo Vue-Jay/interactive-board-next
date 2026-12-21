@@ -75,6 +75,11 @@ try{
   }
   assert.ok(result,'Browser regression did not finish');
   assert.ok(!result.error,result.error);
+  assert.equal(result.lessons.length,5);
+  if(process.env.GITHUB_ACTIONS==='true'){
+    assert.equal(result.transport,'direct');
+    assert.ok(result.lessons.every(r=>r.direct&&r.teacherFrames>1&&r.studentFrames>1));
+  }
   assert.equal(result.packets,2400);
   assert.equal(result.publicationsBeforeChecks,20);
   assert.equal(result.parentRendersDuringInk,0);

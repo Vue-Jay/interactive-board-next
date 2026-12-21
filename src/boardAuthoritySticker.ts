@@ -10,7 +10,7 @@ type Mode={draw:InkStyle;zoom:number}|{radius:number;eraser:EraserMode};
 export function fitsAuthorityObject(body:Record<string,unknown>){
   const encoder=new TextEncoder();
   const {stickerInk,...fields}=body;
-  if(encoder.encode(JSON.stringify(fields)).length>8192)return false;
+  if(encoder.encode(JSON.stringify(fields)).length>(body.kind==="graph"?384*1024:8192))return false;
   return stickerInk===undefined||body.kind==="sticky"&&Array.isArray(stickerInk)&&
     encoder.encode(JSON.stringify(body)).length<=384*1024;
 }

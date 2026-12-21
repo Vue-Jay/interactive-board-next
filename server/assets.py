@@ -53,6 +53,51 @@ def response_headers(asset: asyncpg.Record) -> dict[str, str]:
         "Accept-Ranges": "bytes",
     }
 
+async def inspect_native_asset(temp,mime,size):
+    pdf_costs = None
+    from ink_pilot_raster_policy import decode_static_raster
+    try:
+        if mime == "application/pdf":
+            from ink_pilot_pdf_preflight import inspect_pdf_bytes, MAX_BYTES
+            if size > MAX_BYTES:
+                raise ValueError("pilot_pdf_bytes")
+            evidence = await asyncio.to_thread(lambda: inspect_pdf_bytes(temp.read_bytes(), {1}, include_all_page_costs=True))
+            pdf_costs = evidence["allPageCosts"]
+            pixels = evidence["pixels"]
+        else:
+            pixels = await asyncio.to_thread(lambda: decode_static_raster(temp.read_bytes(), mime))
+    except ValueError as exc:
+        raise HTTPException(422, "Не удалось проверить вложение.") from exc
+    return pixels,pdf_costs
+
+
+async def reserve_native_asset(conn,board_id,asset_id,size,pixels,pdf_costs,editable_import=False):
+    from ink_frozen_assets import MAX_ASSETS, MAX_AUDIT_BYTES
+    from ink_pilot_raster_policy import MAX_RASTER_SOURCE_PIXELS
+    # The board lock serializes concurrent uploads with each other
+    # and suspension. Reserve enough capacity for recovery audits.
+    if not await conn.fetchval("""SELECT writer_mode='isolated_test' AND requires_pilot_epoch
+            FROM ink_vnext_streams WHERE board_id=$1""", board_id):
+        raise HTTPException(409, "Запись на доску приостановлена.")
+    used = await conn.fetchrow("""SELECT count(*) AS files,coalesce(sum(size_bytes),0) AS bytes,
+        coalesce(sum(native_pixels) FILTER (WHERE content_type<>'application/pdf'),0) AS pixels,
+        count(*) FILTER (WHERE content_type='application/pdf') AS pdf_files,
+        coalesce(sum(size_bytes) FILTER (WHERE content_type='application/pdf'),0) AS pdf_bytes
+        FROM board_assets WHERE board_id=$1""", board_id)
+    # Imported raster bytes remain frozen. Their collective
+    # preflight bound is separate from native upload counters.
+    from ink_pilot_raster_policy import MAX_BOARD_PIXELS
+    prior_pixels=MAX_BOARD_PIXELS if editable_import else 0
+    if (used["files"] >= MAX_ASSETS or used["bytes"] + size > MAX_AUDIT_BYTES
+            or (pdf_costs is None and prior_pixels + used["pixels"] + pixels > MAX_RASTER_SOURCE_PIXELS)):
+        raise HTTPException(413, "Недостаточно места для вложения на доске.")
+    if pdf_costs is not None:
+        from ink_pilot_pdf_preflight import MAX_FILES, MAX_TOTAL_BYTES
+        if used["pdf_files"] >= MAX_FILES or used["pdf_bytes"] + size > MAX_TOTAL_BYTES:
+            raise HTTPException(413, "Превышен допустимый объём PDF на доске.")
+    await conn.execute("SELECT set_config('lektrus.native_asset',$1,true)", f"{board_id}/{asset_id}")
+
+
 def make_asset_router(current_user, board_access, board_participant) -> APIRouter:
     router = APIRouter()
 
@@ -156,19 +201,7 @@ def make_asset_router(current_user, board_access, board_participant) -> APIRoute
 
             pdf_costs = None
             if native:
-                from ink_pilot_raster_policy import decode_static_raster
-                try:
-                    if mime == "application/pdf":
-                        from ink_pilot_pdf_preflight import inspect_pdf_bytes, MAX_BYTES
-                        if size > MAX_BYTES:
-                            raise ValueError("pilot_pdf_bytes")
-                        evidence = await asyncio.to_thread(lambda: inspect_pdf_bytes(temp.read_bytes(), {1}, include_all_page_costs=True))
-                        pdf_costs = evidence["allPageCosts"]
-                        pixels = evidence["pixels"]
-                    else:
-                        pixels = await asyncio.to_thread(lambda: decode_static_raster(temp.read_bytes(), mime))
-                except ValueError as exc:
-                    raise HTTPException(422, "Не удалось проверить вложение.") from exc
+                pixels,pdf_costs = await inspect_native_asset(temp,mime,size)
             storage_name = uuid4()
             final = file_path(root, board_id, storage_name)
             async with request.app.state.pool.acquire() as conn:
@@ -187,30 +220,7 @@ def make_asset_router(current_user, board_access, board_participant) -> APIRoute
                                 or await conn.fetchval("SELECT billing_readonly($1)",board_id)):
                             raise HTTPException(403, "Права на запись в доску изменились.")
                         requires_approval = participant == "student"
-                        from ink_frozen_assets import MAX_ASSETS, MAX_AUDIT_BYTES
-                        from ink_pilot_raster_policy import MAX_RASTER_SOURCE_PIXELS
-                        # The board lock serializes concurrent uploads with each other
-                        # and suspension. Reserve enough capacity for recovery audits.
-                        if not await conn.fetchval("""SELECT writer_mode='isolated_test' AND requires_pilot_epoch
-                                FROM ink_vnext_streams WHERE board_id=$1""", board_id):
-                            raise HTTPException(409, "Запись на доску приостановлена.")
-                        used = await conn.fetchrow("""SELECT count(*) AS files,coalesce(sum(size_bytes),0) AS bytes,
-                            coalesce(sum(native_pixels) FILTER (WHERE content_type<>'application/pdf'),0) AS pixels,
-                            count(*) FILTER (WHERE content_type='application/pdf') AS pdf_files,
-                            coalesce(sum(size_bytes) FILTER (WHERE content_type='application/pdf'),0) AS pdf_bytes
-                            FROM board_assets WHERE board_id=$1""", board_id)
-                        # Imported raster bytes remain frozen. Their collective
-                        # preflight bound is separate from native upload counters.
-                        from ink_pilot_raster_policy import MAX_BOARD_PIXELS
-                        prior_pixels=MAX_BOARD_PIXELS if editable_import else 0
-                        if (used["files"] >= MAX_ASSETS or used["bytes"] + size > MAX_AUDIT_BYTES
-                                or (pdf_costs is None and prior_pixels + used["pixels"] + pixels > MAX_RASTER_SOURCE_PIXELS)):
-                            raise HTTPException(413, "Недостаточно места для вложения на доске.")
-                        if pdf_costs is not None:
-                            from ink_pilot_pdf_preflight import MAX_FILES, MAX_TOTAL_BYTES
-                            if used["pdf_files"] >= MAX_FILES or used["pdf_bytes"] + size > MAX_TOTAL_BYTES:
-                                raise HTTPException(413, "Превышен допустимый объём PDF на доске.")
-                        await conn.execute("SELECT set_config('lektrus.native_asset',$1,true)", f"{board_id}/{asset_id}")
+                        await reserve_native_asset(conn,board_id,asset_id,size,pixels,pdf_costs,editable_import)
                     columns = ",native_pixels,native_pdf_page_pixels,native_requires_approval" if native else ""
                     values = ",$8,$9,$10" if native else ""
                     inserted = await conn.fetchval(

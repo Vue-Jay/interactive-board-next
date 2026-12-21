@@ -13,13 +13,17 @@ def nodes():
 
 def test_exact_partition():
     actual = nodes()
-    assert len(actual) == 30
+    assert len(actual) == 32
+    legacy = 'server/test_ws_e2e.py::test_two_live_sockets_receive_revision_then_revoke'
+    assert sorted(node for node in actual if node.startswith(legacy)) == [
+        f'{legacy}[{group}]' for group in ('eraser','guest-subject','undo')
+    ]
     native = 'server/test_ink_browser_e2e.py::test_native_fresh_board_normal_editor_lesson'
     assert [shard for shard, entries in SHARDS.items() if any(node == native for node, _ in entries)] == ['capacity']
     comparison = 'server/test_ink_browser_e2e.py::test_full_boardapp_paired_draw_comparison'
     for case, _, rtt, _ in COMPARISON_PROFILES:
         target = f'{comparison}[{case}]'
-        assert [shard for shard, entries in SHARDS.items() if any(node == target for node, _ in entries)] == ['network' if rtt else 'capacity']
+        assert [shard for shard, entries in SHARDS.items() if any(node == target for node, _ in entries)] == ['compare-network' if rtt else 'compare']
     mixed = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[mixed-1k-two]'
     assert [shard for shard, entries in SHARDS.items() if any(node == mixed for node, _ in entries)] == ['capacity']
     for case, expected in (('loaded-2700-two-1min', 'capacity'),
@@ -28,16 +32,16 @@ def test_exact_partition():
         assert [shard for shard, entries in SHARDS.items() if any(node == lesson for node, _ in entries)] == [expected]
     assert len(validate_collection(actual)) == 6
     sustained = f'{comparison}[{SUSTAINED_PROFILE[0]}]'
-    assert [shard for shard, entries in SHARDS.items() if any(node == sustained for node, _ in entries)] == ['sustained']
+    assert [shard for shard, entries in SHARDS.items() if any(node == sustained for node, _ in entries)] == ['jitter']
     classroom = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[loaded-2700-thirty-1min]'
-    assert [shard for shard, entries in SHARDS.items() if any(node == classroom for node, _ in entries)] == ['sustained']
+    assert [shard for shard, entries in SHARDS.items() if any(node == classroom for node, _ in entries)] == ['group']
     guarded = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[guarded-2700-thirty-1min]'
-    assert [shard for shard, entries in SHARDS.items() if any(node == guarded for node, _ in entries)] == ['sustained']
+    assert [shard for shard, entries in SHARDS.items() if any(node == guarded for node, _ in entries)] == ['group']
     erase = 'server/test_ink_browser_e2e.py::test_two_real_ink_browser_sessions[loaded-2700-erase-five-5min]'
     assert [shard for shard, entries in SHARDS.items() if any(node == erase for node, _ in entries)] == ['erase']
     for target in ('gateway', 'browser'):
         restart = f'server/test_ink_browser_e2e.py::test_real_browser_recovers_after_gateway_process_death[{target}]'
-        assert [shard for shard, entries in SHARDS.items() if any(node == restart for node, _ in entries)] == ['erase']
+        assert [shard for shard, entries in SHARDS.items() if any(node == restart for node, _ in entries)] == ['recovery']
 
 
 @pytest.mark.parametrize('change', [lambda n: n[1:], lambda n: n + [n[0]],
@@ -210,3 +214,10 @@ async def test_phase_trace_deliver_preserves_read_policy_and_caught_up(monkeypat
     with pytest.raises(PermissionError, match="revoked"):
         await room.deliver(actor, 7, authorize=policy, send=send, caught_up=notify, **options)
     assert events == [expected]
+
+
+def test_workflow_runs_every_shard_once():
+    import re
+    workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/selfhost-api.yml').read_text()
+    matrix = re.search(r'shard: \[(.*?)\]', workflow).group(1).split(', ')
+    assert sorted(matrix) == sorted(SHARDS)
