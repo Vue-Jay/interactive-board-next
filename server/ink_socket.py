@@ -24,7 +24,7 @@ from ink_batch_limits import valid_batch_shape
 from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
 from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_guard_cursor
 from ink_mixed_order import read_mixed_wire_order
-from ink_room import InkRoom
+from ink_room import InkRoom, SingleStatementWatermark
 from ink_role_policy import ink_participant_capabilities
 from ink_write_diagnostics import write_phase
 from ink_room_registry import InkRoomRegistry
@@ -54,6 +54,8 @@ class SocketIdentity:
     read_fenced: Callable | None = None
     authorize_retirement: Callable | None = None
     presence_meta: dict | None = None  # server-authenticated display data, never wire input
+    # Journal-only policy, after require_stream_epoch has locked the board.
+    write_epoch_locked: Authorize | None = None
 
 
 class BadFrame(ValueError):
@@ -416,7 +418,12 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 async with room._diagnostics.budget("send",room.send_timeout):
                     async with room._connection("send") as conn:
                         with room._diagnostics.phase("send_authorize"):
-                            await identity.read(conn,room.board_id,actor)
+                            # Run a NEW session + fence query after taking the
+                            # socket lock, even for an already authorized page.
+                            if isinstance(identity.read_watermark, SingleStatementWatermark):
+                                await identity.read_watermark(conn,room.board_id,actor)
+                            else:
+                                await identity.read(conn,room.board_id,actor)
                     with room._diagnostics.phase("socket_send"):
                         await ws.send_text(encoded)
             finally:

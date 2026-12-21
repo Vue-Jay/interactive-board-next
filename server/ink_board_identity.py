@@ -8,7 +8,9 @@ Do not mount it on the production route until those boundaries exist.
 """
 from contextlib import asynccontextmanager
 
-from app import board_access, lookup_board_session, lookup_board_session_on_connection
+from fastapi import HTTPException
+from app import billing_seat_available, board_access, lookup_board_session, lookup_board_session_on_connection
+from billing import limit_detail
 from ink_socket import SocketIdentity
 from ink_role_policy import ink_participant_capabilities
 from ink_protocol_fence import lookup_fenced_board_session, validate_fenced_watermark
@@ -81,17 +83,22 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             validate_fenced_watermark(fresh, epoch)
             return {"head": fresh["head"], "checkpoint_sequence": fresh["checkpoint_sequence"]}
 
-        async def fresh_writer(conn,target,uid):
+        async def fresh_writer(conn,target,uid,*,epoch_locked=False):
             check_scope(target, uid)
-            # Retain the existing board-row lock/seat admission. Read the
-            # effective session role after acquiring the lock: no reliance on
-            # an admission-time role or an old duplicate receipt.
-            _, role = await board_access(conn, target, actor, lock=True)
+            if not epoch_locked:
+                _, role = await board_access(conn, target, actor, lock=True)
+            # The journal already holds FOR UPDATE OF boards in the managed
+            # path. Fetch the effective role AFTER the lock on every operation,
+            # including duplicate receipts. The session query checks membership,
+            # guest scope, account status, readonly billing and deleted boards.
             fresh = await lookup_board_session_on_connection(conn, target, token)
-            if fresh["id"] != actor:
-                raise PermissionError("session_mismatch")
-            check_bound_role(fresh)
-            check_seat(fresh)
+            check_fresh_read(fresh)
+            if epoch_locked:
+                role = fresh["role"]
+                # Preserve the legacy seat gate as well as the vNext seat lease.
+                if (role == "editor" and not fresh["unlimited"]
+                        and not billing_seat_available(target,fresh["owner_id"],actor)):
+                    raise HTTPException(409, limit_detail("participants"))
             participant, can_write, _ = ink_participant_capabilities(fresh["role"], fresh["participant_role"])
             if role not in ("owner", "editor") or not can_write:
                 raise PermissionError("read_only")
@@ -106,6 +113,10 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
             fresh=await fresh_writer(conn,target,uid)
             await authorize_object(conn,target,fresh,op,current,duplicate)
 
+        async def write_epoch_locked(conn,target,uid,op,current,duplicate):
+            fresh=await fresh_writer(conn,target,uid,epoch_locked=True)
+            await authorize_object(conn,target,fresh,op,current,duplicate)
+
         async def authorize_motion(conn,target,uid):
             # Motion uses the same bound session, board lock, current
             # participant role and seat as ink; the journal checks the pose.
@@ -117,6 +128,7 @@ def create_ink_authenticator(pool, *, authorize_object, require_eligible_read=Fa
         return SocketIdentity(actor, read, write, seat_lease,
             authorize_object_motion=authorize_motion if object_motion else None,
             read_fenced=read_fenced, authorize_retirement=fresh_writer,
+            write_epoch_locked=write_epoch_locked,
             presence_meta={"user_id":str(actor),"name":str(row.get("display_name") or "Участник")[:100],
                 "role":row["role"],"participant_role":row["participant_role"] or ("owner" if row["role"]=="owner" else "observer" if row["role"]=="viewer" else "student"),
                 "is_admin":bool(row.get("is_admin",False))})

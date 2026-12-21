@@ -41,19 +41,23 @@ def apply_slots(slots, changes):
     return _apply_checked(slots, list(changes), prior, seen)
 
 
+def _draw_tail(slots, changes, prior, seen):
+    # Validate against archived IDs as well as visible objects.
+    if len(slots) + len(changes) > MAX_SLOTS or len(prior) + len(changes) > MAX_LIVE:
+        raise OrderSlotsError("mixed_slots_capacity")
+    added = []
+    for _, key, _ in changes:
+        if not isinstance(key, str) or key in seen:
+            raise OrderSlotsError("mixed_slots_identity")
+        seen.add(key)
+        added.append(key)
+    return [[key, True] for key in added], added
+
+
 def _apply_checked(slots, changes, prior, seen):
-    # Drawing only adds new slots. Reuse the validated membership (including
-    # archived IDs) instead of rebuilding a full position map per pen down.
     if changes and all(kind == "begin" for kind, _, _ in changes):
-        if len(slots) + len(changes) > MAX_SLOTS or len(prior) + len(changes) > MAX_LIVE:
-            raise OrderSlotsError("mixed_slots_capacity")
-        added = []
-        for _, key, _ in changes:
-            if not isinstance(key, str) or key in seen:
-                raise OrderSlotsError("mixed_slots_identity")
-            seen.add(key)
-            added.append(key)
-        return slots + [[key, True] for key in added], prior + added
+        new_slots, added = _draw_tail(slots, changes, prior, seen)
+        return slots + new_slots, prior + added
     slots = [slot[:] for slot in slots]
     for kind, key, related in changes:
         positions = {slot[0]: i for i, slot in enumerate(slots)}
@@ -111,13 +115,22 @@ async def advance_order(conn, board, *, old_head, old_membership, head, membersh
         live, seen = _inspect_slots(slots)
         if live != prior:
             return False
-        slots, order = _apply_checked(slots, changes, live, seen)
-        revision = row["revision"] + int(order != prior)
+        append_only = bool(changes) and all(kind == "begin" for kind, _, _ in changes)
+        if append_only:
+            slots, order = _draw_tail(slots, changes, live, seen)
+        else:
+            slots, order = _apply_checked(slots, changes, live, seen)
+        revision = row["revision"] + int(append_only or order != prior)
         if revision > MAX_REVISION:
             return False
     except (OrderSlotsError, json.JSONDecodeError):
         return False
-    await conn.execute("""UPDATE ink_vnext_mixed_orders SET revision=$2,ink_head=$3,membership_head=$4,
-        object_order=$5::jsonb,order_slots=$6::jsonb WHERE board_id=$1""", board, revision, head,
-        membership, json.dumps(order), json.dumps(slots))
+    # The stream lock serializes order changes. For new strokes send only
+    # their validated IDs back to PostgreSQL, preserving every prior slot.
+    update = ("""UPDATE ink_vnext_mixed_orders SET revision=$2,ink_head=$3,membership_head=$4,
+        object_order=object_order || $5::jsonb,order_slots=order_slots || $6::jsonb WHERE board_id=$1"""
+        if append_only else
+        """UPDATE ink_vnext_mixed_orders SET revision=$2,ink_head=$3,membership_head=$4,
+        object_order=$5::jsonb,order_slots=$6::jsonb WHERE board_id=$1""")
+    await conn.execute(update, board, revision, head, membership, json.dumps(order), json.dumps(slots))
     return revision, row["legacy_version"]

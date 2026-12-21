@@ -52,6 +52,16 @@ MAX_PUBLIC_EFFECT_BYTES = 12 * 1024
 Authorize = Callable[[Any, UUID, UUID, InkOperation, Any, bool], Awaitable[None]]
 
 
+@dataclass(frozen=True, slots=True)
+class EpochLockedWriter:
+    """Only append_batch can select the policy that relies on its board lock."""
+    ordinary: Authorize
+    locked: Authorize
+
+    def __call__(self, *args, **kwargs):
+        return self.ordinary(*args, **kwargs)
+
+
 class InkJournalError(ValueError):
     pass
 
@@ -211,6 +221,10 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
             raise InkJournalError(str(exc)) from exc
         with write_phase("epoch"):
             await require_stream_epoch(conn,board_id,stream["requires_pilot_epoch"],pilot_epoch)
+        # A positive epoch acquired FOR UPDATE OF boards above. Never
+        # substitute the locked policy for unversioned or direct calls.
+        if pilot_epoch is not None and isinstance(authorize, EpochLockedWriter):
+            authorize = authorize.locked
         if authorize_batch is not None:
             with write_phase("authorize_batch"):
                 await authorize_batch(conn,board_id,actor)
