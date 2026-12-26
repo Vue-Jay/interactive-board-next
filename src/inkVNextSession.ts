@@ -168,7 +168,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     const visible=new Set(erase.getIds());
     blocked=true;blockedReason=reason;pointer=null;
     setting?.reject(Error(reason));setting=null;
-    local.onBlocked();move.onBlocked(reason);erase.onBlocked(reason);objectMove.onBlocked(reason);history.onBlocked(reason);
+    local.onBlocked();move.onBlocked(reason);erase.onBlocked(reason);objectMove.onBlocked();history.onBlocked(reason);
     // Session boundary hides all private geometry, including optimistic
     // drawing. Keep pending samples/IDB for explicit recovery, not display.
     publish(visible,true);
@@ -246,6 +246,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
       if(erase.isInvalid()&&!blocked)void Promise.resolve().then(()=>fail("erase_recovery_required"));
     }});
   const objectMove=createStreamingObjectMove({store,enqueue,newId:uid,clock,bounds:id=>options.objectBounds?.(id),
+    retirementMs:()=>writable()?transport.getRetirementMs():undefined,
     canEdit:()=>!closed&&!blocked&&options.objectMotion===true&&options.canDraw(),
     onChange:notify,onError:error=>{report(error);fail("object_move_conflict")},
     canMoveInk:s=>canEdit(s,"move"),onCompleted:history.recordObjectMove});
