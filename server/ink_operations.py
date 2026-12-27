@@ -14,6 +14,7 @@ from ink_clipping import clip_circle, clip_capsule, hits_capsule
 import math
 
 MAX_PACKET_POINTS = 200
+MAX_RESHAPE_POINTS = 6200
 MAX_BOARD_POINTS = 500_000
 MAX_LIVE_STROKES = 10_000
 MAX_ARCHIVED_POINTS = 500_000
@@ -109,6 +110,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         "erase": set(),
         "split": {"offset", "fragments"},
         "translate": {"dx", "dy"},
+        "reshape": {"points", "translation", "rotation", "kind", "color", "weight"},
         "restore": {"erased_generation"},
         "cut_circle": {"offset", "x", "y", "radius", "children"},
         "cut_sweep": {"offset", "x", "y", "end_x", "end_y", "radius", "children"},
@@ -160,6 +162,21 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         if sum(end-start for _,start,end in parsed) >= offset:
             raise InvalidInkOperation("empty_cut")
         fragments = tuple(parsed)
+    elif kind == "reshape":
+        raw = frame["points"]
+        if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_RESHAPE_POINTS:
+            raise InvalidInkOperation("invalid_points")
+        points = tuple(p for start in range(0,len(raw),MAX_PACKET_POINTS)
+                       for p in _points(raw[start:start+MAX_PACKET_POINTS]))
+        style = _ink_style(frame["kind"],frame["color"],frame["weight"])
+        delta = frame["translation"]
+        angle = frame["rotation"]
+        if (not isinstance(delta,list) or len(delta)!=2
+                or not all(_number(v,-3*MAX_COORDINATE,3*MAX_COORDINATE) for v in delta)
+                or not _integer(angle,0,359999)):
+            raise InvalidInkOperation("invalid_transform")
+        shift = tuple(delta)
+        check_transform(_bounds(points),shift,angle)
     elif kind == "translate":
         if not all(_number(frame[k], -MAX_COORDINATE, MAX_COORDINATE) for k in ("dx", "dy")):
             raise InvalidInkOperation("invalid_translation")
@@ -371,6 +388,7 @@ class InkReplay:
     """
 
     def __init__(self) -> None:
+        self.layout = None
         self.sequence = 0
         self.point_count = 0
         self._strokes: dict[str, InkStroke] = {}
@@ -489,6 +507,13 @@ class InkReplay:
                     self._strokes[op.stroke_id] = InkStroke(
                         current.stroke_id, current.generation, current.author, current.style,
                         current.tail, current.count, current.bounds, True)
+            elif op.kind == "reshape":
+                if (not current.finished or current.generation >= MAX_SEQUENCE or current.count != len(op.points)
+                        or current.style.kind != op.style.kind):
+                    raise InvalidInkOperation("reshape_not_allowed")
+                self._strokes[op.stroke_id] = replace(current, generation=current.generation+1,
+                    style=op.style,tail=point_chain(op.points),bounds=_bounds(op.points),
+                    translation=op.shift,rotation=op.angle)
             elif op.kind in ("translate","rotate"):
                 if not current.finished or current.generation >= MAX_SEQUENCE or op.shift is None:
                     raise InvalidInkOperation("translation_not_allowed")
@@ -552,7 +577,7 @@ class InkReplay:
     @classmethod
     def from_snapshot(cls, snapshot: Any) -> InkReplay:
         """Restore a bounded persisted checkpoint, rejecting inconsistent data."""
-        if (not isinstance(snapshot, dict) or set(snapshot) not in (
+        if (not isinstance(snapshot, dict) or set(snapshot)-{"layout"} not in (
                 {"sequence", "strokes", "tombstones"}, {"sequence", "strokes", "tombstones", "archive"},
                 {"sequence", "strokes", "tombstones", "archive", "cut_children"})
                 or not _integer(snapshot["sequence"], 0, MAX_SEQUENCE)
@@ -562,6 +587,14 @@ class InkReplay:
             raise InvalidInkOperation("invalid_snapshot")
         room = cls()
         room.sequence = snapshot["sequence"]
+        if "layout" in snapshot:
+            from ink_layout import validate_layout
+            layout = snapshot["layout"]
+            if (not isinstance(layout,dict) or set(layout)!={"revision","data"}
+                    or not _integer(layout["revision"],1,room.sequence)):
+                raise InvalidInkOperation("invalid_layout")
+            validate_layout(layout["data"])
+            room.layout = layout
         for key, generation in snapshot["tombstones"].items():
             if not _identifier(key) or not _integer(generation, 1, MAX_SEQUENCE):
                 raise InvalidInkOperation("invalid_tombstone")
@@ -639,6 +672,7 @@ class InkReplay:
 
     def snapshot(self) -> dict[str, Any]:
         return {
+            **({"layout":self.layout} if self.layout else {}),
             "sequence":self.sequence,
             "strokes":[self._snapshot_stroke(s) for s in self._strokes.values()],
             "tombstones":dict(self._tombstones),

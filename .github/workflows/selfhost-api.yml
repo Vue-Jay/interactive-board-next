@@ -510,7 +510,17 @@ jobs:
       - name: Install the existing Playwright acceptance environment
         run: |
           python -m pip install --disable-pip-version-check playwright==1.64.1
-          python -m playwright install --with-deps chromium
+          # Keep Playwright's pinned Chromium and headless shell. Most hosted
+          # runners already have the required libraries and Cyrillic fonts.
+          python -m playwright install chromium
+          browser_ready() {
+            [[ -n "$(fc-list :lang=ru)" ]] &&
+              timeout 30s python -m playwright screenshot --browser chromium about:blank "$RUNNER_TEMP/ink-browser-ready.png"
+          }
+          if ! browser_ready; then
+            python -m playwright install-deps chromium
+            browser_ready
+          fi
       - name: Validate shard coverage and runner
         if: matrix.shard == 'capacity'
         run: |

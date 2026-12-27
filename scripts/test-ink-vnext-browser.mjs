@@ -1,6 +1,6 @@
 /** Real Chromium/React SVG regression; no production board or network traffic. */
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -16,6 +16,7 @@ const profile=await mkdtemp(path.join(tmpdir(),'lektrus-vnext-renderer-'));
 let chrome,ws;
 try{
   await server.listen();
+  await (await import("./test-ink-vnext-catalog.mjs")).testBoardCatalog(server);
   const url=`http://127.0.0.1:${server.httpServer.address().port}/tests/fixtures/ink-vnext-renderer.html`;
   const response=await fetch(url,{signal:AbortSignal.timeout(10000)});
   assert.equal(response.status,200,'Vite fixture must be reachable before launching Chrome');
@@ -253,9 +254,18 @@ try{
       access_token:"fixture",refresh_token:"fixture",user:{id:"test"},expires_at:Date.now()/1000+3600
     }));
     window.snapshotRequests=[];
+    window.imports=[];
+    const metadata={revision:2,title:"Тест",subject:"Математика",background:{mode:"dots",color:"#fbfcfe",opacity:100},backgroundShared:true};
     window.confirm=()=>false;
     window.fetch=async (input,init)=>{
       const url=new URL(input,location.href);
+      if(url.pathname.endsWith("/ink-vnext/metadata")){window.metadataLoaded=true;return Response.json(metadata)}
+      if(url.pathname.endsWith("/ink-vnext/replace")){
+        const data=JSON.parse(init.body);
+        imports.push([init.method,url.search,data.items.map(item=>item.kind)]);
+        metadata.title=data.title;metadata.revision++;
+        return Response.json({backup:{title:"Старый урок",id:"backup"},sequence:10,metadata});
+      }
       if(url.pathname.endsWith("/ink-vnext/history"))return Response.json({
         complete:false,snapshot:{epoch:1,checkpoint:4},entries:[3,7].map(n=>({
           id:100+n,last_sequence:n,first_sequence:n,recorded_at:"2026-01-01",author:"Учитель",operation_count:1
@@ -278,9 +288,156 @@ try{
   assert.deepEqual(await evaluate("snapshotRequests"),[["POST","?epoch=1&entry=107"]]);
   assert.equal(await evaluate("writes.length"),3);
   console.log("Native version copy honours compaction, cancellation and source isolation");
-
-
-
+  await until("window.metadataLoaded===true","metadata loaded");
+  await evaluate(`(()=>{
+    const input=document.querySelector('[aria-label="Файл резервной копии"]');
+    window.chooseBackup=()=>{
+      const doc={version:1,title:"Другой урок",view:{x:0,y:0,zoom:1},items:[
+        {kind:"text",text:"A",x:2,y:3,width:100,height:40,id:"t"},
+        {kind:"pen",text:"",x:5,y:6,width:20,height:30,id:"p",color:"#123456",weight:3,points:[{x:0,y:0},{x:20,y:30}]}]};
+      const files=new DataTransfer();
+      files.items.add(new File([JSON.stringify(doc)],"backup.json",{type:"application/json"}));
+      input.files=files.files;input.dispatchEvent(new Event("change",{bubbles:true}));
+    };
+    window.confirm=()=>{window.cancelledImport=true;return false};
+    chooseBackup();
+  })()`);
+  await until("window.cancelledImport===true","confirmation requested");
+  assert.deepEqual(await evaluate("imports"),[]);
+  await evaluate("window.confirm=()=>true;chooseBackup()");
+  await until("imports.length===1","import request");
+  assert.deepEqual(await evaluate("imports"),[["POST","?epoch=1&head=7&revision=2",["text","pen"]]]);
+  assert.equal(await evaluate("writes.length"),3);
+  console.log("Owner file import, cancellation, mixed content and version fence PASS");
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html?mixed',url).href});
+  await until("location.search==='?mixed'&&!!document.querySelector('[data-object=source]')","mixed board");
+  for(const key of ["a","d"]){
+    for(const type of ["keyDown","keyUp"])
+      await call("Input.dispatchKeyEvent",{type,modifiers:2,code:"Key"+key.toUpperCase(),key});
+    await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+  }
+  const mixed=await until("window.mixedRequest","mixed duplication");
+  assert.equal(mixed.batch.length,1);
+  assert.equal(mixed.ink.length,1);
+  assert.equal(mixed.batch[0].body.kind,"sticky");
+  assert.deepEqual(mixed.ink[0].points,[[64,49],[84,79]]);
+  assert.deepEqual(mixed.order,[mixed.ink[0].id,mixed.batch[0].id]);
+  console.log("BoardApp Ctrl+A and Ctrl+D preserve mixed order and copy world coordinates in one command PASS");
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html?worksheet',url).href});
+  await until("location.search==='?worksheet'&&!!document.querySelector('.lektrus-desktop-subject-trigger')","subject tools");
+  await evaluate("document.querySelector('.lektrus-desktop-subject-trigger').click()");
+  await until("!!document.querySelector('.is-subject-task')","worksheet tool");
+  await evaluate("document.querySelector('.is-subject-task').click()");
+  await until("!!document.querySelector('.lektrus-subject-task-prompt textarea')","worksheet editor");
+  await evaluate(`(()=>{
+    const input=document.querySelector('.lektrus-subject-task-prompt textarea');
+    input.focus();window.holdWrite=true;
+    for(const value of ["П","Пр","Пример"]){
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(input,value);
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+  })()`);
+  await until("typeof window.releaseWrite==='function'","first worksheet write");
+  assert.equal(await evaluate("writes.length"),2);
+  assert.equal(await evaluate("document.querySelector('.lektrus-subject-task-prompt textarea').value"),"Пример");
+  await evaluate("window.holdWrite=false;window.releaseWrite()");
+  await until("writes.length===3","queued worksheet write");
+  assert.deepEqual(await evaluate("writes.map(([e])=>[e.generation,e.body.subjectBoardEntries[0].prompt])"),
+    [[0,""],[1,"П"],[2,"Пример"]]);
+  console.log("BoardApp worksheet creation and typing through delayed confirmation PASS");
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html?editors',url).href});
+  await until("location.search==='?editors'&&!!document.querySelector('[data-object=math-geometry]')","existing diagrams");
+  const openSubject=id=>evaluate(`document.querySelector('[data-object="${id}"]').dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))`);
+  await openSubject("math-geometry");
+  await until("!!document.querySelector('.lektrus-geometry-header-catalog button')","geometry editor");
+  await evaluate("document.querySelector('.lektrus-geometry-header-catalog button').click()");
+  const graphInput=`document.querySelector('.lektrus-math-presets input[maxlength="100"]')`;
+  await until("!!"+graphInput,"geometry title input");
+  await evaluate(`(()=>{
+    const input=${graphInput};
+    window.holdWrite=true;
+    for(const value of ["A","AB","ABC"]){
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+  })()`);
+  await until("writes.length===1&&typeof window.releaseWrite==='function'","pending geometry edit");
+  assert.equal(await evaluate(graphInput+".value"),"ABC");
+  await evaluate("window.holdWrite=false;window.releaseWrite()");
+  await until("writes.length===2","queued geometry edit");
+  assert.deepEqual(await evaluate("writes.map(([e])=>[e.generation,e.body.text])"),[[1,"A"],[2,"ABC"]]);
+  await evaluate("peerEdit('math-geometry',{text:'Изменено учеником',x:200})");
+  await until(graphInput+".value==='Изменено учеником'","incoming title change");
+  await evaluate("document.querySelector('.lektrus-geometry-modal-close').click()");
+  await until("!document.querySelector('.lektrus-graph-dialog')","geometry close");
+  assert.equal(await evaluate("writes.length"),2,"closing does not replay a stale draft");
+  await openSubject("physics-mechanics");
+  await until("!!document.querySelector('.lektrus-mechanics-check input')","mechanics editor");
+  const grid=await evaluate("document.querySelector('.lektrus-mechanics-check input').checked");
+  await evaluate("document.querySelector('.lektrus-mechanics-check input').click()");
+  await until("writes.length===3","live mechanics edit");
+  assert.equal(await evaluate("writes[2][0].body.scienceMechanics.grid"),!grid);
+  await evaluate("peerEdit('physics-mechanics',{scienceMechanics:{...writes[2][0].body.scienceMechanics,grid:"+grid+"}})");
+  await until("document.querySelector('.lektrus-mechanics-check input').checked==="+grid,"incoming grid change");
+  await evaluate(`document.querySelector('.lektrus-mechanics-header [aria-label="Закрыть редактор"]').click()`);
+  await until("!document.querySelector('.lektrus-mechanics-editor')","mechanics close");
+  await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Настройки разработчика')).click()");
+  await until("!!document.querySelector('#lektrus-developer-role-preview')","owner preview");
+  await evaluate("document.querySelectorAll('#lektrus-developer-role-preview button')[1].click()");
+  await until("!!document.querySelector('.lektrus-developer-role-banner')&&!document.querySelector('.lektrus-desktop-subject-trigger')","student preview");
+  await evaluate("document.querySelector('.lektrus-developer-role-banner button').click()");
+  await until("!!document.querySelector('.lektrus-desktop-subject-trigger')","restore real role");
+  assert.equal(await evaluate("writes.length"),3,"incoming model, close and role preview do not write");
+  execFileSync("python3",["-B","-c",`
+import json,sys
+from ink_native_objects import native_pose
+for edit in json.load(sys.stdin):
+    native_pose(edit["id"],edit["x"],edit["y"],edit["body"],edit["generation"]+1)
+`],{cwd:"server",input:JSON.stringify(await evaluate("writes.flat()"))});
+  console.log("BoardApp live geometry, mechanics, incoming edits, role preview and restore PASS");
+  await evaluate("document.activeElement?.blur()");
+  for(const type of ["keyDown","keyUp"])
+    await call("Input.dispatchKeyEvent",{type,modifiers:2,code:"KeyA",key:"a"});
+  await until("!!document.querySelector('.selection-more summary')","selection menu");
+  await evaluate("document.querySelector('.selection-more summary').click()");
+  await evaluate("[...document.querySelectorAll('.selection-more button')].find(b=>b.textContent.includes('Фрейм вокруг выделения')).click()");
+  const order=await until("window.layerWrite?.order","frame layout");
+  assert.equal(await evaluate("writes[3][0].body.kind"),"frame");
+  assert.deepEqual(order,[await evaluate("writes[3][0].id"),"math-geometry","physics-mechanics"]);
+  console.log("BoardApp frame created behind its contents PASS");
+  await call('Page.navigate',{url:new URL('/tests/fixtures/board-native-actions.html?parts',url).href});
+  const bodyX="document.querySelector('.lektrus-mechanics-part circle')?.getAttribute('cx')";
+  await until("location.search==='?parts'&&"+bodyX+"==='450'","mechanics body");
+  await evaluate("incoming(1,[520,260])");
+  await until(bodyX+"==='520'","peer movement preview");
+  await evaluate("incoming(1,null)");
+  await until(bodyX+"==='450'","cancelled movement");
+  assert.equal(await evaluate("writes.length"),0);
+  const point=await evaluate(`(()=>{const box=document.querySelector('.lektrus-mechanics-part .mechanics-hit').getBoundingClientRect();
+    return [box.x+box.width/2,box.y+box.height/2]})()`);
+  await mouse("mousePressed",...point,1);
+  await mouse("mouseMoved",point[0]+45,point[1]+24,1);
+  await until("previews.length===1","outgoing preview");
+  assert.equal(await evaluate("writes.length"),0,"intermediate positions are disposable");
+  await mouse("mouseReleased",point[0]+45,point[1]+24,0);
+  const moved=await until("writes[0]?.[0].body.scienceMechanics.bodies[0].x","one final placement");
+  assert.notEqual(moved,450);
+  await evaluate("incoming(1,[200,300])");
+  await delay(110);
+  assert.equal(await evaluate(bodyX),String(moved),"ignore preview from old generation");
+  const photo=await until(`(()=>{const el=document.querySelector('.media-image');if(!el?.naturalWidth)return;
+    const r=el.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`,"image loading");
+  await evaluate("window.gestureBusy=true");
+  await mouse("mousePressed",...photo,1);await mouse("mouseReleased",...photo,0);
+  await delay(175);
+  assert.equal(await evaluate("writes.length"),1,"no image write during an active gesture");
+  await evaluate("window.gestureBusy=false");
+  const fitted=await until("writes[1]?.[0].body","image automatic crop");
+  assert.equal(fitted.assetId,"scan");
+  assert.equal(fitted.imageSourceAspect,2);
+  assert.ok(fitted.imageCrop.width<.55&&fitted.imageCrop.width>.39);
+  assert.equal(await evaluate("writes.length"),2);
+  console.log("BoardApp physics previews, generation fence and non-destructive image auto-fit PASS");
 }finally{
   ws?.close();
   if(chrome&&chrome.exitCode===null&&chrome.signalCode===null){

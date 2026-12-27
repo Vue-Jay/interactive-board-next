@@ -73,10 +73,12 @@ def _public_page(page: JournalPage, actor: UUID, *, object_motion=False):
                 # generation on wire is the resulting, not expected, one.
                 effect={"type":"object_pose","id":op.object_id,"generation":op.generation+1,
                         "x":op.x,"y":op.y}
+            elif kind=="layout" and object_motion:
+                effect={"type":"layout","revision":payload["revision"],"layout":payload["layout"]}
             elif kind=="discard_undo":
                 # Advance sequence, but disclose no private undo information.
                 effect={"type":"noop"}
-            elif kind in ("begin","append","finish","erase","translate","rotate"):
+            elif kind in ("begin","append","finish","erase","translate","rotate","reshape"):
                 effect={key:value for key,value in payload.items() if key!="op_id"}
                 if kind=="begin":
                     effect["author"]=str(record.actor)

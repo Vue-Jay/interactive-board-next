@@ -7,6 +7,7 @@ freeze, grant issuance for a legacy writer or board selection happens here.
 from uuid import UUID
 
 from ink_board_identity import create_ink_authenticator
+from ink_journal import EpochLockedWriter
 from ink_pilot_gateway import InkPilotGateway
 from ink_room_registry import InkRoomRegistry
 from ink_socket import SocketIdentity
@@ -49,6 +50,10 @@ async def authorize_application_ink(conn, board, identity, op, current, duplicat
         raise PermissionError("read_only")
     if op.kind in ("begin", "append", "finish"):
         if (op.kind != "begin" or duplicate) and (current is None or current["author"] != identity["id"]):
+            raise PermissionError("wrong_stroke_author")
+    elif op.kind == "reshape":
+        participant = ink_participant_capabilities(identity["role"],identity["participant_role"])[0]
+        if current is None or (participant=="student" and current["author"]!=identity["id"]):
             raise PermissionError("wrong_stroke_author")
     elif op.kind not in _SHARED_OPERATIONS | _PERSONAL_HISTORY:
         raise PermissionError("unsupported_application_ink_operation")
@@ -127,13 +132,17 @@ def create_application_gateway(pool, boards, origins, *, legacy_busy, object_mot
         async def write(conn, target, actor, op, current, duplicate):
             exclusive(target)
             await identity.write(conn, target, actor, op, current, duplicate)
+        async def write_epoch_locked(conn,target,actor,op,current,duplicate):
+            exclusive(target)
+            await identity.write_epoch_locked(conn,target,actor,op,current,duplicate)
         async def authorize_retirement(conn,target,actor):
             exclusive(target)
             await identity.authorize_retirement(conn,target,actor)
         async def authorize_motion(conn,target,actor):
             exclusive(target)
             return await identity.authorize_object_motion(conn,target,actor)
-        return SocketIdentity(identity.actor, read, write, identity.seat_lease, identity.authorize_batch,
+        writer = EpochLockedWriter(write,write_epoch_locked) if identity.write_epoch_locked is not None else write
+        return SocketIdentity(identity.actor, read, writer, identity.seat_lease, identity.authorize_batch,
             authorize_object_motion=authorize_motion if enabled else None,
             read_fenced=read_fenced if identity.read_fenced is not None else None,
             authorize_retirement=authorize_retirement if identity.authorize_retirement is not None else None,

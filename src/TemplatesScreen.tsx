@@ -1,8 +1,8 @@
 import { useEffect,useMemo,useState } from "react";
 import type { AuthUser } from "./authStore";
-import { boardStorageKey,createBoard,type BoardSummary } from "./boardStore";
+import { createBoard,type BoardSummary } from "./boardStore";
 import type { DocumentData } from "./boardModel";
-import { copyTemplateAssets,deleteTemplate,listTemplates,markTemplateUsed,type BoardTemplate } from "./templatesStore";
+import { initializeTemplate,deleteTemplate,listTemplates,type BoardTemplate } from "./templatesStore";
 function TemplateCanvas({document}:{document:DocumentData}){
  const items=document.items.slice(0,16);
  const maxX=Math.max(1200,...items.map(i=>i.x+i.width+60)),maxY=Math.max(700,...items.map(i=>i.y+i.height+60));
@@ -18,10 +18,7 @@ export default function TemplatesScreen({user,onBack,onOpenBoard}:Props){
  const visible=rows.filter(x=>(cat==="all"||x.category===cat)&&(!q.trim()||`${x.title} ${x.description} ${x.category}`.toLowerCase().includes(q.toLowerCase())));
  const use=async(t:BoardTemplate)=>{if(busy)return;setBusy(true);setNotice("");try{
    const b=await createBoard(user,`${t.title} — копия`,false);
-   await copyTemplateAssets(t,b.id);
-   sessionStorage.setItem("onlinerepetitor.template.apply",JSON.stringify({boardId:b.id,templateId:t.id,document:t.document}));
-   localStorage.setItem(boardStorageKey(b.id),JSON.stringify({...t.document,title:b.title}));
-   void markTemplateUsed(t.id).catch(()=>{});onOpenBoard(b);
+   await initializeTemplate(t,b);onOpenBoard(b);
  }catch(e){setNotice(e instanceof Error?e.message:"Не удалось создать доску")}finally{setBusy(false)}};
  const remove=async(t:BoardTemplate)=>{
    if(busy||!confirm(`Удалить шаблон «${t.title}»? Созданные по нему доски останутся.`))return;

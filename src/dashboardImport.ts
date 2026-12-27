@@ -1,6 +1,6 @@
 import { createBoard, type BoardSummary } from "./boardStore";
 import { getRemoteBoardDocument, isRemoteBackendEnabled, saveRemoteBoardDocument } from "./backend";
-import { isSelfhostBackendEnabled, selfhostSaveDocument } from "./selfhostApi";
+import { isSelfhostBackendEnabled, selfhostSaveDocument, replaceNativeDocument } from "./selfhostApi";
 import { putAsset } from "./assetStore";
 import { parseDocument, type DocumentData } from "./boardModel";
 import { withStoredAttachments, type StoredAttachment, validatePortableBundle } from "./backupStore";
@@ -53,7 +53,9 @@ export async function importAsNewBoard(user:AuthUser,preview:BoardImportPreview,
    idMap.set(asset.id,{assetId:id,mime});
   }
   const data:DocumentData={...withStoredAttachments(preview.data,idMap),title:preview.title};
-  if(selfhost){
+  if(selfhost&&board.nativeCreated){
+   await replaceNativeDocument(board.id,data,{epoch:1,head:1,revision:0,initial:true});
+  }else if(selfhost){
    // A newly created board has no document. A concurrent first write must
    // conflict, never become a new base to overwrite with the import.
    await selfhostSaveDocument(board.id,0,data);

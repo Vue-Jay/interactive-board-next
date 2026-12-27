@@ -748,20 +748,43 @@ await import("./test-ink-pilot-camera.mjs");
   const write={...move,type:"object_set",op_id:"local-set",body:{text:"test"}};
   assert.equal(canBindInkEdit([move,write],true),false);
   assert.equal(canBindInkEdit([move],false),false);
-  for(const negotiated of [false,true]){
+  const layer={type:"layout",op_id:"order",revision:0,layout:{order:["note"],hidden:[],groups:[]}};
+  assert.equal(canBindInkEdit([write,layer],true),false);
+  assert.equal(canBindInkEdit([write,layer],true,true),true);
+  for(const ops of [[layer],[move,layer],[layer,write],[write,layer,layer]])
+    assert.equal(canBindInkEdit(ops,true,true),false);
+  const batch={intentIds:["local-set","order"],wire:JSON.stringify({operations:[write,layer].map((op,i)=>
+    ({...op,op_id:"d2_"+String(i).repeat(110)}))})};
+  assert.ok(matchesQueuedInkIntent(batch,[write,layer]));
+  assert.equal(matchesQueuedInkIntent(batch,[write,{...layer,revision:1}]),false);
+  for(const [negotiated,layers] of [[false,false],[true,false],[true,true]]){
     queue.length=0;timers.clear();
+    const seen=[];
     const box={...outbox,async enqueueEdit(ops){
-      const mapped=await outbox.enqueue(ops.map(op=>({...op,op_id:"d2_"+"B".repeat(110)})));
+      const mapped=await outbox.enqueue(ops.map((op,i)=>({...op,op_id:"d2_"+String(i).repeat(110)})));
       return Object.assign(mapped,{intentIds:ops.map(op=>op.op_id)});
     }};
     const handle=createInkTransport({url:"wss://example.test/ink",token:async()=>"token",outbox:box,
       expectedBoard:board,pilotEpoch:1,objectMotion:true,socket:()=>new FakeSocket(),
+      cursorExchange:()=>{},onPhysical:sample=>seen.push(sample),
       schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id)});
     handle.start();await tick();const socket=sockets.at(-1);socket.open();
     socket.message({type:"ready",protocol:"lektrus-ink-v1",board_id:board,pilot_epoch:1,
-      object_motion:true,edit_receipts:2,...(negotiated?{object_receipts:2}:{})});
+      object_motion:true,edit_receipts:2,cursor_exchange:true,...(negotiated?{object_receipts:2}:{}),
+      ...(layers?{layered_receipts:2,physical_previews:true}:{})});
     socket.message({type:"snapshot_begin",sequence:1,stroke_count:0,object_count:0});
     socket.message({type:"snapshot_end",sequence:1});caught(socket,1);await tick();
+    const sample={id:"model",generation:1,kind:"body",part:"block",position:[50,60]};
+    assert.equal(socket.sent.some(s=>JSON.parse(s).type==="watch_physics"),layers);
+    const count=socket.sent.length;
+    socket.bufferedAmount=32768;handle.sendPhysical(sample);
+    socket.bufferedAmount=0;handle.sendPhysical({...sample,position:[1e9,10]});
+    assert.equal(socket.sent.length,count);
+    handle.sendPhysical(sample);
+    assert.equal(socket.sent.length,count+Number(layers));
+    assert.equal(queue.length,0);
+    socket.message({type:"physical_previews",samples:[{...sample,kind:"bad"},sample]});
+    assert.equal(seen.filter(Boolean).length,Number(layers));
     for(const entry of [move,write]){
       const row=await handle.enqueue([entry]);await tick();
       assert.equal(!!row.intentIds,negotiated);
@@ -769,6 +792,9 @@ await import("./test-ink-pilot-camera.mjs");
       if(negotiated)assert.equal(matchesQueuedInkIntent(row,[{...entry,x:999}]),false);
       assert.ok(socket.sent.includes(row.wire));
     }
+    const combined=await handle.enqueue([write,layer]);await tick();
+    assert.equal(!!combined.intentIds,layers);
+    assert.ok(matchesQueuedInkIntent(combined,[write,layer]));
     handle.close();queue.length=0;
   }
   console.log("Object receipts require explicit capability and exact intent correlation PASS");

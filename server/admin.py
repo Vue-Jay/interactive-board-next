@@ -643,6 +643,9 @@ def make_admin_router(current_user) -> APIRouter:
     @router.get("/api/v1/admin/boards/{board_id}/migration-rollback-preflight")
     async def admin_migration_rollback_preflight(board_id: UUID, request: Request,user=Depends(current_user)):
         require_admin(user)
+        from app import UNIFIED_ONLY
+        if UNIFIED_ONLY:
+            raise HTTPException(409,"Для отката сначала включите режим совместимости.")
         from admin_migration_rollback import admin_rollback_preflight
         from app import _subscribers
         try:
@@ -662,6 +665,9 @@ def make_admin_router(current_user) -> APIRouter:
     @router.post("/api/v1/admin/boards/{board_id}/migration-rollback")
     async def admin_migration_rollback(board_id: UUID,payload:MigrationRollbackInput,request:Request,user=Depends(current_user)):
         require_admin(user)
+        from app import UNIFIED_ONLY
+        if UNIFIED_ONLY:
+            raise HTTPException(409,"Для отката сначала включите режим совместимости.")
         from admin_migration_rollback import admin_reverse_migration
         from app import _subscribers
         from board_sync_journal import server_sync_journal

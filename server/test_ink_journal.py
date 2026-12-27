@@ -3220,6 +3220,77 @@ async def test_single_statement_fenced_session_read_real_pg(client):
         await conn.execute("UPDATE boards SET ink_vnext_legacy_frozen=false,ink_vnext_pilot_epoch=0 WHERE id=$1",target)
 
 
+@pytest.mark.asyncio
+async def test_epoch_locked_draw_policy_rechecks_every_operation(client,monkeypatch):
+    from app import jwt_claims
+    from fastapi import HTTPException
+    import ink_board_identity as policy
+    from ink_application_gateway import create_application_gateway
+
+    pool = app.state.pool
+    board = await fixture(client)
+    student,_ = await sign_in(client,"student@example.test")
+    token = student["access_token"]
+    busy = set()
+    gateway = create_application_gateway(pool,[board],["http://localhost"],legacy_busy=busy.__contains__)
+    calls = []
+    ordinary, fresh = policy.board_access, policy.lookup_board_session_on_connection
+
+    async def lock(*args,**kwargs):
+        calls.append("lock")
+        return await ordinary(*args,**kwargs)
+
+    async def session(*args):
+        calls.append("session")
+        return await fresh(*args)
+
+    monkeypatch.setattr(policy,"board_access",lock)
+    monkeypatch.setattr(policy,"lookup_board_session_on_connection",session)
+    try:
+        identity = await gateway.authenticate(board,token)
+        async def submit(frames,epoch):
+            calls.clear()
+            return await append_batch(pool,board,STUDENT,frames,authorize=identity.write,pilot_epoch=epoch)
+
+        # Until the board is fenced, the ordinary writer must take its own lock.
+        await submit([begin()],None)
+        assert calls == ["lock","session"]
+        await pool.execute((Path(__file__).with_name("experimental_sql")/"ink_protocol_fence.sql").read_text())
+        await pool.execute("UPDATE boards SET ink_vnext_legacy_frozen=true,ink_vnext_pilot_epoch=7 WHERE id=$1",board)
+        # No legacy objects or bytes are reserved in this disposable stream.
+        await pool.execute("""UPDATE ink_vnext_streams SET mixed_order_auto=true,requires_pilot_epoch=true,
+            pilot_reserved_objects=0,pilot_reserved_points=0,pilot_reserved_bytes=0 WHERE board_id=$1""",board)
+        frames = [append(),finish()]
+        with pytest.raises(PermissionError,match="pilot_epoch_changed"):
+            await submit(frames,6)
+        assert not calls
+        assert [r.sequence for r in await submit(frames,7)] == [2,3]
+        assert calls == ["session","session"]
+        assert all(r.duplicate for r in await submit(frames,7))
+        assert calls == ["session","session"]
+        busy.add(board)
+        with pytest.raises(PermissionError,match="legacy_socket_still_open"):
+            await submit(frames,7)
+        busy.clear()
+        with monkeypatch.context() as limited:
+            limited.setattr(policy,"billing_seat_available",lambda *args:False)
+            with pytest.raises(HTTPException) as full:
+                await submit(frames,7)
+            assert full.value.status_code == 409
+        await pool.execute("UPDATE board_members SET role='viewer' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+        with pytest.raises(PermissionError,match="ink_participant_capability_changed"):
+            await submit(frames,7)
+        await pool.execute("UPDATE board_members SET role='editor' WHERE board_id=$1 AND user_id=$2",board,STUDENT)
+        await pool.execute("UPDATE account_sessions SET revoked_at=now() WHERE id=$1",UUID(jwt_claims(token)["sid"]))
+        with pytest.raises(HTTPException) as revoked:
+            await submit(frames,7)
+        assert revoked.value.status_code == 401
+        assert (await recover(pool,board)).sequence == 3
+    finally:
+        await gateway.aclose()
+        await pool.execute("UPDATE boards SET ink_vnext_legacy_frozen=false,ink_vnext_pilot_epoch=0 WHERE id=$1",board)
+
+
 def test_c3_queue_request_parser_and_exact_proof():
     from ink_queue_prefix import parse_queue_request, confirmed_watermark, MAX_SEQUENCE
     writer,nonce=uuid4(),uuid4()

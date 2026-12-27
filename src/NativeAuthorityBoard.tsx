@@ -1,3 +1,4 @@
+import {createLayerProjection} from "./inkVNextLayout";
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
 import {useAdminInvisiblePreference} from "./adminInvisiblePreference";
 import type {ApplicationInkEntry} from "./applicationInkEntry";
@@ -59,6 +60,8 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     let verifiedAssets:ReturnType<typeof createPilotRasterAssets>|undefined;
     function disposeAssets(){verifiedAssets?.dispose();verifiedAssets=undefined}
     const projection=createAuthorityFrame(frozenItems);
+    const layers=createLayerProjection();
+    let layoutRevision=-1;
     // Membership and final geometry go through the ordinary projection.
     // Append-only changes are consumed by the mounted stroke itself.
     const streaming=new Set<string>();
@@ -83,8 +86,10 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         pose:id=>moves?.getProjected(id)??view.getObjectPose(id),
         stroke:session.get,ids:session.getIds,confirmed:view.get,pending:id=>draw?.getPending(id)
       });
-      if(lastPainted!==painted||!previous){
-        current=splitLiveFrame(painted,previous,streaming);
+      const layout=session.getLayout();
+      if(lastPainted!==painted||!previous||layoutRevision!==layout.revision){
+        layoutRevision=layout.revision;
+        current=splitLiveFrame(layers(painted,layout),previous,streaming);
         lastPainted=painted;
       }
       const nextControls=[session.canUndo(),session.canRedo(),state.writable,state.state].join("/");
@@ -241,6 +246,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         if(snapshot||dirty.size)changed(dirty,snapshot||!!linked?.touches(dirty));
       };
       const subscriptions=[opened.subscribeChanges(inkChanged),
+        opened.mixedConfirmedView()?.subscribeChanges(()=>{if(layoutRevision!==opened.getLayout().revision)schedule()}),
         opened.mixedConfirmedView()?.subscribeObjectPoses(posesChanged),
         opened.mixedObjectMove()?.subscribeChanges(changed)];
       stop=()=>subscriptions.forEach(unsubscribe=>unsubscribe?.());
@@ -248,6 +254,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         board:config.board,author:config.author,epoch:config.pilotEpoch,canWrite:config.canWrite,nativeObjects:editable,imported:!native,applicationServices:true,
         initialDocument:source,session:opened,getItems:()=>current,
         liveInk:{get:opened.get,subscribeChanges:opened.subscribeChanges},
+        physicalPreviews:editable?opened.physicalPreviews:undefined,
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
@@ -267,7 +274,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
           return data;
         }
       };
-      setProps({authorityEditor,editor:{authUser:user,boardSummary:board,accountRole:access.role,
+      setProps({authorityEditor,editor:{authUser:user,boardSummary:board,accountRole:access.role,isAppAdmin:access.isAdmin,
         onBackToBoards:config.onExit,onLogout:config.onExit,onBoardChanged:()=>{},
         onAdminInvisibleChange:access.isAdmin?changeAdminInvisible:undefined}});
       opened.start();schedule();

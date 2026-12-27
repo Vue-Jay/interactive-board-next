@@ -8,7 +8,7 @@ from ink_pilot_budget import pilot_encoded_upper_bound
 
 # Defaults used by the ordinary editor for old, unstyled objects.
 _DEFAULTS = {
-    "text": {"color": "#202124"}, "frame": {"color": "#8b8f9a"},
+    "graph": {"color":"#4267ce"}, "text": {"color": "#202124"}, "frame": {"color": "#8b8f9a"},
     "shape": {"color": "#6064d4", "shapeType": "rounded"},
     "sticky": {"color": "#fff3a6"}, "formula": {"color": "#20242c"},
     "connector": {"color": "#5355c9", "weight": 3, "connectorStyle": "arrow",

@@ -126,6 +126,21 @@ async def load_raw_points(conn,board_id,stroke_id,count,row):
     return points
 
 
+async def reshape_geometry(conn,board,op):
+    # Keep identity, authorship, cut lineage, mixed slots and point budgets.
+    row = await geometry_row(conn,board,op.stroke_id)
+    if row["erased_by"] is not None or decode(row["style"])["kind"] != op.style.kind:
+        raise InvalidInkOperation("reshape_not_allowed")
+    await conn.execute("""UPDATE ink_vnext_geometry SET raw_bounds=$3,translation=$4,
+        rotation=$5,style=$6 WHERE board_id=$1 AND stroke_id=$2""",board,op.stroke_id,
+        encode(_bounds(op.points)),encode(op.shift),op.angle,
+        encode(dict(kind=op.style.kind,color=op.style.color,weight=op.style.weight)))
+    await conn.execute("DELETE FROM ink_vnext_chunks WHERE board_id=$1 AND stroke_id=$2",board,op.stroke_id)
+    await conn.executemany("""INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
+        VALUES($1,$2,$3,$4::jsonb)""",[(board,op.stroke_id,i,encode(op.points[i:i+MAX_PACKET_POINTS]))
+        for i in range(0,len(op.points),MAX_PACKET_POINTS)])
+
+
 async def transform_geometry(conn,board_id,stroke_id,op):
     row=await geometry_row(conn,board_id,stroke_id)
     if row["erased_by"] is not None:

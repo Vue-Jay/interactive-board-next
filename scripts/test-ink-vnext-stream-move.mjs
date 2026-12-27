@@ -109,6 +109,68 @@ fast.dispose();
 console.log("Ink vNext streaming group: peer movement before release, coalescing, ACK gate, remaining cadence, final flush and conflict protection");
 
 
+// On a delayed connection a second durable translate can follow the
+// first. Confirmed pages may cover both before the first ACK retires.
+for(const scenario of ["separate","combined","conflict","blocked","disconnected"]){
+  const view=createConfirmedInkStore(),sent=[],done=[],failures=[];
+  view.apply({type:"snapshot_begin",sequence:0,stroke_count:2});
+  view.apply({type:"snapshot_part",sequence:0,records:["p","q"].map((id,i)=>({
+    id,offset:0,points:[[i,0]],stroke:{generation:1,author:"teacher",kind:"pen",color:"#123456",weight:3,count:1,finished:true,translation:[0,0],rotation:0}
+  }))});
+  view.apply({type:"snapshot_end",sequence:0});
+  let latency=160;
+  const drag=createStreamingInkMove({confirmed:view,base:view,clock,newId:()=>"m"+(++n),
+    canEdit:()=>true,retirementMs:()=>latency,onError:e=>failures.push(String(e)),
+    onCompleted:(before,after)=>done.push([before,after]),
+    enqueue:async ops=>{const batch={...makeInkBatch("test","req"+n,ops),key:n};sent.push(batch);return batch}});
+  drag.begin(["p","q"]);drag.update(10,0);await fire();
+  drag.update(16,0);drag.update(20,0);
+  assert.equal([...timers.values()][0].ms,80);
+  if(scenario==="disconnected")latency=undefined;
+  await fire();
+  if(scenario==="disconnected"){
+    assert.equal(sent.length,1);drag.dispose();continue;
+  }
+  assert.equal(sent.length,2);
+  assert.ok(JSON.parse(sent[1].wire).operations.every(op=>op.generation===2&&op.dx===10));
+  drag.update(23,0);drag.update(0,0);
+  assert.equal(timers.size,0,"no third batch can outrun the oldest ACK");
+  if(scenario==="blocked"){
+    drag.onBlocked("forbidden");
+    const saved=drag.recovery();
+    assert.equal(saved.operations[0].generation,1);
+    assert.equal(saved.following.operations[0].generation,2);
+    assert.equal(drag.recoveryIntent().target[0],0);
+    drag.dispose();continue;
+  }
+  const moved=(id,generation,x)=>({type:"transform_stroke",stroke_id:id,generation,translation:[x,0],rotation:0});
+  const first=page(1,moved("p",1,10),moved("q",1,10));
+  const second=page(3,moved("p",2,20),moved("q",2,20));
+  if(scenario==="conflict"){
+    view.apply(page(1,moved("p",1,10)));
+    assert.match(failures[0],/stream_move_conflict/);
+    assert.equal(drag.get("q"),view.get("q"));assert.equal(sent.length,2);
+    drag.dispose();continue;
+  }
+  drag.finish();
+  if(scenario==="combined")view.apply({...second,batches:[...first.batches,...second.batches]});
+  else view.apply(first);
+  assert.equal(drag.get("p").translation[0],0);
+  drag.appliedBatch(sent[1]);assert.equal(drag.recovery().operations[0].generation,1);
+  drag.appliedBatch(sent[0]);await tick();
+  assert.equal(done.length,0);assert.equal(sent.length,2);
+  if(scenario==="separate")view.apply(second);
+  drag.appliedBatch(sent[1]);await tick();
+  assert.equal(sent.length,3);
+  assert.ok(JSON.parse(sent[2].wire).operations.every(op=>op.generation===3&&op.dx===-20));
+  view.apply(page(5,moved("p",3,0),moved("q",3,0)));
+  drag.appliedBatch(sent[2]);await tick();
+  assert.equal(done.length,1);assert.equal(done[0][1].get("q"),view.get("q"));
+  assert.equal(drag.isBusy(),false);assert.equal(timers.size,0);assert.deepEqual(failures,[]);
+  drag.dispose();
+}
+console.log("Ink vNext delayed move: bounded successor, exact FIFO retirement, coalesced echoes and conflicts PASS");
+
 // Ordinary-object streaming uses the same durable retirement contract.
 {
   const {createStreamingObjectMove}=load("inkVNextObjectMove");
@@ -160,3 +222,87 @@ console.log("Ink vNext streaming group: peer movement before release, coalescing
   controller.dispose();
   console.log("Ordinary object streaming: group pre-release peer delivery, bounded coalescing, retirement and conflict retention PASS");
 }
+
+// Both halves of a mixed group must match the same expected position, even
+// when the server coalesces two transactions or resumes with a fresh snapshot.
+for(const scenario of ["objects","mixed","snapshot","snapshot-conflict","conflict","offline"]){
+  const {createStreamingObjectMove}=load("inkVNextObjectMove");
+  const mixed=scenario!=="objects";
+  const store=createConfirmedInkStore(undefined,true,true);
+  function snapshot(sequence,generation,x,y,text="Example"){
+    store.apply({type:"snapshot_begin",sequence,stroke_count:Number(mixed),object_count:1+Number(!mixed)});
+    if(mixed)store.apply({type:"snapshot_part",sequence,records:[{
+      id:"line",offset:0,points:[[0,0],[1,1]],
+      stroke:{generation,author:"teacher",kind:"pen",color:"#123456",weight:3,count:2,finished:true,
+        translation:[x,y],rotation:0}
+    }]});
+    const body={kind:"text",createdBy:"teacher",text,width:30,height:30};
+    const records=[{id:"note",generation,x:10+x,y:20+y,body}];
+    if(!mixed)records.push({id:"shape",generation,x:30+x,y:40+y,body});
+    store.apply({type:"object_pose_part",sequence,records});
+    store.apply({type:"snapshot_end",sequence});
+  }
+  snapshot(1,1,0,0);
+  let latency=160,sequence=1;
+  const sent=[],errors=[],completed=[];
+  const controller=createStreamingObjectMove({store,clock,newId:()=>"mixed"+(++n),
+    canEdit:()=>true,canMoveInk:()=>true,bounds:()=>({width:30,height:30,locked:false}),
+    retirementMs:()=>latency,onChange:()=>{},onError:error=>errors.push(String(error)),
+    onCompleted:(before,after,ink)=>completed.push({before,after,ink}),
+    enqueue:async ops=>{const batch={...makeInkBatch("test","req"+n,ops),key:n};sent.push(batch);return batch}});
+  controller.begin(["note",mixed?"line":"shape"]);
+  controller.update(5,3);
+  await fire();
+  controller.update(10,6);
+  assert.equal([...timers.values()][0].ms,80);
+  if(scenario==="offline")latency=undefined;
+  await fire();
+  if(scenario==="offline"){
+    assert.equal(sent.length,1);
+    controller.dispose();
+    continue;
+  }
+  assert.equal(sent.length,2);
+  assert.ok(JSON.parse(sent[1].wire).operations.every(op=>op.generation===2));
+  controller.update(15,9);
+  controller.finish();
+  assert.equal(sent.length,2,"keep the latest target until there is room for it");
+
+  function records(batch){
+    return JSON.parse(batch.wire).operations.map(op=>({sequence:++sequence,effect:op.type==="object_translate"?
+      {type:"object_pose",id:op.object_id,generation:op.generation+1,x:op.x,y:op.y}:op}));
+  }
+  const first=records(sent[0]),second=records(sent[1]);
+  if(scenario==="conflict"||scenario==="snapshot-conflict"){
+    if(scenario==="conflict")store.apply({type:"operations",head:2,through:2,batches:[[first[0]]]});
+    else snapshot(sequence,3,10,6,"Edited elsewhere");
+    assert.match(errors[0],/object_move_conflict/);
+    assert.ok(controller.recovery().following.queued);
+    assert.equal(controller.getProjectedInk("line"),undefined);
+    assert.equal(sent.length,2);
+    controller.dispose();
+    continue;
+  }
+  if(scenario==="snapshot")snapshot(sequence,3,10,6);
+  else store.apply({type:"operations",head:sequence,through:sequence,batches:[first,second]});
+  controller.appliedBatch(sent[1]);
+  assert.equal(sent.length,2,"an out-of-order callback cannot retire the first batch");
+  controller.appliedBatch(sent[0]);await tick();
+  assert.equal(sent.length,3,"release sends the final position after the oldest receipt");
+  const final=records(sent[2]);
+  store.apply({type:"operations",head:sequence,through:sequence,batches:[final]});
+  controller.appliedBatch(sent[1]);await tick();
+  assert.equal(completed.length,0);
+  controller.appliedBatch(sent[2]);await tick();
+  assert.deepEqual(errors,[],scenario);
+  assert.equal(completed.length,1,scenario);
+  assert.equal(store.getObjectPose("note").x,25);
+  if(mixed){
+    assert.equal(store.get("line").translation[0],15);
+    assert.equal(completed[0].ink[0].before.translation[0],0);
+  }else assert.equal(store.getObjectPose("shape").x,45);
+  assert.equal(completed[0].after.get("note").generation,4);
+  assert.equal(controller.isBusy(),false);
+  controller.dispose();
+}
+console.log("Delayed object and mixed motion: bounded FIFO, exact group prefixes, snapshot recovery and final position PASS");

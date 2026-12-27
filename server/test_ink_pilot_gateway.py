@@ -282,6 +282,7 @@ async def test_gateway_uses_bound_single_statement_without_changing_send_policy(
         kwargs["on_admitted"]()
         calls.clear()
         assert await identity.read_watermark(conn,board,actor)=={"head":8,"checkpoint_sequence":3}
+        assert isinstance(identity.read_watermark,ink_pilot_gateway.SingleStatementWatermark) is managed
         assert calls==["combined"]
         await identity.read(conn,board,actor)
         assert calls==["combined","ordinary","fence"]

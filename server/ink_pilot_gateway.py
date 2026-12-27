@@ -14,6 +14,7 @@ from uuid import UUID
 from fastapi import WebSocket
 from ink_socket import SocketIdentity, _serve_ink_socket
 from ink_room_registry import InkRoomRegistry
+from ink_room import SingleStatementWatermark
 from ink_protocol_fence import read_pilot_epoch, require_pilot_epoch, require_unversioned_stream, read_fenced_watermark
 
 
@@ -148,7 +149,9 @@ class InkPilotGateway:
                     await identity.read(conn,target,actor)
                     return await read_fenced_watermark(conn,target,epoch)
                 return SocketIdentity(identity.actor,read,identity.write,identity.seat_lease,authorize_batch,epoch,
-                    identity.authorize_object_motion,read_watermark,authorize_retirement=identity.authorize_retirement,
+                    identity.authorize_object_motion,
+                    SingleStatementWatermark(read_watermark) if identity.read_fenced is not None else read_watermark,
+                    authorize_retirement=identity.authorize_retirement,
                     presence_meta=identity.presence_meta)
             if identity.authorize_object_motion is not None:
                 raise PermissionError("object_motion_scope_required")

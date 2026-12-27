@@ -24,6 +24,7 @@ export type SelfhostUser = {
 };
 export type SelfhostSession = {access_token:string;refresh_token:string;expires_at:number;user:SelfhostUser};
 export type SelfhostBoard = {
+  native_created?:boolean;
   id:string;owner_id:string;title:string;role:SelfhostBoardRole;participant_role?:SelfhostParticipantRole;plan_read_only?:boolean;
   created_at:string;updated_at:string;
 };
@@ -2678,3 +2679,11 @@ export const selfhostFinishLesson=(lessonId:string,result:string,homework:string
 export type VNextBoardMetadata={revision:number;title:string;subject:string;background:import("./boardModel").BoardBackground;backgroundShared:boolean};
 export type VNextMetadataPatch=Partial<Pick<VNextBoardMetadata,"title"|"subject"|"backgroundShared">>&{background?:Partial<VNextBoardMetadata["background"]>};
 export const selfhostVNextMetadata=(boardId:string,epoch:number,patch?:VNextMetadataPatch)=>selfhostRequest<VNextBoardMetadata>(`/api/v1/boards/${encodeURIComponent(boardId)}/ink-vnext/metadata?epoch=${epoch}`,patch?{method:"PATCH",body:JSON.stringify(patch)}:{});
+
+export function replaceNativeDocument(board:string,document:import("./boardModel").DocumentData,
+  expected:{epoch:number;head:number;revision:number;initial?:boolean}){
+  const params=new URLSearchParams(Object.entries(expected).map(([k,v])=>[k,String(v)]));
+  return selfhostRequest<{backup:{id:string;title:string}|null;sequence:number;metadata:VNextBoardMetadata}>(
+    `/api/v1/boards/${encodeURIComponent(board)}/ink-vnext/replace?${params}`,
+    {method:"POST",body:JSON.stringify(document)},120000);
+}

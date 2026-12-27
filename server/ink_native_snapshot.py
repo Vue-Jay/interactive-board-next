@@ -87,7 +87,8 @@ def build_snapshot(stream, rows, sequence, ordering, locks):
             assets.add(body["assetId"])
     order = [key for key in order if key in poses or key in room._strokes]
     strokes = [dict(room._snapshot_stroke(s), generation=1) for s in room._strokes.values()]
-    checkpoint = encode({"sequence":1, "strokes":strokes, "tombstones":{}})
+    from ink_layout import copy_layout
+    checkpoint = encode({"sequence":1, "strokes":strokes, "tombstones":{}, **copy_layout(room.layout,set(order))})
     locked = [r["object_id"] for r in locks if r["object_id"] in room._strokes]
     return NativeSnapshot(poses, order, strokes, checkpoint, room.point_count, assets, locked)
 
