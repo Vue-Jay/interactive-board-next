@@ -12,6 +12,20 @@ restic init
 manage() { python3 "$here/manage.py" "$@"; }
 dc() { docker compose --env-file "$PWD/.env" -f "$here/compose.yaml" -p "$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env)" "$@"; }
 sql() { dc exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U lektrus -d lektrus "$@"; }
+check_fixture() {
+  [[ "$(sql -c 'select email from account_users')" == demo@example.invalid ]]
+  dc exec -T --user lektrus app python - <<'CHECK'
+from pathlib import Path
+assets = Path("/data/assets")
+names = [
+    "00000000-0000-4000-8000-000000000002",
+    "templates/00000000-0000-4000-8000-000000000003",
+    "materials",
+]
+for name in names:
+    assert (assets / name / ("a" * 32)).read_bytes() == b"abc"
+CHECK
+}
 reject() {
   local message=$1
   shift
@@ -22,7 +36,7 @@ reject() {
   echo "Rejected as expected: $message"
 }
 cleanup() {
-  for folder in "$root"/{source,target,damaged}; do
+  for folder in "$root"/{source,target,rollback,damaged}; do
     if [[ -f "$folder/.env" ]]; then
       (cd "$folder" && dc --profile '*' down -v) || true
     fi
@@ -30,7 +44,7 @@ cleanup() {
   python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$root"
 }
 trap cleanup EXIT
-mkdir "$root"/{source,target,damaged}
+mkdir "$root"/{source,target,rollback,damaged}
 cd "$root/source"
 manage init "$image" 18471 https://source.invalid
 dc up -d --wait app || { dc logs --tail=35 app db; exit 1; }
@@ -81,11 +95,12 @@ test -s "$root/amvera/source.counts"
 dc --profile "*" down -v
 cd "$root/target"
 manage init "$image" 18472 https://target.invalid
-manage restore "$bundle"
-reject 'Use a new isolated project' restore "$bundle"
+# Restore the external export through the same command used for the move.
+manage restore "$root/amvera"
+reject 'Use a new isolated project' restore "$root/amvera"
 manage start
-[[ "$(sql -c 'select email from account_users')" == demo@example.invalid ]]
-dc exec -T --user lektrus app python -c "from pathlib import Path; assert [p.read_bytes() for p in Path('/data/assets').rglob('a'*32)]==[b'abc']*3"
+check_fixture
+echo 'External export restored with matching source counts and all attachments'
 next_image=${2:-}
 if [[ -z "$next_image" ]]; then
   # A single-image smoke run still exercises replacement by immutable ID.
@@ -93,14 +108,28 @@ if [[ -z "$next_image" ]]; then
   printf 'FROM %s\nLABEL lektrus.rehearsal=next\n' "$image" | docker build -t "$next_image" -
 fi
 migration="SELECT count(*) FROM lektrus_schema_versions WHERE filename='214_board_access_plans.sql'"
-echo "Access plans before update: $(sql -c "$migration")"
+before_update=$(sql -c "$migration")
+echo "Access plans before update: $before_update"
 docker image inspect "$next_image" --format '{{.Id}}' > approved-image
 manage update
 test ! -e pending-update
 [[ "$(sql -c "$migration")" == 1 ]]
 echo "Access plans after update: $(sql -c "$migration")"
-[[ "$(sql -c 'select email from account_users')" == demo@example.invalid ]]
-dc exec -T --user lektrus app python -c "from pathlib import Path; assert [p.read_bytes() for p in Path('/data/assets').rglob('a'*32)]==[b'abc']*3"
+check_fixture
+# Restore the update's own backup using its project tag. A later write on the
+# upgraded copy must be absent in the pre-update recovery project.
+project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env)
+sql -c "UPDATE account_users SET email='post-update@example.invalid'"
+restic restore latest --tag "$project" --target "$root/pre-update"
+dc --profile "*" down -v
+cd "$root/rollback"
+manage init "$image" 18472 https://rollback.invalid
+manage restore "$root/pre-update/bundle"
+[[ "$(sql -c "$migration")" == "$before_update" ]]
+manage start
+[[ "$(sql -c "$migration")" == "$before_update" ]]
+check_fixture
+echo 'Pre-update image and backup recovered in a separate project'
 dc --profile "*" down -v
 cd "$root/damaged"
 manage init "$image" 18473 https://damaged.invalid
