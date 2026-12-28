@@ -385,7 +385,6 @@ async def current_user(request: Request, authorization: str | None = Header(None
         # participant capabilities. Journal reads remain administrator-only.
         board_requests = {
             ("GET", "/api/v1/boards/{board_id}/ink-vnext/presence"),
-            ("POST", "/api/v1/boards/{board_id}/pair"),
             ("GET", "/api/v1/boards/{board_id}/attachment-requests"),
             ("POST", "/api/v1/boards/{board_id}/attachment-requests"),
             ("POST", "/api/v1/boards/{board_id}/sync-journal"),
@@ -1044,10 +1043,7 @@ _board_pairs = PairRegistry()
 async def exchange_board_pair(board_id: UUID, body: PairRequest, request: Request, user=Depends(current_user)):
     from ink_role_policy import ink_participant_capabilities
     async with request.app.state.pool.acquire() as conn:
-        _, role = await board_access(conn, board_id, user["id"])
-        participant = await board_participant(conn, board_id, user, role)
-        if not ink_participant_capabilities(role, participant)[1]:
-            error(403, "Нет доступа к прямому соединению.")
+        await board_access(conn, board_id, user["id"])
     gateway = getattr(request.app.state, "ink_vnext_gateway", None)
     roster = _unique_presence(board_id)
     if gateway is not None:
