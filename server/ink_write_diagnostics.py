@@ -12,7 +12,7 @@ KINDS=frozenset(("begin","append","finish","translate","rotate","cut_circle",
     "cut_sweep","split","erase","restore","undo_cut","undo_cut_tree","discard_undo","object_translate"))
 PHASES=frozenset(("room_lock_wait","room_lock_release","append_total","pool_acquire",
     "pool_release","transaction_start","transaction_end","stream_lock","epoch",
-    "authorize_batch","authorize","guards","cut_load","cut_compute","order_update",
+    "authorize_batch","authorize","guards","cut_load","cut_compute","cut_effect","order_update",
     "operations_insert","stream_update","ack_send","receipt_lookup","stroke_lookup",
     "cut_persist","append_geometry","append_record","receipt_insert","queue_prefix"))
 _active=ContextVar("ink_write_timing",default=None)
@@ -75,7 +75,7 @@ class InkWriteDiagnostics:
         token=_active.set(trace)
         failed=False
         try:
-            yield
+            yield trace["phases"]
         except BaseException:
             failed=True
             raise

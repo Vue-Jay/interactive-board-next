@@ -3038,6 +3038,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const authorityInkPointer=useRef<{sticker?:StickerGesture;id:number;kind:"draw"|"cut";last:Point;touch:boolean}|null>(null);
   const [subjectEdits]=useState(createSubjectEdits);
   const [,refreshAuthority]=useState(0);
+  // Child canvas layout effects and SVG commits precede this callback.
+  useLayoutEffect(()=>{authorityEditor?.rendered?.(items)},[authorityEditor,items]);
   useLayoutEffect(()=>{
     if(!authorityEditor)return;
     const apply=()=>{
@@ -9418,7 +9420,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if (isInkItem(item)&&!item.inkMasks?.length&&isLiveSlot(item)){
         flush();layers.push({kind:"live",key:item.id});runKey="ink-after:"+item.id;
       }else if (isInkItem(item) && item.points?.length &&
-          !detailedInkIds.has(item.id)&&!item.inkMasks?.length) run.push(item);
+          !detailedInkIds.has(item.id)) run.push(item);
       else { flush(); layers.push({ kind: "item", key: item.id, item }); runKey="ink-after:"+item.id; }
     }
     flush();
@@ -10659,7 +10661,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
            <button type="button" className="board-recent-full" onClick={()=>{setRecentChangesOpen(false);void openHistory()}}>Вся история изменений</button>
          </aside>}
       {publicPresentation&&<div className="public-presentation-badge">Публичная презентация · ← → для навигации · F — полный экран</div>}
-      {!online&&<div className="offline-banner" role="status"><strong>Офлайн</strong><span>Можно продолжать работу с уже открытой локальной доской. Серверная синхронизация возобновится после подключения.</span></div>}{updateReady&&<div className="update-banner" role="status"><span>Доступна новая версия Lektrus.</span><button type="button" onClick={applyUpdate}>Обновить</button><button type="button" className="secondary" onClick={()=>setUpdateReady(null)}>Позже</button></div>}<header className={`topbar lectris-layout-${lectrisLayout}`}>
+      {!online&&<div className="offline-banner" role="status"><strong>Офлайн</strong><span>{authorityEditor?"Восстанавливаем соединение. Редактирование продолжится после подключения.":"Можно продолжать работу с уже открытой локальной доской. Серверная синхронизация возобновится после подключения."}</span></div>}{updateReady&&<div className="update-banner" role="status"><span>Доступна новая версия Lektrus.</span><button type="button" onClick={applyUpdate}>Обновить</button><button type="button" className="secondary" onClick={()=>setUpdateReady(null)}>Позже</button></div>}<header className={`topbar lectris-layout-${lectrisLayout}`}>
         <div className="topbar-left">
           <button
             className="back-to-boards board-home-button"
@@ -12518,7 +12520,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               transform: boardWorldTransform(view),
             }}
           >
-            {!committedDisplayItems.length && canEdit && (!authorityEditor||
+            {tool==="select" && !committedDisplayItems.length && canEdit && (!authorityEditor||
               authorityWelcomeReady(authorityEditor.getItems(),authorityEditor.session.status())) && (
               <div className="welcome-card">
                 <div className="welcome-badge">Пустая доска</div>

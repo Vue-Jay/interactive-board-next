@@ -17,7 +17,7 @@ export function changedInkBounds(before:Item|undefined,after:Item|undefined,zoom
   // Compare world coordinates, not bounding-box-relative points: expanding a
   // stroke towards the left can translate every saved local coordinate.
   // The predecessor point is included for the old/new round cap and join.
-  if(before&&after&&before.id===after.id&&!before.hidden&&!after.hidden&&
+  if(before&&after&&before.inkMasks===after.inkMasks&&before.id===after.id&&!before.hidden&&!after.hidden&&
     !before.rotation&&!after.rotation&&before.kind===after.kind&&
     before.color===after.color&&before.weight===after.weight&&
     before.points?.length&&after.points?.length){

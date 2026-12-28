@@ -112,3 +112,15 @@ async def test_draw_update_sends_only_new_slots_after_full_validation():
     assert not await draw("x","x")
     assert await draw("x","y") == (10,1)
     assert conn.sent == [(10,["x","y"],[["x",True],["y",True]])]
+
+
+def test_cut_forest_interleaved_with_archives_and_live_objects():
+    slots = [["label",True],["p",True],["old",False],["q",True],["top",True]]
+    cuts = [("cut","p",["l","r"]),("cut","q",[]),("cut","l",["a","b"]),("cut","a",[])]
+    expanded, order = apply_slots(slots,cuts)
+    assert expanded == [["label",True],["p",False],["l",False],["a",False],["b",True],
+                        ["r",True],["old",False],["q",False],["top",True]]
+    assert order == ["label","b","r","top"]
+    for invalid in [("cut","l",[]),("cut","r",["old"]),("cut","top",["a"])]:
+        with pytest.raises(OrderSlotsError):
+            apply_slots(slots,cuts+[invalid])

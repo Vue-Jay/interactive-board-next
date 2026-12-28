@@ -246,7 +246,21 @@ class ServerSyncJournal:
             return
         entry[1].append(trace)
 
-    def record_vnext_batch(self, board_id, actor_id, epoch, operations, receipts, elapsed_ms):
+    def record_vnext_phases(self, board_id, actor_id, epoch, phases):
+        from ink_write_diagnostics import PHASES
+        window = self.vnext_batches.get((board_id, actor_id, epoch))
+        if not window or not phases:
+            return
+        totals = window.setdefault("write_phases", {})
+        for name, sample in phases.items():
+            if name not in PHASES:
+                continue
+            row = totals.setdefault(name, {"count":0, "total_ms":0, "max_ms":0})
+            row["count"] += sample["count"]
+            row["total_ms"] += sample["total_ms"]
+            row["max_ms"] = max(row["max_ms"], sample["max_ms"])
+
+    def record_vnext_batch(self, board_id, actor_id, epoch, operations, receipts, elapsed_ms, *, phases=None):
         """Post-COMMIT metadata only; no queries, geometry, payload or ACK wait.
 
         Count new operations separately from duplicate receipts. Shared buffer
@@ -269,6 +283,7 @@ class ServerSyncJournal:
                      "operation_counts":{}, "first_ink_sequence":None, "last_ink_sequence":None,
                      "max_submit_ms":0, "submit_total_ms":0}
             self.vnext_batches[key] = entry
+        self.record_vnext_phases(board_id, actor_id, epoch, phases)
         entry["batches"] += 1
         entry["max_submit_ms"] = max(entry["max_submit_ms"], elapsed_ms)
         entry["submit_total_ms"] += elapsed_ms
@@ -291,6 +306,9 @@ class ServerSyncJournal:
             return
         board_id, actor_id, epoch = key
         started = entry.pop("started")
+        for sample in entry.get("write_phases", {}).values():
+            for field in ("total_ms", "max_ms"):
+                sample[field] = round(sample[field], 3)
         self.submit(board_id, actor_id, {"event":"vnext_commit_batch","engine":"vnext",
             "epoch":epoch, "transport":"socket", "window_ms":round((time.monotonic()-started)*1000),
             "occurred_at_ms":round(time.time()*1000), **entry})

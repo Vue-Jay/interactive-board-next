@@ -60,8 +60,14 @@ for(let n=0;n<runs;n++){
  after+=performance.now()-start;
 }
 const viewer=readFileSync(new URL("../src/ViewerInkLayer.tsx",import.meta.url),"utf8");
-assert.match(viewer,/useMemo\(\(\)=>indexInkStrokes\(strokes\),\[strokes\]\)/,
- "Build spatial index once per immutable z-order run");
+assert.match(viewer,/cached\?updateInkSpatialIndex\(cached.index,cached.strokes,strokes\):indexInkStrokes\(strokes\)/,
+ "Reuse the committed spatial index across repaints and update changed spans");
+assert.equal(output.updateInkSpatialIndex(indexed,ink,[...ink]),indexed);
+const masked=ink.slice();
+masked[0]={...ink[0],inkMasks:[[1,2,3,4,1]]};
+const updated=output.updateInkSpatialIndex(indexed,ink,masked);
+assert.equal(queryInkStrokes(updated,0,0,10,10)[0],masked[0]);
+assert.equal(queryInkStrokes(indexed,0,0,10,10)[0],ink[0]);
 assert.match(viewer,/queryInkStrokes\(spatialIndex,dirtyLeft,dirtyTop,dirtyRight,dirtyBottom\)/);
 assert.doesNotMatch(viewer,/for \(const item of strokes\)/,
  "Do not scan the full ink group on every viewport raster repaint");

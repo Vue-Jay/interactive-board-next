@@ -289,19 +289,32 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                VALUES($1,$2,$3,$4,$5,true)""" if bound else
             """INSERT INTO ink_vnext_receipts(board_id,actor,op_id,sequence,digest)
                VALUES($1,$2,$3,$4,$5)""")
-        # Distinct draw IDs cannot depend on a receipt inserted earlier in
-        # this batch. Pipeline those inserts with their journal rows. Preserve
-        # immediate lookup semantics for repeated IDs and every other kind.
-        drawing=(managed_pilot and not has_objects and layout_index<0 and
-                 all(op.kind in ("begin","append","finish") for op,_,_ in prepared))
-        deferred={} if drawing and len(prepared)>1 and len({op.op_id for op,_,_ in prepared})==len(prepared) else None
+        # Distinct IDs cannot depend on an earlier receipt in this packet.
+        # Mixed writes and repeated IDs retain sequential lookup semantics.
+        native_ink = managed_pilot and not has_objects and layout_index < 0
+        drawing = native_ink and all(op.kind in ("begin","append","finish") for op,_,_ in prepared)
+        cutting = native_ink and all(op.kind in ("cut_sweep","cut_whole") for op,_,_ in prepared)
+        unique = len({op.op_id for op,_,_ in prepared}) == len(prepared)
+        deferred = {} if (drawing or cutting) and len(prepared)>1 and unique else None
+        cut_batch = None
+        if cutting and unique and packed_start is None:
+            with write_phase("receipt_lookup"):
+                existing = {r["op_id"]:r for r in await conn.fetch("""
+                    SELECT op_id,sequence,digest FROM ink_vnext_receipts
+                    WHERE board_id=$1 AND actor=$2 AND op_id=ANY($3::text[])
+                """,board_id,actor,[op.op_id for op,_,_ in prepared])}
+            with write_phase("stroke_lookup"):
+                cut_batch = await geometry.CutBatch.load(conn,board_id,(op for op,_,_ in prepared))
         for index, (op, encoded, digest) in enumerate(prepared):
             layout = index==layout_index
             object_motion = index in object_indexes
             native_set = object_motion and object_kind=="object_set"
             simple_draw = (managed_pilot and packed_start is None and not object_motion
                            and not layout and op.kind in ("begin", "append", "finish"))
-            if simple_draw:
+            if cut_batch is not None:
+                current = cut_batch.strokes.get(op.stroke_id)
+                receipt = existing.get(op.op_id)
+            elif simple_draw:
                 with write_phase("stroke_lookup"):
                     current, receipt, protected = await _draw_state(conn,board_id,actor,op,guarded)
             else:
@@ -380,7 +393,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 if current and current.locked and not native_set:
                     raise PermissionError("protected_object")
             else:
-                if not simple_draw:
+                if not simple_draw and cut_batch is None:
                     with write_phase("stroke_lookup"):
                         current = await conn.fetchrow(
                             """SELECT generation,author,point_count,finished,erased
@@ -567,41 +580,50 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                 elif op.kind in ("cut_circle","cut_sweep","cut_whole"):
                     if op.offset!=current["point_count"] or (op.kind=="cut_whole" and not current["finished"]):
                         raise InvalidInkOperation("stroke_offset_or_finished")
-                    if await conn.fetchval(
+                    collision = (any(key in cut_batch.strokes for key in op.child_ids)
+                                 if cut_batch is not None else await conn.fetchval(
                         """SELECT EXISTS(SELECT 1 FROM ink_vnext_strokes
-                           WHERE board_id=$1 AND stroke_id=ANY($2::text[]))""",board_id,list(op.child_ids)):
+                           WHERE board_id=$1 AND stroke_id=ANY($2::text[]))""",board_id,list(op.child_ids)))
+                    if collision:
                         raise InvalidInkOperation("stroke_identity_conflict")
                     with write_phase("cut_load"):
-                        row=await geometry.geometry_row(conn,board_id,op.stroke_id)
-                        raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
-                        style=InkStyle(**geometry.decode(row["style"]))
-                        translation=tuple(geometry.decode(row["translation"]))
+                        if cut_batch is not None and op.stroke_id in cut_batch.created:
+                            raw,style = cut_batch.created[op.stroke_id]
+                            translation,rotation = (0,0),0
+                        else:
+                            row=await geometry.geometry_row(conn,board_id,op.stroke_id)
+                            raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
+                            style=InkStyle(**geometry.decode(row["style"]))
+                            translation=tuple(geometry.decode(row["translation"]))
+                            rotation=row["rotation"]
                     with write_phase("cut_compute"):
-                        fragments=await compute_cut(raw,_calculate_cut,translation,row["rotation"],style,op)
-                    child_styles={key:cut_style(style,translation,row["rotation"],op,run) for key,run in fragments}
-                    public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments,child_styles,
-                        (lambda:world_points(raw,translation,0)) if not row["rotation"] else None)
+                        fragments=await compute_cut(raw,_calculate_cut,translation,rotation,style,op)
+                        child_styles={key:cut_style(style,translation,rotation,op,run) for key,run in fragments}
+                    with write_phase("cut_effect"):
+                        public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments,child_styles,
+                                (lambda:world_points(raw,translation,0)) if not rotation else None)
                     if (strokes-1+len(fragments)>stroke_limit
                             or points-current["point_count"]+sum(len(run) for _,run in fragments)>point_limit):
                         raise InvalidInkOperation("ink_capacity")
                     if archived+current["point_count"]>MAX_ARCHIVED_POINTS:
                         raise InvalidInkOperation("archive_capacity")
-                    with write_phase("cut_persist"):
-                        await geometry.mark_erased(conn,board_id,op.stroke_id,actor)
-                        await conn.execute("UPDATE ink_vnext_geometry SET cut_children=$3::jsonb WHERE board_id=$1 AND stroke_id=$2",
-                                           board_id,op.stroke_id,geometry.encode(op.child_ids))
-                        await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",
-                                           board_id,op.stroke_id)
-                        archived+=current["point_count"]
-                        points-=current["point_count"]
-                        strokes-=1
-                        for key,run in fragments:
-                            await conn.execute(
-                                """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
-                                   VALUES($1,$2,1,$3,$4,true)""",board_id,key,current["author"],len(run))
-                            await geometry.create_geometry(conn,board_id,key,child_styles[key],run)
-                            points+=len(run)
-                            strokes+=1
+                    if cut_batch is not None:
+                        cut_batch.replace(op,fragments,child_styles)
+                    else:
+                        with write_phase("cut_persist"):
+                            await geometry.mark_erased(conn,board_id,op.stroke_id,actor)
+                            await conn.execute("UPDATE ink_vnext_geometry SET cut_children=$3::jsonb WHERE board_id=$1 AND stroke_id=$2",
+                                               board_id,op.stroke_id,geometry.encode(op.child_ids))
+                            await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",
+                                               board_id,op.stroke_id)
+                            for key,run in fragments:
+                                await conn.execute(
+                                    """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
+                                       VALUES($1,$2,1,$3,$4,true)""",board_id,key,current["author"],len(run))
+                                await geometry.create_geometry(conn,board_id,key,child_styles[key],run)
+                    archived+=current["point_count"]
+                    points+=sum(len(run) for _,run in fragments)-current["point_count"]
+                    strokes+=len(fragments)-1
                 elif op.kind == "split":
                     if op.offset != current["point_count"]:
                         raise InvalidInkOperation("stroke_offset_or_finished")
@@ -695,6 +717,9 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
         if mixed and committed and len(committed)!=len(prepared):
             raise InkJournalError("partial_mixed_retry")
         if committed:
+            if cut_batch is not None:
+                with write_phase("cut_persist"):
+                    await cut_batch.persist(conn,board_id,actor)
             if order_changes:
                 with write_phase("order_update"):
                     order_fence = await advance_order(conn, board_id, old_head=stream["head"],
@@ -747,7 +772,12 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
     # Only hand immutable data to the local delivery cache AFTER commit and
     # pool release. Never expose a failed transaction, duplicate or partial
     # replay. Include the same server-generated order proof as the SQL row.
-    if _draw_pages is not None and drawing and not any(r.duplicate for r in receipts):
+    # Bounded 32-op cuts can use the same immutable post-commit page.
+    # Extended history packets must still pass the reader's aggregate limit.
+    cache_cut = cutting and len(committed)<=MAX_BATCH and sum(
+        160+len(payload.encode("utf-8"))+len(effect.encode("utf-8"))
+        for _,payload,effect in committed) <= MAX_PAGE_BYTES
+    if _draw_pages is not None and (drawing or cache_cut) and not any(r.duplicate for r in receipts):
         if committed:
             batch=tuple(CommittedRecord(seq,actor,payload,effect) for seq,payload,effect in committed)
         else:

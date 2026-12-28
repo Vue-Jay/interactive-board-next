@@ -349,7 +349,7 @@ class InkRoom:
             self._maintenance=None
 
     async def submit(self,actor: UUID,frames,*,authorize: Authorize,authorize_batch=None,pilot_epoch=None,
-                     authorize_object_motion=None,request_id=None):
+                     authorize_object_motion=None,request_id=None,write_phases=None):
         if authorize_object_motion is not None and not self.object_motion:
             raise InkJournalError("object_motion_not_enabled")
         if self._closed:
@@ -358,7 +358,7 @@ class InkRoom:
             raise InkJournalError("room_busy")
         self._writers+=1
         try:
-            with self._write_diagnostics.batch(frames):
+            with self._write_diagnostics.batch(frames) as phases:
                 async with write_context(self._write_lock,"room_lock_wait","room_lock_release"):
                     if self._closed:
                         raise InkJournalError("room_closed")
@@ -385,6 +385,8 @@ class InkRoom:
                     return receipts
         finally:
             self._writers-=1
+            if write_phases is not None:
+                write_phases.update(phases)
 
     async def deliver(self,actor: UUID,after: int,*,authorize: AuthorizeRead,
                       send: Callable[[JournalPage],Awaitable[None]],

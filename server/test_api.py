@@ -1523,9 +1523,10 @@ async def test_vnext_diagnostics_count_only_committed_receipts_and_flush_on_expo
     monkeypatch.setattr(module,"write_sync_events",write)
     writer=ServerSyncJournal(object())
     writer.record_vnext_batch(board,TEACHER,1,[{"type":"begin","points":"PRIVATE"},{"type":"append","points":"PRIVATE"}],
-        [SimpleNamespace(sequence=2,duplicate=False),SimpleNamespace(sequence=3,duplicate=False)],12)
+        [SimpleNamespace(sequence=2,duplicate=False),SimpleNamespace(sequence=3,duplicate=False)],12,phases={"cut_load":{"count":1,"total_ms":3.25,"max_ms":3.25},"PRIVATE":{}})
     writer.record_vnext_batch(board,TEACHER,1,[{"type":"append","points":"PRIVATE"},{"type":"object_set","body":"PRIVATE"}],
-        [SimpleNamespace(sequence=3,duplicate=True),SimpleNamespace(sequence=4,duplicate=False)],24)
+        [SimpleNamespace(sequence=3,duplicate=True),SimpleNamespace(sequence=4,duplicate=False)],24,phases={"cut_load":{"count":2,"total_ms":4.0,"max_ms":2.5}})
+    writer.record_vnext_phases(board,TEACHER,1,{"ack_send":{"count":1,"total_ms":1.5,"max_ms":1.5}})
     assert writer.metadata()["server_vnext_windows_buffered"]==1 and not stored
     writer.flush_vnext(board)
     await writer.drain()
@@ -1536,6 +1537,8 @@ async def test_vnext_diagnostics_count_only_committed_receipts_and_flush_on_expo
     assert row["first_ink_sequence"]==2 and row["last_ink_sequence"]==4
     assert row["operation_counts"]=={"begin":1,"append":1,"object_set":1}
     assert row["max_submit_ms"]==24 and row["submit_total_ms"]==36
+    assert row["write_phases"]=={"cut_load":{"count":3,"total_ms":7.25,"max_ms":3.25},
+                                 "ack_send":{"count":1,"total_ms":1.5,"max_ms":1.5}}
     assert "PRIVATE" not in json.dumps(row) and "version" not in row
     assert export_metadata(stored,1,writer)["latest_server_version"]==1
     assert writer.metadata()["server_vnext_windows_buffered"]==0

@@ -454,6 +454,12 @@ assert.match(instrument,/if\(g\.mode==="move"\)\{[\s\S]*?onUpdate\(item\.id,\{x:
  const run=inkRunBounds([pen]);assert.ok(run.y< -490&&run.y+run.height>500);
  assert.ok(inkRunDirtyBounds([pen],[],1).top< -490);
  const horizontal={...pen,rotation:0};
+ const masked={...horizontal,inkMasks:[[100,5,120,5,2]]};
+ for(const [prev,next] of [[horizontal,masked],[masked,horizontal]]){
+  const dirty=inkRunDirtyBounds([prev],[next],1);
+  assert.ok(dirty&&dirty.left<=98&&dirty.right>=122&&dirty.top<=3&&dirty.bottom>=7,
+    "Mask-only changes must invalidate the affected pixels in both directions");
+ }
  assert.deepEqual(queryInkStrokes(updateInkSpatialIndex(indexInkStrokes([horizontal]),[horizontal],[pen]),480,-490,520,-400),[pen]);
  const turn=inkRunDirtyBounds([horizontal],[pen],1);
  assert.ok(turn.left<0&&turn.right>1000&&turn.top< -490&&turn.bottom>500);

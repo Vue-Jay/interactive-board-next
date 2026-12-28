@@ -499,10 +499,26 @@ await import("./test-ink-pilot-camera.mjs");
   assert.equal(gated.getState(),"blocked");assert.equal(staleSignal.aborted,true);
   stale();await tick();assert.equal(sockets.length,before+1);assert.equal(queue[0],retained);
   gated.close();assert.equal(timers.size,0);
+  const {InkAdmissionUnavailable}=load("inkVNextTransport");
+  let reads=0;
+  const reconnecting=createInkTransport({url:"ws://localhost/ink",token:async()=>"grant-"+(++reads),outbox,
+    socket:()=>new FakeSocket(),schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
+    connectionAdmission:{prepare:async token=>{
+      if(token==="grant-1")throw new InkAdmissionUnavailable();
+      assert.equal(token,"grant-2");
+    },revoke(){}}});
+  reconnecting.start();await tick();
+  assert.equal(reconnecting.getState(),"offline");assert.equal(sockets.length,before+1);
+  const retryAdmission=[...timers].find(([,t])=>t.ms===250);assert.ok(retryAdmission);
+  timers.delete(retryAdmission[0]);retryAdmission[1].fn();await tick();
+  const admitted=sockets.at(-1);admitted.open();assert.equal(JSON.parse(admitted.sent[0]).token,"grant-2");
+  ready(admitted);snapshot(admitted,0);caught(admitted,0);await tick();
+  assert.equal(admitted.sent[1],retained.wire);reconnecting.close();
+  assert.equal(timers.size,0);
   const denied=createInkTransport({url:"ws://localhost/ink",token:async()=>"denied",outbox,socket:()=>new FakeSocket(),
     schedule:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer},cancel:id=>timers.delete(id),
     connectionAdmission:{prepare:async()=>{throw Error("denied")},revoke(){}}});
-  denied.start();await tick();assert.equal(denied.getState(),"blocked");assert.equal(sockets.length,before+1);
+  denied.start();await tick();assert.equal(denied.getState(),"blocked");assert.equal(sockets.length,before+2);
   assert.equal(queue[0],retained);denied.close();queue.length=0;
   console.log("Connection admission: same token, no early socket, revoke, timeout and retained FIFO PASS");
 }

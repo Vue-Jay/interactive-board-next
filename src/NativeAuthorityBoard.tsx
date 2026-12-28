@@ -1,3 +1,4 @@
+import {InkAdmissionUnavailable} from "./inkVNextTransport";
 import {createLayerProjection} from "./inkVNextLayout";
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from "react";
 import {useAdminInvisiblePreference} from "./adminInvisiblePreference";
@@ -52,6 +53,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     let cancelled=false,session:Session|Owned|undefined,admitted=false,frameId=0;
     type Timing=import("./inkVNextTransport").InkTimingEvent&{atMs:number};
     const timing:Timing[]=[];
+    let projected:{items:Item[];sequence:number;started:number}|undefined;
     const timingCapacity=4096;
     let timingIndex=0;
     const trace=(event:import("./inkVNextTransport").InkTimingEvent)=>{
@@ -100,6 +102,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         lastPainted=painted;
       }
       const nextControls=[session.canUndo(),session.canRedo(),state.writable,state.state,session.canStartGesture("draw"),session.canStartGesture("cut")].join("/");
+      if(previous!==current&&current)projected={items:current,sequence:state.sequence,started:performance.now()};
       if(previous!==current||controls!==nextControls){controls=nextControls;publish()}
     }
     function schedule(){
@@ -157,10 +160,19 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       const connectionAdmission={
         async prepare(secret:string,signal:AbortSignal){
           disposeAssets();admitted=false;accepted=null;current=null;projection.reset();setReady(false);setEditReady(false);publish();
-          const response=await fetch(controlledAdmissionUrl(config.url,location.hostname,config.board,config.applicationOrigin),
-            {headers:{Authorization:"Bearer "+secret},credentials:"omit",redirect:"error",cache:"no-store",signal});
-          if(!response.ok||signal.aborted)throw Error("native_reauthorization");
-          const fresh=classifyApplicationEntry(await response.json(),config.board,config.author,config.applicationOrigin);
+          const url=controlledAdmissionUrl(config.url,location.hostname,config.board,config.applicationOrigin);
+          let payload:unknown;
+          try{
+            const response=await fetch(url,{headers:{Authorization:"Bearer "+secret},
+              credentials:"omit",redirect:"error",cache:"no-store",signal});
+            if([408,502,503,504].includes(response.status))throw new InkAdmissionUnavailable();
+            if(!response.ok||signal.aborted)throw Error("native_reauthorization");
+            payload=await response.json();
+          }catch(error){
+            if(!signal.aborted&&error instanceof TypeError)throw new InkAdmissionUnavailable();
+            throw error;
+          }
+          const fresh=classifyApplicationEntry(payload,config.board,config.author,config.applicationOrigin);
           if(signal.aborted||fresh.nativeBoard!==config.nativeBoard||fresh.importedEditor!==config.importedEditor||fresh.editableImport!==config.editableImport||
             fresh.objectMotion!==true||!("rasterGrant" in fresh)||canonical(fresh.rasterGrant)!==canonical(grant)||
             fresh.canWrite!==config.canWrite||fresh.pilotEpoch!==config.pilotEpoch||
@@ -271,6 +283,15 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         liveInk:{get:opened.get,subscribeChanges:opened.subscribeChanges},
         physicalPreviews:editable?opened.physicalPreviews:undefined,
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
+        rendered(items){
+          if(projected?.items!==items)return;
+          const {sequence,started}=projected;
+          projected=undefined;
+          trace({phase:"render_commit",sequence,elapsedMs:performance.now()-started});
+          if(!document.hidden)requestAnimationFrame(()=>{
+            if(!cancelled&&!document.hidden)trace({phase:"next_frame",sequence,elapsedMs:performance.now()-started});
+          });
+        },
         readTiming:()=>({timeOrigin:performance.timeOrigin,events:timing.length<timingCapacity?timing.slice():
           [...timing.slice(timingIndex),...timing.slice(0,timingIndex)]}),
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},

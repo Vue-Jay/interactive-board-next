@@ -172,3 +172,74 @@ async def restore_geometry(conn,board_id,stroke_id,actor: UUID,*,cut=False):
     if restored is None:
         raise InvalidInkOperation("restore_not_allowed")
 
+
+
+class CutBatch:
+    """Projection local to a single, stream-locked, cut-only transaction.
+
+    Existing chunks are checked on first use. A descendant can only come
+    from this batch's exact server clip, never from a client prediction.
+    Keep intermediate archives for undo, including already consumed children.
+    """
+
+    def __init__(self, rows):
+        self.strokes = {row["stroke_id"]: dict(row) for row in rows}
+        self.created = {}
+        self.cuts = {}
+
+    @classmethod
+    async def load(cls, conn, board, operations):
+        keys = {key for op in operations for key in (op.stroke_id, *op.child_ids)}
+        rows = await conn.fetch("""
+            SELECT stroke_id,generation,author,point_count,finished,erased
+            FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=ANY($2::text[])
+        """, board, list(keys))
+        return cls(rows)
+
+    def replace(self, op, fragments, styles):
+        source = self.strokes[op.stroke_id]
+        source["erased"] = True
+        self.cuts[op.stroke_id] = op.child_ids
+        for key, run in fragments:
+            self.strokes[key] = dict(generation=1,author=source["author"],
+                                     point_count=len(run),finished=True,erased=False)
+            self.created[key] = run, styles[key]
+
+    async def persist(self, conn, board, actor):
+        if not self.cuts:
+            return
+        roots = [key for key in self.cuts if key not in self.created]
+        count = await conn.fetchval("""
+            WITH archived AS (
+                UPDATE ink_vnext_geometry g SET erased_by=$2,cut_children=c.children::jsonb
+                FROM unnest($3::text[],$4::text[]) AS c(id,children)
+                WHERE g.board_id=$1 AND g.stroke_id=c.id AND g.erased_by IS NULL
+                RETURNING g.stroke_id
+            ), removed AS (
+                UPDATE ink_vnext_strokes s SET erased=true FROM archived a
+                WHERE s.board_id=$1 AND s.stroke_id=a.stroke_id AND NOT s.erased
+                RETURNING s.stroke_id
+            ) SELECT count(*) FROM removed
+        """,board,actor,roots,[encode(self.cuts[k]) for k in roots])
+        if count != len(roots):
+            raise InkGeometryError("already_erased_geometry")
+        if not self.created:
+            return
+        await conn.executemany("""
+            WITH stroke AS (
+                INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished,erased)
+                VALUES($1,$2,1,$3,$4,true,$5::uuid IS NOT NULL) RETURNING board_id,stroke_id
+            )
+            INSERT INTO ink_vnext_geometry(board_id,stroke_id,erased_by,cut_children,style,raw_bounds)
+            SELECT board_id,stroke_id,$5,$6::jsonb,$7::jsonb,$8::jsonb FROM stroke
+        """, ((board,key,self.strokes[key]["author"],len(run),
+               actor if key in self.cuts else None,
+               encode(self.cuts[key]) if key in self.cuts else None,
+               encode(style_payload(style)),encode(_bounds(tuple(run))))
+              for key,(run,style) in self.created.items()))
+        await conn.executemany("""
+            INSERT INTO ink_vnext_chunks(board_id,stroke_id,start_offset,points)
+            VALUES($1,$2,$3,$4::jsonb)
+        """, ((board,key,start,encode(run[start:start+MAX_PACKET_POINTS]))
+              for key,(run,_) in self.created.items()
+              for start in range(0,len(run),MAX_PACKET_POINTS)))

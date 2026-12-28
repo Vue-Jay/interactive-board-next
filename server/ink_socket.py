@@ -482,6 +482,7 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 except Resnapshot as exc:
                     # Fixed internal reason labels only, no object or actor IDs.
                     room._resnapshot_reasons[exc.reason]=room._resnapshot_reasons.get(exc.reason,0)+1
+                    log("vnext_resnapshot", reason=exc.reason)
                     with room._diagnostics.context("resnapshot",diagnostic):
                         cursor=await snapshot()
 
@@ -647,8 +648,10 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     raise BadFrame("invalid_submit")
                 request=frame["request_id"]
                 started=asyncio.get_running_loop().time() if journal is not None else 0
+                phases = {} if journal is not None else None
                 try:
                     receipts=await room.submit(actor,frame["operations"],authorize=identity.write,
+                        **({"write_phases":phases} if phases is not None else {}),
                         **({"authorize_batch":identity.authorize_batch} if identity.authorize_batch is not None else {}),
                         **({"pilot_epoch":identity.pilot_epoch} if identity.pilot_epoch is not None else {}),
                         **({"authorize_object_motion":identity.authorize_object_motion} if requested_motion else {}),
@@ -665,11 +668,13 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                     return
                 if journal is not None:
                     journal.record_vnext_batch(board_id,actor,identity.pilot_epoch,frame["operations"],receipts,
-                        round((asyncio.get_running_loop().time()-started)*1000))
-                with room._write_diagnostics.batch(frame["operations"],kind="ack"):
+                        round((asyncio.get_running_loop().time()-started)*1000),phases=phases)
+                with room._write_diagnostics.batch(frame["operations"],kind="ack") as ack_phases:
                     with write_phase("ack_send"):
                         await send({"type":"ack","request_id":request,"receipts":[
                             {"op_id":r.op_id,"sequence":r.sequence,"duplicate":r.duplicate} for r in receipts]})
+                if journal is not None:
+                    journal.record_vnext_phases(board_id,actor,identity.pilot_epoch,ack_phases)
 
         async def reader():
             with room._diagnostics.context("live",diagnostic):

@@ -54,10 +54,41 @@ def _draw_tail(slots, changes, prior, seen):
     return [[key, True] for key in added], added
 
 
+def _cut_slots(slots, changes, prior, seen):
+    """Expand the ordered cut forest once. Each old position remains an
+    undo anchor, including children consumed later in this transaction."""
+    live = set(prior)
+    children = {}
+    for _, key, related in changes:
+        if key not in live:
+            raise OrderSlotsError("mixed_slots_identity" if key in seen else "mixed_slots_missing")
+        live.remove(key)
+        for child in related:
+            if not isinstance(child, str) or child in seen:
+                raise OrderSlotsError("mixed_slots_identity")
+            seen.add(child)
+            live.add(child)
+        if len(seen) > MAX_SLOTS or len(live) > MAX_LIVE:
+            raise OrderSlotsError("mixed_slots_capacity")
+        children[key] = related
+    result, order = [], []
+    stack = [slot[0] for slot in reversed(slots)]
+    while stack:
+        key = stack.pop()
+        result.append([key,key in live])
+        if key in live:
+            order.append(key)
+        elif key in children:
+            stack.extend(reversed(children[key]))
+    return result, order
+
+
 def _apply_checked(slots, changes, prior, seen):
     if changes and all(kind == "begin" for kind, _, _ in changes):
         new_slots, added = _draw_tail(slots, changes, prior, seen)
         return slots + new_slots, prior + added
+    if changes and all(kind == "cut" for kind, _, _ in changes):
+        return _cut_slots(slots, changes, prior, seen)
     slots = [slot[:] for slot in slots]
     for kind, key, related in changes:
         positions = {slot[0]: i for i, slot in enumerate(slots)}

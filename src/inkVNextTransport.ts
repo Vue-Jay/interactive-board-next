@@ -17,6 +17,9 @@ import {checkedInkBoard,matchesInkBoard} from "./inkPilotBoardScope";
 import {createQueueConfirmation} from "./inkVNextQueueConfirmation";
 
 export type InkConnectionState="offline"|"connecting"|"syncing"|"online"|"blocked"|"closed";
+// Only the admission adapter may identify a transient failure. Never
+// reinterpret an authorization, scope or protocol rejection as retryable.
+export class InkAdmissionUnavailable extends Error {}
 export type InkConnectionAdmission={prepare:(token:string,signal:AbortSignal)=>Promise<void>;revoke:()=>void};
 /** Application-only lease; isolated token providers remain unchanged.
  * expiresAt is Unix milliseconds, never inferred from untrusted wire data. */
@@ -40,7 +43,7 @@ type Options={
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean;onAdmissionChange?:()=>void};
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
-export type InkTimingEvent={phase:"input"|"outbox"|"send"|"receive"|"apply"|"ack"|"retire"|"projection";
+export type InkTimingEvent={phase:"input"|"outbox"|"send"|"receive"|"apply"|"ack"|"retire"|"projection"|"render_commit"|"next_frame";
   requestId?:string;sequence?:number;samples?:number;elapsedMs?:number};
 export type InkFocusCommand={senderName:string;centerX:number;centerY:number;zoom:number};
 const ACK_TIMEOUT=15000, HEARTBEAT=10000, MAX_BUFFER=1024*1024;
@@ -485,8 +488,9 @@ export function createInkTransport(options:Options){
         clearTimer(watch);
         watch=schedule(()=>block("connection_admission_timeout"),CONNECTION_ADMISSION_TIMEOUT);
         try{await options.connectionAdmission.prepare(token,controller.signal)}
-        catch{if(generation===epoch&&!stopped&&!blocked){
+        catch(error){if(generation===epoch&&!stopped&&!blocked){
           if(replacementKnown())reconnect("credential_replaced");
+          else if(error instanceof InkAdmissionUnavailable)reconnect("admission_unavailable");
           else block("connection_admission_denied");
         }return}
         if(generation!==epoch||stopped||blocked||controller.signal.aborted)return;

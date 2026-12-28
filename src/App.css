@@ -8813,3 +8813,5 @@ html body .app.viewer-mode .workspace .board-controls{left:calc(12px + var(--lek
 
 .topbar-more-popover .legacy-draft-action>summary{cursor:pointer;padding:9px 12px;font-size:14px}
 .topbar-more-popover .legacy-draft-action [data-legacy-retained-recovery]{display:grid;gap:6px;overflow-wrap:anywhere;padding:8px;font-size:13px}
+
+[data-board-authority="vnext"] .offline-banner{position:fixed;top:60px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;pointer-events:none;border-radius:10px}

@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { Item, View } from "./boardModel";
 import {inkCanvasBudget,reuseInkCanvasBacking,MAX_INK_CANVAS_PIXELS} from "./inkCanvasBudget";
-import {indexInkStrokes,updateInkSpatialIndex,queryInkStrokes,type InkSpatialIndex} from "./inkSpatialIndex";
+import {inkRasterBounds,indexInkStrokes,updateInkSpatialIndex,queryInkStrokes,type InkSpatialIndex} from "./inkSpatialIndex";
 import {inkRunDirtyBounds} from "./inkDirtyBounds";
 
 type ViewportSize = { width: number; height: number };
@@ -11,6 +11,27 @@ type RasterCache = {
   zoom: number; width: number; height: number; strokes: Item[];
   pixelWidth:number;pixelHeight:number;index:InkSpatialIndex;maxPixels:number;dpr:number;
 };
+
+// One shared scratch tile, never bigger than the current bounded backing
+// store. Only this stroke is composited with destination-out. Applying it
+// directly to the group would also erase other participants' ink below it.
+let scratch:HTMLCanvasElement|undefined;
+function maskedTile(item:Item, left:number, top:number, sx:number, sy:number, canvas:HTMLCanvasElement){
+  const bounds=inkRasterBounds(item);
+  const x=Math.max(0,Math.floor((bounds.left-left)*sx)-1);
+  const y=Math.max(0,Math.floor((bounds.top-top)*sy)-1);
+  const w=Math.min(canvas.width,Math.ceil((bounds.right-left)*sx)+1)-x;
+  const h=Math.min(canvas.height,Math.ceil((bounds.bottom-top)*sy)+1)-y;
+  if(w<=0||h<=0)return;
+  scratch??=document.createElement("canvas");
+  reuseInkCanvasBacking(scratch,w,h);
+  const ctx=scratch.getContext("2d");
+  if(!ctx||ctx.isContextLost?.())return;
+  ctx.resetTransform();
+  ctx.clearRect(0,0,w,h);
+  ctx.setTransform(sx,0,0,sy,-left*sx-x,-top*sy-y);
+  return {ctx,x,y,canvas:scratch};
+}
 
 /**
  * Read-only ink is rasterized in contiguous z-order batches instead of one
@@ -143,31 +164,70 @@ const ViewerInkLayer = memo(function ViewerInkLayer({
       if (item.hidden || !item.points?.length) continue;
       // The spatial query already checks the rotated world extent. Repeating
       // the old unrotated rectangle check here clipped visible rotated ink.
+      const masks=item.inkMasks;
+      const tile=masks?.length?maskedTile(item,left,top,pixels.scaleX,pixels.scaleY,canvas):undefined;
+      const paint=tile?.ctx??ctx;
       const weight = item.weight ?? 3;
-      ctx.save();
+      paint.save();
       if (item.rotation) {
         const cx = item.x + item.width / 2, cy = item.y + item.height / 2;
-        ctx.translate(cx, cy);
-        ctx.rotate(item.rotation * Math.PI / 180);
-        ctx.translate(-cx, -cy);
+        paint.translate(cx, cy);
+        paint.rotate(item.rotation * Math.PI / 180);
+        paint.translate(-cx, -cy);
       }
-      ctx.globalAlpha = item.kind === "marker" ? 0.32 : 1;
-      ctx.strokeStyle = item.color ?? "#000000";
-      ctx.fillStyle = item.color ?? "#000000";
-      ctx.lineWidth = weight; ctx.lineCap = "round"; ctx.lineJoin = "round";
-      const points = item.points;
-      ctx.beginPath();
-      if (points.length === 1) {
-        ctx.arc(item.x + points[0].x, item.y + points[0].y, weight / 2, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.moveTo(item.x + points[0].x, item.y + points[0].y);
-        for (let index = 1; index < points.length; index++) {
-          ctx.lineTo(item.x + points[index].x, item.y + points[index].y);
+      if(masks?.length&&!tile){
+        // A lost scratch context must never expose an erased region.
+        // Intersect one complement at a time so overlaps remain holes.
+        const pad=weight+1;
+        for(const [x,y,u,v,r] of masks){
+          const angle=Math.atan2(v-y,u-x);
+          paint.beginPath();
+          paint.rect(item.x-pad,item.y-pad,item.width+2*pad,item.height+2*pad);
+          paint.closePath();
+          paint.moveTo(item.x+u+r*Math.sin(angle),item.y+v-r*Math.cos(angle));
+          paint.arc(item.x+u,item.y+v,r,angle-Math.PI/2,angle+Math.PI/2);
+          paint.arc(item.x+x,item.y+y,r,angle+Math.PI/2,angle+3*Math.PI/2);
+          paint.closePath();
+          paint.clip("evenodd");
         }
-        ctx.stroke();
       }
-      ctx.restore();
+      paint.globalAlpha = item.kind === "marker" ? 0.32 : 1;
+      paint.strokeStyle = item.color ?? "#000000";
+      paint.fillStyle = item.color ?? "#000000";
+      paint.lineWidth = weight; paint.lineCap = "round"; paint.lineJoin = "round";
+      const points = item.points;
+      paint.beginPath();
+      if (points.length === 1) {
+        paint.arc(item.x + points[0].x, item.y + points[0].y, weight / 2, 0, Math.PI * 2);
+        paint.fill();
+      } else {
+        paint.moveTo(item.x + points[0].x, item.y + points[0].y);
+        for (let index = 1; index < points.length; index++) {
+          paint.lineTo(item.x + points[index].x, item.y + points[index].y);
+        }
+        paint.stroke();
+      }
+      if(tile&&masks){
+        paint.globalCompositeOperation="destination-out";
+        paint.globalAlpha=1;
+        for(const [x,y,u,v,r] of masks){
+          paint.beginPath();
+          if(x===u&&y===v){
+            paint.arc(item.x+x,item.y+y,r,0,2*Math.PI);
+            paint.fill();
+          }else{
+            paint.lineWidth=r*2;
+            paint.moveTo(item.x+x,item.y+y);
+            paint.lineTo(item.x+u,item.y+v);
+            paint.stroke();
+          }
+        }
+        ctx.save();
+        ctx.resetTransform();
+        ctx.drawImage(tile.canvas,tile.x,tile.y);
+        ctx.restore();
+      }
+      paint.restore();
     }
     ctx.restore();
   }, [strokes, bounds, view.x, view.y, view.zoom, viewport.width, viewport.height,maxPixels,dpr,contextEpoch]);

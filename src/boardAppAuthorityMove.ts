@@ -18,6 +18,7 @@ export type BoardAppAuthorityEditor={
   cursors?:{send:(x:number,y:number)=>void;subscribe:(fn:(rows:RemoteCursor[])=>void)=>()=>void};
   focus?:{available:()=>boolean;send:(targets:readonly string[],x:number,y:number,zoom:number)=>boolean;subscribe:(fn:(command:InkFocusCommand)=>void)=>()=>void};
   readTiming?:()=>unknown;
+  rendered?:(items:Item[])=>void;
   /** Null means the authenticated projection is not available. The host
    * must not supply a stale legacy document as a fallback. */
   getItems:()=>Item[]|null;

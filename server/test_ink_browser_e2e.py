@@ -4415,8 +4415,8 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             guest_page.on("response",lambda response:guest_responses.append((response.url,response.status)))
                             await guest_page.goto(origin+"/board/"+str(board))
                             await ready(guest_page)
-                            for path in ("/ink-vnext/presence","/attachment-requests"):
-                                endpoint=api_origin+guest_root+path
+                            for guest_path in ("/ink-vnext/presence","/attachment-requests"):
+                                endpoint=api_origin+guest_root+guest_path
                                 for _ in range(100):
                                     if (endpoint,200) in guest_responses:break
                                     await asyncio.sleep(.1)
