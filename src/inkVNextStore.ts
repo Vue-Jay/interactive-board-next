@@ -62,6 +62,29 @@ function style(raw:Json){
   }
   return {kind:raw.kind,color:raw.color,weight,...(masks?.length?{masks}:{})} as const;
 }
+// The reference format can only be used for unrotated, confirmed source
+// samples. Validate the entire page before installing any resulting child.
+function fragmentPoints(child:Json,source:ConfirmedStroke,raw:()=>InkPoint[],fence:{at:number;total:number}):readonly InkPoint[]{
+  if(child.pointRuns===undefined)return points(child.points,400);
+  requireInk(child.points===undefined&&source.rotation===0&&Array.isArray(child.pointRuns)&&
+    child.pointRuns.length>0&&child.pointRuns.length<=MAX_POINTS,"invalid_fragment_runs");
+  const input=raw(),out:InkPoint[]=[];
+  for(const entry of child.pointRuns){
+    if(Array.isArray(entry)){requireInk(out.length<MAX_POINTS&&fence.total<MAX_POINTS,"ink_capacity");
+      out.push(pair(entry));fence.total++;continue}
+    const span=object(entry);
+    requireInk(Object.keys(span).length===2,"invalid_fragment_span");
+    const start=integer(span.start,fence.at,input.length-1),end=integer(span.end,start+1,input.length);
+    requireInk(fence.total+end-start<=MAX_POINTS,"ink_capacity");
+    for(let i=start;i<end;i++){
+      const p=input[i],x=p[0]+source.translation[0],y=p[1]+source.translation[1];
+      out.push(pair([x,y]));
+    }
+    fence.at=end;fence.total+=end-start;
+  }
+  requireInk(out.length>0,"invalid_fragment_runs");
+  return Object.freeze(out);
+}
 function stroke(raw:Json,key:string,p:readonly InkPoint[],finished:boolean):ConfirmedStroke {
   return Object.freeze({id:key,generation:integer(raw.generation,1,Number.MAX_SAFE_INTEGER),
     author:raw.author===null&&finished?null:id(raw.author),...style(raw),count:p.length,finished,
@@ -491,11 +514,13 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
           requireInk(Array.isArray(effect.children)&&effect.children.length<=32,"invalid_children");
           put(key,null);
           const seen=new Set<string>([key]);
+          let sourcePoints:InkPoint[]|undefined;
+          const fence={at:0,total:0};
           for(const value of effect.children){
             const child=object(value),childId=id(child.id);
             requireInk(!seen.has(childId)&&!get(childId)&&child.author===old.author&&child.generation===1&&child.finished===true,"fragment_conflict");
             seen.add(childId);
-            put(childId,stroke(child,childId,points(child.points,400),true));
+            put(childId,stroke(child,childId,fragmentPoints(child,old,()=>sourcePoints??=rawInkPoints(old),fence),true));
           }
           continue;
         }

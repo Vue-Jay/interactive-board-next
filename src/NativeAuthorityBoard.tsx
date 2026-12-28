@@ -99,7 +99,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         current=splitLiveFrame(layers(painted,layout),previous,streaming);
         lastPainted=painted;
       }
-      const nextControls=[session.canUndo(),session.canRedo(),state.writable,state.state].join("/");
+      const nextControls=[session.canUndo(),session.canRedo(),state.writable,state.state,session.canStartGesture("draw"),session.canStartGesture("cut")].join("/");
       if(previous!==current||controls!==nextControls){controls=nextControls;publish()}
     }
     function schedule(){

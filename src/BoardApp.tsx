@@ -1,7 +1,7 @@
 import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
 import {createSubjectEdits,liveStudyEdit} from "./boardSubjectEdits";
-import {applyAuthorityFrame,authorityWelcomeReady} from "./authorityProjectionGate";
+import {applyAuthorityFrame,authorityWelcomeReady,authorityGestureNotice,isAuthorityGestureNotice} from "./authorityProjectionGate";
 import {layoutFor} from "./inkVNextLayout";
 import {captureAuthorityCopy,beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
@@ -3050,6 +3050,16 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const unsubscribe=authorityEditor.subscribe(apply);apply();
     return ()=>{unsubscribe();subjectEdits.dispose();pendingSticker.current?.cancel();pendingSticker.current=null;const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
   },[authorityEditor]);
+  useEffect(()=>{
+    if(!authorityEditor||!isAuthorityGestureNotice(notice.message))return;
+    const reconcile=()=>{
+      const session=authorityEditor.session;
+      const message=authorityGestureNotice(session.status(),session.canStartGesture(tool==="eraser"?"cut":"draw"));
+      setNoticeState(current=>isAuthorityGestureNotice(current.message)&&current.message!==message?
+        {...current,message}:current);
+    };
+    const stop=authorityEditor.subscribe(reconcile);reconcile();return stop;
+  },[authorityEditor,notice.message,tool]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
     const stored=itemsRef.current.find(candidate=>candidate.id===item.id);
@@ -12006,7 +12016,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
               if(!s.canStartGesture(kind)){
                 const state=s.status();
-                setNotice(state.writable?"Предыдущее изменение ещё сохраняется.":"Подключаемся к доске. Дождитесь синхронизации.");
+                setNotice(authorityGestureNotice(state,false));
                 return;
               }
               const p=world(local(e.clientX,e.clientY));

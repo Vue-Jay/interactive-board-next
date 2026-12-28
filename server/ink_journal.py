@@ -19,6 +19,7 @@ from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperati
                             MAX_UNDO_TREE_NODES,
                             parse_ink_operation, circle_children, world_points, cut_style, transform_masks, style_payload)
 import ink_geometry as geometry
+from ink_fragment_wire import compact_fragments
 from ink_layout import parse_layout, check_layout
 from ink_object_guards import affected_ink_ids, require_unprotected
 from ink_protocol_fence import require_experimental_writer, require_stream_epoch
@@ -82,18 +83,29 @@ def _decode(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
 
 
-def _fragment_effect(source,author,style,fragments,child_styles=None):
-    # The browser must not recompute floating-point intersections differently
-    # from the authoritative server. Large cuts use a snapshot instead of
-    # retaining/sending an unbounded second geometry payload.
-    if sum(len(run) for _,run in fragments)>400:
-        return _encode({"type":"resnapshot"})
-    effect={"type":"replace_fragments","stroke_id":source,
+def _fragment_effect(source,author,style,fragments,child_styles=None,source_world=None):
+    # The browser must not recompute floating-point intersections. A compact
+    # child reuses exact confirmed samples and carries literal new boundaries.
+    # Preserve the old bounded snapshot fallback for pathological effects and
+    # arbitrary rotations until a lossless reference representation exists.
+    def effect_for(representation=None):
+        effect={"type":"replace_fragments","stroke_id":source,
             "children":[{"id":key,"generation":1,"author":indexed_author(author),
                          **style_payload(child_styles[key] if child_styles is not None else style),
-                         "points":run,"finished":True} for key,run in fragments]}
-    encoded=_encode(effect)
-    return encoded if len(encoded.encode("utf-8"))<=MAX_PUBLIC_EFFECT_BYTES else _encode({"type":"resnapshot"})
+                         **({"pointRuns":representation[key]} if representation is not None else {"points":run}),
+                         "finished":True} for key,run in fragments]}
+        return _encode(effect)
+    # Reserve room for the committed stacking-order fence attached below.
+    limit=MAX_PUBLIC_EFFECT_BYTES-128
+    if sum(len(run) for _,run in fragments)<=400:
+        encoded=effect_for()
+        if len(encoded.encode("utf-8"))<=limit:
+            return encoded
+    if source_world is not None:
+        encoded=effect_for(compact_fragments(source_world() if callable(source_world) else source_world,fragments))
+        if len(encoded.encode("utf-8"))<=limit:
+            return encoded
+    return _encode({"type":"resnapshot"})
 
 
 async def _restore_effect(conn,board_id,op,current,children):
@@ -567,7 +579,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     with write_phase("cut_compute"):
                         fragments=await compute_cut(raw,_calculate_cut,translation,row["rotation"],style,op)
                     child_styles={key:cut_style(style,translation,row["rotation"],op,run) for key,run in fragments}
-                    public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments,child_styles)
+                    public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments,child_styles,
+                        (lambda:world_points(raw,translation,0)) if not row["rotation"] else None)
                     if (strokes-1+len(fragments)>stroke_limit
                             or points-current["point_count"]+sum(len(run) for _,run in fragments)>point_limit):
                         raise InvalidInkOperation("ink_capacity")
@@ -605,7 +618,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     style=InkStyle(**geometry.decode(row["style"]))
                     style=InkStyle(style.kind,style.color,style.weight,transform_masks(style,tuple(geometry.decode(row["translation"])),row["rotation"]))
                     public_effect=_fragment_effect(op.stroke_id,current["author"],style,
-                                                   [(key,world[start:end]) for key,start,end in op.fragments])
+                                                   [(key,world[start:end]) for key,start,end in op.fragments],
+                                                   source_world=world if not row["rotation"] else None)
                     # Split tombstones retain their ID/generation but no longer
                     # need geometry. The replay journal remains independent.
                     await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",
