@@ -264,6 +264,17 @@ function objectPose(raw:Json,sequence:number,native:boolean):ConfirmedObjectPose
 type StagedSnapshot={layout:BoardLayout;sequence:number;expected:number;total:number;items:Map<string,ConfirmedStroke>;counts:Map<string,number>;
   expectedObjects:number;nested:number;poses:Map<string,ConfirmedObjectPose>};
 export type InkApplyResult=Readonly<{sequence:number;ownOperations:readonly string[];snapshotInstalled:boolean}>;
+/** Preserve a reference only for an identical snapshot at the exact same
+ * journal sequence. At a later sequence an intervening operation may have
+ * restored the exact same coordinates, but it is still a different revision. */
+function equalSnapshotStroke(a:ConfirmedStroke,b:ConfirmedStroke):boolean{
+  if(a.id!==b.id||a.generation!==b.generation||a.author!==b.author||a.kind!==b.kind||
+    a.color!==b.color||a.weight!==b.weight||a.count!==b.count||a.finished!==b.finished||
+    a.rotation!==b.rotation||a.translation[0]!==b.translation[0]||a.translation[1]!==b.translation[1])return false;
+  if(a.tail===b.tail)return true;
+  const x=rawInkPoints(a),y=rawInkPoints(b);
+  return x.length===y.length&&x.every((p,i)=>p[0]===y[i][0]&&p[1]===y[i][1]);
+}
 export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()=>{},objectMotion=false,native=false){
   let poses=new Map<string,ConfirmedObjectPose>();
   let poseIds:readonly string[]=Object.freeze([]);
@@ -372,6 +383,15 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
       for(const [key,s] of current.items)requireInk(s.count===current.counts.get(key),"snapshot_point_gap");
       requireInk(current.poses.size===current.expectedObjects&&
         (!initialized||poseIds.every(key=>current.poses.has(key))),"incomplete_object_snapshot");
+      // Reauthorizing an unchanged stream must not manufacture foreign
+      // stroke revisions, which would invalidate a durably retired cut's
+      // lineage and undo tokens. Never reuse across an advancing watermark.
+      if(initialized&&current.sequence===seq){
+        for(const [key,fresh] of current.items){
+          const previous=items.get(key);
+          if(previous&&equalSnapshotStroke(previous,fresh))current.items.set(key,previous);
+        }
+      }
       const changed=new Set([...items.keys(),...current.items.keys()]);
       const changedPoses=new Set([...poses.keys(),...current.poses.keys()]);
       layout=current.layout;
@@ -534,3 +554,4 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
   };
 }
 export type ConfirmedInkStore=ReturnType<typeof createConfirmedInkStore>;
+

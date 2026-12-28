@@ -244,3 +244,41 @@ assert.equal(store.get(wholeIds[2]),originals[2]);
 assert.equal(wholeErrors.length,0);
 wholeHistory.dispose();wholeEraser.dispose();
 console.log("Ink vNext whole stroke: optimistic zero fragments, ACK-gated multi-hit, protected target, grouped undo/redo and preserved authors PASS");
+
+
+// Regression: a reconnect can install the exact same watermark while an
+// earlier cut has retired and the pointer is still held down. Rebuilding
+// identical stroke objects used to lose the entire gesture's undo history.
+page([{type:"begin",stroke_id:"reconnect-stroke",generation:1,author:"teacher",kind:"pen",color:"#123456",weight:2,points:[[2980,3000],[3020,3000]]},
+  {type:"finish",stroke_id:"reconnect-stroke",generation:1,offset:2}]);
+const reconnectErrors=[];
+const reconnectHistory=createInkCutHistory({store,enqueue,newId:uid,canEdit:()=>true,onError:e=>reconnectErrors.push(String(e))});
+const reconnectEraser=createStreamingInkErase({confirmed:store,base:store,enqueue,newId:uid,canEdit:()=>true,
+  onCompleted:reconnectHistory.recordCut,onError:e=>reconnectErrors.push(String(e))});
+reconnectEraser.begin([3000,2990],2);reconnectEraser.update([3000,3010]);await tick();
+const reconnectFirst=batches.at(-1),firstReconnectOp=JSON.parse(reconnectFirst.wire).operations[0];
+apply(reconnectFirst);reconnectEraser.appliedBatch(reconnectFirst);await tick();
+function reinstallSnapshot(sequence){
+  const records=store.getIds().map(id=>{const s=store.get(id);return {id,offset:0,points:rawInkPoints(s),stroke:{generation:s.generation,author:s.author,kind:s.kind,color:s.color,weight:s.weight,count:s.count,finished:s.finished,translation:s.translation,rotation:s.rotation}}});
+  store.apply({type:"snapshot_begin",sequence,stroke_count:records.length});
+  for(let i=0;i<records.length;i+=128)store.apply({type:"snapshot_part",sequence,records:records.slice(i,i+128)});
+  store.apply({type:"snapshot_end",sequence});
+}
+const sameLeaf=store.get(firstReconnectOp.children[1]);
+reinstallSnapshot(store.getSequence());
+assert.equal(store.get(sameLeaf.id),sameLeaf,"same watermark retains exact revision identity");
+const beforeFollow=batches.length;
+reconnectEraser.update([3010,3010]);reconnectEraser.update([3010,2990]);reconnectEraser.finish();await tick();
+for(let i=beforeFollow;i<batches.length;i++){apply(batches[i]);reconnectEraser.appliedBatch(batches[i]);await tick();}
+assert.equal(reconnectEraser.isBusy(),false);
+assert.equal(reconnectHistory.stats().undo,1);
+assert.deepEqual(reconnectErrors,[]);
+await reconnectHistory.undo();const reconnectUndo=batches.at(-1);apply(reconnectUndo);reconnectHistory.appliedBatch(reconnectUndo);
+assert.deepEqual(clone(rawInkPoints(store.get("reconnect-stroke"))),[[2980,3000],[3020,3000]]);
+assert.ok(reconnectHistory.canRedo());
+const restoredReconnect=store.get("reconnect-stroke");
+reinstallSnapshot(store.getSequence()+1);
+assert.notEqual(store.get(restoredReconnect.id),restoredReconnect,"advanced watermark invalidates identity even if coordinates match");
+assert.equal(reconnectHistory.canRedo(),false,"unknown intervening revision must not authorize redo");
+reconnectEraser.dispose();reconnectHistory.dispose();
+console.log("Ink vNext reconnect: same-watermark nested cut history survives, advanced snapshot remains conservative");
