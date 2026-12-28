@@ -42,7 +42,8 @@ const pdfFontFiles=new Map(readdirSync(pdfFontDirectory,{withFileTypes:true})
 if(!pdfFontFiles.has('LiberationSans-Regular.ttf')||!pdfFontFiles.has('FoxitFixed.pfb'))
   throw new Error('Missing PDF.js standard fonts');
 export default defineConfig({
-  define: {'import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD':JSON.stringify(journalBuild),'import.meta.env.VITE_LEKTRUS_WEB_BUILD':JSON.stringify(webBuild)},
+  define: {'import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD':JSON.stringify(journalBuild),'import.meta.env.VITE_LEKTRUS_WEB_BUILD':JSON.stringify(webBuild),
+    __LEKTRUS_KEEP_TRIAL_ORIGIN__:JSON.stringify(process.env.VITE_LEKTRUS_KEEP_TRIAL_ORIGIN==='true')},
   plugins: [react(), {
     name: 'lektrus-pdf-standard-fonts',
     configureServer(server){

@@ -5,7 +5,8 @@ RUN npm ci --no-audit --no-fund
 COPY tsconfig*.json vite.config.ts index.html ./
 COPY src ./src
 COPY public ./public
-RUN VITE_LEKTRUS_BACKEND=selfhost VITE_LEKTRUS_API_ORIGIN= npm run build
+ARG VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=false
+RUN VITE_LEKTRUS_BACKEND=selfhost VITE_LEKTRUS_API_ORIGIN= VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=$VITE_LEKTRUS_KEEP_TRIAL_ORIGIN npm run build
 
 FROM caddy:2.10.2-alpine AS proxy
 

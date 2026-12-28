@@ -29,6 +29,7 @@ type Options={
   url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;outbox?:InkOutbox;store?:ConfirmedInkStore;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;
   socket?:(url:string)=>WebSocket;onState?:(state:InkConnectionState,reason?:string)=>void;
   onAppliedBatch?:(batch:QueuedInkBatch,sequence:number)=>void;
+  onTiming?:(event:InkTimingEvent)=>void;
   windowSize?:number;
   presenceVisibility?:()=>boolean;
   cursorExchange?:(rows:RemoteCursor[])=>void;
@@ -39,6 +40,8 @@ type Options={
   mixedOrder?:{onFrame:(frame:MixedOrderFrame|null)=>boolean|void;requireAcceptedFrame?:boolean;onAdmissionChange?:()=>void};
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
 };
+export type InkTimingEvent={phase:"input"|"outbox"|"send"|"receive"|"apply"|"ack"|"retire"|"projection";
+  requestId?:string;sequence?:number;samples?:number;elapsedMs?:number};
 export type InkFocusCommand={senderName:string;centerX:number;centerY:number;zoom:number};
 const ACK_TIMEOUT=15000, HEARTBEAT=10000, MAX_BUFFER=1024*1024;
 const CONNECTION_ADMISSION_TIMEOUT=120000;
@@ -287,6 +290,7 @@ export function createInkTransport(options:Options){
             retirementMs=retirementMs===undefined?elapsed:retirementMs*.75+elapsed*.25;
           }
           try{options.onAppliedBatch?.(batch,receiptThrough)}catch{/* observer only */}
+          options.onTiming?.({phase:"retire",requestId:batch.requestId,sequence:receiptThrough});
           if(generation===epoch){clearTimer(timeout);pending.delete(batch.requestId)}
         }
         if(generation!==epoch)return;
@@ -326,6 +330,7 @@ export function createInkTransport(options:Options){
         const timeout=schedule(()=>reconnect("batch_timeout"),ACK_TIMEOUT);
         pending.set(batch.requestId,{batch,timeout,sentAt:monotonic()});
         try{send(batch.wire)}catch{reconnect("send_failed");return}
+        options.onTiming?.({phase:"send",requestId:batch.requestId});
         bytes+=batch.bytes;
       }
       if(generation===epoch&&batches.length<windowSize&&batches.every(b=>pending.has(b.requestId)))
@@ -423,8 +428,11 @@ export function createInkTransport(options:Options){
       guard?.suspend();mixed?.suspend();setState("syncing");arm();
     }
     if(frame.type==="snapshot_begin"||frame.type==="snapshot_part"||frame.type==="object_pose_part"||frame.type==="snapshot_end"||frame.type==="operations"){
+      const receive=frame.type==="operations"&&options.onTiming?monotonic():undefined;
+      if(receive!==undefined)options.onTiming!({phase:"receive",sequence:seq(frame.through)});
       const oldIds=mixed?store.getIds():null,oldObjects=mixed?store.getObjectPoseIds():null;
       const applied=store.apply(frame);
+      if(receive!==undefined)options.onTiming!({phase:"apply",sequence:store.getSequence(),elapsedMs:monotonic()-receive});
       if(caught){
         guard?.geometryAdvanced();
         mixed?.geometryAdvanced(applied.snapshotInstalled||oldIds!==store.getIds()||oldObjects!==store.getObjectPoseIds(),frame);
@@ -438,6 +446,7 @@ export function createInkTransport(options:Options){
       const expected=[...pending.values()].find(e=>e.ack===undefined);
       if(entry!==expected)throw new Error("out_of_order_ack");
       entry.ack=ackWatermark(frame,entry.batch);
+      options.onTiming?.({phase:"ack",requestId:entry.batch.requestId,sequence:entry.ack});
       retireIfReady();return;
     }
     if(frame.type==="rejected"){
@@ -529,9 +538,11 @@ export function createInkTransport(options:Options){
       if(!outbox)throw new Error("transport_read_only");
       if(stopped||blocked)throw new Error("transport_not_writable");
       try{
+        const queuedAt=options.onTiming?monotonic():undefined;
         if(bindDraw&&(!drawBound||!outbox.enqueueDraw))throw Error("draw_binding_not_negotiated");
         const batch=await (bindDraw?outbox.enqueueDraw!(operations):
           editBound&&canBindInkEdit(operations,objectBound,layeredBound)?outbox.enqueueEdit!(operations):outbox.enqueue(operations));
+        if(queuedAt!==undefined)options.onTiming!({phase:"outbox",requestId:batch.requestId,elapsedMs:monotonic()-queuedAt});
         enqueueVersion++;void pump();return batch;
       }catch(error){
         // The outbox checks the final UTF-8 size, including bound IDs,

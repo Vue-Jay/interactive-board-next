@@ -6,6 +6,11 @@ on:
       - 'ops/beget/**'
       - '.github/workflows/beget-rehearsal.yml'
   workflow_dispatch:
+    inputs:
+      package_trial:
+        description: Build the lectrus.ru test image for an app-only update
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +20,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  package-trial:
+    if: github.event_name == 'workflow_dispatch' && inputs.package_trial
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify the test container
+        run: |
+          image="lektrus-trial:$GITHUB_SHA"
+          docker build --build-arg VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=true \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -f deploy/amvera/Dockerfile -t "$image" .
+          docker run --rm --network none --entrypoint cat "$image" /srv/web/web-build.json
+          docker run --rm --network none --entrypoint caddy "$image" \
+            validate --config /srv/lektrus/Caddyfile --adapter caddyfile
+          mkdir -p "$RUNNER_TEMP/lectrus-image"
+          docker save "$image" | gzip -1 > "$RUNNER_TEMP/lectrus-image/lektrus-trial-$GITHUB_SHA.tar.gz"
+          cd "$RUNNER_TEMP/lectrus-image"
+          sha256sum "lektrus-trial-$GITHUB_SHA.tar.gz" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lektrus-trial-${{ github.sha }}
+          path: ${{ runner.temp }}/lectrus-image/
+          compression-level: 0
+          retention-days: 7
   restore-and-update:
+    if: github.event_name != 'workflow_dispatch' || !inputs.package_trial
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

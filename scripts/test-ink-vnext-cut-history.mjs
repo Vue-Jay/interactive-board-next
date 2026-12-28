@@ -154,16 +154,18 @@ for(let i=0;i<128;i++){
 }
 const beforeLimit=batches.length;
 boundedEraser.update([2280,1000]);await tick();
-assert.equal(batches.length,beforeLimit);
-assert.equal(boundedEraser.recovery().limited,true);
-assert.ok(store.get(denseKeys[128]));
-assert.equal(capacityErrors.length,1);
-assert.match(capacityErrors[0],/cut_history_gesture_capacity/);
+assert.equal(batches.length,beforeLimit+1,"the next root is retained beyond the undo packet boundary");
+const lastDenseCut=batches.at(-1);
+apply(lastDenseCut);boundedEraser.appliedBatch(lastDenseCut);await tick();
+assert.equal(store.get(denseKeys[128]),undefined);
 boundedEraser.update([2281,1000]);await tick();
-assert.equal(capacityErrors.length,1);
 boundedEraser.finish();await tick();
 assert.equal(boundedEraser.isBusy(),false);
-assert.equal(boundedHistory.stats().undo,1);
+assert.equal(boundedHistory.stats().undo,2);
+await boundedHistory.undo();
+const lastDenseUndo=batches.at(-1);
+assert.equal(JSON.parse(lastDenseUndo.wire).operations.length,1);
+apply(lastDenseUndo);boundedHistory.appliedBatch(lastDenseUndo);
 await boundedHistory.undo();
 const denseUndo=batches.at(-1);
 assert.equal(JSON.parse(denseUndo.wire).operations.length,128);
@@ -176,10 +178,14 @@ assert.equal(JSON.parse(denseRedo.wire).operations.length,128);
 apply(denseRedo);boundedHistory.appliedBatch(denseRedo);
 assert.ok(denseKeys.slice(0,128).every(id=>!store.get(id)));
 assert.ok(store.get(denseKeys[128]));
+await boundedHistory.redo();
+const lastDenseRedo=batches.at(-1);
+apply(lastDenseRedo);boundedHistory.appliedBatch(lastDenseRedo);
+assert.equal(store.get(denseKeys[128]),undefined);
 assert.ok(boundedHistory.canUndo());
-assert.equal(capacityErrors.length,1);
+assert.deepEqual(capacityErrors,[]);
 boundedHistory.dispose();boundedEraser.dispose();
-console.log("Ink vNext dense gesture: 128 cuts, explicit capacity stop, single atomic undo/redo");
+console.log("Ink vNext dense gesture: all 129 roots persist, bounded undo and redo across independent roots");
 await import("./test-ink-vnext-cut-limits.mjs");
 
 

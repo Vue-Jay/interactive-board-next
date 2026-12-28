@@ -3788,6 +3788,42 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                             await pixel(peer,[check(510,y)])
                             await ready(actor)
                         assert order_pulls==initial_pulls, "drawing fetched the entire stacking order"
+                        # Two live pointers at once: erase continuously along a long
+                        # stroke while the other participant draws elsewhere.
+                        await choose(a,"pen")
+                        await drag(a,(350,540),(780,540))
+                        await a.mouse.up()
+                        await ready(a)
+                        await pixel(b,[check(370,540),check(540,540),check(760,540)])
+                        await choose(a,"eraser")
+                        await a.locator('[data-eraser-mode="partial"]:visible').first.click()
+                        await choose(b,"pen")
+                        held_order_pulls=order_pulls.copy()
+                        await a.mouse.move(*(await screen(a,390,540)))
+                        await a.mouse.down()
+                        await b.mouse.move(*(await screen(b,350,630)))
+                        await b.mouse.down()
+                        try:
+                            await asyncio.gather(a.mouse.move(*(await screen(a,535,540)),steps=145),
+                                                 b.mouse.move(*(await screen(b,535,630)),steps=145))
+                            await pixel(b,[check(370,540),check(475,540,False),check(750,540)])
+                            await pixel(a,[check(475,630)])
+                            await asyncio.gather(a.mouse.move(*(await screen(a,743,540)),steps=208),
+                                                 b.mouse.move(*(await screen(b,743,630)),steps=208))
+                            await pixel(b,[check(370,540),check(690,540,False),check(770,540)])
+                            await pixel(a,[check(690,630)])
+                        finally:
+                            await asyncio.gather(a.mouse.up(),b.mouse.up())
+                        await asyncio.gather(ready(a),ready(b))
+                        assert order_pulls==held_order_pulls, "dependent cuts fetched the entire stacking order"
+                        for label,visible in (("Отменить",True),("Повторить",False),("Отменить",True)):
+                            await a.locator(f'button[aria-label="{label}"]:visible').first.click()
+                            await pixel(b,[check(475,540,visible),check(690,540,visible)])
+                            await ready(a)
+                        await a.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await b.locator('button[aria-label="Отменить"]:visible').first.click()
+                        await asyncio.gather(ready(a),ready(b))
+                        await pixel(b,[check(370,540,False),check(475,630,False)])
                         # Move each participant's existing ink during a held gesture.
                         for actor,peer,key,y in ((a,b,stroke_ids[0],220),(b,a,stroke_ids[1],340)):
                             await choose(actor,"select")
@@ -4361,6 +4397,35 @@ async def test_native_fresh_board_normal_editor_lesson(client,tmp_path,monkeypat
                         assert any(e["operation_counts"].get("object_set",0) for e in commits)
                         print("Native technical journal: both authenticated authors, committed operation counts and current watermark PASS",flush=True)
                         print("Native student attachments: durable request, preview, atomic teacher approval, undo/redo, rejection, reload and one writer PASS",flush=True)
+                        guest_root=f"/api/v1/boards/{board}"
+                        guest_link=await client.post(guest_root+"/share-links",headers=owner,json={"role":"editor"})
+                        assert guest_link.status_code==201
+                        signed=await client.post("/api/v1/auth/guest",json={"token":guest_link.json()["token"],"name":"Guest pupil"})
+                        assert signed.status_code==200
+                        guest_auth=signed.json()
+                        guest_context=await chromium.new_context(viewport={"width":1280,"height":900},service_workers="block")
+                        try:
+                            await guest_context.add_init_script(
+                                "localStorage.setItem('lektrus.selfhost.session.v1',"+json.dumps(json.dumps({
+                                    "access_token":guest_auth["access_token"],"refresh_token":guest_auth["refresh_token"],
+                                    "expires_at":int(time.time())+int(guest_auth.get("expires_in",900)),"user":guest_auth["user"],
+                                }))+");")
+                            guest_page=await guest_context.new_page()
+                            guest_responses=[]
+                            guest_page.on("response",lambda response:guest_responses.append((response.url,response.status)))
+                            await guest_page.goto(origin+"/board/"+str(board))
+                            await ready(guest_page)
+                            for path in ("/ink-vnext/presence","/attachment-requests"):
+                                endpoint=api_origin+guest_root+path
+                                for _ in range(100):
+                                    if (endpoint,200) in guest_responses:break
+                                    await asyncio.sleep(.1)
+                                assert (endpoint,200) in guest_responses and (endpoint,403) not in guest_responses
+                            roster=(await client.get(guest_root+"/ink-vnext/presence",headers=owner)).json()
+                            assert guest_auth["user"]["id"] in {row["user_id"] for row in roster}
+                            await pixel(guest_page,[check(430,380)])
+                        finally:
+                            await guest_context.close()
                         # An unconverted twin with the exact source and raster
                         # bytes provides an independent Legacy rendering oracle.
                         twin=f"/api/v1/boards/{paused_id}"

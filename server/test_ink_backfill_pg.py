@@ -2025,6 +2025,38 @@ async def test_native_new_board_atomic_admission_without_allowlist(client, monke
         assert (await client.post(url+"/attachment-requests",headers=member,json=rejected_request)).status_code==201
         rejected=await client.post(url+"/attachment-requests/reject-request/decision",headers=owner,json={"approved":False})
         assert rejected.status_code==200 and rejected.json()["result"]["approved"] is False
+        async def invite(role):
+            link=await client.post(url+"/share-links",headers=owner,json={"role":role})
+            assert link.status_code==201,link.text
+            entered=await client.post("/api/v1/auth/guest",json={"token":link.json()["token"],"name":"Guest pupil"})
+            assert entered.status_code==200,entered.text
+            return {"Authorization":"Bearer "+entered.json()["access_token"]}
+        guest=await invite("editor")
+        viewer=await invite("viewer")
+        for headers in (owner,member,guest,viewer):
+            presence=await client.get(url+"/ink-vnext/presence",headers=headers)
+            assert presence.status_code==200 and presence.json()==[],presence.text
+        for headers in (guest,viewer):
+            for path in ("/ink-vnext/presence","/attachment-requests"):
+                assert (await client.get(f"/api/v1/boards/{prior}"+path,headers=headers)).status_code==404
+            assert (await client.get(url+"/sync-journal",headers=headers)).status_code==403
+            own_queue=await client.get(url+"/attachment-requests",headers=headers)
+            assert own_queue.json()=={"requests":[],"results":[]},own_queue.text
+        guest_request=dict(request,request_id="guest-request",asset_id="guest-pic")
+        assert (await client.post(url+"/attachment-requests",headers=viewer,json=guest_request)).status_code==403
+        posted=await client.post(url+"/assets/guest-pic",headers={**guest,"content-type":"image/png"},content=png.getvalue())
+        assert posted.status_code==201,posted.text
+        requested=await client.post(url+"/attachment-requests",headers=guest,json=guest_request)
+        assert requested.status_code==201,requested.text
+        for headers,expected in ((owner,[requested.json()]),(guest,[requested.json()]),(member,[]),(viewer,[])):
+            assert (await client.get(url+"/attachment-requests",headers=headers)).json()["requests"]==expected
+        decision_url=url+"/attachment-requests/guest-request/decision"
+        for headers in (guest,viewer,member):
+            assert (await client.post(decision_url,headers=headers,json={"approved":False})).status_code==403
+        guest_decision=await client.post(decision_url,headers=owner,json={"approved":False})
+        assert guest_decision.status_code==200,guest_decision.text
+        assert (await client.get(url+"/attachment-requests",headers=guest)).json()=={
+            "requests":[],"results":[guest_decision.json()["result"]]}
         with pytest.raises(InkJournalError,match="attachment_requires_approval"):
             await submit(dict(approved,object_id="approved-media-reject-request",op_id="late-approve",body=dict(image,assetId="reject-pic")),actor=TEACHER)
         assert (await recover(pool,board)).sequence==5

@@ -1,8 +1,8 @@
 /**
- * Experimental partial eraser: preserve every sampled segment (including
- * bends), one durable batch at a time. Predicted fragments use the exact
- * future IDs, not an expiring duplicate layer. Only the server determines
- * committed geometry. An incremental confirmed spatial index is the default.
+ * A sweep targets the immutable strokes present when input was sampled.
+ * Follow replacements made by this writer, including dependent operations
+ * inside one atomic packet. Preview the next packet while the journal is
+ * busy, then rebuild it from authoritative fragments before submitting it.
  */
 import {rawInkPoints,worldInkPoint} from "./inkVNextStore";
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
@@ -11,23 +11,31 @@ import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {clipInkSweep,hitsInkSweep} from "./inkVNextClipping";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
 import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
-import {cutHistoryFits} from "./inkVNextCutLimits";
+import {createCutHistoryBudget,INK_BATCH_MAX} from "./inkVNextCutLimits";
+
 type View=Pick<ConfirmedInkStore,"get"|"getIds"|"subscribeChanges">;
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
-// Local resource limits are recoverable. Keep stable diagnostic codes
-// separate from both UI text and failures of an uncertain journal write.
 export class EraserLimit extends Error{}
 export type StreamingEraserMode="partial"|"stroke";
 type Sweep=Readonly<{start:InkPoint;end:InkPoint;radius:number}>;
+type Work={sweep:Sweep;source:ConfirmedStroke};
+type Cut={source:ConfirmedStroke;children:ConfirmedStroke[]};
 type Flight={
-  sources:Map<string,ConfirmedStroke>;
+  cuts:Map<string,Cut>;
   children:Map<string,ConfirmedStroke>;
-  operations:readonly InkCutCommand[];
+  operations:InkCutCommand[];
   queued:boolean;
   echoed:boolean;
 };
-type Gesture={last:InkPoint;radius:number;mode:StreamingEraserMode;pending:Sweep[];flight:Flight|null;ending:boolean;invalid:boolean;
-  history:RetiredInkCut[];limited:boolean};
+type Gesture={
+  last:InkPoint;radius:number;mode:StreamingEraserMode;pending:Work[];flight:Flight|null;
+  ending:boolean;invalid:boolean;history:RetiredInkCut[];limited:boolean;
+  budget:ReturnType<typeof createCutHistoryBudget>;
+};
+type Plan={
+  gesture:Gesture;parent:Flight|null;flight:Flight;cursor:number;todo:Work[];
+  visited:number;used:Set<string>;historyFull:boolean;waitingForDraw:boolean;
+};
 type Options={
   confirmed:ConfirmedInkStore;base:View;
   candidates?:(sweep:Sweep)=>readonly string[];
@@ -37,7 +45,7 @@ type Options={
   onCompleted?:(steps:readonly RetiredInkCut[])=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
-const MAX_JOINED_SWEEPS=16,MAX_PENDING=256,MAX_CANDIDATES=256,MAX_OPS=32,MAX_POINTS=500_000;
+const POINT_BUDGET=500_000;
 function point(p:InkPoint):InkPoint{
   if(!Array.isArray(p)||p.length!==2||![p[0],p[1]].every(v=>Number.isFinite(v)&&Math.abs(v)<=10_000_000))
     throw new Error("invalid_erase_point");
@@ -50,6 +58,7 @@ function fragment(s:ConfirmedStroke,key:string,points:InkPoint[]):ConfirmedStrok
     tail:Object.freeze({previous:null,points:immutable})});
 }
 function sameSource(a:ConfirmedStroke|undefined,b:ConfirmedStroke){
+  if(a===b)return true;
   if(!a||a.generation!==b.generation||a.author!==b.author||a.kind!==b.kind||
     a.color!==b.color||a.weight!==b.weight||a.count!==b.count||a.finished!==b.finished||
     a.rotation!==b.rotation||a.translation[0]!==b.translation[0]||a.translation[1]!==b.translation[1])return false;
@@ -57,302 +66,337 @@ function sameSource(a:ConfirmedStroke|undefined,b:ConfirmedStroke){
   const x=rawInkPoints(a),y=rawInkPoints(b);
   return x.every((p,i)=>p[0]===y[i][0]&&p[1]===y[i][1]);
 }
+function emptyFlight():Flight{
+  return {cuts:new Map(),children:new Map(),operations:[],queued:false,echoed:false};
+}
+
 export function createStreamingInkErase(options:Options){
   const {base,confirmed}=options;
-  const index=options.candidates?null:createInkSpatialIndex(confirmed);
+  const index=options.candidates?null:createInkSpatialIndex(base);
   const candidatesFor=options.candidates??index!.candidates;
   const uid=options.newId??(()=>crypto.randomUUID());
   const listeners=new Set<Changes>();
-  let active:Gesture|null=null,disposed=false,blocked=false,pumping=false,repump=false;
+  // Key by stroke instance so an undo or an unrelated edit never inherits
+  // an old pointer's permission to remove this stroke.
+  const retired=new WeakMap<ConfirmedStroke,readonly ConfirmedStroke[]>();
+  const geometry=new WeakMap<ConfirmedStroke,{points:InkPoint[];left:number;top:number;right:number;bottom:number}>();
+  const queue:Gesture[]=[];
+  let input:Gesture|null=null,draft:Plan|null=null,disposed=false,blocked=false;
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
   function publish(keys:ReadonlySet<string>,snapshot=false){
     for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
   }
-  function keys(f:Flight){return new Set([...f.sources.keys(),...f.children.keys()])}
+  function mark(f:Flight|null|undefined,out:Set<string>){
+    if(f){
+      f.cuts.forEach((_,id)=>out.add(id));
+      f.children.forEach((_,id)=>out.add(id));
+    }
+  }
   function invalidate(g:Gesture,error:unknown){
     if(g.invalid)return;
-    g.invalid=true;
-    // Keep unsent trajectory available for explicit recovery; never replay
-    // stale coordinates automatically against changed generations.
-    if(g.flight)publish(keys(g.flight));
+    const dirty=new Set<string>();
+    mark(g.flight,dirty);mark(draft?.flight,dirty);
+    g.invalid=true;draft=null;
+    publish(dirty);
     report(error);
   }
   function compatible(f:Flight){
-    // Before echo, all original strokes must still match. After echo, all
-    // sources must be absent and only the expected new IDs may be present.
-    // The server's coordinates win; no equality assumption for JS/Python
-    // floating-point intersections. ACK is required before the next sweep.
-    const original=[...f.sources].every(([id,s])=>sameSource(confirmed.get(id),s)&&base.get(id)===confirmed.get(id));
-    const none=[...f.children.keys()].every(id=>!confirmed.get(id)&&!base.get(id));
-    if(original&&none&&!f.echoed)return true;
-    const removed=[...f.sources.keys()].every(id=>!confirmed.get(id)&&!base.get(id));
-    const inserted=[...f.children].every(([id,s])=>{
+    const original=[...f.cuts.values()].every(({source})=>f.children.has(source.id)||
+      sameSource(confirmed.get(source.id),source)&&base.get(source.id)===confirmed.get(source.id));
+    if(original&&!f.echoed&&[...f.children.keys()].every(id=>!base.get(id)))return true;
+    if([...f.cuts.keys()].some(id=>base.get(id)))return false;
+    for(const [id,prediction] of f.children){
+      if(f.cuts.has(id))continue;
       const live=confirmed.get(id);
-      return !!live&&base.get(id)===live&&live.author===s.author&&live.generation===1&&live.finished&&
-        live.kind===s.kind&&live.color===s.color&&live.weight===s.weight;
-    });
-    if(removed&&inserted){f.echoed=true;return true}
-    return false;
+      if(!live||base.get(id)!==live||live.generation!==1||!live.finished||
+         live.author!==prediction.author||live.kind!==prediction.kind||
+         live.color!==prediction.color||live.weight!==prediction.weight)return false;
+    }
+    f.echoed=true;
+    return true;
   }
-  const unsubscribe=base.subscribeChanges((changed,snapshot)=>{
-    const g=active,f=g?.flight;
-    if(!g||!f||g.invalid||(!snapshot&&![...changed].some(id=>f.sources.has(id)||f.children.has(id)))){
-      publish(changed,snapshot);return;
-    }
-    const all=new Set([...changed,...keys(f)]);
-    if(!compatible(f)){
-      g.invalid=true;
-      report(new Error("stream_erase_conflict"));
-    }
-    publish(all,snapshot);
-  });
+  function visibleFlights(){
+    const g=queue[0];
+    return g&&!g.invalid?[g.flight,draft?.flight] as const:[] as const;
+  }
   function get(id:string){
-    const g=active,f=g?.flight;
-    if(g&&!g.invalid&&f&&!f.echoed){
-      if(f.sources.has(id))return undefined;
-      if(f.children.has(id))return f.children.get(id);
-    }
-    return base.get(id);
+    const [sent,preview]=visibleFlights();
+    if(preview?.cuts.has(id)||sent?.cuts.has(id))return undefined;
+    return preview?.children.get(id)??(!sent?.echoed?sent?.children.get(id):undefined)??base.get(id);
   }
   function getIds(){
-    const ids=base.getIds(),g=active,f=g?.flight;
-    if(!g||g.invalid||!f||f.echoed)return ids;
-    return [...ids.filter(id=>!f.sources.has(id)),...f.children.keys()];
+    const [sent,preview]=visibleFlights();
+    if(!sent&&!preview)return base.getIds();
+    const ids=new Set(base.getIds());
+    if(!sent?.echoed)sent?.children.forEach((_,id)=>ids.add(id));
+    preview?.children.forEach((_,id)=>ids.add(id));
+    sent?.cuts.forEach((_,id)=>ids.delete(id));preview?.cuts.forEach((_,id)=>ids.delete(id));
+    return [...ids];
   }
-  function prepare(sweep:Sweep,mode:StreamingEraserMode,used:Set<string>,prior:Flight|null):Flight|null|"dependent"{
-    const candidates=candidatesFor(sweep);
-    if(candidates.length>MAX_CANDIDATES)throw new Error("erase_candidate_capacity");
-    const sources=new Map<string,ConfirmedStroke>(),children=new Map<string,ConfirmedStroke>();
-    const operations:InkCutCommand[]=[];
-    let visited=0;
-    function id(){
-      const key=uid();
-      if(!IDENT.test(key)||used.has(key)||confirmed.get(key)||base.get(key))throw new Error("invalid_erase_id");
-      used.add(key);return key;
-    }
-    for(const key of new Set(candidates)){
-      // Whole cuts already remove the complete source. A partial cut
-      // produces new IDs and geometry, so wait for its authoritative echo
-      // before testing a later segment against any of those fragments.
-      if(prior?.sources.has(key)){
-        if(mode==="stroke")continue;
-        return "dependent";
+  function getCutPreview(id:string):readonly ConfirmedStroke[]|undefined{
+    const [sent,preview]=visibleFlights();
+    const cut=preview?.cuts.get(id)??sent?.cuts.get(id);
+    if(!cut)return;
+    const leaves:ConfirmedStroke[]=[];
+    const remaining=[...cut.children].reverse();
+    while(remaining.length){
+      const child=remaining.pop()!;
+      const replacement=preview?.cuts.get(child.id)??sent?.cuts.get(child.id);
+      if(replacement)for(let i=replacement.children.length-1;i>=0;i--)remaining.push(replacement.children[i]);
+      else{
+        const live=get(child.id);
+        if(live)leaves.push(live);
       }
-      const s=confirmed.get(key);
-      // Local/unconfirmed/unfinished ink requires separate admission policy.
-      if(!s||!s.finished||base.get(key)!==s||!options.canEdit(s))continue;
-      visited+=s.count;
-      if(visited>MAX_POINTS)throw new Error("erase_point_budget");
-      const world=rawInkPoints(s).map(p=>worldInkPoint(s,p));
-      const radius=sweep.radius+s.weight/2;
-      const runs=mode==="stroke"?(hitsInkSweep(world,sweep.start,sweep.end,radius)?[]:null):
-        clipInkSweep(world,sweep.start,sweep.end,radius);
+    }
+    return leaves;
+  }
+  function editTarget(source:ConfirmedStroke,plan:Plan,preview:boolean):ConfirmedStroke|readonly ConfirmedStroke[]|"waiting"|undefined{
+    for(const f of [plan.flight,plan.parent]){
+      const cut=f?.cuts.get(source.id);
+      if(cut&&sameSource(cut.source,source))return cut.children;
+    }
+    const replacement=retired.get(source);
+    if(replacement)return replacement;
+    const live=confirmed.get(source.id);
+    if(sameSource(live,source)&&base.get(source.id)===live)return live;
+    if(plan.flight.children.get(source.id)===source||
+       (!plan.parent?.echoed&&plan.parent?.children.get(source.id)===source))return source;
+    if(base.get(source.id)===source&&live!==source)return preview?source:"waiting";
+  }
+  function nextId(plan:Plan){
+    const id=uid();
+    if(!IDENT.test(id)||plan.used.has(id)||base.get(id)||plan.parent?.children.has(id))
+      throw Error("invalid_erase_id");
+    plan.used.add(id);
+    return id;
+  }
+  function limit(g:Gesture,code:string){
+    if(!g.limited){g.limited=true;report(new EraserLimit(code))}
+  }
+  function sweepGeometry(stroke:ConfirmedStroke){
+    let path=geometry.get(stroke);
+    if(path)return path;
+    const points=rawInkPoints(stroke).map(p=>worldInkPoint(stroke,p));
+    let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+    for(const [x,y] of points){
+      left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
+    }
+    path={points,left,top,right,bottom};geometry.set(stroke,path);
+    return path;
+  }
+  function fill(plan:Plan,preview:boolean){
+    const {gesture:g,flight:f}=plan;
+    while(f.operations.length<INK_BATCH_MAX&&!plan.historyFull){
+      if(!plan.todo.length){
+        if(plan.cursor>=g.pending.length)break;
+        plan.todo.push(g.pending[plan.cursor++]);
+      }
+      const work=plan.todo.pop()!;
+      const target=editTarget(work.source,plan,preview);
+      if(!target)continue;
+      if(target==="waiting"){
+        plan.todo.push(work);plan.waitingForDraw=true;break;
+      }
+      if(!("id" in target)){
+        for(let i=target.length-1;i>=0;i--)plan.todo.push({...work,source:target[i]});
+        continue;
+      }
+      if(!options.canEdit(target))continue;
+      const {start,end,radius:width}=work.sweep;
+      const radius=width+target.weight/2;
+      const path=sweepGeometry(target),pad=radius+1e-7;
+      if(path.left>Math.max(start[0],end[0])+pad||path.right<Math.min(start[0],end[0])-pad||
+         path.top>Math.max(start[1],end[1])+pad||path.bottom<Math.min(start[1],end[1])-pad)continue;
+      if(plan.visited&&plan.visited+target.count>POINT_BUDGET){
+        plan.todo.push(work);break;
+      }
+      plan.visited+=target.count;
+      const sweep=work.sweep;
+      let runs;
+      try{
+        runs=g.mode==="stroke"?(hitsInkSweep(path.points,start,end,radius)?[]:null):clipInkSweep(path.points,start,end,radius);
+      }catch(error){
+        const code=error&&typeof error==="object"&&"message" in error?error.message:null;
+        if(code!=="cut_point_capacity"&&code!=="cut_fragment_capacity")throw error;
+        if(!preview)limit(g,code);
+        continue;
+      }
       if(runs===null)continue;
-      if(operations.length>=MAX_OPS)throw new Error("erase_batch_capacity");
-      sources.set(key,s);
-      const childIds:string[]=[];
-      for(const run of runs){
-        const child=id();
-        children.set(child,fragment(s,child,run));childIds.push(child);
+      const children=runs.map(run=>fragment(target,nextId(plan),run));
+      const operation=Object.freeze({
+        type:g.mode==="stroke"?"cut_whole" as const:"cut_sweep" as const,
+        op_id:nextId(plan),stroke_id:target.id,generation:target.generation,offset:target.count,
+        x:sweep.start[0],y:sweep.start[1],end_x:sweep.end[0],end_y:sweep.end[1],radius:sweep.radius,
+        children:Object.freeze(children.map(child=>child.id)),
+      });
+      if(!preview&&options.onCompleted&&!g.budget.add(operation)){
+        plan.todo.push(work);plan.historyFull=true;break;
       }
-      operations.push(Object.freeze({type:mode==="stroke"?"cut_whole":"cut_sweep",op_id:id(),stroke_id:key,generation:s.generation,
-        offset:s.count,x:sweep.start[0],y:sweep.start[1],end_x:sweep.end[0],end_y:sweep.end[1],
-        radius:sweep.radius,children:Object.freeze(childIds)}));
+      f.cuts.set(target.id,{source:target,children});
+      for(const child of children)f.children.set(child.id,child);
+      f.operations.push(operation);
     }
-    return operations.length?{sources,children,operations:Object.freeze(operations),queued:false,echoed:false}:null;
   }
-  async function submit(g:Gesture,flight:Flight){
-    g.flight=flight;
-    publish(keys(flight));
-    await options.enqueue(flight.operations);
-    flight.queued=true;
+  function newPlan(gesture:Gesture,parent:Flight|null):Plan{
+    return {gesture,parent,flight:emptyFlight(),cursor:0,todo:[],visited:0,used:new Set(),historyFull:false,waitingForDraw:false};
   }
-  // Selection deletion is one whole-stroke cut per selected identity.
-  // Use a point on the stroke as the hit witness. Crossings or adjacent
-  // strokes must never be included by a spatial query here.
-  function removeSelection(ids:readonly string[]){
-    if(disposed||blocked||active||!confirmed.hasSnapshot()||!ids.length||ids.length>MAX_OPS)
-      throw Error("Выберите от 1 до 32 штрихов для удаления.");
-    const sources=new Map<string,ConfirmedStroke>(),used=new Set<string>();
-    const operations:InkCutCommand[]=[];
-    for(const key of ids){
-      const s=confirmed.get(key);
-      if(!s?.finished||sources.has(key)||base.get(key)!==s||!options.canEdit(s))
-        throw Error("Штрих изменился или защищён от удаления.");
-      const at=point(worldInkPoint(s,s.tail.points[s.tail.points.length-1]));
-      const op_id=uid();
-      if(!IDENT.test(op_id)||used.has(op_id))throw Error("invalid_erase_id");
-      used.add(op_id);sources.set(key,s);
-      operations.push(Object.freeze({type:"cut_whole",op_id,stroke_id:key,generation:s.generation,
-        offset:s.count,x:at[0],y:at[1],end_x:at[0],end_y:at[1],radius:1,children:Object.freeze([])}));
-    }
-    const g:Gesture={last:[operations[0].x,operations[0].y],radius:1,mode:"stroke",pending:[],flight:null,
-      ending:true,invalid:false,history:[],limited:false};
-    active=g;
-    void submit(g,{sources,children:new Map(),operations:Object.freeze(operations),queued:false,echoed:false})
-      .catch(error=>{blocked=true;invalidate(g,error)});
+  function record(g:Gesture){
+    if(!g.history.length)return;
+    const steps=Object.freeze(g.history.splice(0));
+    g.budget=createCutHistoryBudget();
+    try{options.onCompleted?.(steps)}catch(error){report(error)}
   }
-  function reachLimit(g:Gesture,code:string){
-    g.limited=true;g.pending.length=0;report(new EraserLimit(code));
+  function submit(g:Gesture,f:Flight,dirty:Set<string>){
+    g.flight=f;
+    mark(f,dirty);publish(dirty);
+    void options.enqueue(Object.freeze(f.operations)).then(()=>{f.queued=true},error=>{
+      blocked=true;invalidate(g,error);
+    });
   }
-  async function pump(){
-    if(pumping){repump=true;return}
-    const g=active;
-    if(!g||g.invalid||g.flight||disposed||blocked)return;
-    pumping=true;
+  function pump(dirty=new Set<string>()){
+    let g=queue[0];
+    if(!g||disposed||blocked||g.invalid){if(dirty.size)publish(dirty);return}
     try{
-      while(g.pending.length&&!g.invalid&&!g.flight&&!disposed&&active===g){
-        // A single ACK can leave a bent path in the queue. Pack only
-        // independent sweeps, in order, within the usual 32-op limit.
-        // Never delay an isolated movement to wait for another sample.
-        let flight:Flight|null=null;
-        const used=new Set<string>();
-        for(let i=0;i<MAX_JOINED_SWEEPS&&g.pending.length;i++){
-          let next:ReturnType<typeof prepare>;
-          try{next=prepare(g.pending[0],g.mode,used,flight)}catch(error){
-            // Pure local capacity failures precede any write. They do
-            // not invalidate the connection or earlier undoable cuts.
-            const code=error&&typeof error==="object"&&"message" in error?error.message:null;
-            if(typeof code==="string"&&["erase_batch_capacity","erase_candidate_capacity",
-              "erase_point_budget","cut_point_capacity","cut_fragment_capacity"].includes(code)){
-              reachLimit(g,code);break;
-            }
-            throw error;
-          }
-          if(next==="dependent")break;
+      while(g){
+        if(g.flight){
+          const next=g.pending.length?g:g.ending?queue[1]:undefined;
           if(next){
-            const ops:readonly InkCutCommand[]=flight?[...flight.operations,...next.operations]:next.operations;
-            if(ops.length>MAX_OPS)break;
-            if(options.onCompleted&&!cutHistoryFits([...g.history.map(step=>step.operation),...ops])){
-              reachLimit(g,"cut_history_gesture_capacity");break;
+            if(draft?.gesture!==next||draft.parent!==g.flight){
+              mark(draft?.flight,dirty);
+              draft=newPlan(next,g.flight);
             }
-            if(!flight)flight=next;
-            else{
-              for(const [id,source] of next.sources)flight.sources.set(id,source);
-              for(const [id,child] of next.children)flight.children.set(id,child);
-              flight.operations=Object.freeze(ops);
+            const previous=draft.flight.operations.length;
+            fill(draft,true);
+            if(draft.flight.operations.length!==previous){
+              mark(g.flight,dirty);mark(draft.flight,dirty);
             }
           }
-          g.pending.shift();
-          if(flight?.operations.length===MAX_OPS)break;
+          break;
         }
-        if(!flight)continue;
-        await submit(g,flight);
+        mark(draft?.flight,dirty);draft=null;
+        if(g.pending.length){
+          const plan=newPlan(g,null);
+          fill(plan,false);
+          g.pending.splice(0,plan.cursor,...plan.todo.reverse());
+          if(plan.flight.operations.length){submit(g,plan.flight,dirty);return}
+          if(plan.historyFull){record(g);continue}
+          if(plan.waitingForDraw){
+            draft=newPlan(g,null);
+            fill(draft,true);mark(draft.flight,dirty);
+            break;
+          }
+        }else if(g.ending){
+          record(g);queue.shift();g=queue[0];continue;
+        }else break;
       }
-      if(g.ending&&!g.flight&&!g.pending.length&&!g.invalid&&active===g)complete(g);
-    }catch(error){
-      blocked=!!g.flight;
-      invalidate(g,error);
-    }finally{
-      pumping=false;
-      if(repump){repump=false;void pump()}
+      if(dirty.size)publish(dirty);
+    }catch(error){invalidate(g,error)}
+  }
+  const unsubscribe=base.subscribeChanges((changed,snapshot)=>{
+    const g=queue[0],f=g?.flight;
+    if(!g||g.invalid){publish(changed,snapshot);return}
+    const touches=(candidate:Flight|undefined|null)=>candidate&&
+      (snapshot||[...changed].some(id=>candidate.cuts.has(id)||candidate.children.has(id)));
+    if(touches(f)&&!compatible(f!)){
+      invalidate(g,new Error("stream_erase_conflict"));publish(changed,snapshot);return;
+    }
+    if(touches(f)||touches(draft?.flight)){
+      const dirty=new Set(changed);
+      mark(f,dirty);mark(draft?.flight,dirty);draft=null;
+      if(snapshot)publish(dirty,true);
+      pump(dirty);
+    }else{
+      publish(changed,snapshot);
+      if(!f&&g.pending.length)pump();
+    }
+  });
+  function sample(g:Gesture,start:InkPoint,end:InkPoint){
+    const sweep=Object.freeze({start,end,radius:g.radius});
+    for(const id of new Set(candidatesFor(sweep))){
+      const source=base.get(id);
+      if(source?.finished&&options.canEdit(source))g.pending.push({sweep,source});
     }
   }
-  // A quick click may be released while the previous draw is retiring.
-  // Never apply it to a changed scene or a different set of editable IDs.
-  // Immutable strokes usually compare by reference. A local draw and its
-  // echo may use different chunks, so check exact geometry in that case.
-  function captureFence(){
-    const scene=new Map<string,ConfirmedStroke>();
-    for(const id of getIds()){
-      const s=get(id);
-      if(s?.finished&&options.canEdit(s))scene.set(id,s);
-    }
-    return ()=>{
-      if(disposed||blocked||active)return false;
-      let count=0;
-      for(const id of getIds()){
-        const s=get(id);
-        if(!s?.finished||!options.canEdit(s))continue;
-        const old=scene.get(id);
-        if(!old||old!==s&&!sameSource(s,old))return false;
-        count++;
-      }
-      return count===scene.size;
-    };
-  }
+  function canBegin(){return !input&&!disposed&&!blocked&&!queue[0]?.invalid&&confirmed.hasSnapshot()}
   function begin(at:InkPoint,radius:number,mode:StreamingEraserMode="partial"){
-    if(disposed||blocked||active||!confirmed.hasSnapshot()||!Number.isFinite(radius)||radius<=0||radius>10000||
-       (mode!=="partial"&&mode!=="stroke"))
-      throw new Error("stream_erase_unavailable");
+    if(!canBegin()||!Number.isFinite(radius)||radius<=0||radius>10000||(mode!=="partial"&&mode!=="stroke"))
+      throw Error("stream_erase_unavailable");
     const p=point(at);
-    active={last:p,radius,mode,pending:[Object.freeze({start:p,end:p,radius})],flight:null,ending:false,invalid:false,
-      history:[],limited:false};
-    void pump();
+    const g:Gesture={last:p,radius,mode,pending:[],flight:null,ending:false,invalid:false,history:[],limited:false,
+      budget:createCutHistoryBudget()};
+    input=g;queue.push(g);
+    sample(g,p,p);pump();
   }
-  function update(at:InkPoint){
-    const g=active;
-    if(!g||g.invalid||g.ending||disposed||blocked)throw new Error("stream_erase_not_active");
-    const p=point(at);
-    if(g.limited)return; // explicit limit notification already sent; finish on release
-    if(p[0]===g.last[0]&&p[1]===g.last[1])return;
-    // A chain of co-directed, exactly collinear capsules covers exactly
-    // the same area as one long capsule. Collapse only unsent segments.
-    // Corners and reversals remain distinct in the journal and history.
-    const prior=g.pending.at(-1);
-    if(prior){
-      const ax=g.last[0]-prior.start[0],ay=g.last[1]-prior.start[1];
-      const bx=p[0]-g.last[0],by=p[1]-g.last[1];
-      if(ax*by===ay*bx&&ax*bx+ay*by>0){
-        g.pending[g.pending.length-1]=Object.freeze({start:prior.start,end:p,radius:g.radius});
-        g.last=p;return;
-      }
+  function updateMany(points:readonly InkPoint[]){
+    const g=input;
+    if(!g||queue[0]?.invalid||disposed||blocked)throw Error("stream_erase_not_active");
+    for(const at of points){
+      const p=point(at),last=g.last;
+      if(p[0]===last[0]&&p[1]===last[1])continue;
+      g.last=p;sample(g,last,p);
     }
-    if(g.pending.length>=MAX_PENDING){
-      // Stop accepting samples, but retire already queued segments and
-      // keep their exact history. A full input buffer isn't a conflict.
-      g.limited=true;
-      report(new EraserLimit("erase_pending_limit"));
-      return;
-    }
-    g.pending.push(Object.freeze({start:g.last,end:p,radius:g.radius}));
-    g.last=p;void pump();
+    pump();
   }
+  const update=(at:InkPoint)=>updateMany([at]);
   function finish(){
-    const g=active;
-    if(!g||g.invalid||g.ending||disposed||blocked)throw new Error("stream_erase_not_active");
-    g.ending=true;void pump();
+    const g=input;
+    if(!g||queue[0]?.invalid||disposed||blocked)throw Error("stream_erase_not_active");
+    g.ending=true;input=null;pump();
   }
-  function complete(g:Gesture){
-    active=null;
-    if(g.history.length)try{options.onCompleted?.(Object.freeze(g.history.slice()))}catch(error){report(error)}
+  function removeSelection(ids:readonly string[]){
+    if(!canBegin()||queue.length||!ids.length||ids.length>INK_BATCH_MAX)
+      throw Error("Выберите от 1 до 32 штрихов для удаления.");
+    const f=emptyFlight();
+    const g:Gesture={last:[0,0],radius:1,mode:"stroke",pending:[],flight:null,
+      ending:true,invalid:false,history:[],limited:false,budget:createCutHistoryBudget()};
+    const plan=newPlan(g,null);
+    for(const id of ids){
+      const source=confirmed.get(id);
+      if(!source?.finished||f.cuts.has(id)||base.get(id)!==source||!options.canEdit(source))
+        throw Error("Штрих изменился или защищён от удаления.");
+      const at=point(worldInkPoint(source,source.tail.points.at(-1)!));
+      f.cuts.set(id,{source,children:[]});
+      f.operations.push(Object.freeze({type:"cut_whole",op_id:nextId(plan),stroke_id:id,generation:source.generation,
+        offset:source.count,x:at[0],y:at[1],end_x:at[0],end_y:at[1],radius:1,children:Object.freeze([])}));
+    }
+    queue.push(g);submit(g,f,new Set());
   }
   function appliedBatch(batch:QueuedInkBatch){
-    const g=active,f=g?.flight;
-    if(!g||!f)return;
-    if(!matchesQueuedInkIntent(batch,f.operations))return;
-    const valid=!g.invalid&&compatible(f)&&f.echoed;
-    if(valid&&options.onCompleted){
-      for(const operation of f.operations){
-        g.history.push(Object.freeze({operation,source:f.sources.get(operation.stroke_id)!,
-          children:Object.freeze(operation.children.map(id=>confirmed.get(id)!))}));
+    const g=queue[0],f=g?.flight;
+    if(!f||!matchesQueuedInkIntent(batch,f.operations))return;
+    if(g.invalid||!compatible(f)||!f.echoed){invalidate(g,Error("stream_erase_conflict"));return}
+    for(const operation of f.operations){
+      const {source,children:predicted}=f.cuts.get(operation.stroke_id)!;
+      const children=Object.freeze(predicted.map(child=>f.cuts.has(child.id)?child:confirmed.get(child.id)!));
+      retired.set(source,children);
+      for(let i=0;i<children.length;i++){
+        if(children[i]!==predicted[i])retired.set(predicted[i],[children[i]]);
       }
+      if(options.onCompleted)g.history.push(Object.freeze({operation,source,children}));
     }
-    g.flight=null;
-    if(!valid&&!g.invalid)invalidate(g,new Error("stream_erase_conflict"));
-    publish(keys(f));
-    if(valid)void pump();
+    const dirty=new Set<string>();
+    mark(f,dirty);mark(draft?.flight,dirty);draft=null;g.flight=null;
+    pump(dirty);
   }
-  function onBlocked(reason:string){blocked=true;if(active)invalidate(active,new Error(reason))}
-  function cancel(){
-    const g=active;
-    if(!g)return false;
-    if(g.flight)return false; // do not abandon uncertain durable intent
-    if(g.invalid){active=null;return true}
-    complete(g);return true;
-  }
-  return {get,getIds,
-    getCutPreview(id:string):readonly ConfirmedStroke[]|undefined{
-      const g=active,f=g?.flight;
-      if(!g||g.invalid||!f||!f.sources.has(id))return undefined;
-      const op=f.operations.find(operation=>operation.stroke_id===id)!;
-      return op.children.map(key=>f.echoed?confirmed.get(key)!:f.children.get(key)!);
-    },
+  function onBlocked(reason:string){blocked=true;if(queue.length)invalidate(queue[0],Error(reason))}
+  return {get,getIds,getCutPreview,
     subscribeChanges:(fn:Changes)=>{listeners.add(fn);return()=>listeners.delete(fn)},
-    begin,update,finish,captureFence,removeSelection,appliedBatch,onBlocked,cancel,isBusy:()=>!!active,isInvalid:()=>!!active?.invalid,isBlocked:()=>blocked,
-    hasLockedTarget:(locked:(id:string)=>boolean)=>!!active?.flight&&[...keys(active.flight)].some(locked),
-    recovery:()=>active?{mode:active.mode,pending:active.pending.slice(),flight:active.flight?.operations??null,
-      queued:active.flight?.queued??false,invalid:active.invalid,limited:active.limited}:null,
-    dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();active=null},
+    canBegin,begin,update,updateMany,finish,removeSelection,appliedBatch,onBlocked,
+    cancel(){
+      const g=queue[0];
+      if(!g||g.flight)return false;
+      input=null;queue.shift();record(g);pump();return true;
+    },
+    isBusy:()=>!!queue.length,isInvalid:()=>!!queue[0]?.invalid,isBlocked:()=>blocked,
+    hasLockedTarget:(locked:(id:string)=>boolean)=>{
+      const ids=new Set<string>();mark(queue[0]?.flight,ids);return [...ids].some(locked);
+    },
+    recovery:()=>{
+      const g=queue[0],f=g?.flight;
+      return g?{mode:g.mode,pending:[...new Set(g.pending.map(work=>work.sweep))],
+        following:queue.slice(1).map(next=>({mode:next.mode,pending:[...new Set(next.pending.map(work=>work.sweep))]})),
+        flight:f?.operations??null,queued:f?.queued??false,invalid:g.invalid,limited:g.limited}:null;
+    },
+    dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();queue.length=0;input=null;draft=null},
   };
 }

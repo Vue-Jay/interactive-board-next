@@ -104,25 +104,17 @@ let heldBatch;
 const limited=createStreamingInkErase({confirmed:store,base:store,canEdit:()=>true,newId:()=>"limit"+(++n),
   enqueue:async ops=>(heldBatch={...makeInkBatch("test","limit"+n,ops),key:n}),
   onError:e=>limitedErrors.push(String(e)),onCompleted:steps=>completed.push(steps)});
-const sameScene=limited.captureFence();
-assert.equal(sameScene(),true);
 limited.begin([100,100],2);await tick();
 assert.ok(heldBatch);
-for(let i=1;i<=100;i++)limited.update([100+i,100]);
-assert.deepEqual(clone(limited.recovery().pending),[{start:[100,100],end:[200,100],radius:2}]);
-limited.update([100,100]);
-assert.equal(limited.recovery().pending.length,2,"a reversal must not collapse");
-const predictedScene=limited.captureFence();
-assert.equal(predictedScene(),false,"another cut is still retiring");
-for(let i=1;i<=280;i++)limited.update([100+i,100+i%2]);
-assert.ok(limited.recovery().limited);assert.equal(limited.isInvalid(),false);
-assert.equal(limitedErrors.length,1);limited.finish();
+const motion=Array.from({length:350},(_,i)=>[100+(i%2),100+(i%3)]);
+limited.updateMany(motion);
+assert.ok(limited.recovery().pending.length>256);
+assert.equal(limited.isInvalid(),false);
+assert.deepEqual(limitedErrors,[]);limited.finish();
 store.apply({type:"operations",head:seq,through:seq,batches:[[{sequence:seq++,
   effect:{type:"replace_fragments",stroke_id:"b",children:[]}}]]});
 limited.appliedBatch(heldBatch);await tick();
 assert.equal(limited.isBusy(),false);
-assert.equal(predictedScene(),true,"an identical echo can retire a queued click");
-assert.equal(sameScene(),false,"a different editable scene cannot receive a stale click");
 assert.equal(completed.length,1);assert.equal(completed[0].length,1);
 limited.dispose();
 
@@ -160,13 +152,16 @@ function probe(view){
     onError:e=>errors.push(e),onCompleted:steps=>history.push(steps)});
   function retire(batch){
     let sequence=view.getSequence();
+    const current=new Map(view.getIds().map(id=>[id,view.get(id)]));
     const effects=JSON.parse(batch.wire).operations.map(op=>{
-      const s=view.get(op.stroke_id);
+      const s=current.get(op.stroke_id);
       const runs=op.type==="cut_whole"?[]:clipInkSweep(s.tail.points,[op.x,op.y],[op.end_x,op.end_y],op.radius+s.weight/2);
       assert.equal(runs.length,op.children.length);
-      return {sequence:++sequence,effect:{type:"replace_fragments",stroke_id:op.stroke_id,
-        children:op.children.map((id,i)=>({id,generation:1,author:s.author,kind:s.kind,
-          color:s.color,weight:s.weight,finished:true,points:runs[i]}))}};
+      current.delete(op.stroke_id);
+      const children=op.children.map((id,i)=>({id,generation:1,author:s.author,kind:s.kind,
+        color:s.color,weight:s.weight,finished:true,points:runs[i]}));
+      for(const child of children)current.set(child.id,{...child,tail:{points:child.points}});
+      return {sequence:++sequence,effect:{type:"replace_fragments",stroke_id:op.stroke_id,children}};
     });
     view.apply({type:"operations",head:sequence,through:sequence,batches:[effects]});
     tool.appliedBatch(batch);
@@ -200,29 +195,48 @@ for(const mode of ["partial","stroke"]){
   tool.update([40,0]);tool.update([40,40]);tool.update([0,40]);tool.finish();
   retire(sent[0]);await tick();
   const first=JSON.parse(sent[1].wire).operations;
-  assert.equal(first.length,1);
+  assert.equal(first.length,2);
+  assert.equal(first[1].stroke_id,first[0].children[1]);
   retire(sent[1]);await tick();
-  assert.equal(JSON.parse(sent[2].wire).operations[0].stroke_id,first[0].children[1]);
-  retire(sent[2]);await tick();
+  assert.equal(sent.length,2);
   assert.equal(view.getIds().length,3);
   assert.equal(history[0].length,3);
   assert.deepEqual(errors,[]);tool.dispose();
 }
 for(const paths of [[zigzag],Array.from({length:257},()=>[[0,0]]),Array.from({length:33},()=>[[0,0]])]){
   const view=scene([...paths,[[400,400]]]);
-  const {tool,sent,errors,retire}=probe(view);
+  const {tool,sent,errors,history,retire}=probe(view);
   tool.begin([0,0],1);tool.finish();await tick();
-  assert.equal(sent.length,0);
-  assert.equal(errors.length,1);
-  assert.ok(errors[0] instanceof EraserLimit);
-  assert.equal(errors[0].message,paths.length===1?"cut_fragment_capacity":
-    paths.length===257?"erase_candidate_capacity":"erase_batch_capacity");
-  assert.equal(tool.isInvalid(),false);
+  for(let i=0;i<sent.length;i++){retire(sent[i]);await tick()}
+  if(paths.length===1){
+    assert.equal(sent.length,0);
+    assert.equal(errors.length,1);
+    assert.ok(errors[0] instanceof EraserLimit);
+    assert.equal(errors[0].message,"cut_fragment_capacity");
+  }else{
+    assert.equal(errors.length,0);
+    assert.equal(history.flat().length,paths.length);
+  }
   assert.equal(tool.isBusy(),false);
-  assert.equal(tool.isBlocked(),false);
   tool.begin([400,400],1);tool.finish();await tick();
-  retire(sent[0]);await tick();
-  assert.equal(view.getIds().length,paths.length);
+  retire(sent.at(-1));await tick();
+  assert.equal(view.getIds().length,paths.length===1?1:0);
   assert.equal(tool.isBusy(),false);tool.dispose();
 }
-console.log("Ink vNext eraser: batched independent turns, dependent child barrier and recovery from dense regions PASS");
+{
+  const view=scene([[[-50,0],[50,0]],[[500,500]]]);
+  const {tool,sent,retire,history,errors}=probe(view);
+  tool.begin([-20,0],1);tool.finish();
+  assert.equal(tool.canBegin(),true);
+  tool.begin([20,0],1);
+  assert.equal(tool.getCutPreview("s0").length,3,"the second gesture previews while its predecessor is still saving");
+  tool.finish();
+  retire(sent[0]);await tick();
+  assert.equal(sent.length,2);
+  retire(sent[1]);await tick();
+  assert.equal(history.length,2);
+  assert.equal(view.getIds().length,4);
+  assert.deepEqual(errors,[]);
+  tool.dispose();
+}
+console.log("Ink vNext eraser: dependent cuts in one packet, prolonged input, successive gestures and dense regions PASS");

@@ -1,0 +1,6 @@
+services:
+  app:
+    environment:
+      LEKTRUS_LEGACY_REDIRECT_HOSTS: www.lektrus.ru www.lectrus.ru lektrus-vuejay.msk1.amvera.tech
+      LEKTRUS_APPLY_SCHEMA: "false"
+      LEKTRUS_INK_VNEXT_INSTALL_SCHEMA: "false"

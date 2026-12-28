@@ -381,9 +381,16 @@ async def current_user(request: Request, authorization: str | None = Header(None
             "/api/v1/boards/{board_id}/comments", "/api/v1/boards/{board_id}/comment-participants",
             "/api/v1/boards/{board_id}/visits", "/api/v1/boards/{board_id}/ink-vnext/metadata",
         }
-        # Guests may submit only validated technical events for their own
-        # board. Reading/exporting the journal remains administrator-only.
-        if path in board_paths or (path == "/api/v1/boards/{board_id}/sync-journal" and request.method == "POST"):
+        # Bind guest requests to the invited board before the endpoint checks
+        # participant capabilities. Journal reads remain administrator-only.
+        board_requests = {
+            ("GET", "/api/v1/boards/{board_id}/ink-vnext/presence"),
+            ("POST", "/api/v1/boards/{board_id}/pair"),
+            ("GET", "/api/v1/boards/{board_id}/attachment-requests"),
+            ("POST", "/api/v1/boards/{board_id}/attachment-requests"),
+            ("POST", "/api/v1/boards/{board_id}/sync-journal"),
+        }
+        if path in board_paths or (request.method, path) in board_requests:
             if str(request.path_params.get("board_id")) != str(user["guest_board_id"]):
                 error(404, "Доска не найдена.")
         elif path not in {"/api/v1/auth/me", "/api/v1/comments/{comment_id}"}:

@@ -43,32 +43,14 @@ store.followInk("teacher","next",90,76);
 assert.equal(store.getCount(),0);
 store.reset();
 
-const {waitForErase}=load("boardPendingErase");
-for(const scenario of ["ack","click","cancel","changed","disconnect","reconnect","timeout","limit"]){
-  const moves=[],results=[];
-  let ready=false,writable=true,connectionEpoch=1,finished=0;
-  const session={
-    captureEraseFence:()=>()=>scenario!=="changed",finishErase:()=>finished++,
-    status:()=>({writable,connectionEpoch,history:{pending:false}}),canStartGesture:()=>ready,
-    beginErase:point=>moves.push(point),updateErase:point=>moves.push(point),
-  };
-  const path=[[1,1],[2,3],[4,2]];
-  const held=waitForErase(session,path[0],8,"partial",reason=>results.push(reason));
-  held.append(path.slice(1));tick(50);
-  assert.deepEqual(moves,[]);
-  if(scenario==="cancel")held.cancel();
-  if(scenario==="click"||scenario==="changed"){held.release();held.append([[20,30]])}
-  if(scenario==="reconnect")connectionEpoch++;
-  if(scenario==="disconnect")writable=false;
-  if(scenario==="limit")held.append(Array(256).fill([5,5]));
-  ready=true;tick(scenario==="timeout"?1250:16);
-  writable=true;tick(16);
-  assert.deepEqual(moves,scenario==="ack"||scenario==="click"?path:[],scenario);
-  assert.equal(results.length,scenario==="cancel"?0:1);
-  assert.equal(finished,scenario==="click"?1:0);
-  assert.equal(frames.size,0);
-}
-console.log("Live ink cursor alignment, privacy and version-checked eraser after ACK verified");
+const {feedEraseSamples}=load("boardPendingErase");
+const groups=[];
+const session={updateEraseSamples:points=>groups.push(points)};
+const samples=Array.from({length:400},(_,i)=>[i,i%2]);
+feedEraseSamples(session,[]);
+feedEraseSamples(session,samples);
+assert.deepEqual(groups,[samples]);
+console.log("Live ink cursor alignment, privacy and complete coalesced eraser input verified");
 
 // Preserve exact z-order while the normal editor stays on the same
 // immutable document during concurrent pen-down events.

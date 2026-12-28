@@ -13,7 +13,7 @@ import type {RemoteCursor} from "./boardBroadcast";
 import type {InkFocusCommand} from "./inkVNextTransport";
 import {createPhysicalPreviews} from "./inkPhysicalPreview";
 import {createInkTransport} from "./inkVNextTransport";
-import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease} from "./inkVNextTransport";
+import type {InkConnectionState,InkConnectionAdmission,InkCredentialLease,InkTimingEvent} from "./inkVNextTransport";
 import {matchesQueuedInkIntent,openInkOutbox} from "./inkVNextOutbox";
 import type {AppliedBatch,InkOutbox,QueuedInkBatch} from "./inkVNextOutbox";
 import {createLocalInkProjection} from "./inkVNextLocal";
@@ -35,6 +35,7 @@ type Options={
   newId?:()=>string;socket?:(url:string)=>WebSocket;presenceVisibility?:()=>boolean;cursorExchange?:boolean;
   schedule?:(fn:()=>void,ms:number)=>number;cancel?:(id:number)=>void;
   onChange?:()=>void;onError?:(error:unknown)=>void;
+  onTiming?:(event:InkTimingEvent)=>void;
 };
 type OwnedOptions=Options&{board:string;writer:string;factory?:IDBFactory;locks?:LockManager};
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
@@ -53,6 +54,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   let pointer:{kind:GestureKind;id?:string}|null=null,closing:Promise<ReturnType<typeof recovery>>|null=null;
   function notify(){try{options.onChange?.()}catch{/* observer only */}}
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
+  const trace=options.onTiming;
   function publish(keys:ReadonlySet<string>,snapshot:boolean){
     for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
   }
@@ -214,7 +216,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   const transport=createInkTransport({url:options.url,token:options.token,credentialLease:options.credentialLease,pilotEpoch:options.pilotEpoch,expectedBoard:options.expectedBoard,objectMotion:options.objectMotion,presenceVisibility:options.presenceVisibility,cursorExchange:options.cursorExchange?rows=>{for(const fn of cursorListeners)try{fn(rows)}catch{/* observer only */}}:undefined,store,outbox:trackedOutbox,
     onPhysical:options.nativeObjects?physical.receive:undefined,
     onFocus:command=>{for(const fn of focusListeners)try{fn(command)}catch{/* observer only */}},
-    socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,connectionAdmission:options.connectionAdmission,
+    socket:options.socket,schedule:clock.set,cancel:clock.clear,onAppliedBatch:onApplied,onTiming:trace,connectionAdmission:options.connectionAdmission,
     guardMetadata:options.guardMetadata?{...options.guardMetadata,onChange:guardChanged}:undefined,
     mixedOrder:options.mixedOrder?{...options.mixedOrder,onAdmissionChange:notify}:undefined,
     onState(next,reason){
@@ -254,11 +256,12 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     if(!closed&&!blocked)publish(keys,snapshot);
   });
   // Keep the public readiness query and the actual admission gate identical.
-  // A finished local draw can pipeline another draw, but move/cut must wait
-  // for its durable retirement. Never infer admission from the online state.
+  // Drawing can pipeline. Erasing accepts samples over local pending strokes
+  // and waits for their authority before submitting a cut.
   function admissionError(kind:GestureKind){
-    if(!writable()||setting||pointer||history.stats().pending||move.isBusy()||erase.isBusy()||objectMove.isBusy()||
-       (kind!=="draw"&&local.pendingCount()))return "ink_session_busy";
+    if(!writable()||setting||pointer||history.stats().pending||move.isBusy()||objectMove.isBusy()||
+       (kind==="cut"?!erase.canBegin():erase.isBusy())||
+       (kind!=="draw"&&kind!=="cut"&&local.pendingCount()))return "ink_session_busy";
     if((kind==="draw"||kind==="objectMove")&&!options.canDraw())return "ink_session_read_only";
     if(kind==="objectMove"&&(!options.objectMotion||!options.objectBounds))return "object_motion_not_enabled";
     return null;
@@ -276,9 +279,14 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     admit("draw");
     const id=uid();
     if(transport.isLockedInk(id))throw new Error("protected_object");
+    trace?.({phase:"input",samples:1});
     local.start({...style,id},p);pointer={kind:"draw",id};notify();return id;
   }
-  function appendDraw(points:readonly InkPoint[]){local.append(requirePointer("draw").id!,points)}
+  function appendDraw(points:readonly InkPoint[]){
+    const id=requirePointer("draw").id!;
+    if(points.length)trace?.({phase:"input",samples:points.length});
+    local.append(id,points);
+  }
   async function finishDraw(){
     const id=requirePointer("draw").id!;
     pointer=null;
@@ -296,15 +304,27 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     notify();
     return strokes.map(({style})=>style.id);
   }
-  function deleteInk(ids:readonly string[]){admit("cut");erase.removeSelection(ids);notify()}
+  function deleteInk(ids:readonly string[]){
+    admit("cut");
+    if(erase.isBusy())throw Error("Дождитесь сохранения стирания, чтобы удалить выделение.");
+    erase.removeSelection(ids);notify();
+  }
   function beginMove(ids:readonly string[]){admit("move");move.begin(ids);pointer={kind:"move"};notify()}
   function updateMove(dx:number,dy:number){requirePointer("move");move.update(dx,dy)}
   function finishMove(){requirePointer("move");pointer=null;move.finish();notify()}
   function beginObjectMove(ids:readonly string[]){admit("objectMove");objectMove.begin(ids);pointer={kind:"objectMove"};notify()}
   function updateObjectMove(dx:number,dy:number){requirePointer("objectMove");objectMove.update(dx,dy)}
   function finishObjectMove(){requirePointer("objectMove");pointer=null;objectMove.finish();notify()}
-  function beginErase(p:InkPoint,radius:number,mode:StreamingEraserMode="partial"){admit("cut");erase.begin(p,radius,mode);pointer={kind:"cut"};notify()}
-  function updateErase(p:InkPoint){requirePointer("cut");erase.update(p)}
+  function beginErase(p:InkPoint,radius:number,mode:StreamingEraserMode="partial"){
+    admit("cut");trace?.({phase:"input",samples:1});
+    erase.begin(p,radius,mode);pointer={kind:"cut"};notify();
+  }
+  function updateEraseSamples(points:readonly InkPoint[]){
+    requirePointer("cut");
+    if(points.length)trace?.({phase:"input",samples:points.length});
+    erase.updateMany(points);
+  }
+  function updateErase(p:InkPoint){updateEraseSamples([p])}
   function finishErase(){requirePointer("cut");pointer=null;erase.finish();notify()}
   function recovery(){return {draw:local.recovery(),move:move.recovery(),moveIntent:move.recoveryIntent(),
     erase:erase.recovery(),history:history.recovery(),objectMove:objectMove.recovery(),blockedReason}}
@@ -374,8 +394,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     physicalPreviews:physical.channel,
     canFocus:transport.canFocus,sendFocus:transport.sendFocus,
     subscribeFocus:(fn:(command:InkFocusCommand)=>void)=>{focusListeners.add(fn);return()=>{focusListeners.delete(fn)}},
-    captureEraseFence:erase.captureFence,
-    setLayout,getLayout:store.getLayout,setObjects,insertInk,deleteInk,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,finishErase,
+    setLayout,getLayout:store.getLayout,setObjects,insertInk,deleteInk,canStartGesture,startDraw,appendDraw,finishDraw,beginMove,updateMove,finishMove,beginObjectMove,updateObjectMove,finishObjectMove,beginErase,updateErase,updateEraseSamples,finishErase,
     undo:history.undo,redo:history.redo,canUndo:history.canUndo,canRedo:history.canRedo,
     // A temporary lock must not be mistaken for an irrecoverable history
     // conflict. Conservatively disable discard while any lock is observed.

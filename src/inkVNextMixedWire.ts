@@ -80,19 +80,23 @@ export function createInkMixedOrderSync(options:Options){
         if(!Array.isArray(batch))return false;
         const additions:OrderedIdentity[]=[];
         const cuts=new Map<string,OrderedIdentity[]>();
+        let live:Set<string>|undefined;
         for(const row of batch){
           const effect=record(record(row).effect);
-          if(effect.type==="append"||effect.type==="finish")continue;
+          if(effect.type==="append"||effect.type==="finish"||effect.type==="transform_stroke")continue;
           const replace=effect.type==="replace_fragments";
           const fence=replace?effect.orderReplace:effect.orderTail,id=effect.stroke_id;
           if(!Array.isArray(fence)||fence.length!==2||!Number.isSafeInteger(fence[0])||
             fence[0]!==revision+1||fence[1]!==base.legacyVersion||typeof id!=="string"||!IDENT.test(id))return false;
           if(replace){
             if(additions.length||cuts.has(id)||!Array.isArray(effect.children)||effect.children.length>32)return false;
+            live??=new Set(entries.filter(entry=>entry.layer==="ink").map(entry=>entry.id));
+            if(!live.delete(id))return false;
             const children:OrderedIdentity[]=[];
             for(const child of effect.children){
               const key=record(child).id;
-              if(typeof key!=="string"||!IDENT.test(key))return false;
+              if(typeof key!=="string"||!IDENT.test(key)||live.has(key)||cuts.has(key)||key===id)return false;
+              live.add(key);
               children.push(Object.freeze({id:key,layer:"ink"}));
             }
             cuts.set(id,children);
@@ -101,15 +105,20 @@ export function createInkMixedOrderSync(options:Options){
           }else return false;
         }
         if(cuts.size){
-          // Replace at the parent's exact slot. Unknown parents (including
-          // nested redo inside a single transaction) require a fresh frame.
+          // Resolve children cut again in this transaction into their exact
+          // order under the original slot, without fetching the board order.
           const next:OrderedIdentity[]=[];
           for(const entry of entries){
-            const split=cuts.get(entry.id);
-            if(!split)next.push(entry);
-            else{
-              if(entry.layer!=="ink")return false;
-              next.push(...split);cuts.delete(entry.id);
+            const pending=[entry];
+            while(pending.length){
+              const parent=pending.pop()!;
+              const children=cuts.get(parent.id);
+              if(!children)next.push(parent);
+              else{
+                if(parent.layer!=="ink")return false;
+                cuts.delete(parent.id);
+                for(let i=children.length-1;i>=0;i--)pending.push(children[i]);
+              }
             }
           }
           if(cuts.size||next.length>MAX)return false;

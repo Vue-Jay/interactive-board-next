@@ -2,13 +2,12 @@
  * History of a completed, durably retired eraser gesture. Store only cut
  * commands and small root descriptors, not point chains. Undo consumes the
  * explicit nested lineage on the server; redo recomputes the original cuts
- * in one transaction using fresh child identities. Separate experimental
- * history, not yet the unified board undo stack.
+ * in ordered journal batches using fresh child identities.
  */
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {matchesQueuedInkIntent} from "./inkVNextOutbox";
-import {cutHistoryFits,INK_CUT_TREE_MAX} from "./inkVNextCutLimits";
+import {cutHistoryFits,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
 export type InkCutCommand=Readonly<{
   type:"cut_sweep"|"cut_whole";op_id:string;stroke_id:string;generation:number;offset:number;
@@ -26,7 +25,7 @@ type Tree={root:Root;branches:string[];leaves:string[]};
 type Entry={steps:readonly InkCutCommand[];trees:readonly Tree[];
   leaves:Map<string,Token>;restored:Map<string,Token>;rootTokens:Map<string,Token>};
 type Pending={direction:"undo"|"redo";entry:Entry;next:Entry;
-  operations:readonly Record<string,unknown>[];queued:boolean};
+  operations:readonly Record<string,unknown>[];cursor:number;queued:boolean};
 type Options={
   store:ConfirmedInkStore;enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   canEdit:(stroke:ConfirmedStroke)=>boolean;canRun?:()=>boolean;newId?:()=>string;
@@ -35,7 +34,6 @@ type Options={
   onRecorded?:()=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
-const MAX_NODES=INK_CUT_TREE_MAX;
 function descriptor(s:ConfirmedStroke):Root{
   return Object.freeze({id:s.id,generation:s.generation,author:s.author,kind:s.kind,
     color:s.color,weight:s.weight,count:s.count,translation:Object.freeze([s.translation[0],s.translation[1]] as [number,number]),
@@ -50,30 +48,27 @@ function rootMatches(s:ConfirmedStroke|undefined,r:Root,generation:number){
 }
 function buildTrees(steps:readonly InkCutCommand[],roots:Map<string,Root>):Tree[]{
   if(!steps.length||!cutHistoryFits(steps))throw new Error("cut_history_gesture_capacity");
-  const trees:Tree[]=[],owner=new Map<string,Tree>(),used=new Set<string>(),nodeCount=new Map<Tree,number>();
+  type Draft={root:Root;branches:string[];leaves:Set<string>};
+  const trees:Draft[]=[],owner=new Map<string,Draft>();
   for(const step of steps){
     let tree=owner.get(step.stroke_id);
     if(tree){
-      if(!tree.leaves.includes(step.stroke_id)||step.generation!==1)throw new Error("cut_history_lineage");
-      tree.leaves=tree.leaves.filter(id=>id!==step.stroke_id);
+      if(!tree.leaves.delete(step.stroke_id)||step.generation!==1)throw new Error("cut_history_lineage");
       tree.branches.push(step.stroke_id);
     }else{
       const root=roots.get(step.stroke_id);
-      if(!root||used.has(root.id)||step.generation!==root.generation||step.offset!==root.count)
+      if(!root||step.generation!==root.generation||step.offset!==root.count)
         throw new Error("cut_history_root");
-      tree={root,branches:[],leaves:[]};trees.push(tree);used.add(root.id);nodeCount.set(tree,1);
+      tree={root,branches:[],leaves:new Set()};trees.push(tree);
       owner.set(root.id,tree);
     }
     for(const id of step.children){
-      if(!IDENT.test(id)||used.has(id))throw new Error("cut_history_identity");
-      used.add(id);owner.set(id,tree);tree.leaves.push(id);
-      const n=nodeCount.get(tree)!+1;
-      if(n>MAX_NODES)throw new Error("cut_history_tree_capacity");
-      nodeCount.set(tree,n);
+      if(!IDENT.test(id))throw new Error("cut_history_identity");
+      owner.set(id,tree);tree.leaves.add(id);
     }
   }
   if(trees.length!==roots.size)throw new Error("cut_history_root");
-  return trees;
+  return trees.map(tree=>({...tree,leaves:[...tree.leaves]}));
 }
 export function createInkCutHistory(options:Options){
   const store=options.store,uid=options.newId??(()=>crypto.randomUUID());
@@ -170,15 +165,26 @@ export function createInkCutHistory(options:Options){
       }
       next={steps:Object.freeze(steps),trees:buildTrees(steps,roots),leaves:new Map(),restored:new Map(),rootTokens:entry.rootTokens};
     }
-    const flight:Pending={direction,entry,next,operations:Object.freeze(operations),queued:false};
+    const flight:Pending={direction,entry,next,operations:Object.freeze(operations),cursor:0,queued:false};
     pending=flight;notify();
-    try{await options.enqueue(flight.operations);flight.queued=true}
+    await enqueuePacket(flight);
+  }
+  const packet=(flight:Pending)=>flight.operations.slice(flight.cursor,flight.cursor+INK_CUT_HISTORY_MAX);
+  async function enqueuePacket(flight:Pending){
+    flight.queued=false;
+    try{await options.enqueue(packet(flight));flight.queued=true}
     catch(error){blocked=true;report(error);notify();throw error}
   }
   function appliedBatch(batch:QueuedInkBatch){
     const flight=pending;
     if(!flight)return;
-    if(!matchesQueuedInkIntent(batch,flight.operations))return;
+    const applied=packet(flight);
+    if(!matchesQueuedInkIntent(batch,applied))return;
+    flight.cursor+=applied.length;
+    if(flight.cursor<flight.operations.length){
+      void enqueuePacket(flight).catch(()=>{});
+      return;
+    }
     const next=flight.next,bindings=new Map<string,Token>();
     let valid=true;
     for(const tree of next.trees){
@@ -219,7 +225,7 @@ export function createInkCutHistory(options:Options){
     hasLockedTarget:(locked:(id:string)=>boolean)=>!!pending&&
       (hasLockedInkTarget(pending.operations,locked)||pending.entry.trees.some(tree=>
         locked(tree.root.id)||tree.branches.some(locked)||tree.leaves.some(locked))),
-    recovery:()=>pending?{operations:pending.operations,queued:pending.queued,direction:pending.direction}:null,
+    recovery:()=>pending?{operations:pending.operations.slice(pending.cursor),queued:pending.queued,direction:pending.direction}:null,
     onBlocked(reason:string){blocked=true;report(new Error(reason));notify()},
     clearRedo(){redo.length=0;notify()},
     dispose(){disposed=true;unsubscribe();undo.length=redo.length=0;pending=null},

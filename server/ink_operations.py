@@ -19,7 +19,9 @@ MAX_BOARD_POINTS = 500_000
 MAX_LIVE_STROKES = 10_000
 MAX_ARCHIVED_POINTS = 500_000
 MAX_FRAGMENTS = 32
-MAX_UNDO_TREE_NODES = 128
+# A gesture shares the client's retained-identity budget across its roots.
+# This bound applies to each validated closure, independently of packet size.
+MAX_UNDO_TREE_NODES = 2048
 MAX_COORDINATE = 10_000_000
 MAX_SEQUENCE = (1 << 53) - 1
 _ID = re.compile(r"[A-Za-z0-9_-]{1,128}")

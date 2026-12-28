@@ -457,55 +457,61 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     if row["erased_by"]!=actor or lineage is None:
                         raise InvalidInkOperation("restore_not_allowed")
                     requested=set(op.descendants)
+                    archives={}
+                    if requested:
+                        archives={r["stroke_id"]:r for r in await conn.fetch(
+                            """SELECT s.stroke_id,s.generation,s.author,s.point_count,s.finished,s.erased,
+                                      g.erased_by,g.cut_children
+                               FROM ink_vnext_strokes s JOIN ink_vnext_geometry g USING(board_id,stroke_id)
+                               WHERE s.board_id=$1 AND s.stroke_id=ANY($2::text[])""",board_id,list(requested))}
                     seen={op.stroke_id}
                     todo=list(reversed(lineage))
+                    live_ids=[]
                     while todo:
                         key=todo.pop()
                         if key in seen or len(seen)>=MAX_UNDO_TREE_NODES:
                             raise InvalidInkOperation("undo_tree_capacity_or_cycle")
                         seen.add(key)
-                        child=await conn.fetchrow(
-                            """SELECT generation,author,point_count,finished,erased
-                               FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=$2""",board_id,key)
-                        if (child is None or child["generation"]!=1 or not child["finished"]
-                                or child["author"]!=current["author"]):
-                            raise InvalidInkOperation("cut_descendant_changed")
                         if key not in requested:
-                            if child["erased"]:
-                                raise InvalidInkOperation("cut_descendant_changed")
-                            await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"erase"),child,False)
-                            if guarded:
-                                await require_unprotected(conn,board_id,[key])
-                            children.append((key,child["point_count"]))
+                            live_ids.append(key)
                             continue
-                        if not child["erased"]:
-                            raise InvalidInkOperation("cut_descendant_changed")
-                        branch_row=await conn.fetchrow(
-                            """SELECT erased_by,cut_children FROM ink_vnext_geometry
-                               WHERE board_id=$1 AND stroke_id=$2""",board_id,key)
-                        if (branch_row is None or branch_row["erased_by"]!=actor
-                                or branch_row["cut_children"] is None):
+                        child=archives.get(key)
+                        if (child is None or child["generation"]!=1 or not child["finished"] or not child["erased"]
+                                or child["author"]!=current["author"] or child["erased_by"]!=actor
+                                or child["cut_children"] is None):
                             raise InvalidInkOperation("cut_descendant_changed")
                         # Every consumed archive and every live leaf must be
                         # admitted by the same transactional board policy.
                         await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"discard_undo"),child,False)
-                        if guarded:
-                            await require_unprotected(conn,board_id,[key])
                         consumed.append((key,child["point_count"]))
-                        todo.extend(reversed(geometry.decode(branch_row["cut_children"])))
+                        todo.extend(reversed(geometry.decode(child["cut_children"])))
                     if {key for key,_ in consumed}!=requested:
                         raise InvalidInkOperation("invalid_undo_tree")
+                    if live_ids:
+                        live={r["stroke_id"]:r for r in await conn.fetch(
+                            """SELECT stroke_id,generation,author,point_count,finished,erased
+                               FROM ink_vnext_strokes WHERE board_id=$1 AND stroke_id=ANY($2::text[])""",board_id,live_ids)}
+                        if guarded:
+                            await require_unprotected(conn,board_id,live_ids)
+                        for key in live_ids:
+                            child=live.get(key)
+                            if (child is None or child["generation"]!=1 or not child["finished"] or child["erased"]
+                                    or child["author"]!=current["author"]):
+                                raise InvalidInkOperation("cut_descendant_changed")
+                            await authorize(conn,board_id,actor,InkOperation(op.op_id,key,1,"erase"),child,False)
+                            children.append((key,child["point_count"]))
                 removed=sum(count for _,count in children)
                 if strokes-len(children)+1>stroke_limit or points-removed+current["point_count"]>point_limit:
                     raise InvalidInkOperation("ink_capacity")
                 await geometry.restore_geometry(conn,board_id,op.stroke_id,actor,cut=is_cut)
                 public_effect=await _restore_effect(conn,board_id,op,current,children)
-                for key,_ in children:
-                    await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",board_id,key)
-                    await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=$2",board_id,key)
-                for key,count in consumed:
-                    await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=$2",board_id,key)
-                    archived-=count
+                if children or consumed:
+                    await conn.execute("DELETE FROM ink_vnext_geometry WHERE board_id=$1 AND stroke_id=ANY($2::text[])",
+                                       board_id,[key for key,_ in children+consumed])
+                if children:
+                    await conn.execute("UPDATE ink_vnext_strokes SET erased=true WHERE board_id=$1 AND stroke_id=ANY($2::text[])",
+                                       board_id,[key for key,_ in children])
+                archived-=sum(count for _,count in consumed)
                 points-=removed
                 strokes-=len(children)
                 await conn.execute(

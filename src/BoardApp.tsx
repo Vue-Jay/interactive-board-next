@@ -98,7 +98,7 @@ import { formatPiRadians, makeMathPresetItem } from "./lektrusMathPresets";
 import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, projectSolidEdges, solidDimensionEdgePairs } from "./lektrusSolid3d";
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
-import {waitForErase} from "./boardPendingErase";
+import {feedEraseSamples} from "./boardPendingErase";
 import {isLiveSlot,liveTailFor} from "./boardLiveInkFrame";
 import {AuthorityLiveInk,AuthorityInkTail} from "./AuthorityLiveInk";
 import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
@@ -3019,13 +3019,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const remoteLiveCleanup=useRef(new Map<string,ReturnType<typeof setTimeout>>());
   const itemsRef = useRef(items);
   const authorityGesture=useRef<{gesture:Gesture;move:ReturnType<typeof beginBoardAppAuthorityMove>|null}|null>(null);
-  const releasedErase=useRef<ReturnType<typeof waitForErase>|null>(null);
   const writableStickers=useMemo(()=>authorityEditor?.nativeObjects?items.filter(item=>
     item.kind==="sticky"&&!item.hidden&&!item.locked&&(!isStudent||item.createdBy===authUser.id)):[],
     [items,authorityEditor,isStudent,authUser.id]);
   type StickerGesture=NonNullable<ReturnType<typeof beginStickerGesture>>;
   const pendingSticker=useRef<StickerGesture|null>(null);
-  const authorityInkPointer=useRef<{sticker?:StickerGesture;id:number;kind:"draw"|"cut";last:Point;touch:boolean;waiting?:ReturnType<typeof waitForErase>}|null>(null);
+  const authorityInkPointer=useRef<{sticker?:StickerGesture;id:number;kind:"draw"|"cut";last:Point;touch:boolean}|null>(null);
   const [subjectEdits]=useState(createSubjectEdits);
   const [,refreshAuthority]=useState(0);
   useLayoutEffect(()=>{
@@ -3035,7 +3034,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       itemsRef.current=next;setItems(next);refreshAuthority(n=>n+1);
     };
     const unsubscribe=authorityEditor.subscribe(apply);apply();
-    return ()=>{unsubscribe();subjectEdits.dispose();pendingSticker.current?.cancel();pendingSticker.current=null;releasedErase.current?.cancel();releasedErase.current=null;authorityInkPointer.current?.waiting?.cancel();const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
+    return ()=>{unsubscribe();subjectEdits.dispose();pendingSticker.current?.cancel();pendingSticker.current=null;const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
   },[authorityEditor]);
   const detachedEditorOrigin=useRef<{base:Item;existing:boolean}|null>(null);
   const markDetachedEditor=(item:Item)=>{
@@ -4087,7 +4086,9 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(!showAdminControls||!(applicationServices||selfhostMode&&!demoMode)||layoutEditing)return;
     try{
       const journal=await selfhostExportBoardSync(boardSummary.id);
-      const saved=await saveExport(new Blob([JSON.stringify(journal,null,2)],{type:"application/json"}),"lektrus-sync-"+boardSummary.id+"-"+new Date().toISOString().slice(0,10)+".json");
+      const localTiming=authorityEditor?.readTiming?.();
+      const report=localTiming&&journal&&typeof journal==="object"?{...journal,client_timing:localTiming}:journal;
+      const saved=await saveExport(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}),"lektrus-sync-"+boardSummary.id+"-"+new Date().toISOString().slice(0,10)+".json");
       if(saved)setNotice("Журнал синхронизации выгружен");
     }catch{setNotice("Не удалось выгрузить журнал синхронизации");}
   };
@@ -4164,7 +4165,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     if(authorityEditor){
       if(metadataWrite.current||metadataQueue.current){setNotice("Дождитесь сохранения настроек доски.");return;}
       const s=authorityEditor.session.status();
-      if(releasedErase.current||s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
+      if(s.pointer||s.pendingDraw||s.move||s.erase||s.history.pending||s.inFlight||!s.recovered||s.state!=="online"){
         setNotice("Дождитесь подтверждения операций нового движка.");return;
       }
       if(logout)onLogout();else onBackToBoards();return;
@@ -4244,7 +4245,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const copySnapshot=async(entry?:VNextHistoryEntry)=>{
     if(!authorityEditor||!snapshotAccess||historyBusy)return;
     setSnapshotNotice("");
-    if(!entry&&(editing||metadataWrite.current||metadataQueue.current||releasedErase.current||
+    if(!entry&&(editing||metadataWrite.current||metadataQueue.current||
         !authorityEditor.session.canStartGesture("objectMove")||authorityEditor.session.status().inFlight)){
       setSnapshotNotice("Завершите редактирование и дождитесь подтверждения изменений.");
       return;
@@ -5796,11 +5797,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         else {active.sticker.cancel();setPreview(null)}
         return;
       }
-      if(active.waiting){
-        if(completed){releasedErase.current=active.waiting;active.waiting.release()}
-        else active.waiting.cancel();
-        return;
-      }
       if(active.kind==="draw")void authorityEditor.session.finishDraw().catch(e=>setNotice(String(e)));
       else {
         authorityEditor.session.finishErase();
@@ -5839,9 +5835,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if(active.sticker.draw){if(points.length)setPreview(active.sticker.preview());return true}
       }catch(error){setNotice(String(error));finishAuthorityInk();return true}
     }
-    if(active.waiting){active.waiting.append(points);return true;}
     try{if(active.kind==="draw"){for(let i=0;i<points.length;i+=200)authorityEditor.session.appendDraw(points.slice(i,i+200))}
-      else for(const p of points)authorityEditor.session.updateErase(p)}catch(error){setNotice(String(error));finishAuthorityInk()}
+      else feedEraseSamples(authorityEditor.session,points)}catch(error){setNotice(String(error));finishAuthorityInk()}
     return true;
   };
   const end = (cancel = false) => {
@@ -6129,7 +6124,6 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       if(gesture.current?.pointer===event.pointerId)end(true);
     };
     const blur=()=>{
-      releasedErase.current?.cancel();releasedErase.current=null;
       end(true);
       cancelEraser();
       touchPoints.current.clear();
@@ -11972,42 +11966,23 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               e.preventDefault();e.stopPropagation();
               if(!canEdit||!e.isPrimary||authorityInkPointer.current||gesture.current)return;
               if(pendingSticker.current){setNotice("Сохраняем рисунок на стикере.");return}
-              if(releasedErase.current){setNotice("Завершаем предыдущее стирание.");return}
               const kind=tool==="eraser"?"cut":"draw",s=authorityEditor.session;
-              const ready=s.canStartGesture(kind);
-              if(!ready){
+              if(!s.canStartGesture(kind)){
                 const state=s.status();
-                if(!state.writable){setNotice("Подключаемся к доске. Дождитесь синхронизации.");return;}
-                if(kind!=="cut"||state.pointer||!(state.pendingDraw||state.erase)){
-                  setNotice("Предыдущее изменение ещё сохраняется. Повторите движение.");return;
-                }
+                setNotice(state.writable?"Предыдущее изменение ещё сохраняется.":"Подключаемся к доске. Дождитесь синхронизации.");
+                return;
               }
               const p=world(local(e.clientX,e.clientY));
               try{
                 e.currentTarget.setPointerCapture(e.pointerId);
-                const pointerId=e.pointerId;
                 const style={kind:tool==="marker"?"marker" as const:"pen" as const,
                   color:tool==="marker"?markerColor:penColor,weight:tool==="marker"?markerWeight:weight};
                 const sticker=writableStickers.length?beginStickerGesture(s,itemsRef.current,writableStickers,p,
                   kind==="draw"?{draw:{id:createId(),...style},zoom:view.zoom}:{radius:eraserSize/(2*view.zoom),eraser:eraserMode}):undefined;
-                const waiting=!ready?waitForErase(s,[p.x,p.y],eraserSize/(2*view.zoom),eraserMode,error=>{
-                  if(releasedErase.current){
-                    releasedErase.current=null;
-                    if(error)setNotice(error);
-                    else if(sticker)saveStickerGesture(sticker);
-                    return;
-                  }
-                  const current=authorityInkPointer.current;
-                  if(current?.id!==pointerId)return;
-                  if(error){finishAuthorityInk();setNotice(error)}
-                  else current.waiting=undefined;
-                }):undefined;
-                if(!waiting){
-                  if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
-                  else if(sticker?.draw)setPreview(sticker.preview());
-                  else s.startDraw(style,[p.x,p.y]);
-                }
-                authorityInkPointer.current={sticker,id:pointerId,kind,last:p,touch:e.pointerType==="touch",waiting};
+                if(kind==="cut")s.beginErase([p.x,p.y],eraserSize/(2*view.zoom),eraserMode);
+                else if(sticker?.draw)setPreview(sticker.preview());
+                else s.startDraw(style,[p.x,p.y]);
+                authorityInkPointer.current={sticker,id:e.pointerId,kind,last:p,touch:e.pointerType==="touch"};
                 if(!adminHidden&&!motion.send(p,kind==="cut"?3:style.kind==="marker"?2:1))
                   authorityEditor.cursors?.send(p.x,p.y);
                 if(kind==="draw")moveInkCursor(e.clientX,e.clientY,e.pointerType,e.target);

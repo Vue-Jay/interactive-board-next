@@ -1361,10 +1361,15 @@ async def test_nested_cut_tree_atomic_undo_after_checkpoint(client):
     pool=app.state.pool
     await append_batch(pool,target,TEACHER,[begin(points=[[-20,0],[20,0]]),finish(),
         begin("unrelated","u1",[[100,100]]),finish("unrelated","u2",1)],authorize=authorize)
-    await append_batch(pool,target,STUDENT,[cut_circle()],authorize=authorize)
-    await append_batch(pool,target,STUDENT,[cut_circle("right","nested",children=["r1","r2"],x=10)],authorize=authorize)
-    await append_batch(pool,target,STUDENT,[cut_circle("r2","nested2",children=[],x=17,radius=10)],authorize=authorize)
+    cuts=[cut_circle(),cut_circle("right","nested",children=["r1","r2"],x=10),
+          cut_circle("r2","nested2",children=[],x=17,radius=10)]
+    before=(await recover(pool,target)).snapshot()
+    with pytest.raises(InvalidInkOperation):
+        await append_batch(pool,target,STUDENT,[*cuts[:2],dict(cuts[2],generation=2)],authorize=authorize)
+    assert (await recover(pool,target)).snapshot()==before
+    assert [r.sequence for r in await append_batch(pool,target,STUDENT,cuts,authorize=authorize)]==[5,6,7]
     await compact(pool,target)
+    assert all(r.duplicate for r in await append_batch(pool,target,STUDENT,cuts,authorize=authorize))
     await audit_index(pool,target)
     before=(await recover(pool,target)).snapshot()
     command=undo_cut_tree(descendants=["right","r2"])

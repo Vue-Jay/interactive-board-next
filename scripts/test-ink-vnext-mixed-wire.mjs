@@ -108,8 +108,13 @@ for(const reason of ["old","gap","version","cut","declined"]){
   stream.geometryAdvanced(true,{type:"operations",through:head,batches:[[cut("p",["a","b"],2),cut("s",[],2)]]});
   assert.equal(requests.length,1);
   assert.equal(frames.at(-1).entries.map(e=>e.id).join(","),"a,b,note");
-  head=4;
-  stream.geometryAdvanced(true,{type:"operations",through:head,batches:[[cut("b",["c"],4)]]});
+  head=6;
+  stream.geometryAdvanced(true,{type:"operations",through:head,batches:[[cut("b",["c","d"],3),
+    cut("c",["e","f"],3),cut("d",[],3)]]});
+  assert.equal(requests.length,1);
+  assert.equal(frames.at(-1).entries.map(e=>e.id).join(","),"a,e,f,note");
+  head=7;
+  stream.geometryAdvanced(true,{type:"operations",through:head,batches:[[cut("e",["d"],5)]]});
   assert.equal(requests.length,2);
-  assert.equal(frames.at(-1).revision,2);
+  assert.equal(frames.at(-1).revision,3);
 }

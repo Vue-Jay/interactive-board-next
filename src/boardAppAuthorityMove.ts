@@ -7,7 +7,7 @@ import type {InkFocusCommand} from "./inkVNextTransport";
 type Session=Pick<ReturnType<typeof createInkSession>,
   "getLayout"|"setLayout"|"setObjects"|"getConfirmedObjectPose"|"canStartGesture"|"beginObjectMove"|"updateObjectMove"|
   "finishObjectMove"|"status"|"undo"|"redo"|"canUndo"|"canRedo"|"getConfirmedInk"|"isLockedInk"|
-  "captureEraseFence"|"insertInk"|"deleteInk"|"beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateErase"|"finishErase">;
+  "insertInk"|"deleteInk"|"beginMove"|"updateMove"|"finishMove"|"startDraw"|"appendDraw"|"finishDraw"|"beginErase"|"updateEraseSamples"|"finishErase">;
 type Move={update:(dx:number,dy:number)=>void;finish:()=>void};
 export type BoardAppAuthorityEditor={
   board:string;author:string;epoch:number;canWrite:boolean;nativeObjects?:boolean;imported?:boolean;applicationServices?:boolean;
@@ -17,6 +17,7 @@ export type BoardAppAuthorityEditor={
   physicalPreviews?:import("./inkPhysicalPreview").PhysicalPreviews;
   cursors?:{send:(x:number,y:number)=>void;subscribe:(fn:(rows:RemoteCursor[])=>void)=>()=>void};
   focus?:{available:()=>boolean;send:(targets:readonly string[],x:number,y:number,zoom:number)=>boolean;subscribe:(fn:(command:InkFocusCommand)=>void)=>()=>void};
+  readTiming?:()=>unknown;
   /** Null means the authenticated projection is not available. The host
    * must not supply a stale legacy document as a fallback. */
   getItems:()=>Item[]|null;

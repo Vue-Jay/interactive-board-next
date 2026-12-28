@@ -140,6 +140,16 @@ test('production aliases always generate canonical HTTPS board and invitation UR
   assert.equal(api.boardShareUrl(token), 'http://localhost:5173/join/' + token);
 });
 
+test('only the trial build on lectrus.ru keeps its own domain in board links', () => {
+  for (const [origin, expected] of [['https://lectrus.ru', 'https://lectrus.ru'],
+    ['https://www.lektrus.ru', 'https://lektrus.ru'], ['https://www.lectrus.ru', 'https://lektrus.ru']]) {
+    const { window } = browser(origin + '/app');
+    const api = load('shareLinks', { window, require: () => ({}), __LEKTRUS_KEEP_TRIAL_ORIGIN__: true });
+    assert.equal(api.boardShareUrl(token), expected + '/join/' + token);
+    assert.equal(api.boardDirectUrl(boardId), expected + '/board/' + boardId);
+  }
+});
+
 test('invitation copying works on HTTP LAN even without navigator.clipboard', async () => {
   let selected = false, removed = false;
   const field = { style: {}, value: '', readOnly: false,

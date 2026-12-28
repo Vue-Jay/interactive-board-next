@@ -116,6 +116,84 @@ journalctl -u lektrus@update.service -n 50
 
 Обработчик сначала делает зашифрованную резервную копию, затем пересоздаёт контейнер, сверяет готовность API, сборку сайта, данные и ID образа. Это обновление с коротким простоем. При ошибке запуска контейнер останавливается, pending-update сохраняет предыдущий ID и блокирует повтор. Автоматический откат схемы БД опасен. Для возврата разверните предыдущий образ и соответствующую копию в отдельном проекте, проверьте, затем переключите прокси. Если уже были новые записи, сначала сохраните и согласуйте их.
 
+## Обновление доски на действующем lectrus.ru
+
+Соберите проверенный коммит на отдельной машине с Docker. Параметр сборки оставляет `lectrus.ru` в приглашениях и прямых ссылках на доски, созданных на этом домене.
+
+Сборку можно получить в GitHub Actions из `Beget offline migration rehearsal`, запущенного с `package_trial=true` на ветке кандидата. Скачайте и распакуйте артефакт `lektrus-trial-<sha>`. В нём находятся тот же Docker-образ и `SHA256SUMS`. Выполните `sha256sum -c SHA256SUMS` перед загрузкой образа.
+
+```bash
+sha=$(git rev-parse HEAD)
+image="lektrus-trial:$sha"
+archive="lektrus-trial-$sha.tar.gz"
+docker build --build-arg VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=true \
+  --label "org.opencontainers.image.revision=$sha" \
+  -f deploy/amvera/Dockerfile -t "$image" .
+docker save "$image" | gzip > "$archive"
+```
+
+Загрузите архив и `lectrus-trial.compose.yaml` на Beget по имеющемуся SSH. Выполните в уже настроенном проекте после завершения тестовых уроков. В примере используются стандартные пути `manage.py`. При нестандартной установке возьмите пути текущего Compose-проекта из его конфигурации.
+
+```bash
+cd /var/lib/lektrus
+project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env)
+test -n "$project" && grep -qx 'LEKTRUS_ORIGIN=https://lectrus.ru' .env || exit 1
+base=/opt/lektrus/ops/beget/compose.yaml
+trial=/opt/lektrus/ops/beget/lectrus-trial.compose.yaml
+compose=(docker compose --env-file .env -f "$base" -p "$project" --profile site)
+container=$("${compose[@]}" ps -q app)
+test -n "$container" || exit 1
+previous=$(docker inspect --format '{{.Image}}' "$container")
+docker image tag "$previous" "lektrus-trial-rollback:$(date -u +%Y%m%dT%H%M%SZ)"
+printf '%s\n' "$previous"
+docker diff "$container" | sed -n '/^[ACD] \/srv\/\(web\|lektrus\)\//p'
+```
+
+Строки о правках в `/srv/web` или `/srv/lektrus` означают, что предыдущий образ сам по себе их не восстановит. Перед заменой убедитесь, что у вас есть исходный исправленный образ или файлы локальных правок и прежняя конфигурация контейнера.
+
+```bash
+docker load -i "$archive"
+next=$(docker image inspect "$image" --format '{{.Id}}')
+LEKTRUS_IMAGE="$next" "${compose[@]}" -f "$trial" up -d --no-deps --force-recreate --wait app
+test "$(docker inspect --format '{{.Image}}' "$("${compose[@]}" ps -q app)")" = "$next"
+curl --fail --silent --show-error https://lectrus.ru/api/v1/ready
+curl --fail --silent --show-error https://lectrus.ru/web-build.json
+```
+
+Обновление использует существующие тома и отключает установщики схемы. Сверьте локальные переменные и закрепите новый ID и тестовый Compose-файл в действующей конфигурации после приёмки.
+
+Перед запуском прежнего образа остановите тестовые уроки. Если новая версия уже записала отмену длинного жеста, используйте её штатное уплотнение журнала. Оно сверяет реплей и сохраняет текущее состояние доски в контрольной точке, которую читает прежний образ. Запускайте уплотнение из работающего нового контейнера. Если проверка завершилась ошибкой, сохраните текущий контейнер до выяснения причины.
+
+```bash
+"${compose[@]}" exec -T app python - <<'PY'
+import asyncio
+import os
+
+import asyncpg
+from ink_journal import audit_index, compact
+
+async def main():
+    async with asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=2) as pool:
+        boards = await pool.fetch("""SELECT DISTINCT board_id FROM ink_vnext_operations
+            WHERE payload->>'type' = 'undo_cut_tree' AND jsonb_array_length(payload->'descendants') >= 128""")
+        for row in boards:
+            await compact(pool, row["board_id"])
+            await audit_index(pool, row["board_id"])
+        remaining = await pool.fetchval("""SELECT EXISTS(SELECT 1 FROM ink_vnext_operations
+            WHERE payload->>'type' = 'undo_cut_tree' AND jsonb_array_length(payload->'descendants') >= 128)""")
+        if remaining:
+            raise SystemExit("После уплотнения остались записи, которые прежний образ не сможет прочитать")
+
+asyncio.run(main())
+PY
+```
+
+Восстановите предыдущие параметры Compose и образ приложения. Если до обновления использовались дополнительные Compose-файлы, передайте те же файлы при откате.
+
+```bash
+LEKTRUS_IMAGE="$previous" "${compose[@]}" up -d --no-deps --force-recreate --wait app
+```
+
 ## До смены DNS
 
 Проверьте восстановление на самом VPS и нагрузку пяти уроков, свободное место, HTTPS, WebSocket, SMTP, регистрацию, ключи авторизации и внешние интеграции. Верните рабочие настройки в отдельной проверенной конфигурации. Сделайте финальный перенос при остановленной записи, согласуйте окно и критерии возврата. Сохраните старую площадку в режиме без записи на время приёмки. Не меняйте ветку деплоя Amvera при репетиции.

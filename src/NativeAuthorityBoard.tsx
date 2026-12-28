@@ -27,9 +27,7 @@ function canonical(v:unknown){return JSON.stringify(v,(_key,value)=>value&&typeo
 function eraserNotice(error:EraserLimit){
   switch(error.message){
     case "cut_fragment_capacity":return "Штрих делится на слишком много частей. Уменьшите ластик или выберите режим «Штрих».";
-    case "cut_history_gesture_capacity":return "Достигнут предел отмены. Продолжите стирание новым движением.";
-    case "erase_pending_limit":return "Ластик не успевает за движением. Завершите жест и повторите оставшуюся часть.";
-    default:return "Слишком много штрихов под ластиком. Уменьшите его размер или сотрите рисунок по частям.";
+    default:return "После разреза в штрихе слишком много точек. Попробуйте стереть его другим движением или целиком.";
   }
 }
 export default function NativeAuthorityBoard({config}:{config:Config}){
@@ -51,6 +49,14 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
   useEffect(()=>{
     setProps(null);setRecover(null);setStatus("connecting");setError("");setLimit(null);setReady(false);setEditReady(false);
     let cancelled=false,session:Session|Owned|undefined,admitted=false,frameId=0;
+    type Timing=import("./inkVNextTransport").InkTimingEvent&{atMs:number};
+    const timing:Timing[]=[];
+    const timingCapacity=4096;
+    let timingIndex=0;
+    const trace=(event:import("./inkVNextTransport").InkTimingEvent)=>{
+      timing[timingIndex]={...event,atMs:performance.now()};
+      timingIndex=(timingIndex+1)%timingCapacity;
+    };
     let stop=()=>{};
     const listeners=new Set<()=>void>();
     const native=config.nativeBoard===true;
@@ -97,7 +103,15 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     }
     function schedule(){
       if(cancelled||frameId)return;
-      frameId=requestAnimationFrame(()=>{frameId=0;try{project()}catch(e){projection.reset();setError(String(e));current=null;publish()}});
+      frameId=requestAnimationFrame(()=>{
+        frameId=0;
+        const start=performance.now();
+        try{
+          project();
+          const sequence=session?.status().sequence;
+          if(current&&sequence!==undefined)trace({phase:"projection",sequence,elapsedMs:performance.now()-start});
+        }catch(e){projection.reset();setError(String(e));current=null;publish()}
+      });
     }
     const report=(e:unknown)=>{
       if(cancelled)return;
@@ -206,7 +220,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
             admitted=true;schedule();return true;
           }catch(e){report(e);return false}
         }},
-        onChange:schedule,onError:report
+        onChange:schedule,onError:report,onTiming:trace
       };
       const opened=config.canWrite?await openOwnedInkSession(options):createInkSession(options);
       if(cancelled){await opened.close(true);return}
@@ -256,6 +270,8 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
         liveInk:{get:opened.get,subscribeChanges:opened.subscribeChanges},
         physicalPreviews:editable?opened.physicalPreviews:undefined,
         cursors:{send:opened.sendCursor,subscribe:opened.subscribeCursors},
+        readTiming:()=>({timeOrigin:performance.timeOrigin,events:timing.length<timingCapacity?timing.slice():
+          [...timing.slice(timingIndex),...timing.slice(0,timingIndex)]}),
         focus:{available:opened.canFocus,send:opened.sendFocus,subscribe:opened.subscribeFocus},
         subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn)},
         async uploadAsset(id,file){
