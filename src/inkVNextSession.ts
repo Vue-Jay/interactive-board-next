@@ -25,7 +25,7 @@ type Kind="draw"|"move"|"cut";
 type GestureKind=Kind|"objectMove";
 type Changes=(keys:ReadonlySet<string>,snapshot:boolean)=>void;
 type Options={
-  author:string;url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;nativeObjects?:boolean;
+  author:string;url:string;token:()=>Promise<string>;credentialLease?:InkCredentialLease;pilotEpoch?:number;expectedBoard?:string;objectMotion?:boolean;nativeObjects?:boolean;areaErase?:boolean;
   canEdit:(stroke:ConfirmedStroke,kind:Kind)=>boolean;
   canDraw:()=>boolean;
   objectBounds?:(id:string)=>Readonly<{width:number;height:number;locked:boolean}>|undefined;
@@ -239,7 +239,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
   const move=createStreamingInkMove({confirmed:store,base:local,enqueue,newId:uid,clock,
     retirementMs:()=>writable()?transport.getRetirementMs():undefined,
     canEdit:s=>canEdit(s,"move"),onCompleted:history.recordMove,onError:report});
-  const erase=createStreamingInkErase({confirmed:store,base:move,enqueue,newId:uid,
+  const erase=createStreamingInkErase({confirmed:store,base:move,enqueue,newId:uid,areaErase:options.areaErase,
     canEdit:s=>canEdit(s,"cut"),onCompleted:history.recordCut,onError:error=>{
       report(error);
       // An invalidated cut owns unsent samples or an uncertain transaction.
@@ -293,7 +293,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     try{await local.finish(id)}catch(error){fail("draw_storage_failed");throw error}
     finally{notify()}
   }
-  function insertInk(copies:readonly {kind:"pen"|"marker";color:string;weight:number;points:readonly InkPoint[]}[]){
+  function insertInk(copies:readonly {kind:"pen"|"marker";color:string;weight:number;points:readonly InkPoint[];masks?:readonly import("./inkAreaMask").InkMask[]}[]){
     admit("draw");
     const strokes=copies.map(({points,...style})=>{
       const id=uid();
@@ -449,3 +449,4 @@ export async function openOwnedInkSession(options:OwnedOptions){
     }};
   }catch(error){db?.close();release();await lease;throw error}
 }
+

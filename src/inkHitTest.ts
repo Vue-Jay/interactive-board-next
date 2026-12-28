@@ -33,6 +33,12 @@ export function hitTestInk(
     const lx = x - item.x, ly = y - item.y;
     const limit = allowance + (item.weight ?? 3) / 2;
     if (lx < -limit || ly < -limit || lx > item.width + limit || ly > item.height + limit) continue;
+    // Do not select the invisible area of a partially erased stroke.
+    if(item.inkMasks?.some(([ax,ay,bx,by,r])=>{
+      const dx=bx-ax,dy=by-ay,d2=dx*dx+dy*dy;
+      const t=d2?Math.max(0,Math.min(1,((lx-ax)*dx+(ly-ay)*dy)/d2)):0;
+      return Math.hypot(lx-ax-t*dx,ly-ay-t*dy)<r;
+    }))continue;
     const sqLimit = limit * limit, points = item.points;
     if (points.length === 1) {
       const dx = lx - points[0].x, dy = ly - points[0].y;
@@ -50,3 +56,4 @@ export function hitTestInk(
   }
   return null;
 }
+

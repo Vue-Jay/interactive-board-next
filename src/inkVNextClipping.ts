@@ -119,3 +119,13 @@ export function hitsInkSweep(points:readonly InkPoint[],start:InkPoint,end:InkPo
   return false;
 }
 
+
+
+/** Inner centreline removal is only permitted where the eraser covers the
+ * entire circular cross-section. Each surviving stroke is subsequently
+ * painted with the exact swept mask, retaining any narrow side sliver. */
+export function clipInkArea(points:readonly InkPoint[],start:InkPoint,end:InkPoint,radius:number,weight:number):InkPoint[][]|null{
+  if(!hitsInkSweep(points,start,end,radius+weight/2))return null;
+  const inner=radius-weight/2;
+  return (inner>0?clipInkSweep(points,start,end,inner):null)??[[...points]];
+}

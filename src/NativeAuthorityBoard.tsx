@@ -27,6 +27,7 @@ function canonical(v:unknown){return JSON.stringify(v,(_key,value)=>value&&typeo
 function eraserNotice(error:EraserLimit){
   switch(error.message){
     case "cut_fragment_capacity":return "Штрих делится на слишком много частей. Уменьшите ластик или выберите режим «Штрих».";
+    case "ink_mask_capacity":return "Достигнут предел частичных вырезов одного штриха. Удалите штрих целиком или измените размер ластика.";
     default:return "После разреза в штрихе слишком много точек. Попробуйте стереть его другим движением или целиком.";
   }
 }
@@ -186,7 +187,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
       const options={
         author:config.author,board:config.board,writer:config.writer,url:config.url,token:config.token,
         credentialLease:config.credentialLease,pilotEpoch:config.pilotEpoch,expectedBoard:config.board,
-        objectMotion:true,nativeObjects:editable,
+        objectMotion:true,nativeObjects:editable,areaErase:true,
         presenceVisibility:access.isAdmin?()=>!invisibleRef.current:undefined,cursorExchange:true,
         objectBounds:(id:string)=>{
           const body=session?.getConfirmedObjectPose(id)?.body??frozenItems.get(id);
@@ -251,7 +252,7 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
           if(fragments)cuts.set(id,fragments.map(child=>child.id));
           else cuts.delete(id);
           const stroke=opened.get(id);
-          if(stroke&&!stroke.finished&&(streaming.size<32||streaming.has(id))){
+          if(stroke&&!stroke.finished&&!stroke.masks?.length&&(streaming.size<32||streaming.has(id))){
             if(streaming.has(id))continue;
             streaming.add(id);
           }else streaming.delete(id);
@@ -320,3 +321,4 @@ export default function NativeAuthorityBoard({config}:{config:Config}){
     {editor&&<Suspense fallback={status==="blocked"?null:<BoardLoadingScreen/>}>{editor}</Suspense>}
   </div>;
 }
+

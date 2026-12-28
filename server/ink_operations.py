@@ -19,6 +19,7 @@ MAX_BOARD_POINTS = 500_000
 MAX_LIVE_STROKES = 10_000
 MAX_ARCHIVED_POINTS = 500_000
 MAX_FRAGMENTS = 32
+MAX_INK_MASKS = 256
 # A gesture shares the client's retained-identity budget across its roots.
 # This bound applies to each validated closure, independently of packet size.
 MAX_UNDO_TREE_NODES = 2048
@@ -65,14 +66,35 @@ class InkStyle:
     kind: str
     color: str
     weight: int | float
+    # Capsule masks use the stroke's raw coordinate system and never include
+    # the stroke width: they subtract exactly the visible eraser footprint.
+    masks: tuple[tuple[float, float, float, float, float], ...] = ()
+
+    def __post_init__(self):
+        raw=self.masks
+        if not isinstance(raw,(list,tuple)) or len(raw)>MAX_INK_MASKS:
+            raise InvalidInkOperation("ink_mask_capacity")
+        masks=[]
+        for entry in raw:
+            if (not isinstance(entry,(tuple,list)) or len(entry)!=5
+                    or not all(_number(v,-3*MAX_COORDINATE,3*MAX_COORDINATE) for v in entry[:4])
+                    or not _number(entry[4],0,10000) or entry[4]==0):
+                raise InvalidInkOperation("invalid_ink_mask")
+            masks.append(tuple(entry))
+        object.__setattr__(self,"masks",tuple(masks))
 
 
-def _ink_style(kind, color, weight) -> InkStyle:
+def style_payload(style: InkStyle) -> dict:
+    return {"kind":style.kind,"color":style.color,"weight":style.weight,
+            **({"masks":[list(m) for m in style.masks]} if style.masks else {})}
+
+
+def _ink_style(kind, color, weight, masks=()) -> InkStyle:
     # One style contract for wire operations and persisted checkpoints.
     if (kind not in ("pen", "marker") or not isinstance(color,str)
             or not _COLOR.fullmatch(color) or not _number(weight,0,100) or weight==0):
         raise InvalidInkOperation("invalid_style")
-    return InkStyle(kind,color,weight)
+    return InkStyle(kind,color,weight,masks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +113,7 @@ class InkOperation:
     sweep_end: Point | None = None
     angle: int | None = None
     descendants: tuple[str, ...] = ()
+    area: bool = False
 
 
 def parse_ink_operation(frame: Any) -> InkOperation:
@@ -122,8 +145,12 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         "undo_cut_tree": {"erased_generation", "descendants"},
         "discard_undo": set(),
     }.get(kind)
-    if extra is None or set(frame) != common | extra:
+    optional = ({"area"} if kind=="cut_sweep" and "area" in frame else
+                {"masks"} if kind in ("begin","reshape") and "masks" in frame else set())
+    if extra is None or set(frame) != common | extra | optional:
         raise InvalidInkOperation("invalid_fields")
+    if "area" in optional and frame["area"] is not True:
+        raise InvalidInkOperation("invalid_area_eraser")
     if not _identifier(frame["op_id"]) or not _identifier(frame["stroke_id"]):
         raise InvalidInkOperation("invalid_id")
     if not _integer(frame["generation"], 1, MAX_SEQUENCE):
@@ -133,7 +160,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
         raise InvalidInkOperation("invalid_offset")
     style = None
     if kind == "begin":
-        style = _ink_style(frame["kind"],frame["color"],frame["weight"])
+        style = _ink_style(frame["kind"],frame["color"],frame["weight"],frame.get("masks",()))
     points = _points(frame["points"]) if kind in ("begin", "append") else ()
     fragments = ()
     shift = None
@@ -170,7 +197,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
             raise InvalidInkOperation("invalid_points")
         points = tuple(p for start in range(0,len(raw),MAX_PACKET_POINTS)
                        for p in _points(raw[start:start+MAX_PACKET_POINTS]))
-        style = _ink_style(frame["kind"],frame["color"],frame["weight"])
+        style = _ink_style(frame["kind"],frame["color"],frame["weight"],frame.get("masks",()))
         delta = frame["translation"]
         angle = frame["rotation"]
         if (not isinstance(delta,list) or len(delta)!=2
@@ -221,7 +248,7 @@ def parse_ink_operation(frame: Any) -> InkOperation:
                 raise InvalidInkOperation("invalid_undo_tree")
             descendants=tuple(raw)
     return InkOperation(frame["op_id"], frame["stroke_id"], frame["generation"],
-                        kind, offset, points, style, fragments, shift, radius, child_ids, sweep_end, angle, descendants)
+                        kind, offset, points, style, fragments, shift, radius, child_ids, sweep_end, angle, descendants, frame.get("area",False))
 
 
 @dataclass(frozen=True, slots=True)
@@ -360,8 +387,58 @@ def next_transform(bounds,shift,angle,op):
     return updated,angle
 
 
+def transform_masks(style,shift,angle):
+    if not style.masks or (not angle and not any(shift)):
+        return style.masks
+    transformed=[]
+    for x1,y1,x2,y2,r in style.masks:
+        a,b=world_points([(x1,y1),(x2,y2)],shift,angle)
+        transformed.append((*a,*b,r))
+    return tuple(transformed)
+
+
+def cut_style(style,translation,rotation,op,run):
+    masks=transform_masks(style,translation,rotation)
+    if op.area:
+        mask=(*op.shift,*op.sweep_end,op.radius)
+        if mask not in masks:
+            last=masks[-1] if masks else None
+            x,y,u,v,r=mask
+            if last and last[4]==r and last[2:4]==(x,y):
+                dx,dy,ex,ey=x-last[0],y-last[1],u-x,v-y
+                if dx*ey==dy*ex and dx*ex+dy*ey>=0:
+                    masks=(*masks[:-1],(last[0],last[1],u,v,r))
+                else:
+                    masks=(*masks,mask)
+            else:
+                masks=(*masks,mask)
+    # A moving cut must not copy every old, distant cut onto each remaining
+    # child. Drop only capsules whose bounding box cannot touch its brush.
+    if masks:
+        left,top,right,bottom=_bounds(tuple(run))
+        pad=style.weight/2+1e-7
+        masks=tuple(m for m in masks if
+            max(m[0],m[2])+m[4]>=left-pad and min(m[0],m[2])-m[4]<=right+pad and
+            max(m[1],m[3])+m[4]>=top-pad and min(m[1],m[3])-m[4]<=bottom+pad)
+    return replace(style,masks=masks)
+
+
 def circle_children(world,style,op):
     assert op.shift is not None and op.radius is not None
+    if op.area:
+        assert op.sweep_end is not None
+        if not hits_capsule(world,op.shift,op.sweep_end,op.radius+style.weight/2):
+            raise InvalidInkOperation("empty_cut")
+        # Only remove centreline intervals when the whole cross-section is
+        # covered. Remaining fragments receive the exact capsule mask, including
+        # asymmetric notches and round caps. Old journal records keep old rules.
+        inner=op.radius-style.weight/2
+        runs=clip_capsule(world,op.shift,op.sweep_end,inner,MAX_FRAGMENTS,MAX_BOARD_POINTS) if inner>0 else None
+        if runs is None:
+            runs=[world]
+        if len(runs)!=len(op.child_ids):
+            raise InvalidInkOperation("cut_child_count")
+        return list(zip(op.child_ids,runs))
     if op.kind=="cut_whole":
         assert op.sweep_end is not None
         if not hits_capsule(world,op.shift,op.sweep_end,op.radius+style.weight/2):
@@ -511,7 +588,8 @@ class InkReplay:
                         current.tail, current.count, current.bounds, True)
             elif op.kind == "reshape":
                 if (not current.finished or current.generation >= MAX_SEQUENCE or current.count != len(op.points)
-                        or current.style.kind != op.style.kind):
+                        or current.style.kind != op.style.kind
+                        or bool(current.style.masks)!=bool(op.style.masks)):
                     raise InvalidInkOperation("reshape_not_allowed")
                 self._strokes[op.stroke_id] = replace(current, generation=current.generation+1,
                     style=op.style,tail=point_chain(op.points),bounds=_bounds(op.points),
@@ -532,7 +610,7 @@ class InkReplay:
                     raise InvalidInkOperation("ink_capacity")
                 if self.archived_points+current.count>MAX_ARCHIVED_POINTS:
                     raise InvalidInkOperation("archive_capacity")
-                children=[InkStroke(key,1,current.author,current.style,point_chain(points),
+                children=[InkStroke(key,1,current.author,cut_style(current.style,current.translation,current.rotation,op,points),point_chain(points),
                                     len(points),_bounds(tuple(points)),True) for key,points in fragments]
                 del self._strokes[op.stroke_id]
                 self._tombstones[op.stroke_id]=current.generation
@@ -554,7 +632,7 @@ class InkReplay:
                 children = []
                 for key,start,end in op.fragments:
                     points = world[start:end]
-                    children.append(InkStroke(key,1,current.author,current.style,point_chain(points),
+                    children.append(InkStroke(key,1,current.author,replace(current.style,masks=transform_masks(current.style,current.translation,current.rotation)),point_chain(points),
                                               len(points),_bounds(tuple(points)),True))
                 del self._strokes[op.stroke_id]
                 self._tombstones[op.stroke_id] = current.generation
@@ -602,7 +680,7 @@ class InkReplay:
                 raise InvalidInkOperation("invalid_tombstone")
             room._tombstones[key] = generation
         for item in snapshot["strokes"]:
-            if (not isinstance(item, dict) or set(item) not in (
+            if (not isinstance(item, dict) or set(item)-{"masks"} not in (
                     {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished"},
                     {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished", "translation"},
                     {"id", "generation", "author", "kind", "color", "weight", "points", "bounds", "finished", "translation","rotation"})
@@ -614,7 +692,7 @@ class InkReplay:
                     or not isinstance(item["points"], list)
                     or not 1 <= len(item["points"]) <= MAX_BOARD_POINTS - room.point_count):
                 raise InvalidInkOperation("invalid_snapshot_stroke")
-            style = _ink_style(item["kind"],item["color"],item["weight"])
+            style = _ink_style(item["kind"],item["color"],item["weight"],item.get("masks",()))
             points = item["points"]
             tail,bounds = _snapshot_geometry(points)
             if (not isinstance(item["bounds"], (list, tuple)) or len(item["bounds"]) != 4
@@ -668,7 +746,7 @@ class InkReplay:
     @staticmethod
     def _snapshot_stroke(s: InkStroke) -> dict[str, Any]:
         return {"id":s.stroke_id,"generation":s.generation,"author":s.author,
-                "kind":s.style.kind,"color":s.style.color,"weight":s.style.weight,
+                **style_payload(s.style),
                 "points":s.raw_points(),"bounds":s.bounds,"finished":s.finished,
                 "translation":s.translation,"rotation":s.rotation}
 
@@ -682,3 +760,4 @@ class InkReplay:
                        for key,(actor,stroke) in self._archive.items()},
             "cut_children":{key:list(children) for key,children in self._cut_children.items()},
         }
+

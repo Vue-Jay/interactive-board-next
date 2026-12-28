@@ -24,6 +24,10 @@ def close_points(a, b):
 
 def legacy_stroke_body(stroke, prior=None):
     """Bake the committed world transform into an axis-aligned local body."""
+    # Legacy does not understand area-cut journal geometry. Fail before
+    # creating a candidate that could resurrect erased pixels.
+    if stroke.style.masks:
+        raise ValueError("rollback_area_mask_unsupported")
     if not stroke.finished:
         raise ValueError("rollback_unfinished_stroke")
     from ink_legacy_author import legacy_ink_author
@@ -194,3 +198,4 @@ async def read_legacy_rollback_candidate(pool, board, token, *, expected_epoch, 
     bundle = await read_suspended_recovery(pool,board,token,
         expected_epoch=expected_epoch,expected_head=expected_head,allow_pdf=allow_pdf)
     return await asyncio.to_thread(project_legacy_candidate,bundle,allow_pdf=allow_pdf)
+

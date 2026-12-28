@@ -100,6 +100,7 @@ import { isSolidFigure, projectSolid, projectSolidAxis, projectSolidSurfaces, pr
 import { useAdaptiveBoardToolbar } from "./useAdaptiveBoardToolbar";
 import ViewerInkLayer from "./ViewerInkLayer";
 import {feedEraseSamples} from "./boardPendingErase";
+import {transformMasks} from "./inkAreaMask";
 import {isLiveSlot,liveTailFor} from "./boardLiveInkFrame";
 import {AuthorityLiveInk,AuthorityInkTail} from "./AuthorityLiveInk";
 import {inkRunBounds,inkRasterBounds} from "./inkSpatialIndex";
@@ -368,13 +369,16 @@ function loadInitial(storageKey: string, defaultTitle = "Новая доска")
   }
 }
 const Ink = memo(function Ink({ item }: { item: Item }) {
+  const maskId = "ink-mask-"+useId();
+  const masks=item.inkMasks;
   return (
     <svg
       width={item.width}
       height={item.height}
       style={{ overflow: "visible" }}
     >
-      <g opacity={item.kind === "marker" ? 0.32 : 1}>
+      {!!masks?.length&&<defs><mask id={maskId} maskUnits="userSpaceOnUse" x={-2} y={-2} width={item.width+4} height={item.height+4}><rect x={-2} y={-2} width={item.width+4} height={item.height+4} fill="white"/>{masks.map(([x,y,u,v,r],i)=>x===u&&y===v?<circle key={i} cx={x} cy={y} r={r} fill="black"/>:<line key={i} x1={x} y1={y} x2={u} y2={v} stroke="black" strokeWidth={2*r} strokeLinecap="round"/>)}</mask></defs>}
+      <g mask={masks?.length?`url(#${maskId})`:undefined} opacity={item.kind === "marker" ? 0.32 : 1}>
         {item.points?.length === 1 ? (
           <circle
             cx={item.points[0].x}
@@ -573,8 +577,13 @@ const cloneItems = (source: Item[], offset = 24): Item[] => {
 };
 
 const fitItemToRect = (base: Item, rect: Bounds, keepWorldInk=false, resizeHandle=""): Item => {
-  const sx = rect.width / Math.max(1, base.width);
-  const sy = rect.height / Math.max(1, base.height);
+  let sx = rect.width / Math.max(1, base.width);
+  let sy = rect.height / Math.max(1, base.height);
+  // Rendered cut capsules preserve their exact form under proportional resize.
+  if(base.inkMasks?.length){
+    const scale=Math.min(sx,sy);sx=sy=scale;
+    rect={...rect,width:base.width*scale,height:base.height*scale};
+  }
   const scaled = { ...base, x: rect.x, y: rect.y, width: rect.width, height: rect.height };
   if(isCoordinatePlane(base))return resizeCoordinatePlane(base,scaled,resizeHandle);
   if(base.kind==="sticky")return resizeStickerInk(base,scaled,keepWorldInk);
@@ -590,6 +599,7 @@ const fitItemToRect = (base: Item, rect: Bounds, keepWorldInk=false, resizeHandl
   return {
     ...scaled,
     points: base.points.map((p) => ({ x: p.x * sx, y: p.y * sy })),
+    ...(base.inkMasks?.length?{inkMasks:transformMasks(base.inkMasks,p=>[p[0]*sx,p[1]*sy],sx)}:{}),
     weight: Math.max(0.5, (base.weight ?? 3) * Math.sqrt(Math.abs(sx * sy))),
   };
 };
@@ -4665,6 +4675,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           const cx=candidate.width/2,cy=candidate.height/2,cos=Math.cos(angle),sin=Math.sin(angle);
           strokes.push({id,generation:stroke?.generation??0,reshape:!!old&&!!item,kind:candidate.kind==="marker"?"marker":"pen",
             color:candidate.color??"#000000",weight:candidate.weight??3,
+            ...(item?.inkMasks?.length?{masks:transformMasks(item.inkMasks,p=>angle?[candidate.x+cx+(p[0]-cx)*cos-(p[1]-cy)*sin,candidate.y+cy+(p[0]-cx)*sin+(p[1]-cy)*cos]:[p[0]+candidate.x,p[1]+candidate.y])}:{}),
             points:(item?.points??[]).map(p=>angle
               ?[candidate.x+cx+(p.x-cx)*cos-(p.y-cy)*sin,candidate.y+cy+(p.x-cx)*sin+(p.y-cy)*cos] as const
               :[p.x+candidate.x,p.y+candidate.y] as const)});
@@ -7563,9 +7574,28 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         if (item.rotation) { ctx.translate(cx, cy); ctx.rotate(item.rotation * Math.PI / 180); ctx.translate(-cx, -cy); }
         if (item.kind === "pen" || item.kind === "marker") {
           if (item.points?.length) {
-            ctx.globalAlpha = item.kind === "marker" ? .32 : 1;
-            ctx.strokeStyle = item.color ?? "#000"; ctx.lineWidth = item.weight ?? 3; ctx.lineCap = "round"; ctx.lineJoin = "round";
-            ctx.beginPath(); item.points.forEach((pt, index) => { const x = item.x + pt.x, y = item.y + pt.y; index ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke();
+            const paintInk=(target:CanvasRenderingContext2D)=>{
+              target.strokeStyle=item.color??"#000";target.fillStyle=target.strokeStyle;
+              target.lineWidth=item.weight??3;target.lineCap="round";target.lineJoin="round";
+              target.beginPath();item.points!.forEach((pt,index)=>{const x=item.x+pt.x,y=item.y+pt.y;index?target.lineTo(x,y):target.moveTo(x,y)});
+              if(item.points!.length===1){const p=item.points![0];target.beginPath();target.arc(item.x+p.x,item.y+p.y,target.lineWidth/2,0,Math.PI*2);target.fill()}
+              else target.stroke();
+            };
+            ctx.globalAlpha=item.kind==="marker"?.32:1;
+            if(item.inkMasks?.length){
+              // Cut only this stroke, not any other object underneath it.
+              const layer=document.createElement("canvas");layer.width=canvas.width;layer.height=canvas.height;
+              const brush=layer.getContext("2d");if(!brush)throw Error("Canvas недоступен");
+              brush.setTransform(ctx.getTransform());paintInk(brush);
+              brush.globalCompositeOperation="destination-out";
+              for(const [x,y,u,v,r] of item.inkMasks){
+                brush.beginPath();brush.lineWidth=r*2;brush.lineCap="round";
+                if(x===u&&y===v){brush.arc(item.x+x,item.y+y,r,0,Math.PI*2);brush.fill()}
+                else{brush.moveTo(item.x+x,item.y+y);brush.lineTo(item.x+u,item.y+v);brush.stroke()}
+              }
+              ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(layer,0,0);ctx.restore();
+              layer.width=layer.height=0;
+            }else paintInk(ctx);
           }
         } else if (item.kind === "frame") {
           ctx.strokeStyle = item.color ?? "#8b8f9a"; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); roundedRect(item.x, item.y, item.width, item.height, 14); ctx.stroke(); ctx.setLineDash([]);
@@ -7746,6 +7776,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
         const ids=authorityEditor.session.insertInk(copies.map(item=>({
           kind:item.kind==="marker"?"marker":"pen",color:item.color??"#000000",weight:item.weight??3,
           points:(item.points??[]).map(p=>[p.x+item.x,p.y+item.y] as const),
+          ...(item.inkMasks?.length?{masks:transformMasks(item.inkMasks,p=>[p[0]+item.x,p[1]+item.y])}:{}),
         })));
         const placed=copies.map((item,i)=>({...item,id:ids[i]}));
         setSelected(ids);return placed;
@@ -9374,10 +9405,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     // A few selected strokes may show their editing handles individually.
     // Large lasso selections remain batched to avoid thousands of DOM nodes.
     for (const item of displayInkItems) {
-      if (isInkItem(item)&&isLiveSlot(item)){
+      if (isInkItem(item)&&!item.inkMasks?.length&&isLiveSlot(item)){
         flush();layers.push({kind:"live",key:item.id});runKey="ink-after:"+item.id;
       }else if (isInkItem(item) && item.points?.length &&
-          !detailedInkIds.has(item.id)) run.push(item);
+          !detailedInkIds.has(item.id)&&!item.inkMasks?.length) run.push(item);
       else { flush(); layers.push({ kind: "item", key: item.id, item }); runKey="ink-after:"+item.id; }
     }
     flush();
@@ -13639,3 +13670,4 @@ export default function BoardApp(props:LegacyBoardProps|{inkPilot:BoardInkPilotP
   if(props.applicationRollback)return <ApplicationRollbackBoard key={props.boardSummary.id+":"+props.authUser.id} {...props}/>;
   return <LegacyBoardApp {...props}/>;
 }
+

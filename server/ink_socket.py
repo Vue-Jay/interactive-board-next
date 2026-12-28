@@ -21,7 +21,7 @@ from ink_journal import (Authorize, AuthorizeRead, InkJournalError,
                          MAX_BATCH_BYTES, recover, confirm_queue_prefix)
 from ink_queue_prefix import parse_queue_request
 from ink_batch_limits import valid_batch_shape
-from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier
+from ink_operations import InvalidInkOperation, MAX_PACKET_POINTS, MAX_SEQUENCE, _identifier, style_payload
 from ink_object_guards import InvalidGuardCursor, read_locked_ink_page, valid_guard_cursor
 from ink_mixed_order import read_mixed_wire_order
 from ink_room import InkRoom, SingleStatementWatermark
@@ -155,7 +155,7 @@ def snapshot_packets(room, *, object_motion=False):
             part={"id":stroke.stroke_id,"offset":start,"points":points}
             if start==0:
                 part["stroke"]={"generation":stroke.generation,"author":stroke.author,
-                                "kind":stroke.style.kind,"color":stroke.style.color,"weight":stroke.style.weight,
+                                **style_payload(stroke.style),
                                 "count":stroke.count,"finished":stroke.finished,
                                 "translation":stroke.translation,"rotation":stroke.rotation}
             encoded=encode(part)
@@ -716,3 +716,4 @@ async def _serve_ink_socket(ws,*,pool,board_id,acquire_room,allowed_origins,
                 pass
         finally:
             await leases.aclose()
+

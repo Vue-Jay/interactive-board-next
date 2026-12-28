@@ -17,7 +17,7 @@ from uuid import UUID
 from ink_operations import (InkOperation, InkReplay, InkStyle, InvalidInkOperation,
                             MAX_BOARD_POINTS, MAX_LIVE_STROKES, MAX_SEQUENCE, MAX_ARCHIVED_POINTS,
                             MAX_UNDO_TREE_NODES,
-                            parse_ink_operation, circle_children, world_points)
+                            parse_ink_operation, circle_children, world_points, cut_style, transform_masks, style_payload)
 import ink_geometry as geometry
 from ink_layout import parse_layout, check_layout
 from ink_object_guards import affected_ink_ids, require_unprotected
@@ -82,7 +82,7 @@ def _decode(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
 
 
-def _fragment_effect(source,author,style,fragments):
+def _fragment_effect(source,author,style,fragments,child_styles=None):
     # The browser must not recompute floating-point intersections differently
     # from the authoritative server. Large cuts use a snapshot instead of
     # retaining/sending an unbounded second geometry payload.
@@ -90,7 +90,7 @@ def _fragment_effect(source,author,style,fragments):
         return _encode({"type":"resnapshot"})
     effect={"type":"replace_fragments","stroke_id":source,
             "children":[{"id":key,"generation":1,"author":indexed_author(author),
-                         "kind":style.kind,"color":style.color,"weight":style.weight,
+                         **style_payload(child_styles[key] if child_styles is not None else style),
                          "points":run,"finished":True} for key,run in fragments]}
     encoded=_encode(effect)
     return encoded if len(encoded.encode("utf-8"))<=MAX_PUBLIC_EFFECT_BYTES else _encode({"type":"resnapshot"})
@@ -566,7 +566,8 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                         translation=tuple(geometry.decode(row["translation"]))
                     with write_phase("cut_compute"):
                         fragments=await compute_cut(raw,_calculate_cut,translation,row["rotation"],style,op)
-                    public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments)
+                    child_styles={key:cut_style(style,translation,row["rotation"],op,run) for key,run in fragments}
+                    public_effect=_fragment_effect(op.stroke_id,current["author"],style,fragments,child_styles)
                     if (strokes-1+len(fragments)>stroke_limit
                             or points-current["point_count"]+sum(len(run) for _,run in fragments)>point_limit):
                         raise InvalidInkOperation("ink_capacity")
@@ -585,7 +586,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                             await conn.execute(
                                 """INSERT INTO ink_vnext_strokes(board_id,stroke_id,generation,author,point_count,finished)
                                    VALUES($1,$2,1,$3,$4,true)""",board_id,key,current["author"],len(run))
-                            await geometry.create_geometry(conn,board_id,key,style,run)
+                            await geometry.create_geometry(conn,board_id,key,child_styles[key],run)
                             points+=len(run)
                             strokes+=1
                 elif op.kind == "split":
@@ -602,6 +603,7 @@ async def append_batch(pool, board_id: UUID, actor: UUID, frames: list[dict],
                     raw=await geometry.load_raw_points(conn,board_id,op.stroke_id,current["point_count"],row)
                     world=world_points(raw,tuple(geometry.decode(row["translation"])),row["rotation"])
                     style=InkStyle(**geometry.decode(row["style"]))
+                    style=InkStyle(style.kind,style.color,style.weight,transform_masks(style,tuple(geometry.decode(row["translation"])),row["rotation"]))
                     public_effect=_fragment_effect(op.stroke_id,current["author"],style,
                                                    [(key,world[start:end]) for key,start,end in op.fragments])
                     # Split tombstones retain their ID/generation but no longer
@@ -939,7 +941,7 @@ async def audit_index_on_connection(conn,board_id: UUID) -> InkReplay:
             continue
         if (r["style"] is None or r["point_count"]!=expected.count
                 or indexed_author(r["author"])!=expected.author or r["finished"]!=expected.finished
-                or geometry.decode(r["style"])!={"kind":expected.style.kind,"color":expected.style.color,"weight":expected.style.weight}
+                or geometry.decode(r["style"])!=style_payload(expected.style)
                 or tuple(geometry.decode(r["translation"]))!=expected.translation
                 or r["rotation"]!=expected.rotation
                 or (str(r["erased_by"]) if r["erased_by"] is not None else None)!=(archive[0] if archive else None)
@@ -1053,3 +1055,4 @@ async def read_page(pool, board_id: UUID, actor: UUID, after: int, *,
     if not batches or (i==len(rows) and cursor<head):
         raise InkJournalError("incomplete_journal_tail")
     return JournalPage(head,cursor,tuple(batches))
+

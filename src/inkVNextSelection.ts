@@ -1,10 +1,11 @@
 /** Ink side of a selection in the ordinary-object history. A revision is
  * rebound only after the whole transaction has retired from the outbox. */
+import {sameMasks,type InkMask} from "./inkAreaMask";
 import {rawInkPoints} from "./inkVNextStore";
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 
 export type StrokeChange={id:string;before?:ConfirmedStroke;after?:ConfirmedStroke;reshape?:boolean};
-export type SelectionEdit={id:string;generation:number;reshape?:boolean;kind:"pen"|"marker";color:string;weight:number;points:InkPoint[]};
+export type SelectionEdit={id:string;generation:number;reshape?:boolean;kind:"pen"|"marker";color:string;weight:number;points:InkPoint[];masks?:readonly InkMask[]};
 type Side={translation:InkPoint;token:object;shape?:ConfirmedStroke};
 type RecordItem={id:string;before?:Side;after?:Side;generation:number;
   author:string|null;kind:string;color:string;weight:number;count:number;rotation:number};
@@ -13,14 +14,15 @@ type Direction="undo"|"redo";
 type Operation=Record<string,unknown>;
 
 export function selectionPackets(edit:SelectionEdit,uid:()=>string):Operation[]{
-  const {id:stroke_id,generation,kind,color,weight,points}=edit;
+  const {id:stroke_id,generation,kind,color,weight,points,masks}=edit;
+  const masked=masks?.length?{masks}:{};
   if(generation&&!edit.reshape)return [{type:"erase",stroke_id,generation,op_id:uid()}];
   if(!points.length||points.length>6200||!/^#[0-9a-f]{6}$/i.test(color)||!(weight>0&&weight<=100)||
     points.some(p=>p.some(v=>!Number.isFinite(v)||Math.abs(v)>1e7)))throw Error("Проверьте размер и параметры штриха.");
-  if(edit.reshape)return [{type:"reshape",stroke_id,generation,op_id:uid(),kind,color,weight,points,translation:[0,0],rotation:0}];
+  if(edit.reshape)return [{type:"reshape",stroke_id,generation,op_id:uid(),kind,color,weight,...masked,points,translation:[0,0],rotation:0}];
   const operations:Operation[]=[];
   for(let offset=0;offset<points.length;offset+=200){
-    operations.push({...(offset?{type:"append",offset}:{type:"begin",kind,color,weight}),
+    operations.push({...(offset?{type:"append",offset}:{type:"begin",kind,color,weight,...masked}),
       stroke_id,generation:1,op_id:uid(),points:points.slice(offset,offset+200)});
   }
   operations.push({type:"finish",stroke_id,generation:1,op_id:uid(),offset:points.length});
@@ -73,9 +75,9 @@ export function selectionHistory(store:ConfirmedInkStore,revisions:WeakMap<Confi
         return {item,generation:s.generation};
       }
       if(side.shape){
-        const {kind,color,weight,translation,rotation}=side.shape;
+        const {kind,color,weight,translation,rotation,masks}=side.shape;
         operations.push({...op,type:"reshape",generation:s.generation,kind,color,weight,
-          translation,rotation,points:rawInkPoints(side.shape)});
+          translation,rotation,points:rawInkPoints(side.shape),...(masks?.length?{masks}:{})});
       }else operations.push({...op,type:"translate",generation:s.generation,
         dx:side.translation[0]-s.translation[0],dy:side.translation[1]-s.translation[1]});
       return {item,side,generation:s.generation+1};
@@ -87,7 +89,7 @@ export function selectionHistory(store:ConfirmedInkStore,revisions:WeakMap<Confi
       if(!side){if(s)return false;continue}
       if(!s?.finished||s.generation!==generation||s.author!==item.author||s.kind!==item.kind||
         s.color!==(side.shape??item).color||s.weight!==(side.shape??item).weight||s.count!==item.count||
-        s.rotation!==(side.shape??item).rotation||
+        s.rotation!==(side.shape??item).rotation||side.shape&&!sameMasks(s.masks,side.shape.masks)||
         !s.translation.every((v,i)=>Math.abs(v-side.translation[i])<=1e-7))return false;
     }
     for(const {item,side,generation} of targets){
@@ -98,3 +100,4 @@ export function selectionHistory(store:ConfirmedInkStore,revisions:WeakMap<Confi
   }
   return {record,available,prepare,confirm};
 }
+

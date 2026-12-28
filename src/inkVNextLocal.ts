@@ -4,6 +4,7 @@
  * Local drawing is explicitly pending, not a second preview overlay.
  * This module does not mount on the legacy BoardApp.
  */
+import {sameMasks,type InkMask} from "./inkAreaMask";
 import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 const LIMIT_POINTS=500_000, LIMIT_LOCAL_STROKES=2048, PACKET=200;
@@ -13,7 +14,7 @@ const DRAW_IDLE_MS=8, DRAW_CADENCE_MS=25, DRAW_PRESSURE_MS=64, DRAW_PRESSURE_FLI
 // The deadline is a fallback. Retirement normally wakes the sender earlier.
 const DRAW_FEEDBACK_LIMIT_MS=4*DRAW_PRESSURE_MS;
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
-type Style={id:string;kind:"pen"|"marker";color:string;weight:number};
+type Style={id:string;kind:"pen"|"marker";color:string;weight:number;masks?:readonly InkMask[]};
 type Local={
   stroke:ConfirmedStroke;points:InkPoint[];sent:number;finishSent:boolean;
   observed:boolean;verified:number;verifiedTail:InkChunk|null;beginApplied:boolean;
@@ -77,7 +78,7 @@ export function createLocalInkProjection(options:Options){
     if(entry.hidden)return;
     const local=entry.stroke;
     if(remote.author!==local.author||remote.generation!==1||remote.kind!==local.kind||
-       remote.color!==local.color||remote.weight!==local.weight||remote.count>local.count){
+       remote.color!==local.color||remote.weight!==local.weight||!sameMasks(remote.masks,local.masks)||remote.count>local.count){
       hide(key,entry);return;
     }
     // Only check newly confirmed chunks on append. A replacement snapshot
@@ -266,7 +267,7 @@ export function createLocalInkProjection(options:Options){
           const s=entry.stroke;
           if(!begin&&ops.length<32){
             const p=entry.points.slice(0,PACKET);
-            ops.push({type:"begin",...(allocate?{}:{op_id:opId()}),stroke_id:key,generation:1,kind:s.kind,color:s.color,weight:s.weight,points:p});
+            ops.push({type:"begin",...(allocate?{}:{op_id:opId()}),stroke_id:key,generation:1,kind:s.kind,color:s.color,weight:s.weight,...(s.masks?.length?{masks:s.masks}:{}),points:p});
             sent=p.length;begin=true;
           }
           while(sent<entry.points.length&&ops.length<32){
@@ -350,3 +351,4 @@ export function createLocalInkProjection(options:Options){
     },
   };
 }
+

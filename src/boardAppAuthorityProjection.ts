@@ -3,6 +3,7 @@
  * a legacy document or replace the incremental ink renderer's hot path.
  * Only call at an exact committed frame, not for individual pointer samples.
  */
+import {transformMasks} from "./inkAreaMask";
 import type {Item} from "./boardModel";
 import {syncBoundConnectors} from "./boardConnectorProjection";
 import {worldInkPoint,type ConfirmedInkStore,type ConfirmedStroke} from "./inkVNextStore";
@@ -31,6 +32,7 @@ export function projectAuthorityStroke(s:ConfirmedStroke):Item{
   for(const point of points){point.x-=x;point.y-=y}
   return {id:s.id,kind:s.kind,x,y,width:right-left+s.weight,height:bottom-top+s.weight,
     text:"",color:s.color,weight:s.weight,points,
+    ...(s.masks?.length?{inkMasks:transformMasks(s.masks,p=>{const [u,v]=worldInkPoint(s,p);return [u-x,v-y]})}:{}),
     ...(s.author===null?{}:{createdBy:s.author})};
 }
 /** The caller supplies parsed, authenticated frozen items and the exact
@@ -95,3 +97,4 @@ export function createBoardAppAuthorityProjection(legacyVersion:number,source:re
   }
   return {install};
 }
+

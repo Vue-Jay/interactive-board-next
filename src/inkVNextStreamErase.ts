@@ -8,7 +8,8 @@ import {rawInkPoints,worldInkPoint} from "./inkVNextStore";
 import type {ConfirmedInkStore,ConfirmedStroke,InkPoint} from "./inkVNextStore";
 import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {matchesQueuedInkIntent} from "./inkVNextOutbox";
-import {clipInkSweep,hitsInkSweep} from "./inkVNextClipping";
+import {clipInkArea,clipInkSweep,hitsInkSweep} from "./inkVNextClipping";
+import {MAX_INK_MASKS,addInkMask,filterInkMasks,transformMasks,sameMasks,type InkMask} from "./inkAreaMask";
 import {createInkSpatialIndex} from "./inkVNextSpatial";
 import type {InkCutCommand,RetiredInkCut} from "./inkVNextCutHistory";
 import {createCutHistoryBudget,INK_BATCH_MAX} from "./inkVNextCutLimits";
@@ -37,7 +38,7 @@ type Plan={
   visited:number;used:Set<string>;historyFull:boolean;waitingForDraw:boolean;
 };
 type Options={
-  confirmed:ConfirmedInkStore;base:View;
+  confirmed:ConfirmedInkStore;base:View;areaErase?:boolean;
   candidates?:(sweep:Sweep)=>readonly string[];
   canEdit:(stroke:ConfirmedStroke)=>boolean;
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
@@ -51,9 +52,9 @@ function point(p:InkPoint):InkPoint{
     throw new Error("invalid_erase_point");
   return Object.freeze([p[0],p[1]] as [number,number]);
 }
-function fragment(s:ConfirmedStroke,key:string,points:InkPoint[]):ConfirmedStroke{
+function fragment(s:ConfirmedStroke,key:string,points:InkPoint[],masks:readonly InkMask[]):ConfirmedStroke{
   const immutable=Object.freeze(points.map(point));
-  return Object.freeze({...s,id:key,generation:1,finished:true,count:points.length,
+  return Object.freeze({...s,id:key,generation:1,finished:true,count:points.length,...(masks.length?{masks}:{masks:undefined}),
     translation:Object.freeze([0,0] as [number,number]),rotation:0,
     tail:Object.freeze({previous:null,points:immutable})});
 }
@@ -61,7 +62,7 @@ function sameSource(a:ConfirmedStroke|undefined,b:ConfirmedStroke){
   if(a===b)return true;
   if(!a||a.generation!==b.generation||a.author!==b.author||a.kind!==b.kind||
     a.color!==b.color||a.weight!==b.weight||a.count!==b.count||a.finished!==b.finished||
-    a.rotation!==b.rotation||a.translation[0]!==b.translation[0]||a.translation[1]!==b.translation[1])return false;
+    a.rotation!==b.rotation||a.translation[0]!==b.translation[0]||a.translation[1]!==b.translation[1]||!sameMasks(a.masks,b.masks))return false;
   if(a.tail===b.tail)return true;
   const x=rawInkPoints(a),y=rawInkPoints(b);
   return x.every((p,i)=>p[0]===y[i][0]&&p[1]===y[i][1]);
@@ -214,7 +215,7 @@ export function createStreamingInkErase(options:Options){
       const sweep=work.sweep;
       let runs;
       try{
-        runs=g.mode==="stroke"?(hitsInkSweep(path.points,start,end,radius)?[]:null):clipInkSweep(path.points,start,end,radius);
+        runs=g.mode==="stroke"?(hitsInkSweep(path.points,start,end,radius)?[]:null):options.areaErase?clipInkArea(path.points,start,end,width,target.weight):clipInkSweep(path.points,start,end,radius);
       }catch(error){
         const code=error&&typeof error==="object"&&"message" in error?error.message:null;
         if(code!=="cut_point_capacity"&&code!=="cut_fragment_capacity")throw error;
@@ -222,9 +223,19 @@ export function createStreamingInkErase(options:Options){
         continue;
       }
       if(runs===null)continue;
-      const children=runs.map(run=>fragment(target,nextId(plan),run));
+      let masks=transformMasks(target.masks,p=>worldInkPoint(target,p));
+      if(options.areaErase&&g.mode==="partial"&&runs.length){
+        const mask:InkMask=[start[0],start[1],end[0],end[1],width];
+        const next=addInkMask(masks,mask);
+        if(next===masks)continue;
+        masks=next;
+      }
+      const trimmed=runs.map(run=>filterInkMasks(masks,run,target.weight));
+      if(trimmed.some(list=>list.length>MAX_INK_MASKS)){if(!preview)limit(g,"ink_mask_capacity");continue}
+      const children=runs.map((run,i)=>fragment(target,nextId(plan),run,trimmed[i]));
       const operation=Object.freeze({
         type:g.mode==="stroke"?"cut_whole" as const:"cut_sweep" as const,
+        ...(options.areaErase&&g.mode==="partial"?{area:true as const}:{}),
         op_id:nextId(plan),stroke_id:target.id,generation:target.generation,offset:target.count,
         x:sweep.start[0],y:sweep.start[1],end_x:sweep.end[0],end_y:sweep.end[1],radius:sweep.radius,
         children:Object.freeze(children.map(child=>child.id)),
@@ -400,3 +411,4 @@ export function createStreamingInkErase(options:Options){
     dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();queue.length=0;input=null;draft=null},
   };
 }
+

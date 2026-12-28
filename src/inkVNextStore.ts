@@ -4,6 +4,7 @@
  * on append. A renderer may subscribe to one stroke and to membership only.
  */
 import {emptyLayout,readLayout,type BoardLayout} from "./inkVNextLayout";
+import {MAX_INK_MASKS,sameMasks,type InkMask} from "./inkAreaMask";
 import {pilotStickerPointCount} from "./inkPilotSourcePartition";
 import {validInkEffectBatchTypes,INK_BATCH_MAX,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 export const INK_PROTOCOL="lektrus-ink-v1";
@@ -12,7 +13,7 @@ export type InkPoint=readonly [number,number];
 export type InkChunk=Readonly<{previous:InkChunk|null;points:readonly InkPoint[]}>;
 export type ConfirmedStroke=Readonly<{
   id:string;generation:number;author:string|null;kind:"pen"|"marker";color:string;weight:number;
-  count:number;finished:boolean;translation:InkPoint;rotation:number;tail:InkChunk;
+  count:number;finished:boolean;translation:InkPoint;rotation:number;tail:InkChunk;masks?:readonly InkMask[];
 }>;
 type Json=Record<string,unknown>;
 type Listener=()=>void;
@@ -50,7 +51,16 @@ function style(raw:Json){
   requireInk(typeof raw.color==="string"&&/^#[a-fA-F0-9]{6}$/.test(raw.color),"invalid_color");
   const weight=number(raw.weight,0,100);
   requireInk(weight>0,"invalid_weight");
-  return {kind:raw.kind,color:raw.color,weight} as const;
+  let masks:readonly InkMask[]|undefined;
+  if(raw.masks!==undefined){
+    requireInk(Array.isArray(raw.masks)&&raw.masks.length<=MAX_INK_MASKS,"invalid_ink_mask");
+    masks=Object.freeze(raw.masks.map(entry=>{
+      requireInk(Array.isArray(entry)&&entry.length===5,"invalid_ink_mask");
+      const a=pair(entry.slice(0,2),3*MAX_COORD),b=pair(entry.slice(2,4),3*MAX_COORD),r=number(entry[4],0,10000);
+      requireInk(r>0,"invalid_ink_mask");return Object.freeze([a[0],a[1],b[0],b[1],r] as InkMask);
+    }));
+  }
+  return {kind:raw.kind,color:raw.color,weight,...(masks?.length?{masks}:{})} as const;
 }
 function stroke(raw:Json,key:string,p:readonly InkPoint[],finished:boolean):ConfirmedStroke {
   return Object.freeze({id:key,generation:integer(raw.generation,1,Number.MAX_SAFE_INTEGER),
@@ -270,7 +280,7 @@ export type InkApplyResult=Readonly<{sequence:number;ownOperations:readonly stri
 function equalSnapshotStroke(a:ConfirmedStroke,b:ConfirmedStroke):boolean{
   if(a.id!==b.id||a.generation!==b.generation||a.author!==b.author||a.kind!==b.kind||
     a.color!==b.color||a.weight!==b.weight||a.count!==b.count||a.finished!==b.finished||
-    a.rotation!==b.rotation||a.translation[0]!==b.translation[0]||a.translation[1]!==b.translation[1])return false;
+    a.rotation!==b.rotation||a.translation[0]!==b.translation[0]||a.translation[1]!==b.translation[1]||!sameMasks(a.masks,b.masks))return false;
   if(a.tail===b.tail)return true;
   const x=rawInkPoints(a),y=rawInkPoints(b);
   return x.length===y.length&&x.every((p,i)=>p[0]===y[i][0]&&p[1]===y[i][1]);
@@ -504,7 +514,9 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
             effect.kind===old.kind,"invalid_reshape");
           let tail:InkChunk|null=null;
           for(let i=0;i<raw.length;i+=MAX_CHUNK)tail=chunk(tail,Object.freeze(raw.slice(i,i+MAX_CHUNK)));
-          put(key,Object.freeze({...old,...style(effect),tail:tail!,generation:old.generation+1,
+          const nextStyle=style(effect);
+          requireInk(Boolean(old.masks?.length)===Boolean(nextStyle.masks?.length),"invalid_masked_reshape");
+          put(key,Object.freeze({...old,...nextStyle,tail:tail!,generation:old.generation+1,
             translation:pair(effect.translation,3*MAX_COORD),rotation:integer(effect.rotation,0,359999)}));
         }
         else if(effect.type==="transform_stroke"){
@@ -554,4 +566,5 @@ export function createConfirmedInkStore(onListenerError:(error:unknown)=>void=()
   };
 }
 export type ConfirmedInkStore=ReturnType<typeof createConfirmedInkStore>;
+
 

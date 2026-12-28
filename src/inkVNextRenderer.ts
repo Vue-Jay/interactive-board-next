@@ -3,6 +3,8 @@
  * on the legacy drawing. Coordinates are raw world points, not screen pixels.
  * Stable group per logical stroke, bounded mutable tail, sealed path segments.
  */
+import {rawInkPoints} from "./inkVNextStore";
+import {sameMasks,type InkMask} from "./inkAreaMask";
 import type {ConfirmedInkStore,ConfirmedStroke,InkChunk,InkPoint} from "./inkVNextStore";
 const NS="http://www.w3.org/2000/svg";
 export const RENDER_SEGMENT_POINTS=128;
@@ -10,7 +12,7 @@ type Clock={request:(cb:()=>void)=>number;cancel:(id:number)=>void};
 const defaultClock:Clock={request:cb=>requestAnimationFrame(cb),cancel:id=>cancelAnimationFrame(id)};
 type NodeState={
   group:SVGGElement;path:SVGPathElement;commands:string[];previous:InkPoint|null;
-  tail:InkChunk|null;count:number;style:string;transform:string;
+  tail:InkChunk|null;count:number;style:string;transform:string;maskId:string;masks?:readonly InkMask[];defs?:SVGDefsElement;
 };
 function create<K extends keyof SVGElementTagNameMap>(doc:Document,name:K):SVGElementTagNameMap[K]{
   return doc.createElementNS(NS,name);
@@ -21,13 +23,14 @@ function newPath(doc:Document,group:SVGGElement){
   group.appendChild(path);
   return path;
 }
+let maskSerial=0;
 function makeState(doc:Document,key:string):NodeState{
   const group=create(doc,"g");
   group.setAttribute("data-ink-id",key);
   group.setAttribute("fill","none");
   group.setAttribute("stroke-linecap","round");
   group.setAttribute("stroke-linejoin","round");
-  return {group,path:newPath(doc,group),commands:[],previous:null,tail:null,count:0,style:"",transform:""};
+  return {group,path:newPath(doc,group),commands:[],previous:null,tail:null,count:0,style:"",transform:"",maskId:"vnext-area-mask-"+(++maskSerial)};
 }
 function flushTail(state:NodeState){
   if(state.commands.length===1){
@@ -45,6 +48,22 @@ function appendPoint(doc:Document,state:NodeState,p:InkPoint){
   state.previous=p;
   state.count++;
 }
+function syncMask(doc:Document,state:NodeState,s:ConfirmedStroke){
+  state.defs?.remove();state.defs=undefined;state.masks=s.masks;
+  if(!s.masks?.length){state.group.removeAttribute("mask");return}
+  let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;
+  for(const [x,y] of rawInkPoints(s)){l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x);b=Math.max(b,y)}
+  const pad=s.weight/2+2;l-=pad;t-=pad;r+=pad;b+=pad;
+  const defs=create(doc,"defs"),mask=create(doc,"mask"),rect=create(doc,"rect");
+  const attr=(node:SVGElement,values:Record<string,string|number>)=>{for(const [k,v] of Object.entries(values))node.setAttribute(k,String(v))};
+  attr(mask,{id:state.maskId,maskUnits:"userSpaceOnUse",x:l,y:t,width:r-l,height:b-t});
+  attr(rect,{x:l,y:t,width:r-l,height:b-t,fill:"white",stroke:"none"});mask.appendChild(rect);
+  for(const [x,y,u,v,radius] of s.masks){
+    if(x===u&&y===v){const dot=create(doc,"circle");attr(dot,{cx:x,cy:y,r:radius,fill:"black",stroke:"none"});mask.appendChild(dot)}
+    else{const line=create(doc,"line");attr(line,{x1:x,y1:y,x2:u,y2:v,stroke:"black","stroke-width":2*radius,"stroke-linecap":"round"});mask.appendChild(line)}
+  }
+  defs.appendChild(mask);state.group.appendChild(defs);state.defs=defs;state.group.setAttribute("mask","url(#"+state.maskId+")");
+}
 function syncStroke(doc:Document,state:NodeState,s:ConfirmedStroke){
   const style=s.kind+":"+s.color+":"+s.weight;
   if(state.style!==style){
@@ -60,7 +79,7 @@ function syncStroke(doc:Document,state:NodeState,s:ConfirmedStroke){
     state.group.setAttribute("transform",transform);
     state.transform=transform;
   }
-  if(state.tail===s.tail)return;
+  if(state.tail===s.tail){if(!sameMasks(state.masks,s.masks))syncMask(doc,state,s);return}
   // Find only the unseen immutable chunks. Existing paths are never visited
   // on the append fast path. Snapshot replacement may break prefix identity.
   const chunks:InkChunk[]=[];
@@ -76,6 +95,7 @@ function syncStroke(doc:Document,state:NodeState,s:ConfirmedStroke){
   for(let i=chunks.length-1;i>=0;i--)for(const p of chunks[i].points)appendPoint(doc,state,p);
   flushTail(state);
   state.tail=s.tail;
+  if(s.masks?.length||state.masks?.length)syncMask(doc,state,s);
 }
 /** Build one detached stroke node for the offline mixed baseline adapter.
  * Reuse the exact streaming SVG path construction, with no live subscription.
@@ -167,3 +187,4 @@ export function mountInkRenderer(world:SVGGElement,store:Pick<ConfirmedInkStore,
     },
   };
 }
+

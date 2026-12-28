@@ -9,9 +9,10 @@ import type {QueuedInkBatch} from "./inkVNextOutbox";
 import {matchesQueuedInkIntent} from "./inkVNextOutbox";
 import {cutHistoryFits,INK_CUT_HISTORY_MAX} from "./inkVNextCutLimits";
 import {hasLockedInkTarget} from "./inkVNextGuardAdmission";
+import {sameMasks,type InkMask} from "./inkAreaMask";
 export type InkCutCommand=Readonly<{
   type:"cut_sweep"|"cut_whole";op_id:string;stroke_id:string;generation:number;offset:number;
-  x:number;y:number;end_x:number;end_y:number;radius:number;children:readonly string[];
+  x:number;y:number;end_x:number;end_y:number;radius:number;children:readonly string[];area?:true;
 }>;
 export type RetiredInkCut=Readonly<{
   operation:InkCutCommand;source:ConfirmedStroke;children:readonly ConfirmedStroke[];
@@ -19,7 +20,7 @@ export type RetiredInkCut=Readonly<{
 type Token=object;
 type Root=Readonly<{
   id:string;generation:number;author:ConfirmedStroke["author"];kind:ConfirmedStroke["kind"];color:string;
-  weight:number;count:number;translation:InkPoint;rotation:number;
+  weight:number;count:number;translation:InkPoint;rotation:number;masks?:readonly InkMask[];
 }>;
 type Tree={root:Root;branches:string[];leaves:string[]};
 type Entry={steps:readonly InkCutCommand[];trees:readonly Tree[];
@@ -37,14 +38,14 @@ const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 function descriptor(s:ConfirmedStroke):Root{
   return Object.freeze({id:s.id,generation:s.generation,author:s.author,kind:s.kind,
     color:s.color,weight:s.weight,count:s.count,translation:Object.freeze([s.translation[0],s.translation[1]] as [number,number]),
-    rotation:s.rotation});
+    rotation:s.rotation,masks:s.masks});
 }
 function styleMatches(s:ConfirmedStroke,r:Root){
   return s.finished&&s.author===r.author&&s.kind===r.kind&&s.color===r.color&&s.weight===r.weight;
 }
 function rootMatches(s:ConfirmedStroke|undefined,r:Root,generation:number){
   return !!s&&s.id===r.id&&s.generation===generation&&styleMatches(s,r)&&s.count===r.count&&
-    s.rotation===r.rotation&&s.translation[0]===r.translation[0]&&s.translation[1]===r.translation[1];
+    s.rotation===r.rotation&&s.translation[0]===r.translation[0]&&s.translation[1]===r.translation[1]&&sameMasks(s.masks,r.masks);
 }
 function buildTrees(steps:readonly InkCutCommand[],roots:Map<string,Root>):Tree[]{
   if(!steps.length||!cutHistoryFits(steps))throw new Error("cut_history_gesture_capacity");
@@ -231,3 +232,4 @@ export function createInkCutHistory(options:Options){
     dispose(){disposed=true;unsubscribe();undo.length=redo.length=0;pending=null},
   };
 }
+

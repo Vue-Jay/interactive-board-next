@@ -567,3 +567,41 @@ def test_whole_hit_exact_tangent_endpoint_regressions():
             assert hits_capsule(points,(base,base),(base,base),5)==(eps<0)
     # Interior segment crossing even though all four endpoints are distant.
     assert hits_capsule([(-100,0),(100,0)],(0,-100),(0,100),.1)
+
+
+def test_area_cut_preserves_thick_stroke_edge_and_replays_undo_and_move():
+    """An edge-only cut must preserve the untouched brush interior."""
+    room=InkReplay()
+    apply(room,1,"teacher",{**begin(points=[[0,0],[100,0]]),"weight":20})
+    apply(room,2,"teacher",finish())
+    cut={"type":"cut_sweep","area":True,"op_id":"edge","stroke_id":"a",
+         "generation":1,"offset":2,"x":30,"y":8,"end_x":60,"end_y":8,
+         "radius":4,"children":["b"]}
+    apply(room,3,"student",cut)
+    child=room.get("b")
+    assert child.raw_points()==[(0,0),(100,0)]
+    assert child.style.masks==((30,8,60,8,4),)
+    room=InkReplay.from_snapshot(room.snapshot())
+    apply(room,4,"student",{"type":"undo_cut","op_id":"undo-edge","stroke_id":"a","generation":2,"erased_generation":1})
+    assert room.get("a").style.masks==()
+    apply(room,5,"student",{**cut,"op_id":"redo-edge","generation":2,"children":["b2"]})
+    apply(room,6,"teacher",{"type":"translate","op_id":"move-mask","stroke_id":"b2","generation":1,"dx":10,"dy":20})
+    apply(room,7,"student",{**cut,"op_id":"next-edge","stroke_id":"b2","generation":2,
+          "x":70,"y":28,"end_x":80,"end_y":28,"children":["c"]})
+    assert room.get("c").style.masks==((40,28,80,28,4),)
+    assert InkReplay.from_snapshot(room.snapshot()).get("c").style==room.get("c").style
+
+
+def test_area_cut_collinear_drag_does_not_accumulate_hundreds_of_capsules():
+    room=InkReplay()
+    apply(room,1,"teacher",{**begin(points=[[0,0],[500,0]]),"weight":20})
+    apply(room,2,"teacher",finish())
+    key="a"
+    for i in range(350):
+        child=f"edge-{i}"
+        apply(room,3+i,"student",{"type":"cut_sweep","area":True,"op_id":f"cut-{i}",
+            "stroke_id":key,"generation":1,"offset":2,"x":20+i,"y":8,"end_x":21+i,
+            "end_y":8,"radius":4,"children":[child]})
+        assert len(room.get(child).style.masks)==1
+        key=child
+    assert room.get(key).style.masks==((20,8,370,8,4),)
