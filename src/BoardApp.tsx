@@ -1,6 +1,7 @@
 import {useBoardMotion} from "./useBoardMotion";
 import {connectorItemFromPoints,syncBoundConnectors,rebuildBoardConnector,isNativeConnectorTarget,nativeConnectorEdit,nativeAnchorRotation} from "./boardConnectorProjection";
 import {createSubjectEdits,liveStudyEdit} from "./boardSubjectEdits";
+import {applyAuthorityFrame,authorityWelcomeReady} from "./authorityProjectionGate";
 import {layoutFor} from "./inkVNextLayout";
 import {captureAuthorityCopy,beginBoardAppAuthorityMove,nudgeBoardAppAuthoritySelection,canResizeNativeBoardObject,finishNativeBoardResize,finishNativeBoardRotation,captureNativeBoardGroup,finishNativeBoardGroup,nativeBoardLockEdits,type BoardAppAuthorityEditor} from "./boardAppAuthorityMove";
 import LektrusChemistryCollectionAction from "./LektrusChemistryCollectionAction";
@@ -3030,8 +3031,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   useLayoutEffect(()=>{
     if(!authorityEditor)return;
     const apply=()=>{
-      const next=subjectEdits.paint(authorityEditor.getItems()??[]);
-      itemsRef.current=next;setItems(next);refreshAuthority(n=>n+1);
+      applyAuthorityFrame(authorityEditor.getItems(),authorityEditor.session.status().state,frame=>{
+        const next=subjectEdits.paint(frame);
+        itemsRef.current=next;setItems(next);
+      });
+      refreshAuthority(n=>n+1);
     };
     const unsubscribe=authorityEditor.subscribe(apply);apply();
     return ()=>{unsubscribe();subjectEdits.dispose();pendingSticker.current?.cancel();pendingSticker.current=null;const active=authorityGesture.current;authorityGesture.current=null;try{active?.move?.finish()}catch{/* session retains recovery */}};
@@ -4758,8 +4762,10 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const retired=draft&&liveStudyEdit(before.get(draft.id),draft)
         ?subjectEdits.submit(session,draft,edits[0],()=>{
           if(!boardMounted.current)return;
-          const shown=subjectEdits.paint(authorityEditor.getItems()??[]);
-          itemsRef.current=shown;setItems(shown);
+          applyAuthorityFrame(authorityEditor.getItems(),authorityEditor.session.status().state,frame=>{
+            const shown=subjectEdits.paint(frame);
+            itemsRef.current=shown;setItems(shown);
+          });
         })
         :session.setObjects(edits,strokes,changes,needsLayout?layoutFor(normalized):undefined);
       void retired.catch(error=>setNotice(String(error)));
@@ -12471,7 +12477,8 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               transform: boardWorldTransform(view),
             }}
           >
-            {!committedDisplayItems.length && canEdit && (
+            {!committedDisplayItems.length && canEdit && (!authorityEditor||
+              authorityWelcomeReady(authorityEditor.getItems(),authorityEditor.session.status())) && (
               <div className="welcome-card">
                 <div className="welcome-badge">Пустая доска</div>
                 <h1>С чего начнём?</h1>

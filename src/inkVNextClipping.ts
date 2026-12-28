@@ -2,6 +2,23 @@
  * never submitted as points: server recomputes and supplies final geometry. */
 import type {InkPoint} from "./inkVNextStore";
 type Interval=readonly [number,number];
+// Two-dimensional norm with compensated squared products and a correction
+// to the square root. Native Math.hypot can round differently from the
+// server's accurately rounded math.hypot at grazing endpoints.
+function norm(x:number,y:number):number{
+  const max=Math.max(Math.abs(x),Math.abs(y));
+  if(!max)return 0;
+  const scale=2**Math.floor(Math.log2(max));
+  const a=Math.abs(x/scale),b=Math.abs(y/scale);
+  function squareError(v:number,sq:number){
+    const t=134217729*v,hi=t-(t-v),lo=v-hi;
+    return ((hi*hi-sq)+2*hi*lo)+lo*lo;
+  }
+  const aa=a*a,bb=b*b,sum=aa+bb;
+  const residual=(aa>=bb?bb-(sum-aa):aa-(sum-bb))+squareError(a,aa)+squareError(b,bb);
+  const h=Math.sqrt(sum),hh=h*h;
+  return (h+((sum-hh)+residual-squareError(h,hh))/(2*h))*scale;
+}
 function circle(a:InkPoint,u:InkPoint,length:number,center:InkPoint,r:number):Interval|null{
   const vx=center[0]-a[0],vy=center[1]-a[1];
   const along=vx*u[0]+vy*u[1],perpendicular=vx*u[1]-vy*u[0];
@@ -29,7 +46,7 @@ function strip(a:InkPoint,u:InkPoint,length:number,start:InkPoint,axis:InkPoint,
 }
 export function clipInkSweep(points:readonly InkPoint[],start:InkPoint,end:InkPoint,radius:number):InkPoint[][]|null{
   if(!points.length||!Number.isFinite(radius)||radius<=0)throw new Error("invalid_cut_geometry");
-  const dx=end[0]-start[0],dy=end[1]-start[1],axisLen=Math.hypot(dx,dy);
+  const dx=end[0]-start[0],dy=end[1]-start[1],axisLen=norm(dx,dy);
   const axis:InkPoint=axisLen?[dx/axisLen,dy/axisLen]:[0,0];
   const inside=(p:InkPoint)=>{
     const vx=p[0]-start[0],vy=p[1]-start[1];
@@ -52,7 +69,7 @@ export function clipInkSweep(points:readonly InkPoint[],start:InkPoint,end:InkPo
     if(runs.length>32)throw new Error("cut_fragment_capacity");
   }
   for(let i=1;i<points.length;i++){
-    const a=points[i-1],b=points[i],x=b[0]-a[0],y=b[1]-a[1],length=Math.hypot(x,y);
+    const a=points[i-1],b=points[i],x=b[0]-a[0],y=b[1]-a[1],length=norm(x,y);
     if(!length){if(inside(a)){changed=true;flush()}else add(a);continue}
     const unit:InkPoint=[x/length,y/length];
     const intervals:Interval[]=[];
@@ -101,3 +118,4 @@ export function hitsInkSweep(points:readonly InkPoint[],start:InkPoint,end:InkPo
   }
   return false;
 }
+

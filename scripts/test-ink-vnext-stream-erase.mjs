@@ -18,6 +18,33 @@ const {makeInkBatch}=load("inkVNextOutbox");
 const fixtures=JSON.parse(readFileSync(new URL("../tests/fixtures/ink-vnext-clipping.json",import.meta.url),"utf8"));
 const clone=x=>JSON.parse(JSON.stringify(x));
 for(const c of fixtures)assert.deepEqual(clone(clipInkSweep(c.points,c.start,c.end,c.radius)),c.expected);
+// Use the just-predicted child as the next input, not a fresh independent
+// copy of server points. This catches roundoff drift inside one atomic cut.
+const chain=fixtures.filter(c=>c.chain==="decimal_dependent_boundary").sort((a,b)=>a.step-b.step);
+assert.ok(chain.length>=2);
+let chained=chain[0].points;
+for(const c of chain){
+  assert.deepEqual(clone(chained),c.points);
+  const runs=clipInkSweep(chained,c.start,c.end,c.radius);
+  assert.deepEqual(clone(runs),c.expected);
+  if(runs===null)break;
+  chained=runs[c.follow];
+}
+const {applyAuthorityFrame,authorityWelcomeReady}=load("authorityProjectionGate");
+let shown=["visible-stroke"];
+assert.equal(applyAuthorityFrame(null,"connecting",items=>{shown=items}),false);
+assert.deepEqual(shown,["visible-stroke"]);
+const idle={state:"online",recovered:true,pointer:null,pendingDraw:0,move:false,erase:false,inFlight:0};
+assert.equal(authorityWelcomeReady(null,idle),false);
+assert.equal(authorityWelcomeReady([],{...idle,erase:true}),false);
+assert.equal(authorityWelcomeReady([],{...idle,inFlight:1}),false);
+assert.equal(authorityWelcomeReady([],{...idle,state:"connecting"}),false);
+assert.equal(authorityWelcomeReady([],idle),true);
+assert.equal(applyAuthorityFrame([],"online",items=>{shown=items}),true);
+assert.deepEqual(shown,[]);
+shown=["old-frame"];
+applyAuthorityFrame(null,"blocked",items=>{shown=items});assert.equal(shown.length,0);
+
 const store=createConfirmedInkStore(),peer=createConfirmedInkStore();
 for(const view of [store,peer]){
   view.apply({type:"snapshot_begin",sequence:0,stroke_count:2});
@@ -240,3 +267,4 @@ for(const paths of [[zigzag],Array.from({length:257},()=>[[0,0]]),Array.from({le
   tool.dispose();
 }
 console.log("Ink vNext eraser: dependent cuts in one packet, prolonged input, successive gestures and dense regions PASS");
+
