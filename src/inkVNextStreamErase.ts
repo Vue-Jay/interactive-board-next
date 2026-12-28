@@ -34,7 +34,7 @@ type Gesture={
   budget:ReturnType<typeof createCutHistoryBudget>;
 };
 type Plan={
-  gesture:Gesture;parent:Flight|null;flight:Flight;cursor:number;todo:Work[];
+  gesture:Gesture;startGesture:Gesture;parent:Flight|null;flight:Flight;cursor:number;todo:Work[];
   visited:number;used:Set<string>;historyFull:boolean;waitingForDraw:boolean;
 };
 type Options={
@@ -43,20 +43,25 @@ type Options={
   canEdit:(stroke:ConfirmedStroke)=>boolean;
   enqueue:(ops:readonly Record<string,unknown>[])=>Promise<QueuedInkBatch>;
   newId?:()=>string;onError?:(error:unknown)=>void;
+  schedulePreview?:(fn:()=>void)=>number;cancelPreview?:(id:number)=>void;
   onCompleted?:(steps:readonly RetiredInkCut[])=>void;
 };
 const IDENT=/^[A-Za-z0-9_-]{1,128}$/;
 const POINT_BUDGET=500_000;
+// Network packets remain capped at 32 operations. Display-only work may
+// cover several packets while the oldest one is awaiting acknowledgement.
+// A finite cap retains the existing backpressure for pathological gestures.
+const AREA_PREVIEW_OPERATIONS=512;
 function point(p:InkPoint):InkPoint{
   if(!Array.isArray(p)||p.length!==2||![p[0],p[1]].every(v=>Number.isFinite(v)&&Math.abs(v)<=10_000_000))
     throw new Error("invalid_erase_point");
   return Object.freeze([p[0],p[1]] as [number,number]);
 }
-function fragment(s:ConfirmedStroke,key:string,points:InkPoint[],masks:readonly InkMask[]):ConfirmedStroke{
-  const immutable=Object.freeze(points.map(point));
+function fragment(s:ConfirmedStroke,key:string,points:InkPoint[],masks:readonly InkMask[],reuse=false):ConfirmedStroke{
+  const tail=reuse?s.tail:Object.freeze({previous:null,points:Object.freeze(points.map(point))});
   return Object.freeze({...s,id:key,generation:1,finished:true,count:points.length,...(masks.length?{masks}:{masks:undefined}),
     translation:Object.freeze([0,0] as [number,number]),rotation:0,
-    tail:Object.freeze({previous:null,points:immutable})});
+    tail});
 }
 function sameSource(a:ConfirmedStroke|undefined,b:ConfirmedStroke){
   if(a===b)return true;
@@ -83,8 +88,15 @@ export function createStreamingInkErase(options:Options){
   const geometry=new WeakMap<ConfirmedStroke,{points:InkPoint[];left:number;top:number;right:number;bottom:number}>();
   const queue:Gesture[]=[];
   let input:Gesture|null=null,draft:Plan|null=null,disposed=false,blocked=false;
+  let scheduledPreview:number|undefined;
+  let cutPreviewCache=new Map<string,readonly ConfirmedStroke[]|undefined>();
+  function cancelPreview(){if(scheduledPreview!==undefined){options.cancelPreview?.(scheduledPreview);scheduledPreview=undefined}}
+  function requestPreview(){if(scheduledPreview===undefined&&options.schedulePreview)
+    scheduledPreview=options.schedulePreview(()=>{scheduledPreview=undefined;pump()})}
+  function previewLimit(){return options.areaErase?AREA_PREVIEW_OPERATIONS:INK_BATCH_MAX}
   function report(error:unknown){try{options.onError?.(error)}catch{/* observer only */}}
   function publish(keys:ReadonlySet<string>,snapshot=false){
+    cutPreviewCache=new Map();
     for(const fn of [...listeners])try{fn(keys,snapshot)}catch(error){report(error)}
   }
   function mark(f:Flight|null|undefined,out:Set<string>){
@@ -97,7 +109,7 @@ export function createStreamingInkErase(options:Options){
     if(g.invalid)return;
     const dirty=new Set<string>();
     mark(g.flight,dirty);mark(draft?.flight,dirty);
-    g.invalid=true;draft=null;
+    g.invalid=true;draft=null;cancelPreview();
     publish(dirty);
     report(error);
   }
@@ -136,20 +148,25 @@ export function createStreamingInkErase(options:Options){
   }
   function getCutPreview(id:string):readonly ConfirmedStroke[]|undefined{
     const [sent,preview]=visibleFlights();
-    const cut=preview?.cuts.get(id)??sent?.cuts.get(id);
-    if(!cut)return;
-    const leaves:ConfirmedStroke[]=[];
-    const remaining=[...cut.children].reverse();
-    while(remaining.length){
-      const child=remaining.pop()!;
-      const replacement=preview?.cuts.get(child.id)??sent?.cuts.get(child.id);
-      if(replacement)for(let i=replacement.children.length-1;i>=0;i--)remaining.push(replacement.children[i]);
-      else{
-        const live=get(child.id);
-        if(live)leaves.push(live);
+    const cutFor=(key:string)=>preview?.cuts.get(key)??sent?.cuts.get(key);
+    if(!cutFor(id))return;
+    if(cutPreviewCache.has(id))return cutPreviewCache.get(id);
+    // Each dirty descendant may be queried by the BoardApp layer. Compute
+    // the nested preview closure once per published frame, not once per ID.
+    const stack=[{id,expanded:false}];
+    while(stack.length){
+      const step=stack.pop()!;
+      if(cutPreviewCache.has(step.id))continue;
+      const cut=cutFor(step.id);
+      if(!cut){const live=get(step.id);cutPreviewCache.set(step.id,live?[live]:[]);continue}
+      if(!step.expanded){stack.push({id:step.id,expanded:true});
+        for(let i=cut.children.length-1;i>=0;i--)stack.push({id:cut.children[i].id,expanded:false});
+      }else{
+        const layers=cut.children.map(child=>cutPreviewCache.get(child.id)??[]);
+        cutPreviewCache.set(step.id,layers.length===1?layers[0]:layers.flat());
       }
     }
-    return leaves;
+    return cutPreviewCache.get(id);
   }
   function editTarget(source:ConfirmedStroke,plan:Plan,preview:boolean):ConfirmedStroke|readonly ConfirmedStroke[]|"waiting"|undefined{
     for(const f of [plan.flight,plan.parent]){
@@ -177,7 +194,8 @@ export function createStreamingInkErase(options:Options){
   function sweepGeometry(stroke:ConfirmedStroke){
     let path=geometry.get(stroke);
     if(path)return path;
-    const points=rawInkPoints(stroke).map(p=>worldInkPoint(stroke,p));
+    const raw=rawInkPoints(stroke);
+    const points=stroke.rotation||stroke.translation[0]||stroke.translation[1]?raw.map(p=>worldInkPoint(stroke,p)):raw;
     let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
     for(const [x,y] of points){
       left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
@@ -187,7 +205,7 @@ export function createStreamingInkErase(options:Options){
   }
   function fill(plan:Plan,preview:boolean){
     const {gesture:g,flight:f}=plan;
-    while(f.operations.length<INK_BATCH_MAX&&!plan.historyFull){
+    while(f.operations.length<(preview?previewLimit():INK_BATCH_MAX)&&!plan.historyFull){
       if(!plan.todo.length){
         if(plan.cursor>=g.pending.length)break;
         plan.todo.push(g.pending[plan.cursor++]);
@@ -223,7 +241,8 @@ export function createStreamingInkErase(options:Options){
         continue;
       }
       if(runs===null)continue;
-      let masks=transformMasks(target.masks,p=>worldInkPoint(target,p));
+      const identity=!target.rotation&&!target.translation[0]&&!target.translation[1];
+      let masks=identity?(target.masks??[]):transformMasks(target.masks,p=>worldInkPoint(target,p));
       if(options.areaErase&&g.mode==="partial"&&runs.length){
         const mask:InkMask=[start[0],start[1],end[0],end[1],width];
         const next=addInkMask(masks,mask);
@@ -232,7 +251,12 @@ export function createStreamingInkErase(options:Options){
       }
       const trimmed=runs.map(run=>filterInkMasks(masks,run,target.weight));
       if(trimmed.some(list=>list.length>MAX_INK_MASKS)){if(!preview)limit(g,"ink_mask_capacity");continue}
-      const children=runs.map((run,i)=>fragment(target,nextId(plan),run,trimmed[i]));
+      const children=runs.map((run,i)=>{
+        const reuse=identity&&run.length===path.points.length&&run.every((p,j)=>p===path.points[j]);
+        const child=fragment(target,nextId(plan),run,trimmed[i],reuse);
+        if(reuse)geometry.set(child,path);
+        return child;
+      });
       const operation=Object.freeze({
         type:g.mode==="stroke"?"cut_whole" as const:"cut_sweep" as const,
         ...(options.areaErase&&g.mode==="partial"?{area:true as const}:{}),
@@ -249,7 +273,26 @@ export function createStreamingInkErase(options:Options){
     }
   }
   function newPlan(gesture:Gesture,parent:Flight|null):Plan{
-    return {gesture,parent,flight:emptyFlight(),cursor:0,todo:[],visited:0,used:new Set(),historyFull:false,waitingForDraw:false};
+    return {gesture,startGesture:gesture,parent,flight:emptyFlight(),cursor:0,todo:[],visited:0,used:new Set(),historyFull:false,waitingForDraw:false};
+  }
+  function fillPreview(plan:Plan){
+    if(options.areaErase)plan.visited=0;
+    while(true){
+      plan.waitingForDraw=false;
+      fill(plan,true);
+      if(plan.todo.length||plan.cursor<plan.gesture.pending.length){
+        // A very long stroke may consume a frame's geometry budget. Continue
+        // locally on the next frame, without waiting on the socket.
+        if(options.areaErase&&!plan.waitingForDraw&&plan.flight.operations.length<previewLimit())
+          requestPreview();
+        return;
+      }
+      // Completed input gestures can queue behind a slow network receipt.
+      // Keep later gestures visible too, using the same speculative lineage.
+      if(!options.areaErase||!plan.gesture.ending||plan.flight.operations.length>=previewLimit())return;
+      const next=queue[queue.indexOf(plan.gesture)+1];if(!next)return;
+      plan.gesture=next;plan.cursor=0;
+    }
   }
   function record(g:Gesture){
     if(!g.history.length)return;
@@ -259,10 +302,37 @@ export function createStreamingInkErase(options:Options){
   }
   function submit(g:Gesture,f:Flight,dirty:Set<string>){
     g.flight=f;
+    // Installing the next durable packet must not reveal geometry that was
+    // already masked by the local preview. Rebuild the remaining prediction
+    // before notifying the view, even when the pointer has been released.
+    if(options.areaErase){
+      const next=g.pending.length?g:g.ending?queue[1]:undefined;
+      if(next){draft=newPlan(next,f);fillPreview(draft);mark(draft.flight,dirty)}
+    }
     mark(f,dirty);publish(dirty);
     void options.enqueue(Object.freeze(f.operations)).then(()=>{f.queued=true},error=>{
       blocked=true;invalidate(g,error);
     });
+  }
+  function coalesceAreaWork(g:Gesture){
+    if(!options.areaErase||g.mode!=="partial"||g.pending.length<2)return;
+    const compact:Work[]=[];
+    for(const work of g.pending){
+      const last=compact.at(-1),a=last?.sweep,b=work.sweep;
+      if(last&&a&&last.source===work.source&&a.radius===b.radius&&
+         a.end[0]===b.start[0]&&a.end[1]===b.start[1]){
+        const dx=a.end[0]-a.start[0],dy=a.end[1]-a.start[1];
+        const ex=b.end[0]-b.start[0],ey=b.end[1]-b.start[1];
+        // Joining consecutive collinear capsules with equal radius is exact;
+        // never approximate the path or merge a changed stroke identity.
+        if(dx*ey===dy*ex&&dx*ex+dy*ey>=0){
+          compact[compact.length-1]={source:work.source,sweep:Object.freeze({start:a.start,end:b.end,radius:a.radius})};
+          continue;
+        }
+      }
+      compact.push(work);
+    }
+    g.pending=compact;
   }
   function pump(dirty=new Set<string>()){
     let g=queue[0];
@@ -272,12 +342,12 @@ export function createStreamingInkErase(options:Options){
         if(g.flight){
           const next=g.pending.length?g:g.ending?queue[1]:undefined;
           if(next){
-            if(draft?.gesture!==next||draft.parent!==g.flight){
+            if(draft?.startGesture!==next||draft.parent!==g.flight){
               mark(draft?.flight,dirty);
               draft=newPlan(next,g.flight);
             }
             const previous=draft.flight.operations.length;
-            fill(draft,true);
+            fillPreview(draft);
             if(draft.flight.operations.length!==previous){
               mark(g.flight,dirty);mark(draft.flight,dirty);
             }
@@ -286,6 +356,7 @@ export function createStreamingInkErase(options:Options){
         }
         mark(draft?.flight,dirty);draft=null;
         if(g.pending.length){
+          coalesceAreaWork(g);
           const plan=newPlan(g,null);
           fill(plan,false);
           g.pending.splice(0,plan.cursor,...plan.todo.reverse());
@@ -293,7 +364,7 @@ export function createStreamingInkErase(options:Options){
           if(plan.historyFull){record(g);continue}
           if(plan.waitingForDraw){
             draft=newPlan(g,null);
-            fill(draft,true);mark(draft.flight,dirty);
+            fillPreview(draft);mark(draft.flight,dirty);
             break;
           }
         }else if(g.ending){
@@ -408,7 +479,7 @@ export function createStreamingInkErase(options:Options){
         following:queue.slice(1).map(next=>({mode:next.mode,pending:[...new Set(next.pending.map(work=>work.sweep))]})),
         flight:f?.operations??null,queued:f?.queued??false,invalid:g.invalid,limited:g.limited}:null;
     },
-    dispose(){disposed=true;unsubscribe();index?.dispose();listeners.clear();queue.length=0;input=null;draft=null},
+    dispose(){disposed=true;cancelPreview();unsubscribe();index?.dispose();listeners.clear();queue.length=0;input=null;draft=null},
   };
 }
 

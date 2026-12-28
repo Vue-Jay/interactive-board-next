@@ -240,6 +240,7 @@ export function createInkSession(options:Options,outbox?:InkOutbox){
     retirementMs:()=>writable()?transport.getRetirementMs():undefined,
     canEdit:s=>canEdit(s,"move"),onCompleted:history.recordMove,onError:report});
   const erase=createStreamingInkErase({confirmed:store,base:move,enqueue,newId:uid,areaErase:options.areaErase,
+    schedulePreview:fn=>clock.set(fn,16),cancelPreview:clock.clear,
     canEdit:s=>canEdit(s,"cut"),onCompleted:history.recordCut,onError:error=>{
       report(error);
       // An invalidated cut owns unsent samples or an uncertain transaction.
