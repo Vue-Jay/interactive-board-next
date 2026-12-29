@@ -344,6 +344,10 @@ class DeltaHistory:
     def __init__(self):
         self.entries = OrderedDict()
         self.size = 0
+        # Separate, tightly bounded cache of confirmed small documents for
+        # overlapping erasures. It cannot authorize a missing revision chain.
+        self.cut_bases = OrderedDict()
+        self.cut_base_bytes = 0
         self.save_locks = WeakValueDictionary()
 
     def save_lock(self, board_id):
@@ -374,6 +378,43 @@ class DeltaHistory:
         while self.size > MAX_HISTORY_BYTES or len(self.entries) > MAX_HISTORY_ENTRIES:
             _, (_, _, size) = self.entries.popitem(last=False)
             self.size -= size
+
+    def remember_cut_base(self, board_id, version, document):
+        key = (board_id, version)
+        if key in self.cut_bases:
+            self.cut_bases.move_to_end(key)
+            return
+        raw = encode(document).encode("utf-8")
+        if len(raw) > 768 * 1024:
+            return
+        old = self.cut_bases.pop(key, None)
+        self.cut_base_bytes -= len(old or b"")
+        self.cut_bases[key] = raw
+        self.cut_base_bytes += len(raw)
+        while self.cut_base_bytes > 4 * 1024 * 1024 or len(self.cut_bases) > 24:
+            _, dropped = self.cut_bases.popitem(last=False)
+            self.cut_base_bytes -= len(dropped)
+
+    def cut_base(self, board_id, version):
+        # Reconstruct only from a proved exact snapshot and a complete
+        # already-committed in-memory chain. No database or stale guesses.
+        candidates = [key for key in self.cut_bases if key[0] == board_id and key[1] <= version]
+        if not candidates:
+            return None
+        key = max(candidates, key=lambda x:x[1])
+        chain = self.chain(board_id, key[1], version, True)
+        if chain is None:
+            return None
+        try:
+            document = json.loads(self.cut_bases[key])
+            for delta in chain:
+                document = apply_delta(document, delta)
+            if encoded_bytes(document) > 768 * 1024:
+                return None
+            self.cut_bases.move_to_end(key)
+            return document
+        except (ValueError,TypeError):
+            return None
 
     def chain(self, board_id, base: int, version: int, point_deltas: bool = False):
         if base == version:

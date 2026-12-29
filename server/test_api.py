@@ -1559,3 +1559,35 @@ def test_busy_journal_batch_retains_connection_and_conflict_metadata():
     assert rows[0]["conflict_source"]=="known_peer_revision"
     with pytest.raises(ValidationError):
         SyncJournalBatch(events=events+[{"event":"network_online"}])
+
+
+@pytest.mark.asyncio
+async def test_authoritative_overlapping_erasures_preserve_actual_geometry_and_permissions(client):
+    from test_legacy_ink_rebase import line, spans
+    _,owner=await sign_in(client,"teacher@example.test")
+    _,pupil=await sign_in(client,"student@example.test")
+    root="/api/v1/boards/"+(await client.post("/api/v1/boards",headers=owner,json={"title":"Concurrent overlap"})).json()["id"]
+    assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    url=root+"/document?version_only=true"
+    first={"id":"first","kind":"shape","createdBy":str(TEACHER)}
+    last={"id":"last","kind":"text","createdBy":str(TEACHER),"text":"keep"}
+    source=line("root",str(TEACHER))
+    assert (await client.put(url,headers=owner,json={"expected_version":0,"document":{"version":1,"items":[first,source,last]}})).status_code==200
+    assert (await client.patch(url,headers=owner,json={"expected_version":1,"delta":{"set":{"preview":""}}})).status_code==200
+    peer=[line("peer-left",str(TEACHER),0,.6,"root"),line("peer-right",str(TEACHER),.7,1,"root")]
+    first_cut={"items":{"remove":["root"],"upsert":peer,"order":["first","peer-left","peer-right","last"]}}
+    uri=url+"&ink_gesture=erase:00000000-0000-4000-8000-000000000091&disjoint_ink_rebase=true"
+    assert (await client.patch(uri,headers=owner,json={"expected_version":2,"delta":first_cut})).status_code==200
+    local=[line("local-left",str(STUDENT),0,.2,"root"),line("local-right",str(STUDENT),.3,1,"root")]
+    second_cut={"items":{"remove":["root"],"upsert":local,"order":["first","local-left","local-right","last"]}}
+    # First prove forged geometry cannot enter the overlap path.
+    import copy
+    forged=copy.deepcopy(second_cut);forged["items"]["upsert"][0]["y"]+=90
+    assert (await client.patch(uri,headers=pupil,json={"expected_version":2,"delta":forged})).status_code==409
+    response=await client.patch(uri,headers=pupil,json={"expected_version":2,"delta":second_cut})
+    assert response.status_code==200,response.text
+    assert response.json()=={"version":4,"rebased":True}
+    items=(await client.get(root+"/document",headers=owner)).json()["document"]["items"]
+    assert spans(items)==[(0,.2),(.3,.6),(.7,1)]
+    assert items[0]==first and items[-1]==last and items[-2]==peer[-1]
+    assert {i["createdBy"] for i in items[1:3]}=={str(STUDENT)}

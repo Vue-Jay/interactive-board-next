@@ -6,7 +6,10 @@ import type {Item} from "./boardModel";
  * unlocked object and erase shared ink, but Undo must never roll back a
  * separate participant's later changes.
  */
-export type PersonalBoardEdit={before:Item[];after:Item[];beforeOrder?:string[];afterOrder?:string[]};
+type InkHistoryFamily={root:string;before:Item[];after:Item[]};
+export type PersonalBoardEdit={before:Item[];after:Item[];beforeOrder?:string[];afterOrder?:string[];inkFamilies?:InkHistoryFamily[]};
+const historyInkRoot=(item:Item|undefined)=>item&&(item.kind==="pen"||item.kind==="marker")?
+ (item.inkRoot??item.id):undefined;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 // JSONB and the board parser reorder keys. Equality must describe content,
 // including nested point objects, not the insertion order of properties.
@@ -148,9 +151,26 @@ export function personalBoardEdit(before:readonly Item[],after:readonly Item[]):
   }
  }
  if(!beforeTouched.length&&!afterTouched.length&&!reordered)return null;
+ // A partial erase replaces one ID with several fragments. The inverse
+ // must compare the complete lineage, including untouched siblings, before
+ // restoring any removed ID. A peer can cut the same original into new IDs.
+ const familyRoots=new Set<string>();
+ for(const item of beforeTouched)if(!next.has(item.id)){
+  const root=historyInkRoot(item);if(root!==undefined)familyRoots.add(root);
+ }
+ for(const item of afterTouched)if(!old.has(item.id)){
+  const root=historyInkRoot(item);if(root!==undefined)familyRoots.add(root);
+ }
+ const families=new Map<string,InkHistoryFamily>();
+ for(const root of familyRoots)families.set(root,{root,before:[],after:[]});
+ if(families.size){
+  for(const item of before){const root=historyInkRoot(item);if(root!==undefined)families.get(root)?.before.push(item);}
+  for(const item of after){const root=historyInkRoot(item);if(root!==undefined)families.get(root)?.after.push(item);}
+ }
  return {
   before:beforeTouched,
   after:afterTouched,
+  ...(families.size?{inkFamilies:[...families.values()]}:{}),
   // Store full layer ID arrays only for real layer-order edits.
   ...(reordered?{beforeOrder:before.filter(item=>next.has(item.id)).map(item=>item.id),
                  afterOrder:after.filter(item=>old.has(item.id)).map(item=>item.id)}:{}),
@@ -169,7 +189,32 @@ export function applyPersonalBoardEdit(
  const ids=new Set([...expectedById.keys(),...desiredById.keys()]);
  const changes=new Map<string,Item|null>();
  let conflicts=0;
+ const blockedFamilies=new Set<string>();
+ if(edit.inkFamilies?.length){
+  const wanted=new Set(edit.inkFamilies.map(family=>family.root));
+  const liveFamilies=new Map<string,Item[]>();
+  for(const item of current){
+   const root=historyInkRoot(item);if(root===undefined||!wanted.has(root))continue;
+   const group=liveFamilies.get(root)??[];group.push(item);liveFamilies.set(root,group);
+  }
+  for(const family of edit.inkFamilies){
+   const expectedFamily=direction==="undo"?family.after:family.before;
+   const live=liveFamilies.get(family.root)??[];
+   const byId=new Map(live.map(item=>[item.id,item]));
+   if(live.length!==expectedFamily.length||expectedFamily.some(item=>{
+    const present=byId.get(item.id);
+    return !present||!same(canonicalize?canonicalize(item):item,canonicalize?canonicalize(present):present);
+   })){
+    // Cannot determine which erased interval belongs exclusively to this
+    // participant after a concurrent cut. Fail closed for the whole root,
+    // not only the missing fragment. Unrelated own edits can still undo.
+    blockedFamilies.add(family.root);conflicts++;
+   }
+  }
+ }
  for(const id of ids){
+  const root=historyInkRoot(expectedById.get(id)??desiredById.get(id));
+  if(root!==undefined&&blockedFamilies.has(root))continue;
   const rawOld=expectedById.get(id),rawTarget=desiredById.get(id),rawLive=currentById.get(id);
   // Locally created objects may omit defaults added by the validated server
   // parser. Compare the same representation for touched IDs only.
@@ -250,7 +295,10 @@ export function reattributeRestoredSharedInk(
  });
  if(!restored.size)return {items,edit};
  return {items:next,edit:{...edit,before:edit.before.map(item=>restored.get(item.id)??item),
-                         after:edit.after.map(item=>restored.get(item.id)??item)}};
+                         after:edit.after.map(item=>restored.get(item.id)??item),
+                         ...(edit.inkFamilies?{inkFamilies:edit.inkFamilies.map(family=>({...family,
+                           before:family.before.map(item=>restored.get(item.id)??item),
+                           after:family.after.map(item=>restored.get(item.id)??item)}))}:{})}};
 }
 
 /** Typing checkpoints can be persisted before the user leaves the editor.

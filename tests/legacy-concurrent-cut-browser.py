@@ -9,6 +9,8 @@ from playwright.sync_api import sync_playwright,expect
 import httpx
 if not os.environ.get("LEKTRUS_DISPOSABLE_QA_DB")=="1":
  raise RuntimeError("Only run this regression against a disposable QA database (LEKTRUS_DISPOSABLE_QA_DB=1).")
+pairs=int(os.getenv("LEKTRUS_CUT_QA_PAIRS","28"))
+if not 1<=pairs<=28:raise ValueError("Invalid pair count")
 asyncio.run(r.seed())
 ident=r.setup_board();url=f"/api/v1/boards/{ident}/document"
 with httpx.Client(base_url=r.API,headers=r.headers("owner")) as client:
@@ -30,7 +32,7 @@ with httpx.Client(base_url=r.API,headers=r.headers("owner")) as client:
     page.locator('[data-eraser-mode="partial"]:visible').first.click()
    def screen(page,x,y):
     return page.evaluate("({x,y})=>{const r=document.querySelector('.world').getBoundingClientRect();const s=new DOMMatrix(getComputedStyle(document.querySelector('.world')).transform).a;return [r.left+x*s,r.top+y*s]}",{"x":x,"y":y})
-   for pair in range(28):
+   for pair in range(pairs):
     xs=[180+pair*30,194+pair*30]
     coordinates=[(screen(page,x,180),screen(page,x,660)) for page,x in zip([a,b],xs)]
     for page,(start,finish) in zip([a,b],coordinates):
@@ -54,7 +56,7 @@ with httpx.Client(base_url=r.API,headers=r.headers("owner")) as client:
      print("settled",count,"root count",len(roots),"version",current["version"],"overlap",overlaps,flush=True)
      # Reload both from server and sample actual intended cut centers. A row is
      # straight; every swept x must be erased if it remained in the line.
-     gaps=[{"x":180+i*30+d,"y":201+j*9} for i in range(28) for d in (0,14) for j in (0,15,32,47)]
+     gaps=[{"x":180+i*30+d,"y":201+j*9} for i in range(pairs) for d in (0,14) for j in (0,15,32,47)]
      def present(points,stroke):
       if stroke.get("inkRoot","")=="" and stroke["id"].startswith("lineage-qa-"): pass
       xx=[stroke["x"]+p["x"] for p in stroke["points"]]
@@ -62,7 +64,26 @@ with httpx.Client(base_url=r.API,headers=r.headers("owner")) as client:
       return any(abs(q["y"]-yy)<1 and min(xx)-1<q["x"]<max(xx)+1 for q in points)
      remaining=sum(present(gaps,it) for it in current["document"]["items"])
      if remaining==0:
-      print("PASS: 48 source lines, 56 simultaneous cuts, no overlapping pieces or resurrected sample centers",flush=True);break
+      print(f"PASS: 48 source lines, {pairs*2} simultaneous cuts, no overlapping pieces or resurrected sample centers",flush=True)
+      # Read metadata only from the disposable test database, independent
+      # of the browser admin status and the asynchronous UI export.
+      async def journal():
+       import asyncpg,json
+       c=await asyncpg.connect(os.environ["DATABASE_URL"])
+       try:
+        rows=await c.fetch("SELECT event FROM board_sync_journal WHERE board_id=$1 AND source='server'",__import__("uuid").UUID(ident))
+        events=[json.loads(row["event"]) for row in rows]
+        overlaps=[x for x in events if x.get("event")=="ink_rebased" and x.get("rebase_kind")=="overlapping_erase"]
+        delays=sorted(x.get("elapsed_ms",0) for x in overlaps)
+        print("server overlaps merged",len(overlaps),
+              "server 409",sum(x.get("event")=="save_error" and x.get("status")==409 for x in events),
+              "other rebases",sum(x.get("event")=="ink_rebased" and not x.get("rebase_kind") for x in events),
+              "overlap p95_ms",delays[int(.95*(len(delays)-1))] if delays else None,flush=True)
+       finally:await c.close()
+      from concurrent.futures import ThreadPoolExecutor
+      a.wait_for_timeout(1500)
+      with ThreadPoolExecutor(max_workers=1) as pool:pool.submit(lambda:asyncio.run(journal())).result()
+      break
      print("pending intended cut centers",remaining,flush=True)
     previous=current["version"];a.wait_for_timeout(500)
    else:raise AssertionError(f"Concurrent cuts did not converge: count={count}, overlaps={overlaps}")

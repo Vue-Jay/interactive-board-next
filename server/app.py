@@ -31,11 +31,12 @@ from document_delta import (
     encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys, student_object_delta_keys,
     independent_ink_keys, rebase_disjoint_ink,
 )
+from legacy_ink_rebase import rebase_overlapping_erase, MAX_CUT_REBASE_BYTES, MAX_CUT_REBASE_ITEMS
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
 from fastapi.responses import JSONResponse, Response
-from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group, run_history_compactor, HistoryPruneQueue
+from board_history import ensure_baseline, record_revision, make_history_router, ink_history_group, run_history_compactor, HistoryPruneQueue, load_small_cut_base
 from ink_board_metadata import read_metadata as read_vnext_metadata, save_metadata as save_vnext_metadata
 from board_sync_journal import write_sync_events, SyncJournalBatch, read_sync_events, server_sync_journal, export_metadata, SyncTraceEnvelope, TRACE_KINDS, read_vnext_export_state
 import attachment_approvals as approvals
@@ -1572,6 +1573,48 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                             """SELECT NULL::jsonb AS document,document_metadata AS metadata,item_order,
                                       version,item_bytes,TRUE AS normalized FROM board_documents WHERE board_id=$1""", board_id)
                         replacement = rebase_disjoint_ink(delta, ink_gesture, chain, previous["item_order"])
+                        # Concurrent cuts of the same original stroke are safe
+                        # only when both geometries can be proved to be subsets
+                        # of its authentic historical polyline. Bound history
+                        # replay, bytes and objects; fall back to strict CAS for
+                        # large boards, missing history or any other edit.
+                        if (replacement is None and ink_gesture.startswith("erase:")
+                                and previous["item_bytes"] <= MAX_CUT_REBASE_BYTES
+                                and len(previous["item_order"]) <= MAX_CUT_REBASE_ITEMS
+                                and current_version-expected_version <= 4):
+                            historical = history.cut_base(board_id,expected_version)
+                            if historical is None:
+                                historical = await load_small_cut_base(conn,board_id,expected_version,2*MAX_CUT_REBASE_BYTES)
+                            if historical is not None:
+                                # The current row is locked and the complete
+                                # committed forward chain was already checked.
+                                # Avoid downloading/replaying it again on every
+                                # simultaneous erase. Check against the database's
+                                # exact order and metadata before trusting replay.
+                                def replay_cut_current():
+                                    value = historical
+                                    for committed in chain:
+                                        value = apply_delta(value,committed)
+                                    return value
+                                authoritative = None
+                                try:
+                                    replayed = await asyncio.to_thread(replay_cut_current)
+                                    if ([item["id"] for item in replayed["items"]] == list(previous["item_order"])
+                                            and {k:v for k,v in replayed.items() if k!="items"} == decode_document(previous["metadata"])):
+                                        authoritative = replayed
+                                except (ValueError,TypeError,KeyError):
+                                    pass
+                                if authoritative is None:
+                                    authoritative = decode_document(await conn.fetchval(
+                                        "SELECT lektrus_board_document(d) FROM board_documents d WHERE board_id=$1",board_id))
+                                # Cache exact *committed* documents only; this
+                                # is independent of whether the attempted erase
+                                # is safe, rejected, or subsequently committed.
+                                history.remember_cut_base(board_id,expected_version,historical)
+                                history.remember_cut_base(board_id,current_version,authoritative)
+                                replacement = await asyncio.to_thread(rebase_overlapping_erase,historical,authoritative,delta,ink_gesture,str(user["id"]))
+                                if replacement is not None and diagnostics is not None:
+                                    diagnostics["rebase_kind"]="overlapping_erase"
                 elif diagnostics is not None and allow_disjoint_rebase and ink_gesture:
                     diagnostics["conflict_reason"] = "unsupported_ink_delta"
                 if replacement is None:
@@ -1592,6 +1635,14 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                     if {row["item_id"] for row in rows} != existing or any(row["kind"] not in ("pen","marker") for row in rows):
                         error(409, f"Версия доски изменилась: {current_version}.")
                 delta = replacement
+                # Geometric rebase may remove and generate different fragment
+                # IDs from the original request. The student permission guard
+                # must inspect exactly those authoritative changed objects.
+                if restricted:
+                    student_ink_keys = student_ink_delta_keys(delta)
+                    student_keys = student_ink_keys
+                    if not student_keys:
+                        error(409, f"Версия доски изменилась: {current_version}.")
                 rebased = True
                 if diagnostics is not None:
                     diagnostics.pop("conflict_reason", None)

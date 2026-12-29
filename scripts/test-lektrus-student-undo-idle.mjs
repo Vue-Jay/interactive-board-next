@@ -67,7 +67,7 @@ for(const socket of ["selfhostWatchDocument","subscribeBoardDocument","subscribe
 assert.match(board,/const \[boardRealtimeAwake,setBoardRealtimeAwake\]=useState\(true\)/);
 assert.match(board,/boardResumePendingRef\.current=true/,"First interaction requires full reconnect");
 assert.match(board,/if\(event\.cancelable\)event\.preventDefault\(\)/,"Block stale pointer/key before syncing");
-assert.match(board,/await selfhostReadDocument\(boardSummary\.id\)/,"Reconnect must fetch current server document");
+assert.match(board,/await selfhostRead(?:Reconcile)?Document\(boardSummary\.id(?:,|\))/,"Reconnect must fetch current server document");
 assert.match(board,/await getRemoteBoardDocument\(boardSummary\.id\)/);
 assert.match(board,/remoteRetryTimer\.current/);
 assert.match(board,/className="lektrus-board-idle-indicator"/);
@@ -393,4 +393,26 @@ assert.match(board,/\(isStudent&&!isBoardOwner&&blockedStudentObjectEdits\(items
   after.splice(Math.floor(rand()*(after.length+1)),0,object("new"));
   assert.deepEqual(personalBoardEdit(before,after),reference(before,after));
  }
+}
+
+// A server-authoritative concurrent cut changes fragment IDs. Undo is
+// atomic for the whole lineage, so the deleted original is never restored
+// over a peer's surviving fragments. A solitary cut still undoes/redoes.
+{
+ const root={id:"root",kind:"pen",createdBy:"teacher",x:0,y:0,width:100,height:4,points:[{x:0,y:2},{x:100,y:2}]};
+ const a={...root,id:"my-a",createdBy:"pupil",inkRoot:"root",inkTrace:[0,.2],width:20,points:[{x:0,y:2},{x:20,y:2}]};
+ const b={...root,id:"my-b",createdBy:"pupil",inkRoot:"root",inkTrace:[.3,1],x:30,width:70,points:[{x:0,y:2},{x:70,y:2}]};
+ const c={...b,id:"server-b",inkTrace:[.3,.6],width:30,points:[{x:0,y:2},{x:30,y:2}]};
+ const d={...b,id:"peer-d",createdBy:"teacher",inkTrace:[.7,1],x:70,width:30,points:[{x:0,y:2},{x:30,y:2}]};
+ const other=object("another");
+ const op=choose([root,other],[a,b,other]);
+ const mixed=[a,c,d,other];
+ const blocked=applyPersonalBoardEdit(mixed,op,"undo");
+ assert.equal(blocked.changed,false);assert.ok(blocked.conflicts>0);assert.deepEqual(blocked.items,mixed);
+ const solo=applyPersonalBoardEdit([a,b,other],op,"undo");
+ assert.equal(solo.changed,true);assert.ok(solo.items.some(i=>i.id==="root"));assert.equal(solo.items.filter(i=>i.inkRoot==="root").length,0);
+ const restored=reattributeRestoredSharedInk([a,b,other],solo.items,op,"pupil");
+ const redo=applyPersonalBoardEdit(restored.items,restored.edit,"redo");
+ assert.ok(redo.changed);assert.deepEqual(redo.items.filter(i=>i.inkRoot==="root"),[a,b]);
+ console.log("Concurrent cut personal Undo: never restore old root over peer fragments; isolated Undo/Redo preserved");
 }
