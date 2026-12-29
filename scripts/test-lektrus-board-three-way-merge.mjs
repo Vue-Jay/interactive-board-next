@@ -196,8 +196,9 @@ assert.ok(code.includes("deferred.version>(remoteVersion.current??-1)"));
 assert.ok(code.includes("saving&&!maySupersede"),"Exact foreign successor bypasses the save wait");
 assert.ok(code.includes("remoteSaveSuperseded.current||version<(remoteVersion.current??-1)"),"Late pipeline ACK cannot overwrite the accepted foreign revision");
 assert.ok(code.includes("queuedRemoteSnapshot.current=maySupersede?merged:null"),"Local merged edits are retained until obsolete writer settles");
-assert.ok(code.indexOf("if(held?.document&&held.version>(remoteVersion.current??expectedVersion))")<
- code.indexOf("const latest=await selfhostReadDocument(boardSummary.id);"),"Already received conflict revision is reused before HTTP recovery");
+const heldConflict=code.indexOf("if(held?.document&&held.version>(remoteVersion.current??expectedVersion))");
+const conflictRead=code.indexOf("const latest=await selfhostReadReconcileDocument(boardSummary.id,");
+assert.ok(heldConflict>=0&&conflictRead>heldConflict,"Already received conflict revision is reused before shared HTTP recovery");
 assert.ok(code.includes("held?.document&&held.version>=rebasedVersion"),"Rebased ACK also reuses a complete already-received revision");
 assert.ok(code.includes("!remoteSaveInkMayRebase.current&&!!acknowledgedBoardData.current"),"Foreign successor is not proof of failure during a potentially rebased ink commit");
 assert.ok(code.includes("acknowledgedBoardData.current=accepted;"),"Confirmed rebased local operation becomes a merge baseline before authoritative reconciliation");

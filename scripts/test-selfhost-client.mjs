@@ -353,6 +353,38 @@ assert.deepEqual(journalRows.map(r=>r.sequence),[1,2,3,5,6]);
 assert.equal(journalRows[2].first_version,8);assert.equal(journalRows[2].version,9);assert.equal(journalRows[2].sequence_end,4);assert.equal(journalRows[2].event_count,2);
 assert.ok(journalRows.every(r=>r.occurred_at_ms>0&&r.build_id==="journal-test-build"&&r.platform==="web"));
 assert.equal(records.find(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").redirect,"error","Diagnostic requests cannot follow redirects");
+// Both competing reader paths must share a single authoritative request.
+// A caller needing a newer revision must not accept an older shared result.
+{
+  const fresh=await loadSelfhost(true);
+  await fresh.api.selfhostLogin("teacher@example.test","test-password");
+  fresh.changeDocument(25);
+  const start=fresh.records.length;
+  const [a,b]=await Promise.all([
+    fresh.api.selfhostReadReconcileDocument("board-1",25),
+    fresh.api.selfhostReadReconcileDocument("board-1",25),
+  ]);
+  assert.equal(a.version,25);assert.equal(b.version,25);
+  assert.equal(fresh.records.slice(start).filter(r=>r.path.endsWith("/document")&&r.method==="GET").length,1);
+  fresh.changeDocument(26);
+  assert.equal((await fresh.api.selfhostReadReconcileDocument("board-1",26)).version,26);
+  const abort=new AbortController();abort.abort();
+  await assert.rejects(fresh.api.selfhostReadReconcileDocument("board-1",26,abort.signal),/cancelled/);
+  const end=fresh.api.selfhostStartBoardJournal(journalBoard,"owner");
+  for(let i=0;i<96;i++)fresh.api.selfhostLogBoardSync(journalBoard,{event:"save_error",status:409,version:i+1,conflict_source:"known_peer_revision"});
+  fresh.listeners.get("offline")();
+  fresh.listeners.get("online")();
+  end();
+  await fresh.api.selfhostExportBoardSync(journalBoard);
+  const events=fresh.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").flatMap(r=>r.body.events);
+  assert.equal(events.filter(r=>r.event==="save_error").length,96);
+  assert.equal(events.filter(r=>r.event==="network_offline").length,1);
+  assert.equal(events.filter(r=>r.event==="network_online").length,1);
+  assert.equal(events.length,100);
+  assert.equal(fresh.records.filter(r=>r.path.endsWith("/sync-journal")&&r.method==="POST").length,1);
+  console.log("Concurrent revision recovery: one GET; 100 diagnostic rows and offline/online retained in one bounded batch");
+}
+
 
 
 // Simulate the actual Android HTTP bridge, checking the transport boundary,
@@ -1565,14 +1597,14 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
 
 // Busy diagnostics promote the existing timer; preserve important failure records.
 {
- const timers=new Map();let seq=0;
- const env=await loadSelfhost(true,"web",{setTimeout(fn,delay){const id=++seq;timers.set(id,delay);return id;},clearTimeout(id){timers.delete(id)}});
+ const timers=new Map();
+ const env=await loadSelfhost(true,"web",{setTimeout(fn,delay){const id=setTimeout(()=>{timers.delete(id);fn()},delay);timers.set(id,delay);return id;},clearTimeout(id){timers.delete(id);clearTimeout(id)}});
  const api=env.api,board="journal-pressure";
  await api.selfhostLogin("teacher@example.test","test-password");
  api.selfhostStartBoardJournal(board,"owner");
  assert.ok([...timers.values()].includes(15000),"Sparse journal uses normal interval");
  api.selfhostLogBoardSync(board,{event:"save_error",status:409,version:12});
- for(let i=0;i<260;i++)api.selfhostLogBoardSync(board,{event:"live_dispatch_sample",live_type:"ink_motion",count:1,max_ms:1});
+ for(let i=0;i<520;i++)api.selfhostLogBoardSync(board,{event:"live_dispatch_sample",live_type:"ink_motion",count:1,max_ms:1});
  assert.ok([...timers.values()].includes(5500),"Busy journal advances the existing timer");
  api.selfhostJournalRevisionWaitStarted(board,13,"save_in_flight");
  for(let i=0;i<20;i++)api.selfhostJournalRevisionWaitSettled(board,13+i,13+i,100,"save_in_flight");

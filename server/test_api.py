@@ -1546,3 +1546,16 @@ async def test_vnext_diagnostics_count_only_committed_receipts_and_flush_on_expo
     assert "PRIVATE" not in json.dumps(row) and "version" not in row
     assert export_metadata(stored,1,writer)["latest_server_version"]==1
     assert writer.metadata()["server_vnext_windows_buffered"]==0
+
+
+def test_busy_journal_batch_retains_connection_and_conflict_metadata():
+    from board_sync_journal import SyncJournalBatch, MAX_CLIENT_BATCH_ROWS
+    from pydantic import ValidationError
+    events=[{"event":"save_error","status":409,"version":i+1,"conflict_source":"known_peer_revision"} for i in range(118)]
+    events.extend([{"event":"network_offline"},{"event":"network_online"}])
+    rows,rejected=SyncJournalBatch(events=events).validated_events()
+    assert len(rows)==MAX_CLIENT_BATCH_ROWS and rejected==0
+    assert rows[-2:]==events[-2:]
+    assert rows[0]["conflict_source"]=="known_peer_revision"
+    with pytest.raises(ValidationError):
+        SyncJournalBatch(events=events+[{"event":"network_online"}])

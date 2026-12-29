@@ -128,7 +128,7 @@ import {accountBoardStorageKey,readBoardDraft,createBoardDraftSerializer,writeSc
 import LegacyRetainedRecoveryMenu from "./LegacyRetainedRecoveryMenu";
 import {importedAttachmentKey} from "./legacyRetainedRecovery";
 import { isRemoteBackendEnabled, getRemoteBoardDocument, saveRemoteBoardDocument, adminSaveRemoteBoardDocument, type RemoteBoardDocument } from "./backend";
-import { selfhostReadDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostVNextBoardPresence, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
+import { selfhostReadDocument, selfhostReadReconcileDocument, selfhostReadDocumentVersion, selfhostSaveDocument, selfhostStartInkPipeline, selfhostWatchDocument, selfhostSubscribeBoard, selfhostSetBoardBackground, selfhostLogBoardSync, selfhostJournalRevisionWaitStarted, selfhostJournalRevisionWaitSettled, selfhostJournalRevisionReceived, selfhostJournalRevisionApplied, selfhostStartBoardJournal, selfhostExportBoardSync, selfhostVNextBoardPresence, selfhostDecideAttachment, selfhostDownloadAsset, SelfhostHttpError, type InkCommitCursor, type SelfhostCommittedCursor } from "./selfhostApi";
 import { setSelfhostBoardMode } from "./assetStore";
 import { savePersonalBoardTemplate } from "./templatesStore";
 import { subscribeBoardDocument, type RealtimeStatus } from "./boardRealtime";
@@ -3708,7 +3708,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               if(rebasedVersion<0&&error.committedVersion!==undefined)acceptRebased(data,error.committedVersion);
               const held=deferredRemote.current;
               if(held?.document&&held.version>=rebasedVersion)return;
-              const reconciled=await selfhostReadDocument(boardSummary.id);
+              const reconciled=await selfhostReadReconcileDocument(boardSummary.id,Math.max(rebasedVersion,remoteVersion.current??expectedVersion));
               if(!boardMounted.current)return;
               if(!reconciled.document||reconciled.version<rebasedVersion)
                 throw new Error("Сервер ещё не вернул подтверждённую ревизию.");
@@ -3723,7 +3723,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
               // Already rebased the foreign successor on receipt. Another
               // read would hold newer local work behind an obsolete write.
               selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
-                version:remoteVersion.current??expectedVersion,elapsed_ms:Date.now()-startedAt});
+                version:remoteVersion.current??expectedVersion,conflict_source:error.code==="peer_revision_pending"?"known_peer_revision":"other_conflict",elapsed_ms:Date.now()-startedAt});
               return;
             }
             // A version-checked socket patch may already contain the peer
@@ -3732,14 +3732,14 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             const held=deferredRemote.current;
             if(held?.document&&held.version>(remoteVersion.current??expectedVersion)){
               selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
-                version:held.version,elapsed_ms:Date.now()-startedAt});
+                version:held.version,conflict_source:error.code==="peer_revision_pending"?"known_peer_revision":"other_conflict",elapsed_ms:Date.now()-startedAt});
               return;
             }
-            const latest=await selfhostReadDocument(boardSummary.id);
+            const latest=await selfhostReadReconcileDocument(boardSummary.id,(remoteVersion.current??expectedVersion)+1);
             if(!boardMounted.current)return;
             if(latest.document&&latest.version>(remoteVersion.current??expectedVersion)){
               selfhostLogBoardSync(boardSummary.id,{event:"save_error",status:409,expected_version:expectedVersion,
-                version:latest.version,elapsed_ms:Date.now()-startedAt});
+                version:latest.version,conflict_source:error.code==="peer_revision_pending"?"known_peer_revision":"other_conflict",elapsed_ms:Date.now()-startedAt});
               if(deferredRemote.current&&deferredRemote.current.version>=latest.version)return;
               deferredRemote.current={
                 board_id:latest.board_id,version:latest.version,

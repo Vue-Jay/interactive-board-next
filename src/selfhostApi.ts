@@ -850,6 +850,40 @@ export async function selfhostReadDocument(boardId:string,signal?:AbortSignal,in
   rememberDocument(boardId,userId,row.version,row.document);
   return row;
 }
+// The socket watchdog and the writer's conflict recovery often ask for the
+// same revision simultaneously. One authenticated read is sufficient; never
+// share a full resync, admission request, old account or too-old response.
+const reconcileDocumentReads=new Map<string,Promise<SelfhostDocument>>();
+export async function selfhostReadReconcileDocument(boardId:string,minimumVersion:number,signal?:AbortSignal):Promise<SelfhostDocument>{
+  const actor=loadSession()?.user.id;
+  const key=JSON.stringify([actor,boardId]);
+  const check=()=>{
+    if(signal?.aborted||loadSession()?.user.id!==actor)throw new Error("Board revision read cancelled");
+  };
+  check();
+  const prior=reconcileDocumentReads.get(key);
+  if(prior){
+    let row:SelfhostDocument|undefined;
+    try{row=await prior}catch{/* A failed shared read must not poison recovery. */}
+    check();
+    if(row&&row.version>=minimumVersion&&row.document)return row;
+  }
+  // Another waiter may have started a newer read while this waiter resumed.
+  const newer=reconcileDocumentReads.get(key);
+  if(newer&&newer!==prior){
+    let row:SelfhostDocument|undefined;
+    try{row=await newer}catch{/* Retry a failed read without sharing its rejection. */}
+    check();
+    if(row&&row.version>=minimumVersion&&row.document)return row;
+  }
+  const pending=selfhostReadDocument(boardId);
+  reconcileDocumentReads.set(key,pending);
+  try{
+    const row=await pending;
+    check();
+    return row;
+  }finally{if(reconcileDocumentReads.get(key)===pending)reconcileDocumentReads.delete(key);}
+}
 /** New servers authorize and return the entry summary with the document.
  * A pre-upgrade server ignores the query flag; retain a safe metadata GET
  * only when that field is absent, never when a response is malformed. */
@@ -973,7 +1007,7 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
   // Any known foreign revision invalidates this CAS, not just ink. An
   // ordinary text/shape/worksheet edit must also rebase before transmitting.
   if((selfhostBoardSockets.get(boardId)?.latestForeignRevision()??-1)>expectedVersion)
-    throw new SelfhostHttpError(409,"Версия доски изменилась.");
+    throw new SelfhostHttpError(409,"Версия доски изменилась.","peer_revision_pending");
   let base=documentBase?.boardId===boardId&&documentBase.userId===userId&&documentBase.version===expectedVersion?documentBase:null;
   if(studentBase&&expectedVersion>0&&!base){
     const row=await selfhostReadDocument(boardId,undefined,false);
@@ -1924,12 +1958,16 @@ export function selfhostSubscribeBoard(
 // Technical telemetry only: never include object text, images, tokens, or raw errors.
 // Batch on a slow independent timer so drawing never waits for journal writes.
 type SocketDiagnosticReason="token_rotation"|"server_close"|"heartbeat_timeout"|"commit_ack_timeout"|"send_failed"|"pong_delayed"|"send_backpressure";
-type SyncJournalEvent={event:string;socket_reason?:SocketDiagnosticReason;close_code?:number;buffered_bytes?:number;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;ack_canonical_fingerprint?:string;local_canonical_fingerprint?:string;canonical_failed?:boolean;canonical_ms?:number;raster_pixels?:number;raster_layers?:number;local_backup_valid?:boolean;local_backup_chars?:number;local_backup_write_ms?:number;local_backup_failed?:boolean;local_backup_pending?:boolean;work_phase?:"fingerprint"|"draft_serialize"|"revision_receive"|"eraser_geometry"|"eraser_frame"|"eraser_finish"|"ink_raster"|"long_task";pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;slow_frames?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
+type SyncJournalEvent={event:string;conflict_source?:"known_peer_revision"|"other_conflict";socket_reason?:SocketDiagnosticReason;close_code?:number;buffered_bytes?:number;version?:number;expected_version?:number;status?:number;elapsed_ms?:number;count?:number;added?:number;changed?:number;removed?:number;transport?:"socket"|"http";reason?:"save_in_flight"|"gesture";fingerprint?:string;local_fingerprint?:string;ack_canonical_fingerprint?:string;local_canonical_fingerprint?:string;canonical_failed?:boolean;canonical_ms?:number;raster_pixels?:number;raster_layers?:number;local_backup_valid?:boolean;local_backup_chars?:number;local_backup_write_ms?:number;local_backup_failed?:boolean;local_backup_pending?:boolean;work_phase?:"fingerprint"|"draft_serialize"|"revision_receive"|"eraser_geometry"|"eraser_frame"|"eraser_finish"|"ink_raster"|"long_task";pending?:boolean;deferred_version?:number;role?:"owner"|"co_teacher"|"student"|"observer";visibility?:"visible"|"hidden";ink?:boolean;dirty?:boolean;live_type?:string;max_ms?:number;slow_frames?:number;window_ms?:number;uncertainty_ms?:number;event_count?:number;trace_sample_skipped?:number;trace_overload_skipped?:number;traces?:JournalTraceRow[];ink_lifecycle?:InkLifecycleJournalRow[]};
 type JournalWindow={started:number;count:number;max:number;last:number;firstVersion:number;version:number};
 type JournalWaitReason="save_in_flight"|"gesture";
 type JournalSession={inkAckSample?:JournalWindow;waitSamples:Map<JournalWaitReason,JournalWindow>;waitLoggedAt:Map<JournalWaitReason,number>;traceUrgent?:boolean;id:string;userId:string;seq:number;traceSeq:number;traceRows:JournalTraceRow[];traceTimer?:ReturnType<typeof setTimeout>;traceLastCursor:number;traceLastAction:number;traceReceiveWindow:number;traceReceiveCount:number;traceSampleSkipped:number;traceOverloadSkipped:number;traceStatsAt:number;revisionReceived:Set<number>;revisionApplied:Set<number>;framePending:Array<(hidden:boolean)=>void>;frameScheduled:boolean;started:number;dropped:number;live:Map<string,{started:number;count:number;max:number}>;delivery:Map<string,{started:number;count:number;max:number;uncertainty:number}>};
 type JournalRow=SyncJournalEvent&{session_id:string;sequence:number;occurred_at_ms:number;session_elapsed_ms:number;build_id:string;platform:"web"|"android"|"ios";dropped_count:number;first_version?:number;sequence_end?:number;last_occurred_at_ms?:number;event_count?:number};
 type JournalQueue={userId:string;rows:JournalRow[];timer?:ReturnType<typeof setTimeout>;timerAt?:number;sending?:Promise<void>;nextSendAt:number;failures:number;expiresAt?:number};
+// Match the server's 5s actor/board limit. A busy lesson generates more
+// than eight small metadata rows/s; drain larger bounded batches instead of
+// issuing more requests. Byte ceiling also covers the larger trace rows.
+const JOURNAL_BATCH_ROWS=120,JOURNAL_MAX_CHARS=360_000,JOURNAL_QUEUE_ROWS=480;
 const syncJournalQueues=new Map<string,JournalQueue>();
 const journalSessions=new Map<string,JournalSession>();
 const journalBuild=String(import.meta.env.VITE_LEKTRUS_JOURNAL_BUILD||"lektrus-sync-journal-v2-2026-11-28");
@@ -1949,6 +1987,7 @@ function discardJournalQueue(boardId:string,state:JournalQueue){
   if(syncJournalQueues.get(boardId)===state)syncJournalQueues.delete(boardId);
 }
 function clearBoardJournals(){
+  reconcileDocumentReads.clear();
   for(const session of journalSessions.values())clearTimeout(session.traceTimer);
   journalSessions.clear();
   for(const [boardId,queue] of syncJournalQueues)discardJournalQueue(boardId,queue);
@@ -1957,8 +1996,8 @@ function trimJournal(boardId:string,state:JournalQueue){
   // Reserve the bounded queue for failures, lifecycle and convergence records
   // before routine trace samples when a burst exceeds its capacity.
   const dropped:JournalRow[]=[];
-  while(state.rows.length>240){
-    const routine=state.rows.findIndex(row=>["action_trace_batch","revision_applied","revision_deferred","live_dispatch_sample","live_delivery_sample"].includes(row.event));
+  while(state.rows.length>JOURNAL_QUEUE_ROWS){
+    const routine=state.rows.findIndex(row=>["action_trace_batch","revision_applied","revision_deferred","revision_presented","live_dispatch_sample","live_delivery_sample"].includes(row.event));
     dropped.push(...state.rows.splice(routine<0?0:routine,1));
   }
   const current=journalSessions.get(boardId);
@@ -1988,7 +2027,13 @@ function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
   if(Date.now()<state.nextSendAt){scheduleJournal(boardId,state);return Promise.resolve();}
   if(state.timer!==undefined){clearTimeout(state.timer);state.timer=undefined;}
   if(!state.rows.length)return Promise.resolve();
-  const rows=state.rows.splice(0,40);
+  let count=0,chars=0;
+  while(count<Math.min(state.rows.length,JOURNAL_BATCH_ROWS)){
+    const size=JSON.stringify(state.rows[count]).length+64;
+    if(count&&chars+size>JOURNAL_MAX_CHARS)break;
+    chars+=size;count++;
+  }
+  const rows=state.rows.splice(0,count);
   const current=journalSessions.get(boardId);
   for(const row of rows)if(current?.id===row.session_id)row.dropped_count=current.dropped;
   state.sending=(async()=>{
@@ -2022,7 +2067,7 @@ function flushJournal(boardId:string,state:JournalQueue):Promise<void>{
   })().finally(()=>{
     state.sending=undefined;
     if(syncJournalQueues.get(boardId)!==state)return;
-    state.nextSendAt=Date.now()+(state.failures?Math.min(60000,5000*2**state.failures):5000);
+    state.nextSendAt=Date.now()+(state.failures?Math.min(60000,5000*2**state.failures):5500);
     if(state.rows.length)scheduleJournal(boardId,state);
     else discardJournalQueue(boardId,state);
   });
@@ -2057,7 +2102,17 @@ export function selfhostLogBoardSync(boardId:string,event:SyncJournalEvent){
     session_elapsed_ms:Math.max(0,Math.round(journalClock()-session.started)),build_id:journalBuild,
     platform:platform==="android"||platform==="ios"?platform:"web",dropped_count:session.dropped});
   trimJournal(boardId,queue);
-  scheduleJournal(boardId,queue);
+  if(event.event==="network_online"&&!queue.sending){
+    // Reconnected browser can deliver its offline/online pair promptly at
+    // the same rate limit rather than waiting for the normal idle batch.
+    const delay=Math.max(0,queue.nextSendAt-Date.now());
+    if(!queue.timer||queue.timerAt===undefined||queue.timerAt>Date.now()+delay){
+      clearTimeout(queue.timer);
+      queue.timerAt=Date.now()+delay;
+      const state=queue;
+      queue.timer=setTimeout(()=>{state.timer=undefined;state.timerAt=undefined;void flushJournal(boardId,state)},delay);
+    }
+  }else scheduleJournal(boardId,queue);
 }
 const journalLiveTypes=new Set(["cursor","ink_motion","ink_motion_ack","live_ink","live_erase","object_transform","object_preview","editor_mutation"]);
 function journalLiveDispatch(boardId:string,kind:string,elapsed:number){
@@ -2321,7 +2376,13 @@ export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["
   journalSessions.delete(boardId);
   const session=journalSession(boardId,userId);
   selfhostLogBoardSync(boardId,{event:"session_start",role,visibility:document.hidden?"hidden":"visible"});
+  const networkOffline=()=>selfhostLogBoardSync(boardId,{event:"network_offline"});
+  const networkOnline=()=>selfhostLogBoardSync(boardId,{event:"network_online"});
+  window.addEventListener("offline",networkOffline);
+  window.addEventListener("online",networkOnline);
   return ()=>{
+    window.removeEventListener("offline",networkOffline);
+    window.removeEventListener("online",networkOnline);
     if(!session||journalSessions.get(boardId)!==session)return;
     session.traceOverloadSkipped+=session.framePending.length;
     session.framePending.length=0;
@@ -2341,11 +2402,27 @@ export function selfhostStartBoardJournal(boardId:string,role:SyncJournalEvent["
   };
 }
 export async function selfhostExportBoardSync(boardId:string){
-  // Best effort: flush one current admin batch; other tabs can still be buffered.
+  // Explicit admin export can wait for the local queue, without blocking
+  // editing or violating the server's rate limit. Other browsers still
+  // send autonomously; expose any remaining local backlog/drops honestly.
   const session=journalSessions.get(boardId);if(session){flushSyncTraces(boardId,session);flushJournalWindows(boardId,session);}
+  const deadline=Date.now()+13000;
+  for(let attempts=0;attempts<4;attempts++){
+    const queue=syncJournalQueues.get(boardId);
+    if(!queue||queue.failures||(!queue.rows.length&&!queue.sending))break;
+    if(!queue.sending){
+      const wait=Math.max(0,queue.nextSendAt-Date.now());
+      if(Date.now()+wait>=deadline)break;
+      if(wait)await new Promise<void>(resolve=>setTimeout(resolve,wait));
+    }
+    await flushJournal(boardId,queue);
+    if(Date.now()>=deadline)break;
+  }
   const queue=syncJournalQueues.get(boardId);
-  if(queue)await flushJournal(boardId,queue);
-  return selfhostRequest<unknown>("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal");
+  const report=await selfhostRequest<unknown>("/api/v1/boards/"+encodeURIComponent(boardId)+"/sync-journal");
+  return jsonObject(report)?{...report,exporting_client:{
+    buffered_rows:queue?.rows.length??0,sending:!!queue?.sending,dropped_count:session?.dropped??0,
+    other_clients_may_still_be_buffered:true}}:report;
 }
 
 export function selfhostWatchDocument(
@@ -2393,7 +2470,8 @@ export function selfhostWatchDocument(
     if(controller.signal.aborted||accessDenied||target<=Math.max(currentVersion(),delivered))return;
     reading=true;
     try{
-      const row=await selfhostReadDocument(boardId,controller.signal,!forceFullRead);
+      const row=forceFullRead?await selfhostReadDocument(boardId,controller.signal,false):
+        await selfhostReadReconcileDocument(boardId,target,controller.signal);
       if(controller.signal.aborted||accessDenied)return;
       if(row.version>Math.max(currentVersion(),delivered)){
         selfhostJournalRevisionReceived(boardId,row);

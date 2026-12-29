@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
 
 MAX_EVENTS = 12000
+MAX_CLIENT_BATCH_ROWS = 120
 TRACE_KINDS = ("cursor","ink_motion","live_ink","live_erase","object_transform","object_preview","editor_mutation")
 UTC_MAX_MS = 253402300799999
 
@@ -70,12 +71,13 @@ class InkLifecycleSample(BaseModel):
 class SyncJournalEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     event: Literal["object_change","save_ack","save_error","revision_applied","revision_deferred",
-                   "revision_rejected","revision_presented","socket_online","socket_offline","socket_reconnecting",
+                   "revision_rejected","revision_presented","socket_online","socket_offline","socket_reconnecting","network_online","network_offline",
                    "session_start","session_end","visibility_changed","state_checkpoint","ink_rebased","board_document_ready","board_first_frame","board_startup_performance","board_active_performance","board_work_sample",
                    "revision_waiting","revision_settled","revision_wait_sample","ink_save_sample","ink_ack_sample","ink_pipeline_sample","live_dispatch_sample","live_delivery_sample","socket_rtt","action_trace_batch","action_trace_stats","ink_lifecycle","socket_diagnostic"]
     version: int | None = Field(None, ge=0, le=2**63-1)
     expected_version: int | None = Field(None, ge=0, le=2**63-1)
     status: int | None = Field(None, ge=0, le=599)
+    conflict_source: Literal["known_peer_revision","other_conflict"] | None = None
     elapsed_ms: int | None = Field(None, ge=0, le=86400000)
     count: int | None = Field(None, ge=0, le=10000)
     added: int | None = Field(None, ge=0, le=10000)
@@ -129,7 +131,7 @@ class SyncJournalEvent(BaseModel):
 
 class SyncJournalBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    events: list[dict] = Field(min_length=1,max_length=40)
+    events: list[dict] = Field(min_length=1,max_length=MAX_CLIENT_BATCH_ROWS)
 
     def validated_events(self):
         accepted = []
@@ -376,7 +378,8 @@ def export_metadata(rows, version, writer):
             "possibly_truncated": len(rows) == MAX_EVENTS,
             "exported_at": datetime.now(timezone.utc).isoformat(),
             "latest_server_version": version,
-            "client_batch_interval_ms": 15000, "ink_server_sample_interval_ms": 5000,
+            "client_batch_interval_ms": 15000, "client_busy_batch_interval_ms": 5500,
+            "client_max_batch_rows": MAX_CLIENT_BATCH_ROWS, "ink_server_sample_interval_ms": 5000,
             **writer.metadata()}
 
 
