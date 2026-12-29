@@ -1280,6 +1280,7 @@ function connectSelfhostBoard(
   activity?:()=>number|null,
 ):SelfhostBoardChannel{
   let stopped=false,generation=0,attempt=0;
+  let networkWasOffline=typeof navigator!=="undefined"&&navigator.onLine===false;
   let socket:WebSocket|null=null;
   let retry:ReturnType<typeof setTimeout>|undefined;
   let heartbeat:ReturnType<typeof setInterval>|undefined;
@@ -1801,10 +1802,21 @@ function connectSelfhostBoard(
     }catch{if(!stopped&&current===generation)reconnect()}
   };
   const networkOnline=()=>{
-    if(stopped||idlePaused||ready||retry!==undefined||responseDeadline!==undefined||socket!==null)return;
+    if(navigator.onLine===false)return;
+    const recovered=networkWasOffline;
+    networkWasOffline=false;
+    if(stopped||idlePaused||ready||responseDeadline!==undefined||socket!==null)return;
+    // A real offline → online transition releases only the scheduled retry.
+    // Duplicate lifecycle events cannot bypass backoff or interrupt auth.
+    // Preserve the failure counter for genuine server outages.
+    if(retry!==undefined){
+      if(!recovered)return;
+      clearTimeout(retry);retry=undefined;
+    }
     void connect();
   };
   const networkOffline=()=>{
+    if(navigator.onLine===false)networkWasOffline=true;
     // Do not break a working socket because the OS misreported connectivity.
     if(!stopped&&!ready&&retry===undefined&&responseDeadline===undefined&&socket===null)reconnect();
   };

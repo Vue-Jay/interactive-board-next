@@ -1693,6 +1693,19 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
      await settle();
      assert.equal(env.sockets.length,count+1,"Duplicate online events cannot replace an authenticating socket");
    }
+   const closed=env.sockets.at(-1);
+   closed.open();closed.emit({type:"ready",version:5,idle_lease:true});
+   closed.emit({type:"presence_state",users:[]});
+   env.nav.onLine=false;env.listeners.get("offline")?.();
+   closed.reject(1006);await settle();
+   const offlineRetry=[...timers].find(([,v])=>v.delay>=3800&&v.delay<=4800);
+   assert.ok(offlineRetry,"Expected the fifth consecutive reconnect backoff");
+   const before=env.sockets.length;
+   env.nav.onLine=true;env.listeners.get("online")?.();
+   for(let i=0;i<30;i++)env.listeners.get("online")?.();
+   await settle();
+   assert.equal(env.sockets.length,before+1,"Confirmed network restoration releases one scheduled retry");
+   assert.ok(!timers.has(offlineRetry[0]),"Old scheduled reconnect cancelled");
  }finally{stop();await Promise.resolve();}
  console.log("Reconnect storm regression: bounded jitter, rapid ready/close, premature idle close and duplicate lifecycle events passed.");
 }

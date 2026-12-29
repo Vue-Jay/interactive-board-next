@@ -4001,6 +4001,26 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     }
   }, [authUser.id, boardSummary.id, onBoardChanged, storageKey, canEdit, layoutEditing, pushRemoteSnapshot, documentSyncEnabled, selfhostMode, demoMode]);
 
+  // A real return of connectivity can release a stalled network save once.
+  // Never release permission/size/validation backoff, and always retry the
+  // latest local model through the normal authoritative rebase gate.
+  useEffect(()=>{
+    if(!selfhostMode||!documentSyncEnabled||!canEdit||layoutEditing||demoMode)return;
+    let wasOffline=navigator.onLine===false;
+    const offline=()=>{if(navigator.onLine===false)wasOffline=true};
+    const online=()=>{
+      if(navigator.onLine===false||!wasOffline)return;
+      wasOffline=false;
+      if(remoteRetryTimer.current===null||remoteDeniedRetryVersion.current!==null||
+        !boardMounted.current||boardIdleSleeping.current||boardResumePendingRef.current||pendingRemote.current)return;
+      clearTimeout(remoteRetryTimer.current);remoteRetryTimer.current=null;
+      flushSave();
+    };
+    window.addEventListener("offline",offline);
+    window.addEventListener("online",online);
+    return()=>{window.removeEventListener("offline",offline);window.removeEventListener("online",online)};
+  },[selfhostMode,documentSyncEnabled,canEdit,layoutEditing,demoMode,flushSave]);
+
   // Ink and erasing have their own durable checkpoints during the gesture.
   // This effect handles completed object edits and in-progress text.
   useEffect(() => {
