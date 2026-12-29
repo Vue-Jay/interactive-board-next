@@ -19,7 +19,11 @@ ENV LEKTRUS_PUBLIC_ORIGIN=https://lektrus.ru LEKTRUS_ANDROID_RELEASE_DIR=/data/a
 # To pause new native creation, set LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=true
 # without disabling the gateway for already migrated/native boards.
 ENV LEKTRUS_APPLY_SCHEMA=true LEKTRUS_INK_VNEXT_NEW_BOARDS=true LEKTRUS_INK_VNEXT_INSTALL_SCHEMA=true
-ENV LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=false
+# Trial-only default: the Publisher passes VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=true
+# for lectrus.ru. Pause vNext creation there; keep the native gateway enabled
+# for existing vNext boards. A normal release build keeps its original default.
+ARG VITE_LEKTRUS_KEEP_TRIAL_ORIGIN=false
+ENV LEKTRUS_INK_VNEXT_PAUSE_NEW_BOARDS=${VITE_LEKTRUS_KEEP_TRIAL_ORIGIN}
 # Only an authenticated administrator with a fresh version-bound clearance
 # can migrate an individual compatible board. No automatic inventory migration.
 # Operators can pause new cutovers with an explicit false runtime override.
