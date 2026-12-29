@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "baseline": "fourth local atlas generated from 908cff1 with Kazan/Crimea companion; no fifth build yet",
+  "baselineManifestSha256": "84b6b61d6380fc7babb9aa8d3e3eb59a94f2ba9c9ec1d345fb3ca8c644f0a0a0",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "patchSha256": "f4bb5e060f2d01f8d6d5d4ace4b7882f111948f1ae00a20f8be5f39bfac12d95",
+  "status": "locally verified exact source relabelling, optional thematic extent only, no historical territorial closure",
+  "counts": {
+    "sourceRowsChanged": 1,
+    "annualThematicCards": 6,
+    "sovereignFootprintsRestored": 0,
+    "otherFalseAstrakhanYearsStillRejected": 121,
+    "otherFalseAstrakhanSourceRowsStillRejected": 4,
+    "rawGeometriesChanged": 0,
+    "historicalFindingClosed": 0,
+    "territorialFindingClosed": 0,
+    "manifestRevisionDelta": 0,
+    "manifestRejectedRevisionDelta": -1,
+    "manifestReviewedNameDelta": 0,
+    "manifestUniqueGeometryDelta": 0
+  },
+  "predecessorWitness": {
+    "sourceIndex": 8844,
+    "sourceName": "Don Cossacks",
+    "sourceWikidata": "Q1057292",
+    "sourceFrom": 1640,
+    "sourceTo": 1641,
+    "geometryId": "742b78ae126d93cb73eda2217f369aa4ccc0366b65f487a1195a66a1164b166f",
+    "baselineRevision": "1c1b6bedbff0969f78a9cd577ba310d85d3b36c0f92e4dd4e4051239796daae9",
+    "baselineEntityId": "12695557c553d60c439ec773ddced9fa5d2d3a1adcc6268e827ca248ec571247",
+    "baselineRole": "polity",
+    "baselineGeometryStatus": "candidate",
+    "baselineName": "Don Cossacks"
+  },
+  "target": {
+    "sourceIndex": 8903,
+    "sourceName": "Astrakhan Khanate",
+    "sourceWikidata": "Q210163",
+    "sourceFrom": 1642,
+    "sourceTo": 1647,
+    "geometryId": "742b78ae126d93cb73eda2217f369aa4ccc0366b65f487a1195a66a1164b166f",
+    "baselineRevision": "8b84fca3da3f92dab1b1597bf5fb8fbdcf0d1a7c636bb8b24ebf822a857fb926",
+    "baselineEntityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+    "baselineRole": "polity",
+    "baselineGeometryStatus": "rejected",
+    "baselineName": "Misattributed Astrakhan Khanate (ceased in 1556)"
+  },
+  "laterUnchanged": [
+    {
+      "sourceIndex": 8971,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceFrom": 1648,
+      "sourceTo": 1661,
+      "geometryId": "fa103a78e5dbd49e5275aa32cf4638f02c86f543c5d13ab06f74bebf2d3b91f2",
+      "baselineRevision": "9871cd45e89aecbd00e25daa224b7eb01803d7183c096a200441c0855bf97b25",
+      "baselineEntityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "rejected",
+      "baselineName": "Misattributed Astrakhan Khanate (ceased in 1556)"
+    },
+    {
+      "sourceIndex": 9079,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceFrom": 1662,
+      "sourceTo": 1669,
+      "geometryId": "93a37ce79d7310b38ed6f99bfc6337a0f24f5b320f5232c7b4189b188a557542",
+      "baselineRevision": "8cc18fc1c89b43c31f4199cf141c356fadd9aa8a258a9236fdacebf796a582ae",
+      "baselineEntityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "rejected",
+      "baselineName": "Misattributed Astrakhan Khanate (ceased in 1556)"
+    },
+    {
+      "sourceIndex": 9123,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceFrom": 1670,
+      "sourceTo": 1762,
+      "geometryId": "2c943650a24dad861f217a9aa06244619c673b2deff1a3f78751c28265040e94",
+      "baselineRevision": "3a05cb83858608dd58d52b9dc2219b87c4333d05c741bb5812b52016830be970",
+      "baselineEntityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "rejected",
+      "baselineName": "Misattributed Astrakhan Khanate (ceased in 1556)"
+    },
+    {
+      "sourceIndex": 10015,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceFrom": 1763,
+      "sourceTo": 1768,
+      "geometryId": "2c943650a24dad861f217a9aa06244619c673b2deff1a3f78751c28265040e94",
+      "baselineRevision": "794538e42ffa7287d73a7b6236a2706886902c2962be33c5b20f1ab26342f290",
+      "baselineEntityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "baselineRole": "polity",
+      "baselineGeometryStatus": "rejected",
+      "baselineName": "Misattributed Astrakhan Khanate (ceased in 1556)"
+    }
+  ],
+  "sourceWitness": {
+    "rawSourceLinesParsedByFeatureIndex": true,
+    "rawJsonGeometryExactlyEqual": true,
+    "sourceGeometryHash": "742b78ae126d93cb73eda2217f369aa4ccc0366b65f487a1195a66a1164b166f",
+    "validGEOS": true,
+    "bounds": [
+      38.336830139160156,
+      47.07159423828125,
+      45.30006408691406,
+      51.64724349975586
+    ],
+    "areaSquareDegrees": 15.637261085692444,
+    "iou": 1.0,
+    "symmetricDifferenceSquareDegrees": 0.0,
+    "predecessorOnlySquareDegrees": 0.0,
+    "targetOnlySquareDegrees": 0.0,
+    "pointScreens": [
+      {
+        "label": "Раздорская, современный ориентир",
+        "longitude": 40.65,
+        "latitude": 47.55,
+        "insideSourceOutline": true
+      },
+      {
+        "label": "Вёшенская, современный ориентир",
+        "longitude": 41.73,
+        "latitude": 49.63,
+        "insideSourceOutline": true
+      },
+      {
+        "label": "Усть-Медведицкая, современный ориентир",
+        "longitude": 42.736,
+        "latitude": 49.589,
+        "insideSourceOutline": true
+      },
+      {
+        "label": "Азов, исторический центр 1637–1642, современный ориентир",
+        "longitude": 39.42,
+        "latitude": 47.11,
+        "insideSourceOutline": false
+      },
+      {
+        "label": "Старочеркасск, центр с 1644 по источникам, современный ориентир",
+        "longitude": 40.04,
+        "latitude": 47.24,
+        "insideSourceOutline": false
+      },
+      {
+        "label": "Астрахань, современный ориентир",
+        "longitude": 48.04,
+        "latitude": 46.35,
+        "insideSourceOutline": false
+      }
+    ],
+    "pointScreenLimit": "Approximate modern site proxies; NOT a dated settlement survey. The predecessor explicitly named Don Cossacks, contains a region of historically documented Don settlements, and the same imported geometry excludes both Azov and Cherkassk. This is evidence of source misattribution, not exact 1642–1647 geography."
+  },
+  "historicalEvidence": [
+    {
+      "url": "https://www.prlib.ru/history/619351",
+      "kind": "Presidential Library institutional chronology",
+      "fact": "Independent Astrakhan Khanate ceased in 1556; no revival in 1642–1647."
+    },
+    {
+      "url": "https://docs.historyrussia.org/ru/nodes/345414",
+      "kind": "Primary-document catalogue of 17 November 1643 charter, Acts Historical vol.3 (1841); bibliographic record checked, full manuscript not transcribed here",
+      "fact": "Russian tsar addresses Astrakhan voevodas Repnin and Volkonsky about Don Cossacks near Yaik, documenting distinct institutions and Don Cossack activity in the interval; does not establish a territorial boundary."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/Rumanien/XV/1400-1420/Russ_Rum_II/21-40/22.htm",
+      "kind": "Academic publication of actual primary Moldavian ruler Vasily Lupu charter of 22 May 1642, text and scholarly footnote 82 checked",
+      "fact": "The royal order to leave Azov is dated 30 April; Don Cossacks reported leaving 28 May and the tsar thanked the Host 27 July. A separate polity in Azov cannot be inferred."
+    },
+    {
+      "url": "https://www.militera.org/books/pdf/research/kutz_ou02.pdf#page=181",
+      "kind": "O. Kuts scholarly source analysis, pp.180–182, primary archival quotations and precise references checked",
+      "fact": "RGADA f.89 1643 no.1 ll.547–548 and Acts Historical vol.3 p.477 document Razdory center in 1643; Don Affairs book 2 col.549 refers to move of the Host to Cherkassk in 1644, cols.722 and later documents establish continuing organization on Don. The author distinguishes center from wider settlement network. Earlier exact dates in some general references differ; cited primary-backed 1644 chosen."
+    },
+    {
+      "url": "https://museum-razdory.ru/razdori/gorodok.php?type=special",
+      "kind": "Razdory Museum Reserve indexed excerpt of ataman Pavel Fedorov report of 4 July 1644; page not independently opened, scholarly source above independently substantiates the move",
+      "fact": "Report describes rebuilding on old Cherkassk sites and moving the Host there April 1644. No precise geography is inferred from this report."
+    },
+    {
+      "url": "https://guides.rusarchives.ru/funds/donskie-dela",
+      "kind": "Russian archives original records guide to the Don Affairs collection",
+      "fact": "The guide lists recruitment to Don Cossacks of 3000 volunteers 1646–1649 and Cossack affairs including Azov, Don and relations with neighbors. No proof of a polygon."
+    }
+  ],
+  "editorialDecision": {
+    "targetIndex": 8903,
+    "name": "Don Cossack settlements (unverified source extent)",
+    "nameRu": "Поселения донских казаков (непроверенный ареал источника)",
+    "role": "settlement",
+    "sourceRole": "polity",
+    "entityId": "12695557c553d60c439ec773ddced9fa5d2d3a1adcc6268e827ca248ec571247",
+    "nameStatus": "reviewed",
+    "geometryStatus": "candidate",
+    "rawAttributionPreserved": true,
+    "falseSovereignAttributionExplicitlyRejectedInReview": true,
+    "newTerritoryClaim": false,
+    "politicalLayerChanges": false,
+    "optionalThematicLayerOnly": true,
+    "remainingGeometryOpen": "Not a valid border. Even Cherkassk is absent from the source extent; 121 years of later different outline remain rejected pending independent dated geography. Previous source row 8844 unchanged. No historical/territorial finding marked resolved."
+  },
+  "validation": {
+    "local": [
+      "Raw Cliopatria source features 8844/8903 identical geometry object and SHA256; exact GEOS IoU 1, difference zero, both valid: PASS",
+      "Real fourth atlas baseline: actual editorialSegments + validateHistoricalPack + both production map feature adapters for 1640–1769: PASS",
+      "Only target source 8903 restored 6 thematic years; never political; 121 other annual false records remain rejected. All other fields, political feature coordinates and optional features unchanged: PASS",
+      "Raw sourceName/QID/Wikipedia/index/interval/geometry preserved; same reviewed Don entity; exact production revision ID and all sources checked: PASS",
+      "Mispinned index/QID/name/geometry/interval cannot restore thematic target: PASS",
+      "git apply --check on root current fourth source: PASS"
+    ],
+    "fullGeneration": "pending root fifth package",
+    "browser": "not run (not required for this focused source proof)",
+    "command": "node scripts/test-lektrus-russia-don-thematic.mjs FOURTH_ATLAS [FIFTH_ATLAS]",
+    "strictComparison": "No broad allowance: compares all unrelated annual rows and all political features 1640–1769 byte-exact. If companion patches affect this interval, coordinate exact source IDs with root and independently prove companion."
+  }
+}

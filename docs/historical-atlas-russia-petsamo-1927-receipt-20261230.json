@@ -1,0 +1,2766 @@
+{
+  "schemaVersion": 1,
+  "mode": "read-only dated 1927 candidate only, no atlas geometry changed",
+  "baseManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+  "cliopatriaSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "source": {
+    "sha256": "73e41bac970057867ffbb2a3d8ac7ab4f9a2ff346cff1a2f25fca49b6e479e23",
+    "gitBlobSha1": "4981e30a31d7d670b8c15cb925668fb51395dce1",
+    "uri": "http://www.yso.fi/onto/sapo/Petsamo(1921-1939)",
+    "referenceYear": 1927,
+    "sourceUrl": "https://raw.githubusercontent.com/rOpenGov/sorvi/main/data-raw/sapo-generation-polygons-1927.ttl",
+    "attribution": "FinnONTO Consortium (SAPO/Finnish Spatio-Temporal Ontology), Geological Survey of Finland digitisation of Petsamo 1927, archived ONKI download 4 August 2022; CC BY 3.0",
+    "license": "CC BY 3.0",
+    "authorMethodology": "https://aaltodoc.aalto.fi/bitstream/handle/123456789/19913/master_V%C3%A4%C3%A4t%C3%A4inen_Jari_2016.pdf?isAllowed=y&sequence=1#page=37",
+    "coordinateReferenceCaveat": "raw lon/lat; ONKI Google Maps display; Turtle no explicit geodetic datum; derivative CRAN sorvi EPSG:4386 ISN93 Iceland tag not used",
+    "sourceGeometryWkbSha256": "87317ac8ecd8fa0e0b120d5acc3004e265aeb12597d4032118d9d381f221f23c",
+    "coordinateCount": 93
+  },
+  "software": {
+    "shapely": "2.1.2",
+    "geos": "3.13.1"
+  },
+  "roundedProbeCoordinatesLonLat": {
+    "Pechenga": [
+      31.17,
+      69.55
+    ],
+    "Liinakhamari": [
+      31.33,
+      69.65
+    ],
+    "modern-Nikel-location": [
+      30.22,
+      69.41
+    ],
+    "southern-corridor-probe": [
+      29.44,
+      68.34
+    ],
+    "central-corridor-probe": [
+      30.69,
+      69.03
+    ],
+    "Murmansk": [
+      33.09,
+      68.97
+    ],
+    "Ivalo": [
+      27.54,
+      68.66
+    ],
+    "Kirkenes": [
+      30.04,
+      69.73
+    ]
+  },
+  "annualStatesInspected": 33,
+  "sourceProbeObservations1918To1919": 6,
+  "repeatedInlandProbeObservations1921To1939": 38,
+  "countCaveat": "6 pre-Tartu source point/year observations and 38 repeated interwar point/year observations; geometry witness only 1927, legal border not military control; two inland probes are coordinate samples, not named settlements",
+  "annualPointObservations": [
+    {
+      "year": 1916,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12406,
+            "sourceName": "Russian Empire",
+            "sourceFrom": 1916,
+            "sourceTo": 1916,
+            "geometryId": "de82ccee3297dc50174c74e908e508d64a0c242972e5647dd3ab2f2406530dce"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12243,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1905,
+            "sourceTo": 1921,
+            "geometryId": "d447af204b7df9ff637d6be8e12faef61e797b131d6a43f9bec9b4107a68d50e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1917,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12418,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1917,
+            "sourceTo": 1917,
+            "geometryId": "04cdde47a15990e38de9d51a790a5b1f6f2e5bdde199a53d22e4127791a8604e"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12243,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1905,
+            "sourceTo": 1921,
+            "geometryId": "d447af204b7df9ff637d6be8e12faef61e797b131d6a43f9bec9b4107a68d50e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1918,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12450,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1918,
+            "sourceTo": 1919,
+            "geometryId": "4b9a57c4e55579b7c85688c9fc6160a42d0b2ff6888b6206e2140192f6bf3ebc"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12450,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1918,
+            "sourceTo": 1919,
+            "geometryId": "4b9a57c4e55579b7c85688c9fc6160a42d0b2ff6888b6206e2140192f6bf3ebc"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12450,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1918,
+            "sourceTo": 1919,
+            "geometryId": "4b9a57c4e55579b7c85688c9fc6160a42d0b2ff6888b6206e2140192f6bf3ebc"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12462,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12462,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12462,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1918,
+            "sourceTo": 1918,
+            "geometryId": "e26125ac3901fb28b4053ea4c6618031e93d9b62d2fb034b440e71d0d21d2ce3"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12450,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1918,
+            "sourceTo": 1919,
+            "geometryId": "4b9a57c4e55579b7c85688c9fc6160a42d0b2ff6888b6206e2140192f6bf3ebc"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12243,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1905,
+            "sourceTo": 1921,
+            "geometryId": "d447af204b7df9ff637d6be8e12faef61e797b131d6a43f9bec9b4107a68d50e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1919,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12450,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1918,
+            "sourceTo": 1919,
+            "geometryId": "4b9a57c4e55579b7c85688c9fc6160a42d0b2ff6888b6206e2140192f6bf3ebc"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12450,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1918,
+            "sourceTo": 1919,
+            "geometryId": "4b9a57c4e55579b7c85688c9fc6160a42d0b2ff6888b6206e2140192f6bf3ebc"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12450,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1918,
+            "sourceTo": 1919,
+            "geometryId": "4b9a57c4e55579b7c85688c9fc6160a42d0b2ff6888b6206e2140192f6bf3ebc"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12509,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12509,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12509,
+            "sourceName": "Russian Republic",
+            "sourceFrom": 1919,
+            "sourceTo": 1919,
+            "geometryId": "423135eb6405bcbe6983e37db774e77f2d8ac9b80df7048ebc0cc20630ba5611"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12450,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1918,
+            "sourceTo": 1919,
+            "geometryId": "4b9a57c4e55579b7c85688c9fc6160a42d0b2ff6888b6206e2140192f6bf3ebc"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12243,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1905,
+            "sourceTo": 1921,
+            "geometryId": "d447af204b7df9ff637d6be8e12faef61e797b131d6a43f9bec9b4107a68d50e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1920,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12243,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1905,
+            "sourceTo": 1921,
+            "geometryId": "d447af204b7df9ff637d6be8e12faef61e797b131d6a43f9bec9b4107a68d50e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1921,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12535,
+            "sourceName": "Republics of the Soviet Union",
+            "sourceFrom": 1920,
+            "sourceTo": 1921,
+            "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12243,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1905,
+            "sourceTo": 1921,
+            "geometryId": "d447af204b7df9ff637d6be8e12faef61e797b131d6a43f9bec9b4107a68d50e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1922,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12566,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1922,
+            "sourceTo": 1925,
+            "geometryId": "1327bcf69e80d966fa627d03fa9f826566d5ac67570a0878b9a5ab8317cfe39e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1923,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12550,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1922,
+            "sourceTo": 1923,
+            "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12566,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1922,
+            "sourceTo": 1925,
+            "geometryId": "1327bcf69e80d966fa627d03fa9f826566d5ac67570a0878b9a5ab8317cfe39e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1924,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12566,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1922,
+            "sourceTo": 1925,
+            "geometryId": "1327bcf69e80d966fa627d03fa9f826566d5ac67570a0878b9a5ab8317cfe39e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1925,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12591,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1924,
+            "sourceTo": 1925,
+            "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12566,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1922,
+            "sourceTo": 1925,
+            "geometryId": "1327bcf69e80d966fa627d03fa9f826566d5ac67570a0878b9a5ab8317cfe39e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1926,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12621,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1926,
+            "sourceTo": 1931,
+            "geometryId": "5c5a6ee25d44759adf26a298a8bbdbd465fe30f13f03e65abd104276f2c00dfc"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1927,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12621,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1926,
+            "sourceTo": 1931,
+            "geometryId": "5c5a6ee25d44759adf26a298a8bbdbd465fe30f13f03e65abd104276f2c00dfc"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1928,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12636,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1926,
+            "sourceTo": 1928,
+            "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12621,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1926,
+            "sourceTo": 1931,
+            "geometryId": "5c5a6ee25d44759adf26a298a8bbdbd465fe30f13f03e65abd104276f2c00dfc"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1929,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12621,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1926,
+            "sourceTo": 1931,
+            "geometryId": "5c5a6ee25d44759adf26a298a8bbdbd465fe30f13f03e65abd104276f2c00dfc"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1930,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12621,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1926,
+            "sourceTo": 1931,
+            "geometryId": "5c5a6ee25d44759adf26a298a8bbdbd465fe30f13f03e65abd104276f2c00dfc"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1931,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12673,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1929,
+            "sourceTo": 1931,
+            "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12621,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1926,
+            "sourceTo": 1931,
+            "geometryId": "5c5a6ee25d44759adf26a298a8bbdbd465fe30f13f03e65abd104276f2c00dfc"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1932,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12703,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "13d9f4b3df123e91ffee461d9b001584c102363384ad359994b79bed6dff82f1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1933,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12703,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "13d9f4b3df123e91ffee461d9b001584c102363384ad359994b79bed6dff82f1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1934,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12703,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "13d9f4b3df123e91ffee461d9b001584c102363384ad359994b79bed6dff82f1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1935,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12720,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12703,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1932,
+            "sourceTo": 1935,
+            "geometryId": "13d9f4b3df123e91ffee461d9b001584c102363384ad359994b79bed6dff82f1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1936,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12765,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1936,
+            "sourceTo": 1940,
+            "geometryId": "86a5b6e73475b366a56dfacf9d354f2ff7431c39fcf4c0d4930f80f1e757b2a1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1937,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12765,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1936,
+            "sourceTo": 1940,
+            "geometryId": "86a5b6e73475b366a56dfacf9d354f2ff7431c39fcf4c0d4930f80f1e757b2a1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1938,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12765,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1936,
+            "sourceTo": 1940,
+            "geometryId": "86a5b6e73475b366a56dfacf9d354f2ff7431c39fcf4c0d4930f80f1e757b2a1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1939,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12733,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1936,
+            "sourceTo": 1939,
+            "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12517,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1920,
+            "sourceTo": 1939,
+            "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12765,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1936,
+            "sourceTo": 1940,
+            "geometryId": "86a5b6e73475b366a56dfacf9d354f2ff7431c39fcf4c0d4930f80f1e757b2a1"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1940,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12854,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1940,
+            "sourceTo": 1941,
+            "geometryId": "ae0ba5c1abd357bb1b140cc363c783d583a15c95fc2d0f4735fda6cb7459464f"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12854,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1940,
+            "sourceTo": 1941,
+            "geometryId": "ae0ba5c1abd357bb1b140cc363c783d583a15c95fc2d0f4735fda6cb7459464f"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12854,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1940,
+            "sourceTo": 1941,
+            "geometryId": "ae0ba5c1abd357bb1b140cc363c783d583a15c95fc2d0f4735fda6cb7459464f"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12839,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12839,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12839,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "877ff0dae82f4e54d9a2172ad6d48e46c67d772f0780dcd290b4b5b4e75018d7"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12854,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1940,
+            "sourceTo": 1941,
+            "geometryId": "ae0ba5c1abd357bb1b140cc363c783d583a15c95fc2d0f4735fda6cb7459464f"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12765,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1936,
+            "sourceTo": 1940,
+            "geometryId": "86a5b6e73475b366a56dfacf9d354f2ff7431c39fcf4c0d4930f80f1e757b2a1"
+          },
+          {
+            "sourceIndex": 12852,
+            "sourceName": "Nazi Germany",
+            "sourceFrom": 1940,
+            "sourceTo": 1940,
+            "geometryId": "c755aa76e590d9f74184439dcd2490ead32955c9867241452031fc12a99bd2d6"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1941,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12854,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1940,
+            "sourceTo": 1941,
+            "geometryId": "ae0ba5c1abd357bb1b140cc363c783d583a15c95fc2d0f4735fda6cb7459464f"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12854,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1940,
+            "sourceTo": 1941,
+            "geometryId": "ae0ba5c1abd357bb1b140cc363c783d583a15c95fc2d0f4735fda6cb7459464f"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12854,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1940,
+            "sourceTo": 1941,
+            "geometryId": "ae0ba5c1abd357bb1b140cc363c783d583a15c95fc2d0f4735fda6cb7459464f"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12859,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12859,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12859,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "8f98f822f78199cdfee4fa078717af1880b238dcf5b7b7030c679900f2e1e192"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12854,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1940,
+            "sourceTo": 1941,
+            "geometryId": "ae0ba5c1abd357bb1b140cc363c783d583a15c95fc2d0f4735fda6cb7459464f"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12870,
+            "sourceName": "Nazi Germany",
+            "sourceFrom": 1941,
+            "sourceTo": 1941,
+            "geometryId": "3f40898cdaa20e066ffa126d242820bed3bd6b1de4d189b2e36f68d879f10f95"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1942,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12895,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "467c9a73ae0becf7caaf197336095b16997ff4316d34a11c3745203bda27665f"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12882,
+            "sourceName": "Nazi Germany",
+            "sourceFrom": 1942,
+            "sourceTo": 1942,
+            "geometryId": "25b2dcbc44cb42885d97dbcb26d4770bc1e58b440f19d33163d0180b87b8faef"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1943,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12913,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "d12ffd8fd835d294a6fc9279f4df10e401c9bb6fbfd9304037cbd5b96fd379a4"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12885,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1942,
+            "sourceTo": 1943,
+            "geometryId": "b0da0febaa0032b92463941bb50fe8a4e9bfbd0817584a75c02dc174e91101a7"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12902,
+            "sourceName": "Nazi Germany",
+            "sourceFrom": 1943,
+            "sourceTo": 1943,
+            "geometryId": "fa20c7a261761490b6bf5d28038e0f779c46d301910987baa413e8aef1d66e5e"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1944,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12924,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "8f5fc43da2756fc7193cdecbc3694740137567df624923e5cef3e3035a9c8d10"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12924,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "8f5fc43da2756fc7193cdecbc3694740137567df624923e5cef3e3035a9c8d10"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12924,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "8f5fc43da2756fc7193cdecbc3694740137567df624923e5cef3e3035a9c8d10"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12944,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12944,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12944,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "a5e7a5f9427d6c93cb9b338f9990d68747b6cb1df07c6368878bc34dda6f6cdf"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12924,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "8f5fc43da2756fc7193cdecbc3694740137567df624923e5cef3e3035a9c8d10"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12928,
+            "sourceName": "Nazi Germany",
+            "sourceFrom": 1944,
+            "sourceTo": 1944,
+            "geometryId": "8fd67a6a91e4fcea342cb06f70ad8e01c7925dd19fb3c77c3645bd3bb517047a"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1945,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 12966,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 12966,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 12966,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 12966,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 12966,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 12966,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1945,
+            "sourceTo": 1945,
+            "geometryId": "4ba88f1d7106ed8f20b3d582eeeec43c5aad7b0354531ef02862502188226567"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12945,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1945,
+            "sourceTo": 2023,
+            "geometryId": "438c57a409a51668503275718e7ce00bf7c261bdf1d3809091b3ff5e9e18a642"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12953,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1945,
+            "sourceTo": 2023,
+            "geometryId": "0c60b0f1b96161c30a01dc4fc7bf4ad758d9b7a0db4557f8c61d115f611ea932"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1946,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 13004,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 13004,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 13004,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 13004,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 13004,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 13004,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1946,
+            "sourceTo": 1946,
+            "geometryId": "ae76500cff537ce0043680f168c0afe483162fba30dc029397e2c93dbc39b17b"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12945,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1945,
+            "sourceTo": 2023,
+            "geometryId": "438c57a409a51668503275718e7ce00bf7c261bdf1d3809091b3ff5e9e18a642"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12953,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1945,
+            "sourceTo": 2023,
+            "geometryId": "0c60b0f1b96161c30a01dc4fc7bf4ad758d9b7a0db4557f8c61d115f611ea932"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1947,
+      "transitionOrWarControl": true,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 13029,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 13029,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 13029,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 13029,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 13029,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 13029,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1947,
+            "sourceTo": 1947,
+            "geometryId": "bac2855e2812373b71c747941d77ea678e7e8a86a41ec89fbf0a2b967acd5df1"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12945,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1945,
+            "sourceTo": 2023,
+            "geometryId": "438c57a409a51668503275718e7ce00bf7c261bdf1d3809091b3ff5e9e18a642"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12953,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1945,
+            "sourceTo": 2023,
+            "geometryId": "0c60b0f1b96161c30a01dc4fc7bf4ad758d9b7a0db4557f8c61d115f611ea932"
+          }
+        ]
+      }
+    },
+    {
+      "year": 1948,
+      "transitionOrWarControl": false,
+      "owners": {
+        "Pechenga": [
+          {
+            "sourceIndex": 13066,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1948,
+            "sourceTo": 1948,
+            "geometryId": "df2072c32e54d317a6dc2d7017017dc5b5df3d98f328a57446a90bc6cd871f73"
+          }
+        ],
+        "Liinakhamari": [
+          {
+            "sourceIndex": 13066,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1948,
+            "sourceTo": 1948,
+            "geometryId": "df2072c32e54d317a6dc2d7017017dc5b5df3d98f328a57446a90bc6cd871f73"
+          }
+        ],
+        "modern-Nikel-location": [
+          {
+            "sourceIndex": 13066,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1948,
+            "sourceTo": 1948,
+            "geometryId": "df2072c32e54d317a6dc2d7017017dc5b5df3d98f328a57446a90bc6cd871f73"
+          }
+        ],
+        "southern-corridor-probe": [
+          {
+            "sourceIndex": 13066,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1948,
+            "sourceTo": 1948,
+            "geometryId": "df2072c32e54d317a6dc2d7017017dc5b5df3d98f328a57446a90bc6cd871f73"
+          }
+        ],
+        "central-corridor-probe": [
+          {
+            "sourceIndex": 13066,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1948,
+            "sourceTo": 1948,
+            "geometryId": "df2072c32e54d317a6dc2d7017017dc5b5df3d98f328a57446a90bc6cd871f73"
+          }
+        ],
+        "Murmansk": [
+          {
+            "sourceIndex": 13066,
+            "sourceName": "Union of Soviet Socialist Republics",
+            "sourceFrom": 1948,
+            "sourceTo": 1948,
+            "geometryId": "df2072c32e54d317a6dc2d7017017dc5b5df3d98f328a57446a90bc6cd871f73"
+          }
+        ],
+        "Ivalo": [
+          {
+            "sourceIndex": 12945,
+            "sourceName": "Republic of Finland",
+            "sourceFrom": 1945,
+            "sourceTo": 2023,
+            "geometryId": "438c57a409a51668503275718e7ce00bf7c261bdf1d3809091b3ff5e9e18a642"
+          }
+        ],
+        "Kirkenes": [
+          {
+            "sourceIndex": 12953,
+            "sourceName": "Kingdom of Norway",
+            "sourceFrom": 1945,
+            "sourceTo": 2023,
+            "geometryId": "0c60b0f1b96161c30a01dc4fc7bf4ad758d9b7a0db4557f8c61d115f611ea932"
+          }
+        ]
+      }
+    }
+  ],
+  "dryRun1927": {
+    "finlandRecord": {
+      "sourceIndex": 12517,
+      "sourceName": "Republic of Finland",
+      "sourceFrom": 1920,
+      "sourceTo": 1939,
+      "geometryId": "49c65af2e3db510358d37fa4d047a078a86c1a29eea591451bf46c83c4eea2fb"
+    },
+    "sovietRecord": {
+      "sourceIndex": 12636,
+      "sourceName": "Union of Soviet Socialist Republics",
+      "sourceFrom": 1926,
+      "sourceTo": 1928,
+      "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+    },
+    "datedSourceAreaSquareDegrees": 2.948003393115006,
+    "sourceOverlapWithFinlandSquareDegrees": 1.9872235654144466,
+    "sourceOverlapWithUSSRAllPartsSquareDegrees": 0.6530650890846473,
+    "selectedMainInlandAreaSquareDegrees": 0.6446202397475238,
+    "selectedMainInlandWkbSha256": "77207a83a8a045bc53ef7c49059c4db7574bb5272d9c5b82d076c0290bf32205",
+    "selectedMainFinlandBoundaryLengthDegrees": 3.811062486834763,
+    "unselectedCoastalParts": [
+      {
+        "areaSquareDegrees": 0.006267106355548682,
+        "bounds": [
+          32.12101576701238,
+          69.76898901298372,
+          32.195435,
+          69.8790266577424
+        ],
+        "wkbSha256": "972e968e76d70646826add553aaed22cbd57dfaf48189853211e492e70ad5a31"
+      },
+      {
+        "areaSquareDegrees": 0.0021777429815747684,
+        "bounds": [
+          32.111881256103516,
+          69.98347067258179,
+          32.215874023648816,
+          70.024658203125
+        ],
+        "wkbSha256": "f93a3cb87d488fdfeadc492a7607e0f8860140a081c9dc878cd72b365fcdda89"
+      }
+    ],
+    "notTransferredForeignOverlap": [
+      {
+        "record": {
+          "sourceIndex": 12621,
+          "sourceName": "Kingdom of Norway",
+          "sourceFrom": 1926,
+          "sourceTo": 1931,
+          "geometryId": "5c5a6ee25d44759adf26a298a8bbdbd465fe30f13f03e65abd104276f2c00dfc"
+        },
+        "sourceIntersectionSquareDegrees": 0.024496681219844198
+      }
+    ],
+    "uncoveredSourceAreaSquareDegrees": 0.28321805739607064,
+    "newFinlandWkbSha256": "b8c634a767e2df9dd990557973a07331facb4020c784bbe2c7a7ffbfd9d2b84f",
+    "newSovietWkbSha256": "9a09818470598f375b403254e8bc25c02f45067424aa939b712c112da2991dc1",
+    "newFinlandSovietOverlapSquareDegrees": 0.0,
+    "combinedTerritorySymmetricDifferenceSquareDegrees": 0.0,
+    "probeChanges": [
+      {
+        "name": "Pechenga",
+        "before": "Republic of Finland",
+        "after": "Republic of Finland",
+        "pointInsideDatedSource": true
+      },
+      {
+        "name": "Liinakhamari",
+        "before": "Republic of Finland",
+        "after": "Republic of Finland",
+        "pointInsideDatedSource": true
+      },
+      {
+        "name": "modern-Nikel-location",
+        "before": "Republic of Finland",
+        "after": "Republic of Finland",
+        "pointInsideDatedSource": true
+      },
+      {
+        "name": "southern-corridor-probe",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Republic of Finland",
+        "pointInsideDatedSource": true
+      },
+      {
+        "name": "central-corridor-probe",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Republic of Finland",
+        "pointInsideDatedSource": true
+      },
+      {
+        "name": "Murmansk",
+        "before": "Union of Soviet Socialist Republics",
+        "after": "Union of Soviet Socialist Republics",
+        "pointInsideDatedSource": false
+      },
+      {
+        "name": "Ivalo",
+        "before": "Republic of Finland",
+        "after": "Republic of Finland",
+        "pointInsideDatedSource": false
+      },
+      {
+        "name": "Kirkenes",
+        "before": null,
+        "after": null,
+        "pointInsideDatedSource": false
+      }
+    ]
+  },
+  "sourceTreaties": {
+    "Tartu1920": "https://treaties.un.org/Pages/showDetails.aspx?objid=080000028023587d",
+    "TartuRatification": "https://www.prlib.ru/history/619628",
+    "Moscow1940": "https://www.prlib.ru/history/619090",
+    "Armistice1944": "https://www.prlib.ru/item/2005511",
+    "Paris1947": "https://treaties.un.org/Pages/showDetails.aspx?objid=080000028015beff",
+    "Separate1947Cession": "https://treaties.un.org/Pages/showDetails.aspx?objid=0800000280149b8d"
+  },
+  "geometryEvidenceSha256": "73d5627b078cf74d07338e95f3e198418aa1586b19d5230cbb9907955868f175",
+  "actualGeometryCardsChanged": 0,
+  "territorialFindingsClosed": 0
+}

@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "908cff1021466ec6552b3b9967341e76e96bf4c6",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "mode": "dated-colonial-political-attribution-candidate-only",
+  "counts": {
+    "sourceRows": 1,
+    "annualPoliticalAttributionCorrections": 3,
+    "distinctColonialEntity": 1,
+    "retainedDrawableComponents": 3,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "period": {
+    "from": 1874,
+    "to": 1876,
+    "unchangedControlYears": [
+      1871,
+      1872,
+      1873,
+      1877,
+      1878,
+      1879
+    ],
+    "transitionYear": 1874,
+    "transitionLabel": "Фиджи (переход к британской колонии 10 октября)",
+    "colonialYears": [
+      1875,
+      1876
+    ]
+  },
+  "baselineBlocks": [
+    {
+      "from": 1864,
+      "to": 1875,
+      "file": "packs/db015c83a54278892aa4e7fbb4c4d1d9a023ae79b75b9b47c8421bebc8bb8764.json",
+      "sha256": "db015c83a54278892aa4e7fbb4c4d1d9a023ae79b75b9b47c8421bebc8bb8764"
+    },
+    {
+      "from": 1876,
+      "to": 1900,
+      "file": "packs/276ad2b84c6216cc2528e776a807e4cc22244004dd3d08d1c79fc877ea923832.json",
+      "sha256": "276ad2b84c6216cc2528e776a807e4cc22244004dd3d08d1c79fc877ea923832"
+    }
+  ],
+  "record": {
+    "sourceIndex": 11921,
+    "sourceName": "Kingdom of Fiji",
+    "sourceWikidata": "Q17515160",
+    "sourceFrom": 1873,
+    "sourceTo": 1876,
+    "entityId": "ff992a9abf0d023bff910c9948073bf6f68d348de4f311e90ea29b3ec7c827db",
+    "geometryId": "7abeae3765ad966ce190d7d7861e130c0f37e9e73a0c6cec76b3857de9c20ed6",
+    "geometryStatus": "candidate",
+    "role": "polity",
+    "previousRevisionId": "91a2c0df69d867a875e4b8134a57a814b81b74a9fca03f37d2f3378f862a26a3",
+    "reviewedEntityId": "standard identity('reviewed-polity','fiji-british-colony')",
+    "sourceLinks": "Empty components and memberOf; no other active record references source Kingdom of Fiji in the corrected years, verified by regression. Raw sourceName, sourceWikidata, original source dates and index remain."
+  },
+  "successor": {
+    "sourceIndex": 11941,
+    "sourceName": "British Colonial Empire",
+    "sourceWikidata": "Q8680",
+    "sourceFrom": 1877,
+    "sourceTo": 1879,
+    "entityId": "56c569b9ee696d98a0aab14b74d5a5b8fb369f5583e746d76fec4c0a1469ccde",
+    "geometryId": "fee640b6e0ce548147b560acc46cd2cdc7405f4faf320cb1b4cd6376a286a327",
+    "geometryStatus": "candidate",
+    "role": "polity",
+    "revisionId": "1fe9f70499dd449d652cb4227ab6949fa313e6d78f68acfad764373f8925de3a",
+    "matchingParts": [
+      {
+        "fijiPart": 0,
+        "britishPart": 71
+      },
+      {
+        "fijiPart": 1,
+        "britishPart": 72
+      },
+      {
+        "fijiPart": 2,
+        "britishPart": 73
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1895p1/d686",
+      "type": "official diplomatic document quoting primary Deed of Cession (10 October 1874)",
+      "evidence": "clause 1 transfers sovereignty of the Fiji islands and waters to the British Crown"
+    },
+    {
+      "url": "https://www.parliament.gov.fj/our-story/",
+      "type": "Parliament of Fiji institutional history",
+      "evidence": "cession on 10 October 1874 and subsequent colonial government by British governor and Legislative Council"
+    }
+  ],
+  "modelCoverageEvidence": {
+    "units": "planar degrees squared, not territorial area or coastline survey",
+    "fijiPolygonComponents": 3,
+    "fijiPolygonArea": 1.8450184156827163,
+    "otherDrawablePositiveOverlap1873through1876": 0,
+    "britishSuccessorDifference1877": 0,
+    "fijiPartsTopologicallyEqualToBritishSuccessor": 3,
+    "geosIndependentCheck": "Shapely/GEOS geometry.equals for each matched component, full difference area zero; no other drawable polity intersects in positive area for 1873–1876"
+  },
+  "limits": "Political attribution and editorial identity only; role remains polity meaning drawable separate territory, not sovereign state. Preserve all original source identity fields and candidate geometry unchanged. Do not equate colonial legal title with individual consent, exact effective control or modern borders; no ledger closure or additional historical territory is claimed. 1874 transition label explicitly dates the cession on 10 October, not colony during whole year."
+}

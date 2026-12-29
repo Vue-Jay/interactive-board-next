@@ -1,0 +1,309 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "fd481bbfe386c1f72c37fb5f895ff1e634c1c904",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "baselineBlocks": [
+    {
+      "from": 1201,
+      "to": 1300,
+      "file": "packs/3c09759daadae3d47f7b7c8830fa144b7fe539a38b69e7ebf3cf934f0aa651e9.json",
+      "sha256": "3c09759daadae3d47f7b7c8830fa144b7fe539a38b69e7ebf3cf934f0aa651e9"
+    },
+    {
+      "from": 1401,
+      "to": 1500,
+      "file": "packs/fb7ef0e5d827e622d4166f88085028d724b1569c9a39b58f7da99586c43aa9d6.json",
+      "sha256": "fb7ef0e5d827e622d4166f88085028d724b1569c9a39b58f7da99586c43aa9d6"
+    }
+  ],
+  "scope": "dated evidence, no polygon transfer or role change",
+  "vyatka": {
+    "findings": [
+      "13c136c7292df4de83c7",
+      "df78f396783249ae3a12"
+    ],
+    "centers": [
+      {
+        "id": "rus-khlynov-1489",
+        "lon": 49.67,
+        "lat": 58.6
+      },
+      {
+        "id": "rus-kotelnich-1489",
+        "lon": 48.346313,
+        "lat": 58.305095
+      },
+      {
+        "id": "rus-orlov-1489",
+        "lon": 48.897304,
+        "lat": 58.536149
+      }
+    ],
+    "uncoveredYears": [
+      1487,
+      1488,
+      1489,
+      1490,
+      1491
+    ],
+    "moscowCoverageYears": [
+      1492,
+      1493
+    ],
+    "moscowSourceRows": [
+      {
+        "sourceIndex": 7571,
+        "geometryId": "f9fe022cee5e8b69f9f5c554b64ae5d5e5c453a6c276c0c147a355c7c0ba4d4f"
+      },
+      {
+        "sourceIndex": 7598,
+        "geometryId": "d0f7d3cfafebc34a1df7e60e812d9919af562ac584e0f81aefe22a8bce093a30"
+      }
+    ],
+    "kazanSourceIndex": 7214,
+    "kazanGeometryId": "a64efcc75b48609669cabbed0e4244c4bb631a3d76d471e03dd75222589e90f4",
+    "deltaSquareDegrees": 20.350973980159853,
+    "earlierOnlySquareDegrees": 0.0501117854,
+    "anchorComponentSquareDegrees": 20.28496889597087,
+    "componentOverlapKazanSquareDegrees": 0.05548688607573468,
+    "geometryDecision": "no transfer; later component covers broader territory and overlaps Kazan; Luppov schematic spans XV-XVII centuries",
+    "locators": 12,
+    "contextCards": 4,
+    "sources": [
+      "https://www.pravenc.ru/text/1841115.html?reader=1",
+      "https://upload.wikimedia.org/wikipedia/commons/9/9e/PSRL_T37_Ustyuzhskie_i_Vologodskie_letopisi_1982.pdf",
+      "https://hist-geo.ru/wp-content/uploads/2024/12/IGZh-T3-4_Sudovikov.pdf",
+      "https://www.cambridge.org/core/books/abs/cambridge-history-of-russia/growth-of-muscovy-14621533/BCBC6FD430448E9337252DFBCE9069EE"
+    ]
+  },
+  "kuchkin1236": {
+    "findings": [
+      "f044a6c94f8cb3589d88",
+      "f665fd5e232a7a2ed1a4"
+    ],
+    "map": {
+      "title": "Княжества Северо-Восточной Руси к 1236 г.",
+      "author": "В.А. Кучкин, Наука 1984, рис. 3",
+      "url": "https://yakovkrotov.com/5/2/13/1236_vladimir.jpg",
+      "sha256": "94928bd6665ac4faa1f523d071989a89909c15e2392ee4b78a761f6b116c05e0",
+      "width": 471,
+      "height": 766,
+      "bytes": 118036,
+      "bibliography": "https://search.rsl.ru/ru/record/01001193507",
+      "reproductions": [
+        "https://www.old.archeo.ru/izdaniya-1/vagnejshije-izdanija/pdf/Lapshin_2009.pdf#page=9",
+        "https://www.old.archeo.ru/izdaniya-1/vagnejshije-izdanija/pdf/2022Lapshin.pdf#page=131"
+      ],
+      "limit": "same author reconstruction, no graticule/scale/projection label, dashed boundaries, not independent second georeferenced map"
+    },
+    "picks": [
+      [
+        "Vologda",
+        202,
+        300,
+        39.89,
+        59.22
+      ],
+      [
+        "Yaroslavl",
+        191.5,
+        408,
+        39.89,
+        57.63
+      ],
+      [
+        "Kostroma",
+        237,
+        397,
+        40.93,
+        57.77
+      ],
+      [
+        "Galich",
+        283.5,
+        357.5,
+        42.35,
+        58.38
+      ],
+      [
+        "Uglich",
+        148,
+        411,
+        38.32,
+        57.53
+      ],
+      [
+        "Rostov",
+        177.6,
+        435,
+        39.414,
+        57.185
+      ],
+      [
+        "Pereslavl",
+        158,
+        467,
+        38.85,
+        56.74
+      ],
+      [
+        "Yuryev",
+        189,
+        484,
+        39.68,
+        56.5
+      ],
+      [
+        "Suzdal",
+        216.8,
+        492,
+        40.45,
+        56.43
+      ],
+      [
+        "Vladimir",
+        213.3,
+        509,
+        40.4,
+        56.13
+      ],
+      [
+        "Murom",
+        276.5,
+        544,
+        42.05,
+        55.58
+      ],
+      [
+        "Nizhny",
+        351.5,
+        495,
+        44,
+        56.32
+      ],
+      [
+        "Gorodets",
+        329.5,
+        465,
+        43.47,
+        56.64
+      ],
+      [
+        "Moscow",
+        110,
+        534,
+        37.62,
+        55.75
+      ],
+      [
+        "Dmitrov",
+        109,
+        493,
+        37.52,
+        56.35
+      ],
+      [
+        "Tver",
+        55,
+        458,
+        35.91,
+        56.86
+      ],
+      [
+        "Volokolamsk",
+        62,
+        498,
+        35.95,
+        56.03
+      ]
+    ],
+    "affine": {
+      "method": "ordinary least squares x,y,1 → local approximate km (lon−40,lat−57)*[111.32*cos(57°),111.13]",
+      "coefficients": [
+        [
+          1.67194947,
+          0.0184568605
+        ],
+        [
+          0.0156919765,
+          -1.66251849
+        ],
+        [
+          -344.500055,
+          741.294525
+        ]
+      ],
+      "fullRmsKm": 9.81,
+      "looRmsKm": 12.3,
+      "looMaxKm": 33.06,
+      "withheld": [
+        "Yaroslavl",
+        "Uglich",
+        "Rostov",
+        "Vladimir",
+        "Gorodets"
+      ],
+      "trainRmsKm": 9.32,
+      "withheldRmsKm": 11.47,
+      "withheldDistancesKm": [
+        12.1,
+        10.9,
+        5.8,
+        5.5,
+        18.1
+      ],
+      "limit": "exploratory only; no authoritative boundary cut"
+    },
+    "sourceRows": [
+      {
+        "sourceIndex": 5593,
+        "geometryId": "eb594b6fc75cb8ff7ed4653e55dcfe70d4580316ecf9de57dd6fe2ef6756fe9a"
+      },
+      {
+        "sourceIndex": 5628,
+        "geometryId": "45dc551eb65de9878fdabd33c9377c8c86bfdbceeb9196f25a49ba688554cd57"
+      },
+      {
+        "sourceIndex": 5630,
+        "geometryId": "f8dcf8506d8a7e3e19770124073878934b753ae8036f483cff8013cbac8c31f7"
+      }
+    ],
+    "centers": [
+      {
+        "id": "rus-yaroslavl-1236",
+        "lon": 39.89,
+        "lat": 57.63,
+        "sourceIndex": 5593
+      },
+      {
+        "id": "rus-rostov-1236",
+        "lon": 39.414,
+        "lat": 57.185,
+        "sourceIndex": 5593
+      },
+      {
+        "id": "rus-vladimir-1236",
+        "lon": 40.4,
+        "lat": 56.13,
+        "sourceIndex": 5628
+      },
+      {
+        "id": "rus-murom-1236",
+        "lon": 42.05,
+        "lat": 55.58,
+        "sourceIndex": 5628
+      },
+      {
+        "id": "rus-nizhny-novgorod-1236",
+        "lon": 44,
+        "lat": 56.32,
+        "sourceIndex": 5630
+      }
+    ],
+    "locators": 5,
+    "contextCards": 3,
+    "geometryDecision": "no polygon transfer; source outlines stay candidate; city points approximate; no annual extrapolation"
+  },
+  "territorialClosures": 0,
+  "discoveryClosures": 0
+}

@@ -308,6 +308,11 @@ const datedGapTransitions=[
 // Dated city/settlement evidence from Russia discovery artifact 15630449969.
 // These locators flag contradictions and source gaps; they never replace polygons.
 const russianDatedCenters=[
+ {"id":"rus-yaroslavl-1236","to":1236,"lon":39.89,"lat":57.63,"title":"Ярославль — Ярославское княжество","description":"С 1218 года Ярославль был столом князя Всеволода Константиновича; карта В. А. Кучкина на 1236 год показывает его владения отдельно от Ростовских. Общий исходный контур Владимиро-Суздальской земли не отражает этого раздела. Точка приблизительна, по современному географическому ориентиру, и не восстанавливает границу.","group":"Северо-Восточная Русь — княжеские центры 1236 года","sources":["https://ar.culture.ru/kv/subject/maket-yaroslavl-v-nachale-xiii-veka","https://yakovkrotov.com/5/2/13/1236_vladimir.jpg","https://a-nevsky.ru/library/formirovanie-gosudarstvennoy-territorii-severo-vostochnoy-rusi2.html"],"from":1236},
+ {"id":"rus-rostov-1236","to":1236,"lon":39.414,"lat":57.185,"title":"Ростов Великий — Ростовское княжество","description":"При разделе владений Константина Всеволодовича в 1218 году Ростов получил Василько. На карте 1236 года Ростовское и Ярославское княжения разделены; это местные княжеские владения в системе Северо-Восточной Руси, а не утверждение о полной независимости. Точка приблизительна, по современному географическому ориентиру, и не восстанавливает границу.","group":"Северо-Восточная Русь — княжеские центры 1236 года","sources":["https://ar.culture.ru/kv/subject/maket-yaroslavl-v-nachale-xiii-veka","https://yakovkrotov.com/5/2/13/1236_vladimir.jpg","https://a-nevsky.ru/library/formirovanie-gosudarstvennoy-territorii-severo-vostochnoy-rusi2.html"],"from":1236},
+ {"id":"rus-vladimir-1236","to":1236,"lon":40.4,"lat":56.13,"title":"Владимир — столица великого княжения","description":"Владимир был столичным центром Северо-Восточной Руси с 1157 года. На карте 1236 года он обозначен как столица великого княжества Владимирского; присвоение города исходному рязанскому контуру не подтверждает власть Рязани над Владимиром. Точка приблизительна, по современному географическому ориентиру, и не восстанавливает границу.","group":"Северо-Восточная Русь — княжеские центры 1236 года","sources":["https://www.vladimir-city.ru/city/index.php?light=Y","https://yakovkrotov.com/5/2/13/1236_vladimir.jpg","https://a-nevsky.ru/library/formirovanie-gosudarstvennoy-territorii-severo-vostochnoy-rusi2.html"],"from":1236},
+ {"id":"rus-murom-1236","to":1236,"lon":42.05,"lat":55.58,"title":"Муром — местный княжеский центр","description":"Муромские князья упомянуты отдельно в летописи под 1220 годом; к этому времени Муромское княжество находилось в сфере влияния владимирских князей. На карте 1236 года Муром показан отдельным княжением, хотя исходная заливка относится к Рязани. Это не свидетельство полной независимости Мурома. Точка приблизительна, по современному географическому ориентиру, и не восстанавливает границу.","group":"Северо-Восточная Русь — княжеские центры 1236 года","sources":["https://old.museum-murom.ru/nauch-rab/uvar-viii/muromskaya-knyazhna-mariya-yaroslavovna","https://geohyst.ru/node/3208","https://yakovkrotov.com/5/2/13/1236_vladimir.jpg"],"from":1236},
+ {"id":"rus-nizhny-novgorod-1236","to":1236,"lon":44,"lat":56.32,"title":"Нижний Новгород — владимирский город","description":"Город при слиянии Оки и Волги основан владимирским князем Юрием Всеволодовичем в 1221 году. Карта Кучкина на 1236 год помещает его в пределы Владимирской земли; заливка Монгольской империи не удостоверяет действительную власть в городе в этом году. Точка приблизительна, по современному географическому ориентиру, и не восстанавливает границу.","group":"Северо-Восточная Русь — княжеские центры 1236 года","sources":["https://archaeolog.ru/press/pubs/n513","https://yakovkrotov.com/5/2/13/1236_vladimir.jpg","https://a-nevsky.ru/library/formirovanie-gosudarstvennoy-territorii-severo-vostochnoy-rusi2.html"],"from":1236},
  {id:'rus-kerch-treaty-1772-1774',from:1773,to:1782,lon:36.47,lat:45.35,
   title:'Керчь — российская крепость по договорам 1772 и 1774 гг.',
   group:'История России — уточнение исторической принадлежности',
@@ -513,19 +518,6 @@ const russianDatedCenters=[
   ]
  },
  {
-  "id": "rus-khlynov-1489",
-  "from": 1490,
-  "to": 1491,
-  "lon": 49.67,
-  "lat": 58.6,
-  "title": "Хлынов (Вятка) — после присоединения",
-  "description": "Вятская земля окончательно присоединена к Московскому государству в 1489 г. Точка показывает исторический центр, не реконструирует границы земли.",
-  "group": "История России — уточнение исторической принадлежности",
-  "sources": [
-   "https://russiahistory.ru/vyatskaya-zemlya/"
-  ]
- },
- {
   "id": "rus-tmutarakan-center",
   "from": 989,
   "to": 1035,
@@ -580,8 +572,15 @@ const russianDatedCenters=[
  }
 ] as const;
 
+function vyatkaDatedGapCenters(year:number){
+ if(!Number.isInteger(year)||year<1488||year>1491)return [];
+ const phase=year===1488?'до окончательного присоединения':year===1489?'переходный 1489 год':'после присоединения';
+ const description=year===1488?'В 1488 г. Вятская земля сохраняла местное самоуправление после перехода власти к антимосковской группе знати в 1485 г. Московские власти добивались восстановления подчинения; окончательное присоединение последовало в августе 1489 г.':year===1489?'В августе 1489 г. Вятская земля окончательно вошла в состав Русского государства. Это переходный год: принадлежность до события и после него не смешиваются.':'Вятская земля окончательно вошла в состав Русского государства в августе 1489 г. В 1490–1491 гг. исходный атлас не покрывает этот город ни одним политическим контуром; московская принадлежность подтверждена историческими источниками.';
+ return [{id:'rus-khlynov-1489',lon:49.67,lat:58.6,title:'Хлынов (Вятка)'},{id:'rus-kotelnich-1489',lon:48.346313,lat:58.305095,title:'Котельнич'},{id:'rus-orlov-1489',lon:48.897304,lat:58.536149,title:'Орлов'}].map(c=>({...c,id:'historical-center-'+c.id,year,from:year<1490?year:1490,to:year<1490?year:1491,title:c.title+' — '+phase,group:'Вятская земля — пробел исходного покрытия',description:description+' Точка показывает приблизительный современный географический ориентир исторического города. Она не устанавливает границы владений и не заменяет отсутствующий полигон.',url:'https://www.pravenc.ru/text/1841115.html?reader=1',sources:['https://www.pravenc.ru/text/1841115.html?reader=1','https://upload.wikimedia.org/wikipedia/commons/9/9e/PSRL_T37_Ustyuzhskie_i_Vologodskie_letopisi_1982.pdf','https://hist-geo.ru/wp-content/uploads/2024/12/IGZh-T3-4_Sudovikov.pdf']}));
+}
+
 export function historicalDatedGapCenters(year:number){
-  return [...[...datedGapTransitions,...russianDatedCenters].filter(event=>event.from<=year&&year<=event.to)
+  return [...vyatkaDatedGapCenters(year),...[...datedGapTransitions,...russianDatedCenters].filter(event=>event.from<=year&&year<=event.to)
    .map(event=>({...event,id:`historical-center-${event.id}`,year,url:event.sources[0]})),...regionalCenters.filter(c=>resolvedRegionalCenterGroups.has(c.group)&&c.from<=year&&year<=c.to).map(c=>({...c,id:`historical-center-${c.id}`,year,sources:[c.url]}))];
 }
 

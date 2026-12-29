@@ -845,6 +845,17 @@ const postwarPoland={index:13134,from:1951,name:"Polish People's Republic",
  sources:[polishFrontierTreaty,polishExchangeTreaty,polish1952Constitution,'https://ipn.gov.pl/pl/historia-z-ipn/archiwum/219519,Ryszard-Sodel-Siekierka-na-kijek-Korekta-graniczna-z-1951-r.html'],
  note:'Обмен участками завершился 26 ноября 1951 г., поэтому показано положение на конец года. Конституция 22 июля 1952 г. закрепила название ПНР. Контур 1953 г. не переносится на 1945–1950 гг.'};
 const muscatWitnessHash='78a9ad37fea351996f9f63f5e9938c04ea9a5c919f858a8fecbc7702e53ec58f';
+// The two pinned Korean Empire outlines span the loss of external and then
+// internal autonomy, followed by Japanese colonial administration in 1910.
+// This review changes political attribution; no imported boundary is moved.
+export const koreanAuthorityWitness=Object.freeze({name:'Korean Empire',qid:'Q28233',geometryId:'1e3b5a41511ad34f2fcc0cfcfe23372843a68ae5a92c24bb53665be33f7ebb78',rows:[[12241,1905,1907],[12277,1908,1910]],successor:12306});
+
+// A colony must not retain an independent kingdom's identity after cession.
+// This exact source row is the only drawable Fiji outline in 1874–1876.
+// British aggregate row 11941 contains the same three topological components
+// in 1877; keep the earlier territory drawable, not a sovereignty claim.
+export const fijiCessionWitness=Object.freeze({index:11921,name:'Kingdom of Fiji',qid:'Q17515160',from:1873,to:1876,geometryId:'7abeae3765ad966ce190d7d7861e130c0f37e9e73a0c6cec76b3857de9c20ed6',cessionYear:1874,successor:11941});
+
 
 const ukName=year=>year<1927?'United Kingdom of Great Britain and Ireland':'United Kingdom of Great Britain and Northern Ireland';
 const GREEK_REGIMES='https://www.presidency.gr/en/mansion/history/';
@@ -1076,6 +1087,10 @@ export function editorialSegments(base,derived=[]){
  if(base.role==='polity'&&base.sourceIndex===12700&&base.sourceName==='Weimar Republic'&&base.geometryId==='1a2c235c4a5f2af9da82fed58b71f3450a1f8cae60da9008b947f41154f7b549'){cut(1933);cut(1934);}
  const statusRules=modernStatusRulesFor(base);
  for(const rule of statusRules){cut(rule.from);cut(rule.to+1);}
+ const koreanAuthority=base.role==='polity'&&base.sourceName===koreanAuthorityWitness.name&&base.sourceWikidata===koreanAuthorityWitness.qid&&base.geometryId===koreanAuthorityWitness.geometryId&&koreanAuthorityWitness.rows.some(([index,start,end])=>base.sourceIndex===index&&base.sourceFrom===start&&base.sourceTo===end);
+ if(koreanAuthority){for(const year of [1906,1907,1908,1910])cut(year);}
+ const fijiCession=base.role==='polity'&&base.sourceIndex===fijiCessionWitness.index&&base.sourceName===fijiCessionWitness.name&&base.sourceWikidata===fijiCessionWitness.qid&&base.sourceFrom===fijiCessionWitness.from&&base.sourceTo===fijiCessionWitness.to&&base.geometryId===fijiCessionWitness.geometryId;
+ if(fijiCession){cut(fijiCessionWitness.cessionYear);cut(fijiCessionWitness.cessionYear+1);}
  const titleRules=historicalTitleCorrections.filter(([name,qid])=>base.role==='polity'&&base.sourceName===name&&base.sourceWikidata===qid);
  for(const [, , start,end] of titleRules){cut(start);cut(end+1);}
  const sorted=[...cuts].sort((a,b)=>a-b);
@@ -1086,6 +1101,32 @@ export function editorialSegments(base,derived=[]){
   const reasons=[],reasonsRu=[],sources=new Set();
   const note=(reason,urls,ru)=>{reasons.push(reason);if(ru)reasonsRu.push(ru);for(const url of urls)sources.add(url)};
   const rename=(name,nameRu,url,reason,reasonRu)=>{r={...r,name,nameRu,nameStatus:'reviewed'};note(reason,[url],reasonRu);};
+  if(koreanAuthority){
+   const nullity='https://treaties.un.org/doc/Publication/UNTS/Volume%20583/v583.pdf#page=50';
+   const preAnnexation=[
+    [1905,1905,'Korean Empire (Japanese control of foreign affairs from 17 November)','Корейская империя (японский контроль внешних сношений с 17 ноября)','The imposed arrangement of 17 November 1905 placed Korean foreign relations under Japanese direction; the emperor and Korean administration had not yet been replaced by colonial government. The 1905 label identifies the dated transition, not the status for the entire year.','Навязанное соглашение 17 ноября 1905 г. передало руководство внешними сношениями Кореи Японии; император и корейская администрация ещё не были заменены колониальным правительством. Подпись 1905 г. датирует переход, а не утверждает такое положение весь год.','https://history.state.gov/historicaldocuments/frus1905/d597','https://dokdo.mofa.go.kr/m/eng/pds/pomflet_03.jsp'],
+    [1906,1906,'Korean Empire (under Japanese protectorate)','Корейская империя (под протекторатом Японии)','The residency-general began operating in Seoul on 1 February 1906 pursuant to the 1905 arrangement. The Korean Empire was subject to Japanese control of its external relations, not a fully autonomous state.','Генерал-резидентство открылось в Сеуле 1 февраля 1906 г. по соглашению 1905 г. Корейская империя находилась под японским контролем внешних сношений, а не обладала полной самостоятельностью.','https://history.state.gov/historicaldocuments/frus1906p2/d160','https://dokdo.mofa.go.kr/m/eng/pds/pomflet_03.jsp'],
+    [1907,1907,'Korean Empire (Japanese control of administration from 24 July)','Корейская империя (японский контроль управления с 24 июля)','The agreement of 24 July 1907 extended the resident-general’s control to lawmaking and administration; this annual label marks the dated escalation without implying the same powers before July.','Соглашение 24 июля 1907 г. расширило контроль генерал-резидента на законодательство и управление; годовая подпись датирует усиление контроля, не распространяя его на весь год до июля.','https://history.state.gov/historicaldocuments/frus1907p2/d190','https://dokdo.mofa.go.kr/eng/pds/pomflet_04.jsp'],
+    [1908,1909,'Korean Empire (under Japanese resident-general’s control)','Корейская империя (под контролем японского генерал-резидента)','Under the 1907 arrangement, Korean legislation and administration required the resident-general’s assent. The Korean imperial institutions persisted before the 1910 annexation; the source outline does not establish exact effective control.','По соглашению 1907 г. корейские законы и управление зависели от согласия генерал-резидента. Институты Корейской империи сохранялись до аннексии 1910 г.; исходный контур не устанавливает пределы фактического контроля.','https://history.state.gov/historicaldocuments/frus1907p2/d190','https://dokdo.mofa.go.kr/eng/pds/pomflet_04.jsp']
+   ];
+   const step=preAnnexation.find(([start,end])=>from>=start&&to<=end);
+   if(step){const [,,name,nameRu,reason,reasonRu,primary,korean]=step;r={...r,name,nameRu,nameStatus:'reviewed'};note(reason+' The 1965 normalization treaty expressly confirmed the earlier agreements null and void; describing actual political control does not validate them.',[primary,korean,nullity],reasonRu+' Договор о нормализации отношений 1965 г. подтвердил недействительность прежних соглашений; описание фактической власти не означает признания их законности.');}
+   if(from===1910&&to===1910){
+    r={...r,entityId:identity('reviewed-polity','korea-japanese-colonial-administration'),name:'Korea (Japanese annexation on 29 August; colonial administration)',nameRu:'Корея (аннексия Японией 29 августа; колониальное управление)',nameStatus:'reviewed'};
+    note('The annexation instrument was signed on 22 August 1910 and promulgated on 29 August; Japan then assumed colonial administration. Article II of the 1965 normalization treaty confirmed the earlier agreements null and void, so the annual political label records actual colonial rule, not its legal approval. The pinned Japanese source outline in 1910 does not cover the two Korean components; the 1911 Japanese aggregate contains their topological equivalents. Retain the separate 1910 candidate outline rather than invent a boundary or lose coverage. No source overlap is resolved by this attribution.',[
+     'https://history.state.gov/historicaldocuments/frus1910/d705','https://dokdo.mofa.go.kr/m/eng/pds/pomflet_05.jsp',nullity
+    ],'Акт аннексии подписан 22 августа 1910 г. и обнародован 29 августа; после этого Япония осуществляла колониальное управление. Статья II договора о нормализации отношений 1965 г. подтвердила недействительность прежних соглашений, поэтому подпись фиксирует фактическое колониальное управление, а не признаёт его законность. Закреплённый японский контур 1910 г. не покрывает два корейских компонента; японский сводный контур 1911 г. содержит их топологические эквиваленты. Отдельный контур-кандидат 1910 г. сохранён, чтобы не выдумывать границу и не потерять территорию. Пересечения исходных контуров этой атрибуцией не закрываются.');
+   }
+  }
+
+  if(fijiCession&&from>=fijiCessionWitness.cessionYear&&to<=fijiCessionWitness.to){
+   const transition=from===fijiCessionWitness.cessionYear;
+   r={...r,entityId:identity('reviewed-polity','fiji-british-colony'),name:transition?'Fiji (cession to Britain on 10 October)':'Fiji (British colony)',nameRu:transition?'Фиджи (переход к британской колонии 10 октября)':'Фиджи (британская колония)',nameStatus:'reviewed'};
+   note('The deed of 10 October 1874 transferred sovereignty over Fiji to the British Crown, and a colonial governor administered the territory. This retained separate outline represents the British dependency, not an independent kingdom. In the pinned atlas the three Fiji components are not otherwise represented in 1874–1876; the 1877 British aggregate contains their topological equivalents. The 1874 annual label explicitly dates the transition; neither the colony throughout that whole year nor an independently surveyed coastline is asserted.',[
+     'https://history.state.gov/historicaldocuments/frus1895p1/d686','https://www.parliament.gov.fj/our-story/'
+   ],'Акт уступки от 10 октября 1874 г. передал суверенитет над Фиджи британской Короне; территорией управлял колониальный губернатор. Сохранённый отдельный контур обозначает британскую колонию, не независимое королевство. В закреплённом исходном атласе три контура Фиджи иначе не представлены в 1874–1876 гг.; британская сводная запись 1877 г. включает их топологические эквиваленты. Подпись 1874 г. явно датирует переход: не утверждается существование колонии весь этот год или независимая съёмка берегов.');
+  }
+
   const eastGeorgia=easternGeorgiaReview(base,from,to);
   if(eastGeorgia){
    r={...r,name:eastGeorgia.name,nameRu:eastGeorgia.nameRu,entityId:eastGeorgia.entityId,nameStatus:'reviewed'};
@@ -1520,7 +1561,17 @@ export function editorialSegments(base,derived=[]){
     9123:[1670,1762,'2c943650a24dad861f217a9aa06244619c673b2deff1a3f78751c28265040e94'],
     10015:[1763,1768,'2c943650a24dad861f217a9aa06244619c673b2deff1a3f78751c28265040e94'],
    }[base.sourceIndex];
-   if(pinned&&base.sourceFrom===pinned[0]&&base.sourceTo===pinned[1]&&base.geometryId===pinned[2]&&from>=pinned[0]&&to<=pinned[1]){
+   // 8903 is a literal repeat of Don Cossacks source 8844 (1640–1641),
+   // not a later Astrakhan state. Documents establish settlements, but the
+   // outline misses even the new center of Cherkassk and cannot be a border.
+   // Preserve the wrong raw attribution and geometry as audited provenance;
+   // only the optional settlement layer is restored for these exact six years.
+   if(pinned&&base.sourceIndex===8903&&base.sourceFrom===1642&&base.sourceTo===1647&&base.geometryId===pinned[2]&&from>=1642&&to<=1647){
+    r={...r,role:'settlement',sourceRole:'polity',name:'Don Cossack settlements (unverified source extent)',nameRu:'Поселения донских казаков (непроверенный ареал источника)',entityId:identity('source-polity','Don Cossacks','Q1057292'),nameStatus:'reviewed',geometryStatus:'candidate'};
+    note('The Astrakhan Khanate attribution is rejected: the separate khanate ceased in 1556, and the 1643 royal charter distinguishes the Astrakhan voevodas from the Don Cossacks. Cliopatria source 8903 has exactly the same geometry as Don Cossacks source 8844 (1640–1641), including the Don settlement region. Primary correspondence documents the departure from Azov in 1642, the center at Razdory in 1643 and the transfer to Cherkassk in 1644; archival records document recruitment to the Don from 1646. This imported extent excludes the approximate locations of both Azov and Cherkassk. It is an optional thematic source range only, not a sovereign boundary, a surveyed settlement area, or evidence of uniform control. No coordinates or neighboring political polygons are changed.',
+     ['https://www.prlib.ru/history/619351','https://docs.historyrussia.org/ru/nodes/345414','https://www.vostlit.info/Texts/Dokumenty/Rumanien/XV/1400-1420/Russ_Rum_II/21-40/22.htm','https://www.militera.org/books/pdf/research/kutz_ou02.pdf#page=181','https://guides.rusarchives.ru/funds/donskie-dela'],
+     'Атрибуция Астраханского ханства отвергнута: оно прекратило самостоятельное существование в 1556 г., а царская грамота 1643 г. различает астраханских воевод и донских казаков. Исходная геометрия записи Cliopatria 8903 точно совпадает с контуром донских казаков 8844 за 1640–1641 гг. и включает район донских поселений. Переписка свидетельствует об оставлении казаками Азова в 1642 г., размещении центра в Раздорах в 1643 г. и его переносе в Черкасский городок в 1644 г.; архивные описи фиксируют набор людей на Дон с 1646 г. Исходный контур не включает даже приблизительные местоположения Азова и Черкасска. Поэтому это только необязательный тематический ареал источника, не суверенная граница, не съёмка площади расселения и не свидетельство единовременного контроля. Координаты и соседние политические полигоны не изменены.');
+   }else if(pinned&&base.sourceFrom===pinned[0]&&base.sourceTo===pinned[1]&&base.geometryId===pinned[2]&&from>=pinned[0]&&to<=pinned[1]){
     r={...r,name:'Misattributed Astrakhan Khanate (ceased in 1556)',nameRu:'Астраханское ханство (ошибочная атрибуция после 1556 г.)',nameStatus:'reviewed',geometryStatus:'rejected'};
     note('Astrakhan Khanate ceased to exist as a separate state following its incorporation into Russia in 1556. The 1643 royal charter to Astrakhan voevodas, later administrative archives and the establishment of Astrakhan Governorate in 1717 corroborate the different institutions. The late imported polygon lies west and north of Astrakhan and does not contain its historical or modern city site; it cannot represent the extinct khanate. Its proper territorial attribution is unresolved, so this footprint is kept only as rejected provenance, without transferring land to Russia, the Kalmyk Khanate or another polity.',
      ['https://www.prlib.ru/history/619351','https://docs.historyrussia.org/ru/nodes/345415','https://guides.rusarchives.ru/funds/158/astrahanskaya-prikaznaya-palata-izba-g-astrahan','https://guides.rusarchives.ru/funds/158/astrahanskaya-gubernskaya-kancelyariya-g-astrahan'],

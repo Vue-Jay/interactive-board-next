@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "908cff1021466ec6552b3b9967341e76e96bf4c6",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "mode": "dated-authority-and-colonial-attribution-candidate-only",
+  "counts": {
+    "sourceRows": 2,
+    "annualPoliticalStatusCorrections": 6,
+    "distinctColonialEntity": 1,
+    "retainedDrawableComponents": 2,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "period": {
+    "from": 1905,
+    "to": 1910,
+    "unchangedControlYears": [
+      1904,
+      1911,
+      1912,
+      1913,
+      1914
+    ]
+  },
+  "baselineBlocks": [
+    {
+      "from": 1901,
+      "to": 1910,
+      "file": "packs/fb2593c96b0ce48f8019e029d4d1f5d3ce8fa571491e38ebb2942739aa21e33f.json",
+      "sha256": "fb2593c96b0ce48f8019e029d4d1f5d3ce8fa571491e38ebb2942739aa21e33f"
+    },
+    {
+      "from": 1911,
+      "to": 1915,
+      "file": "packs/e20c354c35c4aa93a168d581b190fbabffd2f2732c267efcaa03e6f763d8aac0.json",
+      "sha256": "e20c354c35c4aa93a168d581b190fbabffd2f2732c267efcaa03e6f763d8aac0"
+    }
+  ],
+  "records": [
+    {
+      "sourceIndex": 12241,
+      "sourceName": "Korean Empire",
+      "sourceWikidata": "Q28233",
+      "sourceFrom": 1905,
+      "sourceTo": 1907,
+      "entityId": "333a56f2104266b2392711fd2f4f616d84930887a975ede4bb60d016cfc9930b",
+      "geometryId": "1e3b5a41511ad34f2fcc0cfcfe23372843a68ae5a92c24bb53665be33f7ebb78",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "24cdb91cb54e162d2a395795d59d47b1091779c3e7b4a8b60407f3fa8754383e",
+      "ranges": [
+        {
+          "from": 1905,
+          "to": 1905,
+          "labelRu": "Корейская империя (японский контроль внешних сношений с 17 ноября)"
+        },
+        {
+          "from": 1906,
+          "to": 1906,
+          "labelRu": "Корейская империя (под протекторатом Японии)"
+        },
+        {
+          "from": 1907,
+          "to": 1907,
+          "labelRu": "Корейская империя (японский контроль управления с 24 июля)"
+        }
+      ]
+    },
+    {
+      "sourceIndex": 12277,
+      "sourceName": "Korean Empire",
+      "sourceWikidata": "Q28233",
+      "sourceFrom": 1908,
+      "sourceTo": 1910,
+      "entityId": "333a56f2104266b2392711fd2f4f616d84930887a975ede4bb60d016cfc9930b",
+      "geometryId": "1e3b5a41511ad34f2fcc0cfcfe23372843a68ae5a92c24bb53665be33f7ebb78",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "previousRevisionId": "86f636346042632f4da346f100ac4703add637b2c8dca6962ccfb1a8c375efff",
+      "ranges": [
+        {
+          "from": 1908,
+          "to": 1909,
+          "labelRu": "Корейская империя (под контролем японского генерал-резидента)"
+        },
+        {
+          "from": 1910,
+          "to": 1910,
+          "labelRu": "Корея (аннексия Японией 29 августа; колониальное управление)"
+        }
+      ]
+    }
+  ],
+  "japan1905to1910": {
+    "sourceIndex": 12260,
+    "sourceName": "Empire of Japan",
+    "sourceWikidata": "Q188712",
+    "sourceFrom": 1905,
+    "sourceTo": 1910,
+    "entityId": "f785881f43fe9a61cdd94b089eec4ff6ca4dd151d59e1524d8a3e18ec90059cf",
+    "geometryId": "223d00e33aec9ba50465b8cf331a8e3e3bc0ef80e4872b3988cc115180cc4ea4",
+    "geometryStatus": "candidate",
+    "role": "polity",
+    "revisionId": "05eaf1193f317d78e47bc0c34d161743269d5e492c5b35ab82fcad6314fcc3ff"
+  },
+  "successor": {
+    "sourceIndex": 12306,
+    "sourceName": "Empire of Japan",
+    "sourceWikidata": "Q188712",
+    "sourceFrom": 1911,
+    "sourceTo": 1914,
+    "entityId": "f785881f43fe9a61cdd94b089eec4ff6ca4dd151d59e1524d8a3e18ec90059cf",
+    "geometryId": "652ee58123177a0f8ff410c61424850e274917e8e5e8ee5941d4dc99bce7839b",
+    "geometryStatus": "candidate",
+    "role": "polity",
+    "revisionId": "04ff7f84276d85a9268643b4134dd9fee98be31296330d14f973490c8290f1a1",
+    "matchingParts": [
+      {
+        "koreaPart": 0,
+        "japanPart": 8
+      },
+      {
+        "koreaPart": 1,
+        "japanPart": 12
+      }
+    ]
+  },
+  "sources": [
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1905/d597",
+      "type": "official contemporary diplomatic letter reproducing 17 November 1905 agreement",
+      "evidence": "articles I–III place Korean foreign relations under Japanese direction and establish Resident-General"
+    },
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1906p2/d160",
+      "type": "Japanese diplomatic notification, FRUS 1906",
+      "evidence": "residency-general opened 1 February 1906"
+    },
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1907p2/d190",
+      "type": "official primary agreement of 24 July 1907",
+      "evidence": "resident-general controls administrative reform, laws/ordinances and senior appointments"
+    },
+    {
+      "url": "https://history.state.gov/historicaldocuments/frus1910/d705",
+      "type": "primary annexation treaty text with promulgation date",
+      "evidence": "22 August signature, 29 August 1910 promulgation and assumption of colonial administration"
+    },
+    {
+      "url": "https://dokdo.mofa.go.kr/m/eng/pds/pomflet_03.jsp",
+      "type": "Republic of Korea Ministry of Foreign Affairs archival treaty text",
+      "evidence": "1905 Eulsa Restriction Treaty, Korean-language context and English text"
+    },
+    {
+      "url": "https://dokdo.mofa.go.kr/eng/pds/pomflet_04.jsp",
+      "type": "Republic of Korea Ministry of Foreign Affairs archival treaty text",
+      "evidence": "24 July 1907 internal-control impositions"
+    },
+    {
+      "url": "https://dokdo.mofa.go.kr/m/eng/pds/pomflet_05.jsp",
+      "type": "Republic of Korea Ministry of Foreign Affairs archival treaty text",
+      "evidence": "1910 colonial annexation instrument"
+    },
+    {
+      "url": "https://treaties.un.org/doc/Publication/UNTS/Volume%20583/v583.pdf#page=50",
+      "type": "primary Japan/Republic of Korea Treaty on Basic Relations 1965, UNTS vol583 Art II",
+      "evidence": "previous agreements through 22 August 1910 declared null and void; political annotation is not recognition of legitimacy"
+    }
+  ],
+  "modelCoverageEvidence": {
+    "units": "planar degrees squared, not territorial area or coastline survey",
+    "koreanPolygonComponents": 2,
+    "koreanPolygonArea": 23.94063029170502,
+    "japan1905to1910PositiveOverlap": 0,
+    "japan1905to1910Difference": 23.94063029170502,
+    "otherDrawableOverlap1905to1910": {
+      "sourceIndex": 12252,
+      "share": 0.00011859479456930565,
+      "status": "retained unreviewed"
+    },
+    "japanSuccessorDifference1911": 0,
+    "partsTopologicallyEqualToJapanSuccessor": 2,
+    "geosIndependentCheck": "Shapely/GEOS geometry.equals for each matched component, full difference area zero from 1911; Japan 1905–1910 has no positive overlap, and only tiny existing Russian source overlap is retained (no border claim)"
+  },
+  "limits": "Political status and editorial identity only; 1905–1909 Korean institutions preserve original entityId, 1910 distinct standard reviewed-polity colonial entity ID (sourceName/QID preserved). Role remains drawable separate territory, not sovereign state. No geometry change or legal approval of imposed agreements; no current sovereignty claim, no closure of territorial/audit ledger cases."
+}
