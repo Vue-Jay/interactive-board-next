@@ -416,3 +416,18 @@ assert.match(board,/\(isStudent&&!isBoardOwner&&blockedStudentObjectEdits\(items
  assert.ok(redo.changed);assert.deepEqual(redo.items.filter(i=>i.inkRoot==="root"),[a,b]);
  console.log("Concurrent cut personal Undo: never restore old root over peer fragments; isolated Undo/Redo preserved");
 }
+
+// Both participants erased a whole original. The server acknowledged the
+// existing state (no new write). That gesture cannot restore the peer's
+// deletion, even when the expected family and current family are both empty.
+{
+ const root={id:"covered",kind:"pen",createdBy:"teacher",x:0,y:0,width:20,height:4,points:[{x:0,y:2},{x:20,y:2}]};
+ const independent={...root,id:"my-only",x:40};
+ const peer=object("peer-kept");
+ const op=choose([root,independent,peer],[peer]);
+ op.coveredInkRoots=["covered"];
+ const undo=applyPersonalBoardEdit([peer],op,"undo");
+ assert.ok(undo.changed);assert.ok(undo.conflicts>0);
+ assert.deepEqual(undo.items.map(i=>i.id),["peer-kept","my-only"]);
+ console.log("Covered whole erase cannot resurrect peer work; independent own erase still undoes");
+}

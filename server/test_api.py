@@ -1578,6 +1578,14 @@ async def test_authoritative_overlapping_erasures_preserve_actual_geometry_and_p
     first_cut={"items":{"remove":["root"],"upsert":peer,"order":["first","peer-left","peer-right","last"]}}
     uri=url+"&ink_gesture=erase:00000000-0000-4000-8000-000000000091&disjoint_ink_rebase=true"
     assert (await client.patch(uri,headers=owner,json={"expected_version":2,"delta":first_cut})).status_code==200
+    same=[line("same-left",str(STUDENT),0,.6,"root"),line("same-right",str(STUDENT),.7,1,"root")]
+    same_cut={"items":{"remove":["root"],"upsert":same,"order":["first","same-left","same-right","last"]}}
+    assert (await client.patch(uri,headers=pupil,json={"expected_version":2,"delta":same_cut})).status_code==409
+    no_op=await client.patch(uri+"&covered_erase_ack=true",headers=pupil,json={"expected_version":2,"delta":same_cut})
+    assert no_op.status_code==200,no_op.text
+    assert no_op.json()=={"version":3,"rebased":True,"covered_roots":["root"]}
+    assert (await client.get(root+"/document?version_only=true",headers=owner)).json()["version"]==3
+    assert (await client.get(root+"/document",headers=owner)).json()["document"]["items"]==[first,*peer,last]
     local=[line("local-left",str(STUDENT),0,.2,"root"),line("local-right",str(STUDENT),.3,1,"root")]
     second_cut={"items":{"remove":["root"],"upsert":local,"order":["first","local-left","local-right","last"]}}
     # First prove forged geometry cannot enter the overlap path.
@@ -1591,3 +1599,34 @@ async def test_authoritative_overlapping_erasures_preserve_actual_geometry_and_p
     assert spans(items)==[(0,.2),(.3,.6),(.7,1)]
     assert items[0]==first and items[-1]==last and items[-2]==peer[-1]
     assert {i["createdBy"] for i in items[1:3]}=={str(STUDENT)}
+
+
+def test_negotiated_covered_erase_invalidates_predicted_socket_chain(monkeypatch):
+    import app as api
+    from starlette.testclient import TestClient
+    board_id=UUID("00000000-0000-4000-8000-000000000091")
+    owner_id=UUID("00000000-0000-4000-8000-000000000092")
+    user={"role":"owner","version":8,"id":owner_id,"owner_id":owner_id,
+          "unlimited":True,"is_pilot":False,"display_name":"Test","participant_role":"owner"}
+    monkeypatch.setattr(app.state,"pool",object(),raising=False)
+    monkeypatch.setattr(api,"jwt_claims",lambda _token:{"exp":4_000_000_000})
+    async def lookup(*args,**kwargs):return user
+    monkeypatch.setattr(api,"lookup_board_session",lookup)
+    committed=[]
+    async def persist(board,base,request,actor,version_only,**kwargs):
+        committed.append((base,kwargs))
+        return {"version":9,"rebased":True,"covered_roots":["old-stroke"]}
+    monkeypatch.setattr(api,"persist_document",persist)
+    client=TestClient(app)
+    auth={"type":"auth","token":"test","ink_motion":True,"durable_ink_commits":True,
+          "ink_commit_chain":True,"disjoint_ink_rebase":True,"covered_erase_ack":True}
+    with client.websocket_connect(f"/api/v1/boards/{board_id}/events",headers={"Origin":"https://localhost"}) as ws:
+        ws.send_json(auth)
+        assert ws.receive_json()["covered_erase_ack"] is True
+        first={"type":"ink_commit","request_id":"first","expected_version":8,
+               "ink_gesture":"erase:test","delta":{"items":{"remove":["old-stroke"]}}}
+        ws.send_json(first)
+        assert ws.receive_json()=={"type":"ink_commit_ack","request_id":"first","version":9,"rebased":True,"covered_roots":["old-stroke"]}
+        ws.send_json({**first,"request_id":"next","after_request_id":"first","expected_version":9})
+        assert ws.receive_json()["status"]==409
+        assert len(committed)==1 and committed[0][1]["allow_covered_erase_ack"]

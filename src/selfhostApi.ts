@@ -105,9 +105,13 @@ export class SelfhostHttpError extends Error {
   readonly status:number;
   readonly code?:string;
   readonly committedVersion?:number;
-  constructor(status:number,message:string,code?:string,committedVersion?:number){
-    super(message);this.name="SelfhostHttpError";this.status=status;this.code=code;this.committedVersion=committedVersion;
+  readonly coveredRoots?:readonly string[];
+  constructor(status:number,message:string,code?:string,committedVersion?:number,coveredRoots?:readonly string[]){
+    super(message);this.name="SelfhostHttpError";this.status=status;this.code=code;this.committedVersion=committedVersion;this.coveredRoots=coveredRoots;
   }
+}
+function readCoveredRoots(value:unknown):readonly string[]|undefined{
+  return Array.isArray(value)&&value.length>0&&value.length<=256&&value.every(v=>typeof v==="string"&&v.length>0&&v.length<=1024)?value:undefined;
 }
 export function selfhostOrigin():string{
   if(!SELFHOST_BACKEND_ENABLED)throw new Error("Собственный сервер Lektrus не подключён.");
@@ -943,7 +947,7 @@ function inkPipelineDelta(base:JsonObject,next:JsonObject,delta:DocumentDelta,ge
 }
 export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,document:JsonObject,inkGesture:string,
   cursor:InkCommitCursor|undefined,onAck:(version:number)=>void,studentBase?:JsonObject,
-  onRebased?:(accepted:JsonObject,version:number)=>void):SelfhostInkPipeline|null{
+  onRebased?:(accepted:JsonObject,version:number,coveredRoots?:readonly string[])=>void):SelfhostInkPipeline|null{
   const userId=loadSession()?.user.id;
   const base=documentBase;
   const socket=selfhostBoardSockets.get(boardId);
@@ -987,7 +991,7 @@ export function selfhostStartInkPipeline(boardId:string,expectedVersion:number,d
       // including successors arriving after the first remapped ACK. Do not
       // advance the authoritative document version until peer edits arrive.
       if(error instanceof SelfhostHttpError&&error.code==="ink_rebased"&&error.committedVersion!==undefined){
-        onRebased?.(raw,error.committedVersion);
+        onRebased?.(raw,error.committedVersion,error.coveredRoots);
         journalRevisionAck(boardId,error.committedVersion,started,userId,true);
       }
       failed??=error instanceof Error?error:new Error(String(error));
@@ -1025,7 +1029,7 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
   // before any network await; unchanged values come from the ACKed snapshot.
   const next=prepared?.next??JSON.parse(fullBody!).document as JsonObject;
   const path=documentPath(boardId)+"?version_only=true"+(inkGesture?"&ink_gesture="+encodeURIComponent(inkGesture):"");
-  let result:{version:number;rebased?:boolean}|undefined;
+  let result:{version:number;rebased?:boolean;covered_roots?:unknown}|undefined;
   let sentOverSocket=false;
   if(base&&deltaSupported&&expectedVersion>0){
     const fullDelta=prepared?null:diffSelfhostDocument(base.document,next);
@@ -1041,8 +1045,8 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
             ...JSON.parse(body),...(inkGesture?{ink_gesture:inkGesture}:{}),...(inkCursor?{cursor:inkCursor}:{})
           });
           sentOverSocket=!!ws;
-          result=ws?await ws:await selfhostRequest<{version:number;rebased?:boolean}>(
-            path+(inkGesture?"&disjoint_ink_rebase=true":""),{method:"PATCH",body});
+          result=ws?await ws:await selfhostRequest<{version:number;rebased?:boolean;covered_roots?:unknown}>(
+            path+(inkGesture?"&disjoint_ink_rebase=true&covered_erase_ack=true":""),{method:"PATCH",body});
         }
         catch(error){
           // Older servers still support the version-checked full PUT. Do not
@@ -1058,9 +1062,9 @@ export async function selfhostSaveDocument(boardId:string,expectedVersion:number
   // A remapped ACK confirms local work, not the complete peer-inclusive
   // snapshot. Use the existing BoardApp reconciliation path, never cache
   // the locally predicted document as the remapped authoritative version.
-  if(result?.rebased===true&&inkGesture&&Number.isSafeInteger(result.version)&&result.version>expectedVersion+1){
+  if(result?.rebased===true&&inkGesture&&Number.isSafeInteger(result.version)&&result.version>expectedVersion){
     journalRevisionAck(boardId,result.version,started,userId,true);
-    throw new SelfhostHttpError(409,"Запись сохранена вместе с изменениями другого участника. Сверяем доску.","ink_rebased",result.version);
+    throw new SelfhostHttpError(409,"Запись сохранена вместе с изменениями другого участника. Сверяем доску.","ink_rebased",result.version,readCoveredRoots(result.covered_roots));
   }
   // A successful write advances exactly one revision. Never associate a local
   // snapshot with an impossible ACK or replay a write whose outcome is unknown.
@@ -1552,7 +1556,7 @@ function connectSelfhostBoard(
         if(!active())return;
         try{
           ws.send(JSON.stringify({
-            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,disjoint_ink_rebase:true,client_build:journalBuild,client_platform:Capacitor.getPlatform(),ink_motion:true,sticker_stroke_motion:true,sticker_erase_motion:true,sync_trace:true,socket_diagnostics:true,buffer_diagnostics:true,
+            type:"auth",token:session.access_token,compact_ink:true,document_patches:true,ink_point_deltas:true,durable_ink_commits:true,durable_object_commits:true,ink_commit_chain:true,disjoint_ink_rebase:true,covered_erase_ack:true,client_build:journalBuild,client_platform:Capacitor.getPlatform(),ink_motion:true,sticker_stroke_motion:true,sticker_erase_motion:true,sync_trace:true,socket_diagnostics:true,buffer_diagnostics:true,
             ...(presence?{presence:true,visible:presence.visible}:{}),
             ...(presence?.idle&&activity?{idle_age_ms:Math.floor(boardIdleAge(activity())),background_idle:true,background:activity()!==null}:{}),
           }));
@@ -1728,7 +1732,7 @@ function connectSelfhostBoard(
                 // The write committed, but our predicted document omits peer
                 // revisions. Reconcile rather than caching a false ACK base.
                 selfhostLogBoardSync(boardId,{event:"ink_rebased",version:message.version,transport:"socket"});
-                entry.reject(new SelfhostHttpError(409,"Запись сохранена вместе с изменениями другого участника. Сверяем доску.","ink_rebased",message.version));
+                entry.reject(new SelfhostHttpError(409,"Запись сохранена вместе с изменениями другого участника. Сверяем доску.","ink_rebased",message.version,readCoveredRoots(message.covered_roots)));
               }else entry.resolve({version:message.version});
             }else{
               const detail=message.detail;

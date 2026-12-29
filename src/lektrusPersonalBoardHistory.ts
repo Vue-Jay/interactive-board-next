@@ -7,7 +7,7 @@ import type {Item} from "./boardModel";
  * separate participant's later changes.
  */
 type InkHistoryFamily={root:string;before:Item[];after:Item[]};
-export type PersonalBoardEdit={before:Item[];after:Item[];beforeOrder?:string[];afterOrder?:string[];inkFamilies?:InkHistoryFamily[]};
+export type PersonalBoardEdit={before:Item[];after:Item[];beforeOrder?:string[];afterOrder?:string[];inkFamilies?:InkHistoryFamily[];inkGesture?:string;coveredInkRoots?:readonly string[]};
 const historyInkRoot=(item:Item|undefined)=>item&&(item.kind==="pen"||item.kind==="marker")?
  (item.inkRoot??item.id):undefined;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
@@ -188,8 +188,8 @@ export function applyPersonalBoardEdit(
  const currentById=new Map(current.map(item=>[item.id,item]));
  const ids=new Set([...expectedById.keys(),...desiredById.keys()]);
  const changes=new Map<string,Item|null>();
- let conflicts=0;
- const blockedFamilies=new Set<string>();
+ const blockedFamilies=new Set<string>(edit.coveredInkRoots??[]);
+ let conflicts=blockedFamilies.size;
  if(edit.inkFamilies?.length){
   const wanted=new Set(edit.inkFamilies.map(family=>family.root));
   const liveFamilies=new Map<string,Item[]>();

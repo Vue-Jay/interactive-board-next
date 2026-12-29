@@ -3097,6 +3097,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
   const inkLastCheckpoint=useRef(0);
   const inkPipeline=useRef<{gesture:string;offer:(data:DocumentData)=>boolean}|null>(null);
   const lastInkGesture=useRef<string|null>(null);
+  const coveredEraseRoots=useRef(new Map<string,Set<string>>());
   const lastInkCursor=useRef<{gesture:string;cursor:InkCommitCursor}|null>(null);
   const pendingCommittedCursors=useRef(new Map<string,{version:number;cursor:SelfhostCommittedCursor}>());
   const validatedRemoteItems=useRef<RealtimeItemCache>(new WeakMap());
@@ -3603,8 +3604,20 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
     const inkGesture=lastInkGesture.current;
     remoteSaveInkMayRebase.current=selfhostMode&&!rollbackEditor&&!!inkGesture;
     let rebasedVersion=-1;
-    const acceptRebased=(accepted:DocumentData,version:number)=>{
-      if(!boardMounted.current||version<=rebasedVersion)return;
+    const acceptRebased=(accepted:DocumentData,version:number,coveredRoots?:readonly string[])=>{
+      if(!boardMounted.current)return;
+      if(inkGesture?.startsWith("erase:")&&coveredRoots?.length){
+        // No local write occurred on these roots: another participant had
+        // already removed the same intervals. Exclude only those roots from
+        // the gesture's personal Undo even if the whole source disappeared.
+        const roots=coveredEraseRoots.current.get(inkGesture)??new Set<string>();
+        for(const root of coveredRoots)roots.add(root);
+        coveredEraseRoots.current.delete(inkGesture);
+        coveredEraseRoots.current.set(inkGesture,roots);
+        while(coveredEraseRoots.current.size>80)coveredEraseRoots.current.delete(coveredEraseRoots.current.keys().next().value!);
+        for(const edit of personalHistory.current.entries)if(edit.inkGesture===inkGesture)edit.coveredInkRoots=[...roots];
+      }
+      if(version<=rebasedVersion)return;
       rebasedVersion=version;
       // This is a confirmed LOCAL operation, not a complete server snapshot.
       // Its accepted contents must be the baseline when reconciling, so a
@@ -3661,7 +3674,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
             boardSummary.id,expectedVersion,payload as unknown as Record<string,unknown>,inkGesture,inkCursor,
             version=>acknowledge(initial,version),
             isStudent&&!isBoardOwner?acknowledgedBoardData.current as unknown as Record<string,unknown>??undefined:undefined,
-            (accepted,version)=>acceptRebased(accepted as unknown as DocumentData,version)):null;
+            (accepted,version,coveredRoots)=>acceptRebased(accepted as unknown as DocumentData,version,coveredRoots)):null;
           streamedInk=!!stream;
           if(stream&&inkGesture){
             inkPipeline.current={gesture:inkGesture,offer:next=>{
@@ -3705,7 +3718,7 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
           if(error instanceof SelfhostHttpError&&error.status===409&&error.code!=="plan_limit"){
             if(error.code==="ink_rebased"){
               // Non-pipelined socket writes have one accepted candidate.
-              if(rebasedVersion<0&&error.committedVersion!==undefined)acceptRebased(data,error.committedVersion);
+              if(rebasedVersion<0&&error.committedVersion!==undefined)acceptRebased(data,error.committedVersion,error.coveredRoots);
               const held=deferredRemote.current;
               if(held?.document&&held.version>=rebasedVersion)return;
               const reconciled=await selfhostReadReconcileDocument(boardSummary.id,Math.max(rebasedVersion,remoteVersion.current??expectedVersion));
@@ -4811,6 +4824,11 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const own=options?.historyBaseline?personalBoardEdit(options.historyBaseline,normalized):personalBoardEdit(current,normalized);
       if(unchanged&&!own)return;
       if(own){
+        if(options?.previousItems&&lastInkGesture.current?.startsWith("erase:")){
+          own.inkGesture=lastInkGesture.current;
+          const covered=coveredEraseRoots.current.get(own.inkGesture);
+          if(covered?.size)own.coveredInkRoots=[...covered];
+        }
         const stack=personalHistory.current;
         stack.entries=[...stack.entries.slice(0,stack.cursor),own].slice(-80);
         stack.cursor=stack.entries.length;
@@ -5003,6 +5021,12 @@ function LegacyBoardApp({ authUser, boardSummary, accountRole, isAppAdmin = fals
       const stack=personalHistory.current;
       const step=direction<0?stack.cursor-1:stack.cursor;
       if(step<0||step>=stack.entries.length)return;
+      // Do not undo an unconfirmed erase while the server may tell us that
+      // some of its roots were already erased by another participant.
+      if(selfhostMode&&stack.entries[step].inkGesture?.startsWith("erase:")&&
+         (remoteSaveInFlight.current||queuedRemoteSnapshot.current||remoteRetryTimer.current!==null)){
+        setNotice("Синхронизируем стирание. Повторите отмену после сохранения.");return;
+      }
       const before=itemsRef.current;
       const normalizeHistoryItem=(item:Item):Item=>{
         try{

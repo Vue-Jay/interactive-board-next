@@ -165,15 +165,20 @@ def clipped(source, lo, hi, actor):
     return value
 
 
-def rebase_overlapping_erase(base, current, delta, gesture, actor):
+def rebase_overlapping_erase(base, current, delta, gesture, actor, allow_covered=False, detail=None):
     """Return a version-bound delta against current or None to keep strict CAS."""
+    def reason(value):
+        if detail is not None:detail["cut_rebase_reason"]=value
     try:
+        reason("gesture_or_delta")
         if not gesture.startswith("erase:") or not independent_ink_keys(delta,gesture,ordered_erase=True):
             return None
+        reason("document_limit")
         if base.get("ink") or current.get("ink") or max(len(base["items"]),len(current["items"]))>MAX_CUT_REBASE_ITEMS:
             return None
         if max(encoded_bytes(base),encoded_bytes(current))>MAX_CUT_REBASE_BYTES:
             return None
+        reason("source_ids_or_order")
         changes=delta["items"]
         removed=set(changes.get("remove",[]))
         added=item_map(changes.get("upsert",[]))
@@ -184,6 +189,7 @@ def rebase_overlapping_erase(base, current, delta, gesture, actor):
         if ([i["id"] for i in candidate["items"] if i["id"] not in added]
                 != [i["id"] for i in base["items"] if i["id"] not in removed]):
             return None
+        reason("source_geometry")
         source_spans={k:span(old[k]) for k in removed}
         roots={s.root for s in source_spans.values()}
         base_groups={root:[] for root in roots}
@@ -192,6 +198,7 @@ def rebase_overlapping_erase(base, current, delta, gesture, actor):
             for item in doc["items"]:
                 if item.get("inkRoot",item["id"]) in roots:
                     target[item.get("inkRoot",item["id"])].append(span(item))
+        reason("current_geometry")
         source_groups={root:[] for root in roots}
         for source in source_spans.values():source_groups[source.root].append(source)
         base_starts={};source_starts={}
@@ -204,6 +211,7 @@ def rebase_overlapping_erase(base, current, delta, gesture, actor):
                 # Moved/extended/restored from outside base/different shape:
                 # existing client conflict recovery remains authoritative.
                 return None
+        reason("incoming_geometry")
         children={k:[] for k in removed}
         for item in added.values():
             if item.get("createdBy")!=actor or "inkRoot" not in item or "inkTrace" not in item:
@@ -213,21 +221,46 @@ def rebase_overlapping_erase(base, current, delta, gesture, actor):
             parent=enclosing(child,source_groups[child.root],source_starts[child.root])
             if parent is None:return None
             children[parent.item["id"]].append(child)
+        reason("ambiguous_intervals")
         cuts={root:[] for root in roots}
         for key,source in source_spans.items():
             cuts[source.root].extend(subtract(source,children[key]))
+        # A local erase can be partly or wholly covered by existing peer
+        # cuts. Such roots must not become a personal Undo that restores
+        # the peer's missing interval, even if other portions still mutate.
+        protected=set()
+        for root in roots:
+            for lo,hi in cuts[root]:
+                if abs(hi-lo)<=EPS:
+                    if not any(c.lo-EPS<=lo<=c.hi+EPS for c in current_groups[root]):
+                        protected.add(root)
+                else:
+                    covered=sum(max(0,min(hi,c.hi)-max(lo,c.lo)) for c in current_groups[root])
+                    if covered<hi-lo-EPS:
+                        protected.add(root)
+        if protected and (not allow_covered or len(protected)>256 or encoded_bytes(sorted(protected))>32*1024):
+            reason("covered_requires_negotiation")
+            return None
         replacements={}
         for root in roots:
             for current_span in current_groups[root]:
                 intervals=trim(current_span,cuts[root])
                 if intervals==[(current_span.lo,current_span.hi)]:continue
                 replacements[current_span.item["id"]]=[clipped(current_span,a,b,actor) for a,b in intervals]
-        if not replacements:return None
+        if not replacements:
+            reason("already_covered")
+            # No document mutation is needed. A new negotiated client will
+            # reconcile this authoritative revision AND exclude this already
+            # erased lineage from its personal Undo. Older clients keep CAS.
+            return {"covered_roots":sorted(protected)} if allow_covered and protected else None
         upsert=[piece for pieces in replacements.values() for piece in pieces]
         order=[key for item in current["items"]
                for key in ([p["id"] for p in replacements[item["id"]]] if item["id"] in replacements else [item["id"]])]
         result={"items":{"remove":list(replacements),"upsert":upsert,"order":order}}
+        reason("delta_limit")
         if encoded_bytes(result)>MAX_CUT_REBASE_BYTES:return None
+        if detail is not None:detail.pop("cut_rebase_reason",None)
+        if protected:result["covered_roots"]=sorted(protected)
         return result
     except (ValueError,TypeError,KeyError,OverflowError,AttributeError):
         return None

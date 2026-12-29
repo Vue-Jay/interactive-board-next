@@ -43,7 +43,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
   }};
   const nativeBoardId="00000000-0000-4000-8000-000000000004";
   let nativeDoc=null,nativeVersion=0,nativeDelta=null,brokenChain=false;let pointCapability=false;
-  let mockHttpRebase=false;
+  let mockHttpRebase=false,mockHttpCovered=false;
   const nativeComment={id:"comment-root",board_id:nativeBoardId,
     author_id:"00000000-0000-4000-8000-000000000001",author_name:"Учитель",
     parent_id:null,body:"Проверьте решение",resolved:false,
@@ -120,6 +120,8 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     }
     if(u.pathname===`/api/v1/boards/${nativeBoardId}/document`&&options.method==="PATCH"){
       const body=JSON.parse(options.body);
+      if(mockHttpCovered&&body.expected_version===nativeVersion-1&&u.searchParams.get("covered_erase_ack")==="true")
+        return ok({version:nativeVersion,rebased:true,covered_roots:["old"]});
       const rebased=mockHttpRebase&&body.expected_version===nativeVersion-1&&u.searchParams.get("disjoint_ink_rebase")==="true";
       if(!rebased)assert.equal(body.expected_version,nativeVersion);
       nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,body.delta)));
@@ -317,7 +319,7 @@ async function loadSelfhost(enabled, platform="web", timerHooks={setTimeout,clea
     forkApi:(withLocks=true)=>{const tab=makeContext(withLocks);vm.runInContext(compiled,tab);return tab.exports},
     holdRefresh:()=>{let release;refreshGate=new Promise(resolve=>{release=resolve});return ()=>{refreshGate=null;release();}},
     setRefreshStatus:v=>{refreshStatus=v},setTransientRefresh401:()=>{transientRefresh401=true},rejectOldAccess:()=>{rejectOldAccess=true},
-    enablePointCapability:()=>{pointCapability=true},enableHttpRebase:()=>{mockHttpRebase=true},remoteNativeEdit:(delta,broken=false)=>{nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,delta)));nativeVersion++;nativeDelta=delta;brokenChain=broken}};
+    enablePointCapability:()=>{pointCapability=true},enableHttpRebase:()=>{mockHttpRebase=true},enableHttpCovered:()=>{mockHttpCovered=true},remoteNativeEdit:(delta,broken=false)=>{nativeDoc=JSON.parse(JSON.stringify(api.applySelfhostDocumentDelta(nativeDoc,delta)));nativeVersion++;nativeDelta=delta;brokenChain=broken}};
 }
 
 const disabled=await loadSelfhost(false);
@@ -825,6 +827,10 @@ const rebasedCommit=commitChannel.commitInk({expected_version:8,ink_gesture:"oth
 reconnectedSocket.emit({type:"ink_commit_ack",request_id:rebasedCommit.requestId,version:11,rebased:true});
 await assert.rejects(rebasedCommit,error=>error.status===409&&error.code==="ink_rebased",
   "A committed stale-base write must not become a false local ACK");
+const covered=commitChannel.commitInk({expected_version:8,ink_gesture:"erase:covered",delta:{items:{remove:["old"]}}});
+reconnectedSocket.emit({type:"ink_commit_ack",request_id:covered.requestId,version:9,rebased:true,covered_roots:["old"]});
+await assert.rejects(covered,error=>error.code==="ink_rebased"&&error.committedVersion===9&&error.coveredRoots[0]==="old",
+  "A covered erase at expected+1 still requires authoritative reconciliation and protected Undo");
 assert.equal(commitChannel.canPipelineInk(),true);
 const chainRequest={expected_version:9,ink_gesture:"chain",delta:{items:{upsert:[{id:"chain",kind:"pen",points:[{x:0,y:0}]}]}}};
 const firstFrame=commitChannel.commitInk(chainRequest);
@@ -1742,9 +1748,9 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
 // A remapped successful ACK is not a local full-document acknowledgement.
 {
  const source=readFileSync(new URL("../src/selfhostApi.ts",import.meta.url),"utf8");
- assert.match(source,/path\+\(inkGesture\?"&disjoint_ink_rebase=true":""\)/);
- assert.match(source,/if\(result\?\.rebased===true&&inkGesture&&Number\.isSafeInteger\(result\.version\)&&result\.version>expectedVersion\+1\)/);
- assert.match(source,/throw new SelfhostHttpError\(409,[^\n]*"ink_rebased",result\.version\)/);
+ assert.match(source,/path\+\(inkGesture\?"&disjoint_ink_rebase=true&covered_erase_ack=true":""\)/);
+ assert.match(source,/if\(result\?\.rebased===true&&inkGesture&&Number\.isSafeInteger\(result\.version\)&&result\.version>expectedVersion\)/);
+ assert.match(source,/throw new SelfhostHttpError\(409,[^\n]*"ink_rebased",result\.version,readCoveredRoots\(result\.covered_roots\)\)/);
 }
 
 
@@ -1767,4 +1773,23 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
  const recovered=await env.api.selfhostReadDocument(id);
  assert.deepEqual([...recovered.document.items].map(i=>i.id).sort(),["own","peer"]);
  console.log("HTTP fallback: remapped durable ACK and authoritative reconciliation verified.");
+}
+
+
+// HTTP may confirm a covered erase at expected+1 without a new revision.
+{
+ const env=await loadSelfhost(true);
+ await env.api.selfhostLogin("teacher@example.test","test-password");
+ const id="00000000-0000-4000-8000-000000000004";
+ const old={id:"old",kind:"pen",text:"",x:0,y:0,width:1,height:1,points:[{x:0,y:0}]};
+ const initial={version:1,title:"Concurrent covered",view:{x:0,y:0,zoom:1},items:[old]};
+ await env.api.selfhostSaveDocument(id,0,initial);
+ env.enablePointCapability();
+ await env.api.selfhostReadDocument(id,undefined,false);
+ env.enableHttpCovered();
+ env.remoteNativeEdit({items:{remove:["old"]}});
+ await assert.rejects(env.api.selfhostSaveDocument(id,1,{...initial,items:[]},"erase:covered"),
+  e=>e.code==="ink_rebased"&&e.committedVersion===2&&e.coveredRoots[0]==="old");
+ assert.equal((await env.api.selfhostReadDocument(id)).version,2);
+ console.log("HTTP fallback: covered erase at expected+1 reconciles without writing a revision or restoring peer ink");
 }

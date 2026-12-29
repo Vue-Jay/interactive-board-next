@@ -1482,7 +1482,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
                            approval_request_id: str | None = None, timings: dict | None = None, diagnostics: dict | None = None,
-                           allow_disjoint_rebase: bool = False, rollback_grant=None, rollback_token=None):
+                           allow_disjoint_rebase: bool = False, rollback_grant=None, rollback_token=None, allow_covered_erase_ack: bool = False):
     phase_started = time.monotonic()
     def mark(phase):
         nonlocal phase_started
@@ -1494,6 +1494,7 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
     serialized = serialize_document(document) if document is not None else None
     wire_delta = None
     rebased = False
+    protected_erase_roots = None
     approval_events = []
     if delta is not None:
         try:
@@ -1612,9 +1613,25 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                                 # is safe, rejected, or subsequently committed.
                                 history.remember_cut_base(board_id,expected_version,historical)
                                 history.remember_cut_base(board_id,current_version,authoritative)
-                                replacement = await asyncio.to_thread(rebase_overlapping_erase,historical,authoritative,delta,ink_gesture,str(user["id"]))
+                                replacement = await asyncio.to_thread(rebase_overlapping_erase,historical,authoritative,delta,ink_gesture,str(user["id"]),allow_covered_erase_ack,diagnostics)
+                                if replacement is not None and "covered_roots" in replacement:
+                                    protected_erase_roots=replacement.pop("covered_roots")
+                                    if not replacement:
+                                        # The user's requested removal is already
+                                        # present in the authentic current state.
+                                        # Do not generate a revision, history row,
+                                        # or broadcast for a change that never occurred.
+                                        if diagnostics is not None:
+                                            diagnostics.pop("conflict_reason",None)
+                                            diagnostics.pop("cut_rebase_reason",None)
+                                            diagnostics["rebase_kind"]="covered_erase"
+                                        return {"version":current_version,"rebased":True,"covered_roots":protected_erase_roots}
                                 if replacement is not None and diagnostics is not None:
                                     diagnostics["rebase_kind"]="overlapping_erase"
+                            elif diagnostics is not None:
+                                diagnostics["cut_rebase_reason"]="history_unavailable"
+                        elif replacement is None and diagnostics is not None:
+                            diagnostics["cut_rebase_reason"]="gap_or_size_limit"
                 elif diagnostics is not None and allow_disjoint_rebase and ink_gesture:
                     diagnostics["conflict_reason"] = "unsupported_ink_delta"
                 if replacement is None:
@@ -1884,7 +1901,8 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
             })
     mark("broadcast_ms")
     if version_only:
-        return {"version": version, **({"rebased": True} if rebased else {})}
+        return {"version": version, **({"rebased": True} if rebased else {}),
+                **({"covered_roots":protected_erase_roots} if protected_erase_roots else {})}
     return {"board_id": str(board_id), "document": document, "version": version,
             "updated_at": revision["updated_at"].isoformat(), "updated_by": str(user["id"])}
 
@@ -1893,7 +1911,7 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
                            user, version_only: bool, document: dict | None = None,
                            delta: dict | None = None, ink_gesture: str | None = None, ink_cursor: dict | None = None,
                            approval_request_id: str | None = None, allow_disjoint_rebase: bool = False,
-                           rollback_grant=None, rollback_token=None):
+                           rollback_grant=None, rollback_token=None, allow_covered_erase_ack: bool = False):
     started = time.monotonic()
     occurred_at = round(time.time()*1000)
     transport = "socket" if isinstance(request, WebSocket) else "http"
@@ -1907,7 +1925,7 @@ async def persist_document(board_id: UUID, expected_version: int, request: Reque
     try:
         result = await _persist_document(board_id, expected_version, request, user, version_only,
                                         document, delta, ink_gesture, ink_cursor, approval_request_id, timings, diagnostics,
-                                        allow_disjoint_rebase,rollback_grant,rollback_token)
+                                        allow_disjoint_rebase,rollback_grant,rollback_token,allow_covered_erase_ack)
     except HTTPException as exc:
         reason = None
         if exc.status_code == 403:
@@ -1983,9 +2001,10 @@ async def save_document(board_id: UUID, data: SaveDocumentInput, request: Reques
 @legacy_route(app.patch("/api/v1/boards/{board_id}/document"))
 async def patch_document(board_id: UUID, data: PatchDocumentInput, request: Request,
                          version_only: bool = False, ink_gesture: str | None = Query(None,max_length=128),
-                         disjoint_ink_rebase: bool = False, user=Depends(current_user)):
+                         disjoint_ink_rebase: bool = False, covered_erase_ack: bool = False, user=Depends(current_user)):
     return await persist_document(board_id, data.expected_version, request, user, version_only,
                                   delta=data.delta,ink_gesture=ink_gesture,allow_disjoint_rebase=disjoint_ink_rebase,
+                                  allow_covered_erase_ack=covered_erase_ack,
                                   rollback_grant=request.headers.get("X-Lektrus-Rollback-Grant"),
                                   rollback_token=request.headers.get("Authorization","")[7:])
 
@@ -2138,6 +2157,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
             return
         ink_commit_chain = initial.get("ink_commit_chain", False)
         disjoint_ink_rebase = initial.get("disjoint_ink_rebase") is True and durable_ink_commits is True
+        covered_erase_ack = initial.get("covered_erase_ack") is True and disjoint_ink_rebase
         ink_motion = initial.get("ink_motion", False)
         sticker_stroke_motion = initial.get("sticker_stroke_motion", False)
         if type(sticker_stroke_motion) is not bool:
@@ -2232,6 +2252,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                                    **({"durable_object_commits": True} if durable_object_commits else {}),
                                    **({"ink_commit_chain": True} if durable_ink_commits and ink_commit_chain else {}),
                                    **({"disjoint_ink_rebase": True} if disjoint_ink_rebase else {}),
+                                   **({"covered_erase_ack": True} if covered_erase_ack else {}),
                                    **({"ink_motion": True} if ink_motion and durable_ink_commits else {}),
                                    **({"sticker_stroke_motion": True} if sticker_stroke_motion else {}),
                                    **({"sticker_erase_motion": True} if sticker_erase_motion else {}),
@@ -2326,7 +2347,7 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                 try:
                     saved = await persist_document(board_id, base_version, websocket, refreshed_user, True,
                         delta=delta, ink_gesture=gesture, ink_cursor=cursor,
-                        allow_disjoint_rebase=disjoint_ink_rebase,
+                        allow_disjoint_rebase=disjoint_ink_rebase,allow_covered_erase_ack=covered_erase_ack,
                         rollback_grant=rollback_grant,rollback_token=token)
                 except (HTTPException, *DATABASE_UNAVAILABLE_ERRORS):
                     raise
@@ -2340,14 +2361,18 @@ async def board_events(websocket: WebSocket, board_id: UUID):
                     await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,
                         "status":500,"detail":"Не удалось подтвердить запись. Сверяем версию доски."})
                     return
-                last_ink_commit = (request_id, version+1, saved["version"], gesture, target_keys) if gesture is not None else None
-                rebased_ack = saved["version"] != version+1
+                # A covered erase is confirmed against an existing revision,
+                # not the writer's predicted successor. Never let a chained
+                # candidate refer to a fragment it thinks was inserted.
+                covered = saved.get("covered_roots")
+                last_ink_commit = (request_id, version+1, saved["version"], gesture, target_keys) if gesture is not None and not covered else None
+                rebased_ack = saved["version"] != version+1 or bool(covered)
                 if rebased_ack and not saved.get("rebased"):
                     server_sync_journal(websocket.app).submit(board_id,user["id"],{
                         "event":"ink_rebased","expected_version":version,"actual_version":base_version,
                         "version":saved["version"],"transport":"socket","occurred_at_ms":round(time.time()*1000)})
                 await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,"version":saved["version"],
-                    **({"rebased":True} if rebased_ack else {})})
+                    **({"rebased":True} if rebased_ack else {}),**({"covered_roots":covered} if covered else {})})
             except DATABASE_UNAVAILABLE_ERRORS:
                 last_ink_commit = None
                 await websocket.send_json({"type":"ink_commit_ack","request_id":request_id,

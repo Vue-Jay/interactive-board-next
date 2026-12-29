@@ -53,10 +53,15 @@ def test_full_erase_and_already_erased_region():
     first={"id":"first","kind":"shape"};last={"id":"last","kind":"text"}
     base=doc([first,line("root"),last])
     current=doc([first,line("peer-left","owner",0,.2,"root"),line("peer-right","owner",.3,1,"root"),last])
-    # Identical erase is a no-op; allow normal stale-version reconciliation.
+    # Old clients keep normal CAS; negotiated clients acknowledge an
+    # already-covered cut without generating a new revision or Undo.
     assert rebase_overlapping_erase(base,current,cut(),"erase:1","guest") is None
-    result=rebase_overlapping_erase(base,current,{"items":{"remove":["root"],"order":["first","last"]}},"erase:full","guest")
-    assert result and apply_delta(current,result)["items"]==[first,last]
+    assert rebase_overlapping_erase(base,current,cut(),"erase:1","guest",True)=={"covered_roots":["root"]}
+    full={"items":{"remove":["root"],"order":["first","last"]}}
+    assert rebase_overlapping_erase(base,current,full,"erase:full","guest") is None
+    result=rebase_overlapping_erase(base,current,full,"erase:full","guest",True)
+    assert result.pop("covered_roots")==["root"]
+    assert apply_delta(current,result)["items"]==[first,last]
 
 def test_disjoint_fragments_of_same_root_preserve_other_fragments():
     first={"id":"first","kind":"shape"};last={"id":"last","kind":"text"}
@@ -86,3 +91,16 @@ def test_cut_base_cache_uses_exact_committed_chain_and_fails_closed():
     for i in range(50):
         h.remember_cut_base("dense",i,{"items":[],"text":"x"*400000})
     assert h.cut_base_bytes<=4*1024*1024 and len(h.cut_bases)<=24
+
+
+def test_partly_covered_erase_marks_only_affected_family():
+    first={"id":"first","kind":"shape"};last={"id":"last","kind":"text"}
+    base=doc([first,line("root"),last])
+    current=doc([first,line("peer-left","owner",0,.6,"root"),line("peer-right","owner",.7,1,"root"),last])
+    requested=cut(a=.5,b=.65)
+    assert rebase_overlapping_erase(base,current,requested,"erase:partial","guest") is None
+    result=rebase_overlapping_erase(base,current,requested,"erase:partial","guest",True)
+    assert result.pop("covered_roots")==["root"]
+    after=apply_delta(current,result)["items"]
+    assert spans(after)==[(0,.5),(.7,1)]
+    assert after[0]==first and after[-1]==last
