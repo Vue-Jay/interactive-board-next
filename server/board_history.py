@@ -365,19 +365,22 @@ async def load_history_document(conn, board_id, version):
 
 async def load_small_cut_base(conn, board_id, version, byte_limit):
     """Bound stale-erase reconstruction before transferring history rows.
-    A large/deferred/pruned checkpoint simply retains existing CAS recovery.
+    Dense boards defer checkpoints every 30 revisions; the old 16-row cap
+    would reject even an intact, modest history between those checkpoints.
+    Bound by one checkpoint interval plus two rows AND the byte envelope;
+    missing/oversized/noncontiguous history still retains CAS recovery.
     """
     rows = await conn.fetch("""WITH candidate AS MATERIALIZED (
         SELECT version,checkpoint,delta FROM board_history
         WHERE board_id=$1 AND version BETWEEN (
             SELECT max(version) FROM board_history WHERE board_id=$1
             AND version<=$2 AND checkpoint IS NOT NULL) AND $2
-        ORDER BY version LIMIT 16
+        ORDER BY version LIMIT $4
     )
     SELECT version,checkpoint,delta FROM candidate
     WHERE (SELECT COALESCE(sum(octet_length(COALESCE(checkpoint::text,delta::text,''))),0)
            FROM candidate)<=$3
-    ORDER BY version""",board_id,version,byte_limit)
+    ORDER BY version""",board_id,version,byte_limit,min(MAX_HISTORY_REPLAY,DEFER_CHECKPOINT_INTERVAL+2))
     try:
         return await asyncio.to_thread(replay_history_chain,rows,version)
     except (HTTPException,ValueError,TypeError):

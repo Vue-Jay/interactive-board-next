@@ -10,6 +10,9 @@ MAX_DELTA_BYTES = 1024 * 1024
 MAX_HISTORY_BYTES = 8 * 1024 * 1024
 MAX_HISTORY_ENTRIES = 256
 MAX_CHAIN = 8
+# Whole committed snapshot envelope; geometry proof has its own smaller budget.
+MAX_CUT_BASE_BYTES = 2 * 1024 * 1024
+MAX_CUT_BASE_ITEMS = 4000
 
 
 def encode(value: Any) -> str:
@@ -339,6 +342,26 @@ def apply_delta(document: dict, delta: dict) -> dict:
     return result
 
 
+def encode_cut_base(document):
+    if not isinstance(document,dict) or not isinstance(document.get("items"),list) or len(document["items"])>MAX_CUT_BASE_ITEMS:
+        return None
+    raw = encode(document).encode("utf-8")
+    return raw if len(raw)<=MAX_CUT_BASE_BYTES else None
+
+
+def replay_cut_base(plan):
+    if plan is None:
+        return None
+    raw, chain = plan
+    try:
+        document = json.loads(raw)
+        for delta in chain:
+            document = apply_delta(document, delta)
+        return document if encode_cut_base(document) is not None else None
+    except (ValueError,TypeError):
+        return None
+
+
 class DeltaHistory:
     """Small, optional in-memory cache. A miss always falls back to PostgreSQL."""
     def __init__(self):
@@ -384,20 +407,24 @@ class DeltaHistory:
         if key in self.cut_bases:
             self.cut_bases.move_to_end(key)
             return
-        raw = encode(document).encode("utf-8")
-        if len(raw) > 768 * 1024:
+        self.remember_cut_base_raw(board_id, version, encode_cut_base(document))
+
+    def remember_cut_base_raw(self, board_id, version, raw):
+        if raw is None or len(raw)>MAX_CUT_BASE_BYTES:
             return
+        key = (board_id, version)
         old = self.cut_bases.pop(key, None)
         self.cut_base_bytes -= len(old or b"")
         self.cut_bases[key] = raw
         self.cut_base_bytes += len(raw)
+        # Keep the original aggregate memory limit, including dense snapshots.
         while self.cut_base_bytes > 4 * 1024 * 1024 or len(self.cut_bases) > 24:
             _, dropped = self.cut_bases.popitem(last=False)
             self.cut_base_bytes -= len(dropped)
 
-    def cut_base(self, board_id, version):
-        # Reconstruct only from a proved exact snapshot and a complete
-        # already-committed in-memory chain. No database or stale guesses.
+    def cut_base_plan(self, board_id, version):
+        # Obtain immutable input on the event loop; expensive JSON decoding
+        # and validated replay can execute outside it without mutating cache.
         candidates = [key for key in self.cut_bases if key[0] == board_id and key[1] <= version]
         if not candidates:
             return None
@@ -405,16 +432,11 @@ class DeltaHistory:
         chain = self.chain(board_id, key[1], version, True)
         if chain is None:
             return None
-        try:
-            document = json.loads(self.cut_bases[key])
-            for delta in chain:
-                document = apply_delta(document, delta)
-            if encoded_bytes(document) > 768 * 1024:
-                return None
-            self.cut_bases.move_to_end(key)
-            return document
-        except (ValueError,TypeError):
-            return None
+        self.cut_bases.move_to_end(key)
+        return self.cut_bases[key], chain
+
+    def cut_base(self, board_id, version):
+        return replay_cut_base(self.cut_base_plan(board_id, version))
 
     def chain(self, board_id, base: int, version: int, point_deltas: bool = False):
         if base == version:

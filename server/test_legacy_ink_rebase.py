@@ -104,3 +104,44 @@ def test_partly_covered_erase_marks_only_affected_family():
     after=apply_delta(current,result)["items"]
     assert spans(after)==[(0,.5),(.7,1)]
     assert after[0]==first and after[-1]==last
+
+def dense_unrelated(actor,count=2400):
+    items=[]
+    for n in range(count):
+        item=line(f"dense-{n}",actor,y=100+n%25)
+        item["points"]=[{"x":2+100*i/17,"y":2} for i in range(18)]
+        items.append(item)
+    return items
+
+
+def test_dense_scope_preserves_unrelated_layers_and_bounds_geometry():
+    from document_delta import encoded_bytes,MAX_CUT_BASE_BYTES,DeltaHistory
+    from legacy_ink_rebase import MAX_CUT_REBASE_BYTES
+    dense=dense_unrelated("owner")
+    first={"id":"first","kind":"shape"};last={"id":"last","kind":"text"}
+    base=doc([first,*dense,line("root"),last])
+    current=doc([first,*dense,line("peer-left","owner",0,.6,"root"),line("peer-right","owner",.7,1,"root"),last])
+    assert MAX_CUT_REBASE_BYTES<encoded_bytes(base)<MAX_CUT_BASE_BYTES
+    incoming=cut()
+    incoming["items"]["order"]=["first",*[x["id"] for x in dense],"local-left","local-right","last"]
+    result=rebase_overlapping_erase(base,current,incoming,"erase:dense","guest",True)
+    assert result
+    after=apply_delta(current,result)["items"]
+    assert spans(after)==[(0,.2),(.3,.6),(.7,1)]
+    assert after[:1+len(dense)]==[first,*dense] and after[-1]==last
+    moved=copy.deepcopy(incoming);moved["items"]["order"][1:3]=list(reversed(moved["items"]["order"][1:3]))
+    assert rebase_overlapping_erase(base,current,moved,"erase:dense","guest",True) is None
+    h=DeltaHistory();h.remember_cut_base("dense",1,base);assert h.cut_base("dense",1)==base
+    for i in range(2,8):h.remember_cut_base("dense",i,base)
+    assert h.cut_base_bytes<=4*1024*1024
+    too_many=doc([first,*dense_unrelated("owner",4001),line("root"),last])
+    assert rebase_overlapping_erase(too_many,current,incoming,"erase:dense","guest",True) is None
+
+def test_dense_scope_rejects_many_affected_fragments():
+    # The envelope permits a larger board, not an unbounded same-root proof.
+    family=[line(f"piece-{i}","owner",2*i,2*i+1,"root") for i in range(2101)]
+    base=doc(family);current=doc(family)
+    request={"items":{"remove":["piece-0"],"upsert":[line("local-piece","guest",0,.5,"root")],"order":["local-piece",*[i["id"] for i in family[1:]]]}}
+    detail={}
+    assert rebase_overlapping_erase(base,current,request,"erase:dense","guest",True,detail) is None
+    assert detail["cut_rebase_reason"]=="affected_geometry_limit"

@@ -29,9 +29,9 @@ from realtime_events import EventRateLimit, InvalidLiveEvent, LiveFrameReader, v
 from document_delta import (
     DeltaHistory, MAX_DELTA_BYTES, apply_delta, item_map, encode as encode_delta,
     encoded_bytes, document_bytes_from_parts, expand_point_edits, student_ink_delta_keys, student_object_delta_keys,
-    independent_ink_keys, rebase_disjoint_ink,
+    independent_ink_keys, rebase_disjoint_ink, MAX_CUT_BASE_BYTES, MAX_CUT_BASE_ITEMS, encode_cut_base, replay_cut_base,
 )
-from legacy_ink_rebase import rebase_overlapping_erase, MAX_CUT_REBASE_BYTES, MAX_CUT_REBASE_ITEMS
+from legacy_ink_rebase import rebase_overlapping_erase
 from schema import apply_schema
 from billing import MESSAGES, limit_detail, make_billing_router
 from finance import make_finance_router
@@ -1580,12 +1580,13 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                         # replay, bytes and objects; fall back to strict CAS for
                         # large boards, missing history or any other edit.
                         if (replacement is None and ink_gesture.startswith("erase:")
-                                and previous["item_bytes"] <= MAX_CUT_REBASE_BYTES
-                                and len(previous["item_order"]) <= MAX_CUT_REBASE_ITEMS
+                                and previous["item_bytes"] <= MAX_CUT_BASE_BYTES
+                                and len(previous["item_order"]) <= MAX_CUT_BASE_ITEMS
                                 and current_version-expected_version <= 4):
-                            historical = history.cut_base(board_id,expected_version)
+                            plan = history.cut_base_plan(board_id,expected_version)
+                            historical = await asyncio.to_thread(replay_cut_base,plan) if plan is not None else None
                             if historical is None:
-                                historical = await load_small_cut_base(conn,board_id,expected_version,2*MAX_CUT_REBASE_BYTES)
+                                historical = await load_small_cut_base(conn,board_id,expected_version,2*MAX_CUT_BASE_BYTES)
                             if historical is not None:
                                 # The current row is locked and the complete
                                 # committed forward chain was already checked.
@@ -1611,8 +1612,10 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                                 # Cache exact *committed* documents only; this
                                 # is independent of whether the attempted erase
                                 # is safe, rejected, or subsequently committed.
-                                history.remember_cut_base(board_id,expected_version,historical)
-                                history.remember_cut_base(board_id,current_version,authoritative)
+                                for verified_version,verified_document in ((expected_version,historical),(current_version,authoritative)):
+                                    if (board_id,verified_version) not in history.cut_bases:
+                                        raw_base = await asyncio.to_thread(encode_cut_base,verified_document)
+                                        history.remember_cut_base_raw(board_id,verified_version,raw_base)
                                 replacement = await asyncio.to_thread(rebase_overlapping_erase,historical,authoritative,delta,ink_gesture,str(user["id"]),allow_covered_erase_ack,diagnostics)
                                 if replacement is not None and "covered_roots" in replacement:
                                     protected_erase_roots=replacement.pop("covered_roots")
@@ -1631,7 +1634,14 @@ async def _persist_document(board_id: UUID, expected_version: int, request: Requ
                             elif diagnostics is not None:
                                 diagnostics["cut_rebase_reason"]="history_unavailable"
                         elif replacement is None and diagnostics is not None:
-                            diagnostics["cut_rebase_reason"]="gap_or_size_limit"
+                            if not ink_gesture.startswith("erase:"):
+                                diagnostics["cut_rebase_reason"]="not_erase_gesture"
+                            elif current_version-expected_version>4:
+                                diagnostics["cut_rebase_reason"]="revision_gap_limit"
+                            elif len(previous["item_order"])>MAX_CUT_BASE_ITEMS:
+                                diagnostics["cut_rebase_reason"]="document_item_limit"
+                            else:
+                                diagnostics["cut_rebase_reason"]="document_byte_limit"
                 elif diagnostics is not None and allow_disjoint_rebase and ink_gesture:
                     diagnostics["conflict_reason"] = "unsupported_ink_delta"
                 if replacement is None:

@@ -1630,3 +1630,41 @@ def test_negotiated_covered_erase_invalidates_predicted_socket_chain(monkeypatch
         ws.send_json({**first,"request_id":"next","after_request_id":"first","expected_version":9})
         assert ws.receive_json()["status"]==409
         assert len(committed)==1 and committed[0][1]["allow_covered_erase_ack"]
+
+@pytest.mark.asyncio
+async def test_dense_overlap_rebase_preserves_unrelated_data(client):
+    from test_legacy_ink_rebase import line, spans, dense_unrelated
+    from document_delta import encoded_bytes,MAX_CUT_BASE_BYTES
+    from legacy_ink_rebase import MAX_CUT_REBASE_BYTES
+    _,owner=await sign_in(client,"teacher@example.test")
+    _,pupil=await sign_in(client,"student@example.test")
+    root="/api/v1/boards/"+(await client.post("/api/v1/boards",headers=owner,json={"title":"Dense overlap"})).json()["id"]
+    assert (await client.post(root+"/invitations",headers=owner,json={"email":"student@example.test","role":"editor","participant_role":"student"})).status_code==200
+    url=root+"/document?version_only=true"
+    dense=dense_unrelated(str(TEACHER))
+    base={"version":1,"items":[*dense,line("root",str(TEACHER))]}
+    assert MAX_CUT_REBASE_BYTES<encoded_bytes(base)<MAX_CUT_BASE_BYTES
+    created=await client.put(url,headers=owner,json={"expected_version":0,"document":base})
+    assert created.status_code==200,created.text
+    # Dense checkpoints are deferred. Force >16 valid history rows before
+    # the stale cut; the proof must not depend on a pre-warmed snapshot cache.
+    for version in range(1,21):
+        response=await client.patch(url,headers=owner,json={"expected_version":version,"delta":{"set":{"preview":""}}})
+        assert response.status_code==200,response.text
+    board_id=UUID(root.rsplit("/",1)[1])
+    async with app.state.pool.acquire() as conn:
+        last_checkpoint=await conn.fetchval("SELECT max(version) FROM board_history WHERE board_id=$1 AND version<=21 AND checkpoint IS NOT NULL",board_id)
+    assert 21-last_checkpoint+1>16, "Dense test must cross the former history-row cap"
+    assert app.state.document_deltas.cut_base_plan(board_id,21) is None
+    prefix=[i["id"] for i in dense]
+    uri=url+"&ink_gesture=erase:00000000-0000-4000-8000-000000000091&disjoint_ink_rebase=true&covered_erase_ack=true"
+    peer=[line("peer-left",str(TEACHER),0,.6,"root"),line("peer-right",str(TEACHER),.7,1,"root")]
+    first={"items":{"remove":["root"],"upsert":peer,"order":prefix+["peer-left","peer-right"]}}
+    assert (await client.patch(uri,headers=owner,json={"expected_version":21,"delta":first})).status_code==200
+    local=[line("local-left",str(STUDENT),0,.2,"root"),line("local-right",str(STUDENT),.3,1,"root")]
+    second={"items":{"remove":["root"],"upsert":local,"order":prefix+["local-left","local-right"]}}
+    res=await client.patch(uri,headers=pupil,json={"expected_version":21,"delta":second})
+    assert res.status_code==200,res.text
+    assert res.json()=={"version":23,"rebased":True}
+    items=(await client.get(root+"/document",headers=owner)).json()["document"]["items"]
+    assert items[:len(dense)]==dense and spans(items)==[(0,.2),(.3,.6),(.7,1)]

@@ -10,7 +10,8 @@ from dataclasses import dataclass
 import math
 from uuid import uuid4
 
-from document_delta import apply_delta, encoded_bytes, independent_ink_keys, item_map
+from document_delta import (apply_delta, encoded_bytes, independent_ink_keys, item_map,
+                            MAX_CUT_BASE_BYTES, MAX_CUT_BASE_ITEMS)
 
 MAX_CUT_REBASE_BYTES = 768 * 1024
 MAX_CUT_REBASE_ITEMS = 2000
@@ -174,9 +175,9 @@ def rebase_overlapping_erase(base, current, delta, gesture, actor, allow_covered
         if not gesture.startswith("erase:") or not independent_ink_keys(delta,gesture,ordered_erase=True):
             return None
         reason("document_limit")
-        if base.get("ink") or current.get("ink") or max(len(base["items"]),len(current["items"]))>MAX_CUT_REBASE_ITEMS:
+        if base.get("ink") or current.get("ink") or max(len(base["items"]),len(current["items"]))>MAX_CUT_BASE_ITEMS:
             return None
-        if max(encoded_bytes(base),encoded_bytes(current))>MAX_CUT_REBASE_BYTES:
+        if max(encoded_bytes(base),encoded_bytes(current))>MAX_CUT_BASE_BYTES:
             return None
         reason("source_ids_or_order")
         changes=delta["items"]
@@ -196,15 +197,27 @@ def rebase_overlapping_erase(base, current, delta, gesture, actor, allow_covered
         if ([i["id"] for i in candidate["items"] if i["id"] not in added]
                 != [i["id"] for i in base["items"] if i["id"] not in removed]):
             reason("unrelated_order");return None
+        reason("affected_geometry_limit")
+        if (len(removed)>MAX_CUT_REBASE_ITEMS or len(added)>MAX_CUT_REBASE_ITEMS
+                or encoded_bytes([old[k] for k in removed])>MAX_CUT_REBASE_BYTES
+                or encoded_bytes(list(added.values()))>MAX_CUT_REBASE_BYTES):
+            return None
         reason("source_geometry")
         source_spans={k:span(old[k]) for k in removed}
         roots={s.root for s in source_spans.values()}
         base_groups={root:[] for root in roots}
         current_groups={root:[] for root in roots}
+        # A dense board may contain thousands of unrelated fragments. Bound
+        # geometry work by the authenticated families actually affected, not
+        # by unrelated objects. The full ID order and collision proof above
+        # still apply to every object; the full snapshot has a separate cap.
+        reason("affected_geometry_limit")
         for target,doc in ((base_groups,base),(current_groups,current)):
-            for item in doc["items"]:
-                if item.get("inkRoot",item["id"]) in roots:
-                    target[item.get("inkRoot",item["id"])].append(span(item))
+            relevant=[item for item in doc["items"] if item.get("inkRoot",item["id"]) in roots]
+            if len(relevant)>MAX_CUT_REBASE_ITEMS or encoded_bytes(relevant)>MAX_CUT_REBASE_BYTES:
+                return None
+            for item in relevant:
+                target[item.get("inkRoot",item["id"])].append(span(item))
         reason("current_geometry")
         source_groups={root:[] for root in roots}
         for source in source_spans.values():source_groups[source.root].append(source)
