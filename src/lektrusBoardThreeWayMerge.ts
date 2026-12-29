@@ -166,6 +166,21 @@ function reconcileConcurrentInkCuts(base:readonly Item[],local:readonly Item[],r
  if(!tailEmitted)emit(tail);
  return result;
 }
+/** A PDF page number addresses a particular source, not a reusable scalar
+ * that remains meaningful after a replacement. A page selected before a
+ * peer lock must also not turn the subsequent pupil CAS into a forbidden
+ * write (which would block unrelated permitted work in the same snapshot). */
+function mergePdfReference(base:Item,local:Item,peer:Item):Partial<Pick<Item,"assetId"|"name"|"mime"|"pdfPage">>|null{
+ if(base.kind!=="pdf"||local.kind!=="pdf"||peer.kind!=="pdf")return null;
+ const source=(item:Item)=>({assetId:item.assetId,name:item.name,mime:item.mime,pdfPage:item.pdfPage});
+ const stalePage=base.pdfPage!==local.pdfPage;
+ const localSource=base.assetId!==local.assetId,peerSource=base.assetId!==peer.assetId;
+ if(peer.locked===true&&stalePage)return localSource||peerSource?source(peer):{pdfPage:peer.pdfPage};
+ // Keep the existing source-asset last writer, but carry its own page and
+ // metadata as one reference. Never use an old book's page for a new file.
+ if(localSource||peerSource)return source(localSource?local:peer);
+ return null;
+}
 export function mergeBoardItems(base:readonly Item[],local:readonly Item[],remote:readonly Item[],author?:string):Item[]{
  return reconcileConcurrentInkCuts(base,local,remote,mergeIndexedBoardItems(base,local,remote,indexMerge(base,remote),false),author);
 }
@@ -180,17 +195,23 @@ function mergeIndexedBoardItems(base:readonly Item[],local:readonly Item[],remot
   const localItem=changed.get(serverItem.id);
   const imageFrame=original&&localItem&&original.kind==="image"&&localItem.kind==="image"&&serverItem.kind==="image"?
     mergeImageCropFrame(original,localItem,serverItem):null;
+  const pdfReference=original&&localItem&&original.kind==="pdf"&&localItem.kind==="pdf"&&serverItem.kind==="pdf"?
+    mergePdfReference(original,localItem,serverItem):null;
+  const coherentFields=imageFrame??pdfReference;
   // A locally deleted stroke stays erased instead of reappearing whenever
   // a collaborator commits a different change.
   if(original&&!localItem)continue;
   if(!localItem){result.push(serverItem);continue;}
   if(!original){
    result.push(same(localItem,serverItem)?serverItem:localItem);
-  }else if(imageFrame){
-   // Crop and visible world frame form one geometric transaction. Merge only
-   // unrelated metadata through the normal field-wise rule.
-   const strip=(item:Item)=>Object.fromEntries(Object.entries(item).filter(([field])=>!Object.hasOwn(imageFrame,field)));
-   result.push({...mergeEditedValue(strip(original),strip(localItem),strip(serverItem)),...imageFrame} as Item);
+  }else if(coherentFields){
+   // Crop/frame and PDF source/page references have their own coherent
+   // merge. Unrelated metadata retains the normal field-wise rule.
+   const strip=(item:Item)=>Object.fromEntries(Object.entries(item).filter(([field])=>!Object.hasOwn(coherentFields,field)));
+   result.push({...mergeEditedValue(strip(original),strip(localItem),strip(serverItem)),...coherentFields} as Item);
+  }else if(original.kind==="pdf"&&localItem.kind==="pdf"&&serverItem.kind!=="pdf"&&original.pdfPage!==localItem.pdfPage){
+   // The original book was replaced by a different kind under the same ID.
+   result.push(serverItem);
   }else if(legacyScalarTextBlocked(original,localItem,serverItem)){
    // The caller archives the unpublished form before advancing its CAS.
    // A locked/replaced target cannot receive that stale text (or its style).

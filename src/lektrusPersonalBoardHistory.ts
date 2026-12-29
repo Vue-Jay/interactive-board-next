@@ -239,6 +239,11 @@ export function applyPersonalBoardEdit(
   const was=old as unknown as Record<string,unknown>;
   const to=target as unknown as Record<string,unknown>;
   let changed=false;
+  // Page inverses are meaningful only on the same unlocked PDF source.
+  // A stale page must not abort an independent legal part of personal Undo.
+  const stalePdfInverse=old.kind==="pdf"&&target.kind==="pdf"&&old.pdfPage!==target.pdfPage&&
+    (live.kind!=="pdf"||live.assetId!==old.assetId||live.locked===true);
+  if(stalePdfInverse){conflicts++;continue;}
   const cropUndo=old.kind==="image"&&target.kind==="image"&&live.kind==="image"?undoImageCropFrame(old,target,live,direction):null;
   if(cropUndo){
    if(cropUndo.conflict)conflicts++;

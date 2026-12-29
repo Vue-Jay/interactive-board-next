@@ -12,6 +12,6 @@ const input=JSON.parse(fs.readFileSync(0,"utf8"));
 const parse=raw=>model.parseDocument(JSON.stringify(raw));
 if(input.action==="parse"){console.log(JSON.stringify(parse(input.document)));process.exit(0);}
 const base=parse(input.base),local=parse(input.local),peer=parse(input.peer);
-const result=documentMerge.mergeBoardDocumentEdits(base,local,peer);
+const result=documentMerge.mergeBoardDocumentEdits(base,local,peer,undefined,input.respectRemoteLocks===true,input.actorId);
 const parsed=parse(result),study=merge.collectStudyEditorConflicts(base.items,local.items,peer.items);
 console.log(JSON.stringify({document:parsed,study}));
