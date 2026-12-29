@@ -1292,6 +1292,45 @@ console.log("Durable ink pipeline: three unacknowledged frames when alone, one d
 }
 
 
+// Legacy wire previews are real edit activity, not just hover. Verify through
+// the shared WebSocket reader and permanent-write producer, not a pure predicate.
+for(const type of ["live_ink","live_erase"]){
+ const env=await loadSelfhost(true),api=env.api,visible=[];
+ await api.selfhostLogin("teacher@example.test","test-password");
+ const board=await api.selfhostCreateBoard("Нативная доска");
+ const base={version:1,title:"Нативная доска",view:{x:0,y:0,zoom:1},items:[]};
+ const v=(await api.selfhostSaveDocument(board.id,0,base)).version;
+ env.enablePointCapability();await api.selfhostReadDocument(board.id,undefined,false);
+ const channel=api.selfhostSubscribeBoard(board.id,()=>{},()=>{},e=>visible.push([e.type,e.user_id]));
+ await new Promise(resolve=>setTimeout(resolve,0));
+ const ws=env.sockets.at(-1);ws.open();ws.emit({type:"ready",version:v,durable_ink_commits:true,ink_commit_chain:true});
+ const doc=n=>({...base,items:[{id:"s",kind:"pen",x:0,y:0,width:40,height:10,color:"#000000",weight:2,points:Array.from({length:n},(_,i)=>({x:i,y:0}))}]});
+ const packet={type,stroke_id:"peer-stroke",client_id:"peer-tab",kind:type==="live_ink"?"pen":"eraser",color:"#000000",weight:2,offset:0,points:[[3,4]],finished:false,...(type==="live_erase"?{cut_ids:[],cancelled:false}:{})};
+ const own="00000000-0000-4000-8000-000000000001",acks=[];
+ const stream=api.selfhostStartInkPipeline(board.id,v,doc(1),"s",undefined,x=>acks.push(x));assert.ok(stream);
+ ws.emit({...packet,user_id:own});ws.emit({type:"cursor",client_id:"other",user_id:"peer",x:1,y:1});
+ assert.ok(stream.offer(doc(2),undefined,x=>{
+   acks.push(x);
+   assert.ok(stream.offer(doc(5),undefined,y=>acks.push(y)),"Freshest coalesced geometry must be accepted after draining earlier writes");
+ }),"Own echo and peer hover are not concurrent edits");
+ ws.emit({...packet,user_id:"peer"});
+ assert.ok(visible.some(([kind,actor])=>kind===type&&actor==="peer"),"Foreign wire preview must still be dispatched synchronously");
+ assert.equal(stream.offer(doc(3),undefined,()=>{}),false,"Foreign "+type+" should suppress speculative successors while live input continues");
+ const commits=()=>ws.sent.filter(f=>f.type==="ink_commit");
+ assert.equal(commits().length,2,"A rejected speculative offer must not write");
+ ws.emit({type:"ink_commit_ack",request_id:commits()[0].request_id,version:v+1});
+ await Promise.resolve();await Promise.resolve();
+ assert.equal(stream.offer(doc(4),undefined,()=>{}),false,"Do not queue a successor while one pre-existing write is unacknowledged");
+ ws.emit({type:"ink_commit_ack",request_id:commits()[1].request_id,version:v+2});
+ await Promise.resolve();await Promise.resolve();
+ assert.equal(commits().length,3); const last=commits()[2], change=last.delta.items;
+ assert.equal(change.point_edits?.[0]?.points?.at(-1)?.x??change.upsert?.[0]?.points?.at(-1)?.x,4,"Latest unsent point must not be discarded");
+ ws.emit({type:"ink_commit_ack",request_id:last.request_id,version:v+3});
+ assert.equal((await stream.done).version,v+3);assert.deepEqual(acks,[v+1,v+2,v+3]);
+ channel();await Promise.resolve();
+}
+console.log("Legacy ink and erase contention: visual relay immediate, self/hover unaffected, latest local stroke persisted.");
+
 // Exercise the negotiated idle lease with an advanced wall clock, without a ten-minute real wait.
 {
  const idleEnv=await loadSelfhost(true);

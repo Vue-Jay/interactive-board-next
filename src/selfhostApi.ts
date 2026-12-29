@@ -1909,8 +1909,10 @@ class SharedSelfhostBoard {
         this.status=status;
         for(const listener of this.listeners)listener.onStatus(status);
       },event=>{
-        // A peer may be drawing before its first durable checkpoint arrives.
-        if(event.type==="ink_motion"&&event.user_id!==loadSession()?.user.id)
+        // Both preview protocols can show peer ink before the first durable
+        // checkpoint. Only reduce speculative writes; always dispatch live input.
+        if((event.type==="ink_motion"||event.type==="live_ink"||event.type==="live_erase")&&
+            typeof event.user_id==="string"&&event.user_id!==loadSession()?.user.id)
           this.lastForeignEditAt=journalClock();
         const started=journalSessions.has(this.boardId)&&journalLiveTypes.has(event.type)?journalClock():null;
         for(const listener of this.listeners)listener.onLive?.(event);
