@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "baseCommit": "88b052ae3504232e3a966de3819aa613ec06efb5",
+  "integrationPrerequisite": "Prior Eastern Georgia review exports unchanged editorialSegments; tests rely on that export. New patch hunk based on original builder text and can apply after first package.",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "url": "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/5f433377139a6eeaeacbdc894b70f8805b72c8b5/cliopatria.geojson.zip",
+    "license": "CC BY 4.0",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "patchSha256": "141ccf165cfe15dc4694b09d3230f61140533e5d67a53d61c4a15ba525200930",
+  "status": "historical negative-attribution verified locally; actual territory open; full generated and browser acceptance pending",
+  "counts": {
+    "annualFalseSovereignFootprintsRejectedLocally": 127,
+    "sourceRecords": 5,
+    "genuinePre1556AnnualRecordsUnchanged": 88,
+    "geometryCoordinatesChanged": 0,
+    "historicalFindingClosed": 0,
+    "territorialFindingClosed": 0
+  },
+  "records": [
+    {
+      "sourceIndex": 8903,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceWikipedia": "Astrakhan Khanate",
+      "sourceSeshatId": "",
+      "sourceFrom": 1642,
+      "sourceTo": 1647,
+      "geometryId": "742b78ae126d93cb73eda2217f369aa4ccc0366b65f487a1195a66a1164b166f",
+      "entityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "from": 1642,
+      "to": 1647,
+      "baselineRevision": "a53272897ef218b8ec812e88e7be0f78a7c111a0dd07bf560ab355319ab76b81",
+      "discoveryFinding": "27011aaf49fa3b0346ac",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 6,
+      "bbox": [
+        38.33683014,
+        47.07159424,
+        45.30006409,
+        51.6472435
+      ],
+      "areaSquareDegrees": 15.63726109,
+      "containsModernAstrakhan": false,
+      "status": "rejected-source-provenance"
+    },
+    {
+      "sourceIndex": 8971,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceWikipedia": "Astrakhan Khanate",
+      "sourceSeshatId": "",
+      "sourceFrom": 1648,
+      "sourceTo": 1661,
+      "geometryId": "fa103a78e5dbd49e5275aa32cf4638f02c86f543c5d13ab06f74bebf2d3b91f2",
+      "entityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "from": 1648,
+      "to": 1661,
+      "baselineRevision": "9a7f0b59dacdd7cf66cca033e825d1fa167dff5a8b67ccb30dfbd10ab23110dc",
+      "discoveryFinding": "1a34b0c37f7db3e50408",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 14,
+      "bbox": [
+        38.34842682,
+        47.07159424,
+        45.30006409,
+        51.6472435
+      ],
+      "areaSquareDegrees": 15.56431794,
+      "containsModernAstrakhan": false,
+      "status": "rejected-source-provenance"
+    },
+    {
+      "sourceIndex": 9079,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceWikipedia": "Astrakhan Khanate",
+      "sourceSeshatId": "",
+      "sourceFrom": 1662,
+      "sourceTo": 1669,
+      "geometryId": "93a37ce79d7310b38ed6f99bfc6337a0f24f5b320f5232c7b4189b188a557542",
+      "entityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "from": 1662,
+      "to": 1669,
+      "baselineRevision": "6adbe93e7ad77fd320d044f7b33ca366849b34ac8719889ca9159572aeef2e25",
+      "discoveryFinding": "f3c0b8f62d4a7c661492",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 8,
+      "bbox": [
+        38.3717308,
+        47.07159424,
+        45.30006409,
+        51.6472435
+      ],
+      "areaSquareDegrees": 15.58840428,
+      "containsModernAstrakhan": false,
+      "status": "rejected-source-provenance"
+    },
+    {
+      "sourceIndex": 9123,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceWikipedia": "Astrakhan Khanate",
+      "sourceSeshatId": "",
+      "sourceFrom": 1670,
+      "sourceTo": 1762,
+      "geometryId": "2c943650a24dad861f217a9aa06244619c673b2deff1a3f78751c28265040e94",
+      "entityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "from": 1670,
+      "to": 1762,
+      "baselineRevision": "3fd20ec65f9ff979d5b5769e2827065931a58690a5dd1ec55ee50bbead2ad692",
+      "discoveryFinding": "c67dced5a1f4a6c1a46b",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 93,
+      "bbox": [
+        38.3717308,
+        47.07159424,
+        45.30006409,
+        51.6472435
+      ],
+      "areaSquareDegrees": 15.43863352,
+      "containsModernAstrakhan": false,
+      "status": "rejected-source-provenance"
+    },
+    {
+      "sourceIndex": 10015,
+      "sourceName": "Astrakhan Khanate",
+      "sourceWikidata": "Q210163",
+      "sourceWikipedia": "Astrakhan Khanate",
+      "sourceSeshatId": "",
+      "sourceFrom": 1763,
+      "sourceTo": 1768,
+      "geometryId": "2c943650a24dad861f217a9aa06244619c673b2deff1a3f78751c28265040e94",
+      "entityId": "a9eebe7a026c138833d40d0f0a6ea37d97779e0dffdd609640a970349a4c0f7a",
+      "from": 1763,
+      "to": 1768,
+      "baselineRevision": "8c77ab8a741759ee9588a137c4910bda28f59730cfe0fa44b8217dd02dbe2292",
+      "discoveryFinding": "7546b18d40dbb58179f4",
+      "discoveryFindingRemainsOpen": true,
+      "annualCards": 6,
+      "bbox": [
+        38.3717308,
+        47.07159424,
+        45.30006409,
+        51.6472435
+      ],
+      "areaSquareDegrees": 15.43863352,
+      "containsModernAstrakhan": false,
+      "status": "rejected-source-provenance"
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://www.prlib.ru/history/619351",
+      "kind": "Presidential Library institutional chronology",
+      "fact": "1554 capture/installation of dependent khan, final incorporation in 1556; historical city site on right Volga bank approximately 12km from modern city. Exact day of conquest differs in some secondary works, not asserted."
+    },
+    {
+      "url": "https://tatarica.org/ru/razdely/istoriya/srednie-veka/gosudarstva/astrahanskoe-hanstvo",
+      "kind": "Institute of Tatar Encyclopedia and Regional Studies reference",
+      "fact": "1556 end of separate khanate, after political transition in 1554."
+    },
+    {
+      "url": "https://www.vostlit.info/Texts/Dokumenty/Russ/XVI/1540-1560/Posol_kniga_nog_orda_1551_1556/text1.htm",
+      "kind": "2004 academic publication of primary sources from Nogai ambassadorial book; primary transcriptions inspected; editors’ note cites RGADA f127 op1 d4",
+      "fact": "1554 diplomatic preparations and contested rule; 1556 defeat and departure of Dervish-Ali; independent khanate did not survive."
+    },
+    {
+      "url": "https://docs.historyrussia.org/ru/nodes/345415",
+      "kind": "Primary-document archival catalogue, not full scanned manuscript; Acts Historical vol3, 1841 edition",
+      "fact": "1 December 1643 Tsar Mikhail Fedorovich charter addressed to Astrakhan voevodas Repnin and Volkonsky; Russian local authority during the first erroneous imported years."
+    },
+    {
+      "url": "https://docs.historyrussia.org/ru/nodes/345456",
+      "kind": "Primary-document archival catalogue, not full scan; Acts Historical vol4, 1842",
+      "fact": "1649 instructions from Posolsky Prikaz to Astrakhan voevodas Golitsyn and Pozharsky."
+    },
+    {
+      "url": "https://guides.rusarchives.ru/funds/158/astrahanskaya-prikaznaya-palata-izba-g-astrahan",
+      "kind": "Russian archives guide to original administration records",
+      "fact": "From 1557 Astrakhan had appointed voevodas in Russian state."
+    },
+    {
+      "url": "https://guides.rusarchives.ru/funds/158/astrahanskaya-gubernskaya-kancelyariya-g-astrahan",
+      "kind": "Russian archives guide, fund 394, 7317 units, 1714–1796",
+      "fact": "Astrakhan Governorate office created in 1717; separate khanate label later impossible."
+    }
+  ],
+  "geographicLimits": {
+    "aggregateBounds": [
+      38.33683014,
+      47.07159424,
+      45.30006409,
+      51.6472435
+    ],
+    "modernAstrakhanAnchor": [
+      48.04,
+      46.35
+    ],
+    "historicalCitySource": "12km from modern city per prlib; cannot lie inside source outlines whose easternmost extent is 45.30 E. No exact site coordinates asserted.",
+    "otherPolitySafety": "Real annual packs: every 1642–1768 Astrakhan modern anchor remains in Russian Tsardom/Empire, distinct Kalmyk Khanate record remains visible. Existing other layers and geometry are byte-equivalent in targeted render comparisons.",
+    "action": "No transfer, no guessed replacement state. Existing UI reports excluded unsupported contours as warnings; coordinates/records remain available for provenance research. Correct territorial attribution (potential Don-region institutions) remains open."
+  },
+  "validation": {
+    "local": [
+      "ACTUAL editorialSegments plus validateHistoricalPack and historicalYearState/FeatureCollection on real pinned baseline data: all 127 rejected and visible warnings, no target in both political and optional overlays: PASS",
+      "All 88 genuine source years 1468–1555 unmodified, 1641 and 1769 no false row: PASS",
+      "Wrong QID/hash/sourceIndex/name/year pins stay candidates; no mutation on other actors: PASS",
+      "Strict equality of all other record fields, rendering/geometry and pre-existing gaps for 129 surrounding years: PASS",
+      "GEOS valid and modern Astrakhan anchor outside every target polygon: PASS",
+      "Patch dry apply: PASS"
+    ],
+    "fullGenerated": "pending",
+    "browser": "pending",
+    "command": "node scripts/test-lektrus-russia-late-astrakhan.mjs PREVIOUS_PACKAGE_ATLAS NEW_ATLAS",
+    "strictComparison": "Use prior package generated baseline, not original 88 if combining prior accepted Georgian/Kazakh changes; all unrelated rows/geometry/status/metadata must be identical. No broad allowlist."
+  }
+}

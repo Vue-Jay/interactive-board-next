@@ -1,0 +1,545 @@
+{
+  "schemaVersion": 1,
+  "mode": "offline-evidence-dry-run-no-atlas-mutation",
+  "sourceSha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a",
+  "baselineManifestSha256": "a35a58631d7bc3ca845e4d4338f01a98f69b34184f4b70dc92e1d4aec75afec8",
+  "historicalSourceArchives": {
+    "1922": {
+      "url": "https://geoportaal.maaruum.ee/docs/haldus_asustus/ajaloolised/Maakond_1922.zip",
+      "sha256": "d92bd38419c057ab08321564d103bc42593d480beb33311c170c954250fdd934",
+      "countyCount": 11,
+      "sourceCrs": "EPSG:3301"
+    },
+    "1938": {
+      "url": "https://geoportaal.maaruum.ee/docs/haldus_asustus/ajaloolised/Maakond_1938.zip",
+      "sha256": "b324be61e553f1ea75b1abf6ce5f145e6f4d168eb68b666f7060ef30a30285d3",
+      "countyCount": 11,
+      "sourceCrs": "EPSG:3301"
+    }
+  },
+  "coordinateConversion": "GDAL ogr2ogr EPSG:4326, lon/lat, 8 decimals",
+  "gdalVersion": "GDAL 3.10.3, released 2025/04/01",
+  "shapelyVersion": "2.1.2",
+  "geosVersion": "3.13.1",
+  "fullCountyUnionWitnessIoU": 0.999757721464677,
+  "westernCountyTechnicalRepairs": [
+    {
+      "year": 1922,
+      "county": "Saare",
+      "invalidity": "Ring Self-intersection[22.11446996 58.16993295]",
+      "areaDifferenceSquareDegrees": 0.0,
+      "usedOnlyForWholeCountryWitness": true
+    },
+    {
+      "year": 1922,
+      "county": "Lääne",
+      "invalidity": "Ring Self-intersection[23.36169779 59.30436936]",
+      "areaDifferenceSquareDegrees": 2.220446049250313e-16,
+      "usedOnlyForWholeCountryWitness": true
+    },
+    {
+      "year": 1938,
+      "county": "Saare",
+      "invalidity": "Ring Self-intersection[23.25582182 58.53741404]",
+      "areaDifferenceSquareDegrees": 8.326672684688674e-16,
+      "usedOnlyForWholeCountryWitness": true
+    }
+  ],
+  "commonMasksSquareDegrees": {
+    "Viru": 1.0804700022671816,
+    "Petseri": 0.23800957553213092
+  },
+  "anchorProbesLonLat": {
+    "Narva": [
+      28.19,
+      59.38
+    ],
+    "Ivangorod": [
+      28.21,
+      59.37
+    ],
+    "Pechory": [
+      27.61,
+      57.81
+    ],
+    "Tartu": [
+      26.72,
+      58.38
+    ],
+    "Kingisepp": [
+      28.61,
+      59.37
+    ],
+    "Pskov": [
+      28.33,
+      57.82
+    ]
+  },
+  "yearlyProofs": [
+    {
+      "year": 1921,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12535,
+        "sourceName": "Republics of the Soviet Union",
+        "geometryId": "3a3dcc1ebec7a3d11aabbb0b8806fe152a520ad723aa9562d7d95ee8e1b0d23c"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "b9a0636653ecda4fdf1899b04a0063e46520986bc2fb1a6738ed638ebb1f3ef4",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1922,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12550,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "251c0df6c22601f85c7136208156cc6363689db8d462e21fed699c779488d515",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1923,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12550,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "9c65053144e6c865cbbc58b57b176d2641f2974e2a74ddc311bb3620b8853b96"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "251c0df6c22601f85c7136208156cc6363689db8d462e21fed699c779488d515",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1924,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12591,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "52ebe51eacc9e0474c12d751622f5151f93612546a44ae252a619a730e3b9603",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1925,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12591,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "118a5f9fc2127185d7cfad79d8dc4395b8bf57012bf79606de16bcc9384a1e87"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "52ebe51eacc9e0474c12d751622f5151f93612546a44ae252a619a730e3b9603",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1926,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12636,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "f10e9dec919089eaec1e74ccb4eda143eaef541352894faf462c27a35474fb7b",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1927,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12636,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "f10e9dec919089eaec1e74ccb4eda143eaef541352894faf462c27a35474fb7b",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1928,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12636,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "1261c5b01046fccc35bad2cfcf11638d7a70eb526c3f005525bc66248222c89f"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "f10e9dec919089eaec1e74ccb4eda143eaef541352894faf462c27a35474fb7b",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1929,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12673,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "ebf34ef3a9d783cdd0a86ea6003e0a3840c550f43ccaada79617f43375f0bef7",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1930,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12673,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "ebf34ef3a9d783cdd0a86ea6003e0a3840c550f43ccaada79617f43375f0bef7",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1931,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12673,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "d509470c941cfdabfcea85f4d71ef7b37fbf494f90034eb3c27cf9d998eb988b"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "ebf34ef3a9d783cdd0a86ea6003e0a3840c550f43ccaada79617f43375f0bef7",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1932,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12720,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "f1543a16742ce0bd292c436933d746ce8fec9d0e09ea757580a0cf6980f999c5",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1933,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12720,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "f1543a16742ce0bd292c436933d746ce8fec9d0e09ea757580a0cf6980f999c5",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1934,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12720,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "f1543a16742ce0bd292c436933d746ce8fec9d0e09ea757580a0cf6980f999c5",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1935,
+      "recipient": {
+        "sourceIndex": 12539,
+        "sourceName": "Estonia",
+        "geometryId": "38ef6570ffacd24d6e907d86ba3fe725bacc3cd2b4450f9b8302b8f5a399dd4b"
+      },
+      "donor": {
+        "sourceIndex": 12720,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "1a544f0e8f95e76ef55f1a1492a4c85010c9c07bcd918929ed2d480f1ea4a401"
+      },
+      "cutVariant": "1921-1935",
+      "cutAreaSquareDegrees": 0.29700431268494476,
+      "cutWkbSha256": "dcd2b34adf1a71732c8159cadc8aab25e172d46cc41149527ef51f0a3fb301c0",
+      "recipientResultWkbSha256": "ab3c313959e88292bb5f1ac8330689ddde6b2bafcba94735c003ff966101402a",
+      "donorResultWkbSha256": "f1543a16742ce0bd292c436933d746ce8fec9d0e09ea757580a0cf6980f999c5",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 9.41304326151915e-16,
+      "baselineOverlapSquareDegrees": 0.0,
+      "resultOverlapSquareDegrees": 0.0,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1936,
+      "recipient": {
+        "sourceIndex": 12751,
+        "sourceName": "Estonia",
+        "geometryId": "986a4c23bf484cebdb525c5ed47ffce0bf739d67faa281f85879e889c54f7bdf"
+      },
+      "donor": {
+        "sourceIndex": 12733,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+      },
+      "cutVariant": "1936-1939",
+      "cutAreaSquareDegrees": 0.2723636306772891,
+      "cutWkbSha256": "28e11142fcbab5ec332b593c95f043a317a5cd32d2c8024f656820ba7d51e947",
+      "recipientResultWkbSha256": "64e669c1d382c14338e273de9206ee0f9ac5d1ef7b110ae3a2e4fa93fedebf66",
+      "donorResultWkbSha256": "c6eca3fb0b89ee5d14918ea8e9cdaab9efcff972e3ee977fdab4de1ec9a83ae0",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 3.4240459859807837e-16,
+      "baselineOverlapSquareDegrees": 7.2313992257721366e-06,
+      "resultOverlapSquareDegrees": 7.2313992257721366e-06,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1937,
+      "recipient": {
+        "sourceIndex": 12751,
+        "sourceName": "Estonia",
+        "geometryId": "986a4c23bf484cebdb525c5ed47ffce0bf739d67faa281f85879e889c54f7bdf"
+      },
+      "donor": {
+        "sourceIndex": 12733,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+      },
+      "cutVariant": "1936-1939",
+      "cutAreaSquareDegrees": 0.2723636306772891,
+      "cutWkbSha256": "28e11142fcbab5ec332b593c95f043a317a5cd32d2c8024f656820ba7d51e947",
+      "recipientResultWkbSha256": "64e669c1d382c14338e273de9206ee0f9ac5d1ef7b110ae3a2e4fa93fedebf66",
+      "donorResultWkbSha256": "c6eca3fb0b89ee5d14918ea8e9cdaab9efcff972e3ee977fdab4de1ec9a83ae0",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 3.4240459859807837e-16,
+      "baselineOverlapSquareDegrees": 7.2313992257721366e-06,
+      "resultOverlapSquareDegrees": 7.2313992257721366e-06,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1938,
+      "recipient": {
+        "sourceIndex": 12751,
+        "sourceName": "Estonia",
+        "geometryId": "986a4c23bf484cebdb525c5ed47ffce0bf739d67faa281f85879e889c54f7bdf"
+      },
+      "donor": {
+        "sourceIndex": 12733,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+      },
+      "cutVariant": "1936-1939",
+      "cutAreaSquareDegrees": 0.2723636306772891,
+      "cutWkbSha256": "28e11142fcbab5ec332b593c95f043a317a5cd32d2c8024f656820ba7d51e947",
+      "recipientResultWkbSha256": "64e669c1d382c14338e273de9206ee0f9ac5d1ef7b110ae3a2e4fa93fedebf66",
+      "donorResultWkbSha256": "c6eca3fb0b89ee5d14918ea8e9cdaab9efcff972e3ee977fdab4de1ec9a83ae0",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 3.4240459859807837e-16,
+      "baselineOverlapSquareDegrees": 7.2313992257721366e-06,
+      "resultOverlapSquareDegrees": 7.2313992257721366e-06,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    },
+    {
+      "year": 1939,
+      "recipient": {
+        "sourceIndex": 12823,
+        "sourceName": "Estonia",
+        "geometryId": "986a4c23bf484cebdb525c5ed47ffce0bf739d67faa281f85879e889c54f7bdf"
+      },
+      "donor": {
+        "sourceIndex": 12733,
+        "sourceName": "Union of Soviet Socialist Republics",
+        "geometryId": "0b80a4ddca8f2294f16a93513fa222250742ac4ac3c276c28cba00c145d1f291"
+      },
+      "cutVariant": "1936-1939",
+      "cutAreaSquareDegrees": 0.2723636306772891,
+      "cutWkbSha256": "28e11142fcbab5ec332b593c95f043a317a5cd32d2c8024f656820ba7d51e947",
+      "recipientResultWkbSha256": "64e669c1d382c14338e273de9206ee0f9ac5d1ef7b110ae3a2e4fa93fedebf66",
+      "donorResultWkbSha256": "c6eca3fb0b89ee5d14918ea8e9cdaab9efcff972e3ee977fdab4de1ec9a83ae0",
+      "validResult": true,
+      "combinedTerritorySymmetricDifferenceSquareDegrees": 3.4240459859807837e-16,
+      "baselineOverlapSquareDegrees": 7.2313992257721366e-06,
+      "resultOverlapSquareDegrees": 7.2313992257721366e-06,
+      "newOverlapBeyondBaselineSquareDegrees": 0.0,
+      "maxThirdPolityOverlapSquareDegrees": 0.0
+    }
+  ],
+  "geometryEvidenceFileSha256": "18bedb2b0c2dd25b14f62d8f56c9946c33b518043c0cff7a84830f3f87995e3e",
+  "yearlyProofCount": 19,
+  "candidateGeometryVariants": 2,
+  "atlasCardsActuallyChanged": 0,
+  "registryClosed": 0,
+  "transitionYearsUntouched": [
+    1920,
+    1940
+  ]
+}

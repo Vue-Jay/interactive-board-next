@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "baselineHead": "252c74c826741474549232fbfdd29190588713ea",
+  "source": {
+    "name": "Cliopatria",
+    "version": "0.2.1",
+    "sha256": "fc6f0d1e4cc42f45da83522b3696db6f2cc85ec0d12259a85c89b31347b8fc0a"
+  },
+  "mode": "dated-label-candidate-only",
+  "counts": {
+    "findingIds": 4,
+    "sourceRows": 4,
+    "annualLabelClarifications": 68,
+    "closedTerritorialCandidates": 0,
+    "closedDiscoveryFindings": 0
+  },
+  "period": {
+    "from": 1453,
+    "to": 1520,
+    "unchangedControlYears": [
+      1451,
+      1452,
+      1521,
+      1522
+    ]
+  },
+  "baselineBlocks": [
+    {
+      "to": 1500,
+      "file": "packs/ab01be3193f59c6a896d7a3b3707da186bc42175c9f89924e6f6b6395431d6b6.json",
+      "sha256": "ab01be3193f59c6a896d7a3b3707da186bc42175c9f89924e6f6b6395431d6b6",
+      "from": 1401
+    },
+    {
+      "to": 1550,
+      "file": "packs/a740b9dc0b9c108f7a4b640e8dc6a628749361ca7ce36e669229241e41ed6bdc.json",
+      "sha256": "a740b9dc0b9c108f7a4b640e8dc6a628749361ca7ce36e669229241e41ed6bdc",
+      "from": 1501
+    }
+  ],
+  "records": [
+    {
+      "findingId": "e9681eb737cf78197e68",
+      "findingStatus": "open-candidate",
+      "previousRevisionId": "2265d105bd68dbaf6754001f4f2f812b4c27d73acb0741ffc5b4c27fc04831f8",
+      "sourceIndex": 7260,
+      "sourceName": "Ryazan",
+      "sourceWikidata": "Q269109",
+      "sourceFrom": 1453,
+      "sourceTo": 1501,
+      "entityId": "ceedb21eb1d0f45891fd5ae329f31fe3f922b5b86c64f82127d7cfa71d56245f",
+      "geometryId": "59b855cb8ccc74b4468bd5030838e2176e12e4e0f3565c64e17f8766ec991a56",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "ranges": [
+        {
+          "to": 1501,
+          "labelRu": "Рязанское великое княжество",
+          "nameReview": "candidate-label-clarification",
+          "from": 1453
+        }
+      ]
+    },
+    {
+      "findingId": "ac7f20cdd8457d0deaee",
+      "findingStatus": "open-candidate",
+      "previousRevisionId": "44776fa9db1ef1697be76a2f28d2fb8bc453a7ae1dc2588d972ed72b6c5d5628",
+      "sourceIndex": 7723,
+      "sourceName": "Ryazan",
+      "sourceWikidata": "Q269109",
+      "sourceFrom": 1502,
+      "sourceTo": 1506,
+      "entityId": "ceedb21eb1d0f45891fd5ae329f31fe3f922b5b86c64f82127d7cfa71d56245f",
+      "geometryId": "172ed502d801126c7e854ea5e8de1dbf5b2ab07d276053477216c383254d88f2",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "ranges": [
+        {
+          "to": 1506,
+          "labelRu": "Рязанское великое княжество",
+          "nameReview": "candidate-label-clarification",
+          "from": 1502
+        }
+      ]
+    },
+    {
+      "findingId": "e3d2ac8b743889b22fae",
+      "findingStatus": "open-candidate",
+      "previousRevisionId": "89027fc5c70c8a9cdb77622e47aab47cd09dad3e37bf65929f9dc037f7660a8e",
+      "sourceIndex": 7743,
+      "sourceName": "Ryazan",
+      "sourceWikidata": "Q269109",
+      "sourceFrom": 1507,
+      "sourceTo": 1518,
+      "entityId": "ceedb21eb1d0f45891fd5ae329f31fe3f922b5b86c64f82127d7cfa71d56245f",
+      "geometryId": "1dac1dc4a346044a582b45a6a450651ff9ca708e0740a6b2acc9c6cd16cc9647",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "ranges": [
+        {
+          "to": 1518,
+          "labelRu": "Рязанское великое княжество",
+          "nameReview": "candidate-label-clarification",
+          "from": 1507
+        }
+      ]
+    },
+    {
+      "findingId": "d543a45f6a335bc076bb",
+      "findingStatus": "open-candidate",
+      "previousRevisionId": "e594c44123eeb6fa35ee5812c9ccfc7d65228a2835efdb4898b1db8e5a8c013b",
+      "sourceIndex": 7864,
+      "sourceName": "Ryazan",
+      "sourceWikidata": "Q269109",
+      "sourceFrom": 1519,
+      "sourceTo": 1520,
+      "entityId": "ceedb21eb1d0f45891fd5ae329f31fe3f922b5b86c64f82127d7cfa71d56245f",
+      "geometryId": "1dac1dc4a346044a582b45a6a450651ff9ca708e0740a6b2acc9c6cd16cc9647",
+      "geometryStatus": "candidate",
+      "role": "polity",
+      "ranges": [
+        {
+          "to": 1519,
+          "labelRu": "Рязанское великое княжество",
+          "nameReview": "candidate-label-clarification",
+          "from": 1519
+        },
+        {
+          "to": 1520,
+          "labelRu": "Рязанское великое княжество (переход под власть Москвы)",
+          "nameReview": "candidate-label-clarification",
+          "from": 1520
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "url": "https://bigenc.ru/c/riazanskoe-kniazhestvo-094c6a",
+      "description": "Большая российская энциклопедия, Дедук/Пятнов: княжество, переход к Москве, 1520 и 1521."
+    },
+    {
+      "url": "https://grant.rscf.ru/file/pubs/file/00000000000000007249292_/file.pdf",
+      "description": "Кирпичников 2022, DOI 10.18254/S207987840023147-0-1; хронология присоединения."
+    }
+  ],
+  "limitations": "Labels only: source outlines, identity, geometry, role remain unchanged. No mapped territorial transfer or acceptance-counter closure."
+}
